@@ -14,6 +14,7 @@
 - Internal error files with environment details and traceback for bug reports.
 - Configuration in `pyproject.toml` under `[tool.schemathesis]`.
 - Error feedback from Go `encoding/json` decoding errors and Echo's `message` envelope.
+- `invalid_location` check for `Location` headers of created resources that answer `404`.
 
 ### :wrench: Changed
 
