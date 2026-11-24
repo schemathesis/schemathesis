@@ -11,6 +11,7 @@
 - `ctx.send` for custom checks sending extra requests, shown in reports and reproduction steps.
 - Coverage phase probes for server errors on a malformed `Accept` or `Content-Type` header.
 - Dictionary bindings for array items of query, header and cookie parameters, e.g. `"query.ids[*]"`.
+- `invalid_location` check for `Location` headers of created resources that answer `404`.
 
 ### :wrench: Changed
 
