@@ -204,6 +204,11 @@ def _record_scenario_outcome(
     if phase == PhaseName.FUZZING and event.status == Status.FAILURE:
         assert event.label is not None
         engine.failed_operations.add(event.label)
+    if phase == PhaseName.FUZZING and event.label is not None and event.recorder.interactions:
+        known = engine.behaviors.distinct(event.label)
+        grew = known > engine.known_behaviors.get(event.label, 0)
+        engine.known_behaviors[event.label] = known
+        engine.stale_passes[event.label] = 0 if grew else engine.stale_passes.get(event.label, 0) + 1
     engine.record_observations(event.recorder)
     return status
 
@@ -280,13 +285,30 @@ def _run_operation(
 
 
 _DISABLED_VERDICT = Verdict(directive=SchedulingDirective.SKIP, reason="Disabled for this operation")
+_STALE_VERDICT = Verdict(directive=SchedulingDirective.SKIP, reason="No new behavior in recent passes")
+# An operation is held back after this many fuzzing passes in a row without a new behavior.
+_STALE_AFTER = 2
 
 
 def _scheduling_verdict(ctx: EngineContext, operation: APIOperation, phase: PhaseName) -> Verdict:
     phases = ctx.config.phases_for(operation=operation)
     if _is_phase_disabled(phases, phase):
         return _DISABLED_VERDICT
+    if phase == PhaseName.FUZZING and _is_held_back(ctx, operation.label):
+        ctx.held_back_stale = True
+        return _STALE_VERDICT
     return ctx.supervisor.verdict(operation.label)
+
+
+def _is_held_back(ctx: EngineContext, label: str) -> bool:
+    stale = ctx.stale_passes.get(label, 0)
+    if stale < _STALE_AFTER:
+        return False
+    # Every 2nd, 4th, then 8th cycle, so a late discovery is still possible.
+    if ctx.cycle_index % (2 ** min(stale - _STALE_AFTER + 1, 3)) == 0:
+        return False
+    # An operation still waiting for its first accepted request keeps its turns.
+    return ctx.behaviors.was_accepted(label)
 
 
 def _run_scenario(

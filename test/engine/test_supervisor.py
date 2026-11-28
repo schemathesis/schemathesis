@@ -17,6 +17,7 @@ from schemathesis.generation.stateful.control import TransitionController
 from schemathesis.specs.openapi.stateful import ApiTransitions
 from test.apps.catalog.grpc.descriptors import load
 from test.apps.catalog.openapi import supervisor
+from test.utils import EventStream
 
 
 @pytest.mark.parametrize(
@@ -292,3 +293,31 @@ def test_stateful_only_run_stops_calling_persistently_405_operations(ctx, app_ru
     list(from_schema(schema).execute())
 
     assert hits["delete"] == METHOD_NOT_ALLOWED_THRESHOLD
+
+
+def test_operation_showing_nothing_new_is_held_back_once_it_was_accepted(ctx, app_runner):
+    operation = {"get": {"responses": {"200": {"description": "OK"}, "400": {"description": "Refused"}}}}
+    app, _ = ctx.openapi.make_flask_app({"/accepted": operation, "/refused": operation})
+
+    @app.route("/accepted")
+    def accepted():
+        return jsonify({"state": "ready"})
+
+    @app.route("/refused")
+    def refused():
+        return jsonify({"error": "Bad request"}), 400
+
+    # The time limit makes fuzzing pass over the operations again and again.
+    stream = EventStream(
+        schemathesis.openapi.from_url(app_runner.openapi_url(app)),
+        phases=[PhaseName.FUZZING],
+        max_examples=2,
+        max_time=2,
+    ).execute()
+
+    held_back = {
+        event.recorder.label
+        for event in stream.find_all(events.ScenarioFinished)
+        if event.skip_reason == "No new behavior in recent passes"
+    }
+    assert held_back == {"GET /accepted"}

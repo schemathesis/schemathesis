@@ -10,6 +10,7 @@
 ### :wrench: Changed
 
 - Fuzzing of an operation ending after 30 responses in a row with nothing new.
+- `--max-time` fuzzing to spend fewer requests on operations that show nothing new.
 
 ### :bug: Fixed
 
