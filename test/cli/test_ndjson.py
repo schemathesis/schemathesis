@@ -731,14 +731,14 @@ def test_behavior_structure_ignores_values(cli, ctx, ndjson_path, make_response,
     ("make_message", "distinct"),
     [
         (lambda index: f"Lock 0x{index:x}f on 'table-{index}' timed out after {index} attempts", 1),
-        (lambda index: f"Unknown column {'abcdefghij'[index % 10]}x", 8),
+        (lambda index: f"Unknown column {'abcdefgh'[index % 8]}{'vwxyz'[index // 8 % 5]}", 32),
     ],
     ids=["same-wording", "more-wordings-than-kept"],
 )
 def test_behavior_failure_messages(cli, ctx, ndjson_path, make_message, distinct):
     # The coverage phase sends one request per enum value, enough to repeat every message.
     app = serve_numbered_responses(
-        ctx, {"type": "integer", "enum": list(range(40))}, lambda index: Response(make_message(index), status=500)
+        ctx, {"type": "integer", "enum": list(range(160))}, lambda index: Response(make_message(index), status=500)
     )
     cli.run_openapi_app(
         app, f"--report-ndjson-path={ndjson_path}", "--phases=coverage", "--continue-on-failure", "--seed=1"

@@ -244,9 +244,11 @@ class ExecutionPlan:
         cycle = 0
         while not engine.is_interrupted:
             engine.cycle_index = cycle
+            engine.held_back_stale = False
             sent = yield from self._run_cycle(engine)
             # A cycle that sent nothing, e.g. because every input was sent before, will send nothing next time either.
-            if engine.has_to_stop or engine.control.max_time is None or not sent:
+            # Operations held back for a cycle get their turn in a later one.
+            if engine.has_to_stop or engine.control.max_time is None or not (sent or engine.held_back_stale):
                 break
             cycle += 1
 
@@ -260,7 +262,9 @@ class ExecutionPlan:
             if (yield from self._take_turn(engine, phase)):
                 idle.append(phase)
         # A phase that skipped has nothing to run; holding budget back for it starves the rest.
-        self.elastic = [phase for phase in self.elastic if phase not in idle]
+        # A phase whose operations were only held back for this cycle still has work.
+        if not engine.held_back_stale:
+            self.elastic = [phase for phase in self.elastic if phase not in idle]
         return self.requests.total(ELASTIC_PHASES) > before
 
     def _take_turn(self, engine: EngineContext, phase: Phase) -> Generator[events.EngineEvent, None, bool]:

@@ -897,7 +897,12 @@ def _fuzzing_cycles(schema, **options):
     stream = execute(
         schema, max_examples=10, max_time=2, modes=[GenerationMode.POSITIVE], phases=[PhaseName.FUZZING], **options
     )
-    cycles = [len(event.recorder.interactions) for event in stream.find_all(events.ScenarioFinished)]
+    # A cycle that holds the operation back sends nothing by design.
+    cycles = [
+        len(event.recorder.interactions)
+        for event in stream.find_all(events.ScenarioFinished)
+        if event.skip_reason is None
+    ]
     assert len(cycles) > 2
     # The last cycle may be cut by the time limit before sending anything.
     return cycles[1:-1]

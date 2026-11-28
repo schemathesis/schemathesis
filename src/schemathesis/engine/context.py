@@ -113,6 +113,9 @@ class EngineContext:
         "coverage_session",
         "held_back_cases",
         "failed_operations",
+        "known_behaviors",
+        "stale_passes",
+        "held_back_stale",
         "auth_header_log",
         "reauth",
     )
@@ -165,6 +168,11 @@ class EngineContext:
         self.held_back_cases: dict[str, list[Case]] = {}
         # Operations whose fuzzing already failed in this run.
         self.failed_operations: set[str] = set()
+        # Distinct behaviors each operation had shown by its last fuzzing pass, and its passes in a row without a new one.
+        self.known_behaviors: dict[str, int] = {}
+        self.stale_passes: dict[str, int] = {}
+        # Whether the current cycle held an operation back for showing nothing new.
+        self.held_back_stale = False
         self.auth_header_log = AuthHeaderLog()
 
     def _repr_pretty_(self, *args: Any, **kwargs: Any) -> None: ...

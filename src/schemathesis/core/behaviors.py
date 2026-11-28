@@ -118,7 +118,7 @@ def _parameters(exchange: Exchange) -> Iterator[Hashable]:
 SOURCES = (
     Source(name="status", limit=64, features=_status),
     Source(name="structure", limit=256, features=_structure),
-    Source(name="failure", limit=8, features=_failure),
+    Source(name="failure", limit=32, features=_failure),
     Source(name="parameters", limit=16, features=_parameters),
 )
 
@@ -256,6 +256,20 @@ class BehaviorCensus:
             if alphabet is None:
                 return 0
             return alphabet.responses - max(alphabet.last_discovery, alphabet.turn_start)
+
+    def distinct(self, operation_label: str) -> int:
+        """Distinct features of one operation over all sources."""
+        with self._lock:
+            alphabet = self._alphabets.get(operation_label)
+            return 0 if alphabet is None else sum(len(features) for features in alphabet._features.values())
+
+    def was_accepted(self, operation_label: str) -> bool:
+        """Whether the operation has answered with a 2xx."""
+        with self._lock:
+            alphabet = self._alphabets.get(operation_label)
+            return alphabet is not None and any(
+                isinstance(status, int) and 200 <= status < 300 for status in alphabet._features.get("status", ())
+            )
 
     def counts(self) -> dict[str, BehaviorCounts]:
         with self._lock:
