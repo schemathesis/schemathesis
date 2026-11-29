@@ -55,6 +55,7 @@ def apply_report_options(reports: ReportsConfig, params: dict[str, Any]) -> None
         json_path=_file_name(params["report_json_path"]),
         wfc_path=_file_name(params["report_wfc_path"]),
         pytest_path=_file_name(params["report_pytest_path"]),
+        gitlab_path=_file_name(params["report_gitlab_path"]),
         allure_path=params["report_allure_path"],
         html_path=params["report_html_path"],
         directory=Path(params["report_directory"]),

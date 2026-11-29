@@ -23,18 +23,26 @@ if TYPE_CHECKING:
     from schemathesis.generation.case import Case
     from schemathesis.hooks import HookContext, HookDispatcher
     from schemathesis.reporting.allure import AllureWriter
+    from schemathesis.reporting.gitlab import GitLabReportWriter
     from schemathesis.reporting.har import HarWriter
     from schemathesis.reporting.html.writer import HtmlWriter
     from schemathesis.reporting.junitxml import JunitXmlWriter
     from schemathesis.reporting.vcr import VcrWriter
 
-    _ReportWriter: TypeAlias = VcrWriter | HarWriter | JunitXmlWriter | AllureWriter | HtmlWriter
+    ReportWriter: TypeAlias = VcrWriter | HarWriter | JunitXmlWriter | AllureWriter | HtmlWriter | GitLabReportWriter
 
 
 # Reports written during the run, as path -> format name, in the order they were opened.
 REPORT_LOCATIONS_KEY: pytest.StashKey[dict[Path, str]] = pytest.StashKey()
 # Listed in the order the CLI lists them.
-PYTEST_FORMATS = (ReportFormat.JUNIT, ReportFormat.VCR, ReportFormat.HAR, ReportFormat.ALLURE, ReportFormat.HTML)
+PYTEST_FORMATS = (
+    ReportFormat.JUNIT,
+    ReportFormat.VCR,
+    ReportFormat.HAR,
+    ReportFormat.GITLAB,
+    ReportFormat.ALLURE,
+    ReportFormat.HTML,
+)
 
 
 def remember_report_locations(
@@ -63,13 +71,13 @@ def open_writers(
     base_url: str | None,
     checks: list[str],
     started_at: float,
-) -> list[_ReportWriter]:
+) -> list[ReportWriter]:
     """Open a writer for every enabled report, closing the opened ones if a later one fails."""
     # Report files may go into a directory that does not exist yet, e.g. the default one in a fresh checkout.
     for format in (ReportFormat.VCR, ReportFormat.HAR, ReportFormat.JUNIT):
         if reports.get(format).enabled:
             path_of(format).parent.mkdir(parents=True, exist_ok=True)
-    writers: list[_ReportWriter] = []
+    writers: list[ReportWriter] = []
     try:
         if reports.vcr.enabled:
             from schemathesis.reporting.vcr import VcrWriter
@@ -113,6 +121,17 @@ def open_writers(
                     started_at=started_at,
                 )
             )
+        if reports.gitlab.enabled:
+            from schemathesis.reporting.gitlab import GitLabReportWriter
+
+            writers.append(
+                GitLabReportWriter(
+                    output=path_of(ReportFormat.GITLAB),
+                    config=output,
+                    preserve_bytes=reports.preserve_bytes,
+                    started_at=started_at,
+                )
+            )
     except Exception:
         for writer in writers:
             writer.close()
@@ -136,13 +155,14 @@ class PytestReportOutcome:
 
 
 def write_to_writers(
-    writers: list[_ReportWriter],
+    writers: list[ReportWriter],
     recorder: ScenarioRecorder,
     elapsed_sec: float,
     tags: list[str] | None = None,
     outcome: PytestReportOutcome | None = None,
     has_recorder: bool = True,
 ) -> None:
+    from schemathesis.reporting.gitlab import GitLabReportWriter
     from schemathesis.reporting.har import HarWriter
     from schemathesis.reporting.html.writer import HtmlWriter
     from schemathesis.reporting.junitxml import JunitXmlWriter
@@ -153,7 +173,7 @@ def write_to_writers(
     for writer in writers:
         if isinstance(writer, (JunitXmlWriter, HtmlWriter)):
             writer.write(recorder, elapsed_sec, status=status, message=message)
-        elif isinstance(writer, (VcrWriter, HarWriter)):
+        elif isinstance(writer, (VcrWriter, HarWriter, GitLabReportWriter)):
             if has_recorder:
                 writer.write(recorder)
         else:

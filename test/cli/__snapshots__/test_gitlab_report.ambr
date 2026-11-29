@@ -1,0 +1,127 @@
+# serializer version: 1
+# name: test_server_error_report
+  dict({
+    'scan': dict({
+      'analyzer': dict({
+        'id': 'schemathesis',
+        'name': 'Schemathesis',
+        'url': 'https://schemathesis.io',
+        'vendor': dict({
+          'name': 'Schemathesis',
+        }),
+        'version': 'VERSION',
+      }),
+      'end_time': 'TIMESTAMP',
+      'scanned_resources': list([
+        dict({
+          'method': 'GET',
+          'type': 'url',
+          'url': 'http://127.0.0.1:PORT/api/failure',
+        }),
+      ]),
+      'scanner': dict({
+        'id': 'schemathesis',
+        'name': 'Schemathesis',
+        'url': 'https://schemathesis.io',
+        'vendor': dict({
+          'name': 'Schemathesis',
+        }),
+        'version': 'VERSION',
+      }),
+      'start_time': 'TIMESTAMP',
+      'status': 'success',
+      'type': 'api_fuzzing',
+    }),
+    'version': '15.0.7',
+    'vulnerabilities': list([
+      dict({
+        'description': 'Server error',
+        'details': dict({
+          'reproduce': dict({
+            'lang': 'shell',
+            'name': 'Reproduce',
+            'type': 'code',
+            'value': 'curl -X GET http://127.0.0.1:PORT/api/failure',
+          }),
+        }),
+        'evidence': dict({
+          'request': dict({
+            'body': '',
+            'headers': list([
+              dict({
+                'name': 'User-Agent',
+                'value': 'VOLATILE',
+              }),
+              dict({
+                'name': 'Accept-Encoding',
+                'value': 'VOLATILE',
+              }),
+              dict({
+                'name': 'Accept',
+                'value': '*/*',
+              }),
+              dict({
+                'name': 'Connection',
+                'value': 'keep-alive',
+              }),
+              dict({
+                'name': 'X-Schemathesis-TestCaseId',
+                'value': 'VOLATILE',
+              }),
+            ]),
+            'method': 'GET',
+            'url': 'http://127.0.0.1:PORT/api/failure',
+          }),
+          'response': dict({
+            'body': '500: Internal Server Error',
+            'headers': list([
+              dict({
+                'name': 'server',
+                'value': 'VOLATILE',
+              }),
+              dict({
+                'name': 'date',
+                'value': 'VOLATILE',
+              }),
+              dict({
+                'name': 'content-type',
+                'value': 'text/html; charset=utf-8',
+              }),
+              dict({
+                'name': 'content-length',
+                'value': '26',
+              }),
+              dict({
+                'name': 'connection',
+                'value': 'close',
+              }),
+            ]),
+            'reason_phrase': 'INTERNAL SERVER ERROR',
+            'status_code': 500,
+          }),
+          'source': dict({
+            'id': 'not_a_server_error',
+            'name': 'Server error',
+          }),
+          'summary': 'Server error',
+        }),
+        'id': 'ID',
+        'identifiers': list([
+          dict({
+            'name': 'not_a_server_error',
+            'type': 'schemathesis_check',
+            'value': 'not_a_server_error',
+          }),
+        ]),
+        'location': dict({
+          'hostname': 'http://127.0.0.1:PORT',
+          'method': 'GET',
+          'param': '',
+          'path': '/api/failure',
+        }),
+        'name': 'Server error',
+        'severity': 'Unknown',
+      }),
+    ]),
+  })
+# ---

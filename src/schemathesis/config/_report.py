@@ -20,6 +20,7 @@ class ReportFormat(StrEnum):
     JSON = "json"
     WFC = "wfc"
     PYTEST = "pytest"
+    GITLAB = "gitlab"
     ALLURE = "allure"
     HTML = "html"
 
@@ -33,6 +34,7 @@ class ReportFormat(StrEnum):
             self.JSON: "JSON",
             self.WFC: "WFC",
             self.PYTEST: "pytest",
+            self.GITLAB: "GitLab",
             self.ALLURE: "Allure",
             self.HTML: "HTML",
         }[self]
@@ -47,6 +49,7 @@ class ReportFormat(StrEnum):
             self.JSON: "json",
             self.WFC: "json",
             self.PYTEST: "py",
+            self.GITLAB: "json",
             # Directory output, no file extension
             self.ALLURE: "",
             self.HTML: "",
@@ -86,6 +89,7 @@ class ReportsConfig(DiffBase):
     json: ReportConfig
     wfc: ReportConfig
     pytest: ReportConfig
+    gitlab: ReportConfig
     allure: ReportConfig
     html: ReportConfig
     _timestamp: str
@@ -102,6 +106,7 @@ class ReportsConfig(DiffBase):
         json: ReportConfig | None = None,
         wfc: ReportConfig | None = None,
         pytest: ReportConfig | None = None,
+        gitlab: ReportConfig | None = None,
         allure: ReportConfig | None = None,
         html: ReportConfig | None = None,
     ) -> None:
@@ -114,6 +119,7 @@ class ReportsConfig(DiffBase):
         self.json = json or ReportConfig()
         self.wfc = wfc or ReportConfig()
         self.pytest = pytest or ReportConfig()
+        self.gitlab = gitlab or ReportConfig()
         self.allure = allure or ReportConfig()
         self.html = html or ReportConfig()
         self._timestamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%SZ")
@@ -130,6 +136,7 @@ class ReportsConfig(DiffBase):
             json=ReportConfig.from_dict(data.get("json", {})),
             wfc=ReportConfig.from_dict(data.get("wfc", {})),
             pytest=ReportConfig.from_dict(data.get("pytest", {})),
+            gitlab=ReportConfig.from_dict(data.get("gitlab", {})),
             allure=ReportConfig.from_dict(data.get("allure", {})),
             html=ReportConfig.from_dict(data.get("html", {})),
         )._mark_source_keys(data)
@@ -145,6 +152,7 @@ class ReportsConfig(DiffBase):
         json_path: str | None = None,
         wfc_path: str | None = None,
         pytest_path: str | None = None,
+        gitlab_path: str | None = None,
         allure_path: str | None = None,
         html_path: str | None = None,
         directory: Path = DEFAULT_REPORT_DIRECTORY,
@@ -159,6 +167,7 @@ class ReportsConfig(DiffBase):
             ReportFormat.JSON: json_path,
             ReportFormat.WFC: wfc_path,
             ReportFormat.PYTEST: pytest_path,
+            ReportFormat.GITLAB: gitlab_path,
             ReportFormat.ALLURE: allure_path,
             ReportFormat.HTML: html_path,
         }

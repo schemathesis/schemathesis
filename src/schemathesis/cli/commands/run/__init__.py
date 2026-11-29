@@ -55,6 +55,7 @@ from schemathesis.cli.options import (
     REPORT,
     REPORT_ALLURE_PATH,
     REPORT_DIR,
+    REPORT_GITLAB_PATH,
     REPORT_HAR_PATH,
     REPORT_HTML_PATH,
     REPORT_JSON_PATH,
@@ -161,6 +162,7 @@ OBJECT_LEVEL_AUTHORIZATION_GUIDE = "https://schemathesis.readthedocs.io/en/stabl
 @grouped_option(*REPORT_JSON_PATH.args, **REPORT_JSON_PATH.kwargs)
 @grouped_option(*REPORT_WFC_PATH.args, **REPORT_WFC_PATH.kwargs)
 @grouped_option(*REPORT_PYTEST_PATH.args, **REPORT_PYTEST_PATH.kwargs)
+@grouped_option(*REPORT_GITLAB_PATH.args, **REPORT_GITLAB_PATH.kwargs)
 @grouped_option(*REPORT_ALLURE_PATH.args, **REPORT_ALLURE_PATH.kwargs)
 @grouped_option(*REPORT_HTML_PATH.args, **REPORT_HTML_PATH.kwargs)
 @grouped_option(*REPORT_PRESERVE_BYTES.args, **REPORT_PRESERVE_BYTES.kwargs)

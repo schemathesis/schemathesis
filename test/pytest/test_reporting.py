@@ -4,7 +4,9 @@ from xml.etree import ElementTree
 
 import pytest
 
-from test.apps.catalog.openapi import basic
+from schemathesis.core.failures import AuthScenario, IgnoredAuth
+from schemathesis.engine.recorder import ScenarioRecorder
+from schemathesis.pytest.xdist import deserialize_recorder, serialize_recorder
 from test.pytest.utils import allure_outcomes, make_pytest_outcome_test
 from test.utils import allure_results, load_json_or_fail, load_yaml_or_fail
 
@@ -892,14 +894,128 @@ def test_api(case):
     ) == ({"GET /failure": ("failure", "ST101, ST103")}, {f"{api.base_url}/api/failure"})
 
 
-def test_junit_report_keeps_parametrized_and_stateful_results(ctx, testdir):
-    api = ctx.openapi.serve(basic.failure_and_linked_get_server_error())
-    report_path = str(testdir.tmpdir.join("report.xml"))
+@pytest.mark.parametrize(
+    ("scenario", "weaknesses"),
+    [
+        (AuthScenario.NO_AUTH, (("cwe", "306"), ("owasp", "API2:2023"))),
+        (AuthScenario.INVALID_AUTH, (("cwe", "1390"), ("owasp", "API2:2023"))),
+    ],
+    ids=["no-auth", "invalid-auth"],
+)
+def test_failure_weaknesses_survive_xdist_transport(case_factory, scenario, weaknesses):
+    recorder = ScenarioRecorder(label="GET /users")
+    case = case_factory()
+    recorder.record_case(parent_id=None, case=case, transition=None, is_transition_applied=False)
+    failure = IgnoredAuth(operation="GET /users", message="", scenario=scenario, case_id=case.id)
+    recorder.record_check_failure(name="ignored_auth", case_id=case.id, code_sample="curl", failure=failure)
+
+    restored, _ = deserialize_recorder(serialize_recorder(recorder, 0.0))
+
+    [check] = restored.checks[case.id]
+    assert check.failure_info.failure.weaknesses == weaknesses
+
+
+# The test sends requests with its own client, as tests using an async client do.
+@pytest.mark.parametrize("xdist", [False, True], ids=["in-process", "xdist"])
+def test_gitlab_report_written_via_config(testdir, ctx, xdist):
+    api = ctx.openapi.apps.failure()
+    report_path = str(testdir.tmpdir.join("report.json"))
     _make_xdist_test(
         ctx,
         testdir,
         f"""
-schema.config.reports.update(junit_path=r"{report_path}")
+import requests
+
+schema.config.reports.update(gitlab_path=r"{report_path}")
+
+@schema.parametrize()
+@settings(max_examples=1)
+def test_api(case):
+    response = requests.request(**case.as_transport_kwargs(), data=b"\\xff\\xfe")
+    case.validate_response(schemathesis.Response.from_any(response))
+""",
+        base_url=api.base_url,
+        paths=api.spec["paths"],
+    )
+    args = ("-n", "2") if xdist else ()
+    testdir.runpytest(*args)
+
+    report = load_json_or_fail(report_path)
+    assert [
+        (
+            v["identifiers"][0]["value"],
+            v["location"]["method"],
+            v["location"]["path"],
+            v["location"]["param"],
+            v["evidence"]["request"]["body"],
+        )
+        for v in report["vulnerabilities"]
+    ] == [("not_a_server_error", "GET", "/api/failure", "", "<BINARY>")]
+
+
+@pytest.mark.parametrize("xdist", [False, True], ids=["in-process", "xdist"])
+def test_gitlab_report_ignored_auth_identifiers_match_across_modes(ctx, testdir, xdist):
+    api = ctx.openapi.apps.bearer_auth_ignored()
+    report_path = str(testdir.tmpdir.join("report.json"))
+    testdir.makepyfile(
+        f"""
+import schemathesis
+from hypothesis import settings
+from schemathesis.specs.openapi.checks import ignored_auth
+
+schema = schemathesis.openapi.from_url("{api.schema_url}")
+schema.config.update(base_url="{api.base_url}")
+schema.config.reports.update(gitlab_path=r"{report_path}")
+
+@schema.parametrize()
+@settings(max_examples=1)
+def test_api(case):
+    case.call_and_validate(headers={{"Authorization": "Bearer valid"}}, checks=[ignored_auth])
+"""
+    )
+    args = ("-n", "2") if xdist else ()
+    testdir.runpytest(*args)
+
+    [vulnerability] = load_json_or_fail(report_path)["vulnerabilities"]
+    assert (
+        [(i["type"], i["value"]) for i in vulnerability["identifiers"]],
+        vulnerability["severity"],
+    ) == (
+        [("schemathesis_check", "ignored_auth"), ("cwe", "306"), ("owasp", "API2:2023")],
+        "Critical",
+    )
+
+
+@pytest.mark.parametrize("xdist", [False, True], ids=["in-process", "xdist"])
+def test_gitlab_report_written_for_stateful_test(ctx, testdir, xdist):
+    api = ctx.openapi.apps.linked_get_server_error()
+    report_path = str(testdir.tmpdir.join("report.json"))
+    testdir.makepyfile(
+        f"""
+import requests
+import schemathesis
+
+schema = schemathesis.openapi.from_url("{api.schema_url}")
+schema.config.update(base_url="{api.base_url}")
+schema.config.reports.update(gitlab_path=r"{report_path}")
+
+class Workflow(schema.as_state_machine()):
+    def call(self, case, **kwargs):
+        return schemathesis.Response.from_any(requests.request(**case.as_transport_kwargs()))
+
+TestCase = Workflow.TestCase
+"""
+    )
+    args = ("-n", "2", "--dist=load") if xdist else ()
+    testdir.runpytest(*args)
+
+    assert {
+        (v["location"]["method"], v["location"]["path"]) for v in load_json_or_fail(report_path)["vulnerabilities"]
+    } == {("GET", "/api/items/{item_id}")}
+
+
+MIXED_SUITE = """
+schema.config.reports.update({report})
 
 @schema.include(path="/api/failure").parametrize()
 @settings(max_examples=1)
@@ -907,7 +1023,16 @@ def test_api(case):
     case.call_and_validate()
 
 TestCase = schema.include(path_regex="^/api/items").as_state_machine().TestCase
-""",
+"""
+
+
+def test_junit_report_keeps_parametrized_and_stateful_results(ctx, testdir):
+    api = ctx.openapi.apps.failure_and_linked_get_server_error()
+    report_path = str(testdir.tmpdir.join("report.xml"))
+    _make_xdist_test(
+        ctx,
+        testdir,
+        MIXED_SUITE.format(report=f'junit_path=r"{report_path}"'),
         base_url=api.base_url,
         paths=api.spec["paths"],
     )
@@ -952,33 +1077,6 @@ def test_failure(case):
     assert _junit_outcomes(report_path) == {"GET /api/success": ("failure", "ST101")}
 
 
-def test_har_report_keeps_stateful_calls_out_of_later_parametrized_tests(ctx, testdir):
-    api = ctx.openapi.serve(basic.linked_get_server_error())
-    har_path = str(testdir.tmpdir.join("report.har"))
-    _make_xdist_test(
-        ctx,
-        testdir,
-        f"""
-schema.config.reports.update(har_path=r"{har_path}")
-
-TestCase = schema.as_state_machine().TestCase
-
-@schema.include(method="GET").parametrize()
-@settings(max_examples=1)
-def test_api(case):
-    pass
-""",
-        base_url=api.base_url,
-        paths=api.spec["paths"],
-    )
-    testdir.runpytest().assert_outcomes(passed=1, failed=1)
-
-    assert [
-        (entry["request"]["method"], entry["request"]["url"].removeprefix(api.base_url))
-        for entry in load_json_or_fail(har_path)["log"]["entries"]
-    ] == [("POST", "/api/items"), ("GET", "/api/items/1")]
-
-
 def test_reports_without_allure_extra(ctx, testdir):
     api = ctx.openapi.apps.failure()
     report_path = str(testdir.tmpdir.join("report.xml"))
@@ -1004,3 +1102,54 @@ def test_api(case):
     testdir.runpytest_subprocess("-p", "no:allure_pytest").assert_outcomes(failed=1)
 
     assert _junit_outcomes(report_path) == {"GET /api/failure": ("failure", "ST101")}
+
+
+@pytest.mark.parametrize("xdist", [False, True], ids=["in-process", "xdist"])
+def test_gitlab_report_keeps_parametrized_and_stateful_findings(ctx, testdir, xdist):
+    api = ctx.openapi.apps.failure_and_linked_get_server_error()
+    report_path = str(testdir.tmpdir.join("report.json"))
+    _make_xdist_test(
+        ctx,
+        testdir,
+        MIXED_SUITE.format(report=f'gitlab_path=r"{report_path}"'),
+        base_url=api.base_url,
+        paths=api.spec["paths"],
+    )
+    args = ("-n", "2", "--dist=load") if xdist else ()
+    testdir.runpytest(*args).assert_outcomes(failed=2)
+
+    assert sorted(
+        (v["location"]["method"], v["location"]["path"], v["identifiers"][0]["value"])
+        for v in load_json_or_fail(report_path)["vulnerabilities"]
+    ) == [
+        ("GET", "/api/failure", "not_a_server_error"),
+        ("GET", "/api/items/{item_id}", "not_a_server_error"),
+        ("GET", "/api/items/{item_id}", "status_code_conformance"),
+    ]
+
+
+def test_har_report_keeps_stateful_calls_out_of_later_parametrized_tests(ctx, testdir):
+    api = ctx.openapi.apps.linked_get_server_error()
+    har_path = str(testdir.tmpdir.join("report.har"))
+    _make_xdist_test(
+        ctx,
+        testdir,
+        f"""
+schema.config.reports.update(har_path=r"{har_path}")
+
+TestCase = schema.as_state_machine().TestCase
+
+@schema.include(method="GET").parametrize()
+@settings(max_examples=1)
+def test_api(case):
+    pass
+""",
+        base_url=api.base_url,
+        paths=api.spec["paths"],
+    )
+    testdir.runpytest().assert_outcomes(passed=1, failed=1)
+
+    assert [
+        (entry["request"]["method"], entry["request"]["url"].removeprefix(api.base_url))
+        for entry in load_json_or_fail(har_path)["log"]["entries"]
+    ] == [("POST", "/api/items"), ("GET", "/api/items/1")]

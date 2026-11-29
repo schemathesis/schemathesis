@@ -5,6 +5,7 @@
 ### :rocket: Added
 
 - `classify_call_outcome` hook for telling business-rule refusals from validation errors by response body. [#5549](https://github.com/schemathesis/schemathesis/issues/5549)
+- GitLab security report via `--report gitlab`, `--report-gitlab-path` or `[reports.gitlab]`.
 - `ctx.send` for custom checks sending extra requests, shown in reports and reproduction steps.
 
 ### :wrench: Changed

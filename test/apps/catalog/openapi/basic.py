@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from functools import partial
 
 from fastapi import FastAPI
 from flask import jsonify, request
@@ -12,6 +13,7 @@ from test.apps.runtime import OpenAPIApp
 
 _BASIC_AUTH_SCHEME = {"securitySchemes": {"basicAuth": {"type": "http", "scheme": "basic"}}}
 _API_KEY_SCHEME = {"securitySchemes": {"api_key": {"type": "apiKey", "name": "X-Token", "in": "header"}}}
+_BEARER_AUTH_SCHEME = {"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}}
 _HEISEN_AUTH_SCHEME = {"securitySchemes": {"heisenAuth": {"type": "http", "scheme": "basic"}}}
 
 
@@ -96,6 +98,15 @@ def flaky() -> OpenAPIApp:
 def ignored_auth() -> OpenAPIApp:
     # Declares heisenAuth, but the handler ignores it, so the `ignored_auth` check fires.
     return flask_app(schemas.ignored_auth(), handlers.register_ignored_auth, components=_HEISEN_AUTH_SCHEME)
+
+
+def bearer_auth_ignored(*, anonymous_status: int) -> OpenAPIApp:
+    # Any bearer token deletes the item; a request without one gets `anonymous_status`.
+    return flask_app(
+        schemas.bearer_auth_ignored(),
+        partial(handlers.register_bearer_auth_ignored, anonymous_status=anonymous_status),
+        components=_BEARER_AUTH_SCHEME,
+    )
 
 
 def linked_get_server_error() -> OpenAPIApp:

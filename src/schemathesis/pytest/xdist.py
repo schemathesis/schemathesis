@@ -40,11 +40,8 @@ if TYPE_CHECKING:
     from schemathesis.core.spec import SchemaMetadata
     from schemathesis.engine.recorder import ScenarioRecorder
     from schemathesis.generation.meta import CaseMetadata
+    from schemathesis.pytest.reporting import ReportWriter
     from schemathesis.reporting.allure import AllureWriter
-    from schemathesis.reporting.har import HarWriter
-    from schemathesis.reporting.html.writer import HtmlWriter
-    from schemathesis.reporting.junitxml import JunitXmlWriter
-    from schemathesis.reporting.vcr import VcrWriter
 
 # Test report attribute carrying a worker's serialized records to the controller
 _RECORDS_ATTRIBUTE = "_schemathesis_records"
@@ -65,13 +62,25 @@ class _MimeProxy:
         self.mime_type = mime_type
 
 
+class _OperationProxy:
+    """Operation location fields a report writer needs on the controller."""
+
+    __slots__ = ("full_path", "location_param")
+
+    def __init__(self, full_path: str, location_param: str) -> None:
+        self.full_path = full_path
+        self.location_param = location_param
+
+
 class _CaseMetaProxy:
-    """Controller-side case stand-in with only generation metadata; full cases do not serialize across processes."""
+    """Controller-side case stand-in: generation metadata, method and operation location, not a full case."""
 
-    __slots__ = ("meta",)
+    __slots__ = ("meta", "method", "operation")
 
-    def __init__(self, meta: CaseMetadata | None) -> None:
+    def __init__(self, meta: CaseMetadata | None, method: str, operation: _OperationProxy) -> None:
         self.meta = meta
+        self.method = method
+        self.operation = operation
 
 
 def serialize_recorder(
@@ -137,10 +146,14 @@ def serialize_recorder(
             for check in check_list
         ]
 
-    cases: dict[str, dict | None] = {}
+    cases: dict[str, dict] = {}
     for case_id, case_node in recorder.cases.items():
-        meta = case_node.value.meta if case_node.value is not None else None
-        cases[case_id] = meta.to_dict() if meta is not None else None
+        case = case_node.value
+        cases[case_id] = {
+            "meta": case.meta.to_dict() if case.meta is not None else None,
+            "method": case.method,
+            "operation": {"full_path": case.operation.full_path, "location_param": case.operation.location_param},
+        }
 
     serialized_calls: list[dict] = []
     for call in allure_calls or []:
@@ -240,6 +253,7 @@ def deserialize_recorder(data: dict) -> tuple[ScenarioRecorder, float]:
                     message=failure_data["message"],
                     case_id=failure_data["case_id"],
                     severity=Severity(failure_data["severity"]),
+                    weaknesses=tuple((pair[0], pair[1]) for pair in failure_data.get("weaknesses", ())),
                 )
                 failure_info: CheckFailureInfo | None = CheckFailureInfo(
                     code_sample=info["code_sample"],
@@ -249,13 +263,16 @@ def deserialize_recorder(data: dict) -> tuple[ScenarioRecorder, float]:
                 failure_info = None
             recorder.record_check_node(case_id, CheckNode(name=check["name"], status=status, failure_info=failure_info))
 
-    for case_id, meta_data in data["cases"].items():
+    for case_id, case_data in data["cases"].items():
+        meta_data = case_data["meta"]
         meta = CaseMetadata.from_dict(meta_data) if meta_data is not None else None
         recorder.record_case_node(
             case_id,
             CaseNode(
-                # proxy holds only metadata, not a full Case
-                value=_CaseMetaProxy(meta),  # type: ignore[arg-type]
+                # A stand-in, not a full Case
+                value=_CaseMetaProxy(  # type: ignore[arg-type]
+                    meta, case_data["method"], _OperationProxy(**case_data["operation"])
+                ),
                 parent_id=None,
                 transition=None,
                 is_transition_applied=False,
@@ -316,7 +333,7 @@ def _serialize_writer_config(schema: SchemaMetadata) -> dict:
 
 def _open_writers_from_config(
     writer_config: dict, pytest_config: pytest.Config, *, started_at: float, suffix: str | None = None
-) -> list[VcrWriter | HarWriter | JunitXmlWriter | AllureWriter | HtmlWriter]:
+) -> list[ReportWriter]:
     """Open report writers on the controller using serialized writer configuration."""
     raw = writer_config["sanitization"]
     output = OutputConfig(
@@ -336,11 +353,7 @@ def _open_writers_from_config(
     reports = ReportsConfig(
         directory=writer_config["directory"],
         preserve_bytes=writer_config["preserve_bytes"],
-        vcr=_rc(ReportFormat.VCR),
-        har=_rc(ReportFormat.HAR),
-        junit=_rc(ReportFormat.JUNIT),
-        allure=_rc(ReportFormat.ALLURE),
-        html=_rc(ReportFormat.HTML),
+        **{report_format.value: _rc(report_format) for report_format in PYTEST_FORMATS},
     )
     return open_writers(
         pytest_config,
@@ -467,9 +480,7 @@ def _outcome_from_record(record: dict) -> PytestReportOutcome | None:
     return PytestReportOutcome(Status[raw_status], record.get("message"))
 
 
-def _replay_allure_calls(
-    writers: list[VcrWriter | HarWriter | JunitXmlWriter | AllureWriter | HtmlWriter], calls: list[dict]
-) -> None:
+def _replay_allure_calls(writers: list[ReportWriter], calls: list[dict]) -> None:
     """Apply the Allure calls a worker captured during a test to the Allure reports."""
     if not calls:
         return

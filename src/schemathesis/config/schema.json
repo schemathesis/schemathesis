@@ -65,6 +65,9 @@
         "pytest": {
           "$ref": "#/$defs/ReportConfig"
         },
+        "gitlab": {
+          "$ref": "#/$defs/ReportConfig"
+        },
         "allure": {
           "$ref": "#/$defs/ReportConfig"
         },

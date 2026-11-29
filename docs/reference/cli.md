@@ -525,7 +525,7 @@ These options control the reporting and output format of test results:
 !!! note ""
 
     **Type**: `Comma-separated list`  
-    **Possible values**: `junit`, `vcr`, `har`, `ndjson`, `json`, `wfc`, `pytest`, `allure`, `html`  
+    **Possible values**: `junit`, `vcr`, `har`, `ndjson`, `json`, `wfc`, `pytest`, `gitlab`, `allure`, `html`  
 
     Generate test reports in specified formats as a comma-separated list.
 
@@ -628,6 +628,22 @@ These options control the reporting and output format of test results:
 
     ```console
     $ st run openapi.yaml --report-pytest-path ./test_regressions.py
+    ```
+
+#### `--report-gitlab-path FILENAME`
+
+!!! note ""
+
+    **Type**: `String`
+
+    Custom path for a [GitLab security report](https://docs.gitlab.com/user/application_security/api_fuzzing/). Each failing check on an operation becomes one vulnerability in the merge request widget and the Vulnerability Report (GitLab Ultimate).
+
+    Each vulnerability shows a curl command that reproduces it and links a HAR file with the full exchange. Schemathesis writes the HAR files next to the report, into a directory named after it: `gl-api-fuzzing-report/` for `gl-api-fuzzing-report.json`, `<name>.assets/` for a path without an extension. The report links them when `CI_JOB_URL` and `CI_PROJECT_DIR` are set, as they are in GitLab CI jobs.
+
+    Three checks report a CWE identifier and a severity: `ignored_auth` when the API accepts the request, `object_level_authorization` and `use_after_free`. The first two also report an OWASP identifier. Other findings have `Unknown` severity.
+
+    ```console
+    $ st run openapi.yaml --report-gitlab-path ./gl-api-fuzzing-report.json
     ```
 
 #### `--report-allure-path DIRECTORY`

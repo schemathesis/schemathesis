@@ -367,6 +367,10 @@ class BaseSchema(Mapping):
         """Whether the schema's filters leave `operation` out."""
         return not self.filter_set.applies_to(operation)
 
+    # Distinguishes operations that share one HTTP location in security reports.
+    def get_location_param(self, operation: APIOperation) -> str:
+        return ""
+
     @property
     def base_path(self) -> str:
         """Path of the configured `base_url`, else the schema's declared base path; always ends with `/`."""
@@ -1104,6 +1108,10 @@ class APIOperation(Generic[P, R, S, SchemaT]):
     @property
     def full_path(self) -> str:
         return self.schema.get_full_path(self.path)
+
+    @property
+    def location_param(self) -> str:
+        return self.schema.get_location_param(self)
 
     @property
     def tags(self) -> list[str] | None:

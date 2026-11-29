@@ -162,8 +162,8 @@ def test_ignored_auth_replay(ctx, cli, tmp_path, snapshot_cli):
 
 @pytest.mark.parametrize(
     "option",
-    ["--report=har", "--report=vcr", "--report=pytest", "--report=wfc", "--auth-wfc=auth.json"],
-    ids=["har", "vcr", "pytest", "wfc", "auth-wfc"],
+    ["--report=har", "--report=vcr", "--report=pytest", "--report=wfc", "--report=gitlab", "--auth-wfc=auth.json"],
+    ids=["har", "vcr", "pytest", "wfc", "gitlab", "auth-wfc"],
 )
 def test_http_only_options_refused(cli, tmp_path, snapshot_cli, option):
     (tmp_path / "auth.json").write_text(
