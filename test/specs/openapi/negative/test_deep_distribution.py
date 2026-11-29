@@ -9,9 +9,9 @@ from hypothesis import Phase
 
 import schemathesis
 from schemathesis.core.jsonschema import _is_valid_uuid
-from schemathesis.engine.events import ScenarioFinished
 from schemathesis.generation.meta import FuzzingPhaseData
 from test.apps.catalog.openapi import nested
+from test.apps.fragments import schemas
 from test.utils import run_given
 
 
@@ -34,29 +34,19 @@ def test_deep_leaf_bug_detected_via_negative_fuzzing(ctx, cli, snapshot_cli):
 
 
 def test_negative_fuzzing_spreads_mutations_across_depths_and_operators(ctx):
-    # An early stop leaves too few mutations for every depth and for heterogeneous cases, so the whole budget runs.
-    api = ctx.openapi.apps.deep_leaf_bug()
-    schema = schemathesis.openapi.from_url(api.schema_url)
-    schema.config.seed = 42
-    schema.config.generation.update(modes=[schemathesis.GenerationMode.NEGATIVE])
-    schema.config.phases.examples.enabled = False
-    schema.config.phases.coverage.enabled = False
-    schema.config.phases.stateful.enabled = False
-    schema.config.update(continue_on_failure=True)
-    schema.config.phases.fuzzing.generation.update(max_examples=500)
-
+    schema = ctx.openapi.load_schema(
+        schemas.deep_leaf_bug(), components={"schemas": schemas.deep_leaf_bug_components()}
+    )
+    operation = schema["/api/deep_leaf_bug"]["POST"]
     per_depth: Counter[int] = Counter()
     operator_sets: list[set[str]] = []
-    for event in schemathesis.engine.from_schema(schema).execute():
-        if not isinstance(event, ScenarioFinished):
-            continue
-        for case_node in event.recorder.cases.values():
-            case = case_node.value
-            if case.meta is None:
-                continue
-            data = case.meta.phase.data
-            if not isinstance(data, FuzzingPhaseData):
-                continue
+
+    @run_given(
+        case=operation.as_strategy(generation_mode=schemathesis.GenerationMode.NEGATIVE), max_examples=500, seed=42
+    )
+    def test(case):
+        data = case.meta.phase.data
+        if isinstance(data, FuzzingPhaseData):
             for mutation in data.mutations:
                 per_depth[len(mutation.path)] += 1
             operators = {mutation.operator for mutation in data.mutations}

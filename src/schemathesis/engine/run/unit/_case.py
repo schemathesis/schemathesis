@@ -19,6 +19,7 @@ from schemathesis.engine.errors import (
     build_code_sample,
 )
 from schemathesis.engine.recorder import ResponseOutcome, ScenarioRecorder
+from schemathesis.engine.run import PhaseName
 from schemathesis.engine.run.outcomes import is_positive_case
 from schemathesis.engine.supervisor import SchedulingDirective
 from schemathesis.generation import metrics
@@ -67,6 +68,17 @@ def detect_outage(exc: Exception, case: Case, ctx: EngineContext, recorder: Scen
     return outage
 
 
+# Responses in a row that show nothing new before an operation's fuzzing ends for this turn.
+MAX_REPEATING_RESPONSES = 30
+
+
+def _responses_repeat(ctx: EngineContext, scenario: Scenario) -> bool:
+    return (
+        scenario.phase == PhaseName.FUZZING
+        and ctx.behaviors.repeating(scenario.operation.label) >= MAX_REPEATING_RESPONSES
+    )
+
+
 def run_one_case(
     *,
     case: Case,
@@ -79,6 +91,8 @@ def run_one_case(
     try:
         # A slice may be shorter than one case; let the first case through so a selected operation shows something.
         if ctx.is_operation_slice_expired and scenario.recorder.interactions:
+            raise BudgetExpired
+        if _responses_repeat(ctx, scenario):
             raise BudgetExpired
         # Read the stop reason once: a second clock read could pass the deadline and fake an interrupt.
         raise_if_stopped(ctx.stop_reason)

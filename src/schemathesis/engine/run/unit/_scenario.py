@@ -89,6 +89,8 @@ def start_scenario(
         continue_on_failure=failed_before or ctx.config.continue_on_failure_for(operation=operation),
         failed_before=failed_before,
     )
+    if phase == PhaseName.FUZZING:
+        ctx.behaviors.start_turn(operation.label)
     _checkpoint_error_feedback(ctx)
     return scenario
 

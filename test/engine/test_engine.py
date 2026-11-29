@@ -2557,9 +2557,9 @@ def test_max_time_stops_reserving_once_stateful_proves_idle(ctx, app_runner):
         modes=[GenerationMode.POSITIVE],
         phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
     )
-    fuzzing = stream.find_all(events.PhaseStarted, phase=lambda phase: phase.name == PhaseName.FUZZING)
+    stateful = stream.find_all(events.PhaseStarted, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING)
 
-    assert len(fuzzing) <= 3, len(fuzzing)
+    assert len(stateful) == 1, len(stateful)
 
 
 def test_max_time_stateful_suite_with_no_time_left_is_not_a_pass(ctx, app_runner):
@@ -2697,3 +2697,47 @@ def test_fuzzing_does_not_copy_values_between_fields(ctx):
 
     bodies = [request.json() for request in api.requests if request.path == "/notes"]
     assert [body for body in bodies if body["title"] == body["text"] and len(set(body["title"])) > 1] == []
+
+
+def serve_items(ctx):
+    app, spec = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        }
+    )
+
+    @app.route("/items")
+    def items():
+        return flask.jsonify({})
+
+    return ctx.openapi.serve(OpenAPIApp(spec=spec, server=app))
+
+
+def fuzz_items(api, *, max_time=None):
+    return EventStream(
+        schemathesis.openapi.from_url(api.schema_url),
+        phases=[PhaseName.FUZZING],
+        modes=[GenerationMode.POSITIVE],
+        max_examples=100,
+        max_time=max_time,
+        seed=1,
+    ).execute()
+
+
+def test_fuzzing_stops_once_responses_repeat(ctx):
+    api = serve_items(ctx)
+    fuzz_items(api)
+    assert len([request for request in api.requests if request.path == "/items"]) == 31
+
+
+def test_fuzzing_stopped_once_responses_repeat_runs_again_in_the_next_turn(ctx):
+    api = serve_items(ctx)
+    stream = fuzz_items(api, max_time=1)
+    sent = [len(event.recorder.interactions) for event in stream.find_all(events.ScenarioFinished)]
+    assert len(sent) > 1
+    assert all(sent)

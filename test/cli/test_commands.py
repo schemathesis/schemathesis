@@ -988,8 +988,12 @@ def test_headers_conformance_valid(ctx, cli):
 
 def test_continue_on_failure(ctx, cli):
     api = ctx.openapi.apps.multiple_failures()
-    result = cli.run_and_assert(api.schema_url, "--continue-on-failure", exit_code=ExitCode.TESTS_FAILED)
-    assert "117 generated" in result.stdout
+
+    def generated(*flags):
+        result = cli.run_and_assert(api.schema_url, "--seed=1", *flags, exit_code=ExitCode.TESTS_FAILED)
+        return int(re.search(r"(\d+) generated", result.stdout).group(1))
+
+    assert generated("--continue-on-failure") > generated()
 
 
 @pytest.mark.snapshot(replace_reproduce_with=False)

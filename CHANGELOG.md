@@ -7,6 +7,10 @@
 - `classify_call_outcome` hook for telling business-rule refusals from validation errors by response body. [#5549](https://github.com/schemathesis/schemathesis/issues/5549)
 - `ctx.send` for custom checks sending extra requests, shown in reports and reproduction steps.
 
+### :wrench: Changed
+
+- Fuzzing of an operation ending after 30 responses in a row with nothing new.
+
 ### :bug: Fixed
 
 - Invalid positive arrays in the coverage phase for `allOf` splitting `contains` from `minContains` or `maxContains`.
