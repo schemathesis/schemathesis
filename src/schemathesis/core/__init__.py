@@ -48,6 +48,8 @@ class SpecificationFeature(enum.StrEnum):
     OPERATION_DICTIONARIES = "operation_dictionaries"
     # Recording HTTP/1.1 exchanges in HAR, VCR, WFC and pytest reports.
     HTTP_REPORTS = "http_reports"
+    # Counting what hooks find in responses as behaviors of each operation.
+    BEHAVIOR_SOURCES = "behavior_sources"
     # Describing REST endpoints in Web Fuzzing Commons reports.
     WFC_REPORTS = "wfc_reports"
     # Sending values that hooks suggest for request parameters while tests run.
@@ -108,6 +110,7 @@ _FEATURES: dict[SpecificationKind, frozenset[SpecificationFeature]] = {
             SpecificationFeature.HTTP_REPORTS,
             SpecificationFeature.WFC_REPORTS,
             SpecificationFeature.SUGGESTIONS,
+            SpecificationFeature.BEHAVIOR_SOURCES,
         }
     ),
     SpecificationKind.GRAPHQL: frozenset(
@@ -118,6 +121,7 @@ _FEATURES: dict[SpecificationKind, frozenset[SpecificationFeature]] = {
             SpecificationFeature.OPERATION_DICTIONARIES,
             SpecificationFeature.HTTP_REPORTS,
             SpecificationFeature.SUGGESTIONS,
+            SpecificationFeature.BEHAVIOR_SOURCES,
         }
     ),
     SpecificationKind.GRPC: frozenset(

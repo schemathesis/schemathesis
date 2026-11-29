@@ -139,6 +139,11 @@ def test_before_call_propagates_pytest_outcomes(outcome, expected):
         dispatch_before_call(dispatcher, context=HookContext(), case=object(), kwargs={})
 
 
+def test_behavior_source_needs_a_loaded_schema():
+    with pytest.raises(RuntimeError, match="`add_behavior_source` needs a loaded schema"):
+        HookContext().add_behavior_source("branch", limit=8, features=lambda exchange: [])
+
+
 @pytest.mark.hypothesis_nested
 @pytest.mark.usefixtures("global_hook")
 def test_global_query_hook(ctx):

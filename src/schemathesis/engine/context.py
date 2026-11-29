@@ -137,7 +137,7 @@ class EngineContext:
         self.outcome_cache = {}
         self.health = HealthState()
         self.server = ServerMonitor(health=self.health)
-        self.behaviors = BehaviorCensus()
+        self.behaviors = BehaviorCensus(sources=schema.behavior_sources)
         self.link_calibration = LinkCalibrationState() if schema.config.phases.stateful.link_calibration else None
         self.observations = observations
         self._thread_local = threading.local()
@@ -206,7 +206,9 @@ class EngineContext:
         self.behaviors.record(
             operation_label=case.operation.label,
             exchange=Exchange(
-                response=response, query_parameters=frozenset(name for name in case.query if name in declared)
+                case=case,
+                response=response,
+                query_parameters=frozenset(name for name in case.query if name in declared),
             ),
         )
 

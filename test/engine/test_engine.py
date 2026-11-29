@@ -591,6 +591,21 @@ def test_internal_exceptions(ctx):
     ]
 
 
+def test_behavior_source_added_again_on_the_next_run(ctx):
+    api = ctx.openapi.apps.success()
+    schema = schemathesis.openapi.from_url(api.schema_url)
+
+    @schemathesis.hook
+    def setup(context, schema):
+        context.add_behavior_source("branch", limit=8, features=lambda case, response: ["seen"])
+
+    for _ in range(2):
+        stream = execute(schema, max_examples=1)
+        stream.assert_no_errors()
+        summary = stream.find(events.EngineFinished).payload
+        assert summary.behaviors["GET /api/success"].sources["hooks:branch"].distinct == 1
+
+
 def test_positive_data_acceptance_multipart_binary(ctx, app_runner):
     # `format: binary` fields hold raw bytes the JSON Schema validator cannot accept.
     app, _ = ctx.openapi.make_flask_app(
