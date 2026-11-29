@@ -662,6 +662,28 @@ def test_positive_form_fields_are_never_null(ctx, media_type, version, field):
     assert [case.body for case in iter_cases(operation, GenerationMode.POSITIVE)] == [{"a": 1}]
 
 
+@pytest.mark.parametrize(
+    ("version", "schema"),
+    [
+        ("3.1.0", {"anyOf": [{"type": "integer", "enum": [1]}, {"type": "null"}]}),
+        ("3.1.0", {"type": ["integer", "null"], "enum": [1, None]}),
+        ("3.0.2", {"type": "integer", "minimum": 1, "maximum": 1, "nullable": True}),
+    ],
+    ids=["any-of", "type-list", "nullable"],
+)
+def test_positive_path_parameters_are_never_null(ctx, version, schema):
+    # A path segment has no spelling for null: the text "null" is a string.
+    operation = ctx.openapi.load_operation(
+        "GET /items/{a}",
+        {
+            "parameters": [{"name": "a", "in": "path", "required": True, "schema": schema}],
+            "responses": {"200": {"description": "OK"}},
+        },
+        version=version,
+    )
+    assert {case.path_parameters["a"] for case in iter_cases(operation, GenerationMode.POSITIVE)} == {"1"}
+
+
 def test_with_example_openapi_3(ctx):
     schema = build_schema(
         ctx,

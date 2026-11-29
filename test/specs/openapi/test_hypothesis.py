@@ -2912,6 +2912,32 @@ def test_positive_form_fields_are_never_null(ctx, media_type, version, body):
     assert any("a" in body for body in bodies)
 
 
+@pytest.mark.parametrize(
+    ("version", "schema"),
+    [
+        ("3.1.0", {"anyOf": [{"type": "integer"}, {"type": "null"}]}),
+        ("3.1.0", {"type": ["integer", "null"]}),
+        ("3.0.2", {"type": "boolean", "nullable": True}),
+        ("3.1.0", {"enum": ["x", None]}),
+        ("3.1.0", {"$ref": "#/components/schemas/Nullable"}),
+    ],
+    ids=["any-of", "type-list", "nullable", "enum", "ref"],
+)
+def test_positive_path_parameters_are_never_null(ctx, version, schema):
+    # A path segment has no spelling for null: the text "null" is a string.
+    operation = ctx.openapi.load_operation(
+        "GET /items/{a}",
+        {
+            "parameters": [{"name": "a", "in": "path", "required": True, "schema": schema}],
+            "responses": {"200": {"description": "OK"}},
+        },
+        version=version,
+        components={"schemas": {"Nullable": {"anyOf": [{"type": "integer"}, {"type": "null"}]}}},
+    )
+    values = [case.path_parameters["a"] for case in generate_many(operation.as_strategy(), 10)]
+    assert [value for value in values if value in (None, "null")] == []
+
+
 def test_path_parameter_space_encoded_in_url(ctx):
     # GH-4252: a space in a path segment must reach the wire as "%20", never "+"
     schema = ctx.openapi.load_schema(
@@ -2935,9 +2961,13 @@ def test_percent_encoded_base_url_reserved_char_preserved(ctx):
     assert url == "http://localhost/api-v2/%3Fsource=http:/hydramovies.com/api-v2/current-Movie-Data.csv&imdb_id=0"
 
 
-@pytest.mark.parametrize("expected", ["null", "true", "false"])
-def test_parameters_jsonified(ctx, expected):
-    # GH-1166: `None`, `True` and `False` in path or query serialize as JSON literals.
+@pytest.mark.parametrize(
+    ("expected", "locations"),
+    [("null", ["query"]), ("true", ["path", "query"]), ("false", ["path", "query"])],
+    ids=["null", "true", "false"],
+)
+def test_parameters_jsonified(ctx, expected, locations):
+    # GH-1166: `None`, `True` and `False` serialize as JSON literals; positive path segments are never `None`.
     operation = ctx.openapi.load_operation(
         "GET /foo/{param_path}",
         {
@@ -2957,8 +2987,8 @@ def test_parameters_jsonified(ctx, expected):
 
     @run_given(case=strategy, max_examples=1)
     def test(case):
-        assume(case.path_parameters["param_path"] == expected)
-        assume(case.query["param_query"] == expected)
+        values = {"path": case.path_parameters["param_path"], "query": case.query["param_query"]}
+        assume(all(values[location] == expected for location in locations))
 
 
 @pytest.mark.parametrize("version", ["2.0", "3.0.2"])
