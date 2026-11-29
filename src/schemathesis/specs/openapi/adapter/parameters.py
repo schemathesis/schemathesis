@@ -1522,6 +1522,9 @@ class OpenApiParameter(OpenApiComponent):
 
     def _build_schema(self, *, optimize: bool) -> JsonSchema:
         schema = super()._build_schema(optimize=optimize)
+        # A path segment has no spelling for null: the text "null" is a string. A `content` parameter sends JSON.
+        if "schema" in self.definition and self.location is ParameterLocation.PATH:
+            schema = _without_null(schema)
         bounds = self.wire_bounds
         if bounds and isinstance(schema, dict):
             schema = {**schema, **bounds}
