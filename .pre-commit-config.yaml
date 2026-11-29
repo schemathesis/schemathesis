@@ -32,7 +32,7 @@ repos:
         additional_dependencies: [shellcheck-py==0.11.0.1]
 
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: v1.32.0
+    rev: v1.33.1
     hooks:
       - id: zizmor
         # Offline keeps the hook deterministic; online audits would need a GitHub token.
