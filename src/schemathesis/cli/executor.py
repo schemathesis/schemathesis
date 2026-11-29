@@ -13,6 +13,7 @@ import click
 from schemathesis.cli.commands.fuzz.handlers.output import FuzzOutputHandler
 from schemathesis.cli.commands.run.handlers.base import EventHandler
 from schemathesis.cli.commands.run.handlers.crashes import CrashHandler
+from schemathesis.cli.commands.run.handlers.gitlab import GitLabReportHandler
 from schemathesis.cli.commands.run.handlers.har import HarHandler
 from schemathesis.cli.commands.run.handlers.html import HtmlReportHandler
 from schemathesis.cli.commands.run.handlers.junitxml import JunitXMLHandler
@@ -44,6 +45,7 @@ _REPORT_HANDLER_FORMATS: dict[type[EventHandler], ReportFormat] = {
     JsonReportHandler: ReportFormat.JSON,
     WfcReportHandler: ReportFormat.WFC,
     PytestReportHandler: ReportFormat.PYTEST,
+    GitLabReportHandler: ReportFormat.GITLAB,
     HtmlReportHandler: ReportFormat.HTML,
 }
 try:
@@ -119,6 +121,10 @@ def initialize_report_handlers(
         (ReportFormat.JSON, JsonReportHandler),
         (ReportFormat.WFC, WfcReportHandler),
         (ReportFormat.PYTEST, PytestReportHandler),
+        (
+            ReportFormat.GITLAB,
+            lambda path: GitLabReportHandler(path, config.output, preserve_bytes=config.reports.preserve_bytes),
+        ),
     )
     for report_format, make_handler in file_reports:
         if config.reports.get(report_format).enabled:

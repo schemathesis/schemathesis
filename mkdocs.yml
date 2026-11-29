@@ -19,6 +19,7 @@ nav:
       - Object-Level Authorization: guides/object-level-authorization.md
       - guides/schema-conformance.md
       - guides/cicd.md
+      - GitLab Security Dashboard: guides/gitlab.md
       - Baseline: guides/baseline.md
       - HTML Report: guides/html-report.md
       - Allure Integration: guides/allure.md

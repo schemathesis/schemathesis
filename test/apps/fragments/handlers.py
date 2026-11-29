@@ -146,6 +146,14 @@ def register_ignored_auth(app: Flask) -> None:
         return jsonify({"has_auth": "Authorization" in request.headers})
 
 
+def register_bearer_auth_ignored(app: Flask, *, anonymous_status: int) -> None:
+    @app.route("/api/bearer_auth_ignored/<int:item_id>", methods=["DELETE"])
+    def bearer_auth_ignored_endpoint(item_id: int) -> Any:
+        if "Authorization" not in request.headers:
+            return "", anonymous_status
+        return "", 204
+
+
 def register_linked_get_server_error(app: Flask) -> None:
     @app.route("/api/items", methods=["POST"])
     def create_item() -> Any:

@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from schemathesis.schemas import BaseSchema
 
 GRPC_HTTP_REPORTS_MESSAGE = (
-    "HAR, VCR, WFC and pytest reports describe HTTP/1.1 requests and are not available for gRPC targets"
+    "HAR, VCR, WFC, pytest and GitLab reports describe HTTP/1.1 requests and are not available for gRPC targets"
 )
 GRPC_WFC_AUTH_MESSAGE = (
     "Web Fuzzing Commons authentication (`--auth-wfc`, `[auth.wfc]`) is not available for gRPC targets"
@@ -54,7 +54,7 @@ WFC_REPORT_MESSAGE = "WFC reports describe REST endpoints and are only available
 _REPORT_FEATURES: tuple[tuple[SpecificationFeature, tuple[ReportFormat, ...], str], ...] = (
     (
         SpecificationFeature.HTTP_REPORTS,
-        (ReportFormat.HAR, ReportFormat.VCR, ReportFormat.WFC, ReportFormat.PYTEST),
+        (ReportFormat.HAR, ReportFormat.VCR, ReportFormat.WFC, ReportFormat.PYTEST, ReportFormat.GITLAB),
         GRPC_HTTP_REPORTS_MESSAGE,
     ),
     (SpecificationFeature.WFC_REPORTS, (ReportFormat.WFC,), WFC_REPORT_MESSAGE),

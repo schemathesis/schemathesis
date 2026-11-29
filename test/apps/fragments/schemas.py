@@ -204,6 +204,18 @@ def ignored_auth() -> dict[str, Any]:
     }
 
 
+def bearer_auth_ignored() -> dict[str, Any]:
+    return {
+        "/api/bearer_auth_ignored/{id}": {
+            "delete": {
+                "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                "security": [{"bearer": []}],
+                "responses": {"204": {"description": "Deleted"}, "401": {"description": "Unauthorized"}},
+            }
+        }
+    }
+
+
 def linked_get_server_error() -> dict[str, Any]:
     return {
         "/api/items": {

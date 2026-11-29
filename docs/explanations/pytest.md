@@ -51,7 +51,7 @@ test.py::test_api[DELETE /users/{id}] PASSED
 | [`baseline`](../guides/baseline.md) | Not read; every failure fails the test |
 | [`rate-limit = "auto"`](../reference/configuration.md#rate-limit) | No wait or retry on `429`; a fixed limit such as `"100/m"` applies |
 | [`--generation-maximize`](../guides/targeted.md#target-a-metric-in-pytest) | Not applied; call `hypothesis.target()` in the test |
-| `ndjson`, `json` and `wfc` reports | Not written; pytest writes `junit`, `vcr`, `har`, `allure` and `html` |
+| `ndjson`, `json` and `wfc` reports | Not written; pytest writes `junit`, `vcr`, `har`, `gitlab`, `allure` and `html` |
 | [Crash files](../guides/crash-reproduction.md) for `schemathesis replay` | Not written; the failure output includes a `curl` command to reproduce the case |
 
 ## The Case Object

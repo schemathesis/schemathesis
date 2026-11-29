@@ -548,6 +548,13 @@ REPORT_PYTEST_PATH = OptionSpec(
     is_eager=True,
 )
 
+REPORT_GITLAB_PATH = OptionSpec(
+    "--report-gitlab-path",
+    help="Custom path for the GitLab security report JSON file",
+    type=click.File("w", encoding="utf-8"),
+    is_eager=True,
+)
+
 REPORT_ALLURE_PATH = OptionSpec(
     "--report-allure-path",
     help="Directory for Allure result files",

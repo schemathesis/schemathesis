@@ -409,6 +409,11 @@ class GraphQLSchema(BaseSchema):
     def _case_media_type(self, operation: APIOperation, body: Body, media_type: str | None) -> str | None:
         return media_type or "application/json"
 
+    # Every GraphQL operation is sent as `POST` to one endpoint; its label names it.
+    @override
+    def get_location_param(self, operation: APIOperation) -> str:
+        return operation.label
+
     @override
     def get_tags(self, operation: APIOperation) -> list[str] | None:
         return None

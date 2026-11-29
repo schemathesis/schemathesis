@@ -421,7 +421,14 @@ class UseAfterFree(Failure):
         title: str | None = None,
         case_id: str | None = None,
     ) -> None:
-        super().__init__(operation=operation, title=title, message=message, case_id=case_id, severity=Severity.CRITICAL)
+        super().__init__(
+            operation=operation,
+            title=title,
+            message=message,
+            case_id=case_id,
+            severity=Severity.CRITICAL,
+            weaknesses=(("cwe", "672"),),
+        )
         self.free = free
         self.usage = usage
         self.deleted_case_id = deleted_case_id
@@ -486,7 +493,14 @@ class ObjectLevelAuthorizationViolation(Failure):
         title: str | None = None,
         case_id: str | None = None,
     ) -> None:
-        super().__init__(operation=operation, title=title, message=message, case_id=case_id, severity=Severity.CRITICAL)
+        super().__init__(
+            operation=operation,
+            title=title,
+            message=message,
+            case_id=case_id,
+            severity=Severity.CRITICAL,
+            weaknesses=(("cwe", "639"), ("owasp", "API1:2023")),
+        )
         self.owner = owner
         self.peer = peer
         self.owner_case_id = owner_case_id

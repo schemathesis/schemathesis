@@ -103,6 +103,15 @@ class OpenAPIApps:
     def ignored_auth(self) -> OpenAPIServer:
         return _start(self.parent, openapi_basic.ignored_auth())
 
+    def bearer_auth_ignored(self, *, anonymous_status: int = 204) -> OpenAPIServer:
+        return _start(self.parent, openapi_basic.bearer_auth_ignored(anonymous_status=anonymous_status))
+
+    def linked_get_server_error(self) -> OpenAPIServer:
+        return _start(self.parent, openapi_basic.linked_get_server_error())
+
+    def failure_and_linked_get_server_error(self) -> OpenAPIServer:
+        return _start(self.parent, openapi_basic.failure_and_linked_get_server_error())
+
     def upload_file(self) -> OpenAPIServer:
         return _start(self.parent, openapi_basic.upload_file())
 

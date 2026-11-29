@@ -98,6 +98,10 @@ api-tests:
       - schemathesis-report/
 ```
 
+### GitLab security dashboard
+
+To show findings in GitLab merge requests and the Vulnerability Report, see [GitLab Security Dashboard](gitlab.md).
+
 ## Using Configuration Files
 
 Create `schemathesis.toml` to avoid repeating options and maintain consistent settings:

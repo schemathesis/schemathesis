@@ -58,7 +58,13 @@ from schemathesis.pytest._lifecycle import (
 )
 from schemathesis.pytest._subtests import HAS_CORE_SUBTESTS, is_subtest_report
 from schemathesis.pytest.control_flow import fail_on_no_matches
-from schemathesis.pytest.reporting import PytestReportOutcome, open_writers, write_report_locations, write_to_writers
+from schemathesis.pytest.reporting import (
+    PYTEST_FORMATS,
+    PytestReportOutcome,
+    open_writers,
+    write_report_locations,
+    write_to_writers,
+)
 from schemathesis.pytest.warnings import (
     emit_schema_warnings,
     emit_unserializable_payload_warning,
@@ -74,17 +80,11 @@ if TYPE_CHECKING:
     from schemathesis.config import ReportsConfig
     from schemathesis.core.spec import SchemaMetadata
     from schemathesis.engine.recorder import ScenarioRecorder
-    from schemathesis.pytest.reporting import PytestReportDispatcher
-    from schemathesis.reporting.allure import AllureCallBuffer, AllureHookForwarder, AllureWriter
-    from schemathesis.reporting.har import HarWriter
-    from schemathesis.reporting.html.writer import HtmlWriter
-    from schemathesis.reporting.junitxml import JunitXmlWriter
-    from schemathesis.reporting.vcr import VcrWriter
+    from schemathesis.pytest.reporting import PytestReportDispatcher, ReportWriter
+    from schemathesis.reporting.allure import AllureCallBuffer, AllureHookForwarder
     from schemathesis.schemas import BaseSchema
 
-_CASSETTE_KEY: pytest.StashKey[
-    dict[int, tuple[PytestReportDispatcher, list[VcrWriter | HarWriter | JunitXmlWriter | AllureWriter | HtmlWriter]]]
-] = pytest.StashKey()
+_CASSETTE_KEY: pytest.StashKey[dict[int, tuple[PytestReportDispatcher, list[ReportWriter]]]] = pytest.StashKey()
 _ALLURE_FORWARDER_KEY: pytest.StashKey[AllureHookForwarder] = pytest.StashKey()
 _ALLURE_BUFFER_KEY: pytest.StashKey[AllureCallBuffer] = pytest.StashKey()
 _REPORT_OUTCOME_KEY: pytest.StashKey[PytestReportOutcome] = pytest.StashKey()
@@ -511,12 +511,10 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def _has_reports(reports: ReportsConfig) -> bool:
-    return any(report.enabled for report in (reports.vcr, reports.har, reports.junit, reports.allure, reports.html))
+    return any(reports.get(report_format).enabled for report_format in PYTEST_FORMATS)
 
 
-def _open_writers(
-    schema: SchemaMetadata, pytest_config: pytest.Config
-) -> list[VcrWriter | HarWriter | JunitXmlWriter | AllureWriter | HtmlWriter]:
+def _open_writers(schema: SchemaMetadata, pytest_config: pytest.Config) -> list[ReportWriter]:
     from schemathesis.reporting._command import get_command_representation
     from schemathesis.reporting.html.build import enabled_checks
 
@@ -543,7 +541,7 @@ def _writers_key(schema: SchemaMetadata) -> int:
 
 def _ensure_writer_entry(
     config: pytest.Config, schema: SchemaMetadata
-) -> tuple[PytestReportDispatcher, list[VcrWriter | HarWriter | JunitXmlWriter | AllureWriter | HtmlWriter]] | None:
+) -> tuple[PytestReportDispatcher, list[ReportWriter]] | None:
     """The dispatcher and report writers shared by this schema's tests, created by the first test that needs them."""
     from schemathesis.pytest.reporting import PytestReportDispatcher
 
@@ -562,7 +560,7 @@ def _ensure_writer_entry(
 
 def _register_allure_forwarder(
     label: str,
-    writers: Sequence[VcrWriter | HarWriter | JunitXmlWriter | AllureWriter | HtmlWriter | AllureCallBuffer],
+    writers: Sequence[ReportWriter | AllureCallBuffer],
 ) -> AllureHookForwarder | None:
     import allure_commons
 
@@ -646,7 +644,7 @@ def _write_pytest_result(
     label: str,
     tags: list[str] | None,
     dispatcher: PytestReportDispatcher,
-    writers: list[VcrWriter | HarWriter | JunitXmlWriter | AllureWriter | HtmlWriter],
+    writers: list[ReportWriter],
     outcome: PytestReportOutcome,
     allure_buffer: AllureCallBuffer | None,
 ) -> None:
