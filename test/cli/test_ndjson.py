@@ -822,6 +822,103 @@ def test_behavior_counts_include_stateful_responses(cli, ctx, ndjson_path):
     assert set(recorded) == {"POST /users/", "GET /users/{user_id}", "PATCH /users/{user_id}"}
 
 
+BRANCH_SOURCE = """
+@schemathesis.extension("branches")
+class Branches:
+    def __init__(self, settings):
+        pass
+
+    def setup(self, context, schema):
+        context.add_behavior_source(
+            "branch",
+            limit=8,
+            features=lambda case, response: [(case.operation.label, *response.headers.get("x-branch", []))],
+        )
+"""
+FAILING_SOURCE = """
+@schemathesis.hook
+def setup(context, schema):
+    def features(case, response):
+        raise ValueError("Unreadable")
+
+    context.add_behavior_source("broken", limit=8, features=features)
+"""
+UNWRITABLE_SOURCE = """
+@schemathesis.hook
+def setup(context, schema):
+    context.add_behavior_source("objects", limit=8, features=lambda case, response: [object()])
+"""
+
+
+def serve_branches(ctx):
+    return serve_numbered_responses(
+        ctx, {"type": "integer"}, lambda index: Response("{}", headers={"X-Branch": "even" if index % 2 else "odd"})
+    )
+
+
+def test_behavior_counts_from_extension_source(cli, ctx, ndjson_path):
+    cli.run_openapi_app(
+        serve_branches(ctx),
+        f"--report-ndjson-path={ndjson_path}",
+        "--max-examples=10",
+        "--phases=fuzzing",
+        "--mode=positive",
+        "--seed=1",
+        hooks=ctx.write_pymodule(BRANCH_SOURCE),
+    )
+    behaviors, _ = load_behaviors(ndjson_path)
+    assert behaviors["GET /api/items"]["sources"]["branches:branch"] == {
+        "distinct": 2,
+        "singletons": 0,
+        "doubletons": 0,
+        "discovering": 0,
+        "discoveries": [1, 2],
+    }
+
+
+@pytest.mark.parametrize("source", [FAILING_SOURCE, UNWRITABLE_SOURCE], ids=["raises", "unwritable-features"])
+def test_behavior_source_failing_on_a_response_leaves_other_sources(cli, ctx, ndjson_path, source):
+    result = cli.run_openapi_app(
+        serve_branches(ctx),
+        f"--report-ndjson-path={ndjson_path}",
+        "--max-examples=10",
+        "--phases=fuzzing",
+        "--mode=positive",
+        "--seed=1",
+        hooks=ctx.write_pymodule(source),
+    )
+    assert result.exit_code == 0, result.stdout
+    behaviors, scenarios = load_behaviors(ndjson_path)
+    assert behaviors == {
+        "GET /api/items": {
+            "responses": len(scenarios),
+            "sources": {"status": SEEN_EVERY_TIME, "parameters": SEEN_EVERY_TIME},
+        }
+    }
+
+
+def test_behavior_source_from_a_hook_named_like_a_built_in(cli, ctx, ndjson_path):
+    hooks = ctx.write_pymodule(
+        """
+@schemathesis.hook
+def setup(context, schema):
+    context.add_behavior_source("status", limit=8, features=lambda case, response: ["seen"])
+"""
+    )
+    cli.run_openapi_app(
+        serve_branches(ctx),
+        f"--report-ndjson-path={ndjson_path}",
+        "--max-examples=10",
+        "--phases=fuzzing",
+        "--mode=positive",
+        "--seed=1",
+        hooks=hooks,
+    )
+    behaviors, _ = load_behaviors(ndjson_path)
+    sources = behaviors["GET /api/items"]["sources"]
+    assert sources["hooks:status"] == sources["status"] == SEEN_EVERY_TIME
+
+
 def test_writer_thread_error_is_reraised():
     def fail():
         raise RuntimeError("Something went wrong")

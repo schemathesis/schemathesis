@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 from collections import defaultdict
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Hashable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum, unique
@@ -14,6 +14,7 @@ import jsonschema_rs
 from schemathesis.config import ConfigError, SchemathesisConfig
 from schemathesis.config._parameters import validate_binding_key
 from schemathesis.core import SpecificationFeature
+from schemathesis.core.behaviors import BehaviorFeature, Exchange, Source, is_writable
 from schemathesis.core.errors import HookExecutionError, format_exception
 from schemathesis.core.jsonschema.types import JsonSchemaObject
 from schemathesis.core.marks import Mark
@@ -91,6 +92,31 @@ class HookContext:
             operation = self.operation.label
         source = _extension_name(self._hook) if self._hook is not None else None
         self._schema.suggestions.add(schemas, source=source or HOOKS_SOURCE, operation=operation, parameter=parameter)
+
+    def add_behavior_source(
+        self, name: str, *, limit: int, features: Callable[[Case, Response], Iterable[BehaviorFeature]]
+    ) -> None:
+        # Counts up to `limit` distinct features per operation. A feature is a string, number, boolean, `None` or a
+        # tuple of these; a response on which `features` raises or returns anything else adds none.
+        # The source is named `<extension>:<name>`, or `hooks:<name>` outside an extension; adding it again replaces it.
+        if self._schema is None:
+            raise RuntimeError(
+                "`add_behavior_source` needs a loaded schema; `before_load_schema` runs before there is one"
+            )
+        specification = self._schema.specification
+        if not specification.supports_feature(SpecificationFeature.BEHAVIOR_SOURCES):
+            raise ValueError(f"`add_behavior_source` does not work with {specification.name} yet")
+        owner = _extension_name(self._hook) if self._hook is not None else None
+
+        def read(exchange: Exchange) -> Iterable[Hashable]:
+            # A hook's mistake must not stop the run; that response adds nothing for this source.
+            try:
+                found = set(features(exchange.case, exchange.response))
+            except Exception:
+                return ()
+            return found if all(map(is_writable, found)) else ()
+
+        self._schema.behavior_sources.add(Source(name=f"{owner or HOOKS_SOURCE}:{name}", limit=limit, features=read))
 
 
 def to_filterable_hook(dispatcher: HookDispatcher) -> Callable:

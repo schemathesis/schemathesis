@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from schemathesis.checks import CheckContext
     from schemathesis.config import GenerationConfig, ProjectConfig
     from schemathesis.core import Body, Specification
+    from schemathesis.core.behaviors import BehaviorSources
     from schemathesis.core.error_feedback import ErrorFeedbackStore
     from schemathesis.core.error_feedback.store import Observation
     from schemathesis.core.errors import InvalidSchema
@@ -44,6 +45,7 @@ class SchemaMetadata(Protocol):
     raw_schema: JsonSchemaObject
     location: str | None
     suggestions: Suggestions
+    behavior_sources: BehaviorSources
     app: object
     raise_app_exceptions: bool
 

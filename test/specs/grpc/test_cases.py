@@ -55,6 +55,11 @@ def test_suggest_is_not_available(schema):
         HookContext(operation=operation).suggest({"const": "x"}, parameter="body.name")
 
 
+def test_behavior_sources_are_not_available(schema):
+    with pytest.raises(ValueError, match="`add_behavior_source` does not work with gRPC yet"):
+        HookContext(schema=schema).add_behavior_source("branch", limit=8, features=lambda case, response: [])
+
+
 def test_case_shape(schema):
     case = generate_many(schema["types.Types"]["Legacy"].as_strategy(), 1)[0]
     assert (

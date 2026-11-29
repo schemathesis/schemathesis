@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from schemathesis.core.transport import Response
+    from schemathesis.generation.case import Case
 
 # Deeper values are not descended into.
 MAX_DEPTH = 8
@@ -35,12 +36,15 @@ NUMBERS = re.compile(r"(?<!\w)-?\d+|\d+")
 WHITESPACE = re.compile(r"\s+")
 
 Path = tuple[str, ...]
+# What a hook may report as a feature: values a report can write as JSON.
+BehaviorFeature = str | int | float | bool | None | tuple["BehaviorFeature", ...]
 
 
 @dataclass(slots=True)
 class Exchange:
     """What one request and its response tell about the operation."""
 
+    case: Case
     response: Response
     # Declared query parameters the request carried.
     query_parameters: frozenset[str]
@@ -119,6 +123,29 @@ SOURCES = (
 )
 
 
+class BehaviorSources:
+    """Built-in sources and the ones hooks add."""
+
+    __slots__ = ("all", "_lock")
+
+    def __init__(self) -> None:
+        # Replaced as a whole on each addition, so a reader never sees it change mid-iteration.
+        self.all: tuple[Source, ...] = SOURCES
+        self._lock = threading.Lock()
+
+    def add(self, source: Source) -> None:
+        """Add a source, replacing the one with the same name: a reused schema runs its setup hooks again."""
+        with self._lock:
+            self.all = (*(existing for existing in self.all if existing.name != source.name), source)
+
+
+def is_writable(feature: object) -> bool:
+    """Whether a feature can be written to a report as JSON."""
+    if feature is None or isinstance(feature, (str, int, float)):
+        return True
+    return isinstance(feature, tuple) and all(map(is_writable, feature))
+
+
 @dataclass(slots=True)
 class _Seen:
     # Responses containing the feature.
@@ -158,10 +185,10 @@ class BehaviorAlphabet:
     responses: int = 0
     _features: dict[str, dict[Hashable, _Seen]] = field(default_factory=dict)
 
-    def record(self, exchange: Exchange) -> None:
+    def record(self, found: dict[Source, set[Hashable]]) -> None:
         self.responses += 1
-        for source in SOURCES:
-            self.add(source.name, source.features(exchange), limit=source.limit)
+        for source, features in found.items():
+            self.add(source.name, features, limit=source.limit)
 
     def add(self, source: str, features: Iterable[Hashable], *, limit: int) -> None:
         """Count the features one source found in the latest response."""
@@ -200,12 +227,15 @@ class BehaviorAlphabet:
 class BehaviorCensus:
     """Behavior alphabets of every operation that received a response."""
 
+    sources: BehaviorSources = field(default_factory=BehaviorSources)
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _alphabets: dict[str, BehaviorAlphabet] = field(default_factory=dict)
 
     def record(self, *, operation_label: str, exchange: Exchange) -> None:
+        # Sources run outside the lock, so a slow one does not hold up other workers.
+        found = {source: set(source.features(exchange)) for source in self.sources.all}
         with self._lock:
-            self._alphabets.setdefault(operation_label, BehaviorAlphabet()).record(exchange)
+            self._alphabets.setdefault(operation_label, BehaviorAlphabet()).record(found)
 
     def counts(self) -> dict[str, BehaviorCounts]:
         with self._lock:

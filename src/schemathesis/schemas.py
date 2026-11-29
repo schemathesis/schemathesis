@@ -20,6 +20,7 @@ from schemathesis import transport
 from schemathesis.config import ConfigError, GenerationConfig, ProjectConfig, SanitizationConfig
 from schemathesis.core import NOT_SET, SCHEMATHESIS_TEST_CASE_HEADER, Body, NotSet, curl, media_types
 from schemathesis.core.adapter import OperationParameter, ResponsesContainer
+from schemathesis.core.behaviors import BehaviorSources
 from schemathesis.core.errors import IncorrectUsage, InvalidSchema, format_app_exception
 from schemathesis.core.failures import FailureGroup, ServerError
 from schemathesis.core.jsonschema.types import JsonSchemaObject
@@ -134,6 +135,7 @@ class BaseSchema(Mapping):
     auth: AuthStorage = field(default_factory=AuthStorage)
     test_function: Callable | None = None
     suggestions: Suggestions = field(default_factory=Suggestions)
+    behavior_sources: BehaviorSources = field(default_factory=BehaviorSources)
     # App identity + registry version the cached pool was built from.
     _constants_pool_cache: tuple[object, int, ConstantsPool] | None = field(
         init=False, default=None, repr=False, compare=False
@@ -490,6 +492,7 @@ class BaseSchema(Mapping):
             test_function=_test_function,
             filter_set=_filter_set,
             suggestions=self.suggestions,
+            behavior_sources=self.behavior_sources,
         )
         # Extraction imports the app and walks its modules; a clone shares the app, so it shares the result.
         cloned._constants_pool_cache = self._constants_pool_cache
