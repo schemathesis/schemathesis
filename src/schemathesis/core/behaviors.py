@@ -183,6 +183,10 @@ class BehaviorAlphabet:
     """Distinct features of the responses of one operation, by source."""
 
     responses: int = 0
+    # Number of the response that last contained a feature not seen before.
+    last_discovery: int = 0
+    # Number of the last response before the operation's current turn in the phase.
+    turn_start: int = 0
     _features: dict[str, dict[Hashable, _Seen]] = field(default_factory=dict)
 
     def record(self, found: dict[Source, set[Hashable]]) -> None:
@@ -201,6 +205,7 @@ class BehaviorAlphabet:
                 seen.count += 1
             elif len(seen_by_source) < limit:
                 seen_by_source[feature] = _Seen(count=1, first=self.responses)
+                self.last_discovery = self.responses
 
     def counts(self) -> BehaviorCounts:
         sources = {}
@@ -236,6 +241,21 @@ class BehaviorCensus:
         found = {source: set(source.features(exchange)) for source in self.sources.all}
         with self._lock:
             self._alphabets.setdefault(operation_label, BehaviorAlphabet()).record(found)
+
+    def start_turn(self, operation_label: str) -> None:
+        """Count repeating responses afresh: a later turn may send values learned since the last one."""
+        with self._lock:
+            alphabet = self._alphabets.get(operation_label)
+            if alphabet is not None:
+                alphabet.turn_start = alphabet.responses
+
+    def repeating(self, operation_label: str) -> int:
+        """Responses in the operation's current turn since one last showed a new feature."""
+        with self._lock:
+            alphabet = self._alphabets.get(operation_label)
+            if alphabet is None:
+                return 0
+            return alphabet.responses - max(alphabet.last_discovery, alphabet.turn_start)
 
     def counts(self) -> dict[str, BehaviorCounts]:
         with self._lock:

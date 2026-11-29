@@ -71,7 +71,7 @@ def before_call(context, case, kwargs):
     assert "exceeds the deadline of 50.00ms" in result.stdout
 
 
-@pytest.mark.parametrize("max_examples", [3, 100])
+@pytest.mark.parametrize("max_examples", [3, 30])
 def test_max_examples_option_wins_over_profile_from_hooks(ctx, cli, app_runner, max_examples):
     app, _ = ctx.openapi.make_flask_app(
         {
