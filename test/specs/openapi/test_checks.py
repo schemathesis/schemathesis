@@ -2874,6 +2874,53 @@ def test_negative_data_rejection_accepts_optional_form_fields_not_sent(ctx, app_
     assert negative_data_rejection(check_context(), response, case) is None
 
 
+PROFILE = {"type": "object", "properties": {"name": {"type": "string"}, "extension": {"type": "string"}}}
+
+
+@pytest.mark.parametrize(
+    ("schema", "declared", "media_type", "body", "reported"),
+    [
+        (PROFILE, MULTIPART, MULTIPART, [], False),
+        (PROFILE, MULTIPART, MULTIPART, False, False),
+        (PROFILE, MULTIPART, MULTIPART, None, False),
+        (PROFILE, MULTIPART, MULTIPART, 5138, False),
+        ({**PROFILE, "required": ["name"]}, MULTIPART, MULTIPART, [], True),
+        (PROFILE, "application/json", "application/json", [], True),
+        (PROFILE, "application/json", MULTIPART, [], True),
+        ({"type": "object", "properties": {"name": {"enum": [b"\x00"]}}}, MULTIPART, MULTIPART, [], True),
+    ],
+    ids=[
+        "array",
+        "boolean",
+        "null",
+        "integer",
+        "required-field",
+        "json",
+        "undeclared-media-type",
+        "yaml-binary-schema",
+    ],
+)
+def test_negative_data_rejection_reads_non_object_form_body_as_empty_form(
+    ctx, app_runner, schema, declared, media_type, body, reported
+):
+    app = Flask(__name__)
+    app.add_url_rule("/profile", "profile", lambda: ("", 200), methods=["PATCH"])
+    operation = ctx.openapi.load_operation(
+        "PATCH /profile",
+        {
+            "requestBody": {"required": True, "content": {declared: {"schema": schema}}},
+            "responses": {"200": {"description": "OK"}, "400": {"description": "Bad"}},
+        },
+        version="3.0.3",
+    )
+    case = operation.Case(
+        _meta=build_metadata(body=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
+        body=body,
+        media_type=media_type,
+    )
+    _assert_rejection(case, case.call(base_url=app_runner.openapi_url(app, path="")), reported=reported)
+
+
 ID_ITEMS = {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "integer"}}}}
 
 
@@ -6347,6 +6394,36 @@ def test_additional_properties_hint_ignores_blame_on_query_parameter(ctx, respon
     assert exc.value.message == (
         f"Valid data should have been accepted\nExpected: 2xx, 3xx, 401, 403, 404, 409, 429, 5xx{_EXTRA_PROPERTY_HINT}"
     )
+
+
+@pytest.mark.parametrize(
+    ("schema", "media_type", "body", "reported"),
+    [
+        ({"type": "array", "items": {"type": "integer"}}, "multipart/form-data", [], False),
+        ({"type": "array", "items": {"type": "integer"}}, "multipart/form-data", [1], False),
+        ({"type": "integer"}, "multipart/form-data", 1, False),
+        ({"type": "object", "properties": {"id": {"type": "integer"}}}, "multipart/form-data", {"id": 1}, True),
+        ({"type": "string", "format": "binary"}, "multipart/form-data", b"--B--\r\n", True),
+        ({"type": "array", "items": {"type": "integer"}}, "application/json", [1], True),
+        ({"type": "array", "items": {"type": "integer"}}, "multipart/mixed", [1], True),
+    ],
+    ids=["empty-array", "array", "scalar", "object", "raw-payload", "json", "unnamed-parts"],
+)
+def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_factory, schema, media_type, body, reported):
+    operation = ctx.openapi.load_operation(
+        "DELETE /bulk",
+        {
+            "requestBody": {"required": True, "content": {media_type: {"schema": schema}}},
+            "responses": {"200": {"description": "OK"}},
+        },
+    )
+    case = operation.Case(body=body, media_type=media_type, _meta=build_metadata())
+    response = _opaque_rejection(response_factory)
+    if reported:
+        with pytest.raises(RejectedPositiveData):
+            positive_data_acceptance(check_context(), response, case)
+    else:
+        assert positive_data_acceptance(check_context(), response, case) is None
 
 
 # An implicit flow has no token endpoint, so no operation is a credential grant.

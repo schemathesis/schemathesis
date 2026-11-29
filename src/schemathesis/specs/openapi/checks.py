@@ -379,10 +379,33 @@ def _body_negation_becomes_valid_after_serialization(response: Response, case: C
         not _is_stringifying_media_type(media_type)
         and not _form_body_is_valid_as_sent(response, case, media_type)
         and not _parts_body_is_valid_as_sent(response, case, media_type)
+        and not _unnamed_form_body_is_valid_as_sent(case, media_type)
     ):
         return False
 
     return not _has_other_negated_location(case, ParameterLocation.BODY)
+
+
+def _is_unnamed_form_body(case: Case) -> bool:
+    """Whether a `multipart/form-data` body has no named fields to send, e.g. a top-level array."""
+    # Bytes go out verbatim and may already be a complete form.
+    if case.body is NOT_SET or isinstance(case.body, (dict, bytes)) or case.media_type is None:
+        return False
+    return media_types.parse(case.media_type) == ("multipart", "form-data")
+
+
+def _unnamed_form_body_is_valid_as_sent(case: Case, media_type: str) -> bool:
+    """Whether a form body without named fields satisfies its schema as the empty form a server reads from it."""
+    if not _is_unnamed_form_body(case):
+        return False
+    body = case.operation.get_body_for_media_type(media_type)
+    if body is None:
+        return False
+    try:
+        return body.is_valid({})
+    except ValueError:
+        # A schema no validator loads, e.g. one holding YAML `!!binary` values, leaves validity unknown.
+        return False
 
 
 def _parts_body_is_valid_as_sent(response: Response, case: Case, media_type: str) -> bool:
@@ -1115,6 +1138,9 @@ def _openapi_positive_data_acceptance(ctx: CheckContext, response: Response, cas
             CallOutcome.UNREACHABLE,
             CallOutcome.CONFLICT,
         ):
+            return None
+        # The generated value never reaches the server, which reads an empty form instead.
+        if _is_unnamed_form_body(case):
             return None
         message = f"Valid data should have been accepted\nExpected: {', '.join(config.expected_statuses)}"
         hint = _additional_properties_hint(case, response)
