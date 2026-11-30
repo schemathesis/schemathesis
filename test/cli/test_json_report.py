@@ -255,7 +255,7 @@ def test_handler_error_mid_run_records_running_time(ctx, cli, json_path):
                 raise RuntimeError("oops")
 
     api = ctx.openapi.apps.success()
-    result = cli.main("run", api.schema_url, "--max-examples=1", f"--report-json-path={json_path}")
+    result = cli.run(api.schema_url, "--max-examples=1", f"--report-json-path={json_path}")
     report = load_report(json_path)
     assert (
         result.exit_code,
@@ -292,7 +292,7 @@ def after_load_schema(context, schema):
 """
     )
     api = ctx.openapi.apps.success()
-    result = cli.main("run", api.schema_url, f"--report-json-path={json_path}", hooks=module)
+    result = cli.run(api.schema_url, f"--report-json-path={json_path}", hooks=module)
     report = load_report(json_path)
     assert (result.exit_code, report["exit_code"], report["stop_reason"], report["errors"]) == (
         2,

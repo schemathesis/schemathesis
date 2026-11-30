@@ -672,8 +672,7 @@ def filter_body(context, body):
     )
     api = ctx.graphql.apps.books()
     assert (
-        cli.main(
-            "run",
+        cli.run(
             str(schema_file),
             f"--url={api.schema_url}",
             "--generation-graphql-allow-null=false",

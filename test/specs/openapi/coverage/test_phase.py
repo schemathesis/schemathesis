@@ -3173,8 +3173,7 @@ def test_negative_data_rejection(ctx, cli, snapshot_cli):
     )
     schema_path = ctx.openapi.write_schema(raw_schema["paths"])
     assert (
-        cli.main(
-            "run",
+        cli.run(
             str(schema_path),
             "-c",
             "negative_data_rejection",
@@ -3310,8 +3309,7 @@ def failed(ctx, response, case):
 """
     )
     assert (
-        cli.main(
-            "run",
+        cli.run(
             str(schema_path),
             "-c",
             "failed,unsupported_method",
@@ -3671,8 +3669,7 @@ def test_avoid_testing_unexpected_methods_in_cli(ctx, cli, snapshot_cli):
     schema_path = ctx.openapi.write_schema(raw_schema)
 
     assert (
-        cli.main(
-            "run",
+        cli.run(
             str(schema_path),
             "--checks=unsupported_method",
             f"--url={api.base_url}/api",
@@ -3916,8 +3913,7 @@ def test_missing_authorization(ctx, cli, snapshot_cli):
         securityDefinitions={"ApiKeyAuth": {"type": "apiKey", "name": "Authorization", "in": "header"}},
     )
     assert (
-        cli.main(
-            "run",
+        cli.run(
             str(schema_path),
             "-c",
             "not_a_server_error",
@@ -4014,8 +4010,7 @@ def test_unnecessary_auth_warning(ctx, cli, snapshot_cli):
         securityDefinitions={"Basic": {"type": "basic", "name": "Authorization", "in": "header"}},
     )
     assert (
-        cli.main(
-            "run",
+        cli.run(
             str(schema_path),
             f"--url={api.base_url}/api",
             "--header=Authorization: Basic dGVzdDp0ZXN0",

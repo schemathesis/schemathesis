@@ -91,8 +91,7 @@ def unique_test_cases(ctx, response, case):
 
 def run(ctx, cli, unique_hook, schema, base_url, hypothesis_max_examples, *args):
     schema_file = ctx.makefile(schema)
-    return cli.main(
-        "run",
+    return cli.run(
         str(schema_file),
         f"--url={base_url}",
         "-cunique_test_cases",
@@ -119,8 +118,7 @@ def test_cli(ctx, unique_hook, raw_schema, cli, hypothesis_max_examples, snapsho
 def test_cli_failure(ctx, unique_hook, cli, hypothesis_max_examples, snapshot_cli):
     api = ctx.openapi.apps.failure()
     assert (
-        cli.main(
-            "run",
+        cli.run(
             api.schema_url,
             "-cunique_test_cases",
             "-cnot_a_server_error",
@@ -149,8 +147,7 @@ def test_unique_inputs_replays_cached_failure_in_later_phase(ctx, cli, snapshot_
 def test_graphql_url(ctx, cli, unique_hook, snapshot_cli):
     api = ctx.graphql.apps.books()
     assert (
-        cli.main(
-            "run",
+        cli.run(
             api.schema_url,
             "-cunique_test_cases",
             "--max-examples=5",
@@ -258,8 +255,7 @@ def test_sensitive_parameter_values_are_distinct_inputs(ctx, cli):
             }
         }
     )
-    cli.main(
-        "run",
+    cli.run(
         str(ctx.makefile(schema)),
         f"--url={api.base_url}/api",
         "--generation-unique-inputs",

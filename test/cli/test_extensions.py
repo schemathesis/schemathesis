@@ -84,7 +84,7 @@ class Second:
 """,
         filename="second",
     )
-    result = cli.main("run", api.schema_url, "--max-examples=1", config={"hooks": [first, second]})
+    result = cli.run(api.schema_url, "--max-examples=1", config={"hooks": [first, second]})
     assert "Setup order: plain, first, second" in result.stdout, result.stdout
 
 
@@ -114,7 +114,7 @@ class Counter:
 schemathesis.extension("counter")(Counter)
 """
     )
-    outputs = [cli.main("run", api.schema_url, "--max-examples=1", hooks=module).stdout for _ in range(2)]
+    outputs = [cli.run(api.schema_url, "--max-examples=1", hooks=module).stdout for _ in range(2)]
     assert [re.search(r"Setups: .*", output).group() for output in outputs] == [
         "Setups: 1 here, 1 in total",
         "Setups: 1 here, 2 in total",
@@ -143,7 +143,7 @@ class Taint:
 def test_extension_startup_errors(ctx, cli, snapshot_cli, source, extensions):
     api = ctx.openapi.apps.success()
     config = {"hooks": ctx.write_pymodule(source), "extensions": extensions}
-    assert cli.main("run", api.schema_url, config=config) == snapshot_cli
+    assert cli.run(api.schema_url, config=config) == snapshot_cli
 
 
 @pytest.mark.parametrize(
@@ -222,7 +222,7 @@ schemathesis.extension("second")(Taint)
 )
 def test_invalid_extension_fails_to_load(ctx, cli, snapshot_cli, source):
     api = ctx.openapi.apps.success()
-    assert cli.main("run", api.schema_url, hooks=ctx.write_pymodule(source)) == snapshot_cli
+    assert cli.run(api.schema_url, hooks=ctx.write_pymodule(source)) == snapshot_cli
 
 
 def test_extension_hook_error_names_the_extension(ctx, cli, snapshot_cli):
@@ -238,7 +238,7 @@ class Taint:
         raise ValueError("setup failed")
 """
     )
-    assert cli.main("run", api.schema_url, "--max-examples=1", hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, "--max-examples=1", hooks=module) == snapshot_cli
 
 
 def test_extension_event_handler_error_names_the_extension(ctx, cli, snapshot_cli):
@@ -254,7 +254,7 @@ class Taint:
         raise ValueError("handler failed")
 """
     )
-    assert cli.main("run", api.schema_url, "--max-examples=1", hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, "--max-examples=1", hooks=module) == snapshot_cli
 
 
 def test_extension_methods_without_a_signature(ctx, cli, snapshot_cli):
@@ -271,7 +271,7 @@ class Native:
     handle_event = slice
 """
     )
-    assert cli.main("run", api.schema_url, "--max-examples=1", hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, "--max-examples=1", hooks=module) == snapshot_cli
 
 
 def _code_app(ctx, seen):
@@ -374,8 +374,7 @@ def test_suggested_value_exposes_a_failure(ctx, cli, snapshot_cli):
 def test_report_names_the_extension_that_suggested_a_value(ctx, cli, app_runner, tmp_path):
     report = tmp_path / "report.ndjson"
     url = app_runner.openapi_url(_code_app(ctx, []))
-    cli.main(
-        "run",
+    cli.run(
         url,
         "--max-examples=30",
         "--phases=fuzzing",

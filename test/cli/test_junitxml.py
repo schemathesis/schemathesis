@@ -188,7 +188,7 @@ def test_operation_error_reported_once_across_phases(ctx, cli, tmp_path, snapsho
 def test_error_with_traceback(ctx, cli, tmp_path, hooks, args, name, text):
     api = ctx.openapi.apps.success()
     xml_path = tmp_path / "junit.xml"
-    cli.main("run", api.schema_url, *args, f"--report-junit-path={xml_path}", hooks=ctx.write_pymodule(hooks))
+    cli.run(api.schema_url, *args, f"--report-junit-path={xml_path}", hooks=ctx.write_pymodule(hooks))
     testsuite = ElementTree.parse(xml_path).getroot()[0]
     testcase = testsuite[0]
     assert (testsuite.attrib["errors"], testcase.attrib["name"], testcase[0].tag) == ("1", name, "error")
@@ -201,7 +201,7 @@ def test_internal_error(ctx, cli, tmp_path, monkeypatch):
 
     monkeypatch.setattr(executor, "from_schema", crash)
     xml_path = tmp_path / "junit.xml"
-    cli.main("run", ctx.openapi.apps.success().schema_url, f"--report-junit-path={xml_path}")
+    cli.run(ctx.openapi.apps.success().schema_url, f"--report-junit-path={xml_path}")
     testsuite = ElementTree.parse(xml_path).getroot()[0]
     testcase = testsuite[0]
     assert (testsuite.attrib["errors"], testcase.attrib["name"], testcase[0].tag) == (
@@ -442,8 +442,7 @@ def test_report_write_error(ctx, cli, snapshot_cli):
 def test_after_run_failure_in_junit(ctx, cli, ensure_reachability_module, tmp_path):
     api = ctx.openapi.apps.success_and_failure()
     xml_path = tmp_path / "junit.xml"
-    cli.main(
-        "run",
+    cli.run(
         api.schema_url,
         "-c",
         "EnsureReachability",
@@ -500,8 +499,7 @@ def test_after_run_failures_in_reports_are_sorted_and_deduplicated(
     api = ctx.openapi.apps.success()
     xml_path = tmp_path / "junit.xml"
     allure_dir = tmp_path / "allure-results"
-    cli.main(
-        "run",
+    cli.run(
         api.schema_url,
         "-c",
         "ZRunCheck,ARunCheck",

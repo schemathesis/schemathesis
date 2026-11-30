@@ -373,8 +373,7 @@ class AfterRunFails:
     )
     path = tmp_path / "report.json"
 
-    result = cli.main(
-        "run",
+    result = cli.run(
         api.schema_url,
         f"--report-wfc-path={path}",
         "--max-examples=1",
@@ -436,7 +435,7 @@ def test_report_when_run_stops_early(ctx, cli, tmp_path):
     api = ctx.openapi.apps.success()
     path = tmp_path / "report.json"
 
-    cli.main("run", api.schema_url, f"--report-wfc-path={path}", "--max-examples=1")
+    cli.run(api.schema_url, f"--report-wfc-path={path}", "--max-examples=1")
 
     jsonschema_rs.validate(WFC_REPORT_SCHEMA, load_report(path))
 

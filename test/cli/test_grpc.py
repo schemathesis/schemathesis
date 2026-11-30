@@ -45,8 +45,7 @@ def test_expected_status_name(ctx, cli, snapshot_cli, user_id):
     server = ctx.grpc.apps.users()
     module = pinned_user(ctx, user_id)
     assert (
-        cli.main(
-            "run",
+        cli.run(
             server.target,
             "--include-name=pkg.Users/GetUser",
             "--max-examples=1",
@@ -122,8 +121,7 @@ def test_ignored_auth(ctx, cli, snapshot_cli, phase, user_id, sent):
     server = ctx.grpc.apps.users()
     module = pinned_user(ctx, user_id)
     assert (
-        cli.main(
-            "run",
+        cli.run(
             server.target,
             "--include-name=pkg.Users/GetUser",
             "--max-examples=3",
@@ -142,8 +140,7 @@ def test_ignored_auth(ctx, cli, snapshot_cli, phase, user_id, sent):
 def test_ignored_auth_replay(ctx, cli, tmp_path, snapshot_cli):
     server = ctx.grpc.apps.users()
     module = pinned_user(ctx, 1)
-    cli.main(
-        "run",
+    cli.run(
         server.target,
         "--include-name=pkg.Users/GetUser",
         "--max-examples=1",
@@ -402,8 +399,7 @@ def map_body(context, body):
         """
     )
     assert (
-        cli.main(
-            "run",
+        cli.run(
             server.target,
             "--include-name=pkg.Users/GetUser",
             "--max-examples=10",
@@ -443,8 +439,7 @@ def test_get_user_status(ctx, cli, snapshot_cli, user_id, extra):
     server = ctx.grpc.apps.users()
     module = pinned_user(ctx, user_id)
     assert (
-        cli.main(
-            "run",
+        cli.run(
             server.target,
             "--include-name=pkg.Users/GetUser",
             "--max-examples=1",
@@ -460,8 +455,7 @@ def test_replay_sends_supplied_credentials_in_place_of_masked_ones(ctx, cli):
     server = ctx.grpc.apps.users()
     module = pinned_user(ctx, -1)
     headers = ["-H", "Authorization: Bearer secret", "-H", "token-bin: U0VDUkVU"]
-    cli.main(
-        "run",
+    cli.run(
         server.target,
         "--include-name=pkg.Users/GetUser",
         "--max-examples=1",
@@ -550,8 +544,7 @@ def before_call(context, case, kwargs):
     case.body["userId"] = 3
 """,
     )
-    cli.main(
-        "run",
+    cli.run(
         server.target,
         "--include-name=pkg.Users/GetUser",
         "--max-examples=10",
@@ -572,8 +565,7 @@ def map_body(context, body):
         """
     )
     assert (
-        cli.main(
-            "run",
+        cli.run(
             server.target,
             "--include-name=pkg.Users/GetUser",
             "--max-examples=1",

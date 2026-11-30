@@ -25,7 +25,7 @@ class FailEveryResponse:
         raise AssertionError("{message}")
         '''
     )
-    result = cli.main("run", api.schema_url, "-c", "FailEveryResponse", *flags, hooks=module)
+    result = cli.run(api.schema_url, "-c", "FailEveryResponse", *flags, hooks=module)
     assert result.exit_code == ExitCode.TESTS_FAILED, result.stdout
     assert message in result.stdout
 
@@ -34,8 +34,7 @@ def test_after_run_failure_rendering(ctx, cli, snapshot_cli, ensure_reachability
     api = ctx.openapi.apps.success_and_failure()
     allure_dir = tmp_path / "allure-results"
     assert (
-        cli.main(
-            "run",
+        cli.run(
             api.schema_url,
             "-c",
             "EnsureReachability",

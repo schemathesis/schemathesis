@@ -1541,8 +1541,7 @@ class TokenAuth:
         case.headers["Authorization"] = f"Bearer {{data}}"
 """
     )
-    result = cli.main(
-        "run",
+    result = cli.run(
         f"{base_url}/openapi.json",
         "--include-path=/protected",
         "--phases=fuzzing",

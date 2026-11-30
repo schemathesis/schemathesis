@@ -262,5 +262,5 @@ def test_random_config(cli, config, schema_url, tmp_path):
     for section in (config, *config.get("project", [])):
         if "baseline" in section:
             section["baseline"] = str(tmp_path / "baseline.json")
-    result = cli.main("run", schema_url, "-n 1", "--phases=examples", config=config)
+    result = cli.run(schema_url, "-n 1", "--phases=examples", config=config)
     check_result(result)
