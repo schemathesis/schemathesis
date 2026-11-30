@@ -27,7 +27,7 @@ def new_metric(ctx) -> float:
 @pytest.mark.usefixtures("new_metric")
 def test_custom_metric(ctx, cli, new_metric):
     api = ctx.openapi.apps.success()
-    result = cli.main("run", "--generation-maximize", "new_metric", api.schema_url, hooks=new_metric)
+    result = cli.run("--generation-maximize", "new_metric", api.schema_url, hooks=new_metric)
     assert result.exit_code == ExitCode.OK, result.stdout
     assert "NEW METRIC IS CALLED" in result.stdout
 
@@ -35,8 +35,7 @@ def test_custom_metric(ctx, cli, new_metric):
 @pytest.mark.usefixtures("new_metric")
 def test_custom_metric_graphql(ctx, cli, new_metric):
     api = ctx.graphql.apps.books()
-    result = cli.main(
-        "run",
+    result = cli.run(
         "--generation-maximize",
         "new_metric",
         api.schema_url,

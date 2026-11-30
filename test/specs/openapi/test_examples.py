@@ -489,8 +489,7 @@ def before_generate_case(context, strategy):
 
     schema_file = ctx.makefile(schema_with_examples.raw_schema)
     assert (
-        cli.main(
-            "run",
+        cli.run(
             str(schema_file),
             "--url=http://127.0.0.1:1",
             "--phases=fuzzing",
@@ -538,8 +537,7 @@ def test_parameter_override(ctx, cli, snapshot_cli, explicit_header):
         }
     )
     assert (
-        cli.main(
-            "run",
+        cli.run(
             str(schema_file),
             "--phases=examples",
             f"--url={api.base_url}/api",
@@ -2832,8 +2830,7 @@ def test_config_override_with_examples(ctx, cli, app_runner, snapshot_cli):
     base_url = app_runner.openapi_url(app, path="")
     schema_file = ctx.openapi.write_schema(paths, components=components)
     assert (
-        cli.main(
-            "run",
+        cli.run(
             str(schema_file),
             "--phases=examples",
             f"--url={base_url}/api",
@@ -2870,8 +2867,7 @@ def test_path_parameters_example_escaping(ctx, cli, app_runner, snapshot_cli):
     base_url = app_runner.openapi_url(app, path="")
     schema_file = ctx.openapi.write_schema(paths)
 
-    result = cli.main(
-        "run",
+    result = cli.run(
         str(schema_file),
         "--phases=examples",
         f"--url={base_url}/api",
@@ -2934,8 +2930,7 @@ def test_empty_all_of(ctx, cli, snapshot_cli):
     )
 
     assert (
-        cli.main(
-            "run",
+        cli.run(
             str(schema_file),
             "--phases=examples",
             f"--url={api.base_url}/api",
@@ -2978,8 +2973,7 @@ def test_multiple_hops_in_examples(ctx, cli, app_runner, snapshot_cli):
     schema_file = ctx.openapi.write_schema(paths, components=components)
 
     assert (
-        cli.main(
-            "run",
+        cli.run(
             str(schema_file),
             "--phases=examples",
             "--checks=not_a_server_error",

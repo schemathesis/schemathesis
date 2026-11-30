@@ -381,8 +381,7 @@ def test_no_symptom_for_violations_the_parsed_body_does_not_show(ctx, cli, tmp_p
 def test_run_level_failures_are_left_out(ctx, cli, ensure_reachability_module, tmp_path):
     api = ctx.openapi.apps.success_and_failure()
     path = tmp_path / "test_regressions.py"
-    cli.main(
-        "run",
+    cli.run(
         api.schema_url,
         "-c",
         "EnsureReachability",

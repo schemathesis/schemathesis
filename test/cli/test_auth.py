@@ -30,7 +30,7 @@ def after_call(context, case, response):
     assert request_authorization == f"Bearer {TOKEN}", request_authorization
 """
     )
-    assert cli.main("run", api.schema_url, hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, hooks=module) == snapshot_cli
 
 
 @pytest.mark.parametrize(
@@ -51,7 +51,7 @@ def after_call(context, case, response):
     assert request_authorization == "{expected}", request_authorization
 """
     )
-    assert cli.main("run", api.schema_url, "--checks=not_a_server_error", *args, hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, "--checks=not_a_server_error", *args, hooks=module) == snapshot_cli
 
 
 def test_multiple_auth_mechanisms_with_explicit_auth(ctx, cli, app_runner, snapshot_cli):
@@ -124,8 +124,7 @@ def test_multiple_threads(ctx, cli, snapshot_cli):
     """
     )
     assert (
-        cli.main(
-            "run",
+        cli.run(
             api.schema_url,
             "--workers",
             "2",
@@ -155,9 +154,7 @@ def after_call(context, case, response):
         assert request_authorization is None, request_authorization
 """
     )
-    assert (
-        cli.main("run", api.schema_url, "--checks=not_a_server_error", "--mode=positive", hooks=module) == snapshot_cli
-    )
+    assert cli.run(api.schema_url, "--checks=not_a_server_error", "--mode=positive", hooks=module) == snapshot_cli
 
 
 # Configured credentials also win over a netrc entry for the same host.
@@ -165,8 +162,7 @@ def test_operation_auth_and_headers_stay_with_their_operation(ctx, cli, tmp_path
     api = ctx.openapi.apps.success_and_text()
     netrc = tmp_path / "netrc"
     netrc.write_text("machine 127.0.0.1 login netrc password secret\n")
-    cli.main(
-        "run",
+    cli.run(
         api.schema_url,
         "--phases=fuzzing",
         "--max-examples=1",
@@ -203,8 +199,7 @@ def test_configured_authorization_headers_win_over_netrc(ctx, cli, tmp_path):
     api = ctx.openapi.apps.success_and_text()
     netrc = tmp_path / "netrc"
     netrc.write_text("machine 127.0.0.1 login netrc password secret\n")
-    cli.main(
-        "run",
+    cli.run(
         api.schema_url,
         "--phases=fuzzing",
         "--max-examples=1",
@@ -272,7 +267,7 @@ def verify_auth(ctx, response, case):
         expected = f"Bearer {TOKEN_2}"
     assert request_authorization == expected, f"Expected `{expected}`, got `{request_authorization}`"
     """)
-    assert cli.main("run", api.schema_url, "-c", "verify_auth", hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, "-c", "verify_auth", hooks=module) == snapshot_cli
 
 
 @pytest.mark.filterwarnings("error")
@@ -295,7 +290,7 @@ class BrokenAuth:
         case.headers = {{"Authorization": f"Bearer {{data}}"}}
 """
     )
-    assert cli.main("run", api.schema_url, "--max-examples=1", hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, "--max-examples=1", hooks=module) == snapshot_cli
 
 
 @pytest.mark.parametrize(

@@ -922,7 +922,7 @@ def test_replay_reuses_disabled_tls_verification(cli, app_runner, tmp_path):
     assert "1 failed" in result.output
 
 
-def test_replay_failure_order_matches_run(cli, app_runner, ctx, tmp_path):
+def test_replay_failure_order_matches_run(cli, ctx, tmp_path):
     # Replay orders a case's checks by severity like a run, not by crash-file name.
     app = ctx.openapi.make_flask_app(
         {"/boom": {"get": {"responses": {"500": ctx.openapi.response({"type": "object"}, description="Error")}}}}
@@ -932,7 +932,7 @@ def test_replay_failure_order_matches_run(cli, app_runner, ctx, tmp_path):
     def boom():
         return Response('{"error": "boom"}', status=500, content_type="text/plain")
 
-    run = cli.run(app_runner.openapi_url(app))
+    run = cli.run_openapi_app(app)
 
     crash_files = _list_crash_files(crash_cache_dir(tmp_path))
     case_ids = [json.loads(f.read_text())["case_id"] for f in crash_files]
@@ -1747,7 +1747,7 @@ def test_replay_query_link_param_falls_back_to_recorded_when_unresolvable(
     ],
     ids=["parameter", "request-body"],
 )
-def test_replay_fixed_when_link_value_was_missing_from_recorded_response(cli, app_runner, ctx, tmp_path, link):
+def test_replay_fixed_when_link_value_was_missing_from_recorded_response(cli, ctx, tmp_path, link):
     # The run could not extract `extra` either, so the recorded step never carried a linked value to go stale.
     status = {"code": 500}
     app = ctx.openapi.make_flask_app(
@@ -1781,7 +1781,7 @@ def test_replay_fixed_when_link_value_was_missing_from_recorded_response(cli, ap
     def update_item(item_id):
         return jsonify({}), status["code"]
 
-    cli.run(app_runner.openapi_url(app), "--max-examples=10", "--phases=stateful", "--mode=positive", "--seed=1")
+    cli.run_openapi_app(app, "--max-examples=10", "--phases=stateful", "--mode=positive", "--seed=1")
     crash_dir = crash_cache_dir(tmp_path)
     [crash_file] = _list_crash_files(crash_dir)
     assert len(json.loads(crash_file.read_text())["sequence"]) == 2
@@ -2237,8 +2237,7 @@ def _replayed_authorization(api) -> list[str | None]:
 def test_replay_restores_masked_credentials_from_config(cli, ctx, tmp_path, config):
     # The server fails only for an authenticated request, so replaying the masked value would hide the failure.
     api = ctx.openapi.apps.under_declared_security(DeclareSecurity(), RespondWithStatus(500))
-    cli.main(
-        "run",
+    cli.run(
         api.schema_url,
         "--phases=examples,fuzzing",
         "--max-examples=1",
@@ -2276,9 +2275,7 @@ def test_replay_applies_auth_provider_from_hooks(cli, ctx, tmp_path):
     # Each login revokes the previous token, so only a provider that runs during replay can authenticate.
     api = ctx.openapi.apps.under_declared_security(DeclareSecurity(), RespondWithStatus(500), RotateTokenOnLogin())
     module = ctx.write_pymodule(LOGIN_AUTH_MODULE)
-    cli.main(
-        "run", api.schema_url, "--phases=examples,fuzzing", "--max-examples=1", "-c", "not_a_server_error", hooks=module
-    )
+    cli.run(api.schema_url, "--phases=examples,fuzzing", "--max-examples=1", "-c", "not_a_server_error", hooks=module)
     assert _list_crash_files(crash_cache_dir(tmp_path))
     api.requests.clear()
 
@@ -2304,7 +2301,7 @@ def test_replay_applies_auth_provider_from_hooks(cli, ctx, tmp_path):
 )
 def test_replay_credentials_from_cli(cli, ctx, tmp_path, modifiers, args, config, expected):
     api = ctx.openapi.apps.under_declared_security(RespondWithStatus(500), *modifiers)
-    cli.main("run", api.schema_url, "--phases=examples,fuzzing", "--max-examples=1", "-c", "not_a_server_error", *args)
+    cli.run(api.schema_url, "--phases=examples,fuzzing", "--max-examples=1", "-c", "not_a_server_error", *args)
     assert _list_crash_files(crash_cache_dir(tmp_path))
     api.requests.clear()
 
@@ -2613,8 +2610,7 @@ class TokenAuth:
 def test_replay_masked_credentials(cli, ctx, tmp_path, snapshot_cli):
     # The API answers 500 only to the valid token; a missing or wrong one gets 401, which must not read as a fix.
     api = ctx.openapi.apps.under_declared_security(RespondWithStatus(500))
-    cli.main(
-        "run",
+    cli.run(
         api.schema_url,
         "--phases=examples,fuzzing",
         "--max-examples=1",

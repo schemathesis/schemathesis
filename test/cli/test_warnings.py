@@ -362,7 +362,7 @@ def test_missing_test_data_advice_for_unusable_linked_data(ctx, cli, snapshot_cl
     )
 
 
-def test_withdrawn_missing_test_data_warning_does_not_fail_the_run(ctx, cli, app_runner):
+def test_withdrawn_missing_test_data_warning_does_not_fail_the_run(ctx, cli):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -403,8 +403,8 @@ def test_withdrawn_missing_test_data_warning_does_not_fail_the_run(ctx, cli, app
             return jsonify({"id": item_id})
         return jsonify({"message": "Not found"}), 404
 
-    result = cli.run(
-        app_runner.openapi_url(app),
+    result = cli.run_openapi_app(
+        app,
         "-c not_a_server_error",
         "--phases=fuzzing,stateful",
         "--mode=positive",
@@ -419,9 +419,9 @@ def test_withdrawn_missing_test_data_warning_does_not_fail_the_run(ctx, cli, app
     ) == (False, ExitCode.OK, "No issues found")
 
 
-def _run_missing_test_data(cli, app_runner, app, phases, **config):
-    result = cli.run(
-        app_runner.openapi_url(app),
+def _run_missing_test_data(cli, app, phases, **config):
+    result = cli.run_openapi_app(
+        app,
         "-c not_a_server_error",
         f"--phases={phases}",
         "--mode=positive",
@@ -435,7 +435,7 @@ def _run_missing_test_data(cli, app_runner, app, phases, **config):
     )
 
 
-def test_missing_test_data_warning_withdrawn_by_later_phase(ctx, cli, app_runner):
+def test_missing_test_data_warning_withdrawn_by_later_phase(ctx, cli):
     # The schema example names a resource the server lacks; generated values reach existing ones.
     app = ctx.openapi.make_flask_app(
         {
@@ -462,10 +462,10 @@ def test_missing_test_data_warning_withdrawn_by_later_phase(ctx, cli, app_runner
             return jsonify({"message": "Not found"}), 404
         return jsonify({"id": item_id})
 
-    assert _run_missing_test_data(cli, app_runner, app, "examples,fuzzing") == (False, ExitCode.OK, "No issues found")
+    assert _run_missing_test_data(cli, app, "examples,fuzzing") == (False, ExitCode.OK, "No issues found")
 
 
-def test_missing_test_data_per_operation_fail_on_ignores_other_operations(ctx, cli, app_runner):
+def test_missing_test_data_per_operation_fail_on_ignores_other_operations(ctx, cli):
     # Only `GET /orders/{id}` fails on the warning, and a later phase withdraws it; `GET /items/{id}` stays warned.
     parameters = [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}, "example": "missing"}]
     responses = {"200": {"description": "OK"}, "404": {"description": "Not found"}}
@@ -488,7 +488,6 @@ def test_missing_test_data_per_operation_fail_on_ignores_other_operations(ctx, c
 
     assert _run_missing_test_data(
         cli,
-        app_runner,
         app,
         "examples,fuzzing",
         warnings=True,
@@ -496,7 +495,7 @@ def test_missing_test_data_per_operation_fail_on_ignores_other_operations(ctx, c
     ) == (True, ExitCode.OK, "1 warning")
 
 
-def test_missing_test_data_warning_withdrawn_by_documented_redirect(ctx, cli, app_runner):
+def test_missing_test_data_warning_withdrawn_by_documented_redirect(ctx, cli):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -542,7 +541,7 @@ def test_missing_test_data_warning_withdrawn_by_documented_redirect(ctx, cli, ap
             return Response(status=303, headers={"Location": f"https://example.com/{item_id}"})
         return jsonify({"message": "Not found"}), 404
 
-    assert _run_missing_test_data(cli, app_runner, app, "examples,stateful", **{"max-redirects": 0}) == (
+    assert _run_missing_test_data(cli, app, "examples,stateful", **{"max-redirects": 0}) == (
         False,
         ExitCode.OK,
         "No issues found",

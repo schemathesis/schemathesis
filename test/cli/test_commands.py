@@ -102,19 +102,19 @@ def test_run_rejects_unknown_phase(cli, snapshot_cli):
 
 
 def test_hooks_module_not_found(cli, snapshot_cli):
-    assert cli.main("run", "http://127.0.0.1:1", hooks="hook") == snapshot_cli
+    assert cli.run("http://127.0.0.1:1", hooks="hook") == snapshot_cli
     assert os.getcwd() in sys.path
 
 
 def test_hooks_with_inner_import_error(ctx, cli, snapshot_cli):
     module = ctx.write_pymodule("import something_else")
-    assert cli.main("run", "http://127.0.0.1:1", hooks=module) == snapshot_cli
+    assert cli.run("http://127.0.0.1:1", hooks=module) == snapshot_cli
 
 
 def test_hooks_invalid(ctx, cli):
     module = ctx.write_pymodule("1 / 0")
 
-    result = cli.main("run", "http://127.0.0.1:1", hooks=module)
+    result = cli.run("http://127.0.0.1:1", hooks=module)
 
     assert result.exit_code == 2, result.stdout
     lines = result.stdout.strip().split("\n")
@@ -521,8 +521,8 @@ def test_workers_beyond_operations_start_no_extra_threads(ctx, cli, tmp_path):
 
         threading.settrace(trace)
         try:
-            result = cli.main(
-                "run", str(schema_path), "--url=http://127.0.0.1:1", "--phases=examples", config={"workers": workers}
+            result = cli.run(
+                str(schema_path), "--url=http://127.0.0.1:1", "--phases=examples", config={"workers": workers}
             )
         finally:
             threading.settrace(None)
@@ -1169,8 +1169,7 @@ def digits_format(ctx):
 
 def test_hooks_valid(ctx, cli, digits_format):
     api = ctx.openapi.apps.custom_format()
-    result = cli.main(
-        "run",
+    result = cli.run(
         "--suppress-health-check=filter_too_much",
         "--phases=fuzzing",
         "--mode=positive",
@@ -1196,8 +1195,7 @@ def conditional_check(ctx, response, case):
 
 def test_conditional_checks(ctx, cli, hypothesis_max_examples, conditional_check):
     api = ctx.openapi.apps.success()
-    result = cli.main(
-        "run",
+    result = cli.run(
         "-c",
         "conditional_check",
         api.schema_url,
@@ -1228,7 +1226,7 @@ def new_check(ctx, response, result):
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_register_check(ctx, new_check, cli, snapshot_cli):
     api = ctx.openapi.apps.success()
-    assert cli.main("run", "-c", "new_check", "--mode=positive", api.schema_url, hooks=new_check) == snapshot_cli
+    assert cli.run("-c", "new_check", "--mode=positive", api.schema_url, hooks=new_check) == snapshot_cli
 
 
 @pytest.mark.parametrize("workers", [1, 2])
@@ -1332,7 +1330,7 @@ def test_keyboard_interrupt_exit_code(ctx, cli, app_runner, tmp_path, command, s
 def test_keyboard_interrupt_exit_code_during_hooks_loading(ctx, cli):
     api = ctx.openapi.apps.success()
     module = ctx.write_pymodule("raise KeyboardInterrupt")
-    assert cli.main("run", api.schema_url, hooks=module).exit_code == 130
+    assert cli.run(api.schema_url, hooks=module).exit_code == 130
 
 
 def _raise_keyboard_interrupt():
@@ -1605,7 +1603,7 @@ def test_invalid_yaml(testdir, cli, simple_openapi, snapshot_cli, ctx, suffix, e
 )
 def test_useful_traceback(ctx, cli, snapshot_cli, with_error):
     api = ctx.openapi.apps.success()
-    assert cli.main("run", api.schema_url, "-c", "with_error", hooks=with_error) == snapshot_cli
+    assert cli.run(api.schema_url, "-c", "with_error", hooks=with_error) == snapshot_cli
 
 
 # Errors raised from two places make Hypothesis report them together as a group.
@@ -2314,8 +2312,7 @@ def test_max_time_reports_the_first_cycle_in_full(ctx, cli, snapshot_cli):
 
 def test_max_time_live_cycle_line_counts_errors(ctx, cli):
     api = ctx.openapi.apps.slow()
-    result = cli.main(
-        "run",
+    result = cli.run(
         api.schema_url,
         "--phases=fuzzing",
         "--max-time=30",
@@ -2916,8 +2913,7 @@ def data_generation_check(ctx, response, case):
 
 def test_multiple_generation_modes(ctx, cli, data_generation_check):
     api = ctx.openapi.apps.payload()
-    result = cli.main(
-        "run",
+    result = cli.run(
         "-c",
         "data_generation_check",
         "-c",
@@ -2965,14 +2961,14 @@ def test_wait_for_schema_retries_503(cli, ctx):
     cli.run_and_assert(api.schema_url, "--wait-for-schema=5", "--max-examples=1", "--mode=positive")
 
 
-def test_wait_for_schema_503_exhausted(cli, app_runner, snapshot_cli):
+def test_wait_for_schema_503_exhausted(cli, snapshot_cli):
     app = Flask(__name__)
 
     @app.route("/openapi.json")
     def always_503():
         return jsonify({"error": "service unavailable"}), 503
 
-    assert cli.run(app_runner.openapi_url(app), "--wait-for-schema=1") == snapshot_cli
+    assert cli.run_openapi_app(app, "--wait-for-schema=1") == snapshot_cli
 
 
 def test_rate_limit(ctx, cli):
@@ -3478,8 +3474,7 @@ def custom_strings(ctx, response, case):
 
 def test_custom_strings(ctx, cli, hypothesis_max_examples, custom_strings):
     api = ctx.openapi.apps.plain_text_body()
-    result = cli.main(
-        "run",
+    result = cli.run(
         "-c",
         "custom_strings",
         "--generation-allow-x00=false",
@@ -3509,8 +3504,7 @@ def verify_overrides(ctx, response, case):
 
 def test_parameter_overrides(ctx, cli, verify_overrides):
     api = ctx.openapi.apps.path_variable_and_custom_format()
-    result = cli.main(
-        "run",
+    result = cli.run(
         "-c",
         "verify_overrides",
         "--phases=fuzzing",
@@ -3535,8 +3529,7 @@ def before_call(ctx, case, kwargs):
 def test_configured_user_agent_in_case_headers_before_call(ctx, cli, snapshot_cli, verify_configured_headers):
     api = ctx.openapi.apps.success()
     assert (
-        cli.main(
-            "run",
+        cli.run(
             "--phases=coverage,fuzzing",
             "--max-examples=1",
             api.schema_url,
@@ -3606,8 +3599,7 @@ def test_max_redirects(cli, app_runner, ctx, snapshot_cli, args, config):
         return redirect(url_for("redirect_endpoint"), code=302)
 
     assert (
-        cli.main(
-            "run",
+        cli.run(
             "--phases=fuzzing",
             "--max-examples=1",
             app_runner.openapi_url(app),
@@ -3709,8 +3701,7 @@ def test_null_byte_in_header_probe(ctx, cli, snapshot_cli, no_null_bytes):
         }
     )
     assert (
-        cli.main(
-            "run",
+        cli.run(
             str(schema_path),
             "-c",
             "no_null_bytes",
@@ -3786,7 +3777,7 @@ def test_malformed_schema(testdir, cli, snapshot_cli, ctx):
 }
     """,
     )
-    assert cli.main("run", str(schema_path), f"--url={api.base_url}/api", "--max-examples=1") == snapshot_cli
+    assert cli.run(str(schema_path), f"--url={api.base_url}/api", "--max-examples=1") == snapshot_cli
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Fails on Windows due to recursion")
@@ -3868,8 +3859,7 @@ def buggy(ctx):
 """
     )
     assert (
-        cli.main(
-            "run",
+        cli.run(
             api.schema_url,
             "--generation-maximize=buggy",
             "-c not_a_server_error",
@@ -3913,8 +3903,7 @@ class EventCounter(cli.EventHandler):
 """
     )
     assert (
-        cli.main(
-            "run",
+        cli.run(
             api.schema_url,
             "--custom-counter=42",
             "--max-examples=1",
@@ -3968,7 +3957,7 @@ def test_custom_handler_start_error(ctx, cli, snapshot_cli):
         pytest.param("auto", ["POST /users", "GET /users", "GET /users/{id}", "DELETE /users/{id}"], id="auto"),
     ],
 )
-def test_operation_ordering(ctx, cli, app_runner, ordering_mode, expected):
+def test_operation_ordering(ctx, cli, ordering_mode, expected):
     spec = ctx.openapi.build_schema(
         {
             "/users/{id}": {
@@ -4049,8 +4038,8 @@ class OperationOrderTracker(cli.EventHandler):
         """
     )
 
-    result = cli.run(
-        app_runner.openapi_url(app),
+    result = cli.run_openapi_app(
+        app,
         "--max-examples=1",
         "--workers=1",
         "--continue-on-failure",
@@ -4086,8 +4075,7 @@ def always_fails(ctx, response, case):
 """
     )
     assert (
-        cli.main(
-            "run",
+        cli.run(
             api.schema_url,
             "-c",
             "always_fails",
@@ -4303,8 +4291,7 @@ ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
 def test_server_stops_accepting_connections(subprocess_runner, cli, snapshot_cli, mode):
     port = subprocess_runner.run_app(CRASHING_SERVER, env={"CRASH_MODE": mode})
     assert (
-        cli.main(
-            "run",
+        cli.run(
             f"http://127.0.0.1:{port}/openapi.json",
             "--phases=coverage,fuzzing",
             "--checks=not_a_server_error",
@@ -4321,8 +4308,7 @@ def test_server_stops_accepting_connections(subprocess_runner, cli, snapshot_cli
 @pytest.mark.parametrize("phase", ["fuzzing", "stateful"])
 def test_server_stops_accepting_connections_in_generated_phases(subprocess_runner, cli, snapshot_cli, phase):
     port = subprocess_runner.run_app(CRASHING_SERVER, env={"CRASH_MODE": "refuse", "CRASH_AFTER": "5"})
-    result = cli.main(
-        "run",
+    result = cli.run(
         f"http://127.0.0.1:{port}/openapi.json",
         f"--phases={phase}",
         "--checks=not_a_server_error",
@@ -4344,8 +4330,7 @@ def test_crash_found_before_the_outage_is_still_reported_per_operation(subproces
     # The reset that killed the server is this operation's finding; the refusals that follow are the run's.
     port = subprocess_runner.run_app(CRASHING_SERVER, env={"CRASH_MODE": "reset", "CRASH_AFTER": "5"})
     assert (
-        cli.main(
-            "run",
+        cli.run(
             f"http://127.0.0.1:{port}/openapi.json",
             "--phases=fuzzing",
             "--checks=not_a_server_error",
@@ -4502,8 +4487,7 @@ def test_answered_case_survives_a_refused_check_request(subprocess_runner, cli, 
     # `ignored_auth` sends its own request after the case is answered; a refusal there must not drop the operation.
     port = subprocess_runner.run_app(ONE_SHOT_SERVER)
     assert (
-        cli.main(
-            "run",
+        cli.run(
             f"http://127.0.0.1:{port}/openapi.json",
             "--phases=fuzzing",
             "--checks=ignored_auth",
@@ -4571,8 +4555,7 @@ ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
 def test_operation_refused_on_its_first_request_is_skipped(subprocess_runner, cli, snapshot_cli):
     port = subprocess_runner.run_app(DIES_AFTER_FIRST_OPERATION_SERVER)
     assert (
-        cli.main(
-            "run",
+        cli.run(
             f"http://127.0.0.1:{port}/openapi.json",
             "--phases=examples",
             "--checks=not_a_server_error",
@@ -4679,8 +4662,7 @@ threading.Event().wait()
 def test_workers_share_one_outage_verdict(subprocess_runner, cli, snapshot_cli, phase, extra):
     # The worker still waiting on a response stops with the run instead of reporting its own refusal.
     port = subprocess_runner.run_app(SLOW_AND_DYING_SERVER)
-    result = cli.main(
-        "run",
+    result = cli.run(
         f"http://127.0.0.1:{port}/openapi.json",
         f"--phases={phase}",
         "--checks=not_a_server_error",
@@ -4698,8 +4680,7 @@ def test_workers_share_one_outage_verdict(subprocess_runner, cli, snapshot_cli, 
 def test_workers_reset_after_the_outage_report_no_error_of_their_own(subprocess_runner, cli, snapshot_cli):
     port = subprocess_runner.run_app(SLOW_AND_DYING_SERVER, env={"PROXY": "1"})
     assert (
-        cli.main(
-            "run",
+        cli.run(
             f"http://127.0.0.1:{port}/openapi.json",
             "--phases=fuzzing",
             "--checks=not_a_server_error",
@@ -4815,7 +4796,7 @@ def run_resetting_server(subprocess_runner, mode, **env):
 @pytest.mark.parametrize("mode", ["alive", "busy"], ids=["still-answering", "still-holding-connections"])
 def test_reset_by_a_live_server_is_not_an_outage(subprocess_runner, cli, snapshot_cli, mode):
     port = run_resetting_server(subprocess_runner, mode)
-    assert cli.main("run", f"http://127.0.0.1:{port}/openapi.json", "--phases=examples,fuzzing") == snapshot_cli
+    assert cli.run(f"http://127.0.0.1:{port}/openapi.json", "--phases=examples,fuzzing") == snapshot_cli
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
@@ -4825,7 +4806,7 @@ def test_reset_by_a_tls_server_dropping_plaintext_is_not_an_outage(subprocess_ru
     trustme.CA().issue_cert("127.0.0.1").private_key_and_cert_chain_pem.write_to_path(str(cert_path))
     port = run_resetting_server(subprocess_runner, "tls", CERT_PATH=str(cert_path))
     assert (
-        cli.main("run", f"https://127.0.0.1:{port}/openapi.json", "--phases=examples,fuzzing", "--tls-verify=false")
+        cli.run(f"https://127.0.0.1:{port}/openapi.json", "--phases=examples,fuzzing", "--tls-verify=false")
         == snapshot_cli
     )
 
@@ -4839,8 +4820,7 @@ def test_reset_by_a_configured_proxy_is_not_an_outage(ctx, subprocess_runner, cl
         {path: {"get": {"responses": {"200": {"description": "OK"}}}} for path in ("/ok", "/reset")}
     )
     assert (
-        cli.main(
-            "run",
+        cli.run(
             str(schema_path),
             "--url=http://api.invalid",
             f"--proxy=http://127.0.0.1:{port}",
@@ -4857,16 +4837,14 @@ def test_app_never_started_behind_a_port_proxy_is_not_an_outage(ctx, subprocess_
     schema_path = ctx.openapi.write_schema(
         {path: {"get": {"responses": {"200": {"description": "OK"}}}} for path in ("/ok", "/reset")}
     )
-    assert (
-        cli.main("run", str(schema_path), f"--url=http://127.0.0.1:{port}", "--phases=examples,fuzzing") == snapshot_cli
-    )
+    assert cli.run(str(schema_path), f"--url=http://127.0.0.1:{port}", "--phases=examples,fuzzing") == snapshot_cli
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
 @pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 def test_server_killed_by_its_first_request_is_an_outage(subprocess_runner, cli, snapshot_cli):
     port = run_resetting_server(subprocess_runner, "kill")
-    result = cli.main("run", f"http://127.0.0.1:{port}/openapi.json", "--phases=examples,fuzzing")
+    result = cli.run(f"http://127.0.0.1:{port}/openapi.json", "--phases=examples,fuzzing")
     assert result == snapshot_cli
     assert "/reset" in result.stdout.split("before it went away:")[1]
 
@@ -4884,8 +4862,7 @@ def boom(ctx, response, case):
 """
     )
     assert (
-        cli.main(
-            "run",
+        cli.run(
             f"http://127.0.0.1:{port}/openapi.json",
             "--phases=fuzzing",
             "--checks=boom",
@@ -4930,10 +4907,7 @@ if __name__ == "__main__":
 
     port = subprocess_runner.run_app(app)
 
-    assert (
-        cli.main("run", f"http://127.0.0.1:{port}/openapi.json", "--phases=coverage", "--tls-verify=false")
-        == snapshot_cli
-    )
+    assert cli.run(f"http://127.0.0.1:{port}/openapi.json", "--phases=coverage", "--tls-verify=false") == snapshot_cli
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
@@ -4975,7 +4949,7 @@ if __name__ == "__main__":
 
     port = subprocess_runner.run_app(app)
 
-    assert cli.main("run", f"http://127.0.0.1:{port}/openapi.json", "--tls-verify=false") == snapshot_cli
+    assert cli.run(f"http://127.0.0.1:{port}/openapi.json", "--tls-verify=false") == snapshot_cli
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
@@ -5082,8 +5056,7 @@ if __name__ == "__main__":
     port = subprocess_runner.run_app(app)
 
     assert (
-        cli.main(
-            "run",
+        cli.run(
             f"http://127.0.0.1:{port}/openapi.json",
             "--phases=stateful",
             "--tls-verify=false",
@@ -5534,7 +5507,7 @@ def test_interrupt_counts_each_operation_once(ctx, cli, workers):
     # Workers can report the same interrupt more than once.
     api = ctx.openapi.apps.success_and_failure()
     module = ctx.write_pymodule(INTERRUPT_ON_EVERY_EXAMPLES_SETUP)
-    result = cli.main("run", api.schema_url, f"--workers={workers}", "--phases=examples", hooks=module)
+    result = cli.run(api.schema_url, f"--workers={workers}", "--phases=examples", hooks=module)
     assert re.findall(r"⏭\s+(\d+) skipped", result.stdout) == ["2"]
 
 
@@ -5630,7 +5603,7 @@ def _write_app(ctx, source, filename="in_process_app"):
 @pytest.mark.parametrize("source", [IN_PROCESS_FLASK, IN_PROCESS_FASTAPI], ids=["flask", "fastapi"])
 def test_app_is_tested_in_process(ctx, cli, snapshot_cli, source):
     module = _write_app(ctx, source)
-    assert cli.main("run", "/openapi.json", f"--app={module}:app", "--max-examples=3") == snapshot_cli
+    assert cli.run("/openapi.json", f"--app={module}:app", "--max-examples=3") == snapshot_cli
 
 
 @pytest.mark.parametrize("command", [("run", "--max-examples=3"), ("fuzz", "--max-time=1")], ids=["run", "fuzz"])
@@ -5651,12 +5624,12 @@ def after_load_schema(context, schema):
 """,
         filename="app_hooks",
     )
-    result = cli.main("run", str(schema_path), f"--app={module}:app", "--max-examples=3", hooks=hooks)
+    result = cli.run(str(schema_path), f"--app={module}:app", "--max-examples=3", hooks=hooks)
     assert ("APP Flask" in result.stdout, bool(importlib.import_module(module).CALLS)) == (True, True), result.stdout
 
 
 def test_in_app_schema_path_needs_an_app(cli, snapshot_cli):
-    assert cli.main("run", "/openapi.json") == snapshot_cli
+    assert cli.run("/openapi.json") == snapshot_cli
 
 
 @pytest.mark.parametrize(
@@ -5666,12 +5639,12 @@ def test_in_app_schema_path_needs_an_app(cli, snapshot_cli):
 )
 def test_app_that_can_not_be_loaded(ctx, cli, snapshot_cli, app):
     _write_app(ctx, IN_PROCESS_FLASK)
-    assert cli.main("run", "/openapi.json", f"--app={app}") == snapshot_cli
+    assert cli.run("/openapi.json", f"--app={app}") == snapshot_cli
 
 
 def test_app_that_fails_on_import(ctx, cli, snapshot_cli):
     ctx.write_pymodule("import missing_dependency\napp = None", filename="broken_app")
-    assert cli.main("run", "/openapi.json", "--app=broken_app:app") == snapshot_cli
+    assert cli.run("/openapi.json", "--app=broken_app:app") == snapshot_cli
 
 
 IN_PROCESS_GRAPHQL = """
@@ -5683,30 +5656,30 @@ app = bookstore.books().server
 
 def test_graphql_app_is_tested_in_process(ctx, cli):
     module = ctx.write_pymodule(IN_PROCESS_GRAPHQL, filename="graphql_app")
-    result = cli.main("run", "/graphql", f"--app={module}:app", "--max-examples=3", "--phases=fuzzing")
+    result = cli.run("/graphql", f"--app={module}:app", "--max-examples=3", "--phases=fuzzing")
     assert "Specification:    GraphQL" in result.stdout and "passed" in result.stdout, result.stdout
 
 
 def test_graphql_app_with_schema_from_file(ctx, cli, snapshot_cli):
     module = ctx.write_pymodule(IN_PROCESS_GRAPHQL, filename="graphql_app")
     path = ctx.graphql.write_sdl("type Query { hello: String }")
-    assert cli.main("run", str(path), f"--app={module}:app") == snapshot_cli
+    assert cli.run(str(path), f"--app={module}:app") == snapshot_cli
 
 
 def test_app_with_grpc_location(ctx, cli, snapshot_cli):
     module = _write_app(ctx, IN_PROCESS_FLASK)
-    assert cli.main("run", "grpc://127.0.0.1:1", f"--app={module}:app") == snapshot_cli
+    assert cli.run("grpc://127.0.0.1:1", f"--app={module}:app") == snapshot_cli
 
 
 def test_app_is_imported_from_the_working_directory(ctx, cli, testdir):
     testdir.makepyfile(cwd_app=IN_PROCESS_FLASK.format(schema=ctx.openapi.build_schema(IN_PROCESS_PATHS)))
-    cli.main("run", "/openapi.json", "--app=cwd_app:app", "--max-examples=3")
+    cli.run("/openapi.json", "--app=cwd_app:app", "--max-examples=3")
     assert importlib.import_module("cwd_app").CALLS
 
 
 def test_app_factory_is_called(ctx, cli):
     module = _write_app(ctx, IN_PROCESS_FLASK + "\ndef create_app():\n    return app\n")
-    cli.main("run", "/openapi.json", f"--app={module}:create_app", "--max-examples=3")
+    cli.run("/openapi.json", f"--app={module}:create_app", "--max-examples=3")
     assert importlib.import_module(module).CALLS
 
 
@@ -5717,16 +5690,16 @@ def test_app_factory_is_called(ctx, cli):
 )
 def test_app_factory_that_gives_no_app(ctx, cli, snapshot_cli, factory):
     ctx.write_pymodule(factory, filename="factory_app")
-    assert cli.main("run", "/openapi.json", "--app=factory_app:create_app") == snapshot_cli
+    assert cli.run("/openapi.json", "--app=factory_app:create_app") == snapshot_cli
 
 
 def test_app_that_fails_to_serve_its_schema(cli, snapshot_cli):
-    assert cli.main("run", "/openapi.json", "--app=builtins:dict") == snapshot_cli
+    assert cli.run("/openapi.json", "--app=builtins:dict") == snapshot_cli
 
 
 def test_app_without_a_schema_at_the_location(ctx, cli, snapshot_cli):
     module = _write_app(ctx, IN_PROCESS_FLASK)
-    assert cli.main("run", "/missing.json", f"--app={module}:app") == snapshot_cli
+    assert cli.run("/missing.json", f"--app={module}:app") == snapshot_cli
 
 
 CRASHING_FLASK = """
@@ -5781,8 +5754,7 @@ async def app(scope, receive, send):
 def test_app_handler_exception_is_a_server_error(ctx, cli, snapshot_cli, source):
     module = _write_app(ctx, source, filename="crashing_app")
     assert (
-        cli.main(
-            "run",
+        cli.run(
             "/openapi.json",
             f"--app={module}:app",
             "--phases=fuzzing",
@@ -5809,8 +5781,7 @@ def installed_crashing_app():
 
 def test_installed_app_handler_exception_keeps_app_frames(cli, snapshot_cli, installed_crashing_app):
     assert (
-        cli.main(
-            "run",
+        cli.run(
             "/openapi.json",
             f"--app={installed_crashing_app}:app",
             "--phases=fuzzing",
@@ -5851,8 +5822,7 @@ def items():
 """,
         filename="two_crashes_app",
     )
-    result = cli.main(
-        "run",
+    result = cli.run(
         "/openapi.json",
         f"--app={module}:app",
         "--phases=fuzzing",
@@ -5886,7 +5856,7 @@ def test_app_lifespan_ends_with_the_run(ctx, cli):
     module = ctx.write_pymodule(
         "EVENTS = []\n" + LIFESPAN_FASTAPI.format(shutdown='EVENTS.append("shutdown")'), filename="lifespan_app"
     )
-    cli.main("run", "/openapi.json", f"--app={module}:app", "--max-examples=3")
+    cli.run("/openapi.json", f"--app={module}:app", "--max-examples=3")
     assert importlib.import_module(module).EVENTS == ["shutdown"]
 
 
@@ -5894,9 +5864,7 @@ def test_app_lifespan_shutdown_error_is_reported(ctx, cli, snapshot_cli):
     module = ctx.write_pymodule(
         LIFESPAN_FASTAPI.format(shutdown='raise RuntimeError("shutdown failed")'), filename="lifespan_app"
     )
-    assert (
-        cli.main("run", "/openapi.json", f"--app={module}:app", "--max-examples=3", "--phases=fuzzing") == snapshot_cli
-    )
+    assert cli.run("/openapi.json", f"--app={module}:app", "--max-examples=3", "--phases=fuzzing") == snapshot_cli
 
 
 def test_app_handler_exception_is_a_server_error_in_fuzz(ctx, cli):

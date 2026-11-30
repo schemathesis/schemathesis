@@ -163,10 +163,7 @@ def test_non_existing_file(cli, snapshot_cli):
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Has different error message on Windows")
 def test_with_null_byte(cli, snapshot_cli):
-    assert (
-        cli.main("run", "http://127.0.0.1", config={"reports": {"junit": {"enabled": True, "path": "\x00"}}})
-        == snapshot_cli
-    )
+    assert cli.run("http://127.0.0.1", config={"reports": {"junit": {"enabled": True, "path": "\x00"}}}) == snapshot_cli
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="chmod doesn't work the same way on Windows")
@@ -177,7 +174,7 @@ def test_report_path_parent_dir_not_writable(cli, tmp_path, snapshot_cli):
     try:
         path = readonly / "missing" / "report.xml"
         assert (
-            cli.main("run", "http://127.0.0.1", config={"reports": {"junit": {"enabled": True, "path": str(path)}}})
+            cli.run("http://127.0.0.1", config={"reports": {"junit": {"enabled": True, "path": str(path)}}})
             == snapshot_cli
         )
     finally:
@@ -188,8 +185,7 @@ def test_report_paths_sharing_one_file(cli, tmp_path, snapshot_cli):
     output = tmp_path / "report.xml"
     output.write_text("existing report", encoding="utf-8")
     assert (
-        cli.main(
-            "run",
+        cli.run(
             "http://127.0.0.1",
             f"--report-json-path={output}",
             config={"reports": {"junit": {"path": "./report.xml"}}},
@@ -207,7 +203,7 @@ def test_report_path_file_not_writable(cli, tmp_path, snapshot_cli):
     try:
         path = readonly / "report.xml"
         assert (
-            cli.main("run", "http://127.0.0.1", config={"reports": {"junit": {"enabled": True, "path": str(path)}}})
+            cli.run("http://127.0.0.1", config={"reports": {"junit": {"enabled": True, "path": str(path)}}})
             == snapshot_cli
         )
     finally:

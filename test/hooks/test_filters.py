@@ -111,7 +111,7 @@ except:
     pass
 """
     )
-    assert cli.main("run", api.schema_url, "--phases=fuzzing", "--max-examples=1", hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, "--phases=fuzzing", "--max-examples=1", hooks=module) == snapshot_cli
 
 
 def multiple_skip_for(schema):

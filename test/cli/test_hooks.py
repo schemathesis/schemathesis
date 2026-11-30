@@ -20,7 +20,7 @@ def before_call(context, case, kwargs):
     kwargs["auth"] = ("hook", "called")
         """
     )
-    result = cli.main("run", api.schema_url, hooks=module)
+    result = cli.run(api.schema_url, hooks=module)
     assert result.exit_code == ExitCode.OK, result.stdout
     assert {request.headers.get("Authorization") for request in api.requests} == {"Basic aG9vazpjYWxsZWQ="}
 
@@ -36,7 +36,7 @@ def before_call(context, case, kwargs):
     raise SystemExit(1)
         """
     )
-    assert cli.main("run", api.schema_url, f"--phases={phase}", "--max-examples=1", hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, f"--phases={phase}", "--max-examples=1", hooks=module) == snapshot_cli
 
 
 @pytest.mark.snapshot(replace_phase_statistic=True)
@@ -49,7 +49,7 @@ def before_call(context, case, kwargs):
     raise ValueError("boom")
         """
     )
-    assert cli.main("run", api.schema_url, "--phases=stateful", "--max-examples=1", hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, "--phases=stateful", "--max-examples=1", hooks=module) == snapshot_cli
 
 
 def test_hypothesis_deadline_from_hooks_is_reported(ctx, cli):
@@ -67,7 +67,7 @@ def before_call(context, case, kwargs):
     time.sleep(0.15)
 """
     )
-    result = cli.main("run", api.schema_url, "--phases=fuzzing", "--max-examples=2", hooks=module)
+    result = cli.run(api.schema_url, "--phases=fuzzing", "--max-examples=2", hooks=module)
     assert "exceeds the deadline of 50.00ms" in result.stdout
 
 
@@ -96,8 +96,7 @@ hypothesis.settings.register_profile("large", max_examples=150)
 hypothesis.settings.load_profile("large")
 """
     )
-    result = cli.main(
-        "run",
+    result = cli.run(
         app_runner.openapi_url(app),
         "--phases=fuzzing",
         "--mode=positive",
@@ -139,8 +138,7 @@ def test_hooks_module_literals_stay_out_of_generated_data(ctx, cli, app_runner):
         return jsonify({})
 
     module = ctx.write_pymodule(f"ACCOUNT_ID = {ACCOUNT_ID}", filename="account_hooks")
-    cli.main(
-        "run",
+    cli.run(
         app_runner.openapi_url(app),
         "--phases=fuzzing",
         "--mode=positive",
@@ -164,7 +162,7 @@ settings.register_profile(
 settings.load_profile("default")
 """
     )
-    result = cli.main("run", api.schema_url, "--phases=stateful", "--mode=positive", "--max-examples=3", hooks=module)
+    result = cli.run(api.schema_url, "--phases=stateful", "--mode=positive", "--max-examples=3", hooks=module)
     assert result.exit_code == ExitCode.OK, result.stdout
 
 
@@ -179,7 +177,7 @@ def before_init_operation(context, operation):
         """
     )
     # Then it should be reported as a hook error, not a schema error
-    assert cli.main("run", api.schema_url, hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, hooks=module) == snapshot_cli
 
 
 @pytest.mark.parametrize("invalid_schema", [{"pattern": "["}, {"minLength": "x"}], ids=["regex", "non-regex"])
@@ -196,7 +194,7 @@ def before_generate_case(context, strategy):
     return strategy
 """
     )
-    assert cli.main("run", api.schema_url, "--phases=fuzzing", "--max-examples=1", hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, "--phases=fuzzing", "--max-examples=1", hooks=module) == snapshot_cli
 
 
 def test_hooks_file_path(ctx, cli, tmp_path):
@@ -209,7 +207,7 @@ import schemathesis
 def before_call(context, case, **kwargs):
     1 / 0
 """)
-    result = cli.main("run", api.schema_url, env={"SCHEMATHESIS_HOOKS": str(hooks_file)})
+    result = cli.run(api.schema_url, env={"SCHEMATHESIS_HOOKS": str(hooks_file)})
     assert result.exit_code == ExitCode.TESTS_FAILED, result.stdout
     assert "division by zero" in result.stdout
 
@@ -238,8 +236,7 @@ def before_call(context, case, **kwargs):
 def after_validate(context, case, response, results):
     record(f"after_validate {{[(result.name, result.status.name) for result in results]}}")
 """)
-    result = cli.main(
-        "run",
+    result = cli.run(
         api.schema_url,
         f"--phases={phases}",
         "--max-examples=3",
@@ -304,7 +301,7 @@ def test_hooks_file_path_unloadable(ctx, cli, tmp_path):
     # that Python cannot determine a loader for (spec is None)
     hooks_file = tmp_path / "my_hooks.xyz"
     hooks_file.write_text("# hooks")
-    result = cli.main("run", api.schema_url, env={"SCHEMATHESIS_HOOKS": str(hooks_file)})
+    result = cli.run(api.schema_url, env={"SCHEMATHESIS_HOOKS": str(hooks_file)})
     assert result.exit_code == 2, result.stdout
     assert "Unable to load Schemathesis hooks" in result.stdout
     assert "Cannot load hooks from:" in result.stdout
@@ -321,7 +318,7 @@ def filter_case(context, case):
 """
     )
     # Then it should be reported as a hook error, not a schema error
-    assert cli.main("run", api.schema_url, "--max-examples=10", hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, "--max-examples=10", hooks=module) == snapshot_cli
 
 
 def test_filter_failure_drops_a_failure(ctx, cli, snapshot_cli):
@@ -335,8 +332,7 @@ def filter_failure(context, failure, case, response):
     )
     # `--max-failures=1` would cut the run short if a dropped failure still spent the budget.
     assert (
-        cli.main(
-            "run",
+        cli.run(
             api.schema_url,
             "-c",
             "not_a_server_error",
@@ -389,7 +385,7 @@ def filter_failure(context, failure, case, response):
     return response.status_code != 503
 """
     )
-    result = cli.main("run", api.schema_url, "-c", "not_a_server_error", "--max-examples=1", hooks=module)
+    result = cli.run(api.schema_url, "-c", "not_a_server_error", "--max-examples=1", hooks=module)
     assert result.exit_code == ExitCode.TESTS_FAILED, result.stdout
 
 
@@ -402,7 +398,7 @@ def filter_failure(context, failure, case, response):
     raise AttributeError("test hook error")
 """
     )
-    assert cli.main("run", api.schema_url, "-c", "not_a_server_error", "--max-examples=1", hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, "-c", "not_a_server_error", "--max-examples=1", hooks=module) == snapshot_cli
 
 
 @pytest.mark.parametrize(
@@ -419,7 +415,7 @@ def filter_failure(context, failure, case, response):
     return False
 """
     )
-    result = cli.main("run", api.schema_url, "-c", "not_a_server_error", "--max-examples=1", hooks=module)
+    result = cli.run(api.schema_url, "-c", "not_a_server_error", "--max-examples=1", hooks=module)
     assert result.exit_code == expected, result.stdout
 
 
@@ -438,7 +434,7 @@ def reject_call(context, case, kwargs):
     raise ValueError(f"Called for {{case.operation.label}}")
 """
     )
-    assert cli.main("run", api.schema_url, "--phases=fuzzing", "--max-examples=1", hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, "--phases=fuzzing", "--max-examples=1", hooks=module) == snapshot_cli
 
 
 @pytest.mark.parametrize("command", ["run", "fuzz"])
@@ -501,7 +497,7 @@ def test_setup_and_teardown_hooks_wrap_testing(ctx, cli, app_runner, args):
 def test_teardown_hook_runs_after_interrupt(ctx, cli, app_runner):
     calls = []
     url = app_runner.openapi_url(_lifecycle_app(ctx, calls, interrupt=True))
-    result = cli.main("run", url, "--max-examples=1", hooks=ctx.write_pymodule(LIFECYCLE_HOOKS))
+    result = cli.run(url, "--max-examples=1", hooks=ctx.write_pymodule(LIFECYCLE_HOOKS))
     assert (result.exit_code, [call for call, _ in groupby(calls)]) == (130, ["setup", "test", "teardown"])
 
 
@@ -532,7 +528,7 @@ def test_setup_hook_skipped_when_probing_spends_time_budget(ctx, cli, app_runner
         time.sleep(1)
         return ""
 
-    cli.main("run", app_runner.openapi_url(app), "--max-time=1", hooks=ctx.write_pymodule(LIFECYCLE_HOOKS))
+    cli.run(app_runner.openapi_url(app), "--max-time=1", hooks=ctx.write_pymodule(LIFECYCLE_HOOKS))
     assert calls == ["teardown"]
 
 
@@ -545,7 +541,7 @@ def teardown(context, schema):
     raise KeyboardInterrupt
 """
     )
-    assert cli.main("run", api.schema_url, "--max-examples=1", hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, "--max-examples=1", hooks=module) == snapshot_cli
 
 
 def test_teardown_hooks_run_last_registered_first_past_failures(ctx, cli, app_runner):
@@ -565,7 +561,7 @@ def second(context, schema):
     raise ValueError("second failed")
 """
     )
-    result = cli.main("run", url, "--max-examples=1", hooks=module)
+    result = cli.run(url, "--max-examples=1", hooks=module)
     assert (result.exit_code, calls[-2:]) == (ExitCode.TESTS_FAILED, ["second", "first"])
 
 
@@ -628,4 +624,4 @@ def classify_call_outcome(context, case, response):
     raise AttributeError("test hook error")
 """
     )
-    assert cli.main("run", api.schema_url, "--max-examples=1", f"--phases={phase}", hooks=module) == snapshot_cli
+    assert cli.run(api.schema_url, "--max-examples=1", f"--phases={phase}", hooks=module) == snapshot_cli
