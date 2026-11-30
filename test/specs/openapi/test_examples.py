@@ -2565,14 +2565,11 @@ def content(schema, **kwargs):
     ],
 )
 def test_find_in_responses(ctx, response, expected):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "GET /items/{itemId}/",
         {
-            "/items/{itemId}/": {
-                "get": {
-                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "string"})],
-                    "responses": {"200": response},
-                }
-            }
+            "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "string"})],
+            "responses": {"200": response},
         },
         components={
             "schemas": {
@@ -2600,7 +2597,6 @@ def test_find_in_responses(ctx, response, expected):
             },
         },
     )
-    operation = schema["/items/{itemId}/"]["get"]
     assert list(operation.responses.iter_examples()) == expected
 
     if expected:
@@ -2617,28 +2613,24 @@ def test_find_in_responses(ctx, response, expected):
 
 
 def test_find_in_responses_only_in_2xx(ctx):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "GET /items/{id}/",
         {
-            "/items/{id}/": {
-                "get": {
-                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
-                    "responses": {
-                        "400": content(
-                            {
-                                "properties": {
-                                    "id": {"type": "string"},
-                                }
-                            },
-                            examples={
-                                "Example1": {"value": {"id": "123456"}},
-                            },
-                        )
+            "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
+            "responses": {
+                "400": content(
+                    {
+                        "properties": {
+                            "id": {"type": "string"},
+                        }
                     },
-                }
-            }
-        }
+                    examples={
+                        "Example1": {"value": {"id": "123456"}},
+                    },
+                )
+            },
+        },
     )
-    operation = schema["/items/{id}/"]["get"]
     assert list(operation.responses.iter_examples()) == []
 
 
@@ -5210,14 +5202,12 @@ def test_examples_with_the_same_name_are_paired_in_fuzzing(ctx):
         "schema": {"type": "string"},
         "examples": {"first": {"value": "1"}},
     }
-    schema = ctx.openapi.load_schema(
-        {"/search": {"get": {"parameters": [region, query[1], page], "responses": {"200": {"description": "OK"}}}}}
-    )
+    operation = ctx.openapi.load_operation("GET /search", {"parameters": [region, query[1], page]})
     seen = []
 
     # Every expected variant must appear at least once, which takes many draws.
     @run_given(
-        case=schema["/search"]["GET"].as_strategy(generation_mode=GenerationMode.POSITIVE),
+        case=operation.as_strategy(generation_mode=GenerationMode.POSITIVE),
         max_examples=200,
         phases=[Phase.generate],
     )

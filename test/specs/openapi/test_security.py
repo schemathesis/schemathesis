@@ -146,18 +146,7 @@ def test_without_security_parameters(ctx, with_security_parameters):
 
 @pytest.mark.parametrize("version", ["2.0", "3.0.2"])
 def test_undefined_security_scheme_is_ignored(ctx, version):
-    schema = ctx.openapi.load_schema(
-        {
-            "/users": {
-                "get": {
-                    "security": [{"undefined_scheme": []}],
-                    "responses": {"200": {"description": "OK"}},
-                }
-            }
-        },
-        version=version,
-    )
-    operation = schema["/users"]["get"]
+    operation = ctx.openapi.load_operation("GET /users", {"security": [{"undefined_scheme": []}]}, version=version)
     assert not list(operation.security.iter_parameters())
 
 

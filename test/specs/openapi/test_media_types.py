@@ -31,25 +31,21 @@ ALIAS = "application/x-pdf"
 
 
 def test_pdf_generation(ctx):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "POST /pdf",
         {
-            "/pdf": {
-                "post": {
-                    "requestBody": {
-                        "content": {
-                            MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
-                            ALIAS: {"schema": {"type": "string", "format": "binary"}},
-                        },
-                        "required": True,
-                    },
-                    "responses": {"200": {"description": "OK"}},
-                }
-            },
-        }
+            "requestBody": {
+                "content": {
+                    MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
+                    ALIAS: {"schema": {"type": "string", "format": "binary"}},
+                },
+                "required": True,
+            }
+        },
     )
     schemathesis.openapi.media_type(MEDIA_TYPE, PDFS, aliases=[ALIAS])
 
-    strategy = schema["/pdf"]["post"].as_strategy()
+    strategy = operation.as_strategy()
 
     @run_given(strategy, max_examples=100)
     def test(case):
@@ -142,18 +138,9 @@ def test_malformed_registered_media_type_is_skipped(ctx):
     MEDIA_TYPE_STRATEGIES["invalid"] = st.binary()
 
     # A valid content type triggers the wildcard search over registered media types
-    schema = ctx.openapi.load_schema(
-        {
-            "/data": {
-                "post": {
-                    "requestBody": ctx.openapi.request_body({"type": "object"}),
-                    "responses": {"200": {"description": "OK"}},
-                }
-            },
-        }
-    )
+    operation = ctx.openapi.load_operation("POST /data", {"requestBody": ctx.openapi.request_body({"type": "object"})})
 
-    strategy = schema["/data"]["post"].as_strategy()
+    strategy = operation.as_strategy()
 
     @run_given(strategy, max_examples=100)
     def test(case):
@@ -194,26 +181,22 @@ def test_transport_data_for_scalar_yaml_and_bytes_xml_bodies(ctx, media_type, bo
 
 
 def test_jose_jwe_generation(ctx):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "POST /jwe",
         {
-            "/jwe": {
-                "post": {
-                    "requestBody": ctx.openapi.request_body(
-                        {
-                            "type": "object",
-                            "properties": {"payload": {"type": "integer", "enum": [42]}},
-                            "required": ["payload"],
-                            "additionalProperties": False,
-                        },
-                        media_type="application/jose+jwe",
-                    ),
-                    "responses": {"200": {"description": "OK"}},
-                }
-            },
-        }
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {"payload": {"type": "integer", "enum": [42]}},
+                    "required": ["payload"],
+                    "additionalProperties": False,
+                },
+                media_type="application/jose+jwe",
+            )
+        },
     )
 
-    strategy = schema["/jwe"]["post"].as_strategy()
+    strategy = operation.as_strategy()
 
     @run_given(strategy, max_examples=100)
     def test(case):

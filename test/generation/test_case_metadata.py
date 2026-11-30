@@ -533,23 +533,20 @@ def test_derived_case_revalidation_leaves_original_metadata_intact(header_operat
 
 @pytest.fixture
 def json_body_operation(ctx):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "POST /items",
         {
-            "/items": {
-                "post": {
-                    "requestBody": ctx.openapi.request_body(
-                        {
-                            "type": "object",
-                            "required": ["name"],
-                            "properties": {"name": {"type": "string"}},
-                        }
-                    ),
-                    "responses": {"201": {"description": "Created"}},
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "required": ["name"],
+                    "properties": {"name": {"type": "string"}},
                 }
-            }
-        }
+            ),
+            "responses": {"201": {"description": "Created"}},
+        },
     )
-    return schema["/items"]["POST"]
+    return operation
 
 
 def test_content_type_probe_stays_negative_when_a_hook_adds_a_header(json_body_operation):

@@ -514,20 +514,14 @@ def test_literals_cached_before_generation_are_not_drawn(tmp_path):
 
 
 def test_as_strategy_keeps_passed_containers_unchanged(ctx):
-    schema = ctx.openapi.load_schema(
-        {
-            "/x": {
-                "get": {
-                    "parameters": [ctx.openapi.parameter("query", "tenant", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
-                }
-            }
-        },
+    operation = ctx.openapi.load_operation(
+        "GET /x",
+        {"parameters": [ctx.openapi.parameter("query", "tenant", {"type": "string"})]},
         config=SchemathesisConfig.from_str('headers = { "X-Configured" = "global" }\n[parameters]\ntenant = "acme"'),
     )
     headers = {"X-Caller": "local"}
     query = {"tenant": "caller", "page": "1"}
-    strategy = schema["/x"]["GET"].as_strategy(headers=headers, query=query)
+    strategy = operation.as_strategy(headers=headers, query=query)
     assert (headers, query) == ({"X-Caller": "local"}, {"tenant": "caller", "page": "1"})
 
     @run_given(strategy, max_examples=1)

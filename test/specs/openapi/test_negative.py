@@ -1000,20 +1000,16 @@ def test_json_sequence_body_is_negatable_only_with_violations_on_the_wire(ctx, v
 
 @pytest.mark.hypothesis_nested
 def test_optional_query_param_negation(ctx):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "GET /bug",
         {
-            "/bug": {
-                "get": {
-                    "parameters": [
-                        ctx.openapi.parameter("query", "key1", {"type": "string"}, required=False),
-                    ],
-                    "responses": {"200": {"description": "OK"}},
-                }
-            }
-        }
+            "parameters": [
+                ctx.openapi.parameter("query", "key1", {"type": "string"}, required=False),
+            ]
+        },
     )
 
-    @run_given(case=schema["/bug"]["get"].as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=10)
+    @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=10)
     def test(case):
         request = requests.PreparedRequest()
         request.prepare(**case.as_transport_kwargs(base_url="http://127.0.0.1"))
@@ -1274,21 +1270,17 @@ def test_boolean_not_in_negative_body_schema(ctx, body_schema, negated):
 
 @pytest.mark.hypothesis_nested
 def test_negating_multiple_query_params(ctx):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "GET /bug",
         {
-            "/bug": {
-                "get": {
-                    "parameters": [
-                        ctx.openapi.parameter("query", "key1", {"type": "integer"}, required=False),
-                        ctx.openapi.parameter("query", "key2", {"type": "integer"}, required=False),
-                    ],
-                    "responses": {"200": {"description": "OK"}},
-                }
-            }
-        }
+            "parameters": [
+                ctx.openapi.parameter("query", "key1", {"type": "integer"}, required=False),
+                ctx.openapi.parameter("query", "key2", {"type": "integer"}, required=False),
+            ]
+        },
     )
 
-    @run_given(case=schema["/bug"]["get"].as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=100)
+    @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=100)
     def test(case):
         request = requests.PreparedRequest()
         request.prepare(**case.as_transport_kwargs(base_url="http://127.0.0.1"))
