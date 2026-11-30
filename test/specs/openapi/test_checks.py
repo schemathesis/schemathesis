@@ -2863,6 +2863,10 @@ PROFILE = {"type": "object", "properties": {"name": {"type": "string"}, "extensi
         (PROFILE, "application/json", "application/json", [], True),
         (PROFILE, "application/json", MULTIPART, [], True),
         ({"type": "object", "properties": {"name": {"enum": [b"\x00"]}}}, MULTIPART, MULTIPART, [], True),
+        (PROFILE, URLENCODED, URLENCODED, [("", "arbitrary-value")], False),
+        (PROFILE, URLENCODED, URLENCODED, 5138, False),
+        ({**PROFILE, "required": ["name"]}, URLENCODED, URLENCODED, [("", "arbitrary-value")], True),
+        ({**PROFILE, "additionalProperties": False}, URLENCODED, URLENCODED, [("", "arbitrary-value")], True),
     ],
     ids=[
         "array",
@@ -2873,9 +2877,13 @@ PROFILE = {"type": "object", "properties": {"name": {"type": "string"}, "extensi
         "json",
         "undeclared-media-type",
         "yaml-binary-schema",
+        "urlencoded-array",
+        "urlencoded-integer",
+        "urlencoded-required-field",
+        "urlencoded-closed-object",
     ],
 )
-def test_negative_data_rejection_reads_non_object_form_body_as_empty_form(
+def test_negative_data_rejection_reads_non_object_form_body_as_sent(
     ctx, app_runner, schema, declared, media_type, body, reported
 ):
     app = Flask(__name__)
@@ -6363,8 +6371,24 @@ def test_additional_properties_hint_ignores_blame_on_query_parameter(ctx, respon
         ({"type": "string", "format": "binary"}, "multipart/form-data", b"--B--\r\n", True),
         ({"type": "array", "items": {"type": "integer"}}, "application/json", [1], True),
         ({"type": "array", "items": {"type": "integer"}}, "multipart/mixed", [1], True),
+        ({"type": "array", "items": {"type": "string"}}, URLENCODED, [("", "arbitrary-value")], False),
+        ({"type": "integer"}, URLENCODED, 1, False),
+        ({"type": "object", "properties": {"id": {"type": "integer"}}}, URLENCODED, {"id": 1}, True),
+        ({"type": "string"}, URLENCODED, "id=1", True),
     ],
-    ids=["empty-array", "array", "scalar", "object", "raw-payload", "json", "unnamed-parts"],
+    ids=[
+        "empty-array",
+        "array",
+        "scalar",
+        "object",
+        "raw-payload",
+        "json",
+        "unnamed-parts",
+        "urlencoded-array",
+        "urlencoded-scalar",
+        "urlencoded-object",
+        "urlencoded-raw-payload",
+    ],
 )
 def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_factory, schema, media_type, body, reported):
     operation = ctx.openapi.load_operation(
