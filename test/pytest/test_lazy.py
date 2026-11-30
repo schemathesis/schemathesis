@@ -70,6 +70,7 @@ def test_(request, case):
                     "responses": {"200": {"description": "OK"}},
                 }
             },
+            "/users": {"get": {"responses": {"200": {"description": "OK"}}}},
         },
         generation_modes=[GenerationMode.POSITIVE],
     )
@@ -206,7 +207,10 @@ def test_a(request, case):
     assert case.operation.path == "/pets"
     assert case.method == "POST"
 """,
-        paths={"/pets": {"post": {"responses": {"200": {"description": "OK"}}}}},
+        paths={
+            "/pets": {"post": {"responses": {"200": {"description": "OK"}}}},
+            "/users": {"get": {"responses": {"200": {"description": "OK"}}}},
+        },
         generation_modes=[GenerationMode.POSITIVE],
     )
     result = testdir.runpytest("-v")

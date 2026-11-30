@@ -10,7 +10,7 @@ def as_param(*parameters):
 def test_required_parameters(testdir):
     testdir.make_test(
         """
-@schema.include(method="POST").parametrize()
+@schema.parametrize()
 @settings(max_examples=20, suppress_health_check=[HealthCheck.data_too_large])
 def test_(request, case):
     request.config.HYPOTHESIS_CASES += 1

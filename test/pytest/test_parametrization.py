@@ -133,7 +133,7 @@ def test_(request, case):
 def test_direct_schema(testdir):
     testdir.make_test(
         """
-@schema.include(method="POST").parametrize()
+@schema.parametrize()
 @settings(max_examples=1)
 def test_(request, case):
     request.config.HYPOTHESIS_CASES += 1
@@ -169,7 +169,7 @@ def test_specified_example_body(testdir):
         """
 from hypothesis import Phase
 
-@schema.include(method="POST").parametrize()
+@schema.parametrize()
 @settings(max_examples=1, phases=[Phase.explicit])
 def test(request, case):
     request.config.HYPOTHESIS_CASES += 1
@@ -360,7 +360,7 @@ def test_multiple_examples_same_location(testdir):
         """
 from hypothesis import Phase
 
-@schema.include(method="POST").parametrize()
+@schema.parametrize()
 @settings(max_examples=1, phases=[Phase.explicit])
 def test(request, case):
     request.config.HYPOTHESIS_CASES += 1
@@ -411,7 +411,10 @@ def test_a(request, case):
 def test_b(request, case):
     request.config.HYPOTHESIS_CASES += 1
     """,
-        paths={"/pets": {"post": {"responses": {"200": {"description": "OK"}}}}},
+        paths={
+            "/pets": {"post": {"responses": {"200": {"description": "OK"}}}},
+            "/users": {"get": {"responses": {"200": {"description": "OK"}}}},
+        },
     )
     result = testdir.runpytest("-v", "-s", "-k", "pets")
     result.assert_outcomes(passed=2)
@@ -422,8 +425,17 @@ def test_b(request, case):
 @pytest.mark.parametrize(
     ("schema_name", "paths"),
     [
-        ("simple_swagger.yaml", {"/users": {"x-handler": "foo"}}),
-        ("simple_openapi.yaml", {"/users": {"x-handler": "foo", "description": "Text"}}),
+        ("simple_swagger.yaml", {"/users": {"x-handler": "foo", "get": {"responses": {"200": {"description": "OK"}}}}}),
+        (
+            "simple_openapi.yaml",
+            {
+                "/users": {
+                    "x-handler": "foo",
+                    "description": "Text",
+                    "get": {"responses": {"200": {"description": "OK"}}},
+                }
+            },
+        ),
     ],
 )
 def test_custom_properties(testdir, schema_name, paths):
@@ -526,7 +538,7 @@ def test_(request, case):
         },
     )
     result = testdir.runpytest("-v", "-rf")
-    result.assert_outcomes(failed=1, passed=2)
+    result.assert_outcomes(failed=1, passed=1)
     result.stdout.re_match_lines([r".*test_invalid_operation.py::test_\[GET /invalid\] FAILED"])
 
 
@@ -555,7 +567,7 @@ def test_(case):
         },
     )
     result = testdir.runpytest("-v", "-rf")
-    result.assert_outcomes(passed=2, failed=1)
+    result.assert_outcomes(passed=1, failed=1)
     result.stdout.re_match_lines(
         [
             r".*::test_\[POST /payload\] PASSED",

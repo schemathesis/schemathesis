@@ -120,6 +120,8 @@ def merge_recursively(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
 
 def make_schema(schema_name: str = "simple_swagger.yaml", **kwargs: Any) -> dict[str, Any]:
     schema = deepclone(load_schema(schema_name))
+    if "paths" in kwargs:
+        del schema["paths"]
     return merge_recursively(kwargs, schema)
 
 

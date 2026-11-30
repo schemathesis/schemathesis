@@ -210,7 +210,7 @@ def test(case):
 def test_given_with_explicit_examples(testdir):
     testdir.make_test(
         """
-@schema.include(method="GET").parametrize()
+@schema.parametrize()
 @schema.given(data=st.data())
 def test(case, data):
     pass
@@ -458,7 +458,7 @@ from schemathesis.specs.openapi.checks import status_code_conformance, positive_
 
 schema.config.update(base_url="{api.base_url}/api")
 
-@schema.include(path_regex="failure").parametrize()
+@schema.parametrize()
 def test(case):
     response = case.call()
     case.validate_response(response, excluded_checks=(status_code_conformance, not_a_server_error, positive_data_acceptance))
@@ -556,9 +556,7 @@ def test_skip_impossible_to_negate(testdir, content):
     # See GH-1463
     testdir.make_test(
         """
-schema = schemathesis.openapi.from_dict(
-    raw_schema
-).include(method="POST")
+schema = schemathesis.openapi.from_dict(raw_schema)
 schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
 
 @schema.parametrize()
@@ -585,9 +583,7 @@ def test_do_not_skip_partially_negated(ctx, testdir):
     # The body schema can't be negated, but the query parameter can.
     testdir.make_test(
         """
-schema = schemathesis.openapi.from_dict(
-    raw_schema
-).include(method="POST")
+schema = schemathesis.openapi.from_dict(raw_schema)
 schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
 
 @schema.parametrize()
@@ -615,9 +611,7 @@ def test_(request, case):
 def test_path_parameters_allow_partial_negation(testdir, location):
     testdir.make_test(
         """
-schema = schemathesis.openapi.from_dict(
-    raw_schema
-).include(method="GET", path_regex="/pets/{key}/")
+schema = schemathesis.openapi.from_dict(raw_schema)
 schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
 
 @schema.parametrize()
@@ -647,12 +641,7 @@ def test_(request, case):
 def test_many_path_parameters_allow_partial_negation(testdir):
     testdir.make_test(
         """
-schema = schemathesis.openapi.from_dict(
-    raw_schema
-).include(
-    method="GET",
-    path_regex="/pets/{key}/{value}/",
-)
+schema = schemathesis.openapi.from_dict(raw_schema)
 schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
 
 @schema.parametrize()
@@ -798,7 +787,7 @@ def test_output_sanitization(testdir, ctx, value):
         f"""
 schema.config.update(base_url="{base_url}")
 
-@schema.include(path_regex="failure").parametrize()
+@schema.parametrize()
 def test(case):
     case.call_and_validate(headers={{'Authorization': '{auth}'}})
 """,
@@ -840,7 +829,7 @@ def test(case):
 """,
         paths={"/items": {"get": {"responses": {"200": {"description": "OK"}}}}},
     )
-    testdir.runpytest().assert_outcomes(passed=2)
+    testdir.runpytest().assert_outcomes(passed=1)
 
 
 def test_content_type_probe_control_request_keeps_requests_auth(testdir, ctx, app_runner):
@@ -868,7 +857,7 @@ def test(case):
 """,
         paths={"/items": {"get": {"responses": {"200": {"description": "OK"}}}}},
     )
-    testdir.runpytest().assert_outcomes(passed=2)
+    testdir.runpytest().assert_outcomes(passed=1)
 
 
 @pytest.mark.parametrize("enabled", [True, False])
@@ -999,7 +988,7 @@ schema.config.update(base_url="{api.base_url}/api")
 schema.config.phases.coverage.enabled = False
 schema.config.phases.fuzzing.enabled = False
 
-@schema.include(path_regex="success").parametrize()
+@schema.parametrize()
 @settings(phases=[Phase.explicit])
 def test(case):
     pass
@@ -1042,7 +1031,7 @@ def test_unsupported_regex_pattern_removed(testdir, ctx):
         f"""
 schema.config.update(base_url="{api.base_url}/api")
 
-@schema.include(path_regex="success").parametrize()
+@schema.parametrize()
 @settings(phases=[Phase.explicit, Phase.generate])
 def test(case):
     pass
@@ -1087,7 +1076,7 @@ def test_invalid_header_in_example(testdir, ctx, phases):
         f"""
 schema.config.update(base_url="{api.base_url}/api")
 
-@schema.include(path_regex="success").parametrize()
+@schema.parametrize()
 @settings(phases=[{phases}])
 def test(case):
     pass
@@ -1124,7 +1113,7 @@ schema.config.update(base_url="{api.base_url}/api")
 schema.config.phases.examples.enabled = False
 schema.config.phases.fuzzing.enabled = False
 
-@schema.include(path_regex="success").parametrize()
+@schema.parametrize()
 def test(case):
     case.call()
 """,
@@ -1199,7 +1188,7 @@ def test_non_serializable_example(testdir, ctx):
         f"""
 schema.config.update(base_url="{api.base_url}/api")
 
-@schema.include(path_regex="success").parametrize()
+@schema.parametrize()
 @settings(phases=[Phase.explicit])
 def test(case):
     case.call()
@@ -1513,7 +1502,7 @@ from schemathesis.specs.openapi.checks import response_schema_conformance
 schema.config.update(base_url="{api.base_url}/api")
 schema.config.generation.update(modes=[GenerationMode.POSITIVE])
 
-@schema.include(name="GET /success").parametrize()
+@schema.parametrize()
 def test_csv_validation(case):
     request = requests.Request('GET', "http://127.0.0.1/api/success").prepare()
 
@@ -1919,7 +1908,7 @@ import hypothesis
 
 schema.config.phases.coverage.enabled = False
 
-@schema.include(path_regex="items").parametrize()
+@schema.parametrize()
 @settings(max_examples=100, derandomize=True)
 def test_api(case):
     value = case.query["value"]
@@ -1968,7 +1957,7 @@ schemathesis.openapi.media_type("text/csv", st.just(b"a,b"))
 schema.config.phases.fuzzing.enabled = False
 schema.config.phases.coverage.enabled = False
 
-@schema.include(path="/csv").parametrize()
+@schema.parametrize()
 def test_api(case):
     pass
 """,
@@ -1996,7 +1985,7 @@ def test_examples_only_with_invalid_header_example(testdir):
 schema.config.phases.fuzzing.enabled = False
 schema.config.phases.coverage.enabled = False
 
-@schema.include(path="/items").parametrize()
+@schema.parametrize()
 def test_api(case):
     pass
 """,
@@ -2036,7 +2025,7 @@ def before_generate_query(context, strategy):
     jsonschema_rs.validator_for({"type": "string", "pattern": "[invalid"})
     return strategy
 
-@schema.include(path="/items").parametrize()
+@schema.parametrize()
 def test_api(case):
     pass
 """,
@@ -2064,7 +2053,7 @@ def test_api(case):
 def test_undeclared_path_parameter(testdir):
     testdir.make_test(
         """
-@schema.include(path="/items/{item_id}").parametrize()
+@schema.parametrize()
 def test_api(case):
     pass
 """,

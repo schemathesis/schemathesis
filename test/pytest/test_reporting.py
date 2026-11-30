@@ -142,7 +142,7 @@ def test_api(case):
         paths={"/failure": {"get": {"responses": {"500": {"description": "Internal Server Error"}}}}},
     )
     result = testdir.runpytest("-s")
-    result.assert_outcomes(failed=2)
+    result.assert_outcomes(failed=1)
 
     cassette = load_yaml_or_fail(cassette_path)
     all_checks = [c for i in cassette["http_interactions"] for c in i["checks"]]
@@ -167,7 +167,7 @@ def test_api(case):
 """,
         paths={"/success": {"get": {"responses": {"200": {"description": "OK"}}}}},
     )
-    testdir.runpytest().assert_outcomes(passed=2)
+    testdir.runpytest().assert_outcomes(passed=1)
 
     cassette = load_yaml_or_fail(cassette_path)
     assert cassette["http_interactions"]
@@ -643,7 +643,10 @@ def test_second_report(case):
 def test_without_report(case):
     raise AssertionError("not reported")
 """,
-        paths={"/success": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        paths={
+            "/success": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/users": {"get": {"responses": {"200": {"description": "OK"}}}},
+        },
     )
     args = ("-n", "1") if xdist else ()
     testdir.runpytest("-p", "no:randomly", *args).assert_outcomes(passed=2, failed=2)
