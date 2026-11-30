@@ -103,28 +103,20 @@ def test_deserializer_with_wildcard_media_type(ctx, cli, snapshot_cli):
             "/data1": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/vnd.api+custom": {
-                                    "schema": {"type": "object", "properties": {"id": {"type": "string"}}}
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {"type": "object", "properties": {"id": {"type": "string"}}},
+                            media_type="application/vnd.api+custom",
+                        )
                     }
                 }
             },
             "/data2": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/vnd.other+custom": {
-                                    "schema": {"type": "object", "properties": {"id": {"type": "integer"}}}
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {"type": "object", "properties": {"id": {"type": "integer"}}},
+                            media_type="application/vnd.other+custom",
+                        )
                     }
                 }
             },
@@ -156,12 +148,7 @@ def test_wildcard_deserializer_matches_concrete_media_type(ctx, response_factory
         {
             "/data": {
                 "get": {
-                    "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {"application/msgpack": {"schema": {"type": "integer"}}},
-                        }
-                    }
+                    "responses": {"200": ctx.openapi.response({"type": "integer"}, media_type="application/msgpack")}
                 }
             }
         }

@@ -606,20 +606,15 @@ def test_record_response_excludes_path_parameter_names(ctx, case_factory, respon
                 "get": {
                     "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {
-                                            "id": {"type": "string", "format": "email"},
-                                            "owner": {"type": "string", "format": "email"},
-                                        },
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "id": {"type": "string", "format": "email"},
+                                    "owner": {"type": "string", "format": "email"},
+                                },
+                            }
+                        )
                     },
                 }
             }
@@ -702,10 +697,7 @@ def test_record_response_excludes_path_parameter_names(ctx, case_factory, respon
 def test_pooled_response_value_reaches_consumer(
     ctx, case_factory, response_factory, path, properties, body, consumer, expected
 ):
-    response = {
-        "description": "OK",
-        "content": {"application/json": {"schema": {"type": "object", "properties": properties}}},
-    }
+    response = ctx.openapi.response({"type": "object", "properties": properties})
     schema, extra_data_source = _extra_data_source_for(ctx, {path: {"get": {"responses": {"200": response}}}})
     _ingest_2xx(
         schema[path]["GET"],
@@ -739,10 +731,7 @@ def test_pooled_response_value_reaches_consumer_parameter(
     ctx, case_factory, response_factory, consumer_path, location, name, field, value, sent, reaches
 ):
     field_schema = {"type": "string", **field}
-    producer = {
-        "description": "OK",
-        "content": {"application/json": {"schema": {"type": "object", "properties": {"nickname": field_schema}}}},
-    }
+    producer = ctx.openapi.response({"type": "object", "properties": {"nickname": field_schema}})
     consumer = {
         "parameters": [{"name": name, "in": location, "required": True, "schema": field_schema}],
         "responses": {"200": {"description": "OK"}},
@@ -768,10 +757,7 @@ def test_pooled_response_value_reaches_consumer_parameter(
 # A pool supplied after an operation already generated data still feeds its parameters.
 def test_parameter_strategy_follows_the_current_semantic_pool(ctx, case_factory, response_factory):
     email = {"type": "string", "format": "email"}
-    producer = {
-        "description": "OK",
-        "content": {"application/json": {"schema": {"type": "object", "properties": {"email": email}}}},
-    }
+    producer = ctx.openapi.response({"type": "object", "properties": {"email": email}})
     consumer = {
         "parameters": [{"name": "recipient", "in": "query", "required": True, "schema": email}],
         "responses": {"200": {"description": "OK"}},
@@ -802,20 +788,15 @@ def test_restgym_flight_search_departure_time_cross_operation(ctx, case_factory,
             "/api/v1/flights": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {
-                                            "departureTime": {"type": "string", "format": "date-time"},
-                                            "arrivalTime": {"type": "string", "format": "date-time"},
-                                        },
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "departureTime": {"type": "string", "format": "date-time"},
+                                    "arrivalTime": {"type": "string", "format": "date-time"},
+                                },
+                            }
+                        )
                     }
                 }
             }
@@ -847,19 +828,14 @@ def test_restgym_traccar_device_time_cross_operation(ctx, case_factory, response
             "/positions": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {
-                                            "deviceTime": {"type": "string", "format": "date-time"},
-                                        },
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "deviceTime": {"type": "string", "format": "date-time"},
+                                },
+                            }
+                        )
                     }
                 }
             }
@@ -895,17 +871,12 @@ def test_restgym_pet_clinic_last_name_query_cross_operation(ctx, case_factory, r
                         {"type": "object", "properties": {"lastName": {"type": "string"}}}, required=None
                     ),
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"lastName": {"type": "string"}},
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"lastName": {"type": "string"}},
+                            }
+                        )
                     },
                 }
             }
@@ -930,20 +901,15 @@ def test_restgym_user_management_email_login_chain(ctx, case_factory, response_f
             "/users": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {
-                                            "email": {"type": "string", "format": "email"},
-                                            "country": {"type": "string"},
-                                        },
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "email": {"type": "string", "format": "email"},
+                                    "country": {"type": "string"},
+                                },
+                            }
+                        )
                     }
                 }
             }
@@ -994,14 +960,7 @@ def test_planted_bugs_surface_via_semantic_pools(ctx, cli, snapshot_cli):
     paths = {}
     for producer_path, producer_property, _, consumer_path, consumer_property, property_schema in _PLANTED_BUGS:
         paths[producer_path] = {
-            "get": {
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "content": {"application/json": {"schema": _object_with(producer_property, property_schema)}},
-                    }
-                }
-            }
+            "get": {"responses": {"200": ctx.openapi.response(_object_with(producer_property, property_schema))}}
         }
         paths[consumer_path] = {
             "post": {
@@ -1063,18 +1022,13 @@ def test_overlay_substitution_into_header_filtered_before_transport(ctx, cli):
             "/api/source": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"xTag": {"type": "string"}},
-                                        "required": ["xTag"],
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"xTag": {"type": "string"}},
+                                "required": ["xTag"],
+                            }
+                        )
                     }
                 }
             },
@@ -1206,21 +1160,16 @@ def test_walker_excludes_path_parameter_under_normalized_name(ctx, case_factory,
                 "get": {
                     "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "string"}}],
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {
-                                            # Response echoes the path id under a different casing.
-                                            "user_id": {"type": "string"},
-                                            "name": {"type": "string"},
-                                        },
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {
+                                    # Response echoes the path id under a different casing.
+                                    "user_id": {"type": "string"},
+                                    "name": {"type": "string"},
+                                },
+                            }
+                        )
                     },
                 }
             }
@@ -1304,14 +1253,7 @@ def test_record_response_swallows_schema_resolution_failures(ctx, case_factory, 
     schema = ctx.openapi.load_schema(
         {
             "/api/produce": {
-                "get": {
-                    "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MissingType"}}},
-                        }
-                    }
-                }
+                "get": {"responses": {"200": ctx.openapi.response({"$ref": "#/components/schemas/MissingType"})}}
             }
         }
     )
@@ -1392,17 +1334,12 @@ def test_strategy_caching_remains_enabled_for_semantic_only_operations(ctx):
                         required=None,
                     ),
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"contact": {"type": "string", "format": "email"}},
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"contact": {"type": "string", "format": "email"}},
+                            }
+                        )
                     },
                 }
             }
@@ -1438,17 +1375,12 @@ def test_body_cache_distinguishes_semantic_source_from_no_source(ctx):
                         required=None,
                     ),
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"contact": {"type": "string", "format": "email"}},
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"contact": {"type": "string", "format": "email"}},
+                            }
+                        )
                     },
                 }
             }
@@ -1474,17 +1406,12 @@ def test_parameter_set_cache_distinguishes_semantic_source_from_no_source(ctx):
                 "get": {
                     "parameters": [{"name": "label", "in": "query", "required": False, "schema": {"type": "string"}}],
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"label": {"type": "string"}},
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"label": {"type": "string"}},
+                            }
+                        )
                     },
                 }
             }
@@ -1513,17 +1440,12 @@ def test_parameter_set_strategy_does_not_leak_generated_value_through_filter(ctx
                 "get": {
                     "parameters": [{"name": "label", "in": "query", "required": True, "schema": {"type": "string"}}],
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"label": {"type": "string"}},
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"label": {"type": "string"}},
+                            }
+                        )
                     },
                 }
             }
@@ -1561,14 +1483,9 @@ def test_strategy_caching_disabled_for_captured_variant_consumer(ctx):
             "/users": {
                 "post": {
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {"type": "object", "properties": {"id": {"type": "string"}}},
-                                }
-                            },
-                        }
+                        "201": ctx.openapi.response(
+                            {"type": "object", "properties": {"id": {"type": "string"}}}, description="Created"
+                        )
                     }
                 }
             },

@@ -93,17 +93,12 @@ def test_pcre_pattern_in_response_schema_during_dependency_analysis(cli, ctx, sn
                 "get": {
                     "operationId": "listOwners",
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "array",
-                                        "items": {"$ref": "#/components/schemas/Owner"},
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "array",
+                                "items": {"$ref": "#/components/schemas/Owner"},
+                            }
+                        )
                     },
                 }
             },
@@ -112,20 +107,15 @@ def test_pcre_pattern_in_response_schema_during_dependency_analysis(cli, ctx, sn
                     "operationId": "getOwner",
                     "parameters": [{"name": "ownerId", "in": "path", "required": True, "schema": {"type": "integer"}}],
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        # `allOf` makes dependency analysis canonicalize the schema
-                                        "allOf": [
-                                            {"$ref": "#/components/schemas/Owner"},
-                                            {"description": "An owner"},
-                                        ]
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                # `allOf` makes dependency analysis canonicalize the schema
+                                "allOf": [
+                                    {"$ref": "#/components/schemas/Owner"},
+                                    {"description": "An owner"},
+                                ]
+                            }
+                        )
                     },
                 }
             },
@@ -180,19 +170,13 @@ def test_response_schema_is_not_mutated(cli, ctx, snapshot_cli):
                         }
                     ),
                     "responses": {
-                        "200": {
-                            "description": "Successful response",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {
-                                            "container_image": {"$ref": "#/components/schemas/ContainerImage"}
-                                        },
-                                    }
-                                }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"container_image": {"$ref": "#/components/schemas/ContainerImage"}},
                             },
-                        }
+                            description="Successful response",
+                        )
                     },
                 }
             }

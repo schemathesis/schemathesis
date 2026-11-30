@@ -641,18 +641,14 @@ def user_api_schema(ctx):
                         required=None,
                     ),
                     "responses": {
-                        "201": {
-                            "description": "User created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"id": {"type": "integer"}},
-                                        "required": ["id"],
-                                    }
-                                }
+                        "201": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"id": {"type": "integer"}},
+                                "required": ["id"],
                             },
-                        },
+                            description="User created",
+                        ),
                         "default": {"description": "Error"},
                     },
                 }
@@ -662,18 +658,14 @@ def user_api_schema(ctx):
                     "operationId": "get_user",
                     "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
                     "responses": {
-                        "200": {
-                            "description": "User found",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
-                                        "required": ["id", "name"],
-                                    }
-                                }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
+                                "required": ["id", "name"],
                             },
-                        },
+                            description="User found",
+                        ),
                         "default": {"description": "Error"},
                     },
                 },

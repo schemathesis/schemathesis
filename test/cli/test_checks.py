@@ -39,18 +39,13 @@ def test_negative_data_rejection_displays_all_cases(ctx, cli, snapshot_cli):
                         },
                     ],
                     "responses": {
-                        "default": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"message": {"type": "string"}},
-                                        "required": ["message"],
-                                    },
-                                }
-                            },
-                        }
+                        "default": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"message": {"type": "string"}},
+                                "required": ["message"],
+                            }
+                        )
                     },
                 }
             }
@@ -170,21 +165,17 @@ def test_negative_data_rejection_uuid_path_param_with_pattern_no_false_positive(
                         }
                     ),
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "required": ["id", "title"],
-                                        "properties": {
-                                            "id": {"type": "string", "format": "uuid"},
-                                            "title": {"type": "string"},
-                                        },
-                                    }
-                                }
+                        "201": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "required": ["id", "title"],
+                                "properties": {
+                                    "id": {"type": "string", "format": "uuid"},
+                                    "title": {"type": "string"},
+                                },
                             },
-                        }
+                            description="Created",
+                        )
                     },
                 }
             },
@@ -701,17 +692,12 @@ def test_negative_data_rejection_array_of_strings_boolean_collision(ctx, cli, sn
                         }
                     ],
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"data": {"type": "array"}},
-                                    }
-                                }
-                            },
-                        },
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"data": {"type": "array"}},
+                            }
+                        ),
                         "400": {
                             "description": "Bad Request",
                         },
@@ -924,14 +910,7 @@ def test_format_parameter_csv_response(ctx, cli, snapshot_cli):
                             },
                         }
                     ],
-                    "responses": {
-                        "200": {
-                            "description": "Data response",
-                            "content": {
-                                "application/json": {"schema": {"type": "object"}},
-                            },
-                        }
-                    },
+                    "responses": {"200": ctx.openapi.response({"type": "object"}, description="Data response")},
                 }
             }
         },
@@ -1255,16 +1234,12 @@ def test_stateful_custom_method_path_segments(ctx, cli, snapshot_cli):
     job_id = [{"name": "job_id", "in": "path", "required": True, "schema": {"type": "string"}}]
     app, _ = ctx.openapi.make_flask_app(
         {
-            "/jobs": {
-                "post": {
-                    "responses": {"201": {"description": "Created", "content": {"application/json": {"schema": job}}}}
-                }
-            },
+            "/jobs": {"post": {"responses": {"201": ctx.openapi.response(job, description="Created")}}},
             "/jobs/{job_id}": {
                 "parameters": job_id,
                 "get": {
                     "responses": {
-                        "200": {"description": "OK", "content": {"application/json": {"schema": job}}},
+                        "200": ctx.openapi.response(job),
                         "404": {"description": "Not found"},
                     }
                 },
@@ -1274,7 +1249,7 @@ def test_stateful_custom_method_path_segments(ctx, cli, snapshot_cli):
                 "parameters": job_id,
                 "post": {
                     "responses": {
-                        "200": {"description": "OK", "content": {"application/json": {"schema": job}}},
+                        "200": ctx.openapi.response(job),
                         "404": {"description": "Not found"},
                     }
                 },
@@ -1317,22 +1292,18 @@ def test_negative_data_rejection_array_min_items_zero_no_false_positive(ctx, cli
                 "get": {
                     "operationId": "noParam",
                     "responses": {
-                        "200": {
-                            "description": "Simple example",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {
-                                            "foo": {
-                                                "type": "string",
-                                                "example": "bar",
-                                            }
-                                        },
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "foo": {
+                                        "type": "string",
+                                        "example": "bar",
                                     }
-                                }
+                                },
                             },
-                        }
+                            description="Simple example",
+                        )
                     },
                 }
             },
@@ -1354,17 +1325,13 @@ def test_negative_data_rejection_array_min_items_zero_no_false_positive(ctx, cli
                         }
                     ],
                     "responses": {
-                        "200": {
-                            "description": "Simple example",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"foo": {"type": "string", "example": "bar"}},
-                                    }
-                                }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"foo": {"type": "string", "example": "bar"}},
                             },
-                        }
+                            description="Simple example",
+                        )
                     },
                 }
             },
@@ -2023,23 +1990,18 @@ def test_response_schema_conformance_groups_multiple_violations(ctx, cli, snapsh
             "/api/user": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {
-                                            "email": {"type": "string", "format": "email"},
-                                            "age": {"type": "integer", "minimum": 0},
-                                            "status": {"type": "string", "enum": ["active", "inactive"]},
-                                            "name": {"type": "string", "minLength": 1},
-                                        },
-                                        "required": ["email", "age", "status", "name"],
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "email": {"type": "string", "format": "email"},
+                                    "age": {"type": "integer", "minimum": 0},
+                                    "status": {"type": "string", "enum": ["active", "inactive"]},
+                                    "name": {"type": "string", "minLength": 1},
+                                },
+                                "required": ["email", "age", "status", "name"],
+                            }
+                        )
                     }
                 }
             }
@@ -2225,17 +2187,12 @@ def test_response_schema_conformance_large_pattern(ctx, cli, snapshot_cli):
             "/data": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "string",
-                                        "pattern": r"^.{0,404600}$",
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "string",
+                                "pattern": r"^.{0,404600}$",
+                            }
+                        )
                     }
                 }
             }

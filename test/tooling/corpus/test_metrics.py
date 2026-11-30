@@ -29,21 +29,17 @@ def test_collect_dependency_metrics_counts_resources_inputs_outputs(ctx):
                         }
                     ),
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {
-                                            "id": {"type": "string"},
-                                            "name": {"type": "string"},
-                                        },
-                                        "required": ["id", "name"],
-                                    }
-                                }
+                        "201": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "id": {"type": "string"},
+                                    "name": {"type": "string"},
+                                },
+                                "required": ["id", "name"],
                             },
-                        }
+                            description="Created",
+                        )
                     },
                 },
                 "get": {

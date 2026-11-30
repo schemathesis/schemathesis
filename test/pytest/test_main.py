@@ -116,10 +116,7 @@ def test_api(case):
                             {"name": "q", "in": "query", "schema": {"type": "string", "pattern": "(?<=a)+b"}}
                         ],
                         "responses": {
-                            "200": {
-                                "description": "OK",
-                                "content": {"application/msgpack": {"schema": {"type": "object"}}},
-                            }
+                            "200": ctx.openapi.response({"type": "object"}, media_type="application/msgpack")
                         },
                     }
                 },
@@ -1544,12 +1541,7 @@ def test_csv_validation(case):
                             "required": True,
                         }
                     ],
-                    "responses": {
-                        "default": {
-                            "description": "Data response",
-                            "content": {"application/json": {"schema": {"type": "object"}}},
-                        }
-                    },
+                    "responses": {"default": ctx.openapi.response({"type": "object"}, description="Data response")},
                 }
             }
         },

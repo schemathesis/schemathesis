@@ -234,18 +234,13 @@ def test_cli_check_selection_re_enables_check_disabled_in_config(
             "/api/data": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "required": ["id"],
-                                        "properties": {"id": {"type": "integer"}},
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "required": ["id"],
+                                "properties": {"id": {"type": "integer"}},
+                            }
+                        )
                     }
                 }
             }

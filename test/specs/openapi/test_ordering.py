@@ -61,52 +61,28 @@ def test_dependency_layers_restful_order_within_layer(ctx):
             "/users": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {"type": "object", "properties": {"userId": {"type": "string"}}}
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response({"type": "object", "properties": {"userId": {"type": "string"}}})
                     }
                 },
                 "post": {
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {"type": "object", "properties": {"userId": {"type": "string"}}}
-                                }
-                            },
-                        }
+                        "201": ctx.openapi.response(
+                            {"type": "object", "properties": {"userId": {"type": "string"}}}, description="Created"
+                        )
                     }
                 },
             },
             "/items": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {"type": "object", "properties": {"itemId": {"type": "string"}}}
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response({"type": "object", "properties": {"itemId": {"type": "string"}}})
                     }
                 },
                 "post": {
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {"type": "object", "properties": {"itemId": {"type": "string"}}}
-                                }
-                            },
-                        }
+                        "201": ctx.openapi.response(
+                            {"type": "object", "properties": {"itemId": {"type": "string"}}}, description="Created"
+                        )
                     }
                 },
             },
@@ -407,22 +383,8 @@ def test_cycle_detection_inferred_dependencies(ctx, operations, expected_layers)
 
 
 def test_dependent_of_two_cycles_waits_for_both(ctx):
-    items_response = {
-        "200": {
-            "description": "OK",
-            "content": {
-                "application/json": {"schema": {"type": "object", "properties": {"itemId": {"type": "string"}}}}
-            },
-        }
-    }
-    users_response = {
-        "200": {
-            "description": "OK",
-            "content": {
-                "application/json": {"schema": {"type": "object", "properties": {"userId": {"type": "string"}}}}
-            },
-        }
-    }
+    items_response = {"200": ctx.openapi.response({"type": "object", "properties": {"itemId": {"type": "string"}}})}
+    users_response = {"200": ctx.openapi.response({"type": "object", "properties": {"userId": {"type": "string"}}})}
     item_query = {"name": "itemId", "in": "query", "schema": {"type": "string"}}
     user_query = {"name": "userId", "in": "query", "schema": {"type": "string"}}
     id_path = {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}

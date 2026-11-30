@@ -547,11 +547,10 @@ def test_response_schema_with_unresolvable_ref_is_unvalidatable(ctx):
         "GET /things",
         {
             "responses": {
-                "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object"}}}},
-                "404": {
-                    "description": "Not Found",
-                    "content": {"*/*": {"schema": {"$ref": "#/components/schemas/Missing"}}},
-                },
+                "200": ctx.openapi.response({"type": "object"}),
+                "404": ctx.openapi.response(
+                    {"$ref": "#/components/schemas/Missing"}, description="Not Found", media_type="*/*"
+                ),
             }
         },
     )

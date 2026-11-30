@@ -862,16 +862,7 @@ def test_html_report_failure_details(ctx, cli, app_runner, report_dir, snapshot_
     app, _ = ctx.openapi.make_flask_app(
         {
             "/api/items": {
-                "get": {
-                    "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {"schema": {"type": "array", "items": {"type": "integer"}}}
-                            },
-                        }
-                    }
-                }
+                "get": {"responses": {"200": ctx.openapi.response({"type": "array", "items": {"type": "integer"}})}}
             },
             "/api/failure": {"get": {"responses": {"200": {"description": "OK"}}}},
         }
@@ -892,13 +883,7 @@ def test_html_report_failure_details(ctx, cli, app_runner, report_dir, snapshot_
 def test_html_report_schema_violation_message_truncates_large_value(ctx, cli, app_runner, report_dir):
     app, _ = ctx.openapi.make_flask_app(
         {
-            "/api/items": {
-                "get": {
-                    "responses": {
-                        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object"}}}}
-                    }
-                }
-            },
+            "/api/items": {"get": {"responses": {"200": ctx.openapi.response({"type": "object"})}}},
         }
     )
 

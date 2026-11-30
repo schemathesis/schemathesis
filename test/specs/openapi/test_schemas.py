@@ -446,12 +446,7 @@ def load_users_schema(ctx):
         },
         components={
             "schemas": {"User": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
-            "responses": {
-                "User": {
-                    "description": "User",
-                    "content": {"application/json": {"schema": {"$ref": "#/components/schemas/User"}}},
-                }
-            },
+            "responses": {"User": ctx.openapi.response({"$ref": "#/components/schemas/User"}, description="User")},
         },
     )
 

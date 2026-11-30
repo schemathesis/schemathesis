@@ -1492,17 +1492,13 @@ def test_invalid_response_definition(ctx, cli, snapshot_cli):
             "/success": {
                 "get": {
                     "responses": {
-                        "default": {
-                            "description": "text",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        # Seen in real-life schema
-                                        "properties": "ABC",
-                                    }
-                                }
+                        "default": ctx.openapi.response(
+                            {
+                                # Seen in real-life schema
+                                "properties": "ABC",
                             },
-                        }
+                            description="text",
+                        )
                     }
                 }
             }
@@ -1521,10 +1517,7 @@ def test_invalid_response_definition_behind_reference(ctx, cli, snapshot_cli):
             "/success": {
                 "get": {
                     "responses": {
-                        "default": {
-                            "description": "text",
-                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Offset"}}},
-                        }
+                        "default": ctx.openapi.response({"$ref": "#/components/schemas/Offset"}, description="text")
                     }
                 }
             }
@@ -1653,7 +1646,7 @@ def test_multipart_upload(ctx, tmp_path, hypothesis_max_examples, cli, media_typ
     api = ctx.openapi.apps.success()
     cassette_path = tmp_path / "output.yaml"
     # The body has a binary field and an array of binary items.
-    responses = {"200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object"}}}}}
+    responses = {"200": ctx.openapi.response({"type": "object"})}
     schema_path = ctx.openapi.write_schema(
         {
             "/property": {
@@ -1999,9 +1992,7 @@ def test_nested_binary_in_yaml(ctx, cli, app_runner, snapshot_cli):
                     },
                     media_type="*/*",
                 ),
-                "responses": {
-                    "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object"}}}}
-                },
+                "responses": {"200": ctx.openapi.response({"type": "object"})},
             }
         },
     }
@@ -2082,9 +2073,7 @@ def test_targeted(ctx, cli, workers):
 )
 def test_exclude_deprecated(ctx, cli, options, expected):
     api = ctx.openapi.apps.success()
-    definition = {
-        "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object"}}}}}
-    }
+    definition = {"responses": {"200": ctx.openapi.response({"type": "object"})}}
     schema_path = ctx.openapi.write_schema(
         {
             "/users": {
@@ -3073,11 +3062,12 @@ def test_unresolvable_reference_in_response_schema(ctx, cli, snapshot_cli):
             "/things": {
                 "get": {
                     "responses": {
-                        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object"}}}},
-                        "404": {
-                            "description": "Not Found",
-                            "content": {"*/*": {"schema": {"$ref": "#/components/schemas/ExceptionResponse"}}},
-                        },
+                        "200": ctx.openapi.response({"type": "object"}),
+                        "404": ctx.openapi.response(
+                            {"$ref": "#/components/schemas/ExceptionResponse"},
+                            description="Not Found",
+                            media_type="*/*",
+                        ),
                     }
                 }
             }
@@ -3259,14 +3249,7 @@ def test_multiple_failures_in_single_check(ctx, app_runner, cli, snapshot_cli):
     schema_path = ctx.openapi.write_schema(
         {
             "/success": {
-                "get": {
-                    "responses": {
-                        "default": {
-                            "description": "text",
-                            "content": {"application/json": {"schema": {"type": "integer"}}},
-                        }
-                    }
-                },
+                "get": {"responses": {"default": ctx.openapi.response({"type": "integer"}, description="text")}},
             },
         }
     )
@@ -3289,10 +3272,11 @@ def test_binary_payload(ctx, cli, snapshot_cli):
             "/binary": {
                 "get": {
                     "responses": {
-                        "default": {
-                            "description": "text",
-                            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
-                        }
+                        "default": ctx.openapi.response(
+                            {"type": "string", "format": "binary"},
+                            description="text",
+                            media_type="application/octet-stream",
+                        )
                     }
                 },
             },
@@ -3321,14 +3305,7 @@ def test_long_payload(ctx, cli, snapshot_cli):
     app, _ = ctx.openapi.make_flask_app(
         {
             "/long": {
-                "get": {
-                    "responses": {
-                        "default": {
-                            "description": "text",
-                            "content": {"application/json": {"schema": {"type": "array"}}},
-                        }
-                    }
-                },
+                "get": {"responses": {"default": ctx.openapi.response({"type": "array"}, description="text")}},
             },
         }
     )
@@ -4008,14 +3985,7 @@ def test_operation_ordering(ctx, cli, app_runner, ordering_mode, expected):
                     "operationId": "getUser",
                     "parameters": [{"in": "path", "name": "id", "required": True, "schema": {"type": "integer"}}],
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {"type": "object", "properties": {"id": {"type": "integer"}}}
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response({"type": "object", "properties": {"id": {"type": "integer"}}})
                     },
                 },
                 "delete": {

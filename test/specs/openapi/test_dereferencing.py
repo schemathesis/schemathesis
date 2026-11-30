@@ -1146,16 +1146,12 @@ def test_resolve_large_schema(ctx, tmp_path):
                 "get": {
                     "summary": "OpenAPI description (this document)",
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/openapi+json": {
-                                    "schema": {
-                                        "$ref": path.as_uri(),
-                                    }
-                                }
+                        "200": ctx.openapi.response(
+                            {
+                                "$ref": path.as_uri(),
                             },
-                        }
+                            media_type="application/openapi+json",
+                        )
                     },
                 }
             }
@@ -1462,12 +1458,7 @@ def test_nested_external_refs_in_response_for_stateful(ctx):
 
     # responses/item.json - references ../types.json
     ctx.makefile(
-        {
-            "ItemResponse": {
-                "description": "Success",
-                "content": {"application/json": {"schema": {"$ref": "../types.json#/Item"}}},
-            }
-        },
+        {"ItemResponse": ctx.openapi.response({"$ref": "../types.json#/Item"}, description="Success")},
         filename="item",
         parent="responses",
     )
@@ -1502,17 +1493,13 @@ def test_nested_external_refs_in_array_items_for_stateful(ctx):
     # responses/list.json - has array with items referencing ../types.json
     ctx.makefile(
         {
-            "ListResponse": {
-                "description": "Success",
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {"items": {"type": "array", "items": {"$ref": "../types.json#/Item"}}},
-                        }
-                    }
+            "ListResponse": ctx.openapi.response(
+                {
+                    "type": "object",
+                    "properties": {"items": {"type": "array", "items": {"$ref": "../types.json#/Item"}}},
                 },
-            }
+                description="Success",
+            )
         },
         filename="list",
         parent="responses",

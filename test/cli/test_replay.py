@@ -928,15 +928,7 @@ def test_replay_reuses_disabled_tls_verification(cli, app_runner, tmp_path):
 def test_replay_failure_order_matches_run(cli, app_runner, ctx, tmp_path):
     # Replay orders a case's checks by severity like a run, not by crash-file name.
     app, _ = ctx.openapi.make_flask_app(
-        {
-            "/boom": {
-                "get": {
-                    "responses": {
-                        "500": {"description": "Error", "content": {"application/json": {"schema": {"type": "object"}}}}
-                    }
-                }
-            }
-        }
+        {"/boom": {"get": {"responses": {"500": ctx.openapi.response({"type": "object"}, description="Error")}}}}
     )
 
     @app.route("/boom")
@@ -2154,18 +2146,13 @@ def _write_partially_fixed_crash(app_runner, ctx, crash_factory, tmp_path, **ste
             "/data": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "required": ["value"],
-                                        "properties": {"value": {"type": "string"}},
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "required": ["value"],
+                                "properties": {"value": {"type": "string"}},
+                            }
+                        )
                     }
                 }
             }

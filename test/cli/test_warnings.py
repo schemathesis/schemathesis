@@ -126,14 +126,11 @@ def test_missing_deserializer_warning_with_fail_on(cli, ctx, tmp_path, monkeypat
             "/users": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "Success",
-                            "content": {
-                                "application/msgpack": {
-                                    "schema": {"type": "object", "properties": {"id": {"type": "integer"}}}
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {"type": "object", "properties": {"id": {"type": "integer"}}},
+                            description="Success",
+                            media_type="application/msgpack",
+                        )
                     }
                 }
             }
@@ -162,14 +159,11 @@ def test_warnings_off_via_cli(cli, ctx):
             "/users": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "Success",
-                            "content": {
-                                "application/msgpack": {
-                                    "schema": {"type": "object", "properties": {"id": {"type": "integer"}}}
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {"type": "object", "properties": {"id": {"type": "integer"}}},
+                            description="Success",
+                            media_type="application/msgpack",
+                        )
                     }
                 }
             }
@@ -187,20 +181,8 @@ def test_final_line_counts_all_warning_kinds_in_run(cli, ctx, app_runner, snapsh
     # The footer counts warning kinds, not only operations with missing auth.
     schema = ctx.openapi.build_schema(
         {
-            "/auth": {
-                "get": {
-                    "responses": {
-                        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object"}}}}
-                    }
-                }
-            },
-            "/missing": {
-                "get": {
-                    "responses": {
-                        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object"}}}}
-                    }
-                }
-            },
+            "/auth": {"get": {"responses": {"200": ctx.openapi.response({"type": "object"})}}},
+            "/missing": {"get": {"responses": {"200": ctx.openapi.response({"type": "object"})}}},
         }
     )
 
@@ -574,14 +556,9 @@ def test_missing_test_data_advice_from_dependency_graph(ctx, cli, snapshot_cli):
             "/orders": {
                 "post": {
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {"type": "object", "properties": {"id": {"type": "string"}}}
-                                }
-                            },
-                        }
+                        "201": ctx.openapi.response(
+                            {"type": "object", "properties": {"id": {"type": "string"}}}, description="Created"
+                        )
                     }
                 }
             },

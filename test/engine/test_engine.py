@@ -199,18 +199,13 @@ def _large_response_schema(ctx, app_runner):
             "/api/large": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "required": ["marker"],
-                                        "properties": {"marker": {"enum": ["tail"]}},
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "required": ["marker"],
+                                "properties": {"marker": {"enum": ["tail"]}},
+                            }
+                        )
                     }
                 }
             }
@@ -1144,14 +1139,7 @@ def test_notes_present_before_the_run_are_not_deleted(ctx, app_runner, phase):
             "/notes": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {"type": "array", "items": {"$ref": "#/components/schemas/Note"}}
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response({"type": "array", "items": {"$ref": "#/components/schemas/Note"}})
                     }
                 },
                 "post": {
@@ -1163,10 +1151,7 @@ def test_notes_present_before_the_run_are_not_deleted(ctx, app_runner, phase):
                         }
                     ),
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Note"}}},
-                        }
+                        "201": ctx.openapi.response({"$ref": "#/components/schemas/Note"}, description="Created")
                     },
                 },
             },
@@ -1174,10 +1159,7 @@ def test_notes_present_before_the_run_are_not_deleted(ctx, app_runner, phase):
                 "get": {
                     "parameters": [note_id],
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Note"}}},
-                        },
+                        "200": ctx.openapi.response({"$ref": "#/components/schemas/Note"}),
                         "404": {"description": "Not found"},
                     },
                 },
@@ -1706,14 +1688,11 @@ def test_missing_deserializer_warnings_collected(ctx):
             "/users": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "Success",
-                            "content": {
-                                "application/msgpack": {
-                                    "schema": {"type": "object", "properties": {"id": {"type": "integer"}}}
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {"type": "object", "properties": {"id": {"type": "integer"}}},
+                            description="Success",
+                            media_type="application/msgpack",
+                        )
                     }
                 }
             }
@@ -1739,14 +1718,9 @@ def test_no_warnings_for_json(ctx):
             "/users": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "Success",
-                            "content": {
-                                "application/json": {
-                                    "schema": {"type": "object", "properties": {"id": {"type": "integer"}}}
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {"type": "object", "properties": {"id": {"type": "integer"}}}, description="Success"
+                        )
                     }
                 }
             }
@@ -1791,17 +1765,14 @@ def test_stateful_phase_missing_deserializer_warnings(ctx):
                     "operationId": "getUser",
                     "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
                     "responses": {
-                        "200": {
-                            "description": "Success",
-                            "content": {
-                                "application/msgpack": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
-                                    }
-                                }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
                             },
-                        }
+                            description="Success",
+                            media_type="application/msgpack",
+                        )
                     },
                 }
             },
@@ -2256,18 +2227,14 @@ def test_stateful_learns_links_from_its_own_location_headers(ctx, app_runner):
             "/users": {
                 "post": {
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"id": {"type": "integer"}},
-                                        "required": ["id"],
-                                    }
-                                }
+                        "201": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"id": {"type": "integer"}},
+                                "required": ["id"],
                             },
-                        }
+                            description="Created",
+                        )
                     }
                 }
             },

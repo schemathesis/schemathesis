@@ -400,7 +400,7 @@ def test_state_machine_keeps_links_inferred_for_responses_with_references(ctx, c
 
 
 # A response living in the root document keeps resolving there when its operations come from another file.
-def test_inject_links_keeps_response_references_of_external_operations(tmp_path):
+def test_inject_links_keeps_response_references_of_external_operations(ctx, tmp_path):
     config = {"$ref": "#/components/schemas/Config"}
     (tmp_path / "ops.json").write_text(
         json.dumps(
@@ -426,12 +426,7 @@ def test_inject_links_keeps_response_references_of_external_operations(tmp_path)
                     },
                 },
                 "components": {
-                    "responses": {
-                        "ListConfigs": {
-                            "description": "OK",
-                            "content": {"application/json": {"schema": {"type": "array", "items": config}}},
-                        }
-                    },
+                    "responses": {"ListConfigs": ctx.openapi.response({"type": "array", "items": config})},
                     "schemas": {
                         "Config": {
                             "type": "object",

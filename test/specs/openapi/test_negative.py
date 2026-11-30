@@ -865,18 +865,13 @@ def test_openapi_31_legacy_exclusive_bounds_in_response_schema(ctx):
         "GET /data",
         {
             "responses": {
-                "200": {
-                    "description": "OK",
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "integer",
-                                "minimum": 1,
-                                "exclusiveMinimum": True,
-                            }
-                        }
-                    },
-                }
+                "200": ctx.openapi.response(
+                    {
+                        "type": "integer",
+                        "minimum": 1,
+                        "exclusiveMinimum": True,
+                    }
+                )
             },
         },
         version="3.1.0",

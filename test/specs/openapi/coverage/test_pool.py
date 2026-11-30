@@ -218,10 +218,7 @@ def test_coverage_consumes_pool_for_ref_body_property(cli, snapshot_cli, ctx):
             "post": {
                 "operationId": "createSession",
                 "responses": {
-                    "201": {
-                        "description": "Created",
-                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Session"}}},
-                    }
+                    "201": ctx.openapi.response({"$ref": "#/components/schemas/Session"}, description="Created")
                 },
             }
         },
@@ -841,9 +838,7 @@ def test_coverage_attaches_pool_draws_to_consumer_cases(ctx):
             "/albums": {
                 "post": {
                     "operationId": "createAlbum",
-                    "responses": {
-                        "201": {"description": "Created", "content": {"application/json": {"schema": user_schema}}}
-                    },
+                    "responses": {"201": ctx.openapi.response(user_schema, description="Created")},
                 }
             },
             "/albums/{albumId}": {
@@ -918,18 +913,14 @@ def _album_schema(ctx, parameter_schema):
                 "post": {
                     "operationId": "createAlbum",
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"id": {"type": "string"}},
-                                        "required": ["id"],
-                                    }
-                                }
+                        "201": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"id": {"type": "string"}},
+                                "required": ["id"],
                             },
-                        }
+                            description="Created",
+                        )
                     },
                 }
             },
@@ -1199,9 +1190,7 @@ def test_coverage_pool_skips_oversized_values_echoed_in_responses(cli, ctx):
                 "post": {
                     "operationId": "createProduct",
                     "requestBody": _id_body("productId", {"type": "string"}),
-                    "responses": {
-                        "201": {"description": "Created", "content": {"application/json": {"schema": product}}}
-                    },
+                    "responses": {"201": ctx.openapi.response(product, description="Created")},
                 }
             },
             "/products/{productId}": {

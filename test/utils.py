@@ -329,10 +329,6 @@ def check_context(config=None, *, recorder=None, override=None, headers=None, tr
     )
 
 
-def oas3_response(schema, *, description="text", media_type="application/json"):
-    return {"description": description, "content": {media_type: {"schema": schema}}}
-
-
 def make_case(ctx, schema: BaseSchema, definition: dict[str, Any]) -> Case:
     return ctx.openapi.from_full_schema({**schema.raw_schema, "paths": {"/path": {"get": definition}}})["/path"][
         "GET"

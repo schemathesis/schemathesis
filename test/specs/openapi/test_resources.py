@@ -843,13 +843,11 @@ def test_captured_values_reach_body_behind_ref(ctx, note, phase):
     item = {"type": "object", "properties": {"id": {"type": "integer"}}}
     schema = ctx.openapi.load_schema(
         {
-            "/items": {
-                "post": {"responses": {"201": {"description": "OK", "content": {"application/json": {"schema": item}}}}}
-            },
+            "/items": {"post": {"responses": {"201": ctx.openapi.response(item)}}},
             "/items/{itemId}": {
                 "get": {
                     "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}}],
-                    "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": item}}}},
+                    "responses": {"200": ctx.openapi.response(item)},
                 }
             },
             "/orders": {
@@ -890,9 +888,7 @@ def test_captured_whole_float_reused_as_integer(ctx, phase):
     schema = ctx.openapi.load_schema(
         {
             "/items": {
-                "post": {
-                    "responses": {"201": {"description": "OK", "content": {"application/json": {"schema": item}}}}
-                },
+                "post": {"responses": {"201": ctx.openapi.response(item)}},
                 "get": {
                     "parameters": [{"name": "itemId", "in": "query", "schema": {"type": "integer"}}],
                     "responses": {"200": {"description": "OK"}},
@@ -1012,7 +1008,7 @@ def test_unresolved_nested_body_requirement_is_ignored(ctx):
     )
 
 
-def test_data_source_provides_captured_variants(user_schema_builder):
+def test_data_source_provides_captured_variants(ctx, user_schema_builder):
     user_schema = {
         "type": "object",
         "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
@@ -1023,9 +1019,7 @@ def test_data_source_provides_captured_variants(user_schema_builder):
             "get": {
                 "operationId": "getUser",
                 "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                "responses": {
-                    "200": {"description": "Success", "content": {"application/json": {"schema": user_schema}}}
-                },
+                "responses": {"200": ctx.openapi.response(user_schema, description="Success")},
             }
         }
     }
@@ -1684,9 +1678,7 @@ def test_prepopulate_from_response_examples(ctx):
                 "get": {
                     "operationId": "getUser",
                     "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                    "responses": {
-                        "200": {"description": "Success", "content": {"application/json": {"schema": user_schema}}}
-                    },
+                    "responses": {"200": ctx.openapi.response(user_schema, description="Success")},
                 }
             },
         }
@@ -2501,7 +2493,7 @@ def test_primitive_identifier_response(ctx, paths, operation_label, payload, res
     assert [instance.data for instance in data_source.repository.iter_instances(resource_name)] == [expected]
 
 
-def test_pick_correlated_values_returns_none_for_empty_pool(user_schema_builder):
+def test_pick_correlated_values_returns_none_for_empty_pool(ctx, user_schema_builder):
     user_schema = {
         "type": "object",
         "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
@@ -2512,9 +2504,7 @@ def test_pick_correlated_values_returns_none_for_empty_pool(user_schema_builder)
             "get": {
                 "operationId": "getUser",
                 "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                "responses": {
-                    "200": {"description": "Success", "content": {"application/json": {"schema": user_schema}}}
-                },
+                "responses": {"200": ctx.openapi.response(user_schema, description="Success")},
             }
         }
     }
@@ -2526,7 +2516,7 @@ def test_pick_correlated_values_returns_none_for_empty_pool(user_schema_builder)
     assert result is None
 
 
-def test_pick_correlated_values_rotate_across_consecutive_picks(user_schema_builder):
+def test_pick_correlated_values_rotate_across_consecutive_picks(ctx, user_schema_builder):
     user_schema = {
         "type": "object",
         "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
@@ -2537,9 +2527,7 @@ def test_pick_correlated_values_rotate_across_consecutive_picks(user_schema_buil
             "get": {
                 "operationId": "getUser",
                 "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                "responses": {
-                    "200": {"description": "Success", "content": {"application/json": {"schema": user_schema}}}
-                },
+                "responses": {"200": ctx.openapi.response(user_schema, description="Success")},
             }
         }
     }
@@ -2567,7 +2555,7 @@ def test_pick_correlated_values_empty_for_unbound_operation(user_schema_builder)
     assert data_source.pick_correlated_values(operation=operation) == PoolPick()
 
 
-def test_pick_correlated_values_single_family_correlated_pair(user_schema_builder):
+def test_pick_correlated_values_single_family_correlated_pair(ctx, user_schema_builder):
     user_schema = {
         "type": "object",
         "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
@@ -2578,7 +2566,7 @@ def test_pick_correlated_values_single_family_correlated_pair(user_schema_builde
             "get": {
                 "operationId": "getUser",
                 "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": user_schema}}}},
+                "responses": {"200": ctx.openapi.response(user_schema)},
             }
         }
     }
@@ -2598,7 +2586,7 @@ def test_pick_correlated_values_single_family_correlated_pair(user_schema_builde
     assert draw.source_status == 201
 
 
-def test_correlated_and_per_slot_share_rotation_state(user_schema_builder):
+def test_correlated_and_per_slot_share_rotation_state(ctx, user_schema_builder):
     # Correlated and per-slot picks must deprioritize the same instance for cross-phase rotation.
     user_schema = {
         "type": "object",
@@ -2610,7 +2598,7 @@ def test_correlated_and_per_slot_share_rotation_state(user_schema_builder):
             "get": {
                 "operationId": "getUser",
                 "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": user_schema}}}},
+                "responses": {"200": ctx.openapi.response(user_schema)},
             }
         }
     }
@@ -2708,7 +2696,7 @@ def test_pool_overlay_respects_max_properties(ctx, mode):
     assert not oversized, f"`maxProperties` exceeded: {oversized[0]!r}"
 
 
-def test_pool_draw_names_the_identity_that_produced_the_resource(user_schema_builder, response_factory):
+def test_pool_draw_names_the_identity_that_produced_the_resource(ctx, user_schema_builder, response_factory):
     user_schema = {
         "type": "object",
         "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
@@ -2719,7 +2707,7 @@ def test_pool_draw_names_the_identity_that_produced_the_resource(user_schema_bui
             "get": {
                 "operationId": "getUser",
                 "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": user_schema}}}},
+                "responses": {"200": ctx.openapi.response(user_schema)},
             }
         }
     }

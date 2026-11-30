@@ -50,9 +50,7 @@ def test_auth_username_seeds_pool_for_username_path_param(cli, snapshot_cli, ctx
                         "required": ["username", "name"],
                     }
                 ),
-                "responses": {
-                    "201": {"description": "Created", "content": {"application/json": {"schema": user_schema}}}
-                },
+                "responses": {"201": ctx.openapi.response(user_schema, description="Created")},
             }
         },
         "/users/{username}": {
@@ -62,7 +60,7 @@ def test_auth_username_seeds_pool_for_username_path_param(cli, snapshot_cli, ctx
                     {"name": "username", "in": "path", "required": True, "schema": {"type": "string"}},
                 ],
                 "responses": {
-                    "200": {"description": "OK", "content": {"application/json": {"schema": user_schema}}},
+                    "200": ctx.openapi.response(user_schema),
                     "404": {"description": "Not found"},
                 },
             }

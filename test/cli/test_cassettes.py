@@ -160,9 +160,7 @@ def test_bad_yaml_headers(ctx, cli, cassette_path, hypothesis_max_examples):
                             "schema": {"type": "string", "enum": [fixed_header]},
                         }
                     ],
-                    "responses": {
-                        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object"}}}}
-                    },
+                    "responses": {"200": ctx.openapi.response({"type": "object"})},
                 }
             }
         },

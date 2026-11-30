@@ -586,17 +586,12 @@ def test_failure_in_hypothesis_test_is_shrunk(ctx, response_factory, validate):
         {
             "parameters": [{"name": "price", "in": "query", "required": True, "schema": {"type": "integer"}}],
             "responses": {
-                "200": {
-                    "description": "OK",
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "properties": {"low": {"maximum": 100}, "high": {"maximum": 100}},
-                            }
-                        }
-                    },
-                }
+                "200": ctx.openapi.response(
+                    {
+                        "type": "object",
+                        "properties": {"low": {"maximum": 100}, "high": {"maximum": 100}},
+                    }
+                )
             },
         },
     )
@@ -649,10 +644,7 @@ def test_validate_response_schema_path(
             "/test": {
                 "post": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {"application/json": {"schema": response_schema}},
-                        },
+                        "200": ctx.openapi.response(response_schema),
                     },
                 },
             }
@@ -846,9 +838,7 @@ def test_checks_errors_deduplication(ctx, response_factory, factory_type):
     operation = ctx.openapi.load_operation(
         "GET /data",
         {
-            "responses": {
-                "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "integer"}}}}
-            },
+            "responses": {"200": ctx.openapi.response({"type": "integer"})},
         },
     )
     case = operation.Case()

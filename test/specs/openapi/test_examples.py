@@ -3338,16 +3338,7 @@ def test_get_pool_combos_skips_top_level_array_body(ctx):
     # A pool value covers one field of each item, so it can't stand in for a whole array body.
     schema = ctx.openapi.load_schema(
         {
-            "/groups": {
-                "post": {
-                    "responses": {
-                        "201": {
-                            "description": "OK",
-                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Group"}}},
-                        }
-                    }
-                }
-            },
+            "/groups": {"post": {"responses": {"201": ctx.openapi.response({"$ref": "#/components/schemas/Group"})}}},
             "/items": {
                 "post": {
                     "requestBody": ctx.openapi.request_body(
@@ -4533,17 +4524,13 @@ def test_get_strategies_with_binary_body_and_pool_does_not_crash(ctx):
                         }
                     ),
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"itemId": {"type": "string"}},
-                                    }
-                                }
+                        "201": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"itemId": {"type": "string"}},
                             },
-                        }
+                            description="Created",
+                        )
                     },
                 }
             },
@@ -4605,14 +4592,7 @@ def test_pool_injected_body_with_multiple_media_types_does_not_crash(ctx):
                             "application/xml": {"schema": {"$ref": "#/components/schemas/Tag"}},
                         },
                     },
-                    "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {"schema": {"$ref": "#/components/schemas/Tag"}},
-                            },
-                        }
-                    },
+                    "responses": {"200": ctx.openapi.response({"$ref": "#/components/schemas/Tag"})},
                 }
             }
         },
