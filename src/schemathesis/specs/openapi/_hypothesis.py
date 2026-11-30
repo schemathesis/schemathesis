@@ -326,7 +326,7 @@ def _generate_body(
         mix_examples=mix_examples,
         paired=paired if generation_mode.is_positive else None,
     )
-    strategy = apply_hooks(operation, ctx, hooks, strategy, ParameterLocation.BODY)
+    strategy = apply_hooks(operation, ctx, hooks, strategy, ParameterLocation.BODY, generation_mode)
     if media_types.is_form_urlencoded(media_type):
         # The hybrid strategy wraps captured pool variants in `GeneratedValue`; rewrapping keeps their `pool_draws`.
         strategy = strategy.map(
@@ -777,7 +777,7 @@ def get_parameters_value(
             mix_examples=mix_examples,
             paired=paired,
         )
-        strategy = apply_hooks(operation, ctx, hooks, strategy, location)
+        strategy = apply_hooks(operation, ctx, hooks, strategy, location, generation_mode)
         result = _draw(draw, strategy, operation)
         # Negative strategies return `GeneratedValue`, positive ones a plain value
         if isinstance(result, GeneratedValue):
@@ -793,7 +793,7 @@ def get_parameters_value(
         mix_examples=mix_examples,
         paired=paired,
     )
-    strategy = apply_hooks(operation, ctx, hooks, strategy, location)
+    strategy = apply_hooks(operation, ctx, hooks, strategy, location, generation_mode)
     new = _draw(draw, strategy, operation)
     if isinstance(new, GeneratedValue):
         meta = new.meta
@@ -1358,6 +1358,7 @@ def apply_hooks(
     hooks: HookDispatcher | None,
     strategy: st.SearchStrategy,
     location: ParameterLocation,
+    generation_mode: GenerationMode,
 ) -> st.SearchStrategy:
     """Apply hooks for `location`; user hooks see plain values even when negative strategies wrap them."""
     return apply_to_all_dispatchers(
@@ -1366,6 +1367,7 @@ def apply_hooks(
         hooks,
         strategy,
         location.container_name,
+        generation_mode=generation_mode,
         before_generate_wrapper=wrap_before_generate_hook_for_generated_value,
         filter_wrapper=wrap_filter_hook_for_generated_value,
         map_wrapper=wrap_map_hook_for_generated_value,

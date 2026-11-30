@@ -55,6 +55,7 @@ if TYPE_CHECKING:
 
     from schemathesis.auths import AuthStorage
     from schemathesis.engine.recorder import ScenarioRecorder
+    from schemathesis.generation import GenerationMode
     from schemathesis.schemas import APIOperation
 
 
@@ -358,6 +359,15 @@ class Case(Generic[OperationT]):
             if self._meta and self._meta.is_dirty():
                 self._revalidate_metadata()
         return self._meta
+
+    @property
+    def generation_mode(self) -> GenerationMode | None:
+        """Whether the data is meant to match the schema (`positive`) or to violate it (`negative`).
+
+        Edits to the case change it the way checks see them. `None` for a case built by hand.
+        """
+        meta = self.meta
+        return meta.generation.mode if meta is not None else None
 
     def freeze_metadata(self) -> None:
         object.__setattr__(self, "_freeze_metadata", True)

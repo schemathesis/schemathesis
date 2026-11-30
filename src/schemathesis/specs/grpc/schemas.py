@@ -919,7 +919,9 @@ def grpc_cases(
         raise SkipTest("Negative test cases are not available for gRPC operations")
     started_at = Instant()
     hook_context = HookContext(operation=operation)
-    bodies = apply_to_all_dispatchers(operation, hook_context, hooks, bodies, "body")
+    bodies = apply_to_all_dispatchers(
+        operation, hook_context, hooks, bodies, "body", generation_mode=GenerationMode.POSITIVE
+    )
     if bodies is EMPTY_STRATEGY:
         # Drawing from it only rejects the input, which stateful testing reads as nothing to test.
         raise UnsatisfiableSchema(
@@ -928,7 +930,11 @@ def grpc_cases(
             "its required fields and validation rules"
         )
     body_ = draw(bodies)
-    headers_ = draw(apply_to_all_dispatchers(operation, hook_context, hooks, st.just(headers), "headers"))
+    headers_ = draw(
+        apply_to_all_dispatchers(
+            operation, hook_context, hooks, st.just(headers), "headers", generation_mode=GenerationMode.POSITIVE
+        )
+    )
     case = operation.Case(
         headers=headers_,
         body=body_,

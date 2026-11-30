@@ -104,10 +104,10 @@ def test_hook_dispatch_skips_filtered_hooks(ctx, dispatcher):
     assert calls == []
 
 
-def test_before_call_dispatch_preserves_kwargs_styles():
+def test_before_call_dispatch_preserves_kwargs_styles(case_factory):
     dispatcher = HookDispatcher(scope=HookScope.GLOBAL)
     context = HookContext()
-    case = object()
+    case = case_factory()
     calls = []
 
     @dispatcher.hook
@@ -131,7 +131,7 @@ def test_before_call_dispatch_preserves_kwargs_styles():
     [(pytest.skip, pytest.skip.Exception), (pytest.fail, pytest.fail.Exception)],
     ids=["skip", "fail"],
 )
-def test_before_call_propagates_pytest_outcomes(outcome, expected):
+def test_before_call_propagates_pytest_outcomes(case_factory, outcome, expected):
     dispatcher = HookDispatcher(scope=HookScope.GLOBAL)
 
     @dispatcher.hook
@@ -139,7 +139,7 @@ def test_before_call_propagates_pytest_outcomes(outcome, expected):
         outcome("from hook")
 
     with pytest.raises(expected, match="from hook"):
-        dispatch_before_call(dispatcher, context=HookContext(), case=object(), kwargs={})
+        dispatch_before_call(dispatcher, context=HookContext(), case=case_factory(), kwargs={})
 
 
 def test_behavior_source_needs_a_loaded_schema():

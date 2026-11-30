@@ -582,7 +582,12 @@ def graphql_cases(
     effective_mode = generation_mode
     # Hooks are resolved on every call, so their wrappers are not reused
     strategy = apply_to_all_dispatchers(
-        operation, hook_context, hooks, _query_strategy(operation, generation, gql_mode), "body"
+        operation,
+        hook_context,
+        hooks,
+        _query_strategy(operation, generation, gql_mode),
+        "body",
+        generation_mode=generation_mode,
     )
     try:
         ast_node = _draw_ast(draw, strategy)
@@ -592,7 +597,12 @@ def graphql_cases(
             raise SkipTest("Impossible to generate negative test cases for this GraphQL operation") from None
         effective_mode = GenerationMode.POSITIVE
         fallback_strategy = apply_to_all_dispatchers(
-            operation, hook_context, hooks, _query_strategy(operation, generation, GqlMode.POSITIVE), "body"
+            operation,
+            hook_context,
+            hooks,
+            _query_strategy(operation, generation, GqlMode.POSITIVE),
+            "body",
+            generation_mode=GenerationMode.POSITIVE,
         )
         ast_node = _draw_ast(draw, fallback_strategy)
 
@@ -653,11 +663,15 @@ def graphql_cases(
     body = graphql.print_ast(ast_node)
 
     path_parameters_ = _generate_parameter(
-        ParameterLocation.PATH, path_parameters, draw, operation, hook_context, hooks
+        ParameterLocation.PATH, path_parameters, draw, operation, hook_context, hooks, effective_mode
     )
-    headers_ = _generate_parameter(ParameterLocation.HEADER, headers, draw, operation, hook_context, hooks)
-    cookies_ = _generate_parameter(ParameterLocation.COOKIE, cookies, draw, operation, hook_context, hooks)
-    query_ = _generate_parameter(ParameterLocation.QUERY, query, draw, operation, hook_context, hooks)
+    headers_ = _generate_parameter(
+        ParameterLocation.HEADER, headers, draw, operation, hook_context, hooks, effective_mode
+    )
+    cookies_ = _generate_parameter(
+        ParameterLocation.COOKIE, cookies, draw, operation, hook_context, hooks, effective_mode
+    )
+    query_ = _generate_parameter(ParameterLocation.QUERY, query, draw, operation, hook_context, hooks, effective_mode)
 
     description = "Positive test case" if effective_mode == GenerationMode.POSITIVE else "Negative test case"
     instance = build_case(
@@ -722,13 +736,18 @@ def _generate_parameter(
     operation: APIOperation,
     context: HookContext,
     hooks: HookDispatcher | None,
+    generation_mode: GenerationMode,
 ) -> Any:
     # GraphQL cases carry only a body
     container = location.container_name
     if explicit is None or isinstance(explicit, NotSet):
-        strategy = apply_to_all_dispatchers(operation, context, hooks, _NONE_STRATEGY, container)
+        strategy = apply_to_all_dispatchers(
+            operation, context, hooks, _NONE_STRATEGY, container, generation_mode=generation_mode
+        )
     else:
-        strategy = apply_to_all_dispatchers(operation, context, hooks, st.just(explicit), container)
+        strategy = apply_to_all_dispatchers(
+            operation, context, hooks, st.just(explicit), container, generation_mode=generation_mode
+        )
     return draw(strategy)
 
 

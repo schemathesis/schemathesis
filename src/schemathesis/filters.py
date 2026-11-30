@@ -11,10 +11,12 @@ from typing import TYPE_CHECKING, Any, Protocol
 from schemathesis.core.errors import IncorrectUsage
 from schemathesis.core.statistic import FilterCriterion, UnmatchedFilter
 from schemathesis.core.transforms import resolve_pointer
+from schemathesis.generation.modes import GenerationMode
 
 if TYPE_CHECKING:
     from typing import Self
 
+    from schemathesis.generation.case import Case
     from schemathesis.schemas import APIOperation
 
 
@@ -24,9 +26,10 @@ class HasAPIOperation(Protocol):
 
 @dataclass(slots=True)
 class OperationContext:
-    """The operation a filter is matched against."""
+    """The operation a filter is matched against, with the mode its data is generated in when known."""
 
     operation: APIOperation
+    generation_mode: GenerationMode | None = None
 
 
 MatcherFunc = Callable[[HasAPIOperation], bool]
@@ -77,6 +80,14 @@ class Matcher:
         label = f"{attribute}_regex={regex!r}"
         return cls(func, label=label, _hash=hash(label), attribute=f"{attribute}_regex", criterion=regex.pattern)
 
+    @classmethod
+    def for_generation_mode(cls, mode: str | GenerationMode) -> Matcher:
+        expected = GenerationMode(mode)
+        label = f"generation_mode={expected.value!r}"
+        return cls(
+            partial(by_generation_mode, expected=expected), label=label, _hash=hash(label), attribute="generation_mode"
+        )
+
     def match(self, ctx: HasAPIOperation) -> bool:
         return self.func(ctx)
 
@@ -108,6 +119,10 @@ def by_value_list(ctx: HasAPIOperation, attribute: str, expected: list[str]) -> 
     if isinstance(value, list):
         return any(entry in expected for entry in value)
     return value in expected
+
+
+def by_generation_mode(ctx: OperationContext | Case, expected: GenerationMode) -> bool:
+    return ctx.generation_mode == expected
 
 
 def by_regex(ctx: HasAPIOperation, attribute: str, regex: re.Pattern) -> bool:
@@ -196,6 +211,13 @@ class FilterSet:
     def is_empty(self) -> bool:
         return not self._includes and not self._excludes
 
+    def has_generation_mode_filter(self) -> bool:
+        return any(
+            matcher.attribute == "generation_mode"
+            for filter_ in self._includes | self._excludes
+            for matcher in filter_.matchers
+        )
+
     def clear(self) -> None:
         self._includes.clear()
         self._excludes.clear()
@@ -214,6 +236,7 @@ class FilterSet:
         tag_regex: RegexValue | None = None,
         operation_id: FilterValue | None = None,
         operation_id_regex: RegexValue | None = None,
+        generation_mode: str | GenerationMode | None = None,
     ) -> None:
         self._add_filter(
             True,
@@ -228,6 +251,7 @@ class FilterSet:
             tag_regex=tag_regex,
             operation_id=operation_id,
             operation_id_regex=operation_id_regex,
+            generation_mode=generation_mode,
         )
 
     def exclude(
@@ -244,6 +268,7 @@ class FilterSet:
         tag_regex: RegexValue | None = None,
         operation_id: FilterValue | None = None,
         operation_id_regex: RegexValue | None = None,
+        generation_mode: str | GenerationMode | None = None,
     ) -> None:
         self._add_filter(
             False,
@@ -258,6 +283,7 @@ class FilterSet:
             tag_regex=tag_regex,
             operation_id=operation_id,
             operation_id_regex=operation_id_regex,
+            generation_mode=generation_mode,
         )
 
     def with_include(
@@ -345,6 +371,7 @@ class FilterSet:
         tag_regex: RegexValue | None = None,
         operation_id: FilterValue | None = None,
         operation_id_regex: RegexValue | None = None,
+        generation_mode: str | GenerationMode | None = None,
     ) -> None:
         matchers = []
         if func is not None:
@@ -365,6 +392,8 @@ class FilterSet:
                 matchers.append(Matcher.for_value(attribute, expected))
             if regex is not None:
                 matchers.append(Matcher.for_regex(attribute, regex))
+        if generation_mode is not None:
+            matchers.append(Matcher.for_generation_mode(generation_mode))
 
         if not matchers:
             raise IncorrectUsage(ERROR_EMPTY_FILTER)
@@ -387,6 +416,8 @@ def attach_filter_chain(
     target: Callable,
     attribute: str,
     filter_func: Callable[..., None],
+    *,
+    with_generation_mode: bool = False,
 ) -> None:
     """Attach `attribute` to `target` as a chainable method adding filters via `filter_func`, e.g. `auth.apply_to`."""
 
@@ -420,10 +451,44 @@ def attach_filter_chain(
         )
         return target
 
-    proxy.__qualname__ = attribute
-    proxy.__name__ = attribute
+    # Only hooks see a generated value, so only their chain accepts `generation_mode`
+    def proxy_with_generation_mode(
+        func: MatcherFunc | None = None,
+        *,
+        name: FilterValue | None = None,
+        name_regex: str | None = None,
+        method: FilterValue | None = None,
+        method_regex: str | None = None,
+        tag: FilterValue | None = None,
+        tag_regex: RegexValue | None = None,
+        path: FilterValue | None = None,
+        path_regex: str | None = None,
+        operation_id: FilterValue | None = None,
+        operation_id_regex: RegexValue | None = None,
+        generation_mode: str | GenerationMode | None = None,
+    ) -> Callable:
+        __tracebackhide__ = True
+        filter_func(
+            func=func,
+            name=name,
+            name_regex=name_regex,
+            method=method,
+            method_regex=method_regex,
+            tag=tag,
+            tag_regex=tag_regex,
+            path=path,
+            path_regex=path_regex,
+            operation_id=operation_id,
+            operation_id_regex=operation_id_regex,
+            generation_mode=generation_mode,
+        )
+        return target
 
-    setattr(target, attribute, proxy)
+    chain = proxy_with_generation_mode if with_generation_mode else proxy
+    chain.__qualname__ = attribute
+    chain.__name__ = attribute
+
+    setattr(target, attribute, chain)
 
 
 def is_deprecated(ctx: HasAPIOperation) -> bool:

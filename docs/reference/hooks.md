@@ -176,6 +176,7 @@ Apply hooks selectively using filters.
 | `tag_regex` | `str` | `"users|payments"` | OpenAPI tags pattern match |
 | `operation_id` | `str | list[str]` | `"get_user"` | operationId |
 | `operation_id_regex` | `str` | `"(get|list)_user"` | operationId pattern match |
+| `generation_mode` | `str | GenerationMode` | `"positive"` | Data meant to match the schema (`"positive"`) or to violate it (`"negative"`); component hooks match the mode of their component |
 
 !!! note
     Filters are not available for `before_process_path`, `before_load_schema`, `after_load_schema`, `setup`, and `teardown` hooks.
