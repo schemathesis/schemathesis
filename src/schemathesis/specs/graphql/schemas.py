@@ -33,6 +33,7 @@ from schemathesis.generation import GenerationMode
 from schemathesis.generation.case import Case
 from schemathesis.generation.coverage import GenerationSession
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
+from schemathesis.generation.hypothesis import uniform_randoms
 from schemathesis.generation.meta import (
     PhaseInfo,
     TestPhase,
@@ -600,7 +601,7 @@ def graphql_cases(
         original_operation_node = operation_node
         # In negative mode, a captured id would undo the corrupted argument and make acceptance look like a bug
         if isinstance(feedback.extra_data_source, GraphQLResourcePool) and effective_mode.is_positive:
-            random_source = draw(st.randoms())
+            random_source = draw(uniform_randoms())
             if random_source.random() < SUBSTITUTION_PROBABILITY:
                 operation_node = substitute_pool_values(
                     operation_node=operation_node,
@@ -618,7 +619,7 @@ def graphql_cases(
                     client_schema=operation.schema.client_schema,
                     bindings=dictionary_bindings,
                     operation_label=operation.label,
-                    random=draw(st.randoms()),
+                    random=draw(uniform_randoms()),
                     draw=draw,
                 )
                 dictionary_draws = tuple(applied_dictionary_draws)
@@ -627,7 +628,7 @@ def graphql_cases(
                 operation_node=operation_node,
                 client_schema=operation.schema.client_schema,
                 pool=feedback.constants_value_source,
-                random=draw(st.randoms()),
+                random=draw(uniform_randoms()),
                 skip=frozenset(
                     tuple(split_body_path(draw_.body_path)) for draw_ in dictionary_draws if draw_.body_path is not None
                 ),

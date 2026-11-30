@@ -1872,7 +1872,8 @@ def test_positive_data_acceptance_no_additional_properties_hint_for_nul(
             app,
             "--checks=positive_data_acceptance",
             f"--phases={phases}",
-            "--max-examples=10",
+            # A generated string reaches a NUL character only once in dozens of cases.
+            "--max-examples=50",
             "--seed=3",
             config={"generation": {"allow-x00": allow_x00}},
         )

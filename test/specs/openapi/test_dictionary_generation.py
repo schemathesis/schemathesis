@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from hypothesis import Phase
 from hypothesis import strategies as st
 
 from schemathesis.config import ConfigError, SchemathesisConfig
@@ -1851,3 +1852,31 @@ def test_oldest_suggested_values_are_dropped(ctx):
     always_suggest(operation, {"enum": [f"old-{index}" for index in range(1000)]}, parameter="query.q")
     always_suggest(operation, {"enum": [f"new-{index}" for index in range(1000)]}, parameter="query.q")
     assert all(value.startswith("new-") for value in _queries(operation, 30) if value is not None)
+
+
+@pytest.mark.hypothesis_nested
+@pytest.mark.parametrize("probability", [0.05, 0.3, 0.8])
+def test_dictionary_substitutes_at_its_configured_rate(ctx, probability):
+    schema = _load_schema_with_dictionaries(
+        ctx,
+        {
+            "dictionaries": {"tokens": {"values": ["SENTINEL"]}},
+            "generation": {"dictionaries": {"string": {"dictionary": "tokens", "probability": probability}}},
+        },
+        {
+            "/items": {
+                "get": {
+                    "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        },
+    )
+    substituted = []
+
+    # A rate check needs enough draws that sampling noise stays well inside the tolerance.
+    @run_given(case=schema["/items"]["GET"].as_strategy(), max_examples=1000, phases=[Phase.generate], seed=1)
+    def collect(case):
+        substituted.append(case.query["q"] == "SENTINEL")
+
+    assert probability - 0.04 < sum(substituted) / len(substituted) < probability + 0.04

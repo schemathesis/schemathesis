@@ -41,6 +41,7 @@ from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, Jso
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import split_body_path
 from schemathesis.generation import GenerationMode
+from schemathesis.generation.hypothesis import uniform_randoms
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
 from schemathesis.generation.jsonschema.strategy import json_identity
 from schemathesis.generation.value import GeneratedValue, prune_overwritten_constants
@@ -471,7 +472,7 @@ def build_dictionary_overlay_strategy(
         else:
             value = produced
 
-        random = draw(st.randoms())
+        random = draw(uniform_randoms())
 
         new_value = dict(value)
         new_draws: list[DictionaryDraw] = []
@@ -751,7 +752,7 @@ def build_body_dictionary_overlay_strategy(
         else:
             value = produced
 
-        random = draw(st.randoms())
+        random = draw(uniform_randoms())
         new_draws: list[DictionaryDraw] = []
         for binding, eligible, positions, takes_pairs, schemas, matches in eligible_per_binding:
             mark = len(new_draws)

@@ -49,7 +49,7 @@ from schemathesis.generation.dictionaries import (
     pair_operation_dictionaries,
 )
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
-from schemathesis.generation.hypothesis import custom_formats_cache
+from schemathesis.generation.hypothesis import custom_formats_cache, uniform_randoms
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY, build
 from schemathesis.generation.jsonschema.context import Alphabet
 from schemathesis.generation.meta import (
@@ -174,7 +174,7 @@ def openapi_cases(
     )
 
     pairs = _dictionary_pairs(operation, generation_config)
-    entries = draw_paired_entries(draw(st.randoms()), pairs) if pairs else {}
+    entries = draw_paired_entries(draw(uniform_randoms()), pairs) if pairs else {}
     # Negative cases draw pairs too, for the locations they keep valid.
     paired = PairedEntries(entries) if entries else None
     # Drawn in this order: path, headers, cookies, query.
@@ -1133,7 +1133,7 @@ def _build_custom_formats_uncached(
             # Negative mode: Occasionally allow invalid characters
             @st.composite
             def header_strategy(draw: st.DrawFn) -> str:
-                random = draw(st.randoms())
+                random = draw(uniform_randoms())
                 if random.random() < VALID_HEADER_PROBABILITY:
                     return draw(header_values(codec="ascii", exclude_characters=valid_exclude))
                 return draw(header_values(**header_values_kwargs))

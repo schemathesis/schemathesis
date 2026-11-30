@@ -27,6 +27,7 @@ from schemathesis.core.media_types import is_json, is_json_sequence
 from schemathesis.core.mutations import MutationMetadata, OperatorKind
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import deepclone, to_wire_string
+from schemathesis.generation.hypothesis import uniform_randoms
 from schemathesis.generation.jsonschema.builder import build
 from schemathesis.generation.jsonschema.context import Alphabet, FormatLengths
 from schemathesis.generation.jsonschema.strategy import DECLINED
@@ -48,8 +49,8 @@ from schemathesis.specs.openapi.negative.value_channel import (
 from schemathesis.specs.openapi.utils import parameter_types, sent_text_is_valid
 from schemathesis.transport.serialization import Binary, contains_binary, json_sequence_readings
 
-SYNTAX_FUZZING_PROBABILITY = 0.05
-VALUE_CHANNEL_PROBABILITY = 0.15
+SYNTAX_FUZZING_PROBABILITY = 0.25
+VALUE_CHANNEL_PROBABILITY = 0.3
 
 if TYPE_CHECKING:
     from schemathesis.specs.openapi.negative.types import Draw, Schema
@@ -450,7 +451,7 @@ def _with_value_channel(
 
     @st.composite
     def hybrid(draw: Any) -> GeneratedValue:
-        random = draw(st.randoms())
+        random = draw(uniform_randoms())
         if random.random() < VALUE_CHANNEL_PROBABILITY:
             positive = draw(positive_strategy)
             targets = collect_value_targets(positive, schema, name_to_uri=name_to_uri)
@@ -511,7 +512,7 @@ def _with_syntax_fuzzing(mutated_strategy: st.SearchStrategy, location: Paramete
 
     @st.composite
     def with_syntax_fuzzing(draw: Any) -> GeneratedValue:
-        random = draw(st.randoms())
+        random = draw(uniform_randoms())
         if random.random() < SYNTAX_FUZZING_PROBABILITY:
             return draw(syntax_fuzzing_strategy)
         return draw(mutated_strategy)

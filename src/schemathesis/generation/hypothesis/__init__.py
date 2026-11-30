@@ -7,8 +7,10 @@ from schemathesis.core.cache import MISSING, BoundedCache
 
 if TYPE_CHECKING:
     from io import TextIOBase
+    from random import Random
 
     from hypothesis.control import BuildContext
+    from hypothesis.strategies import SearchStrategy
 
 # Sentinel cached when generation raised `Unsatisfiable`.
 UNSATISFIABLE_RESULT: Final = object()
@@ -16,6 +18,15 @@ custom_formats_cache: Final[BoundedCache] = BoundedCache(maxsize=32)
 canonical_strategy_cache: Final[BoundedCache] = BoundedCache(maxsize=512)
 canonical_form_cache: Final[BoundedCache] = BoundedCache(maxsize=512)
 _first_param_cache: Final[BoundedCache] = BoundedCache(maxsize=1024)
+
+
+def uniform_randoms() -> SearchStrategy[Random]:
+    """`Random` instances whose draws follow the distribution they name, for probability gates and weighted picks."""
+    from hypothesis import strategies as st
+
+    # Every call on the default `st.randoms()` is a choice skewed toward boundary values, so a
+    # `random() < 0.05` gate fires far more often than 5%. One seeded generator per draw keeps the rate.
+    return st.randoms(use_true_random=True)
 
 
 def add_database_key(target: object, key: str) -> None:

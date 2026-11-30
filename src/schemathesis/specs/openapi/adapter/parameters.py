@@ -41,6 +41,7 @@ from schemathesis.core.parameters import HEADER_LOCATIONS, ParameterLocation, Sk
 from schemathesis.core.transforms import deepclone, format_body_path, jsonify_python_specific_types
 from schemathesis.core.validation import check_header_name
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
+from schemathesis.generation.hypothesis import uniform_randoms
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
 from schemathesis.generation.modes import GenerationMode
 from schemathesis.generation.value import (
@@ -116,7 +117,7 @@ _EMPTY_EXCLUDE_KEY: frozenset[str] = frozenset()
 CAPTURED_VALUES_PROBABILITY = 0.8
 
 # Chance of negative data when captured values exist; low, so most cases reach deeper application logic.
-NEGATIVE_STRATEGY_PROBABILITY = 0.03
+NEGATIVE_STRATEGY_PROBABILITY = 0.2
 # Generation settings a built strategy depends on: codec, `\x00`, header characters, extra parameters, dictionaries.
 GenerationCacheKey = tuple[str | None, bool, str | None, bool, frozenset[tuple[str, "DictionaryBinding"]]]
 # Feedback generation, semantic index and constants source identities, and the generation settings a strategy uses.
@@ -180,7 +181,7 @@ def build_semantic_overlay(
         if not isinstance(body, dict):
             return base
         # `st.floats` shrinks toward 0, biasing substitution well above the configured probability.
-        random = draw(st.randoms())
+        random = draw(uniform_randoms())
         # The inner strategy may return a shared example dict; copy only when a substitution fires
         copied = False
         new_draws: list[SemanticDraw] | None = None
@@ -661,7 +662,7 @@ def _mix_negative_into_positive(
 
     @st.composite
     def choose_strategy(draw: st.DrawFn) -> GeneratedValue:
-        random = draw(st.randoms())
+        random = draw(uniform_randoms())
         if random.random() < NEGATIVE_STRATEGY_PROBABILITY:
             return draw(negative_strategy)
         return draw(positive_strategy)
