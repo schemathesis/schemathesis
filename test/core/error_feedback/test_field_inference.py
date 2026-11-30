@@ -189,7 +189,7 @@ def test_query_attribution_depends_on_remaining_walk_budget(case_factory, body, 
     ],
 )
 def test_field_inference_attribution_through_pipeline(
-    make_operation,
+    ctx,
     case_factory,
     response_factory,
     operation_path,
@@ -200,7 +200,7 @@ def test_field_inference_attribution_through_pipeline(
     expected_path,
 ):
     method = case_kwargs["method"]
-    operation = make_operation(method=method.lower(), path=operation_path)
+    operation = ctx.openapi.load_operation(f"{method} {operation_path}")
     case = case_factory(operation=operation, **case_kwargs)
     response_body = {"message": f'Cannot deserialize value of type `{type_name}` from String "{rejected_value}"'}
 
@@ -251,10 +251,8 @@ _JACKSON_NO_REFERENCE_CHAIN_CASES: tuple[dict, ...] = (
 
 
 @pytest.mark.parametrize("payload", _JACKSON_NO_REFERENCE_CHAIN_CASES, ids=lambda p: p["id"])
-def test_field_inference_jackson_envelopes_without_reference_chain(
-    payload, make_operation, case_factory, response_factory
-):
-    operation = make_operation(method=payload["method"].lower(), path=payload["path"])
+def test_field_inference_jackson_envelopes_without_reference_chain(payload, ctx, case_factory, response_factory):
+    operation = ctx.openapi.load_operation(f"{payload['method']} {payload['path']}")
     case = case_factory(operation=operation, body=payload["body"], method=payload["method"])
 
     store = ErrorFeedbackStore()

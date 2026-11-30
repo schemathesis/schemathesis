@@ -92,7 +92,7 @@ def test_hook_dispatch_accepts_multiple_dispatchers(dispatcher):
 
 
 def test_hook_dispatch_skips_filtered_hooks(ctx, dispatcher):
-    operation = ctx.openapi.load_operation("GET /users", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /users")
     calls = []
 
     @dispatcher.hook.apply_to(method="POST")
@@ -874,7 +874,7 @@ def register_extension(label):
 
 
 def generated_headers(ctx, response_factory):
-    operation = ctx.openapi.load_operation("GET /items", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /items")
     return examples.generate_one(operation.as_strategy()).headers
 
 
@@ -896,7 +896,6 @@ def text_body_operation(ctx):
         "POST /items",
         {
             "requestBody": {"required": True, "content": {"text/x-scoped": {"schema": {"type": "string"}}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -912,9 +911,7 @@ def generated_body(ctx, response_factory):
 
 def generated_query(ctx, response_factory):
     parameter = {"name": "q", "in": "query", "required": True, "schema": {"type": "string", "format": "scoped"}}
-    operation = ctx.openapi.load_operation(
-        "GET /items", {"parameters": [parameter], "responses": {"200": {"description": "OK"}}}
-    )
+    operation = ctx.openapi.load_operation("GET /items", {"parameters": [parameter]})
     return examples.generate_one(operation.as_strategy()).query
 
 

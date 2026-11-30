@@ -112,7 +112,6 @@ def test_negative_cases_keep_structured_values_for_known_headers(ctx, name, patt
                 {"name": name, "in": "header", "required": True, "schema": {"type": "string"}},
                 {"name": "X-Count", "in": "header", "required": True, "schema": {"type": "integer"}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     # Only about half the cases carry a structured value, so fewer draws can miss all of them.

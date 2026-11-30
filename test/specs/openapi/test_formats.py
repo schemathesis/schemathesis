@@ -290,7 +290,6 @@ def test_binary_format_respects_length_keywords(ctx, media_type, keywords, low, 
                 "required": True,
                 "content": {media_type: {"schema": {"type": "string", "format": "binary", **keywords}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 

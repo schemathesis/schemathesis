@@ -113,7 +113,6 @@ def load_upload(ctx, files, *, version="3.0.2", media_type="multipart/form-data"
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
         components={"schemas": {"Files": FILES, "File": FILE}},

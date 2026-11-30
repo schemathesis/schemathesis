@@ -112,8 +112,8 @@ def test_priority_settles_a_body_two_parsers_claim(owner, other, body):
 
 
 @pytest.mark.parametrize("parser", PARSERS.get_all(), ids=lambda parser: parser.__name__)
-def test_parser_ignores_a_detail_only_body(parser, make_operation, case_factory):
-    assert parse_observations(parser(), {"detail": "nope"}, make_operation, case_factory) == ()
+def test_parser_ignores_a_detail_only_body(parser, ctx, case_factory):
+    assert parse_observations(parser(), {"detail": "nope"}, ctx, case_factory) == ()
 
 
 def test_parsers_registry_lists_every_parser():

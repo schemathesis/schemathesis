@@ -596,7 +596,6 @@ def test_querystring_urlencoded_default_serialization(ctx, data):
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.2.0",
     )
@@ -649,7 +648,6 @@ def test_querystring_urlencoded_uses_encoding_styles(ctx, data, encoding, expect
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.2.0",
     )
@@ -680,7 +678,6 @@ def test_urlencoded_body_with_media_type_parameters(ctx, declared_media_type):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     [case] = generate_many(operation.as_strategy(), 1)
@@ -717,7 +714,6 @@ def test_querystring_json_serialization_is_sent_as_raw_query(ctx, media_type):
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.2.0",
     )
@@ -748,7 +744,6 @@ def test_querystring_without_content_sends_no_query(ctx, data):
             "GET /teapot",
             {
                 "parameters": [{"name": "ignored", "in": "querystring", "required": True, "content": content}],
-                "responses": {"200": {"description": "OK"}},
             },
             version="3.2.0",
         )
@@ -772,7 +767,6 @@ def test_querystring_binary_serialization_is_sent_as_raw_query(ctx):
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.2.0",
     )
@@ -944,7 +938,6 @@ def test_path_style_delimiters_stay_literal(ctx, style, explode, schema, expecte
                     "schema": schema,
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -1029,9 +1022,7 @@ def coverage_rendered(operation, render):
     ids=["pipeDelimited", "spaceDelimited", "form", "pipes", "ssv", "tsv", "csv"],
 )
 def test_delimited_query_items_use_json_wire_form(ctx, parameter, version, expected):
-    operation = ctx.openapi.load_operation(
-        "GET /teapot", {"parameters": [parameter], "responses": {"200": {"description": "OK"}}}, version=version
-    )
+    operation = ctx.openapi.load_operation("GET /teapot", {"parameters": [parameter]}, version=version)
 
     assert fuzzing_rendered(operation, prepared_query_string) == {expected}
     assert examples_rendered(operation, prepared_query_string) == {expected}
@@ -1087,7 +1078,6 @@ def test_header_and_cookie_values_use_json_wire_form(ctx, location, container):
         "GET /teapot",
         {
             "parameters": wire_form_parameters(location),
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -1145,9 +1135,7 @@ def wire_value(case, location):
 def test_type_list_parameters_use_declared_style(ctx, location, schema, extra, expected):
     path = "/teapot/{p}" if location == "path" else "/teapot"
     parameter = {"name": "p", "in": location, "required": True, "schema": schema, **extra}
-    operation = ctx.openapi.load_operation(
-        f"GET {path}", {"parameters": [parameter], "responses": {"200": {"description": "OK"}}}, version="3.1.0"
-    )
+    operation = ctx.openapi.load_operation(f"GET {path}", {"parameters": [parameter]}, version="3.1.0")
 
     assert fuzzing_rendered(operation, partial(wire_value, location=location)) == {expected}
 
@@ -1322,7 +1310,6 @@ def test_exploded_object_key_does_not_overwrite_declared_query_parameter(ctx):
                     },
                 },
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -1421,7 +1408,6 @@ def test_unusual_form_schema(ctx, type_name):
                 "content": {"multipart/form-data": {"schema": {"type": type_name}}},
                 "required": True,
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -1695,7 +1681,6 @@ def querystring_operation(ctx, content, *, required):
         "GET /teapot",
         {
             "parameters": [{"name": "ignored", "in": "querystring", "required": required, "content": content}],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.2.0",
     )
@@ -1783,7 +1768,6 @@ def test_query_object_serialization_styles(ctx, schema, style, expected):
         "GET /teapot",
         {
             "parameters": [{"name": "filter", "in": "query", "required": True, "style": style, "schema": schema}],
-            "responses": {"200": {"description": "OK"}},
         },
         components={
             "schemas": {

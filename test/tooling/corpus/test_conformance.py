@@ -232,9 +232,7 @@ def test_serialized_array_is_not_read_as_text(ctx, case_factory):
 
 def _operation(ctx, parameter):
     path = "/data/{x}" if parameter["in"] == "path" else "/data"
-    return ctx.openapi.load_operation(
-        f"GET {path}", {"parameters": [{"name": "x", **parameter}], "responses": {"200": {"description": "OK"}}}
-    )
+    return ctx.openapi.load_operation(f"GET {path}", {"parameters": [{"name": "x", **parameter}]})
 
 
 @pytest.mark.parametrize(

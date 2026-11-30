@@ -244,7 +244,6 @@ def test_hash_keeps_positive_multipart_case(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 

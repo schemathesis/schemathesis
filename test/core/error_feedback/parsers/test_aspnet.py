@@ -413,15 +413,15 @@ def test_aspnet_parser_can_parse_rejects_non_aspnet_bodies(body):
         ),
     ],
 )
-def test_aspnet_parser_parse(make_operation, method, path, body, expected, case_factory):
-    operation = make_operation(method=method, path=path)
+def test_aspnet_parser_parse(ctx, method, path, body, expected, case_factory):
+    operation = ctx.openapi.load_operation(f"{method.upper()} {path}")
     actual = AspNetParser().parse(operation=operation, body=body, case=case_factory())
     actual_signatures = tuple((o.operation_label, o.location, o.parameter_path, o.kind, o.payload) for o in actual)
     assert actual_signatures == expected
 
 
-def test_aspnet_parser_parse_multi_field(make_operation, case_factory):
-    observations = parse_observations(AspNetParser(), _ASPNET_MULTI_FIELD, make_operation, case_factory)
+def test_aspnet_parser_parse_multi_field(ctx, case_factory):
+    observations = parse_observations(AspNetParser(), _ASPNET_MULTI_FIELD, ctx, case_factory)
     assert observation_signatures(observations) == sorted(
         [
             (("email",), ObservationKind.MUST_NOT_BE_BLANK, None),

@@ -172,7 +172,6 @@ def test_invalid_security_requirement_types_are_ignored(ctx):
                 None,
                 {"ApiKeyAuth": []},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         components={
             "securitySchemes": {
@@ -273,7 +272,6 @@ def test_configured_auth_skipped_when_negated_alongside_body(ctx, auth):
                 "required": True,
                 "content": {"application/json": {"schema": {"type": "object", "required": ["name"]}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
         components={"securitySchemes": {"basicAuth": {"type": "http", "scheme": "basic"}}},
     )
@@ -336,7 +334,6 @@ API_KEY_SCHEMES = {
 def test_api_key_credentials_are_sanitized(ctx, version, definitions, sanitization):
     operation = ctx.openapi.load_operation(
         "GET /items",
-        {"responses": {"200": {"description": "OK"}}},
         version=version,
         config=schemathesis.Config.from_dict({"output": {"sanitization": sanitization}}),
         **definitions,

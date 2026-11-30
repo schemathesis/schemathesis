@@ -189,7 +189,6 @@ def test_mutations_cover_every_negated_location(ctx):
                 },
                 {"name": "offset", "in": "query", "schema": {"type": "integer"}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -379,7 +378,6 @@ def test_mutations_are_reported_from_the_body_schema_root(ctx):
         "POST /items",
         {
             "requestBody": {"required": True, "content": {"application/json": {"schema": NESTED_SCHEMA}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     strategy = operation.as_strategy(generation_mode=GenerationMode.NEGATIVE)

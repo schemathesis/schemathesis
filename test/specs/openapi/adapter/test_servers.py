@@ -83,7 +83,6 @@ def test_variable_substitution_from_defaults(ctx):
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert operation.base_url == "https://api.example.com/v3"
@@ -268,7 +267,6 @@ def test_config_variable_fills_missing_default(ctx):
                     "variables": {"host": {}},
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         config=config,
     )

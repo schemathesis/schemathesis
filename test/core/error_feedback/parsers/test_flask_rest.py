@@ -253,11 +253,11 @@ def test_flask_rest_parser_can_parse_rejects_non_envelope_bodies(body):
         ),
     ],
 )
-def test_flask_rest_parser_parse(make_operation, case_factory, body, expected):
+def test_flask_rest_parser_parse(ctx, case_factory, body, expected):
     assert (
         tuple(
             (o.parameter_path, o.kind, o.payload)
-            for o in parse_observations(FlaskRestParser(), body, make_operation, case_factory)
+            for o in parse_observations(FlaskRestParser(), body, ctx, case_factory)
         )
         == expected
     )
@@ -290,30 +290,29 @@ def test_flask_rest_parser_parse(make_operation, case_factory, body, expected):
         "rs-enum-unquoted",
     ],
 )
-def test_flask_rest_parser_drops_messages_without_actionable_threshold(make_operation, case_factory, body):
-    assert parse_observations(FlaskRestParser(), body, make_operation, case_factory) == ()
+def test_flask_rest_parser_drops_messages_without_actionable_threshold(ctx, case_factory, body):
+    assert parse_observations(FlaskRestParser(), body, ctx, case_factory) == ()
 
 
-def test_flask_rest_parser_rs_enum_with_single_value(make_operation, case_factory):
+def test_flask_rest_parser_rs_enum_with_single_value(ctx, case_factory):
     body = _restx({"role": '"superuser" is not one of "admin"'})
     assert tuple(
-        (o.parameter_path, o.kind, o.payload)
-        for o in parse_observations(FlaskRestParser(), body, make_operation, case_factory)
+        (o.parameter_path, o.kind, o.payload) for o in parse_observations(FlaskRestParser(), body, ctx, case_factory)
     ) == ((("role",), ObservationKind.ENUM, EnumPayload(values=("admin",))),)
 
 
-def test_flask_rest_parser_get_routes_to_query_location(make_operation, case_factory):
+def test_flask_rest_parser_get_routes_to_query_location(ctx, case_factory):
     obs = parse_observations(
         FlaskRestParser(),
         _restx({"page": "'a' is not of type 'integer'"}),
-        make_operation,
+        ctx,
         case_factory,
         method="get",
     )
     assert obs and obs[0].location == ParameterLocation.QUERY
 
 
-def test_flask_rest_parser_multi_field(make_operation, case_factory):
+def test_flask_rest_parser_multi_field(ctx, case_factory):
     body = _restx(
         {
             "username": "'username' is a required property",
@@ -321,5 +320,5 @@ def test_flask_rest_parser_multi_field(make_operation, case_factory):
             "role": "'superuser' is not one of ['admin', 'user', 'guest']",
         }
     )
-    paths = sorted(o.parameter_path for o in parse_observations(FlaskRestParser(), body, make_operation, case_factory))
+    paths = sorted(o.parameter_path for o in parse_observations(FlaskRestParser(), body, ctx, case_factory))
     assert paths == [("age",), ("role",), ("username",)]

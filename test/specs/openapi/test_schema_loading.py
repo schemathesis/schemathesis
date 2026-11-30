@@ -274,7 +274,6 @@ def test_openapi_3_2_querystring_parameter_is_collected(ctx):
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.2.0",
     )
@@ -293,7 +292,6 @@ def test_openapi_3_2_media_type_reference_in_request_body(ctx):
         "POST /items",
         {
             "requestBody": {"required": True, "content": REFERENCED_CONTENT},
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.2.0",
         components=MEDIA_TYPE_COMPONENTS,
@@ -310,7 +308,6 @@ def test_openapi_3_2_media_type_reference_in_parameter(ctx):
         "GET /items",
         {
             "parameters": [{"name": "q", "in": "query", "required": True, "content": REFERENCED_CONTENT}],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.2.0",
         components=MEDIA_TYPE_COMPONENTS,
@@ -332,7 +329,6 @@ def test_openapi_3_2_unresolvable_media_type_reference_in_request_body(ctx, requ
                 "required": required,
                 "content": {"application/json": {"$ref": "#/components/mediaTypes/Missing"}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.2.0",
         components=MEDIA_TYPE_COMPONENTS,

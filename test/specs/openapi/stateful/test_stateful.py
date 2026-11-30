@@ -1159,7 +1159,6 @@ def test_negative_step_with_link_supplied_parameters_falls_back_to_positive(ctx)
         "GET /users/{userId}",
         {
             "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     strategy = operation.as_strategy(

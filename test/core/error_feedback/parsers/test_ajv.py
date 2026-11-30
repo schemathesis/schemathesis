@@ -657,8 +657,8 @@ def test_ajv_parser_can_parse_rejects_non_ajv_bodies(body):
         pytest.param(_FASTIFY_ADDITIONAL_PROPERTIES, (), id="fastify-additional-properties-dropped"),
     ],
 )
-def test_ajv_parser_parse(make_operation, body, expected, case_factory):
-    operation = make_operation(method="post", path="/api/users")
+def test_ajv_parser_parse(ctx, body, expected, case_factory):
+    operation = ctx.openapi.load_operation("POST /api/users")
     actual = AjvParser().parse(operation=operation, body=body, case=case_factory())
     assert tuple((o.operation_label, o.location, o.parameter_path, o.kind, o.payload) for o in actual) == tuple(
         ("POST /api/users", ParameterLocation.BODY, *item) for item in expected
@@ -666,8 +666,8 @@ def test_ajv_parser_parse(make_operation, body, expected, case_factory):
 
 
 @pytest.mark.parametrize("case_body", [NOT_SET, None], ids=["omitted", "null"])
-def test_ajv_parser_emits_body_required_for_root_type_error(make_operation, case_factory, case_body):
-    operation = make_operation(method="post", path="/api/users")
+def test_ajv_parser_emits_body_required_for_root_type_error(ctx, case_factory, case_body):
+    operation = ctx.openapi.load_operation("POST /api/users")
     actual = AjvParser().parse(
         operation=operation,
         body=_AJV_ROOT_TYPE_OBJECT,
@@ -678,8 +678,8 @@ def test_ajv_parser_emits_body_required_for_root_type_error(make_operation, case
     )
 
 
-def test_ajv_parser_drops_root_type_error_when_body_was_present(make_operation, case_factory):
-    operation = make_operation(method="post", path="/api/users")
+def test_ajv_parser_drops_root_type_error_when_body_was_present(ctx, case_factory):
+    operation = ctx.openapi.load_operation("POST /api/users")
     actual = AjvParser().parse(
         operation=operation,
         body=_AJV_ROOT_TYPE_OBJECT,
@@ -693,14 +693,14 @@ def test_ajv_parser_drops_root_type_error_when_body_was_present(make_operation, 
     [("post", (((), ObservationKind.MUST_NOT_BE_BLANK, None),)), ("get", ())],
     ids=["request-body", "query"],
 )
-def test_ajv_parser_root_type_error_only_applies_to_request_body(make_operation, case_factory, method, expected):
-    operation = make_operation(method=method, path="/api/users")
+def test_ajv_parser_root_type_error_only_applies_to_request_body(ctx, case_factory, method, expected):
+    operation = ctx.openapi.load_operation(f"{method.upper()} /api/users")
     actual = AjvParser().parse(operation=operation, body=_AJV_ROOT_TYPE_OBJECT, case=case_factory(body=NOT_SET))
     assert tuple((o.parameter_path, o.kind, o.payload) for o in actual) == expected
 
 
-def test_ajv_parser_parse_multi_field(make_operation, case_factory):
-    observations = parse_observations(AjvParser(), _AJV_MULTI_FIELD, make_operation, case_factory)
+def test_ajv_parser_parse_multi_field(ctx, case_factory):
+    observations = parse_observations(AjvParser(), _AJV_MULTI_FIELD, ctx, case_factory)
     assert observation_signatures(observations) == sorted(
         [
             (("email",), ObservationKind.FORMAT, FormatPayload(name="email")),
@@ -714,8 +714,8 @@ def test_ajv_parser_parse_multi_field(make_operation, case_factory):
     )
 
 
-def test_ajv_parser_fastify_parse_multi_field_clauses(make_operation, case_factory):
-    observations = parse_observations(AjvParser(), _FASTIFY_MULTI_FIELD, make_operation, case_factory)
+def test_ajv_parser_fastify_parse_multi_field_clauses(ctx, case_factory):
+    observations = parse_observations(AjvParser(), _FASTIFY_MULTI_FIELD, ctx, case_factory)
     assert observation_signatures(observations) == sorted(
         [
             (("name",), ObservationKind.MUST_NOT_BE_BLANK, None),
@@ -741,7 +741,7 @@ def test_ajv_parser_fastify_parse_multi_field_clauses(make_operation, case_facto
     ],
     ids=["dotted", "array-index", "quoted-property", "empty"],
 )
-def test_ajv_parser_legacy_datapath_segments(make_operation, raw_path, expected_path, case_factory):
+def test_ajv_parser_legacy_datapath_segments(ctx, raw_path, expected_path, case_factory):
     body = {
         "errors": [
             {
@@ -752,32 +752,32 @@ def test_ajv_parser_legacy_datapath_segments(make_operation, raw_path, expected_
             }
         ]
     }
-    obs = parse_observations(AjvParser(), body, make_operation, case_factory)
+    obs = parse_observations(AjvParser(), body, ctx, case_factory)
     if expected_path:
         assert obs and obs[0].parameter_path == expected_path
     else:
         assert obs == ()
 
 
-def test_ajv_parser_fastify_drops_message_without_clauses(make_operation, case_factory):
+def test_ajv_parser_fastify_drops_message_without_clauses(ctx, case_factory):
     body = _fastify_envelope("malformed")
     assert AjvParser().can_parse(body=body) is False
-    assert parse_observations(AjvParser(), body, make_operation, case_factory) == ()
+    assert parse_observations(AjvParser(), body, ctx, case_factory) == ()
 
 
-def test_ajv_parser_get_routes_to_query_location(make_operation, case_factory):
+def test_ajv_parser_get_routes_to_query_location(ctx, case_factory):
     obs = AjvParser().parse(
-        operation=make_operation(method="get", path="/api/users"),
+        operation=ctx.openapi.load_operation("GET /api/users"),
         body=_AJV_FORMAT_EMAIL,
         case=case_factory(),
     )
     assert obs and obs[0].location == ParameterLocation.QUERY
 
 
-def test_ajv_parser_fastify_query_prefix_routes_to_query_location(make_operation, case_factory):
+def test_ajv_parser_fastify_query_prefix_routes_to_query_location(ctx, case_factory):
     body = _fastify_envelope('query/email must match format "email"')
     obs = AjvParser().parse(
-        operation=make_operation(method="post", path="/api/users"),
+        operation=ctx.openapi.load_operation("POST /api/users"),
         body=body,
         case=case_factory(),
     )
@@ -831,7 +831,7 @@ def test_ajv_parser_fastify_query_prefix_routes_to_query_location(make_operation
         "bound-without-params-key",
     ],
 )
-def test_ajv_parser_array_form_drops_malformed_issues(make_operation, issue, case_factory):
+def test_ajv_parser_array_form_drops_malformed_issues(ctx, issue, case_factory):
     body = {
         "errors": [
             issue,
@@ -843,6 +843,6 @@ def test_ajv_parser_array_form_drops_malformed_issues(make_operation, issue, cas
             },
         ]
     }
-    actual = parse_observations(AjvParser(), body, make_operation, case_factory)
+    actual = parse_observations(AjvParser(), body, ctx, case_factory)
     actual_paths = tuple(o.parameter_path for o in actual)
     assert actual_paths == (("seed",),)

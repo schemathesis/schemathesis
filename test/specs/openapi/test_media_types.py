@@ -198,7 +198,6 @@ def test_transport_data_for_scalar_yaml_and_bytes_xml_bodies(ctx, media_type, bo
                     "application/statuslist+jwt": {"schema": {"type": "string"}},
                 }
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body=body, media_type=media_type)
@@ -275,7 +274,6 @@ def test_json_sequence_body_generation(ctx, version, media_type, media_type_obje
         "POST /items",
         {
             "requestBody": {"required": True, "content": {media_type: media_type_object}},
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
         components={"schemas": {"Item": JSON_SEQUENCE_ITEM}},
@@ -311,7 +309,6 @@ def test_multipart_item_schema_body_generation(ctx, media_type, media_type_objec
         "POST /items",
         {
             "requestBody": {"required": True, "content": {media_type: media_type_object}},
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.2.0",
         components={"schemas": {"Item": JSON_SEQUENCE_ITEM}},
@@ -368,7 +365,6 @@ def test_event_stream_body_generation(ctx, version, media_type_object, expected)
         "POST /events",
         {
             "requestBody": {"required": True, "content": {"text/event-stream": media_type_object}},
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
         components={"schemas": {"Event": SSE_EVENT}},
@@ -403,7 +399,6 @@ def test_multipart_encoding_multiple_content_types(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -457,7 +452,6 @@ def test_multipart_encoding_array_content_type_with_custom_strategy(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -529,7 +523,6 @@ def test_multipart_encoding_with_custom_strategy_fuzzing_phase(ctx):
                 },
                 "required": True,
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -584,7 +577,6 @@ def test_multipart_encoding_with_properties_composed_through_all_of(ctx, body_sc
                 },
                 "required": True,
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
         components={"schemas": components},

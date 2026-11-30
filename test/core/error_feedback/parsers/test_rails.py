@@ -457,8 +457,8 @@ def test_rails_parser_classifier_drops_unactionable_messages(message):
         ),
     ],
 )
-def test_rails_parser_parse(make_operation, method, path, body, expected_observations, case_factory):
-    operation = make_operation(method=method, path=path)
+def test_rails_parser_parse(ctx, method, path, body, expected_observations, case_factory):
+    operation = ctx.openapi.load_operation(f"{method.upper()} {path}")
     actual = RailsParser().parse(operation=operation, body=body, case=case_factory())
     actual_signatures = tuple((o.operation_label, o.location, o.parameter_path, o.kind, o.payload) for o in actual)
     assert actual_signatures == expected_observations
@@ -491,8 +491,8 @@ def _rails_signatures(observations: tuple[Observation, ...]) -> list[tuple]:
         ),
     ],
 )
-def test_rails_parser_envelope_shapes_agree_on_observations(make_operation, modern, legacy, case_factory):
-    operation = make_operation()
+def test_rails_parser_envelope_shapes_agree_on_observations(ctx, modern, legacy, case_factory):
+    operation = ctx.openapi.load_operation("POST /api/users")
     parser = RailsParser()
     modern_signatures = _rails_signatures(parser.parse(operation=operation, body=modern, case=case_factory()))
     legacy_signatures = _rails_signatures(parser.parse(operation=operation, body=legacy, case=case_factory()))

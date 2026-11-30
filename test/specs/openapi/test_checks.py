@@ -490,9 +490,7 @@ _TAG_AND_LIMIT_PARAMETERS = [
     ],
 )
 def test_has_only_additional_properties_reads_parameters_as_sent(ctx, parameters, kwargs, expected):
-    operation = ctx.openapi.load_operation(
-        "GET /tags", {"parameters": parameters, "responses": {"200": {"description": "OK"}}}
-    )
+    operation = ctx.openapi.load_operation("GET /tags", {"parameters": parameters})
     assert has_only_additional_properties_in_non_body_parameters(operation.Case(**kwargs)) is expected
 
 
@@ -777,7 +775,6 @@ def test_additional_properties_hint_names_extras(ctx, response_factory, body, su
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body=body, media_type="application/json")
@@ -997,7 +994,6 @@ def test_additional_properties_hint_follows_response_attribution(ctx, response_f
                     "application/json": {"schema": {"type": "object", "properties": {"name": {"type": "string"}}}}
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body={"name": "value", "extra": "yes"}, media_type="application/json", _meta=build_metadata())
@@ -1376,7 +1372,6 @@ def test_negative_data_rejection_reports_type_mutation_of_query_parameter(ctx, r
         "GET /items",
         {
             "parameters": [{"in": "query", "name": "id", "required": True, "schema": {"type": "integer"}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -1449,7 +1444,6 @@ def test_negative_data_rejection_validates_serialized_query(ctx, response_factor
         "GET /items",
         {
             "parameters": [{"in": "query", "name": "value", "required": False, **parameter}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -1470,7 +1464,6 @@ def test_negative_data_rejection_blank_numeric_query(ctx, response_factory, decl
         "GET /items",
         {
             "parameters": [{"in": "query", "name": "year", "required": required, "schema": {"type": declared_type}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -1514,7 +1507,6 @@ def test_negative_data_rejection_validates_query_and_headers_as_sent(ctx, respon
                 {"in": "query", "name": "limit", "schema": {"type": "integer"}},
                 {"in": "header", "name": "X-Mode", "schema": {"type": "string", "maxLength": 2}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -1678,7 +1670,7 @@ def test_negative_data_rejection_reads_deep_object_query_members_as_sent(
 ):
     operation = ctx.openapi.load_operation(
         "GET /items",
-        {"parameters": [parameter], "responses": {"200": {"description": "OK"}}},
+        {"parameters": [parameter]},
         version="3.2.0",
         components=DEEP_OBJECT_COMPONENTS,
     )
@@ -1701,9 +1693,7 @@ def test_negative_data_rejection_reads_deep_object_query_members_as_sent(
 
 def test_negative_data_rejection_reports_deep_object_sent_with_plain_value(ctx, response_factory):
     parameter = {"in": "query", "name": "fields", "style": "deepObject", "explode": True, "schema": DEEP_OBJECT_FIELDS}
-    operation = ctx.openapi.load_operation(
-        "GET /items", {"parameters": [parameter], "responses": {"200": {"description": "OK"}}}, version="3.2.0"
-    )
+    operation = ctx.openapi.load_operation("GET /items", {"parameters": [parameter]}, version="3.2.0")
     case = operation.Case(
         _meta=build_metadata(
             query=GenerationMode.NEGATIVE,
@@ -1725,7 +1715,6 @@ def test_negative_data_rejection_reports_invalid_query_beside_negated_path(ctx, 
         "GET /items",
         {
             "parameters": [{"in": "query", "name": "limit", "schema": {"type": "integer"}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -1766,7 +1755,6 @@ def test_negative_data_rejection_skips_body_replaced_by_caller(
                     "application/json": {"schema": {"type": "object", "properties": {"name": {"type": "string"}}}}
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -1799,7 +1787,6 @@ def test_negative_data_rejection_validates_repeated_query_with_allowed_empty_val
                 },
                 {"in": "query", "name": "filter_dead", "schema": {"type": "boolean"}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -1879,7 +1866,6 @@ def test_negative_data_rejection_validates_scalar_query_by_sent_values(
         "GET /items",
         {
             "parameters": [{"in": "query", "name": "title", **parameter}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -1941,7 +1927,6 @@ def test_negative_data_rejection_validates_optional_query_omitted_on_the_wire(
                     "schema": {"type": "string", "enum": ["tag", "source", "creator"]},
                 },
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -1977,7 +1962,6 @@ def test_negative_data_rejection_validates_boolean_spelling_beside_another_mutat
                 {"in": "query", "name": "title", "schema": {"type": "string", "minLength": 1}},
                 {"in": "query", "name": "authority", "schema": {"type": "boolean", "default": False}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -2142,9 +2126,7 @@ _NEGATED_NULLABLE_FLAG = _mutation(OperatorKind.NEGATE_CONSTRAINTS, ("anyOf",), 
 def test_negative_data_rejection_validates_null_text_for_nullable_query(
     ctx, response_factory, version, parameters, query, mutations, path, url, reported, phase
 ):
-    operation = ctx.openapi.load_operation(
-        "GET /thumb", {"parameters": parameters, "responses": {"200": {"description": "OK"}}}, version=version
-    )
+    operation = ctx.openapi.load_operation("GET /thumb", {"parameters": parameters}, version=version)
     case = operation.Case(
         _meta=build_metadata(
             query=GenerationMode.NEGATIVE,
@@ -2174,7 +2156,6 @@ def test_negative_data_rejection_validates_boolean_spelling_in_headers_and_cooki
         "GET /items",
         {
             "parameters": [{"in": location.value, "name": "flag", "required": True, "schema": {"type": "boolean"}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = _negative_case(operation, location, "flag", None, **{location.container_name: {"flag": value}})
@@ -2225,7 +2206,6 @@ def test_negative_data_rejection_reports_object_query_with_another_invalid_param
                 {"in": "query", "name": "title", "schema": {"type": "string"}},
                 {"in": "header", "name": "X-Mode", "schema": {"enum": ["fast"]}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -2279,7 +2259,6 @@ def test_negative_data_rejection_validates_serialized_query_with_typed_values(
                 {"in": "query", "name": "value", "schema": {"type": "string"}},
                 {"in": "query", "name": "extra", "schema": extra_schema},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -2318,7 +2297,6 @@ def test_negative_data_rejection_reports_invalid_serialized_query(
                     "schema": parameter_schema,
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -2654,7 +2632,6 @@ def test_body_negation_becomes_valid_after_serialization(
                 "required": True,
                 "content": {media_type: {"schema": {"type": "string"}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -2687,7 +2664,6 @@ def test_negative_data_rejection_string_body_sent_as_text(ctx, response_factory,
         "POST /items",
         {
             "requestBody": {"required": True, "content": {media_type: {"schema": {"type": "string"}}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -2718,7 +2694,6 @@ def test_body_negation_becomes_valid_after_serialization_reads_other_locations_a
                 {"in": "header", "name": "X-Mode", "schema": {"type": "string", "maxLength": 2}},
             ],
             "requestBody": {"required": True, "content": {"text/plain": {"schema": {"type": "string"}}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -2955,7 +2930,6 @@ def test_negative_data_rejection_reads_multipart_without_parts_as_empty_array(
         "POST /items",
         {
             "requestBody": {"required": True, "content": {declared: {"schema": schema}}},
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
     )
@@ -3432,7 +3406,6 @@ def test_missing_required_header_default_statuses(ctx, response_factory, status_
         "GET /test",
         {
             "parameters": [{"name": "X-API-Token", "in": "header", "required": True, "schema": {"type": "string"}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     response = response_factory.requests(status_code=status_code)
@@ -3506,7 +3479,6 @@ def test_negative_data_rejection_single_element_array_beside_other_parameters(
                 {"in": "query", "name": "page", "schema": {"type": "integer", "maximum": 3}},
                 {"in": "query", "name": "q", "schema": {"type": "string"}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -3576,7 +3548,6 @@ def test_negative_data_rejection_non_mapping_query_with_another_invalid_location
                 {"name": "a", "in": "query", "schema": {"type": "integer"}},
                 {"name": "X-Id", "in": "header", "required": True, "schema": {"type": "integer"}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -3614,7 +3585,6 @@ def test_negative_data_rejection_single_element_array_element_validity(ctx, resp
             "parameters": [
                 {"name": "id", "in": "query", "required": True, "schema": {"type": "integer", "minimum": 1}}
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -3639,7 +3609,6 @@ def test_negative_data_rejection_single_element_array_with_untyped_schema(ctx, r
         "GET /items",
         {
             "parameters": [{"name": "id", "in": "query", "required": True, "schema": schema}],
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
     )
@@ -3681,7 +3650,6 @@ def test_negative_data_rejection_valid_array_element_beside_invalid_parameter(
                 {"name": "a", "in": "query", "required": True, "schema": {"type": "integer"}},
                 {"name": "b", "in": other_location.value, "required": True, "schema": {"type": "integer"}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     mutations = [_type_mutation("a", ParameterLocation.QUERY, "array")]
@@ -3845,7 +3813,6 @@ def test_negative_data_rejection_query_allow_empty_value(ctx, response_factory, 
         "GET /items",
         {
             "parameters": [parameter],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -5734,7 +5701,6 @@ def test_unsupported_method_404_on_pinned_templated_path(ctx, response_factory, 
         "GET /items/{item_id}",
         {
             "parameters": [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "string"}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -5841,7 +5807,6 @@ def test_unsupported_method_auth_before_routing(ctx, response_factory, secured, 
         "GET /items",
         {
             **({"security": [{"basicAuth": []}]} if secured else {}),
-            "responses": {"200": {"description": "OK"}},
         },
         components={"securitySchemes": {"basicAuth": {"type": "http", "scheme": "basic"}}},
     )
@@ -5943,7 +5908,6 @@ def test_positive_data_acceptance_token_url_carries_base_path(ctx, response_fact
     # Swagger 2.0 states the token URL with `basePath`, which operation paths do not carry.
     operation = ctx.openapi.load_operation(
         "POST /token",
-        {"responses": {"200": {"description": "OK"}}},
         version="2.0",
         basePath="/api/v1",
         securityDefinitions={
@@ -6165,9 +6129,7 @@ def test_negative_data_rejection_single_parameter(
         "required": location == ParameterLocation.PATH,
         "schema": parameter_schema,
     }
-    operation = ctx.openapi.load_operation(
-        f"GET {path}", {"parameters": [parameter], "responses": {"200": {"description": "OK"}}}
-    )
+    operation = ctx.openapi.load_operation(f"GET {path}", {"parameters": [parameter]})
     mutation = (
         _mutation(OperatorKind.CHANGE_TYPE, ("type",), parameter="value", location=location) if type_mutation else None
     )
@@ -6219,9 +6181,7 @@ def test_negative_data_rejection_skips_schemas_rejected_by_validator(
     parameters = [{"name": "key", "in": location.value, "required": True, "schema": parameter_schema}]
     if location != ParameterLocation.PATH:
         parameters.append({"name": "key", "in": "path", "required": True, "schema": {"type": "string"}})
-    operation = ctx.openapi.load_operation(
-        "GET /items/{key}", {"parameters": parameters, "responses": {"200": {"description": "OK"}}}
-    )
+    operation = ctx.openapi.load_operation("GET /items/{key}", {"parameters": parameters})
     case = _negative_case(
         operation,
         location,
@@ -6241,7 +6201,6 @@ def test_negative_data_rejection_reports_header_beside_query_rejected_by_validat
                 {"name": "q", "in": "query", "required": True, "schema": {"type": "integer", "multipleOf": 0}},
                 {"name": "X-Id", "in": "header", "required": True, "schema": {"type": "integer"}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -6356,7 +6315,6 @@ def test_positive_data_acceptance_additional_properties_hint(
         "POST /foo",
         {
             "requestBody": {"required": True, "content": content},
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
         components=components,
@@ -6376,7 +6334,6 @@ def test_additional_properties_hint_ignores_blame_on_query_parameter(ctx, respon
         {
             "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}],
             "requestBody": {"required": True, "content": {"application/json": {"schema": _NAME_PROPERTY}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -6430,7 +6387,6 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
 def test_positive_data_acceptance_reports_rejection_on_implicit_oauth_flow_operation(ctx, response_factory):
     operation = ctx.openapi.load_operation(
         "POST /token",
-        {"responses": {"200": {"description": "OK"}}},
         components={
             "securitySchemes": {
                 "oauth": {

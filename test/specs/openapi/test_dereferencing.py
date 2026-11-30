@@ -37,7 +37,6 @@ def test_request_body_schema_reference_to_plain_name_anchor(ctx):
                 "required": True,
                 "content": {"application/json": {"schema": {"$ref": "#petName"}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
         components={"schemas": {"Name": {"$anchor": "petName", "type": "string"}}},
@@ -71,7 +70,6 @@ def test_request_body_relative_reference_to_declared_id(ctx, identifier, referen
         "POST /items",
         {
             "requestBody": {"required": True, "content": {"application/json": {"schema": tree}}},
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -157,7 +155,6 @@ def test_request_body_reference_into_own_definitions_of_declared_id(ctx, version
         "POST /items",
         {
             "requestBody": {"required": True, "content": {"application/json": {"schema": schema}}},
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
         components={"schemas": schemas},
@@ -531,7 +528,6 @@ def _body_operation(ctx, schema, definitions=None):
         "POST /users",
         {
             "parameters": [{"schema": schema, "in": "body", "name": "object", "required": True}],
-            "responses": {"200": {"description": "OK"}},
         },
         version="2.0",
         definitions=definitions or {},
@@ -637,7 +633,6 @@ def test_nullable_enum_without_null_keeps_null_out(ctx):
         "GET /users",
         {
             "parameters": [integer(name="id", required=True, enum=[1, 2], **{"x-nullable": True})],
-            "responses": {"200": {"description": "OK"}},
         },
         version="2.0",
     )
@@ -659,9 +654,7 @@ def test_nullable_parameters(ctx, version, extra):
             "schema": {"type": "string", "nullable": True, **extra},
             "required": True,
         }
-    operation = ctx.openapi.load_operation(
-        "GET /users", {"parameters": [parameter], "responses": {"200": {"description": "OK"}}}, version=version
-    )
+    operation = ctx.openapi.load_operation("GET /users", {"parameters": [parameter]}, version=version)
     assert any(case.query["id"] == "null" for case in generate_many(operation.as_strategy(), 10))
 
 
@@ -1556,7 +1549,6 @@ def test_prefix_items_with_ref(ctx):
                 "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CustomerUpdate"}}},
                 "required": True,
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
         components={
@@ -1647,7 +1639,6 @@ def test_embedded_schema_dialect_declaration(ctx, version, body_schema):
                 "content": {"application/json": {"schema": body_schema}},
                 "required": True,
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
         components={"schemas": {"Scalar": {"type": "string"}}},

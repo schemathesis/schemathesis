@@ -215,7 +215,6 @@ def test_non_string_parameter_location(ctx):
         "PUT /test",
         {
             "parameters": [{"$ref": "#/components/parameters/idOrUUID"}],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.0.0",
         components={"parameters": {"idOrUUID": {"in": {}}}},
@@ -428,7 +427,6 @@ def test_percent_encoded_base_path_reserved_char_survives_in_full_path(ctx):
     # Decoding a "%3F" the schema author wrote into a static `basePath` turns it into a query delimiter.
     operation = ctx.openapi.load_operation(
         "GET /movies.csv&imdb_id={IMDBid}",
-        {"responses": {"200": {"description": "OK"}}},
         version="2.0",
         basePath="/api-v2/%3Fsource=http:/example.com/api-v2",
     )

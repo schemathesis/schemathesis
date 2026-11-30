@@ -303,7 +303,6 @@ def test_record_request_ignores_unusable_slots(ctx):
         {
             "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
             "requestBody": {"content": {"application/json": {"schema": {}}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     user = ResourceDefinition.inferred_from_parameter("User", "id")

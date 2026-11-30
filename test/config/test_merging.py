@@ -127,7 +127,7 @@ def test_cli_override_wins_over_config_file():
 
 
 def test_first_matching_operation_block_wins(ctx):
-    operation = ctx.openapi.load_operation("GET /users", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /users")
     config = SchemathesisConfig.from_dict(
         {
             "operations": [

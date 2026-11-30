@@ -317,18 +317,18 @@ def _marshmallow_signatures(observations: tuple[Observation, ...]) -> list[tuple
         ),
     ],
 )
-def test_marshmallow_parser_parse(make_operation, case_factory, body, expected):
+def test_marshmallow_parser_parse(ctx, case_factory, body, expected):
     assert (
         tuple(
             (o.parameter_path, o.kind, o.payload)
-            for o in parse_observations(MarshmallowParser(), body, make_operation, case_factory)
+            for o in parse_observations(MarshmallowParser(), body, ctx, case_factory)
         )
         == expected
     )
 
 
-def test_marshmallow_parser_range_inline_emits_both_bounds(make_operation, case_factory):
-    actual = parse_observations(MarshmallowParser(), _PLAIN_RANGE_BETWEEN, make_operation, case_factory)
+def test_marshmallow_parser_range_inline_emits_both_bounds(ctx, case_factory):
+    actual = parse_observations(MarshmallowParser(), _PLAIN_RANGE_BETWEEN, ctx, case_factory)
     assert sorted((o.payload.bound, o.payload.direction) for o in actual) == [
         (0.0, BoundDirection.MIN),
         (130.0, BoundDirection.MAX),
@@ -336,41 +336,40 @@ def test_marshmallow_parser_range_inline_emits_both_bounds(make_operation, case_
     assert all(o.parameter_path == ("age",) and o.location == ParameterLocation.BODY for o in actual)
 
 
-def test_marshmallow_parser_multi_field(make_operation, case_factory):
+def test_marshmallow_parser_multi_field(ctx, case_factory):
     assert sorted(
-        o.parameter_path
-        for o in parse_observations(MarshmallowParser(), _PLAIN_MULTI_FIELD, make_operation, case_factory)
+        o.parameter_path for o in parse_observations(MarshmallowParser(), _PLAIN_MULTI_FIELD, ctx, case_factory)
     ) == [("age",), ("age",), ("email",), ("username",)]
 
 
-def test_marshmallow_parser_webargs_envelope(make_operation, case_factory):
+def test_marshmallow_parser_webargs_envelope(ctx, case_factory):
     assert _marshmallow_signatures(
         parse_observations(
             MarshmallowParser(),
             _wrap_webargs({"username": ["Missing data for required field."]}),
-            make_operation,
+            ctx,
             case_factory,
         )
     ) == [(("username",), ObservationKind.MUST_NOT_BE_BLANK, None, ParameterLocation.BODY)]
 
 
-def test_marshmallow_parser_smorest_envelope(make_operation, case_factory):
+def test_marshmallow_parser_smorest_envelope(ctx, case_factory):
     assert _marshmallow_signatures(
         parse_observations(
             MarshmallowParser(),
             _wrap_smorest({"username": ["Length must be between 3 and 30."]}),
-            make_operation,
+            ctx,
             case_factory,
         )
     ) == [(("username",), ObservationKind.SIZE_BOUND, SizeBoundPayload(min=3, max=30), ParameterLocation.BODY)]
 
 
-def test_marshmallow_parser_apiflask_envelope(make_operation, case_factory):
+def test_marshmallow_parser_apiflask_envelope(ctx, case_factory):
     assert _marshmallow_signatures(
         parse_observations(
             MarshmallowParser(),
             _wrap_apiflask({"role": ["Must be one of: admin, user, guest."]}),
-            make_operation,
+            ctx,
             case_factory,
         )
     ) == [
@@ -383,33 +382,33 @@ def test_marshmallow_parser_apiflask_envelope(make_operation, case_factory):
     ]
 
 
-def test_marshmallow_parser_query_location_routes_to_query(make_operation, case_factory):
+def test_marshmallow_parser_query_location_routes_to_query(ctx, case_factory):
     assert _marshmallow_signatures(
         parse_observations(
             MarshmallowParser(),
             _wrap_webargs({"page": ["Not a valid integer."]}, location="query"),
-            make_operation,
+            ctx,
             case_factory,
         )
     ) == [(("page",), ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="integer"), ParameterLocation.QUERY)]
 
 
-def test_marshmallow_parser_get_routes_plain_body_to_query(make_operation, case_factory):
-    obs = parse_observations(MarshmallowParser(), _PLAIN_EMAIL, make_operation, case_factory, method="get")
+def test_marshmallow_parser_get_routes_plain_body_to_query(ctx, case_factory):
+    obs = parse_observations(MarshmallowParser(), _PLAIN_EMAIL, ctx, case_factory, method="get")
     assert obs and obs[0].location == ParameterLocation.QUERY
 
 
-def test_marshmallow_parser_drops_unknown_message(make_operation, case_factory):
+def test_marshmallow_parser_drops_unknown_message(ctx, case_factory):
     assert (
         parse_observations(
             MarshmallowParser(),
             {"username": ["something custom and unrecognised"]},
-            make_operation,
+            ctx,
             case_factory,
         )
         == ()
     )
 
 
-def test_marshmallow_parser_drops_regex_pattern_with_no_template(make_operation, case_factory):
-    assert parse_observations(MarshmallowParser(), _PLAIN_REGEX, make_operation, case_factory) == ()
+def test_marshmallow_parser_drops_regex_pattern_with_no_template(ctx, case_factory):
+    assert parse_observations(MarshmallowParser(), _PLAIN_REGEX, ctx, case_factory) == ()

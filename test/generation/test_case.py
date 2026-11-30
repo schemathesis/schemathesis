@@ -158,7 +158,6 @@ def test_case_repr(ctx, kwargs, expected):
         "POST /users/{name}",
         {
             "requestBody": {"content": {"application/json": {"schema": {}}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(**deepclone(kwargs))
@@ -188,9 +187,7 @@ def test_case_repr(ctx, kwargs, expected):
     ids=["auth-basic", "headers", "custom-replacement", "sanitization-disabled"],
 )
 def test_generated_case_repr_follows_output_sanitization(ctx, config, expected):
-    operation = ctx.openapi.load_operation(
-        "GET /users", {"responses": {"200": {"description": "OK"}}}, config=schemathesis.Config.from_dict(config)
-    )
+    operation = ctx.openapi.load_operation("GET /users", config=schemathesis.Config.from_dict(config))
     assert [repr(case) for case in generate_many(operation.as_strategy(), 1)] == [expected]
 
 
@@ -199,7 +196,7 @@ def test_generated_case_repr_follows_output_sanitization(ctx, config, expected):
 def test_as_transport_kwargs(ctx, override, converter):
     api = ctx.openapi.apps.success()
     base_url = converter(f"{api.base_url}/api")
-    operation = ctx.openapi.load_operation("GET /success", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /success")
     case = operation.Case(cookies={"TOKEN": "secret"})
     if override:
         data = case.as_transport_kwargs(base_url)
@@ -231,7 +228,7 @@ def test_mutate_body(ctx):
 
 def test_reserved_characters_in_operation_name(ctx):
     # See GH-992
-    operation = ctx.openapi.load_operation("GET /foo:bar", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /foo:bar")
     case = operation.Case()
     assert case.as_transport_kwargs("/")["url"] == "/foo:bar"
 
@@ -247,7 +244,7 @@ def test_reserved_characters_in_operation_name(ctx):
 )
 def test_as_transport_kwargs_override_user_agent(ctx, headers, expected):
     api = ctx.openapi.apps.success()
-    operation = ctx.openapi.load_operation("GET /success", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /success")
     operation.base_url = f"{api.base_url}/api"
     original_headers = headers.copy()
     case = operation.Case(headers=headers)
@@ -302,7 +299,7 @@ def test_as_transport_kwargs_override_content_type(ctx, header):
 def test_call(ctx, override):
     api = ctx.openapi.apps.success()
     base_url = f"{api.base_url}/api"
-    operation = ctx.openapi.load_operation("GET /success", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /success")
     case = operation.Case()
     if override:
         response = case.call(base_url)
@@ -469,14 +466,14 @@ def test_call_without_base_url_ignores_malformed_swagger_schemes():
 
 
 def test_validate_response(ctx, response_factory):
-    operation = ctx.openapi.load_operation("GET /users", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /users")
     case = operation.Case()
     with pytest.raises(FailureGroup):
         case.validate_response(response_factory.requests(status_code=418))
 
 
 def test_validate_response_no_errors(ctx, response_factory):
-    operation = ctx.openapi.load_operation("GET /users", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /users")
     case = operation.Case()
     assert case.validate_response(response_factory.requests(status_code=200)) is None
 
@@ -490,7 +487,7 @@ def test_validate_response_no_errors(ctx, response_factory):
     ids=["case", "operation"],
 )
 def test_validate_response_unsupported_response_type(ctx, validate):
-    operation = ctx.openapi.load_operation("GET /users", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /users")
     with pytest.raises(IncorrectUsage) as exc_info:
         validate(operation.Case(), {"status": 200})
     assert str(exc_info.value) == (
@@ -500,7 +497,7 @@ def test_validate_response_unsupported_response_type(ctx, validate):
 
 
 def test_validate_response_custom_check_raising_while_handling_error(ctx, response_factory):
-    operation = ctx.openapi.load_operation("GET /x", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /x")
     case = operation.Case()
 
     def has_id(ctx, response, case):
@@ -557,7 +554,7 @@ def test_validate_response_custom_check_raising_while_handling_error(ctx, respon
 def test_validate_response_orders_failures_by_severity_and_kind(
     ctx, response_factory, id_message, name_message, expected
 ):
-    operation = ctx.openapi.load_operation("GET /items", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /items")
 
     def has_name(ctx, response, case):
         raise AssertionError(name_message)
@@ -754,7 +751,6 @@ def test_generation_mode_is_available(ctx, mode):
                 "required": True,
                 "content": {"text/plain": {"schema": {"type": "string"}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -812,7 +808,6 @@ def test_negative_multipart_keeps_registered_media_type_for_text_property(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -827,7 +822,6 @@ def test_case_insensitive_headers(ctx):
         "POST /data",
         {
             "parameters": [{"name": "X-id", "in": "header", "required": True, "schema": {"type": "string"}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -847,7 +841,6 @@ def test_iter_parameters(ctx):
                 {"name": "X-id", "in": "header", "required": True, "schema": {"type": "string"}},
                 {"name": "q", "in": "query", "required": True, "schema": {"type": "string"}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     params = list(operation.iter_parameters())
@@ -875,7 +868,7 @@ def test_checks_errors_deduplication(ctx, response_factory, factory_type):
 
 
 def test_validate_response_failure_is_catchable_from_public_errors(ctx, response_factory):
-    operation = ctx.openapi.load_operation("GET /data", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /data")
     case = operation.Case()
     with pytest.raises(schemathesis.errors.FailureGroup):
         case.validate_response(response_factory.requests(status_code=500))
@@ -886,7 +879,7 @@ def test_operation_hash(openapi_30):
 
 
 def test_operation_and_case_never_equal_foreign_objects(ctx):
-    operation = ctx.openapi.load_operation("GET /data", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /data")
     assert operation != "GET /data"
     assert operation.Case() != "GET /data"
 
@@ -898,7 +891,7 @@ def test_hypothesis_reports_omit_schema_and_parameter_sets(ctx):
 
 
 def test_operation_survives_deepcopy_as_the_same_object(ctx):
-    operation = ctx.openapi.load_operation("GET /data", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /data")
     assert copy.deepcopy(operation) is operation  # noqa: TID251
 
 
@@ -1099,7 +1092,6 @@ def test_call_network_error_masks_sensitive_query(ctx, server, error, expected):
         "GET /items",
         {
             "parameters": [{"name": "api_key", "in": "query", "required": True, "schema": {"type": "string"}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     with server() as base_url, pytest.raises(error) as exc_info:
@@ -1225,7 +1217,6 @@ def test_get_parameter(ctx, name, location, exists):
                     "application/json": {"schema": {"type": "array"}},
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         components={
             "securitySchemes": {
@@ -1243,7 +1234,7 @@ def test_get_parameter(ctx, name, location, exists):
 
 
 def test_parameter_containers_for_locations_without_parameters(ctx):
-    operation = ctx.openapi.load_operation("GET /data", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /data")
     with pytest.raises(ValueError, match="`body` is not a parameter location"):
         operation.get_parameter_set(ParameterLocation.BODY)
     assert operation.Case().get_container(ParameterLocation.UNKNOWN) is None
@@ -1252,7 +1243,7 @@ def test_parameter_containers_for_locations_without_parameters(ctx):
 
 @pytest.mark.parametrize("value", ["test", "{x}", "a}b"], ids=["plain", "braces", "closing-brace"])
 def test_formatted_path(ctx, value):
-    operation = ctx.openapi.load_operation("GET /users/{name}", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /users/{name}")
     case = operation.Case(path_parameters={"name": value})
     assert case.formatted_path == f"/users/{value}"
 
@@ -1262,7 +1253,6 @@ def test_formatted_path_missing_parameter(ctx):
         "GET /users/{name}",
         {
             "parameters": [{"name": "name", "in": "path", "required": True, "schema": {"type": "string"}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(path_parameters={})

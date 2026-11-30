@@ -38,7 +38,7 @@ def serve_tcp(handle: Callable[[socket.socket, socket.socket], None]) -> tuple[i
 
 @pytest.fixture
 def post_case(ctx):
-    operation = ctx.openapi.load_operation("POST /items", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("POST /items")
     return operation.Case()
 
 

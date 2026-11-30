@@ -35,7 +35,7 @@ DOCUMENT = {
 def operation(ctx):
     instance = ctx.openapi.load_operation(
         "PUT /users/{user_id}",
-        {"requestBody": {"content": {"application/json": {"schema": {}}}}, "responses": {"200": {"description": "OK"}}},
+        {"requestBody": {"content": {"application/json": {"schema": {}}}}},
     )
     instance.base_url = "http://127.0.0.1:8080/api"
     return instance

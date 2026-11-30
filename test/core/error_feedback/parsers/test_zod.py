@@ -734,15 +734,15 @@ def test_zod_parser_can_parse_rejects_non_zod_bodies(body):
         ),
     ],
 )
-def test_zod_parser_parse(make_operation, method, path, body, expected, case_factory):
-    operation = make_operation(method=method, path=path)
+def test_zod_parser_parse(ctx, method, path, body, expected, case_factory):
+    operation = ctx.openapi.load_operation(f"{method.upper()} {path}")
     actual = ZodParser().parse(operation=operation, body=body, case=case_factory())
     actual_signatures = tuple((o.operation_label, o.location, o.parameter_path, o.kind, o.payload) for o in actual)
     assert actual_signatures == expected
 
 
-def test_zod_parser_parse_multi_field(make_operation, case_factory):
-    observations = parse_observations(ZodParser(), _ZOD_MULTI_FIELD, make_operation, case_factory)
+def test_zod_parser_parse_multi_field(ctx, case_factory):
+    observations = parse_observations(ZodParser(), _ZOD_MULTI_FIELD, ctx, case_factory)
     assert observation_signatures(observations) == sorted(
         [
             (("email",), ObservationKind.FORMAT, FormatPayload(name="email")),
@@ -756,13 +756,13 @@ def test_zod_parser_parse_multi_field(make_operation, case_factory):
     )
 
 
-def test_zod_parser_skips_issue_with_non_list_path(make_operation, case_factory):
+def test_zod_parser_skips_issue_with_non_list_path(ctx, case_factory):
     body = _zod_envelope(
         {"validation": "email", "code": "invalid_string", "message": "Invalid email", "path": ["email"]},
         {"validation": "url", "code": "invalid_string", "message": "Invalid url", "path": "url"},
     )
 
-    observations = parse_observations(ZodParser(), body, make_operation, case_factory)
+    observations = parse_observations(ZodParser(), body, ctx, case_factory)
 
     assert observation_signatures(observations) == [(("email",), ObservationKind.FORMAT, FormatPayload(name="email"))]
 
@@ -802,8 +802,8 @@ def test_zod_parser_skips_issue_with_non_list_path(make_operation, case_factory)
         "none-path-segment",
     ],
 )
-def test_zod_parser_parse_drops_malformed_issue(make_operation, issue, case_factory):
+def test_zod_parser_parse_drops_malformed_issue(ctx, issue, case_factory):
     body = {"errors": [issue, {"code": "invalid_string", "validation": "email", "path": ["seed"]}]}
-    actual = parse_observations(ZodParser(), body, make_operation, case_factory)
+    actual = parse_observations(ZodParser(), body, ctx, case_factory)
     actual_paths = tuple(o.parameter_path for o in actual)
     assert actual_paths == (("seed",),)

@@ -250,25 +250,26 @@ def test_litestar_parser_can_parse_rejects_non_litestar_bodies(body):
         ),
     ],
 )
-def test_litestar_parser_parse(make_operation, case_factory, body, expected):
+def test_litestar_parser_parse(ctx, case_factory, body, expected):
     assert (
         tuple(
-            (o.parameter_path, o.kind, o.payload)
-            for o in parse_observations(LitestarParser(), body, make_operation, case_factory)
+            (o.parameter_path, o.kind, o.payload) for o in parse_observations(LitestarParser(), body, ctx, case_factory)
         )
         == expected
     )
 
 
-def test_litestar_parser_multi_field(make_operation, case_factory):
+def test_litestar_parser_multi_field(ctx, case_factory):
     body = _litestar(
         _issue("username", "Expected `str` of length >= 3"),
         _issue("email", "Expected `str` matching regex '^[^@]+@[^@]+$'"),
         _issue("age", "Expected `int` <= 130"),
     )
-    assert sorted(
-        o.parameter_path for o in parse_observations(LitestarParser(), body, make_operation, case_factory)
-    ) == [("age",), ("email",), ("username",)]
+    assert sorted(o.parameter_path for o in parse_observations(LitestarParser(), body, ctx, case_factory)) == [
+        ("age",),
+        ("email",),
+        ("username",),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -280,19 +281,17 @@ def test_litestar_parser_multi_field(make_operation, case_factory):
         ("cookie", ParameterLocation.COOKIE),
     ],
 )
-def test_litestar_parser_routes_source_to_location(make_operation, case_factory, source, location):
+def test_litestar_parser_routes_source_to_location(ctx, case_factory, source, location):
     body = _litestar(_issue("field", "Expected `int` >= 1", source=source))
-    assert tuple(o.location for o in parse_observations(LitestarParser(), body, make_operation, case_factory)) == (
-        location,
-    )
+    assert tuple(o.location for o in parse_observations(LitestarParser(), body, ctx, case_factory)) == (location,)
 
 
-def test_litestar_parser_drops_unknown_message(make_operation, case_factory):
+def test_litestar_parser_drops_unknown_message(ctx, case_factory):
     assert (
         parse_observations(
             LitestarParser(),
             _litestar(_issue("x", "something not in our regex set")),
-            make_operation,
+            ctx,
             case_factory,
         )
         == ()
@@ -319,10 +318,9 @@ def test_litestar_parser_drops_unknown_message(make_operation, case_factory):
         ),
     ],
 )
-def test_litestar_parser_null_value_emits_must_not_be_blank(make_operation, case_factory, body, expected_path):
+def test_litestar_parser_null_value_emits_must_not_be_blank(ctx, case_factory, body, expected_path):
     assert tuple(
-        (o.parameter_path, o.kind, o.payload)
-        for o in parse_observations(LitestarParser(), body, make_operation, case_factory)
+        (o.parameter_path, o.kind, o.payload) for o in parse_observations(LitestarParser(), body, ctx, case_factory)
     ) == ((expected_path, ObservationKind.MUST_NOT_BE_BLANK, None),)
 
 
@@ -335,30 +333,30 @@ def test_litestar_parser_null_value_emits_must_not_be_blank(make_operation, case
     ],
     ids=["two-arm-union", "three-arm-union"],
 )
-def test_litestar_parser_drops_multi_arm_union_type_mismatch(make_operation, case_factory, body):
-    assert parse_observations(LitestarParser(), body, make_operation, case_factory) == ()
+def test_litestar_parser_drops_multi_arm_union_type_mismatch(ctx, case_factory, body):
+    assert parse_observations(LitestarParser(), body, ctx, case_factory) == ()
 
 
-def test_litestar_parser_strips_null_arm_from_optional_union(make_operation, case_factory):
+def test_litestar_parser_strips_null_arm_from_optional_union(ctx, case_factory):
     assert tuple(
         (o.parameter_path, o.kind, o.payload)
         for o in parse_observations(
             LitestarParser(),
             _litestar(_issue("age", "Expected `int | null`, got `str`")),
-            make_operation,
+            ctx,
             case_factory,
         )
     ) == ((("age",), ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="integer")),)
 
 
-def test_litestar_parser_null_on_multi_arm_union_emits_must_not_be_blank(make_operation, case_factory):
+def test_litestar_parser_null_on_multi_arm_union_emits_must_not_be_blank(ctx, case_factory):
     # Nullability is independent of type; only a wrong type narrowing gets dropped.
     assert tuple(
         (o.parameter_path, o.kind, o.payload)
         for o in parse_observations(
             LitestarParser(),
             _litestar(_issue("value", "Expected `int | float | str`, got `null`")),
-            make_operation,
+            ctx,
             case_factory,
         )
     ) == ((("value",), ObservationKind.MUST_NOT_BE_BLANK, None),)

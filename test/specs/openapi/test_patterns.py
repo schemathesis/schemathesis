@@ -292,7 +292,6 @@ def test_pattern_the_validator_cannot_compile_is_dropped(ctx):
                     "schema": {"type": "string", "pattern": "[A-Z]{,3}", "maxLength": 5},
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     parameter = next(iter(operation.query))
@@ -310,7 +309,6 @@ def test_named_group_pattern_is_kept(ctx, pattern):
             "parameters": [
                 {"name": "q", "in": "query", "required": True, "schema": {"type": "string", "pattern": pattern}}
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert next(iter(operation.query)).optimized_schema["pattern"] == r"^(\d+)$"
@@ -350,7 +348,6 @@ def test_pcre_class_syntax_is_translated_or_dropped(ctx, pattern, expected):
             "parameters": [
                 {"name": "q", "in": "query", "required": True, "schema": {"type": "string", "pattern": pattern}}
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert next(iter(operation.query)).optimized_schema.get("pattern") == expected
@@ -380,7 +377,6 @@ def test_huge_length_is_not_folded_into_pattern(ctx, length_keyword):
                     "schema": {"type": "string", "pattern": "^a+$", length_keyword: length},
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -486,7 +482,6 @@ def test_length_bounds_beside_a_pattern(ctx, parameter_schema, expected):
         "GET /items",
         {
             "parameters": [{"name": "q", "in": "query", "required": True, "schema": parameter_schema}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert next(iter(operation.query)).optimized_schema == expected

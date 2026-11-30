@@ -447,16 +447,16 @@ def test_laravel_parser_rejects_problem_details_markers_and_errors_lists(extra):
         ),
     ],
 )
-def test_laravel_parser_parse(make_operation, method, path, body, expected, case_factory):
-    operation = make_operation(method=method, path=path)
+def test_laravel_parser_parse(ctx, method, path, body, expected, case_factory):
+    operation = ctx.openapi.load_operation(f"{method.upper()} {path}")
     actual = LaravelParser().parse(operation=operation, body=body, case=case_factory())
     actual_signatures = tuple((o.operation_label, o.location, o.parameter_path, o.kind, o.payload) for o in actual)
     assert actual_signatures == expected
 
 
-def test_laravel_parser_parse_multi_field_drops_unactionable(make_operation, case_factory):
+def test_laravel_parser_parse_multi_field_drops_unactionable(ctx, case_factory):
     observations = LaravelParser().parse(
-        operation=make_operation(),
+        operation=ctx.openapi.load_operation("POST /api/users"),
         body=_LARAVEL_MULTI_FIELD,
         case=case_factory(),
     )

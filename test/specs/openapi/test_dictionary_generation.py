@@ -1638,7 +1638,6 @@ def test_suggested_values_fill_body_fields(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     always_suggest(operation, {"const": "payload"}, parameter="body.name")
@@ -1840,7 +1839,6 @@ def test_suggested_numbers_fill_parameters_of_their_type(ctx, schema_type, value
         "GET /items",
         {
             "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": schema_type}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     always_suggest(operation, {"const": value}, parameter="query.q")

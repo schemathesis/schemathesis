@@ -107,7 +107,6 @@ def test_additional_properties_negation_stays_invalid(ctx):
                 "required": True,
                 "content": {"application/json": {"schema": BODY_WITH_NO_ADDITIONAL_PROPERTIES}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     validator = jsonschema_rs.Draft4Validator(BODY_WITH_NO_ADDITIONAL_PROPERTIES, validate_formats=True)
@@ -167,7 +166,6 @@ def test_negative_body_stays_invalid(ctx, body_schema):
         "POST /items",
         {
             "requestBody": {"required": True, "content": {"application/json": {"schema": body_schema}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     validator = jsonschema_rs.Draft4Validator(body_schema)

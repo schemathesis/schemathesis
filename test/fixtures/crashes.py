@@ -87,7 +87,7 @@ def _build_transition(*, step: Step, link: Link, parent_id: str) -> Transition:
 
 
 @pytest.fixture
-def crash_factory(make_operation, response_factory):
+def crash_factory(ctx, response_factory):
 
     def record_step(
         recorder: ScenarioRecorder,
@@ -96,7 +96,7 @@ def crash_factory(make_operation, response_factory):
         parent_id: str | None,
         case_ids: list[str],
     ) -> str:
-        operation = make_operation(method=step.method, path=step.path)
+        operation = ctx.openapi.load_operation(f"{step.method.upper()} {step.path}")
         case = operation.Case(
             method=step.method.upper(),
             path_parameters=step.path_parameters,
