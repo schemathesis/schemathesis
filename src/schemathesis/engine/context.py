@@ -263,7 +263,7 @@ class EngineContext:
         return None
 
     def constants_value_source(self) -> ConstantsPool | None:
-        # The pool is read-only during draws and values are picked via `st.randoms()`, so strategies stay reproducible.
+        # The pool is read-only during draws and values are picked with randomness drawn through Hypothesis, so strategies stay reproducible.
         if self.constants_extraction.is_empty():
             return None
         return self.constants_extraction

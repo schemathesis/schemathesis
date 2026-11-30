@@ -21,7 +21,7 @@ _INTERNAL_FORMATS: frozenset[str] = frozenset({HEADER_FORMAT, *KNOWN_HEADER_FORM
 MAX_VALUES_PER_KEY = 100
 
 # Per-leaf substitution probability; balances pool reuse against Hypothesis exploration.
-SEMANTIC_OVERLAY_PROBABILITY = 0.5
+SEMANTIC_OVERLAY_PROBABILITY = 0.6
 
 # Pool-eligible `(type, format)` pairs; identity formats (`uuid`, tokens) stay out so ids never cross resources.
 ALLOWED_FORMATS: dict[str, frozenset[str]] = {
