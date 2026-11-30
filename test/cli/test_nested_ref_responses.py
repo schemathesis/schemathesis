@@ -193,19 +193,14 @@ def test_bundled_ref_in_negative_testing_description(ctx, cli, snapshot_cli):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "allOf": [
-                                        {"$ref": "#/components/schemas/Item"},
-                                        {"$ref": "#/components/schemas/Category"},
-                                    ]
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "allOf": [
+                                {"$ref": "#/components/schemas/Item"},
+                                {"$ref": "#/components/schemas/Category"},
+                            ]
+                        }
+                    ),
                     "responses": {"201": {"description": "Created"}},
                 }
             }

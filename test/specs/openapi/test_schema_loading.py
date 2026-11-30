@@ -209,13 +209,9 @@ def test_operation_lookup_without_paths_on_openapi_3_1(ctx):
         webhooks={
             "UserCreated": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {"type": "object", "properties": {"id": {"type": "integer"}}}
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": {"id": {"type": "integer"}}}, required=None
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }

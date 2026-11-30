@@ -760,21 +760,16 @@ def test_additional_properties_hint_names_extras(ctx, response_factory, body, su
     operation = ctx.openapi.load_operation(
         "POST /foo",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {
-                                "a": {"type": "string"},
-                                "tags": {"type": "array", "items": {"type": "string"}},
-                                "data": {"type": "string", "format": "binary"},
-                            },
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {
+                        "a": {"type": "string"},
+                        "tags": {"type": "array", "items": {"type": "string"}},
+                        "data": {"type": "string", "format": "binary"},
+                    },
+                }
+            ),
         },
     )
     case = operation.Case(body=body, media_type="application/json")
@@ -803,10 +798,7 @@ def test_additional_properties_hint_resolves_bundled_ref(ctx, response_factory, 
             "paths": {
                 "/foo": {
                     "post": {
-                        "requestBody": {
-                            "required": True,
-                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Foo"}}},
-                        },
+                        "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Foo"}),
                         "responses": {"200": {"description": "OK"}},
                     }
                 }
@@ -851,19 +843,14 @@ def test_additional_properties_hint_with_composed_properties(ctx, response_facto
             "paths": {
                 "/foo": {
                     "post": {
-                        "requestBody": {
-                            "required": True,
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        combinator: [
-                                            {"$ref": "#/components/schemas/Base"},
-                                            {"type": "object", "properties": {"a": {"type": "string"}}},
-                                        ]
-                                    }
-                                }
-                            },
-                        },
+                        "requestBody": ctx.openapi.request_body(
+                            {
+                                combinator: [
+                                    {"$ref": "#/components/schemas/Base"},
+                                    {"type": "object", "properties": {"a": {"type": "string"}}},
+                                ]
+                            }
+                        ),
                         "responses": {"200": {"description": "OK"}},
                     }
                 }
@@ -889,23 +876,18 @@ def test_additional_properties_hint_with_one_of_behind_chained_refs(ctx, respons
             "paths": {
                 "/foo": {
                     "post": {
-                        "requestBody": {
-                            "required": True,
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "oneOf": [
-                                            {"$ref": "#/components/schemas/Alias"},
-                                            {
-                                                "type": "object",
-                                                "properties": {"a": {"type": "string"}},
-                                                "required": ["a"],
-                                            },
-                                        ]
-                                    }
-                                }
-                            },
-                        },
+                        "requestBody": ctx.openapi.request_body(
+                            {
+                                "oneOf": [
+                                    {"$ref": "#/components/schemas/Alias"},
+                                    {
+                                        "type": "object",
+                                        "properties": {"a": {"type": "string"}},
+                                        "required": ["a"],
+                                    },
+                                ]
+                            }
+                        ),
                         "responses": {"200": {"description": "OK"}},
                     }
                 }
@@ -931,22 +913,17 @@ def test_additional_properties_hint_skipped_when_branch_forbids_extras(ctx, resp
             "paths": {
                 "/foo": {
                     "post": {
-                        "requestBody": {
-                            "required": True,
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "allOf": [
-                                            {
-                                                "type": "object",
-                                                "properties": {"a": {"type": "string"}},
-                                                "additionalProperties": False,
-                                            }
-                                        ]
+                        "requestBody": ctx.openapi.request_body(
+                            {
+                                "allOf": [
+                                    {
+                                        "type": "object",
+                                        "properties": {"a": {"type": "string"}},
+                                        "additionalProperties": False,
                                     }
-                                }
-                            },
-                        },
+                                ]
+                            }
+                        ),
                         "responses": {"200": {"description": "OK"}},
                     }
                 }
@@ -988,12 +965,7 @@ def test_additional_properties_hint_follows_response_attribution(ctx, response_f
     operation = ctx.openapi.load_operation(
         "POST /foo",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {"schema": {"type": "object", "properties": {"name": {"type": "string"}}}}
-                },
-            },
+            "requestBody": ctx.openapi.request_body({"type": "object", "properties": {"name": {"type": "string"}}}),
         },
     )
     case = operation.Case(body={"name": "value", "extra": "yes"}, media_type="application/json", _meta=build_metadata())
@@ -1749,12 +1721,7 @@ def test_negative_data_rejection_skips_body_replaced_by_caller(
         "POST /items",
         {
             "parameters": [{"in": "query", "name": "limit", "schema": {"type": "integer"}}],
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {"schema": {"type": "object", "properties": {"name": {"type": "string"}}}}
-                },
-            },
+            "requestBody": ctx.openapi.request_body({"type": "object", "properties": {"name": {"type": "string"}}}),
         },
     )
     case = operation.Case(
@@ -2555,10 +2522,7 @@ def test_negative_data_rejection_read_only_property(ctx, response_factory, ref, 
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"$ref": f"#/components/schemas/{ref}"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"$ref": f"#/components/schemas/{ref}"}),
             "responses": {"201": {"description": "Created"}, "400": {"description": "Bad Request"}},
         },
         components=_READ_ONLY_COMPONENTS,
@@ -2628,10 +2592,7 @@ def test_body_negation_becomes_valid_after_serialization(
                 {"in": "query", "name": "key", "schema": {"type": "integer"}},
                 {"in": "header", "name": "X-Key", "schema": {"type": "integer"}},
             ],
-            "requestBody": {
-                "required": True,
-                "content": {media_type: {"schema": {"type": "string"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "string"}, media_type=media_type),
         },
     )
     case = operation.Case(
@@ -2663,7 +2624,7 @@ def test_negative_data_rejection_string_body_sent_as_text(ctx, response_factory,
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {"required": True, "content": {media_type: {"schema": {"type": "string"}}}},
+            "requestBody": ctx.openapi.request_body({"type": "string"}, media_type=media_type),
         },
     )
     case = operation.Case(
@@ -2693,7 +2654,7 @@ def test_body_negation_becomes_valid_after_serialization_reads_other_locations_a
                 {"in": "query", "name": "flag", "schema": {"type": "boolean"}},
                 {"in": "header", "name": "X-Mode", "schema": {"type": "string", "maxLength": 2}},
             ],
-            "requestBody": {"required": True, "content": {"text/plain": {"schema": {"type": "string"}}}},
+            "requestBody": ctx.openapi.request_body({"type": "string"}, media_type="text/plain"),
         },
     )
     case = operation.Case(
@@ -2883,7 +2844,7 @@ def test_negative_data_rejection_reads_non_object_form_body_as_empty_form(
     operation = ctx.openapi.load_operation(
         "PATCH /profile",
         {
-            "requestBody": {"required": True, "content": {declared: {"schema": schema}}},
+            "requestBody": ctx.openapi.request_body(schema, media_type=declared),
             "responses": {"200": {"description": "OK"}, "400": {"description": "Bad"}},
         },
         version="3.0.3",
@@ -2929,7 +2890,7 @@ def test_negative_data_rejection_reads_multipart_without_parts_as_empty_array(
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {"required": True, "content": {declared: {"schema": schema}}},
+            "requestBody": ctx.openapi.request_body(schema, media_type=declared),
         },
         version=version,
     )
@@ -6333,7 +6294,7 @@ def test_additional_properties_hint_ignores_blame_on_query_parameter(ctx, respon
         "POST /foo",
         {
             "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}],
-            "requestBody": {"required": True, "content": {"application/json": {"schema": _NAME_PROPERTY}}},
+            "requestBody": ctx.openapi.request_body(_NAME_PROPERTY),
         },
     )
     case = operation.Case(
@@ -6370,7 +6331,7 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
     operation = ctx.openapi.load_operation(
         "DELETE /bulk",
         {
-            "requestBody": {"required": True, "content": {media_type: {"schema": schema}}},
+            "requestBody": ctx.openapi.request_body(schema, media_type=media_type),
             "responses": {"200": {"description": "OK"}},
         },
     )
@@ -7954,7 +7915,7 @@ def test_use_after_free_no_false_positive_on_idempotent_delete(ctx, response_fac
         {
             "/users": {
                 "post": {
-                    "requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}},
+                    "requestBody": ctx.openapi.request_body({"type": "object"}, required=None),
                     "responses": {"201": {"description": "Created"}},
                 },
             },
@@ -7998,7 +7959,7 @@ def test_use_after_free_failure_references_prior_delete(ctx, response_factory):
         {
             "/users": {
                 "post": {
-                    "requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}},
+                    "requestBody": ctx.openapi.request_body({"type": "object"}, required=None),
                     "responses": {"201": {"description": "Created"}},
                 },
             },
@@ -8051,7 +8012,7 @@ def test_use_after_free_no_false_positive_on_collection_delete(ctx, response_fac
         {
             "/locations": {
                 "post": {
-                    "requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}},
+                    "requestBody": ctx.openapi.request_body({"type": "object"}, required=None),
                     "responses": {"201": {"description": "Created"}},
                 },
                 "get": {"responses": {"200": {"description": "OK"}}},

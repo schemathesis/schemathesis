@@ -10,18 +10,13 @@ def test_mutation_targets_cache_across_calls(ctx):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["x"],
-                                    "properties": {"x": {"type": "string", "pattern": "^a$"}},
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["x"],
+                            "properties": {"x": {"type": "string", "pattern": "^a$"}},
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -37,17 +32,12 @@ def test_error_feedback_adjustment_grows_descriptor_set(ctx):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"x": {"type": "string"}},
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"x": {"type": "string"}},
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }

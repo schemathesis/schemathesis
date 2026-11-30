@@ -193,26 +193,21 @@ def test_nested_dict_modification_detected(ctx):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "required": ["config"],
+                    "properties": {
+                        "config": {
                             "type": "object",
-                            "required": ["config"],
                             "properties": {
-                                "config": {
-                                    "type": "object",
-                                    "properties": {
-                                        "enabled": {"type": "boolean"},
-                                    },
-                                },
+                                "enabled": {"type": "boolean"},
                             },
-                            "additionalProperties": False,
-                        }
-                    }
-                },
-            },
+                        },
+                    },
+                    "additionalProperties": False,
+                }
+            ),
         },
     )
 
@@ -311,33 +306,28 @@ def test_hook_adds_required_field_metadata_updates(ctx):
     operation = ctx.openapi.load_operation(
         "POST /locations",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "required": ["name", "address_id"],
-                            "properties": {
-                                "name": {
-                                    "type": "string",
-                                    "pattern": "^[A-Za-z]{4,254}$",
-                                    "minLength": 4,
-                                },
-                                "address_id": {
-                                    "type": "string",
-                                    "format": "uuid",
-                                },
-                                "purpose": {"type": "string", "default": ""},
-                                "costs": {"type": "number", "default": 0},
-                                "revenue": {"type": "number", "default": 0},
-                                "debt": {"type": "number", "default": 0},
-                            },
-                            "additionalProperties": False,
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "required": ["name", "address_id"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z]{4,254}$",
+                            "minLength": 4,
+                        },
+                        "address_id": {
+                            "type": "string",
+                            "format": "uuid",
+                        },
+                        "purpose": {"type": "string", "default": ""},
+                        "costs": {"type": "number", "default": 0},
+                        "revenue": {"type": "number", "default": 0},
+                        "debt": {"type": "number", "default": 0},
+                    },
+                    "additionalProperties": False,
+                }
+            ),
             "responses": {"201": {"description": "Created"}},
         },
     )
@@ -364,21 +354,16 @@ def test_before_call_hook_with_negative_cases(ctx):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["id"],
-                                    "properties": {
-                                        "id": {"type": "string"},
-                                    },
-                                    "additionalProperties": False,
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["id"],
+                            "properties": {
+                                "id": {"type": "string"},
+                            },
+                            "additionalProperties": False,
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -586,18 +571,13 @@ def json_body_operation(ctx):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["name"],
-                                    "properties": {"name": {"type": "string"}},
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["name"],
+                            "properties": {"name": {"type": "string"}},
+                        }
+                    ),
                     "responses": {"201": {"description": "Created"}},
                 }
             }
@@ -668,22 +648,17 @@ def test_multiple_components_modified_all_revalidate(ctx):
                     "schema": {"type": "string", "pattern": "^[0-9]+$"},
                 }
             ],
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "required": ["email"],
-                            "properties": {
-                                "email": {"type": "string", "format": "email"},
-                                "name": {"type": "string", "minLength": 2},
-                            },
-                            "additionalProperties": False,
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "required": ["email"],
+                    "properties": {
+                        "email": {"type": "string", "format": "email"},
+                        "name": {"type": "string", "minLength": 2},
+                    },
+                    "additionalProperties": False,
+                }
+            ),
         },
     )
 
@@ -772,21 +747,16 @@ def test_case_without_metadata_no_crash(ctx):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "required": ["id"],
-                            "properties": {
-                                "id": {"type": "string"},
-                                "name": {"type": "string"},
-                            },
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "required": ["id"],
+                    "properties": {
+                        "id": {"type": "string"},
+                        "name": {"type": "string"},
+                    },
+                }
+            ),
         },
     )
 
@@ -812,23 +782,18 @@ def test_revalidation_with_openapi_30_boolean_exclusive_minimum(ctx):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {
-                                "Pitch": {
-                                    "type": "number",
-                                    "minimum": 0,
-                                    "exclusiveMinimum": True,
-                                }
-                            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {
+                        "Pitch": {
+                            "type": "number",
+                            "minimum": 0,
+                            "exclusiveMinimum": True,
                         }
-                    }
-                },
-            },
+                    },
+                }
+            ),
         },
     )
 

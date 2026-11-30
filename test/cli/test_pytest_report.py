@@ -126,10 +126,9 @@ def test_binary_body_round_trips(ctx, cli, tmp_path, pytester):
         {
             "/upload": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "string", "format": "binary"}, media_type="application/octet-stream"
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }

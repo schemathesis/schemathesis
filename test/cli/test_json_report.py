@@ -120,19 +120,14 @@ def test_valid_rates_count_held_back_oversized_strings_with_other_coverage_cases
         {
             "/notes": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"note": {"type": "string"}},
-                                    "required": ["note"],
-                                    "additionalProperties": False,
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"note": {"type": "string"}},
+                            "required": ["note"],
+                            "additionalProperties": False,
+                        }
+                    ),
                     "responses": {"201": {"description": "Stored"}, "400": {"description": "Too long"}},
                 }
             }

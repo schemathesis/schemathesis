@@ -103,10 +103,7 @@ def test_additional_properties_negation_stays_invalid(ctx):
     operation = ctx.openapi.load_operation(
         "POST /reset",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": BODY_WITH_NO_ADDITIONAL_PROPERTIES}},
-            },
+            "requestBody": ctx.openapi.request_body(BODY_WITH_NO_ADDITIONAL_PROPERTIES),
         },
     )
     validator = jsonschema_rs.Draft4Validator(BODY_WITH_NO_ADDITIONAL_PROPERTIES, validate_formats=True)
@@ -165,7 +162,7 @@ def test_negative_body_stays_invalid(ctx, body_schema):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {"required": True, "content": {"application/json": {"schema": body_schema}}},
+            "requestBody": ctx.openapi.request_body(body_schema),
         },
     )
     validator = jsonschema_rs.Draft4Validator(body_schema)

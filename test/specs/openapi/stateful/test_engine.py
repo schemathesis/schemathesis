@@ -738,7 +738,7 @@ def test_negative_tests(engine_factory):
         pytest.fail(str(result.events))
 
 
-def test_negative_changing_to_positive(app_runner):
+def test_negative_changing_to_positive(ctx, app_runner):
     # See GH-2983
     schema = {
         "openapi": "3.1.0",
@@ -749,21 +749,17 @@ def test_negative_changing_to_positive(app_runner):
                     "parameters": [
                         {"name": "id", "in": "path", "schema": {"type": "integer"}},
                     ],
-                    "requestBody": {
-                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CustomerUpdate"}}}
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"$ref": "#/components/schemas/CustomerUpdate"}, required=None
+                    ),
                     "responses": {"default": {"description": "Ok"}},
                 }
             },
             "/Customers": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {"$ref": "#/components/schemas/CustomerCreate"},
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"$ref": "#/components/schemas/CustomerCreate"}, required=None
+                    ),
                     "responses": {
                         "201": {
                             "links": {
@@ -1185,10 +1181,7 @@ def test_no_false_positive_ensure_resource_availability_cross_subtree(ctx, respo
             "/users": {
                 "post": {
                     "operationId": "createUser",
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"type": "object"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "object"}),
                     "responses": {"201": {"description": "Created"}},
                 }
             },
@@ -1266,18 +1259,14 @@ def test_reproduce_chain_renders_each_step_with_its_own_headers(ctx, app_runner,
                 "post": {
                     "operationId": "createItem",
                     "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "string"}}],
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "multipart/form-data": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string"}},
-                                    "required": ["name"],
-                                }
-                            }
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}},
+                            "required": ["name"],
                         },
-                    },
+                        media_type="multipart/form-data",
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -1398,18 +1387,13 @@ def test_removal_by_non_delete_verb_suppresses_resource_availability(ctx, app_ru
             "/users": {
                 "post": {
                     "operationId": "createUser",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string"}},
-                                    "required": ["name"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}},
+                            "required": ["name"],
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Created",
@@ -1534,7 +1518,7 @@ def test_ensure_resource_availability_with_request_body(ctx, app_runner, stop_ev
                 "delete": {
                     "operationId": "deleteChildren",
                     "parameters": [{"name": "parentId", "in": "path", "required": True, "schema": {"type": "string"}}],
-                    "requestBody": {"required": True, "content": {"application/json": {"schema": body_schema}}},
+                    "requestBody": ctx.openapi.request_body(body_schema),
                     "responses": {"200": {"description": "Deleted"}, "404": {"description": "Not Found"}},
                 }
             },
@@ -1590,7 +1574,7 @@ def test_inferred_body_link_sends_a_listed_value(ctx, app_runner, stop_event, me
             },
             "/check": {
                 "post": {
-                    "requestBody": {"required": True, "content": {media_type: {"schema": check}}},
+                    "requestBody": ctx.openapi.request_body(check, media_type=media_type),
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -1661,14 +1645,10 @@ def test_inferred_form_body_link_sends_credentials_from_unique_producer(ctx, app
             "/v1/auth_tokens/token/": {
                 "post": {
                     "operationId": "token",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/x-www-form-urlencoded": {
-                                "schema": {"$ref": "#/components/schemas/OAuth2TokenRequest"}
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"$ref": "#/components/schemas/OAuth2TokenRequest"},
+                        media_type="application/x-www-form-urlencoded",
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -1784,18 +1764,13 @@ def _listed_items_app(ctx):
             },
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string"}},
-                                    "required": ["name"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}},
+                            "required": ["name"],
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Created",

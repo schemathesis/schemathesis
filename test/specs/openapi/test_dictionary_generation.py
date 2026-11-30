@@ -1021,20 +1021,16 @@ def test_negative_body_binding_keeps_entries_next_to_binary_fields(ctx):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "multipart/form-data": {
-                                "schema": _name_body(
-                                    properties={
-                                        "name": {"type": "string", "maxLength": 1},
-                                        "file": {"type": "string", "format": "binary"},
-                                    },
-                                    required=["name", "file"],
-                                )
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        _name_body(
+                            properties={
+                                "name": {"type": "string", "maxLength": 1},
+                                "file": {"type": "string", "format": "binary"},
+                            },
+                            required=["name", "file"],
+                        ),
+                        media_type="multipart/form-data",
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1358,21 +1354,16 @@ def test_body_binding_literal_and_non_body_keys_are_skipped(ctx):
             "/items": {
                 "post": {
                     "parameters": [{"name": "q", "in": "query", "schema": {"type": "string"}}],
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "token": {"type": "string"},
-                                        "literal": {"type": "string"},
-                                    },
-                                    "required": ["token"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "token": {"type": "string"},
+                                "literal": {"type": "string"},
+                            },
+                            "required": ["token"],
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1625,19 +1616,14 @@ def test_suggested_values_fill_body_fields(ctx):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {"name": {"type": "string"}},
-                            "required": ["name"],
-                            "additionalProperties": False,
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {"name": {"type": "string"}},
+                    "required": ["name"],
+                    "additionalProperties": False,
+                }
+            ),
         },
     )
     always_suggest(operation, {"const": "payload"}, parameter="body.name")

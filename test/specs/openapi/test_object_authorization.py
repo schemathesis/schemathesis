@@ -548,7 +548,7 @@ def test_body_values_a_create_references(ctx):
                     "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": listed}}}}
                 },
                 "post": {
-                    "requestBody": {"content": {"application/json": {"schema": book}}},
+                    "requestBody": ctx.openapi.request_body(book, required=None),
                     "responses": {"200": {"description": "OK"}},
                 },
             },

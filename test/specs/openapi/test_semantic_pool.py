@@ -891,13 +891,9 @@ def test_restgym_pet_clinic_last_name_query_cross_operation(ctx, case_factory, r
         {
             "/petclinic/api/owners": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {"type": "object", "properties": {"lastName": {"type": "string"}}}
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": {"lastName": {"type": "string"}}}, required=None
+                    ),
                     "responses": {
                         "200": {
                             "description": "OK",
@@ -1009,10 +1005,7 @@ def test_planted_bugs_surface_via_semantic_pools(ctx, cli, snapshot_cli):
         }
         paths[consumer_path] = {
             "post": {
-                "requestBody": {
-                    "required": True,
-                    "content": {"application/json": {"schema": _object_with(consumer_property, property_schema)}},
-                },
+                "requestBody": ctx.openapi.request_body(_object_with(consumer_property, property_schema)),
                 "responses": {"200": {"description": "OK"}},
             }
         }
@@ -1391,16 +1384,13 @@ def test_strategy_caching_remains_enabled_for_semantic_only_operations(ctx):
         {
             "/api/produce": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"contact": {"type": "string", "format": "email"}},
-                                }
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"contact": {"type": "string", "format": "email"}},
+                        },
+                        required=None,
+                    ),
                     "responses": {
                         "200": {
                             "description": "OK",
@@ -1440,16 +1430,13 @@ def test_body_cache_distinguishes_semantic_source_from_no_source(ctx):
         {
             "/api/produce": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"contact": {"type": "string", "format": "email"}},
-                                }
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"contact": {"type": "string", "format": "email"}},
+                        },
+                        required=None,
+                    ),
                     "responses": {
                         "200": {
                             "description": "OK",

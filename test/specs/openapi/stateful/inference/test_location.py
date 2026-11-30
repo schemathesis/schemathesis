@@ -632,17 +632,14 @@ def user_api_schema(ctx):
             "/users": {
                 "post": {
                     "operationId": "create_user",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string"}},
-                                    "required": ["name"],
-                                }
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}},
+                            "required": ["name"],
+                        },
+                        required=None,
+                    ),
                     "responses": {
                         "201": {
                             "description": "User created",
@@ -683,17 +680,14 @@ def user_api_schema(ctx):
                 "put": {
                     "operationId": "update_user",
                     "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string"}},
-                                    "required": ["name"],
-                                }
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}},
+                            "required": ["name"],
+                        },
+                        required=None,
+                    ),
                     "responses": {"204": {"description": "User updated"}, "404": {"description": "User not found"}},
                 },
             },
@@ -838,18 +832,13 @@ def test_location_link_inferred_when_every_response_has_location(cli, snapshot_c
         {
             "/users": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string", "maxLength": 5}},
-                                    "required": ["name"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string", "maxLength": 5}},
+                            "required": ["name"],
+                        }
+                    ),
                     "responses": {"201": {"description": "Created"}},
                 }
             },

@@ -162,18 +162,13 @@ def test_negative_data_rejection_uuid_path_param_with_pattern_no_false_positive(
             "/api/tasks": {
                 "post": {
                     "operationId": "createTask",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["title"],
-                                    "properties": {"title": {"type": "string", "minLength": 1}},
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["title"],
+                            "properties": {"title": {"type": "string", "minLength": 1}},
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Created",
@@ -288,10 +283,7 @@ def test_negative_data_rejection_wildcard_media_type_link_body_no_false_positive
             "/api/items": {
                 "post": {
                     "operationId": "createItem",
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"type": "object"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "object"}),
                     "responses": {
                         "201": {
                             "description": "Created",
@@ -317,10 +309,9 @@ def test_negative_data_rejection_wildcard_media_type_link_body_no_false_positive
             "/api/items/update": {
                 "post": {
                     "operationId": "updateItem",
-                    "requestBody": {
-                        "required": True,
-                        "content": {"*/*": {"schema": {"type": "object", "properties": {"id": {"type": "integer"}}}}},
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": {"id": {"type": "integer"}}}, media_type="*/*"
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -351,21 +342,17 @@ def test_negative_data_rejection_xml_body_string_type_no_false_positive(ctx, cli
         {
             "/api/negotiations/negotiation": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/xml": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "payment_amount": {"type": "string"},
-                                        "payment_method_id": {"type": "string"},
-                                    },
-                                    "required": ["payment_amount", "payment_method_id"],
-                                }
-                            }
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "payment_amount": {"type": "string"},
+                                "payment_method_id": {"type": "string"},
+                            },
+                            "required": ["payment_amount", "payment_method_id"],
                         },
-                    },
+                        media_type="application/xml",
+                    ),
                     "responses": {"201": {"description": "Created"}},
                 }
             }
@@ -402,20 +389,15 @@ def test_negative_data_rejection_number_body_field_accepts_integer_no_false_posi
         {
             "/data": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["score"],
-                                    "properties": {
-                                        "score": {"type": "number"},
-                                    },
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["score"],
+                            "properties": {
+                                "score": {"type": "number"},
+                            },
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -453,7 +435,7 @@ def test_negative_data_rejection_body_override_restoring_mutated_field(ctx, cli)
         "additionalProperties": False,
     }
     operation = {
-        "requestBody": {"required": True, "content": {"application/json": {"schema": body_schema}}},
+        "requestBody": ctx.openapi.request_body(body_schema),
         "responses": {"200": {"description": "OK"}, "422": {"description": "Invalid"}},
     }
     app, _ = ctx.openapi.make_flask_app({"/confirm": {"patch": operation}, "/rename": {"patch": operation}})
@@ -507,22 +489,17 @@ def test_positive_data_acceptance_body_override_of_shared_ref_field_no_false_pos
             "/resources": {
                 "post": {
                     "operationId": "createResource",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "id": {"$ref": "#/components/schemas/Id"},
-                                        "owner": {"$ref": "#/components/schemas/Id"},
-                                    },
-                                    "required": ["id", "owner"],
-                                    "additionalProperties": False,
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "id": {"$ref": "#/components/schemas/Id"},
+                                "owner": {"$ref": "#/components/schemas/Id"},
+                            },
+                            "required": ["id", "owner"],
+                            "additionalProperties": False,
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Created",
@@ -1071,18 +1048,13 @@ def app(ctx):
             "/organizations/": {
                 "post": {
                     "operationId": "organizations:create",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string"}},
-                                    "required": ["name"],
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}},
+                            "required": ["name"],
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Created",
@@ -1135,18 +1107,13 @@ def app(ctx):
                     "parameters": [
                         {"name": "organization_id", "in": "path", "required": True, "schema": {"type": "integer"}}
                     ],
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string"}},
-                                    "required": ["name"],
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}},
+                            "required": ["name"],
+                        }
+                    ),
                     "responses": {
                         "201": {"description": "Created"},
                         "404": {"description": "Not Found"},
@@ -1435,23 +1402,19 @@ def test_negative_data_rejection_form_data_empty_string_false_positive(ctx, cli,
         {
             "/suggest": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/x-www-form-urlencoded": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["text"],
-                                    "properties": {
-                                        "text": {
-                                            "type": "string",
-                                            "description": "input text",
-                                        },
-                                    },
-                                }
-                            }
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["text"],
+                            "properties": {
+                                "text": {
+                                    "type": "string",
+                                    "description": "input text",
+                                },
+                            },
                         },
-                        "required": True,
-                    },
+                        media_type="application/x-www-form-urlencoded",
+                    ),
                     "responses": {
                         "200": {"description": "OK"},
                         "400": {"description": "Bad Request"},
@@ -1615,10 +1578,9 @@ def test_positive_data_acceptance_required_form_body_no_false_positive(ctx, cli,
         {
             "/my-method": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/x-www-form-urlencoded": {"schema": body_schema}},
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        body_schema, media_type="application/x-www-form-urlencoded"
+                    ),
                     "responses": {
                         "200": {"description": "OK"},
                         "400": {"description": "Bad Request"},
@@ -1742,26 +1704,21 @@ def test_positive_data_acceptance_additional_properties_hint(ctx, cli, snapshot_
         {
             "/session": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "zones": {
-                                            "type": "array",
-                                            "minItems": 1,
-                                            "maxItems": 4,
-                                            "items": {"type": "integer", "minimum": 0, "maximum": 4},
-                                            "uniqueItems": True,
-                                        }
-                                    },
-                                    "required": ["zones"],
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "zones": {
+                                    "type": "array",
+                                    "minItems": 1,
+                                    "maxItems": 4,
+                                    "items": {"type": "integer", "minimum": 0, "maximum": 4},
+                                    "uniqueItems": True,
                                 }
-                            }
-                        },
-                    },
+                            },
+                            "required": ["zones"],
+                        }
+                    ),
                     "responses": {
                         "200": {"description": "OK"},
                         "422": {"description": "Unprocessable Entity"},
@@ -2017,22 +1974,19 @@ def test_missing_required_header_body_first_server_no_false_negative(ctx, cli, a
                                 "schema": {"type": "string"},
                             },
                         ],
-                        "requestBody": {
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "oneOf": [
-                                            {"type": "null"},
-                                            {
-                                                "type": "object",
-                                                "properties": {"value": {"type": "string"}},
-                                                "required": ["value"],
-                                            },
-                                        ]
-                                    }
-                                }
-                            }
-                        },
+                        "requestBody": ctx.openapi.request_body(
+                            {
+                                "oneOf": [
+                                    {"type": "null"},
+                                    {
+                                        "type": "object",
+                                        "properties": {"value": {"type": "string"}},
+                                        "required": ["value"],
+                                    },
+                                ]
+                            },
+                            required=None,
+                        ),
                         "responses": {
                             "200": {"description": "OK"},
                             "400": {"description": "Missing or invalid header"},
@@ -2147,28 +2101,23 @@ def test_negative_data_rejection_nested_body_description(ctx, cli, snapshot_cli)
         {
             "/payment": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "properties": {
+                                "request": {
                                     "properties": {
-                                        "request": {
+                                        "payment": {
                                             "properties": {
-                                                "payment": {
-                                                    "properties": {
-                                                        "SupplierAccount": {
-                                                            "minimum": 10,
-                                                        }
-                                                    },
+                                                "SupplierAccount": {
+                                                    "minimum": 10,
                                                 }
                                             },
                                         }
                                     },
                                 }
-                            }
-                        },
-                    },
+                            },
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -2229,10 +2178,7 @@ def test_readonly_in_allof_branch_does_not_collapse_positive_generation(ctx, cli
         {
             "/widgets": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Widget"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Widget"}),
                     "responses": {"200": {"description": "OK"}},
                 }
             }

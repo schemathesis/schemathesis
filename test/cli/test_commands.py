@@ -340,22 +340,17 @@ def test_suppress_health_check_under_ci_profile(ctx, cli, snapshot_cli, args):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "array",
-                                    "minItems": 40,
-                                    "items": {
-                                        "type": "array",
-                                        "minItems": 20,
-                                        "items": {"type": "string", "pattern": "^[a-f]{20}$"},
-                                    },
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "array",
+                            "minItems": 40,
+                            "items": {
+                                "type": "array",
+                                "minItems": 20,
+                                "items": {"type": "string", "pattern": "^[a-f]{20}$"},
+                            },
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -890,16 +885,11 @@ def test_schema_errors(cli, ctx, snapshot_cli, version):
             },
             "/unsatisfiable-ref": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ObjectType",
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "$ref": "#/components/schemas/ObjectType",
+                        }
+                    ),
                     "responses": {"default": {"description": "Ok"}},
                 }
             },
@@ -918,23 +908,18 @@ def test_schema_errors(cli, ctx, snapshot_cli, version):
             },
             "/unsatisfiable-array-items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "array",
-                                    "minItems": 1,
-                                    # Each `oneOf` branch contradicts the sibling `minimum`, so no item can be generated.
-                                    "items": {
-                                        "type": "integer",
-                                        "minimum": 10,
-                                        "oneOf": [{"maximum": 1}, {"maximum": 2}, {"maximum": 3}],
-                                    },
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "array",
+                            "minItems": 1,
+                            # Each `oneOf` branch contradicts the sibling `minimum`, so no item can be generated.
+                            "items": {
+                                "type": "integer",
+                                "minimum": 10,
+                                "oneOf": [{"maximum": 1}, {"maximum": 2}, {"maximum": 3}],
+                            },
+                        }
+                    ),
                     "responses": {"default": {"description": "Ok"}},
                 }
             },
@@ -1481,18 +1466,13 @@ def test_required_as_boolean(ctx, cli, snapshot_cli):
         {
             f"/success{index}": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "properties": {"region": {"required": required, "type": "string"}},
-                                    "type": "object",
-                                    **kwargs,
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "properties": {"region": {"required": required, "type": "string"}},
+                            "type": "object",
+                            **kwargs,
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1573,24 +1553,19 @@ def test_no_useless_traceback(ctx, cli, snapshot_cli):
                     "parameters": [
                         {"name": "key", "in": "query", "required": True, "schema": {"type": "integer"}, "example": 42}
                     ],
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "properties": {
-                                        "region": {
-                                            "nullable": True,
-                                            "pattern": "^[\\p{Tibetan}]+$",
-                                            "type": "string",
-                                        },
-                                    },
-                                    "required": ["region"],
-                                    "type": "object",
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "properties": {
+                                "region": {
+                                    "nullable": True,
+                                    "pattern": "^[\\p{Tibetan}]+$",
+                                    "type": "string",
+                                },
+                            },
+                            "required": ["region"],
+                            "type": "object",
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1605,18 +1580,13 @@ def test_negative_mode_with_unsupported_regex_in_body(cli, ctx, snapshot_cli):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string", "pattern": "(?<=a+)b"}},
-                                    "required": ["name"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string", "pattern": "(?<=a+)b"}},
+                            "required": ["name"],
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}, "400": {"description": "Bad"}},
                 }
             }
@@ -1688,43 +1658,35 @@ def test_multipart_upload(ctx, tmp_path, hypothesis_max_examples, cli, media_typ
         {
             "/property": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            media_type: {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"file": {"type": "string", "format": "binary"}},
-                                    "required": ["file"],
-                                    "additionalProperties": False,
-                                }
-                            }
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"file": {"type": "string", "format": "binary"}},
+                            "required": ["file"],
+                            "additionalProperties": False,
                         },
-                    },
+                        media_type=media_type,
+                    ),
                     "responses": responses,
                 }
             },
             "/array": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            media_type: {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "files": {
-                                            "type": "array",
-                                            "items": {"type": "string", "format": "binary"},
-                                            "minItems": 1,
-                                        }
-                                    },
-                                    "required": ["files"],
-                                    "additionalProperties": False,
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "files": {
+                                    "type": "array",
+                                    "items": {"type": "string", "format": "binary"},
+                                    "minItems": 1,
                                 }
-                            }
+                            },
+                            "required": ["files"],
+                            "additionalProperties": False,
                         },
-                    },
+                        media_type=media_type,
+                    ),
                     "responses": responses,
                 }
             },
@@ -1979,17 +1941,12 @@ def test_non_string_pattern(ctx, cli, snapshot_cli, phase):
         {
             "/data": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"a": {"type": "string", "pattern": ["x"]}},
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"a": {"type": "string", "pattern": ["x"]}},
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -2034,18 +1991,14 @@ def test_nested_binary_in_yaml(ctx, cli, app_runner, snapshot_cli):
     paths = {
         "/property": {
             "post": {
-                "requestBody": {
-                    "required": True,
-                    "content": {
-                        "*/*": {
-                            "schema": {
-                                "type": "object",
-                                "properties": {"file": {"type": "string", "format": "binary"}},
-                                "required": ["file"],
-                            }
-                        }
+                "requestBody": ctx.openapi.request_body(
+                    {
+                        "type": "object",
+                        "properties": {"file": {"type": "string", "format": "binary"}},
+                        "required": ["file"],
                     },
-                },
+                    media_type="*/*",
+                ),
                 "responses": {
                     "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object"}}}}
                 },
@@ -2475,14 +2428,9 @@ def test_max_time_reports_coverage_once_beside_fuzzing(ctx, cli, snapshot_cli):
         {
             "/users": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {"type": "object", "properties": {"name": {"type": "string"}}}
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": {"name": {"type": "string"}}}
+                    ),
                     "responses": {"201": {"description": "OK"}, "400": {"description": "Bad"}},
                 }
             }
@@ -2517,14 +2465,9 @@ def test_reports_coverage_once_with_held_back_oversized_strings(ctx, cli, snapsh
         {
             "/notes": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {"type": "object", "properties": {"text": {"type": "string"}}}
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": {"text": {"type": "string"}}}
+                    ),
                     "responses": {"200": {"description": "OK"}, "400": {"description": "Bad"}},
                 }
             }
@@ -2571,20 +2514,15 @@ def test_unsupported_regex(ctx, cli, app_runner, snapshot_cli):
     def make_definition(min_items, pattern=r"\p{Tibetan}"):
         return {
             "post": {
-                "requestBody": {
-                    "required": True,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "array",
-                                # Java-style regular expression
-                                "items": {"type": "string", "pattern": pattern},
-                                "maxItems": 3,
-                                "minItems": min_items,
-                            }
-                        }
-                    },
-                },
+                "requestBody": ctx.openapi.request_body(
+                    {
+                        "type": "array",
+                        # Java-style regular expression
+                        "items": {"type": "string", "pattern": pattern},
+                        "maxItems": 3,
+                        "minItems": min_items,
+                    }
+                ),
                 "responses": {"200": {"description": "OK"}},
             }
         }
@@ -2973,12 +2911,7 @@ def test_skipped_on_no_coverage_cases(ctx, cli, snapshot_cli):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {"schema": {"allOf": [{"type": "string"}, {"type": "integer"}]}}
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body({"allOf": [{"type": "string"}, {"type": "integer"}]}),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -3164,10 +3097,7 @@ def test_required_body_with_unresolvable_reference(ctx, cli, snapshot_cli):
         {
             "/things": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Missing"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Missing"}),
                     "responses": {"200": {"description": "OK"}, "400": {"description": "Bad Request"}},
                 }
             }
@@ -3209,7 +3139,7 @@ def test_array_form_items_tuple_in_request_body(ctx, cli, version):
         extra = {"definitions": definitions}
     else:
         route = "/update"
-        operation = {"requestBody": {"required": True, "content": {"application/json": {"schema": body_schema}}}}
+        operation = {"requestBody": ctx.openapi.request_body(body_schema)}
         extra = {"components": {"schemas": definitions}}
     operation["responses"] = {"200": {"description": "OK"}}
     app, _ = ctx.openapi.make_flask_app({"/update": {"post": operation}}, version=version, **extra)

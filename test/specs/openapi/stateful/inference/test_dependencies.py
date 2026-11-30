@@ -3862,7 +3862,7 @@ def test_references_to_a_collection_and_its_members_name_different_resources(ctx
         "/orders": {
             "get": response("200", {"type": container, keyword: collection_item("orders")}),
             "post": response("201", member),
-            "put": {"requestBody": {"content": {"application/json": {"schema": ref(collection)}}}, **response("200")},
+            "put": {"requestBody": ctx.openapi.request_body(ref(collection), required=None), **response("200")},
         },
         "/orders/{purchase_id}": {
             "get": {**response("200", member), "parameters": [path_param("purchase_id", "integer")]},
@@ -5486,10 +5486,7 @@ def test_nested_fk_inference_independent_of_path_order(ctx):
         "/departments": {
             "post": {
                 "operationId": "createDepartment",
-                "requestBody": {
-                    "required": True,
-                    "content": {"application/json": {"schema": department_body}},
-                },
+                "requestBody": ctx.openapi.request_body(department_body),
                 "responses": {"201": {"description": "OK"}},
             }
         }
@@ -5536,10 +5533,7 @@ def test_nested_fk_inference_array_items_consumer_first(ctx):
         "/bulk-departments": {
             "post": {
                 "operationId": "createBulkDepartments",
-                "requestBody": {
-                    "required": True,
-                    "content": {"application/json": {"schema": bulk_body}},
-                },
+                "requestBody": ctx.openapi.request_body(bulk_body),
                 "responses": {"201": {"description": "OK"}},
             }
         }
@@ -6761,9 +6755,9 @@ def test_plural_fk_body_field_holding_an_array_takes_one_identifier_as_its_item(
 )
 def test_form_field_takes_identifiers_of_any_type(ctx, media_type, expected):
     orders = operation("post", "/orders", "201")
-    orders["/orders"]["post"]["requestBody"] = {
-        "content": {media_type: {"schema": nested_object("customer_ids", CUSTOMER_IDS)}}
-    }
+    orders["/orders"]["post"]["requestBody"] = ctx.openapi.request_body(
+        nested_object("customer_ids", CUSTOMER_IDS), media_type=media_type, required=None
+    )
     paths = {**operation("post", "/customers", "201", {"type": "string"}), **orders}
     _, graph = analyze_dependencies(ctx, paths, version="3.1.0")
     link = customer_to_order({"customer_ids": ["$response.body#/"]})
@@ -7578,22 +7572,17 @@ def test_nested_fk_inference_drops_slot_when_target_never_registered(ctx):
         "/orders": {
             "post": {
                 "operationId": "createOrder",
-                "requestBody": {
-                    "required": True,
-                    "content": {
-                        "application/json": {
-                            "schema": {
+                "requestBody": ctx.openapi.request_body(
+                    {
+                        "type": "object",
+                        "properties": {
+                            "shipping": {
                                 "type": "object",
-                                "properties": {
-                                    "shipping": {
-                                        "type": "object",
-                                        "properties": {"phantom_id": {"type": "integer"}},
-                                    }
-                                },
+                                "properties": {"phantom_id": {"type": "integer"}},
                             }
-                        }
-                    },
-                },
+                        },
+                    }
+                ),
                 "responses": {"201": {"description": "OK"}},
             }
         }
@@ -7769,23 +7758,18 @@ def test_camelcase_nested_fk_produces_input_slot(ctx):
             "/departments": {
                 "post": {
                     "operationId": "createDepartment",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "shipping": {
                                     "type": "object",
-                                    "properties": {
-                                        "name": {"type": "string"},
-                                        "shipping": {
-                                            "type": "object",
-                                            "properties": {"locationId": {"type": "integer"}},
-                                        },
-                                    },
-                                }
-                            }
-                        },
-                    },
+                                    "properties": {"locationId": {"type": "integer"}},
+                                },
+                            },
+                        }
+                    ),
                     "responses": {"201": {"description": "OK"}},
                 }
             },
@@ -8285,21 +8269,16 @@ def test_body_name_suffix_without_path_or_schema_backing_is_dropped(ctx):
             "/people": {
                 "post": {
                     "operationId": "createPerson",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "first_name": {"type": "string"},
-                                        "last_name": {"type": "string"},
-                                    },
-                                    "required": ["first_name", "last_name"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "first_name": {"type": "string"},
+                                "last_name": {"type": "string"},
+                            },
+                            "required": ["first_name", "last_name"],
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "content": {
@@ -8354,18 +8333,13 @@ def test_body_name_suffix_with_matching_path_keeps_slot(ctx):
             "/backups": {
                 "post": {
                     "operationId": "createBackup",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"file_name": {"type": "string"}},
-                                    "required": ["file_name"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"file_name": {"type": "string"}},
+                            "required": ["file_name"],
+                        }
+                    ),
                     "responses": {"201": {"description": "OK"}},
                 }
             },
@@ -8387,18 +8361,13 @@ def test_body_id_suffix_without_backing_still_creates_slot(ctx):
             "/orders": {
                 "post": {
                     "operationId": "createOrder",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"customer_id": {"type": "integer"}},
-                                    "required": ["customer_id"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"customer_id": {"type": "integer"}},
+                            "required": ["customer_id"],
+                        }
+                    ),
                     "responses": {"201": {"description": "OK"}},
                 }
             },
@@ -8420,21 +8389,16 @@ def test_body_self_fk_rebinds_to_path_parent_when_parent_has_field(ctx):
             "/contacts": {
                 "post": {
                     "operationId": "createContact",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "name": {"type": "string"},
-                                        "spouse_id": {"type": "integer"},
-                                    },
-                                    "required": ["name"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "spouse_id": {"type": "integer"},
+                            },
+                            "required": ["name"],
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "content": {
@@ -8601,18 +8565,13 @@ def test_body_fk_picks_same_module_resource_variant(ctx):
     paths["/smallgroups/members"] = {
         "post": {
             "operationId": "createSmallgroupMember",
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {"group_id": {"type": "string"}},
-                            "required": ["group_id"],
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {"group_id": {"type": "string"}},
+                    "required": ["group_id"],
+                }
+            ),
             "responses": {"201": {"description": "OK"}},
         }
     }
@@ -8804,39 +8763,34 @@ def test_body_fk_inside_all_of_with_one_of_branches(ctx):
             "/events": {
                 "post": {
                     "operationId": "createEvent",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "allOf": [
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "allOf": [
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": {"type": "string"},
+                                        "category_id": {"type": "integer"},
+                                    },
+                                    "required": ["name", "category_id"],
+                                },
+                                {
+                                    "oneOf": [
                                         {
                                             "type": "object",
-                                            "properties": {
-                                                "name": {"type": "string"},
-                                                "category_id": {"type": "integer"},
-                                            },
-                                            "required": ["name", "category_id"],
+                                            "properties": {"all_sites": {"type": "boolean"}},
+                                            "required": ["all_sites"],
                                         },
                                         {
-                                            "oneOf": [
-                                                {
-                                                    "type": "object",
-                                                    "properties": {"all_sites": {"type": "boolean"}},
-                                                    "required": ["all_sites"],
-                                                },
-                                                {
-                                                    "type": "object",
-                                                    "properties": {"brand_id": {"type": "integer"}},
-                                                    "required": ["brand_id"],
-                                                },
-                                            ]
+                                            "type": "object",
+                                            "properties": {"brand_id": {"type": "integer"}},
+                                            "required": ["brand_id"],
                                         },
                                     ]
-                                }
-                            }
-                        },
-                    },
+                                },
+                            ]
+                        }
+                    ),
                     "responses": {"201": {"description": "OK"}},
                 }
             },
@@ -9346,23 +9300,18 @@ def test_body_composition_with_boolean_branch_does_not_crash(ctx):
             "/events": {
                 "post": {
                     "operationId": "createEvent",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "allOf": [
-                                        True,
-                                        {
-                                            "type": "object",
-                                            "properties": {"category_id": {"type": "integer"}},
-                                            "required": ["category_id"],
-                                        },
-                                    ]
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "allOf": [
+                                True,
+                                {
+                                    "type": "object",
+                                    "properties": {"category_id": {"type": "integer"}},
+                                    "required": ["category_id"],
+                                },
+                            ]
+                        }
+                    ),
                     "responses": {"201": {"description": "OK"}},
                 }
             },
@@ -9490,26 +9439,21 @@ def test_nested_body_fk_inside_composition_branch(ctx):
             "/orders": {
                 "post": {
                     "operationId": "createOrder",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "shipping": {
-                                            "allOf": [
-                                                {
-                                                    "type": "object",
-                                                    "properties": {"warehouse_id": {"type": "integer"}},
-                                                }
-                                            ]
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "shipping": {
+                                    "allOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {"warehouse_id": {"type": "integer"}},
                                         }
-                                    },
+                                    ]
                                 }
-                            }
-                        },
-                    },
+                            },
+                        }
+                    ),
                     "responses": {"201": {"description": "OK"}},
                 }
             },
@@ -9549,14 +9493,14 @@ def test_nested_body_fk_on_update_keeps_its_target(ctx):
             },
             "/devices": {
                 "post": {
-                    "requestBody": {"content": {"application/json": {"schema": device}}},
+                    "requestBody": ctx.openapi.request_body(device, required=None),
                     "responses": {"201": {"content": {"application/json": {"schema": device}}}},
                 }
             },
             "/devices/{device_id}": {
                 "put": {
                     "parameters": [{"name": "device_id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                    "requestBody": {"content": {"application/json": {"schema": device}}},
+                    "requestBody": ctx.openapi.request_body(device, required=None),
                     "responses": {"200": {"content": {"application/json": {"schema": device}}}},
                 }
             },
@@ -9597,21 +9541,16 @@ def test_body_plural_id_array_field_produces_input_slot(ctx):
             "/events": {
                 "post": {
                     "operationId": "createEvent",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "name": {"type": "string"},
-                                        "site_ids": {"type": "array", "items": {"type": "integer"}},
-                                    },
-                                    "required": ["name", "site_ids"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "site_ids": {"type": "array", "items": {"type": "integer"}},
+                            },
+                            "required": ["name", "site_ids"],
+                        }
+                    ),
                     "responses": {"201": {"description": "OK"}},
                 }
             },
@@ -9764,23 +9703,18 @@ def test_schema_inference_discovers_state_corruption(cli, snapshot_cli, ctx):
             "/products": {
                 "post": {
                     "operationId": "createProduct",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "name": {"enum": ["Product"]},
-                                        "price": {
-                                            "type": "number",
-                                        },
-                                    },
-                                    "required": ["name", "price"],
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "name": {"enum": ["Product"]},
+                                "price": {
+                                    "type": "number",
+                                },
+                            },
+                            "required": ["name", "price"],
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Product created",
@@ -9811,17 +9745,12 @@ def test_schema_inference_discovers_state_corruption(cli, snapshot_cli, ctx):
                 "patch": {
                     "operationId": "updateProduct",
                     "parameters": [{"name": "productId", "in": "path", "required": True, "schema": {"type": "string"}}],
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string"}, "price": {"type": "number"}},
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}, "price": {"type": "number"}},
+                        }
+                    ),
                     "responses": {"204": {"description": "Updated"}, "404": {"description": "Not found"}},
                 },
             },
@@ -9944,18 +9873,13 @@ def test_stateful_discovers_bug_with_no_body_producer_with_explicit_links_mixed_
             "/workspaces": {
                 "post": {
                     "operationId": "createWorkspace",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string"}},
-                                    "required": ["name"],
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}},
+                            "required": ["name"],
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "content": {"application/json": {"schema": SCHEMA_WITH_ID}},
@@ -10028,18 +9952,13 @@ def _customer_order_app(ctx, create_customer_body, create_order):
             "/customers": {
                 "post": {
                     "operationId": "createCustomer",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string"}},
-                                    "required": ["name"],
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}},
+                            "required": ["name"],
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Customer created",
@@ -10051,14 +9970,7 @@ def _customer_order_app(ctx, create_customer_body, create_order):
             "/orders": {
                 "post": {
                     "operationId": "createOrder",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": ORDER_REQUEST_WITH_CUSTOMER,
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(ORDER_REQUEST_WITH_CUSTOMER),
                     "responses": {
                         "201": {
                             "description": "Order created",
@@ -10145,21 +10057,16 @@ def test_schema_inference_link_extraction_fails_due_to_producer_missing_id(cli, 
             "/products": {
                 "post": {
                     "operationId": "createProduct",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "name": {"enum": ["Product"]},
-                                        "price": {"type": "number"},
-                                    },
-                                    "required": ["name", "price"],
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "name": {"enum": ["Product"]},
+                                "price": {"type": "number"},
+                            },
+                            "required": ["name", "price"],
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Product created",
@@ -10260,18 +10167,13 @@ def test_schemathesis_stateful_finds_checksum_match_bug(ctx, cli, snapshot_cli):
             "/posts": {
                 "post": {
                     "operationId": "createPost",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"body": {"type": "string"}},
-                                    "required": ["body"],
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"body": {"type": "string"}},
+                            "required": ["body"],
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Created post",
@@ -10296,21 +10198,16 @@ def test_schemathesis_stateful_finds_checksum_match_bug(ctx, cli, snapshot_cli):
                 "put": {
                     "operationId": "updatePost",
                     "parameters": [{"name": "postId", "in": "path", "required": True, "schema": {"type": "string"}}],
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "checksum": {"type": "string"},
-                                        "body": {"type": "string"},
-                                    },
-                                    "required": ["checksum", "body"],
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "checksum": {"type": "string"},
+                                "body": {"type": "string"},
+                            },
+                            "required": ["checksum", "body"],
+                        }
+                    ),
                     "responses": {
                         "204": {"description": "Updated"},
                         "500": {"description": "Found checksum match"},
@@ -10890,10 +10787,7 @@ def test_stateful_echoes_version_returned_only_by_item_get(ctx, cli, snapshot_cl
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewItem"}}},
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/NewItem"}),
                     "responses": {
                         "201": {
                             "description": "Created",
@@ -10914,10 +10808,7 @@ def test_stateful_echoes_version_returned_only_by_item_get(ctx, cli, snapshot_cl
                     }
                 },
                 "put": {
-                    "requestBody": {
-                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Item"}}},
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Item"}),
                     "responses": {"204": {"description": "Updated"}, "404": {"description": "Not found"}},
                 },
             },
@@ -10996,18 +10887,13 @@ def test_stateful_bug_when_link_always_used(cli, snapshot_cli, ctx):
             "/items": {
                 "post": {
                     "operationId": "createItem",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string"}},
-                                    "required": ["name"],
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}},
+                            "required": ["name"],
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Item created",
@@ -11668,18 +11554,13 @@ def test_stateful_discovers_bug_with_custom_deserializer(cli, snapshot_cli, ctx)
             "/users": {
                 "post": {
                     "operationId": "createUser",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"first_name": {"type": "string"}, "last_name": {"type": "string"}},
-                                    "required": ["first_name", "last_name"],
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"first_name": {"type": "string"}, "last_name": {"type": "string"}},
+                            "required": ["first_name", "last_name"],
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "User created",
@@ -11717,20 +11598,15 @@ def test_stateful_discovers_bug_with_custom_deserializer(cli, snapshot_cli, ctx)
                 },
                 "patch": {
                     "operationId": "updateUser",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "first_name": {"type": "string"},
-                                        "last_name": {"type": "string"},
-                                    },
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "first_name": {"type": "string"},
+                                "last_name": {"type": "string"},
+                            },
+                        }
+                    ),
                     "responses": {
                         "200": {
                             "content": {
@@ -12332,17 +12208,14 @@ def test_scalar_body_field_named_after_collection_links_to_its_producer(ctx):
         "/news": {
             "post": {
                 "operationId": "createNews",
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "properties": {"country": {"type": "string"}, "text": {"type": "string"}},
-                                "required": ["country"],
-                            }
-                        }
-                    }
-                },
+                "requestBody": ctx.openapi.request_body(
+                    {
+                        "type": "object",
+                        "properties": {"country": {"type": "string"}, "text": {"type": "string"}},
+                        "required": ["country"],
+                    },
+                    required=None,
+                ),
                 "responses": {"201": {"description": "Created"}},
             }
         },
@@ -12450,10 +12323,9 @@ def test_form_body_fields_link_to_unique_response_field_producer(ctx):
         "/v1/auth_tokens/token/": {
             "post": {
                 "operationId": "token",
-                "requestBody": {
-                    "required": True,
-                    "content": {"application/x-www-form-urlencoded": {"schema": component_ref("OAuth2TokenRequest")}},
-                },
+                "requestBody": ctx.openapi.request_body(
+                    component_ref("OAuth2TokenRequest"), media_type="application/x-www-form-urlencoded"
+                ),
                 "responses": {"200": {"description": "OK"}},
             }
         },
@@ -12508,10 +12380,9 @@ def test_body_field_without_resource_prefix_is_not_linked(ctx):
         "/v1/auth_tokens/token/": {
             "post": {
                 "operationId": "token",
-                "requestBody": {
-                    "required": True,
-                    "content": {"application/x-www-form-urlencoded": {"schema": component_ref("OAuth2TokenRequest")}},
-                },
+                "requestBody": ctx.openapi.request_body(
+                    component_ref("OAuth2TokenRequest"), media_type="application/x-www-form-urlencoded"
+                ),
                 "responses": {"200": {"description": "OK"}},
             }
         },
@@ -13187,10 +13058,7 @@ def test_path_keyed_producer_feeds_array_body(ctx, items, expected):
         "/triggers/{name}": {"post": {"parameters": [path_param("name")], "responses": {"201": trigger}}},
         "/triggers": {
             "put": {
-                "requestBody": {
-                    "required": True,
-                    "content": {"application/json": {"schema": {"type": "array", "items": items}}},
-                },
+                "requestBody": ctx.openapi.request_body({"type": "array", "items": items}),
                 "responses": {"204": {"description": "OK"}},
             }
         },
@@ -15227,13 +15095,9 @@ def test_created_id_inside_status_envelope_links_to_item_operations(ctx):
         {
             "/airports": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {"type": "object", "properties": {"name": {"type": "string"}}}
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": {"name": {"type": "string"}}}, required=None
+                    ),
                     "responses": {"200": {"description": "OK", "content": {"*/*": {"schema": envelope}}}},
                 }
             },
@@ -15297,13 +15161,9 @@ def test_created_id_links_to_item_operation_returning_named_schema(ctx):
         {
             "/airports": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {"type": "object", "properties": {"name": {"type": "string"}}}
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": {"name": {"type": "string"}}}, required=None
+                    ),
                     "responses": {
                         "200": {"description": "OK", "content": {"*/*": {"schema": envelope({"type": "string"})}}}
                     },
@@ -15348,19 +15208,16 @@ def test_prefixed_id_field_binds_to_resource_returned_under_its_name(ctx):
         {
             "/flights": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "fromAirportId": {"type": "string"},
-                                        "toAirportId": {"type": "string"},
-                                    },
-                                }
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "fromAirportId": {"type": "string"},
+                                "toAirportId": {"type": "string"},
+                            },
+                        },
+                        required=None,
+                    ),
                     "responses": {"201": {"description": "Created"}},
                 }
             },
@@ -15425,17 +15282,14 @@ def test_created_id_fills_only_the_identifier(ctx):
                 },
                 "put": {
                     "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["name"],
-                                    "properties": {"name": {"type": "string"}},
-                                }
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["name"],
+                            "properties": {"name": {"type": "string"}},
+                        },
+                        required=None,
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 },
             },
@@ -15467,13 +15321,9 @@ def test_prefixed_id_field_ignores_generic_association_schema(ctx):
         {
             "/accounts": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {"type": "object", "properties": {"company_stage_id": {"type": "integer"}}}
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": {"company_stage_id": {"type": "integer"}}}, required=None
+                    ),
                     "responses": {"201": {"description": "Created"}},
                 }
             },
@@ -15579,17 +15429,14 @@ def test_created_id_links_to_both_item_and_path_named_consumers(ctx):
                     }
                 },
                 "put": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["id"],
-                                    "properties": {"id": {"type": "string"}},
-                                }
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["id"],
+                            "properties": {"id": {"type": "string"}},
+                        },
+                        required=None,
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 },
             },

@@ -228,22 +228,18 @@ def test_hash_keeps_positive_multipart_case(ctx):
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "multipart/form-data": {
-                        "schema": {
-                            "type": "object",
-                            "additionalProperties": False,
-                            "properties": {
-                                "data": {"type": "string", "format": "binary"},
-                                "price": {"type": "number"},
-                            },
-                            "required": ["data", "price"],
-                        }
-                    }
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "data": {"type": "string", "format": "binary"},
+                        "price": {"type": "number"},
+                    },
+                    "required": ["data", "price"],
                 },
-            },
+                media_type="multipart/form-data",
+            ),
         },
     )
 

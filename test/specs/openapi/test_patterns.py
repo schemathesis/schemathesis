@@ -173,17 +173,12 @@ def test_response_schema_is_not_mutated(cli, ctx, snapshot_cli):
             "/container": {
                 "post": {
                     "summary": "Create a container image",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"container_image": {"$ref": "#/components/schemas/ContainerImage"}},
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"container_image": {"$ref": "#/components/schemas/ContainerImage"}},
+                        }
+                    ),
                     "responses": {
                         "200": {
                             "description": "Successful response",
@@ -246,19 +241,14 @@ def test_unicode_surrogate_patterns_are_dropped_with_warning(cli, ctx, snapshot_
                     "responses": {"200": {"description": "OK"}},
                 },
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "message": {"type": "string", "pattern": body_pattern},
-                                    },
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "message": {"type": "string", "pattern": body_pattern},
+                            },
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 },
             }

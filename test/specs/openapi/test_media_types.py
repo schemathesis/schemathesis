@@ -67,10 +67,7 @@ def test_wildcard_media_type_uses_matching_custom_strategy(ctx):
     operation = ctx.openapi.load_operation(
         "POST /image",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"model/*": {"schema": {"type": "string", "format": "binary"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "string", "format": "binary"}, media_type="model/*"),
             "responses": {"204": {"description": "OK"}},
         },
     )
@@ -96,10 +93,7 @@ def test_built_in_image_media_types_send_matching_files(ctx, declared, expected)
     operation = ctx.openapi.load_operation(
         "POST /image",
         {
-            "requestBody": {
-                "required": True,
-                "content": {declared: {"schema": {"type": "string", "format": "binary"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "string", "format": "binary"}, media_type=declared),
             "responses": {"204": {"description": "OK"}},
         },
     )
@@ -152,12 +146,7 @@ def test_malformed_registered_media_type_is_skipped(ctx):
         {
             "/data": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {"schema": {"type": "object"}},
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "object"}),
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -209,19 +198,15 @@ def test_jose_jwe_generation(ctx):
         {
             "/jwe": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/jose+jwe": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"payload": {"type": "integer", "enum": [42]}},
-                                    "required": ["payload"],
-                                    "additionalProperties": False,
-                                }
-                            },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"payload": {"type": "integer", "enum": [42]}},
+                            "required": ["payload"],
+                            "additionalProperties": False,
                         },
-                        "required": True,
-                    },
+                        media_type="application/jose+jwe",
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             },

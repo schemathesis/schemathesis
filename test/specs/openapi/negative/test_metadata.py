@@ -377,7 +377,7 @@ def test_mutations_are_reported_from_the_body_schema_root(ctx):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {"required": True, "content": {"application/json": {"schema": NESTED_SCHEMA}}},
+            "requestBody": ctx.openapi.request_body(NESTED_SCHEMA),
         },
     )
     strategy = operation.as_strategy(generation_mode=GenerationMode.NEGATIVE)

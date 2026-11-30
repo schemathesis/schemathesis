@@ -14,7 +14,7 @@ def operation(ctx):
         "PUT /users/{user_id}",
         {
             "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
-            "requestBody": {"content": {"application/json": {"schema": {}}}},
+            "requestBody": ctx.openapi.request_body({}, required=None),
         },
     )
     return operation

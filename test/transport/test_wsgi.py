@@ -141,7 +141,7 @@ def test_session_auth_reaches_the_app(ctx, base_url):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}},
+            "requestBody": ctx.openapi.request_body({"type": "object"}, required=None),
         },
     )
     session = requests.Session()
@@ -170,9 +170,9 @@ def test_binary_body(ctx):
     operation = ctx.openapi.load_operation(
         "POST /api/upload_file",
         {
-            "requestBody": {
-                "content": {"application/octet-stream": {"schema": {"format": "binary", "type": "string"}}}
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"format": "binary", "type": "string"}, media_type="application/octet-stream", required=None
+            ),
         },
     )
     strategy = operation.as_strategy()

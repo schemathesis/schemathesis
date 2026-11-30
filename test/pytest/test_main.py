@@ -100,16 +100,13 @@ def test_api(case):
             {
                 "/users": {
                     "post": {
-                        "requestBody": {
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"address": {"$ref": "#/components/schemas/Address"}},
-                                    }
-                                }
-                            }
-                        },
+                        "requestBody": ctx.openapi.request_body(
+                            {
+                                "type": "object",
+                                "properties": {"address": {"$ref": "#/components/schemas/Address"}},
+                            },
+                            required=None,
+                        ),
                         "responses": {"200": {"description": "OK"}},
                     }
                 },
@@ -585,7 +582,7 @@ def test_(case):
     result.stdout.re_match_lines([r".*Impossible to generate negative test cases.*"])
 
 
-def test_do_not_skip_partially_negated(testdir):
+def test_do_not_skip_partially_negated(ctx, testdir):
     # The body schema can't be negated, but the query parameter can.
     testdir.make_test(
         """
@@ -603,14 +600,7 @@ def test_(request, case):
             "/pets": {
                 "post": {
                     "parameters": [{"in": "query", "name": "key", "required": True, "schema": {"type": "integer"}}],
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {},
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body({}),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -972,12 +962,7 @@ def test_health_check_failure(ctx, testdir, snapshot):
     schema_path = ctx.openapi.write_schema(
         {
             "/items/{item_id}/": {
-                "patch": {
-                    "requestBody": {
-                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Item"}}},
-                        "required": True,
-                    }
-                }
+                "patch": {"requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Item"})}
             }
         },
         components={
@@ -1031,18 +1016,15 @@ def test(case):
                             "schema": {"type": "integer", "minimum": 5, "maximum": 4},
                         }
                     ],
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "foo": {"type": "string", "example": "foo example string"},
-                                    },
-                                },
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "foo": {"type": "string", "example": "foo example string"},
+                            },
+                        },
+                        required=None,
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1077,24 +1059,19 @@ def test(case):
                     "parameters": [
                         {"name": "key", "in": "query", "required": True, "schema": {"type": "integer"}, "example": 42}
                     ],
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "properties": {
-                                        "region": {
-                                            "nullable": True,
-                                            "pattern": "^[\\w\\s\\-\\/\\p{Tibetan},.#;:()']+$",
-                                            "type": "string",
-                                        },
-                                    },
-                                    "required": ["region"],
-                                    "type": "object",
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "properties": {
+                                "region": {
+                                    "nullable": True,
+                                    "pattern": "^[\\w\\s\\-\\/\\p{Tibetan},.#;:()']+$",
+                                    "type": "string",
+                                },
+                            },
+                            "required": ["region"],
+                            "type": "object",
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1163,13 +1140,9 @@ def test(case):
                     "parameters": [
                         {"name": "key", "in": "query", "required": True, "schema": {"type": "integer"}, "example": 42}
                     ],
-                    "requestBody": {
-                        "content": {
-                            "image/jpeg": {
-                                "schema": {"format": "base64", "type": "string"},
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"format": "base64", "type": "string"}, media_type="image/jpeg", required=None
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1194,7 +1167,7 @@ def test_required_body_phases(testdir, ctx, app_runner, tmp_path, body_schema, e
         {
             "/things": {
                 "post": {
-                    "requestBody": {"required": True, "content": {"application/json": {"schema": body_schema}}},
+                    "requestBody": ctx.openapi.request_body(body_schema),
                     "responses": {"200": {"description": "OK"}, "400": {"description": "Bad Request"}},
                 }
             }
@@ -1243,13 +1216,9 @@ def test(case):
                     "parameters": [
                         {"name": "key", "in": "query", "required": True, "schema": {"type": "integer"}, "example": 42}
                     ],
-                    "requestBody": {
-                        "content": {
-                            "video/mp4": {
-                                "schema": {"format": "base64", "type": "string"},
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"format": "base64", "type": "string"}, media_type="video/mp4", required=None
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }

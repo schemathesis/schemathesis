@@ -16,7 +16,7 @@ def load_body(ctx, schema, components=None, version="3.0.2"):
         {
             "/test": {
                 "post": {
-                    "requestBody": {"required": True, "content": {"application/json": {"schema": schema}}},
+                    "requestBody": ctx.openapi.request_body(schema),
                     **RESPONSES,
                 }
             }
@@ -157,7 +157,7 @@ def test_emptiness_that_does_not_reach_the_root_is_not_reported(ctx, body_schema
         {
             "/test": {
                 "post": {
-                    "requestBody": {"required": True, "content": {"application/json": {"schema": body_schema}}},
+                    "requestBody": ctx.openapi.request_body(body_schema),
                     **RESPONSES,
                 }
             }

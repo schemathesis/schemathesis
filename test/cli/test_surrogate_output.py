@@ -52,10 +52,7 @@ def test_output_on_non_utf8_stdout(ctx, app_runner, tmp_path, env, value):
         {
             "/value": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"enum": [value]}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"enum": [value]}),
                     "responses": {"500": {"description": "Error"}},
                 }
             }

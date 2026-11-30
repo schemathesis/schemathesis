@@ -257,11 +257,9 @@ def test_pipeline_locates_post_errors_in_declared_query_parameters(ctx, response
         "POST /api/items",
         {
             "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}],
-            "requestBody": {
-                "content": {
-                    "application/json": {"schema": {"type": "object", "properties": {"name": {"type": "string"}}}}
-                }
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"type": "object", "properties": {"name": {"type": "string"}}}, required=None
+            ),
         },
     )
     case = operation.Case(query={"limit": 100}, body={"name": "item"}, _meta=meta_for(GenerationMode.POSITIVE))
@@ -334,16 +332,13 @@ def test_pipeline_prefers_sent_body_field_over_declared_path_parameter(
         "PUT /api/items/{id}",
         {
             "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
-            "requestBody": {
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
-                        }
-                    }
-                }
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
+                },
+                required=None,
+            ),
         },
     )
     response = Response.from_any(response_factory.requests(content=json.dumps(response_body).encode(), status_code=400))
@@ -1324,10 +1319,7 @@ def test_adjustments_reach_properties_behind_ref(ctx, version):
     operation = ctx.openapi.load_operation(
         "POST /users",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"$ref": "#/components/schemas/User"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/User"}),
         },
         version=version,
         components={
@@ -2427,10 +2419,7 @@ def test_additional_properties_adjustment_preserves_allof_ref_properties(ctx, ca
     operation = ctx.openapi.load_operation(
         "POST /api/pets",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Dog"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Dog"}),
         },
         components={"schemas": schemas},
     )
@@ -2626,18 +2615,13 @@ def test_jackson_unrecognized_field_closes_body(ctx, case_factory, response_fact
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {"a": {"type": "string"}, "b": {"type": "integer"}},
-                            "required": ["a"],
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {"a": {"type": "string"}, "b": {"type": "integer"}},
+                    "required": ["a"],
+                }
+            ),
         },
     )
     store = ErrorFeedbackStore()
@@ -2715,12 +2699,9 @@ def test_integer_bounds_above_float_precision_stay_exact(ctx, case_factory, resp
     operation = ctx.openapi.load_operation(
         "POST /orders",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {"schema": {"type": "object", "properties": {"quantity": {"type": "integer"}}}}
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"type": "object", "properties": {"quantity": {"type": "integer"}}}
+            ),
         },
     )
     response = Response.from_any(response_factory.requests(content=json.dumps(body).encode(), status_code=400))
@@ -2814,7 +2795,7 @@ def test_framework_field_paths_reach_nested_properties(ctx, case_factory, respon
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {"required": True, "content": {"application/json": {"schema": _nested_body()}}},
+            "requestBody": ctx.openapi.request_body(_nested_body()),
         },
     )
     response = Response.from_any(response_factory.requests(content=json.dumps(body).encode(), status_code=400))
@@ -2978,7 +2959,7 @@ def test_envelope_wrapped_field_errors_reach_declared_properties(ctx, response_f
     operation = ctx.openapi.load_operation(
         "POST /redeem",
         {
-            "requestBody": {"required": True, "content": {"application/json": {"schema": schema}}},
+            "requestBody": ctx.openapi.request_body(schema),
         },
     )
     response = Response.from_any(response_factory.requests(content=json.dumps(body).encode(), status_code=400))
@@ -3002,10 +2983,7 @@ def _adjust_after_short_data_name(ctx, case_factory, response_factory, data, sch
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"type": "object", "properties": {"data": data}}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "object", "properties": {"data": data}}),
         },
         components={"schemas": schemas},
     )

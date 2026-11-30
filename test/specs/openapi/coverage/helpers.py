@@ -24,13 +24,6 @@ ALL_MODES = list(GenerationMode)
 DEFAULT_RESPONSES = {"default": {"description": "OK"}}
 
 
-def make_request_body(schema, *, media_type="application/json", required=True):
-    body = {"content": {media_type: {"schema": schema}}}
-    if required is not None:
-        body["required"] = required
-    return body
-
-
 def build_schema(
     ctx,
     parameters=None,
@@ -49,7 +42,7 @@ def build_schema(
     if body is not None and version.startswith("2"):
         parameters = [*(parameters or []), {"in": "body", "name": "body", "required": body_required, "schema": body}]
     elif body is not None:
-        request_body = make_request_body(body, media_type=media_type, required=body_required)
+        request_body = ctx.openapi.request_body(body, media_type=media_type, required=body_required)
     if parameters is not None:
         operation["parameters"] = parameters
     if request_body is not None:

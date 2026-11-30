@@ -379,7 +379,7 @@ def test_extra_request_replaces_path_parameters_and_body(ctx, app_runner):
             "/items/{id}": {
                 "put": {
                     "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
-                    "requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}},
+                    "requestBody": ctx.openapi.request_body({"type": "object"}, required=None),
                     "responses": {"200": {"description": "OK"}},
                 }
             }

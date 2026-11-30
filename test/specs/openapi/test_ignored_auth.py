@@ -759,22 +759,17 @@ def test_stateful_in_cli_no_error(ctx, cli, with_error, snapshot_cli):
             },
             "/users/": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "first_name": {"enum": ["John"]},
-                                        "last_name": {"enum": ["Doe"]},
-                                    },
-                                    "required": ["first_name", "last_name"],
-                                    "additionalProperties": False,
-                                },
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "first_name": {"enum": ["John"]},
+                                "last_name": {"enum": ["Doe"]},
+                            },
+                            "required": ["first_name", "last_name"],
+                            "additionalProperties": False,
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "OK",

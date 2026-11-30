@@ -41,11 +41,11 @@ def make_multipart_operation(ctx, property_schema, *, version):
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {
-                "content": {
-                    "multipart/form-data": {"schema": {"type": "object", "properties": {"file": property_schema}}}
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"type": "object", "properties": {"file": property_schema}},
+                media_type="multipart/form-data",
+                required=None,
+            ),
         },
         version=version,
     )

@@ -710,7 +710,7 @@ def test_replay_request_body_link(
             "/source": {"get": {"responses": {"200": {"description": "OK"}}}},
             "/target": {
                 "post": {
-                    "requestBody": {"required": True, "content": {"application/json": {"schema": {"type": "object"}}}},
+                    "requestBody": ctx.openapi.request_body({"type": "object"}),
                     "responses": {"500": {"description": "Error"}},
                 }
             },
@@ -1777,7 +1777,7 @@ def test_replay_fixed_when_link_value_was_missing_from_recorded_response(cli, ap
                         {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}},
                         {"name": "extra", "in": "query", "schema": {"type": "string"}},
                     ],
-                    "requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}},
+                    "requestBody": ctx.openapi.request_body({"type": "object"}, required=None),
                     "responses": {"200": {"description": "OK"}, "500": {"description": "Error"}},
                 }
             },

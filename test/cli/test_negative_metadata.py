@@ -18,17 +18,12 @@ def test_format_password_false_positive(ctx, cli, snapshot_cli):
         {
             "/": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "string",
-                                    "format": "password",
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "string",
+                            "format": "password",
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -62,10 +57,7 @@ def test_text_plain_negative_becomes_valid_after_serialization(ctx, cli, snapsho
         {
             "/some-string-endpoint": {
                 "put": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"text/plain": {"schema": {"type": "string"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "string"}, media_type="text/plain"),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -98,10 +90,7 @@ def test_text_plain_with_query_negative_still_fails(ctx, cli, snapshot_cli):
                     "parameters": [
                         {"in": "query", "name": "age", "required": True, "schema": {"type": "integer", "minimum": 0}}
                     ],
-                    "requestBody": {
-                        "required": True,
-                        "content": {"text/plain": {"schema": {"type": "string"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "string"}, media_type="text/plain"),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -226,19 +215,14 @@ def test_hook_editing_headers_keeps_captured_body_positive(ctx, cli):
         {
             "/branches": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["name"],
-                                    "additionalProperties": False,
-                                    "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 10}},
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["name"],
+                            "additionalProperties": False,
+                            "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 10}},
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Created",
@@ -259,19 +243,14 @@ def test_hook_editing_headers_keeps_captured_body_positive(ctx, cli):
             },
             "/sessions": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["branchId"],
-                                    "additionalProperties": False,
-                                    "properties": {"branchId": {"type": "string", "format": "uuid"}},
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["branchId"],
+                            "additionalProperties": False,
+                            "properties": {"branchId": {"type": "string", "format": "uuid"}},
+                        }
+                    ),
                     "responses": {"201": {"description": "Created"}, "422": {"description": "Invalid"}},
                 }
             },

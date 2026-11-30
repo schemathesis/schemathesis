@@ -117,12 +117,7 @@ def test_error_feedback_contradicted_drops_entry(ctx, tmp_path, app_runner):
         {
             "/x": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {"schema": {"type": "object"}},
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "object"}),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -199,7 +194,7 @@ def test_method_not_allowed_confirmed_with_configured_auth_hydrates_skip(ctx, tm
         {
             "/missing": {
                 "post": {
-                    "requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}},
+                    "requestBody": ctx.openapi.request_body({"type": "object"}, required=None),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
