@@ -131,7 +131,7 @@ def test_run_moves_crash_files_of_older_versions_into_its_schema_directory(cli, 
 
 
 def test_crash_file_written_on_failure(cli, ctx, tmp_path):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/boom": {
                 "get": {
@@ -180,7 +180,7 @@ def test_crash_file_written_for_failures_in_errored_scenario(cli, ctx, tmp_path)
 
 def test_no_crash_file_when_cache_disabled(cli, ctx, tmp_path, snapshot_cli):
     # With recording off, no crash file is written and the failure must not hint `st replay`.
-    app, _ = ctx.openapi.make_flask_app({"/boom": {"get": {"responses": {"500": {"description": "Error"}}}}})
+    app = ctx.openapi.make_flask_app({"/boom": {"get": {"responses": {"500": {"description": "Error"}}}}})
 
     @app.route("/boom")
     def boom():
@@ -191,7 +191,7 @@ def test_no_crash_file_when_cache_disabled(cli, ctx, tmp_path, snapshot_cli):
 
 
 def test_no_crash_file_on_success(cli, ctx, tmp_path):
-    app, _ = ctx.openapi.make_flask_app({"/ok": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/ok": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/ok")
     def ok():
@@ -208,7 +208,7 @@ LEAK_PARAMETERS = [
 
 
 def test_crash_file_sanitizes_url_headers_and_typed_values(cli, ctx, tmp_path):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/leak": {"get": {"parameters": LEAK_PARAMETERS, "responses": {"500": {"description": "Error"}}}}}
     )
 
@@ -235,7 +235,7 @@ def test_crash_file_sanitizes_url_headers_and_typed_values(cli, ctx, tmp_path):
 
 def test_crash_file_respects_disabled_sanitization(cli, ctx, tmp_path):
     # Crash files follow the output.sanitization rules; disabling sanitization persists raw values.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/leak": {"get": {"parameters": LEAK_PARAMETERS, "responses": {"500": {"description": "Error"}}}}}
     )
 
@@ -257,7 +257,7 @@ def test_crash_file_respects_disabled_sanitization(cli, ctx, tmp_path):
 
 
 def test_crash_file_stores_structured_case(cli, ctx, tmp_path):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {

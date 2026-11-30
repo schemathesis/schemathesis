@@ -172,7 +172,7 @@ def test_assertion_error_in_hook_reports_schema_error_for_invalid_schema(ctx):
 
 def test_generation_changing_between_replays_is_not_reported_as_error(ctx, app_runner):
     # Values learned from responses change what a replayed test case draws, like this filter does.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -343,7 +343,7 @@ def test_tls_handshake_with_plain_http_server_reports_ssl_error(ctx):
 
 
 def test_timeout_found_alongside_a_check_failure_is_reported(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {

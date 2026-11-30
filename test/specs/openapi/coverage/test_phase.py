@@ -3534,7 +3534,7 @@ def test_malformed_multipart_probe_does_not_serialize_a_boundary(ctx):
 
 
 def test_content_type_probe_reports_server_error(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/items")
     def items():
@@ -3548,7 +3548,7 @@ def test_content_type_probe_reports_server_error(ctx, cli, snapshot_cli):
 
 def test_content_type_probe_does_not_hide_plain_server_error(ctx, cli):
     # The probe's odd header must not become the only reproducer of a server error every request triggers.
-    app, _ = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/items")
     def items():
@@ -3581,7 +3581,7 @@ def test_content_type_probe_does_not_hide_plain_server_error(ctx, cli):
     ids=["malformed", "unsupported"],
 )
 def test_content_type_probe_server_error_via_wsgi(ctx, scenario, message):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -3611,7 +3611,7 @@ def test_content_type_probe_server_error_via_wsgi(ctx, scenario, message):
 
 
 def test_content_type_probe_ignores_non_server_errors(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/items")
     def items():
@@ -3710,7 +3710,7 @@ def test_avoid_testing_unexpected_methods_in_cli(ctx, cli, snapshot_cli):
     ids=["no-filters", "exclude-method", "exclude-method-regex", "exclude-name", "include-method"],
 )
 def test_unexpected_methods_respect_exclusion_filters(ctx, cli, flags, expected):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {"responses": {"200": {"description": "OK"}}},
@@ -3730,7 +3730,7 @@ def test_unexpected_methods_respect_exclusion_filters(ctx, cli, flags, expected)
 
 def test_unexpected_methods_respect_disabled_operations(ctx, cli):
     # Turning an operation off must also keep its method out of the unexpected-method probes.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {"responses": {"200": {"description": "OK"}}},
@@ -3941,7 +3941,7 @@ def test_missing_authorization(ctx, cli, snapshot_cli):
 @pytest.mark.parametrize("filter_reads_meta", [False, True], ids=["no-hook", "filter-reads-meta"])
 @pytest.mark.parametrize("unique_inputs", [False, True], ids=["default", "unique-inputs"])
 def test_missing_authorization_is_sent_without_the_configured_credentials(ctx, cli, unique_inputs, filter_reads_meta):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -3984,7 +3984,7 @@ def filter_case(ctx, case):
 
 
 def test_missing_authorization_is_sent_without_session_credentials(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/items": {"get": {"security": [{"basic": []}], "responses": {"200": {"description": "OK"}}}}},
         components={"securitySchemes": {"basic": {"type": "http", "scheme": "basic"}}},
     )
@@ -8008,7 +8008,7 @@ def test_coverage_array_items_enum_entries_violating_item_schema(cli, snapshot_c
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     @app.route("/tags", methods=["POST"])
     def create_tags():
@@ -8701,7 +8701,7 @@ def test_ref_parameter_schema_keeps_combination_coverage(ctx):
 
 def test_allow_header_conformance(ctx, cli, snapshot_cli):
     # The server leaves the documented POST out of `Allow`; a fixed value keeps the reported header stable.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {"responses": {"200": {"description": "OK"}}},

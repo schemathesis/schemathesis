@@ -1463,7 +1463,7 @@ def test_non_default_styles(ctx, location, schema, style, explode):
 
 @pytest.mark.snapshot
 def test_bundled_references(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/api/groups/migrations": {
                 "post": {
@@ -1822,7 +1822,7 @@ def test_negative_path_parameters_reject_encoded_slash_for_explicit_slash_exampl
 
 
 def test_integer_path_parameter_no_false_positive(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/device/audio/sources/{idx}": {
                 "delete": {
@@ -1870,7 +1870,7 @@ def test_integer_path_parameter_no_false_positive(ctx, cli, snapshot_cli):
 
 
 def test_negative_data_rejection_enum_path_params_no_false_positive(ctx, cli, app_runner):
-    app, raw_schema = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items/{kind}/{id}": {
                 "post": {
@@ -1920,7 +1920,7 @@ def test_negative_data_rejection_enum_path_params_no_false_positive(ctx, cli, ap
 @pytest.mark.snapshot(replace_invalid_component=True)
 def test_negative_data_rejection_enum_path_params_non_validating_server(ctx, cli, snapshot_cli):
     # Mutations must fire for enum and integer path parameters, and the check must report them.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items/{kind}/{id}": {
                 "post": {
@@ -1961,7 +1961,7 @@ def test_negative_data_rejection_enum_path_params_non_validating_server(ctx, cli
 def test_query_param_invalid_ecma262_pattern_no_runtime_error(ctx, cli, app_runner):
     # The validator cannot compile `{,3}`, so generation drops the pattern and the rest of the schema still applies.
     # The app accepting a request without the required parameter is a real finding, not a crash.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -1996,7 +1996,7 @@ def test_query_param_invalid_ecma262_pattern_no_runtime_error(ctx, cli, app_runn
 
 def test_negative_data_rejection_array_path_param_no_false_positive(ctx, cli, app_runner):
     # A plain string violates `type: array` but reaches the server as a valid one-item array.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/get/{projects}": {
                 "parameters": [
@@ -2039,7 +2039,7 @@ def test_negative_data_rejection_array_path_param_no_false_positive(ctx, cli, ap
 
 def test_negative_data_rejection_array_path_param_hook_rewrite_no_false_positive(ctx, cli, app_runner):
     # A `before_call` hook rewriting an array path param to a valid wire value must not trip the check.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/get/{projects}": {
                 "parameters": [

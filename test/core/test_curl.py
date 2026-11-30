@@ -287,7 +287,7 @@ def test_reproduce_with_overridden_base_url(ctx, tmp_path, validate):
 
 @pytest.mark.parametrize("validate", [_call_then_validate, _send_then_validate])
 def test_reproduce_after_same_host_redirect(ctx, app_runner, validate):
-    app, raw_schema = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items/{item_id}": {
                 "get": {
@@ -308,7 +308,7 @@ def test_reproduce_after_same_host_redirect(ctx, app_runner, validate):
         raise InternalServerError
 
     base_url = app_runner.openapi_url(app, path="/v1")
-    schema = schemathesis.openapi.from_dict(raw_schema)
+    schema = schemathesis.openapi.from_dict(app.config["spec"])
     case = schema["/items/{item_id}"]["GET"].Case(path_parameters={"item_id": 42})
     with pytest.raises(FailureGroup) as exc_info:
         validate(case, base_url)
@@ -530,7 +530,7 @@ BODY_BOUNDARY = re.compile(r"-d \$'--([^\\]+)\\r")
 
 @pytest.fixture
 def multipart_schema(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(MULTIPART_PATHS)
+    app = ctx.openapi.make_flask_app(MULTIPART_PATHS)
 
     @app.route("/upload", methods=["POST"])
     def upload():

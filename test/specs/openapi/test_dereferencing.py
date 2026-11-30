@@ -20,7 +20,6 @@ from schemathesis.core.transforms import get_template_fields
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.specs.openapi.definitions import OPENAPI_30, OPENAPI_31, SWAGGER_20
 from schemathesis.specs.openapi.stateful import dependencies
-from test.apps.runtime import OpenAPIApp
 from test.utils import integer, run_given
 
 USER_REFERENCE = {"$ref": "#/components/schemas/User"}
@@ -279,7 +278,7 @@ def test_relative_references_resolve_against_self_uri_of_in_memory_document(ctx,
 def test_served_schema_references_resolve_against_relative_self_uri(ctx):
     paths = _post_items("schemas/item.json")
     paths["/items"]["post"]["parameters"] = [{"$ref": "/api/v1/openapi.json#/components/parameters/Limit"}]
-    app, spec = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         paths,
         version="3.2.0",
         components={"parameters": {"Limit": ctx.openapi.parameter("query", "limit", {"enum": [5]})}},
@@ -290,7 +289,7 @@ def test_served_schema_references_resolve_against_relative_self_uri(ctx):
     def item():
         return jsonify({"enum": ["alpha"]})
 
-    api = ctx.openapi.serve(OpenAPIApp(spec=spec, server=app))
+    api = ctx.openapi.serve(app)
     operation = schemathesis.openapi.from_url(api.schema_url)["/items"]["POST"]
 
     @run_given(case=operation.as_strategy(), max_examples=3)

@@ -239,7 +239,7 @@ def test_stateful_skips_supervisor_blocked_operations(ctx):
 
 
 def test_stateful_only_run_stops_calling_persistently_405_operations(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -297,7 +297,7 @@ def test_stateful_only_run_stops_calling_persistently_405_operations(ctx, app_ru
 
 def test_operation_showing_nothing_new_is_held_back_once_it_was_accepted(ctx, app_runner):
     operation = {"get": {"responses": {"200": {"description": "OK"}, "400": {"description": "Refused"}}}}
-    app, _ = ctx.openapi.make_flask_app({"/accepted": operation, "/refused": operation})
+    app = ctx.openapi.make_flask_app({"/accepted": operation, "/refused": operation})
 
     @app.route("/accepted")
     def accepted():

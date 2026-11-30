@@ -357,7 +357,9 @@ class OpenApiContext:
     def apps(self) -> OpenAPIApps:
         return OpenAPIApps(parent=self.parent)
 
-    def serve(self, app: OpenAPIApp) -> OpenAPIServer:
+    def serve(self, app: OpenAPIApp | Flask) -> OpenAPIServer:
+        if isinstance(app, Flask):
+            app = OpenAPIApp(spec=app.config["spec"], server=app)
         return _start(self.parent, app)
 
     def build_schema(
@@ -424,9 +426,7 @@ class OpenApiContext:
         schema = self.build_schema(paths, version=version, **kwargs)
         return self.parent.makefile(schema, format=format, filename=filename)
 
-    def make_flask_app(
-        self, paths: dict[str, Any], *, version: str = "3.0.2", **kwargs: dict[str, Any]
-    ) -> tuple[Flask, dict[str, Any]]:
+    def make_flask_app(self, paths: dict[str, Any], *, version: str = "3.0.2", **kwargs: dict[str, Any]) -> Flask:
         return builders.make_flask_app(paths, version=version, **kwargs)
 
     def make_flask_app_from_schema(self, schema: dict[str, Any]) -> Flask:

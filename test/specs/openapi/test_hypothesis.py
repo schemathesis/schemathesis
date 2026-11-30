@@ -951,7 +951,7 @@ FORM_BODY = {
     ids=["json-and-text", "urlencoded", "multipart"],
 )
 def test_declared_content_type_header_matches_the_sent_body(ctx, app_runner, content):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {

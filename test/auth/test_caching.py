@@ -111,7 +111,7 @@ def _login_provider(clock):
 
 
 def test_fetch_breaker_retries_once_the_endpoint_recovers(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
     attempts = {"n": 0}
     clock = {"value": 0.0}
 
@@ -137,7 +137,7 @@ def test_fetch_breaker_retries_once_the_endpoint_recovers(ctx, app_runner):
 
 
 def test_fetch_breaker_probes_at_most_once_per_cooldown(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
     attempts = {"n": 0}
     clock = {"value": 0.0}
 
@@ -163,7 +163,7 @@ def test_fetch_breaker_probes_at_most_once_per_cooldown(ctx, app_runner):
 
 # A test that changes the login password does not end the session the API already issued.
 def test_failed_scheduled_refresh_keeps_last_credentials(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
     logins = {"n": 0}
     clock = {"value": 0.0}
 

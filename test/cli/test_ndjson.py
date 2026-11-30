@@ -35,7 +35,7 @@ SECRET = "secret-token"
 
 
 def test_ndjson_records_truncated_response_body(cli, ctx, ndjson_path):
-    app, _ = ctx.openapi.make_flask_app({"/api/large": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/large": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/api/large")
     def large():
@@ -63,7 +63,7 @@ def test_ndjson_records_truncated_response_body(cli, ctx, ndjson_path):
 
 
 def test_ndjson_includes_case_meta(cli, ctx, ndjson_path):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items/{itemId}": {
                 "get": {
@@ -257,7 +257,7 @@ def test_binary_body_base64(ctx, cli, ndjson_path):
 
 
 def test_serialization_without_sanitization(cli, ctx, ndjson_path):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "get": {
@@ -314,7 +314,7 @@ def test_serialization_without_sanitization(cli, ctx, ndjson_path):
 
 
 def test_form_data_string_body(cli, ctx, ndjson_path):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/submit": {
                 "post": {
@@ -388,7 +388,7 @@ def test_form_data_string_body(cli, ctx, ndjson_path):
     ids=["header", "query", "cookie"],
 )
 def test_recorded_cases_sanitized(cli, ctx, ndjson_path, parameters, args, config, expected, raw_containers):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/foo": {"get": {"parameters": parameters, "responses": {"200": {"description": "OK"}}}}}
     )
 
@@ -445,7 +445,7 @@ def test_credentials_sanitized_in_command(ctx, testdir, ndjson_path):
 
 def test_stateful_with_extraction_failure(cli, ctx, ndjson_path):
     # The link references a missing field to produce an extraction error.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "post": {
@@ -506,7 +506,7 @@ def test_stateful_with_extraction_failure(cli, ctx, ndjson_path):
 
 def test_unresolvable_extraction_serialized(cli, ctx, ndjson_path):
     # The link points at an index of an empty array, so extraction yields `$unresolvable`.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/tags": {
                 "get": {
@@ -630,7 +630,7 @@ def keyed_operation(schema):
 
 
 def serve_numbered_responses(ctx, schema, make_response):
-    app, _ = ctx.openapi.make_flask_app(keyed_operation(schema))
+    app = ctx.openapi.make_flask_app(keyed_operation(schema))
     counter = itertools.count()
 
     @app.route("/api/items")
@@ -750,7 +750,7 @@ def test_behavior_failure_messages(cli, ctx, ndjson_path, make_message, distinct
 @pytest.mark.parametrize("optional", [2, 6], ids=["few", "more-than-kept"])
 def test_behavior_parameter_sets_of_accepted_requests(cli, ctx, ndjson_path, optional):
     names = [f"filter{number}" for number in range(optional)]
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/api/items": {
                 "get": {

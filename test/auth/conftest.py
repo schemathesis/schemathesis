@@ -7,7 +7,7 @@ import schemathesis.openapi
 
 @pytest.fixture
 def auth_operation(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/data": {
                 "get": {

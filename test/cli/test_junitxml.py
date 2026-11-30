@@ -126,7 +126,7 @@ def _read(name):
 def test_operation_error_reported_once_across_phases(ctx, cli, tmp_path, snapshot_cli, mode, version, body, expected):
     xml_path = tmp_path / "junit.xml"
     html_dir = tmp_path / "report"
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": _create({"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}),
             "/users/{userId}": _read("userId"),
@@ -260,7 +260,7 @@ def extract_message(testcase, server_host):
 
 def test_binary_response(ctx, cli, app_runner, tmp_path):
     xml_path = tmp_path / "junit.xml"
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/binary": {
                 "get": {
@@ -308,7 +308,7 @@ def test_binary_response(ctx, cli, app_runner, tmp_path):
 @pytest.mark.parametrize("charset", ["bogus-xyz", "undefined"], ids=["unknown-charset", "undefined-codec"])
 def test_bad_charset_response(ctx, cli, app_runner, tmp_path, charset):
     xml_path = tmp_path / "junit.xml"
-    app, _ = ctx.openapi.make_flask_app({"/boom": {"get": {"responses": {"500": {"description": "Error"}}}}})
+    app = ctx.openapi.make_flask_app({"/boom": {"get": {"responses": {"500": {"description": "Error"}}}}})
 
     @app.route("/api/boom")
     def boom():
@@ -334,7 +334,7 @@ def test_bad_charset_response(ctx, cli, app_runner, tmp_path, charset):
 
 def test_control_characters_in_failure_message(ctx, cli, app_runner, tmp_path):
     xml_path = tmp_path / "junit.xml"
-    app, _ = ctx.openapi.make_flask_app({"/boom": {"get": {"responses": {"500": {"description": "Error"}}}}})
+    app = ctx.openapi.make_flask_app({"/boom": {"get": {"responses": {"500": {"description": "Error"}}}}})
 
     @app.route("/api/boom")
     def boom():

@@ -87,7 +87,7 @@ def test_update_pattern_in_schema_keeps_unenforced_bounds(bounds, expected):
 
 
 def test_pcre_pattern_in_response_schema_during_dependency_analysis(cli, ctx, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/owners": {
                 "get": {
@@ -211,7 +211,7 @@ def test_unicode_surrogate_patterns_are_dropped_with_warning(cli, ctx, snapshot_
     query_pattern = "([\\u0020-\\uD7FF\\uE000-\\uFFFD\\uD800\\uDBFF-\\uDC00\\uDFFF\\t\\r\\n]){0,255}"
     body_pattern = "[\\uD800-\\uDBFF]"
 
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/test": {
                 "get": {
@@ -459,7 +459,7 @@ def test_length_bounds_beside_a_pattern(ctx, parameter_schema, expected):
     ids=["negated-class", "posix-class"],
 )
 def test_coverage_phase_header_values_match_pattern(ctx, app_runner, pattern, meaning):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {

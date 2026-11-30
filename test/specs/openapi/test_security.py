@@ -349,7 +349,7 @@ AUTH_CONFIGS = {
 
 
 def create_auth_test_app(ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/api-key-header": {
                 "get": {
@@ -562,7 +562,7 @@ def test_unused_openapi_auth_warnings(cli, auth_schema_url, snapshot_cli, invali
 
 
 def test_openapi_v2_swagger(ctx, cli, app_runner, snapshot_cli):
-    app, spec = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/api-key": {
                 "get": {
@@ -589,7 +589,7 @@ def test_openapi_v2_swagger(ctx, cli, app_runner, snapshot_cli):
 
     @app.route("/swagger.json")
     def swagger_spec():
-        return jsonify(spec)
+        return jsonify(app.config["spec"])
 
     @app.route("/api-key")
     def api_key():
@@ -691,7 +691,7 @@ def test_cli_auth_precedence_over_openapi(cli, auth_schema_url, snapshot_cli):
 def test_operation_security_uses_configured_scheme(
     ctx, cli, snapshot_cli, operation_security, schemes, extra, accepted, auth
 ):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/items": {"get": {"security": operation_security, "responses": {"200": {"description": "OK"}}}}},
         components={"securitySchemes": schemes},
         **extra,
@@ -780,7 +780,7 @@ def test_no_security_requirements(ctx, cli, snapshot_cli):
 
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_auth_with_invalid_scheme_in_schema(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/protected": {
                 "get": {
@@ -824,7 +824,7 @@ def test_auth_with_invalid_scheme_in_schema(ctx, cli, snapshot_cli):
 
 
 def test_auth_hook_header_keeps_positive_cases_positive(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -865,7 +865,7 @@ class TokenAuth:
 
 
 def _api_key_or_bearer_app(ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {

@@ -70,7 +70,7 @@ def _items_with_query_example(ctx, app_runner, *, status_code: int = 200):
             }
         }
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     @app.route("/items", methods=["GET"])
     def items():

@@ -36,7 +36,6 @@ from schemathesis.specs.openapi.examples import (
 )
 from schemathesis.specs.openapi.extra_data_source import OpenApiExtraDataSource, ParameterRequirement
 from schemathesis.transport.wsgi import WSGI_TRANSPORT
-from test.apps.runtime import OpenAPIApp
 from test.utils import EventStream, assert_requests_call
 
 if TYPE_CHECKING:
@@ -1436,7 +1435,7 @@ def body_example_operation(media_type, schema, example):
     ids=["json", "xml-non-ascii", "form", "data-value-wins"],
 )
 def test_serialized_value_example(ctx, media_type, schema, example, expected):
-    app, spec = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/api/items": {"post": body_example_operation(media_type, schema, example)}}, version="3.2.0"
     )
 
@@ -1444,7 +1443,7 @@ def test_serialized_value_example(ctx, media_type, schema, example, expected):
     def items():
         return jsonify({})
 
-    api = ctx.openapi.serve(OpenAPIApp(spec=spec, server=app))
+    api = ctx.openapi.serve(app)
     operation = schemathesis.openapi.from_url(api.schema_url)["/api/items"]["POST"]
     for strategy in operation.get_strategies_from_examples():
         examples.generate_one(strategy).call()

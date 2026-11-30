@@ -29,6 +29,7 @@ def make_flask_app_from_schema(schema: dict[str, Any]) -> Flask:
     app = Flask(__name__)
     captured: list[CapturedRequest] = []
     schema_fetches: list[CapturedRequest] = []
+    app.config["spec"] = schema
     app.config["captured_requests"] = captured
     app.config["captured_schema_requests"] = schema_fetches
 
@@ -73,9 +74,8 @@ def make_flask_app_from_schema(schema: dict[str, Any]) -> Flask:
     return app
 
 
-def make_flask_app(paths: dict[str, Any], *, version: str = "3.0.2", **kwargs: Any) -> tuple[Flask, dict[str, Any]]:
-    schema = build_schema(paths, version=version, **kwargs)
-    return make_flask_app_from_schema(schema), schema
+def make_flask_app(paths: dict[str, Any], *, version: str = "3.0.2", **kwargs: Any) -> Flask:
+    return make_flask_app_from_schema(build_schema(paths, version=version, **kwargs))
 
 
 def flask_app(

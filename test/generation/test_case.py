@@ -663,7 +663,7 @@ def test_validate_response_schema_path(
 
 
 def test_response_from_requests(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app({"/cookies": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/cookies": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/api/cookies")
     def set_cookies():
@@ -878,7 +878,7 @@ def test_operation_survives_deepcopy_as_the_same_object(ctx):
 
 @pytest.fixture
 def echo_app(ctx):
-    app, _ = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/users")
     def users():
@@ -920,7 +920,7 @@ def test_call_percent_encodes_non_latin1_cookies(app_runner, echo_app, transport
 )
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])
 def test_call_serializes_container_cookie_values(ctx, app_runner, transport, schema, explode, value, expected):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/cookies": {
                 "get": {
@@ -983,7 +983,7 @@ def test_call_prefers_configured_auth_over_netrc(ctx, app_runner, monkeypatch, t
     netrc = tmp_path / "netrc"
     netrc.write_text("machine 127.0.0.1 login netrc password secret\n")
     monkeypatch.setenv("NETRC", str(netrc))
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/users": {"get": {"responses": {"200": {"description": "OK"}}}}},
         components={"securitySchemes": {"basic": {"type": "http", "scheme": "basic"}}},
         security=[{"basic": []}],

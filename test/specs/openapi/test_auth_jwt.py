@@ -66,7 +66,7 @@ def test_auth_username_seeds_pool_for_username_path_param(cli, snapshot_cli, ctx
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     @app.route("/users", methods=["POST"])
     def create_user():

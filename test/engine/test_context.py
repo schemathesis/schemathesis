@@ -73,7 +73,7 @@ def test_get_transport_kwargs_override_never_exceeds_configured_timeout(ctx):
 def test_managed_session_does_not_leak_response_cookies(ctx, app_runner):
     received_cookies = []
 
-    app, _ = ctx.openapi.make_flask_app({"/cookie": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/cookie": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/cookie")
     def cookie():

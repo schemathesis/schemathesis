@@ -600,7 +600,7 @@ _TAGS_PARAMETER = {"name": "tags", "schema": {"type": "array", "items": {"type":
     ],
 )
 def test_negative_data_rejection_reports_scalar_parameter_behind_reference(ctx, location, parameters, phase):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -1264,7 +1264,7 @@ NULLABLE_BOOLEAN = {"type": "boolean", "nullable": True}
 def test_negative_data_rejection_reports_type_mutations_of_wrapped_scalar_query(
     ctx, app_runner, version, parameters, query, reported
 ):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/thumb": {
                 "get": {
@@ -2690,7 +2690,7 @@ def _load_form_operation(ctx, app_runner, media_type, properties=None, encoding=
     }
     if encoding is not None:
         definition["encoding"] = encoding
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/post": {
                 "post": {
@@ -3038,7 +3038,7 @@ def test_negative_data_rejection_reports_form_fields_invalid_as_sent(
 )
 @DEEP_OBJECT_MEMBERS
 def test_negative_data_rejection_reads_deep_object_form_members_as_sent(ctx, app_runner, schema, key, member, reported):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -3623,7 +3623,7 @@ def test_negative_data_rejection_valid_array_element_beside_invalid_parameter(
 
 @pytest.mark.parametrize("page", ["null", ["null", "null"]], ids=["single", "repeated"])
 def test_negative_data_rejection_nullable_query_beside_invalid_header(ctx, app_runner, page):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {

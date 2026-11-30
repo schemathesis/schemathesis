@@ -56,7 +56,7 @@ def _parse_operations_summary(output):
 
 
 def _make_fuzz_failure_app(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(USERS_OK_PATHS)
+    app = ctx.openapi.make_flask_app(USERS_OK_PATHS)
 
     @app.route("/users")
     def users():
@@ -67,7 +67,7 @@ def _make_fuzz_failure_app(ctx, app_runner):
 
 def _make_multi_operation_failure_app(ctx, app_runner):
     paths = {f"/failure/{idx}": {"get": {"responses": {"200": {"description": "OK"}}}} for idx in range(3)}
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     for idx in range(3):
         app.add_url_rule(f"/failure/{idx}", endpoint=f"failure_{idx}", view_func=lambda: ({}, 500))
@@ -193,7 +193,7 @@ def test_fuzz_final_line_with_error(cli, ctx, snapshot_cli):
 
 # Ctrl-C lands while a setup probe waits for the base URL to respond.
 def test_fuzz_interrupted_during_setup(cli, app_runner, ctx, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app({"/api/success": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/success": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/")
     def root():
@@ -204,7 +204,7 @@ def test_fuzz_interrupted_during_setup(cli, app_runner, ctx, snapshot_cli):
 
 
 def test_fuzz_interrupted(cli, app_runner, ctx, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -335,7 +335,7 @@ def crashes_once(ctx, response, case):
 
 
 def test_fuzz_request_cut_by_time_limit_is_not_a_passed_scenario(cli, app_runner, ctx, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(USERS_OK_PATHS)
+    app = ctx.openapi.make_flask_app(USERS_OK_PATHS)
     release = threading.Event()
 
     @app.route("/users")
@@ -364,7 +364,7 @@ def test_fuzz_single_scenario_is_singular(cli, app_runner, ctx):
 
 # Steps after the first failure in a scenario were already sent, so their responses are checked too.
 def test_fuzz_checks_steps_after_a_failure(cli, app_runner, ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {f"/{name}": {"get": {"responses": {"200": {"description": "OK"}}}} for name in ("failure", "a", "b", "c")}
     )
     requested = set()
@@ -382,7 +382,7 @@ def test_fuzz_checks_steps_after_a_failure(cli, app_runner, ctx):
 
 # Confirming that auth is enforced sends probe requests that join the scenario while its steps are checked.
 def test_fuzz_with_enforced_auth(cli, app_runner, ctx, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -466,7 +466,7 @@ def test_fuzz_fatal_error_internal(cli, app_runner, ctx, snapshot_cli, monkeypat
 
 
 def _make_fuzz_app(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(USERS_OK_PATHS)
+    app = ctx.openapi.make_flask_app(USERS_OK_PATHS)
 
     @app.route("/users")
     def users():
@@ -476,7 +476,7 @@ def _make_fuzz_app(ctx, app_runner):
 
 
 def _make_unsatisfiable_fuzz_app(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "post": {
@@ -614,7 +614,7 @@ BAD_PARAMETERS_PATHS = {
 
 
 def test_fuzz_reports_operations_with_schema_errors(cli, app_runner, ctx, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app({**USERS_OK_PATHS, **BAD_PARAMETERS_PATHS})
+    app = ctx.openapi.make_flask_app({**USERS_OK_PATHS, **BAD_PARAMETERS_PATHS})
 
     @app.route("/users")
     def users():
@@ -625,7 +625,7 @@ def test_fuzz_reports_operations_with_schema_errors(cli, app_runner, ctx, snapsh
 
 
 def test_fuzz_reports_malformed_media_type_beside_usable_one(cli, app_runner, ctx, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "post": {
@@ -650,13 +650,13 @@ def test_fuzz_reports_malformed_media_type_beside_usable_one(cli, app_runner, ct
 
 
 def test_fuzz_all_operations_have_schema_errors(cli, app_runner, ctx, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(BAD_PARAMETERS_PATHS)
+    app = ctx.openapi.make_flask_app(BAD_PARAMETERS_PATHS)
     url = app_runner.openapi_url(app)
     assert cli.main("fuzz", url, "--max-time=30") == snapshot_cli
 
 
 def test_fuzz_section_max_time_overrides_root(cli, ctx, app_runner, tmp_path):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "get": {
@@ -758,7 +758,7 @@ def test_fuzz_chains_post_with_get_via_link(cli, app_runner, ctx, snapshot_cli):
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     products: set[str] = set()
 
@@ -839,7 +839,7 @@ def test_fuzz_chains_via_request_body_link(cli, app_runner, ctx, snapshot_cli):
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     @app.route("/products", methods=["POST"])
     def create_product():
@@ -899,7 +899,7 @@ def test_fuzz_deadline_does_not_flake_strategy(cli, app_runner, ctx):
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     @app.route("/products", methods=["POST"])
     def create_product():
@@ -923,7 +923,7 @@ def test_fuzz_deadline_does_not_flake_strategy(cli, app_runner, ctx):
 
 def test_fuzz_inherits_the_root_time_limit(cli, app_runner, ctx, tmp_path):
     # The root budget covers both commands, so fuzzing stops before the failure this app starts serving.
-    app, _ = ctx.openapi.make_flask_app(linked_users())
+    app = ctx.openapi.make_flask_app(linked_users())
     started = time.monotonic()
     handlers.register_linked_users_create(app)
 
@@ -962,7 +962,7 @@ def test_fuzz_stop_reason_after_failure(cli, ctx, args, config, expected):
 
 
 def test_fuzz_generation_database_replays_failure(cli, app_runner, ctx, tmp_path):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -1033,7 +1033,7 @@ def after_call(context, case, response):
 
 # Ctrl-C lands while the run waits for a response.
 def test_fuzz_interrupted_while_waiting_for_a_response(cli, app_runner, ctx):
-    app, _ = ctx.openapi.make_flask_app(USERS_OK_PATHS)
+    app = ctx.openapi.make_flask_app(USERS_OK_PATHS)
     interrupted = []
 
     @app.route("/users")
@@ -1052,7 +1052,7 @@ PING_PATHS = {"/ping": {"get": {"responses": {"200": {"description": "OK"}}}}}
 
 
 def test_fuzz_negative_mode_from_config_skips_operations_without_negatable_parts(cli, app_runner, ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             **PING_PATHS,
             "/items": {
@@ -1079,7 +1079,7 @@ def test_fuzz_negative_mode_from_config_skips_operations_without_negatable_parts
 
 
 def test_fuzz_negative_without_negatable_operations(cli, app_runner, ctx, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(PING_PATHS)
+    app = ctx.openapi.make_flask_app(PING_PATHS)
     assert cli.main("fuzz", app_runner.openapi_url(app), "--mode=negative") == snapshot_cli
 
 
@@ -1087,7 +1087,7 @@ def test_fuzz_negative_without_negatable_operations(cli, app_runner, ctx, snapsh
 def test_fuzz_negative_link_leaves_nothing_to_negate(cli, app_runner, ctx):
     paths = linked_users()
     paths["/users"]["post"]["parameters"] = [ctx.openapi.parameter("query", "name", {"type": "integer"})]
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     @app.route("/users", methods=["POST"])
     def create():

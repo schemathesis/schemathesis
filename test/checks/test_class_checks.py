@@ -374,7 +374,7 @@ def test_disabled_class_based_check_skipped_in_validate_response(ctx, response_f
 
 
 def test_extra_request_replaces_path_parameters_and_body(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items/{id}": {
                 "put": {

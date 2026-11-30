@@ -818,7 +818,7 @@ def test(case):
 
 def test_content_type_probe_control_request_keeps_call_auth(testdir, ctx, app_runner):
     # A server that fails every authenticated request fails the probe for reasons other than its Content-Type.
-    app, _ = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/items")
     def items():
@@ -844,7 +844,7 @@ def test(case):
 
 
 def test_content_type_probe_control_request_keeps_requests_auth(testdir, ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/items")
     def items():
@@ -1157,7 +1157,7 @@ def test(case):
 )
 def test_required_body_phases(testdir, ctx, app_runner, tmp_path, body_schema, expected):
     # Without a usable body schema, every request is body-less; only the coverage case omitting the body is fair.
-    app, raw_schema = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/things": {
                 "post": {
@@ -1186,7 +1186,7 @@ def test(case):
         f.write(f"{{case.meta.phase.name.value}}\\n")
     case.call_and_validate()
 """,
-        schema=raw_schema,
+        schema=app.config["spec"],
     )
     result = testdir.runpytest()
     result.assert_outcomes(passed=1)
@@ -1335,7 +1335,7 @@ def test_api(case):
 
 
 def test_transport_kwargs_from_config(ctx, testdir, app_runner, tmp_path):
-    app, _ = ctx.openapi.make_flask_app({"/api/success": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/success": {"get": {"responses": {"200": {"description": "OK"}}}}})
     received = []
 
     # Records what arrived, then outlasts the configured timeout.
