@@ -88,6 +88,7 @@ from schemathesis.specs.openapi.formats import (
 from schemathesis.specs.openapi.headers import PLAIN_HEADER_FORMATS, get_header_format_strategies
 from schemathesis.specs.openapi.negative import (
     negative_schema,
+    wrap_before_generate_hook_for_generated_value,
     wrap_filter_hook_for_generated_value,
     wrap_flatmap_hook_for_generated_value,
     wrap_map_hook_for_generated_value,
@@ -1365,6 +1366,7 @@ def apply_hooks(
         hooks,
         strategy,
         location.container_name,
+        before_generate_wrapper=wrap_before_generate_hook_for_generated_value,
         filter_wrapper=wrap_filter_hook_for_generated_value,
         map_wrapper=wrap_map_hook_for_generated_value,
         flatmap_wrapper=wrap_flatmap_hook_for_generated_value,
