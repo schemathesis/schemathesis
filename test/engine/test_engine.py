@@ -2034,20 +2034,27 @@ def test_max_time_cycles_keep_exploring_an_operation_that_failed(ctx, app_runner
 def test_max_time_cycles_keep_the_stored_failure_for_the_next_run(ctx, app_runner, tmp_path):
     # Later cycles move past a known failure; replaying it there without failing would delete it from the database.
     app = _keyed_items_app(ctx)
-    runs: list[list[str]] = []
+    runs: list[list[str]] = [[], []]
 
     @app.route("/items/<key>")
     def items(key):
-        runs[-1].append(key)
+        # A run ends at its deadline without waiting for its last response, which may land after the next run starts.
+        runs[int(flask.request.headers["X-Run"])].append(key)
         return "", 500 if len(key) > 1 else 200
 
     url = app_runner.openapi_url(app)
-    for _ in range(2):
-        runs.append([])
+    for index in range(2):
         schema = schemathesis.openapi.from_url(url)
         # A derandomized run, as under the CI profile, ignores the database.
         schema.config.generation.update(database=str(tmp_path), deterministic=False)
-        execute(schema, max_time=2, max_examples=20, seed=1, phases=[PhaseName.FUZZING])
+        execute(
+            schema,
+            max_time=2,
+            max_examples=20,
+            seed=1,
+            phases=[PhaseName.FUZZING],
+            headers={"X-Run": str(index)},
+        )
 
     # Run 1 stores its failure shrunk to the minimal failing key.
     assert runs[1][0] == "00"
