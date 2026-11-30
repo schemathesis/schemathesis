@@ -1146,6 +1146,15 @@ CANONICAL_CASES = [
         },
         (lambda value: any(key.startswith("a") and key.endswith("a") for key in value),),
     ),
+    # Folding `not` into this many string properties gives an intersection the canonical algebra cannot express.
+    (
+        {
+            "type": "object",
+            "properties": {f"field{index}": {"type": "string"} for index in range(32)},
+            "not": {"required": [f"field{index}" for index in range(32)]},
+        },
+        (),
+    ),
 ]
 
 

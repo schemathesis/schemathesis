@@ -388,8 +388,11 @@ def _all_of(view: jsonschema_rs.canonical.AllOfView, ctx: StrategyContext) -> Se
                 resolved.append(_target(branch, branch_view.uri, ctx))
             else:
                 resolved.append(branch)
-        merged = _intersection(resolved)
-        if not isinstance(merged.view(), canonical.AllOfView):
+        try:
+            merged: jsonschema_rs.CanonicalSchema | None = _intersection(resolved)
+        except canonical.UnsupportedResult:
+            merged = None
+        if merged is not None and not isinstance(merged.view(), canonical.AllOfView):
             placeholder = ctx.folding.get(merged)
             if placeholder is not None:
                 ctx.cyclic = True
@@ -399,8 +402,8 @@ def _all_of(view: jsonschema_rs.canonical.AllOfView, ctx: StrategyContext) -> Se
                 return from_schema(merged, ctx)
             finally:
                 del ctx.folding[merged]
-        # Nothing folded, so what the pointers name is only spelled by the draw one branch drives and
-        # the rest judge.
+        # Nothing folded, or the intersection has no canonical form, so the value is only spelled by
+        # the draw one branch drives and the rest judge.
         driver, *rest = followed
         strategy: SearchStrategy[JsonValue] = from_schema(driver, ctx)
         for other in rest:
