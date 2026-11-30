@@ -49,6 +49,4 @@ def _apply_dispatcher(
 
         return _tracking_filter
 
-    return dispatcher.apply_to_container(
-        strategy, "case", HookContext(operation=operation), filter_wrapper=track_filter
-    )
+    return dispatcher.apply_to_cases(strategy, HookContext(operation=operation), filter_wrapper=track_filter)

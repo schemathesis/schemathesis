@@ -176,6 +176,19 @@ def test_no_metadata_no_crash(simple_operation):
 
     case.body["name"] = "test-name"
     assert case.meta is None
+    assert case.generation_mode is None
+
+
+def test_generation_mode_follows_edits(simple_operation):
+    case = simple_operation.Case(
+        body={},
+        media_type="application/json",
+        _meta=make_negative_meta(ParameterLocation.BODY, "id", "Missing required property"),
+    )
+
+    assert case.generation_mode == GenerationMode.NEGATIVE
+    case.body["id"] = "fixed"
+    assert case.generation_mode == GenerationMode.POSITIVE
 
 
 @pytest.mark.hypothesis_nested

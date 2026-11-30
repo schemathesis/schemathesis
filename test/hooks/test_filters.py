@@ -1,11 +1,15 @@
+from collections import defaultdict
+
 import pytest
 from hypothesis import strategies as st
 
 import schemathesis
+from schemathesis.engine import events
+from schemathesis.engine.run import PhaseName
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.value import GeneratedValue
 from schemathesis.hooks import GLOBAL_HOOK_DISPATCHER, HookContext
-from test.utils import run_given
+from test.utils import EventStream, run_given
 
 
 def register_default(dispatcher):
@@ -221,3 +225,147 @@ def test_multiple_apply_to_with_skip_for(ctx):
     assert list(GLOBAL_HOOK_DISPATCHER.applicable("before_call", ctx_include)) == [hook_include, hook_exclude]
     assert list(GLOBAL_HOOK_DISPATCHER.applicable("before_call", ctx_exclude)) == []
     assert list(GLOBAL_HOOK_DISPATCHER.applicable("before_call", ctx_other)) == [hook_exclude]
+
+
+@pytest.mark.parametrize(
+    ("select", "expected"),
+    [
+        (lambda hook: hook.apply_to(generation_mode="negative"), GenerationMode.NEGATIVE),
+        (lambda hook: hook.skip_for(generation_mode=GenerationMode.NEGATIVE), GenerationMode.POSITIVE),
+    ],
+    ids=["apply_to", "skip_for"],
+)
+def test_case_hooks_filtered_by_generation_mode(ctx, select, expected):
+    api = ctx.openapi.apps.payload()
+    schema = schemathesis.openapi.from_url(api.schema_url)
+    seen = defaultdict(set)
+
+    @select(schemathesis.hook)
+    def before_call(context, case, **kwargs):
+        seen["before_call"].add(case.generation_mode)
+
+    @select(schema.hook)
+    def filter_case(context, case):
+        seen["filter_case"].add(case.generation_mode)
+        return True
+
+    @select(schema.hook)
+    def map_case(context, case):
+        seen["map_case"].add(case.generation_mode)
+        return case
+
+    @select(schema.hook)
+    def flatmap_case(context, case):
+        seen["flatmap_case"].add(case.generation_mode)
+        return st.just(case)
+
+    @select(schema.hook)
+    def after_call(context, case, response):
+        seen["after_call"].add(case.generation_mode)
+
+    @select(schema.hook)
+    def after_validate(context, case, response, results):
+        seen["after_validate"].add(case.generation_mode)
+
+    stream = EventStream(
+        schema, phases=[PhaseName.COVERAGE, PhaseName.FUZZING], modes=list(GenerationMode), max_examples=10
+    ).execute()
+
+    assert [str(event.value) for event in stream.find_all(events.NonFatalError)] == []
+    assert seen == {
+        name: {expected}
+        for name in ("before_call", "filter_case", "map_case", "flatmap_case", "after_call", "after_validate")
+    }
+
+
+def test_component_hook_filtered_by_generation_mode(ctx):
+    schema = ctx.openapi.load_schema(
+        {
+            "/test": {
+                "post": {
+                    "requestBody": {
+                        "required": True,
+                        "content": {"application/json": {"schema": {"type": "object"}}},
+                    },
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        }
+    )
+    operation = schema["/test"]["POST"]
+    seen = set()
+
+    @schema.hook.apply_to(generation_mode="positive")
+    def map_body(context, body):
+        return {"repaired": True}
+
+    @run_given(
+        case=st.one_of(
+            operation.as_strategy(generation_mode=GenerationMode.POSITIVE),
+            operation.as_strategy(generation_mode=GenerationMode.NEGATIVE),
+        ),
+        max_examples=20,
+    )
+    def test(case):
+        seen.add(case.generation_mode)
+        assert (case.body == {"repaired": True}) == (case.generation_mode == GenerationMode.POSITIVE)
+
+    assert seen == set(GenerationMode)
+
+
+@pytest.mark.parametrize(
+    ("name", "mode", "message"),
+    [
+        (
+            "before_generate_case",
+            "positive",
+            "The `generation_mode` filter is not applicable to this hook: `before_generate_case`",
+        ),
+        (
+            "before_init_operation",
+            "positive",
+            "The `generation_mode` filter is not applicable to this hook: `before_init_operation`",
+        ),
+        (
+            "before_add_examples",
+            "positive",
+            "The `generation_mode` filter is not applicable to this hook: `before_add_examples`",
+        ),
+        ("map_case", "invalid", "'invalid' is not a valid GenerationMode"),
+    ],
+)
+def test_invalid_generation_mode_filter(name, mode, message):
+    with pytest.raises(ValueError) as exc_info:
+        schemathesis.hook(name).apply_to(generation_mode=mode)(lambda context, value: value)
+
+    assert str(exc_info.value) == message
+
+
+def test_function_filters_without_generation_mode_receive_hook_context(ctx):
+    api = ctx.openapi.apps.payload()
+    schema = schemathesis.openapi.from_url(api.schema_url)
+    received = defaultdict(set)
+
+    def accept(name):
+        def check(context):
+            received[name].add(type(context))
+            return True
+
+        return check
+
+    @schemathesis.hook.apply_to(accept("before_call"))
+    def before_call(context, case, **kwargs):
+        pass
+
+    @schema.hook.apply_to(accept("filter_case"))
+    def filter_case(context, case):
+        return True
+
+    @schema.hook.apply_to(accept("map_case"))
+    def map_case(context, case):
+        return case
+
+    stream = EventStream(schema, phases=[PhaseName.COVERAGE, PhaseName.FUZZING], max_examples=10).execute()
+
+    assert [str(event.value) for event in stream.find_all(events.NonFatalError)] == []
+    assert received == {name: {HookContext} for name in ("before_call", "filter_case", "map_case")}

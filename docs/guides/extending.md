@@ -389,6 +389,8 @@ def before_call(ctx, case, kwargs):
     case.query = {**(case.query or {}), "mode": "testing"}
 ```
 
+`case.generation_mode` tells whether the case is meant to match the schema (`GenerationMode.POSITIVE`) or to violate it (`GenerationMode.NEGATIVE`). To change only valid requests and leave negative ones intact, register the hook with `@schemathesis.hook.apply_to(generation_mode="positive")`.
+
 ## Advanced: Schema Modification Patterns
 
 Remove optional properties to focus tests on required fields only:

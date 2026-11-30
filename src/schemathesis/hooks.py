@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum, unique
 from functools import lru_cache, partial
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 
 import jsonschema_rs
 
@@ -19,7 +19,7 @@ from schemathesis.core.errors import HookExecutionError, format_exception
 from schemathesis.core.jsonschema.types import JsonSchemaObject
 from schemathesis.core.marks import Mark
 from schemathesis.core.transport import CallOutcome, Response
-from schemathesis.filters import FilterSet, attach_filter_chain
+from schemathesis.filters import FilterSet, OperationContext, attach_filter_chain
 from schemathesis.generation.suggestions import HOOKS_SOURCE
 
 if TYPE_CHECKING:
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from schemathesis.core.failures import Failure
     from schemathesis.core.parameters import ContainerName
     from schemathesis.core.spec import SchemaMetadata
+    from schemathesis.generation import GenerationMode
     from schemathesis.generation.case import Case
     from schemathesis.schemas import APIOperation, BaseSchema
 
@@ -136,7 +137,7 @@ def to_filterable_hook(dispatcher: HookDispatcher) -> Callable:
 
         if filter_used:
             with _reset_on_error():
-                validate_filterable_hook(hook)
+                validate_filterable_hook(hook, filter_set)
 
         if isinstance(hook, str):
 
@@ -144,7 +145,7 @@ def to_filterable_hook(dispatcher: HookDispatcher) -> Callable:
                 hook_name = cast(str, hook)
                 if filter_used:
                     with _reset_on_error():
-                        validate_filterable_hook(hook)
+                        validate_filterable_hook(hook, decorator_filter_set)
                 # Filters chained on the named form apply only to the hook this decorator registers
                 func.filter_set = decorator_filter_set  # type: ignore[attr-defined]
                 return dispatcher.register_hook_with_name(func, hook_name)
@@ -176,8 +177,8 @@ def to_filterable_hook(dispatcher: HookDispatcher) -> Callable:
             with _reset_on_error():
                 filter_set.exclude(*args, **kwargs)
 
-        attach_filter_chain(target, "apply_to", include)
-        attach_filter_chain(target, "skip_for", exclude)
+        attach_filter_chain(target, "apply_to", include, with_generation_mode=True)
+        attach_filter_chain(target, "skip_for", exclude, with_generation_mode=True)
         return filter_set
 
     filter_set = init_filter_set(register)
@@ -281,10 +282,12 @@ class HookDispatcher:
         """Get a list of hooks registered for a name."""
         return self._hooks.get(name, [])
 
-    def applicable(self, name: str, context: HookContext) -> Iterator[Callable]:
-        """Hooks registered for a name whose filters accept the operation in `context`."""
+    def applicable(
+        self, name: str, context: HookContext, target: OperationContext | Case | None = None
+    ) -> Iterator[Callable]:
+        """Hooks registered for a name whose filters accept `context`; `generation_mode` filters match `target`."""
         for hook in self.get_all_by_name(name):
-            if not _should_skip_hook(hook, context):
+            if not _should_skip_hook(hook, context, target):
                 yield hook
 
     def defines(self, name: str) -> bool:
@@ -297,34 +300,66 @@ class HookDispatcher:
     def apply_to_container(
         self,
         strategy: st.SearchStrategy,
-        container: ContainerName | Literal["case"],
+        container: ContainerName,
         context: HookContext,
+        target: OperationContext,
         *,
         before_generate_wrapper: Callable[[Callable], Callable] | None = None,
         filter_wrapper: Callable[[Callable], Callable] | None = None,
         map_wrapper: Callable[[Callable], Callable] | None = None,
         flatmap_wrapper: Callable[[Callable], Callable] | None = None,
     ) -> st.SearchStrategy:
-        for hook in self.applicable(f"before_generate_{container}", context):
+        for hook in self.applicable(f"before_generate_{container}", context, target):
             hook = partial(hook, context)
             if before_generate_wrapper is not None:
                 hook = before_generate_wrapper(hook)
             strategy = hook(strategy)
-        for hook in self.applicable(f"filter_{container}", context):
+        for hook in self.applicable(f"filter_{container}", context, target):
             hook = partial(hook, context)
             if filter_wrapper is not None:
                 hook = filter_wrapper(hook)
             strategy = strategy.filter(hook)
-        for hook in self.applicable(f"map_{container}", context):
+        for hook in self.applicable(f"map_{container}", context, target):
             hook = partial(hook, context)
             if map_wrapper is not None:
                 hook = map_wrapper(hook)
             strategy = strategy.map(hook)
-        for hook in self.applicable(f"flatmap_{container}", context):
+        for hook in self.applicable(f"flatmap_{container}", context, target):
             hook = partial(hook, context)
             if flatmap_wrapper is not None:
                 hook = flatmap_wrapper(hook)
             strategy = strategy.flatmap(hook)
+        return strategy
+
+    def apply_to_cases(
+        self,
+        strategy: st.SearchStrategy[Case],
+        context: HookContext,
+        *,
+        filter_wrapper: Callable[[Callable], Callable] | None = None,
+    ) -> st.SearchStrategy[Case]:
+        """Layer case hooks onto `strategy`; `generation_mode` filters are matched against each drawn case."""
+        for hook in self.applicable("before_generate_case", context):
+            strategy = hook(context, strategy)
+        # The generation mode of a case is known only once it is drawn.
+        for hook in self.get_all_by_name("filter_case"):
+            check: Callable[[Case], bool] = partial(hook, context)
+            if filter_wrapper is not None:
+                check = filter_wrapper(check)
+            if _filters_by_generation_mode(hook):
+                strategy = strategy.filter(partial(_keep_case, hook, context, check))
+            elif not _should_skip_hook(hook, context):
+                strategy = strategy.filter(check)
+        for hook in self.get_all_by_name("map_case"):
+            if _filters_by_generation_mode(hook):
+                strategy = strategy.map(partial(_map_case, hook, context))
+            elif not _should_skip_hook(hook, context):
+                strategy = strategy.map(partial(hook, context))
+        for hook in self.get_all_by_name("flatmap_case"):
+            if _filters_by_generation_mode(hook):
+                strategy = strategy.flatmap(partial(_flatmap_case, hook, context))
+            elif not _should_skip_hook(hook, context):
+                strategy = strategy.flatmap(partial(hook, context))
         return strategy
 
     def unregister(self, hook: Callable) -> None:
@@ -347,9 +382,34 @@ def has_var_keyword(hook: Callable) -> bool:
     return any(p.kind == inspect.Parameter.VAR_KEYWORD for p in inspect.signature(hook).parameters.values())
 
 
-def _should_skip_hook(hook: Callable, ctx: HookContext) -> bool:
+def _filters_by_generation_mode(hook: Callable) -> bool:
     filter_set = getattr(hook, "filter_set", None)
-    return filter_set is not None and ctx.operation is not None and not filter_set.match(ctx)
+    return filter_set is not None and filter_set.has_generation_mode_filter()
+
+
+def _should_skip_hook(hook: Callable, context: HookContext, target: OperationContext | Case | None = None) -> bool:
+    filter_set = getattr(hook, "filter_set", None)
+    if filter_set is None or context.operation is None:
+        return False
+    if target is not None and filter_set.has_generation_mode_filter():
+        return not filter_set.match(target)
+    return not filter_set.match(context)
+
+
+def _keep_case(hook: Callable, context: HookContext, check: Callable[[Case], bool], case: Case) -> bool:
+    return _should_skip_hook(hook, context, case) or check(case)
+
+
+def _map_case(hook: Callable, context: HookContext, case: Case) -> Case:
+    return case if _should_skip_hook(hook, context, case) else hook(context, case)
+
+
+def _flatmap_case(hook: Callable, context: HookContext, case: Case) -> st.SearchStrategy[Case]:
+    if _should_skip_hook(hook, context, case):
+        from hypothesis import strategies as st
+
+        return st.just(case)
+    return hook(context, case)
 
 
 def _dispatch_to_all(
@@ -357,9 +417,10 @@ def _dispatch_to_all(
     dispatchers: tuple[HookDispatcher, ...],
     context: HookContext,
     *args: Any,
+    case: Case | None = None,
 ) -> None:
     for dispatcher in dispatchers:
-        for hook in dispatcher.applicable(name, context):
+        for hook in dispatcher.applicable(name, context, case):
             context._hook = hook
             try:
                 hook(context, *args)
@@ -374,32 +435,41 @@ def apply_to_all_dispatchers(
     strategy: st.SearchStrategy,
     container: ContainerName,
     *,
+    generation_mode: GenerationMode,
     before_generate_wrapper: Callable[[Callable], Callable] | None = None,
     filter_wrapper: Callable[[Callable], Callable] | None = None,
     map_wrapper: Callable[[Callable], Callable] | None = None,
     flatmap_wrapper: Callable[[Callable], Callable] | None = None,
 ) -> st.SearchStrategy:
-    """Apply all hooks related to the given location."""
+    """Apply all hooks related to the given location, whose values are generated in `generation_mode`."""
     wrappers = {
         "before_generate_wrapper": before_generate_wrapper,
         "filter_wrapper": filter_wrapper,
         "map_wrapper": map_wrapper,
         "flatmap_wrapper": flatmap_wrapper,
     }
-    strategy = GLOBAL_HOOK_DISPATCHER.apply_to_container(strategy, container, context, **wrappers)
-    strategy = operation.schema.hooks.apply_to_container(strategy, container, context, **wrappers)
+    target = OperationContext(operation=operation, generation_mode=generation_mode)
+    strategy = GLOBAL_HOOK_DISPATCHER.apply_to_container(strategy, container, context, target, **wrappers)
+    strategy = operation.schema.hooks.apply_to_container(strategy, container, context, target, **wrappers)
     if hooks is not None:
-        strategy = hooks.apply_to_container(strategy, container, context, **wrappers)
+        strategy = hooks.apply_to_container(strategy, container, context, target, **wrappers)
     return strategy
 
 
-def validate_filterable_hook(hook: str | Callable) -> None:
+def validate_filterable_hook(hook: str | Callable, filter_set: FilterSet) -> None:
     if callable(hook):
         name = hook.__name__
     else:
         name = hook
     if name in ("before_process_path", "before_load_schema", "after_load_schema", "setup", "teardown"):
         raise ValueError(f"Filters are not applicable to this hook: `{name}`")
+    # These hooks receive no single case or generated value to take the mode from.
+    if filter_set.has_generation_mode_filter() and name in (
+        "before_init_operation",
+        "before_add_examples",
+        "before_generate_case",
+    ):
+        raise ValueError(f"The `generation_mode` filter is not applicable to this hook: `{name}`")
 
 
 # Hook spec definitions live in `hook_specs`; importing the module triggers registration.
@@ -495,7 +565,7 @@ def dispatch_before_call(
 ) -> None:
     name = "before_call"
     for dispatcher in dispatchers:
-        for hook in dispatcher.applicable(name, context):
+        for hook in dispatcher.applicable(name, context, case):
             context._hook = hook
             try:
                 # Support both `def before_call(ctx, case, kwargs)` and `def before_call(ctx, case, **kwargs)`.
@@ -508,7 +578,7 @@ def dispatch_before_call(
 
 
 def dispatch_after_call(*dispatchers: HookDispatcher, context: HookContext, case: Case, response: Response) -> None:
-    _dispatch_to_all("after_call", dispatchers, context, case, response)
+    _dispatch_to_all("after_call", dispatchers, context, case, response, case=case)
 
 
 def dispatch_classify_call_outcome(schema: SchemaMetadata, case: Case, response: Response) -> CallOutcome | None:
@@ -516,7 +586,7 @@ def dispatch_classify_call_outcome(schema: SchemaMetadata, case: Case, response:
     name = "classify_call_outcome"
     context = HookContext(operation=case.operation)
     for dispatcher in schema_hook_dispatchers(schema):
-        for hook in dispatcher.applicable(name, context):
+        for hook in dispatcher.applicable(name, context, case):
             context._hook = hook
             try:
                 outcome = hook(context, case, response)
@@ -530,7 +600,7 @@ def dispatch_classify_call_outcome(schema: SchemaMetadata, case: Case, response:
 def dispatch_after_network_error(
     *dispatchers: HookDispatcher, context: HookContext, case: Case, request: requests.PreparedRequest
 ) -> None:
-    _dispatch_to_all("after_network_error", dispatchers, context, case, request)
+    _dispatch_to_all("after_network_error", dispatchers, context, case, request, case=case)
 
 
 def should_keep_failure(failure: Failure, case: Case, response: Response) -> bool:
@@ -541,7 +611,7 @@ def should_keep_failure(failure: Failure, case: Case, response: Response) -> boo
         return True
     context = HookContext(operation=case.operation)
     for dispatcher in dispatchers:
-        for hook in dispatcher.applicable(name, context):
+        for hook in dispatcher.applicable(name, context, case):
             context._hook = hook
             try:
                 if not hook(context, failure, case, response):
@@ -558,7 +628,7 @@ def dispatch_after_validate(
     response: Response,
     results: list[CheckResult],
 ) -> None:
-    _dispatch_to_all("after_validate", dispatchers, context, case, response, results)
+    _dispatch_to_all("after_validate", dispatchers, context, case, response, results, case=case)
 
 
 def hook(hook: str | Callable) -> Callable:

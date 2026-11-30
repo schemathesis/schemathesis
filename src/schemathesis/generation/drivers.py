@@ -69,10 +69,10 @@ def _apply_filter_and_map_hooks(
 ) -> Case | None:
     """Run `filter_case` then `map_case` per dispatcher in turn; return `None` when filtered out."""
     for dispatcher in dispatchers:
-        for hook in dispatcher.applicable("filter_case", hook_context):
+        for hook in dispatcher.applicable("filter_case", hook_context, case):
             if not hook(hook_context, case):
                 return None
-        for hook in dispatcher.applicable("map_case", hook_context):
+        for hook in dispatcher.applicable("map_case", hook_context, case):
             case = hook(hook_context, case)
     return case
 
