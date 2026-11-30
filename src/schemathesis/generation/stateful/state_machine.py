@@ -310,7 +310,7 @@ class APIStateMachine(RuleBasedStateMachine):
 
     # Hypothesis memoizes the base method with `lru_cache`; this one caches on the class instead.
     @classmethod
-    def _to_test_case(cls) -> type:  # type: ignore[override]
+    def _to_test_case(cls) -> type:  # type: ignore[override,unused-ignore]
         # Memoized on the class itself: Hypothesis reads `TestCase` whenever it instantiates a machine,
         # and a process-wide cache would keep every state machine class alive.
         cached = cls.__dict__.get("_test_case_class")
