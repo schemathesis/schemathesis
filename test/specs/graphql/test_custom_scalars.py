@@ -2,7 +2,6 @@ import re
 
 import pytest
 from _pytest.main import ExitCode
-from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 import schemathesis
@@ -112,13 +111,11 @@ def test_invalid_strategy(name, value, expected):
 def test_unsupported_scalar_points_at_the_registration_api(ctx):
     schema = ctx.graphql.load_sdl(UNSUPPORTED_SCALAR_SDL)
 
-    @given(schema["Query"]["search"].as_strategy())
-    @settings(max_examples=1, suppress_health_check=list(HealthCheck), database=None)
-    def test(case):
-        pass
-
     with pytest.raises(UnknownScalar) as exc:
-        test()
+
+        @run_given(schema["Query"]["search"].as_strategy(), max_examples=1)
+        def test(case):
+            pass
 
     assert str(exc.value) == (
         "Scalar 'FooBar' is not supported. "
@@ -135,13 +132,11 @@ def test_unsupported_scalar_is_not_reported_as_impossible_negative(ctx, modes):
     schema = ctx.graphql.load_sdl(UNSUPPORTED_SCALAR_SDL)
     schema.config.generation.update(modes=modes)
 
-    @given(schema["Query"]["search"].as_strategy(generation_mode=GenerationMode.NEGATIVE))
-    @settings(max_examples=10, suppress_health_check=list(HealthCheck), database=None)
-    def test(case):
-        pass
-
     with pytest.raises(UnknownScalar, match="Scalar 'FooBar' is not supported"):
-        test()
+
+        @run_given(schema["Query"]["search"].as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=10)
+        def test(case):
+            pass
 
 
 @pytest.mark.parametrize(

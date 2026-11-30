@@ -376,8 +376,8 @@ def test_audit_schema_filters_uncovered_keywords_under_errored_operations(ctx):
                 "post": {
                     "parameters": [
                         {
-                            "in": "query",
                             "name": "filter",
+                            "in": "query",
                             "required": True,
                             "schema": {"$ref": "#/components/schemas/Missing"},
                         }

@@ -5,7 +5,7 @@ import re
 import jsonschema_rs
 import pytest
 from flask import Flask, jsonify, request
-from hypothesis import HealthCheck, assume, given, settings
+from hypothesis import assume
 from hypothesis.errors import FailedHealthCheck, NoSuchExample, Unsatisfiable
 
 import schemathesis
@@ -200,8 +200,8 @@ def _assert_parameter(schema, schema_spec, location, expected=None):
             if expected is not None
             else [
                 {
-                    "in": location,
                     "name": "api_key",
+                    "in": location,
                     "type": "string",
                     "required": True,
                     ORIGINAL_SECURITY_TYPE_KEY: "apiKey",
@@ -215,8 +215,8 @@ def _assert_parameter(schema, schema_spec, location, expected=None):
             if expected is not None
             else [
                 {
-                    "in": location,
                     "name": "api_key",
+                    "in": location,
                     "schema": {"type": "string"},
                     "required": True,
                     ORIGINAL_SECURITY_TYPE_KEY: "apiKey",
@@ -349,12 +349,9 @@ def test_date_deserializing(ctx):
     )
     schema = schemathesis.openapi.from_path(str(schema_path))
 
-    @given(case=schema["/teapot"]["GET"].as_strategy())
-    @settings(suppress_health_check=[HealthCheck.filter_too_much])
+    @run_given(case=schema["/teapot"]["GET"].as_strategy(), max_examples=100)
     def test(case):
         assert isinstance(case.query["key"], str)
-
-    test()
 
 
 def test_nullable_body_behind_a_reference(ctx):
@@ -365,8 +362,8 @@ def test_nullable_body_behind_a_reference(ctx):
         },
         parameters={
             "Foo": {
-                "in": "body",
                 "name": "payload",
+                "in": "body",
                 "required": True,
                 "schema": {"type": "string"},
                 "x-nullable": True,
@@ -375,8 +372,8 @@ def test_nullable_body_behind_a_reference(ctx):
     )
     # The definition stays in its Open API form.
     assert operation.body[0].definition == {
-        "in": "body",
         "name": "payload",
+        "in": "body",
         "required": True,
         "schema": {"type": "string"},
         "x-nullable": True,
@@ -628,7 +625,7 @@ def _keys(value):
             "2.0",
             {
                 "parameters": [
-                    {"in": "body", "name": "body", "required": True, "schema": {"$ref": "#/definitions/Resource"}}
+                    {"name": "body", "in": "body", "required": True, "schema": {"$ref": "#/definitions/Resource"}}
                 ]
             },
             None,
@@ -683,8 +680,8 @@ def test_read_only_property_under_malformed_required_is_reported_as_schema_error
         {
             "parameters": [
                 {
-                    "in": "body",
                     "name": "body",
+                    "in": "body",
                     "required": True,
                     "schema": {"$ref": "#/definitions/Resource"} if behind_ref else resource,
                 }
@@ -774,20 +771,18 @@ def test_read_only_property_is_sent_where_another_media_type_keeps_it_writable(c
 @pytest.mark.parametrize("location", ["path", "query", "header", "cookie"])
 def test_missing_content_and_schema(ctx, location):
     operation = ctx.openapi.load_operation(
-        "GET /foo", {"parameters": [{"in": location, "name": "X-Foo", "required": True}]}
+        "GET /foo", {"parameters": [{"name": "X-Foo", "in": location, "required": True}]}
     )
-
-    @given(operation.as_strategy())
-    @settings(max_examples=1)
-    def test(case):
-        pass
 
     with pytest.raises(
         InvalidSchema,
         match=f"Can not generate data for {location} parameter `X-Foo`! "
         "It should have either `schema` or `content` keywords defined",
     ):
-        test()
+
+        @run_given(operation.as_strategy(), max_examples=1)
+        def test(case):
+            pass
 
 
 @pytest.mark.parametrize(
@@ -804,14 +799,13 @@ def test_empty_parameter_content(ctx, version, location):
         version=version,
     )
 
-    @given(case=operation.as_strategy())
-    @settings(max_examples=1)
-    def test(case):
-        pass
-
     message = f"Can not generate data for {location} parameter `q`! Its `content` must contain exactly one entry"
     with pytest.raises(InvalidSchema, match=message):
-        test()
+
+        @run_given(case=operation.as_strategy(), max_examples=1)
+        def test(case):
+            pass
+
     with pytest.raises(InvalidSchema, match=message):
         operation.get_strategies_from_examples()
 
@@ -838,13 +832,11 @@ def test_non_object_parameter_schema(ctx, parameter, message):
         },
     )
 
-    @given(case=operation.as_strategy())
-    @settings(max_examples=1)
-    def test(case):
-        pass
-
     with pytest.raises(InvalidSchema, match=re.escape(message)):
-        test()
+
+        @run_given(case=operation.as_strategy(), max_examples=1)
+        def test(case):
+            pass
 
 
 def test_content_parameter_without_schema_takes_any_value(ctx):
@@ -1050,14 +1042,12 @@ def test_request_body_with_boolean_true_schema(ctx, cli, snapshot_cli):
     def test_positive(case):
         assert case.body is not NOT_SET
 
-    @given(case=operation.as_strategy(GenerationMode.NEGATIVE))
-    @settings(max_examples=1, suppress_health_check=list(HealthCheck))
-    def test_negative(case):
-        pass
-
     # A schema that accepts everything has no negative values.
     with pytest.raises((Unsatisfiable, FailedHealthCheck)):
-        test_negative()
+
+        @run_given(case=operation.as_strategy(GenerationMode.NEGATIVE), max_examples=1)
+        def test_negative(case):
+            pass
 
     app = ctx.openapi.make_flask_app(paths, version="3.1.0")
 
@@ -1162,7 +1152,7 @@ def test_non_string_parameter_name(ctx):
     operation = ctx.openapi.load_operation(
         "GET /foo",
         {
-            "parameters": [{"in": "query", "name": True, "required": True, "schema": {"type": "string"}}],
+            "parameters": [{"name": True, "in": "query", "required": True, "schema": {"type": "string"}}],
         },
     )
 
@@ -1182,7 +1172,7 @@ def test_non_string_property_name(ctx, location, mode):
         "additionalProperties": False,
     }
     if location == "query":
-        definition = {"parameters": [{"in": "query", "name": "key", "required": True, "schema": object_schema}]}
+        definition = {"parameters": [{"name": "key", "in": "query", "required": True, "schema": object_schema}]}
     else:
         definition = {
             "requestBody": ctx.openapi.request_body(object_schema),
@@ -1230,7 +1220,7 @@ def test_non_string_path_parameter_name_recovered_from_template(ctx):
         "GET /foo/{on}",
         {
             "parameters": [
-                {"in": "path", "name": True, "required": True, "schema": {"type": "string", "enum": ["ALPHA"]}}
+                {"name": True, "in": "path", "required": True, "schema": {"type": "string", "enum": ["ALPHA"]}}
             ],
         },
     )
@@ -1246,7 +1236,7 @@ def test_path_parameter_name_with_format_syntax_characters(ctx, name):
     operation = ctx.openapi.load_operation(
         f"GET /p/{{{name}}}",
         {
-            "parameters": [{"in": "path", "name": name, "required": True, "schema": {"type": "string", "enum": ["v"]}}],
+            "parameters": [{"name": name, "in": "path", "required": True, "schema": {"type": "string", "enum": ["v"]}}],
         },
     )
 
@@ -1272,7 +1262,7 @@ def test_non_string_path_parameter_name_kept_when_placeholders_are_ambiguous(ctx
         "GET /foo/{on}/{off}",
         {
             "parameters": [
-                {"in": "path", "name": True, "required": True, "schema": {"type": "string", "enum": ["ALPHA"]}}
+                {"name": True, "in": "path", "required": True, "schema": {"type": "string", "enum": ["ALPHA"]}}
             ],
         },
     )
@@ -1284,14 +1274,14 @@ def test_non_string_path_parameter_name_kept_when_placeholders_are_ambiguous(ctx
     [
         pytest.param(
             "3.0.2",
-            {"in": "query", "name": "Action", "schema": {"type": "string"}},
-            {"in": "query", "name": "Action", "required": True, "schema": {"type": "string", "enum": ["CancelJob"]}},
+            {"name": "Action", "in": "query", "schema": {"type": "string"}},
+            {"name": "Action", "in": "query", "required": True, "schema": {"type": "string", "enum": ["CancelJob"]}},
             id="openapi-3",
         ),
         pytest.param(
             "2.0",
-            {"in": "query", "name": "Action", "type": "string"},
-            {"in": "query", "name": "Action", "required": True, "type": "string", "enum": ["CancelJob"]},
+            {"name": "Action", "in": "query", "type": "string"},
+            {"name": "Action", "in": "query", "required": True, "type": "string", "enum": ["CancelJob"]},
             id="swagger-2",
         ),
     ],
@@ -1320,14 +1310,14 @@ def test_operation_parameter_overrides_path_item_parameter(ctx, version, path_it
     [
         pytest.param(
             "3.0.2",
-            {"in": "query", "name": "Action", "required": True, "schema": {"type": "string"}},
-            {"in": "query", "name": "Action", "schema": {"type": "string", "enum": ["CancelJob"]}},
+            {"name": "Action", "in": "query", "required": True, "schema": {"type": "string"}},
+            {"name": "Action", "in": "query", "schema": {"type": "string", "enum": ["CancelJob"]}},
             id="openapi-3",
         ),
         pytest.param(
             "2.0",
-            {"in": "query", "name": "Action", "required": True, "type": "string"},
-            {"in": "query", "name": "Action", "type": "string", "enum": ["CancelJob"]},
+            {"name": "Action", "in": "query", "required": True, "type": "string"},
+            {"name": "Action", "in": "query", "type": "string", "enum": ["CancelJob"]},
             id="swagger-2",
         ),
     ],

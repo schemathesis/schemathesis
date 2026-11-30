@@ -62,8 +62,8 @@ def test_resolving_multiple_files(ctx):
                     "parameters": [
                         {
                             "schema": {"$ref": "test/data/petstore_v2.yaml#/definitions/User"},
-                            "in": "body",
                             "name": "user",
+                            "in": "body",
                             "required": True,
                         }
                     ],
@@ -80,8 +80,8 @@ def test_resolving_multiple_files(ctx):
     body = schema["/teapot"]["post"].body[0]
     assert body.media_type == "application/json"
     assert body.definition == {
-        "in": "body",
         "name": "user",
+        "in": "body",
         "required": True,
         "schema": {
             "type": "object",
@@ -180,7 +180,7 @@ def test_invalid_parameter_schema_type(ctx):
         {
             "/users": {
                 "get": {
-                    "parameters": [{"in": "query", "name": "filter", "schema": ["invalid", "list"]}],
+                    "parameters": [{"name": "filter", "in": "query", "schema": ["invalid", "list"]}],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

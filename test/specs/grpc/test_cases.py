@@ -5,7 +5,6 @@ import re
 import sys
 
 import pytest
-from hypothesis import HealthCheck, given, settings
 
 import schemathesis
 from schemathesis.config import SchemathesisWarning
@@ -330,13 +329,11 @@ def test_negative_only_skips(schema):
     schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
     strategy = schema["types.Types"]["Edition"].as_strategy(generation_mode=GenerationMode.NEGATIVE)
 
-    @given(strategy)
-    @settings(max_examples=1, suppress_health_check=list(HealthCheck))
-    def test(case):
-        pass
-
     with pytest.raises(SkipTest, match="Negative test cases are not available for gRPC operations"):
-        test()
+
+        @run_given(strategy, max_examples=1)
+        def test(case):
+            pass
 
 
 def test_negative_falls_back_to_positive(schema):

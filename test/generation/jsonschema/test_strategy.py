@@ -6,7 +6,7 @@ from fractions import Fraction
 
 import jsonschema_rs
 import pytest
-from hypothesis import HealthCheck, Phase, assume, find, given, settings
+from hypothesis import Phase, assume, find, settings
 from hypothesis import strategies as st
 from hypothesis.errors import InvalidArgument, NoSuchExample, Unsatisfiable
 from hypothesis.internal.observability import with_observability_callback
@@ -52,15 +52,13 @@ def test_properties_no_value_satisfies_never_discard_draws():
     built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
     statuses = []
 
-    @given(built)
-    @settings(max_examples=100, database=None, derandomize=True, phases=[Phase.generate], deadline=None)
-    def test(value):
-        pass
-
     with with_observability_callback(
         lambda observation: statuses.append(observation.status) if observation.type == "test_case" else None
     ):
-        test()
+
+        @run_given(built, max_examples=100, derandomize=True, phases=[Phase.generate])
+        def test(value):
+            pass
 
     assert set(statuses) == {"passed"}
 
@@ -1216,17 +1214,16 @@ def test_barred_cycle_admits_nothing():
         "$defs": {"node": {"not": {"allOf": [{"type": "object"}, {"$ref": "#/$defs/node"}]}}},
     }
 
-    @given(
-        make_positive_strategy(
-            schema, "test", ParameterLocation.BODY, None, GenerationConfig(), jsonschema_rs.Draft202012Validator
-        )
-    )
-    @settings(max_examples=25, deadline=None, suppress_health_check=list(HealthCheck), database=None)
-    def test(value):
-        raise AssertionError(value)
-
     with pytest.raises(Unsatisfiable):
-        test()
+
+        @run_given(
+            make_positive_strategy(
+                schema, "test", ParameterLocation.BODY, None, GenerationConfig(), jsonschema_rs.Draft202012Validator
+            ),
+            max_examples=25,
+        )
+        def test(value):
+            raise AssertionError(value)
 
 
 @pytest.mark.parametrize(
@@ -1269,13 +1266,11 @@ def test_canonical_contains_conflicting_formats_never_unsound():
     built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
     is_valid = jsonschema_rs.Draft202012Validator(schema, validate_formats=True).is_valid
 
-    @given(built)
-    @settings(max_examples=25, deadline=None, suppress_health_check=list(HealthCheck))
-    def test(value):
-        assert is_valid(value), value
-
     with pytest.raises(Unsatisfiable):
-        test()
+
+        @run_given(built, max_examples=25)
+        def test(value):
+            assert is_valid(value), value
 
 
 def test_canonical_conflicting_formats_never_unsound():
@@ -1284,13 +1279,11 @@ def test_canonical_conflicting_formats_never_unsound():
     built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
     is_valid = jsonschema_rs.Draft202012Validator(schema, validate_formats=True).is_valid
 
-    @given(built)
-    @settings(max_examples=25, deadline=None, suppress_health_check=list(HealthCheck))
-    def test(value):
-        assert is_valid(value), value
-
     with pytest.raises(Unsatisfiable):
-        test()
+
+        @run_given(built, max_examples=25)
+        def test(value):
+            assert is_valid(value), value
 
 
 @pytest.mark.parametrize(
@@ -1567,14 +1560,11 @@ def test_canonical_recursion_never_abandons_draws_at_max_depth(node):
     built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
     statistics = []
 
-    # One draw in a hundred can run past the depth limit.
-    @given(built)
-    @settings(max_examples=100, database=None, derandomize=True, phases=[Phase.generate], deadline=None)
-    def test(value):
-        pass
-
     with collector.with_value(statistics.append):
-        test()
+        # One draw in a hundred can run past the depth limit.
+        @run_given(built, max_examples=100, derandomize=True, phases=[Phase.generate])
+        def test(value):
+            pass
 
     events = {
         event for stats in statistics for case in stats["generate-phase"]["test-cases"] for event in case["events"]
@@ -2637,13 +2627,7 @@ def assert_generation_is_sound(
 ):
     validated = 0
 
-    @given(schema=schemas, data=st.data())
-    @settings(
-        max_examples=max_examples,
-        deadline=None,
-        database=None,
-        suppress_health_check=[HealthCheck.filter_too_much, HealthCheck.too_slow, HealthCheck.data_too_large],
-    )
+    @run_given(schema=schemas, data=st.data(), max_examples=max_examples)
     def test(schema, data):
         nonlocal validated
         try:
@@ -2667,7 +2651,6 @@ def assert_generation_is_sound(
         assert is_valid(value), (schema, value)
         validated += 1
 
-    test()
     # Schemas that never reach the assertion would leave the run green and empty.
     assert validated > floor, validated
 

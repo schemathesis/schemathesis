@@ -413,14 +413,13 @@ def test_accepts_any_auth_if_explicit_is_present(ignores_auth, expected):
 
     schema = schemathesis.openapi.from_asgi("/openapi.json", app)
 
-    @given(case=schema["/"]["GET"].as_strategy())
-    @settings(max_examples=3, phases=[Phase.generate])
-    def test(case):
-        client = ASGIClient(app)
-        case.call_and_validate(session=client, headers={"x-api-key": "INCORRECT"})
-
     with pytest.raises(FailureGroup) as exc:
-        test()
+
+        @run_given(case=schema["/"]["GET"].as_strategy(), max_examples=3, phases=[Phase.generate])
+        def test(case):
+            client = ASGIClient(app)
+            case.call_and_validate(session=client, headers={"x-api-key": "INCORRECT"})
+
     assert str(exc.value.exceptions[0]).startswith(expected)
 
 
@@ -684,14 +683,13 @@ def test_accepts_any_well_formed_bearer_token():
 
     schema = schemathesis.openapi.from_asgi("/openapi.json", app)
 
-    @given(case=schema["/"]["GET"].as_strategy())
-    @settings(max_examples=3, phases=[Phase.generate])
-    def test(case):
-        client = ASGIClient(app)
-        case.call_and_validate(session=client, headers={"Authorization": "Bearer secret"})
-
     with pytest.raises(FailureGroup) as exc:
-        test()
+
+        @run_given(case=schema["/"]["GET"].as_strategy(), max_examples=3, phases=[Phase.generate])
+        def test(case):
+            client = ASGIClient(app)
+            case.call_and_validate(session=client, headers={"Authorization": "Bearer secret"})
+
     assert str(exc.value.exceptions[0]).startswith("API accepts invalid authentication")
 
 

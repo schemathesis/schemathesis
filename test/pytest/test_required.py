@@ -23,8 +23,8 @@ def test_(request, case):
                 "post": {
                     "parameters": [
                         {
-                            "in": "body",
                             "name": "object",
+                            "in": "body",
                             "required": True,
                             "schema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "integer"}}},
                         }
@@ -50,7 +50,7 @@ def test_(request, case):
     assert case.path == "/users"
     assert case.method == "GET"
 """,
-        **as_param({"in": "query", "name": "key", "required": False, "type": "string"}),
+        **as_param({"name": "key", "in": "query", "required": False, "type": "string"}),
         generation_modes=[GenerationMode.POSITIVE],
     )
     result = testdir.runpytest("-v", "-s")
@@ -61,9 +61,9 @@ def test_(request, case):
 @pytest.mark.parametrize(
     ("version", "param"),
     [
-        ("2.0", {"in": "query", "name": "key", "type": "string"}),
-        ("2.0", {"in": "body", "name": "body", "schema": {"type": "string"}}),
-        ("3.0.2", {"in": "query", "name": "key", "schema": {"type": "string"}}),
+        ("2.0", {"name": "key", "in": "query", "type": "string"}),
+        ("2.0", {"name": "body", "in": "body", "schema": {"type": "string"}}),
+        ("3.0.2", {"name": "key", "in": "query", "schema": {"type": "string"}}),
         ("3.0.2", {"content": {"application/json": {"schema": {"type": "string"}}}}),
     ],
 )

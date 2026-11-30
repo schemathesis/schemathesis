@@ -866,8 +866,8 @@ def test_schema_errors(cli, ctx, snapshot_cli, version):
                 "post": {
                     "parameters": [
                         {
-                            "in": "header",
                             "name": "h",
+                            "in": "header",
                             "schema": {
                                 "$ref": "#/components/schemas/S",
                                 "type": "invalid",
@@ -879,7 +879,7 @@ def test_schema_errors(cli, ctx, snapshot_cli, version):
             },
             "/ref-to-non-schema": {
                 "get": {
-                    "parameters": [{"in": "query", "name": "q", "schema": {"$ref": "#/info/title"}}],
+                    "parameters": [{"name": "q", "in": "query", "schema": {"$ref": "#/info/title"}}],
                     "responses": {"default": {"description": "Ok"}},
                 }
             },
@@ -1425,8 +1425,8 @@ def test_multiple_files_schema(ctx, cli, hypothesis_max_examples):
                         {
                             # The CLI runs from another working directory, so the `$ref` uses an absolute URI.
                             "schema": {"$ref": urljoin(uri, "data/petstore_v2.yaml#/definitions/Pet")},
-                            "in": "body",
                             "name": "user",
+                            "in": "body",
                             "required": True,
                         }
                     ],
@@ -2007,7 +2007,7 @@ def _urlencoded_operation(version, schema):
     if version == "2.0":
         return {
             "consumes": ["application/x-www-form-urlencoded"],
-            "parameters": [{"in": "body", "name": "body", "required": True, "schema": schema}],
+            "parameters": [{"name": "body", "in": "body", "required": True, "schema": schema}],
             "responses": {"200": {"description": "OK"}},
         }
     return {
@@ -2694,7 +2694,7 @@ def test_graphql_stateful_unique_inputs(ctx, cli, snapshot_cli, factory):
 def test_missing_content_and_schema(ctx, cli, location, snapshot_cli):
     api = ctx.openapi.apps.success()
     schema_path = ctx.openapi.write_schema(
-        {"/foo": {"get": {"parameters": [{"in": location, "name": "X-Foo", "required": True}]}}}
+        {"/foo": {"get": {"parameters": [{"name": "X-Foo", "in": location, "required": True}]}}}
     )
     assert cli.run(str(schema_path), "--max-examples=1", f"--url={api.base_url}/api") == snapshot_cli
 
@@ -2752,7 +2752,7 @@ def test_explicit_example_failure_output(ctx, cli, snapshot_cli):
         {
             "/api/failure": {
                 "get": {
-                    "parameters": [{"in": "query", "name": "key", "example": "foo", "schema": {"type": "string"}}],
+                    "parameters": [{"name": "key", "in": "query", "example": "foo", "schema": {"type": "string"}}],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -2856,8 +2856,8 @@ def test_curl_with_non_printable_characters_unknown_shell(ctx, cli, snapshot_cli
                 "post": {
                     "parameters": [
                         {
-                            "in": "header",
                             "name": "X-Custom",
+                            "in": "header",
                             "schema": {"type": "string"},
                             "example": "test\x00value",
                         }
@@ -3029,8 +3029,8 @@ def test_optional_parameter_with_unresolvable_reference(ctx, cli, snapshot_cli):
                 "get": {
                     "parameters": [
                         {
-                            "in": "query",
                             "name": "filter",
+                            "in": "query",
                             "required": False,
                             "schema": {"$ref": "#/components/schemas/Missing"},
                         }
@@ -3118,7 +3118,7 @@ def test_array_form_items_tuple_in_request_body(ctx, cli, version):
     body_schema = {"$ref": f"{prefix}/Update"}
     if version == "2.0":
         route = "/api/update"
-        operation = {"parameters": [{"in": "body", "name": "body", "required": True, "schema": body_schema}]}
+        operation = {"parameters": [{"name": "body", "in": "body", "required": True, "schema": body_schema}]}
         extra = {"definitions": definitions}
     else:
         route = "/update"
@@ -3802,8 +3802,8 @@ def test_nullable_reference(ctx, cli, app_runner, snapshot_cli):
             "get": {
                 "parameters": [
                     {
-                        "in": "query",
                         "name": "q",
+                        "in": "query",
                         "schema": {
                             "$ref": "#/components/schemas/MessageStatus",
                             "nullable": True,
@@ -3840,14 +3840,14 @@ def test_reference_in_examples(ctx, cli, snapshot_cli):
             "parameters": {
                 "applicationId": {
                     "example": 0,
-                    "in": "header",
                     "name": "xd",
+                    "in": "header",
                     "schema": {},
                 },
                 "metadata": {
                     "content": {"text/plain": {"schema": {"$ref": "t"}}},
-                    "in": "header",
                     "name": "xa",
+                    "in": "header",
                 },
             }
         },
@@ -3974,14 +3974,14 @@ def test_operation_ordering(ctx, cli, app_runner, ordering_mode, expected):
             "/users/{id}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"in": "path", "name": "id", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                     "responses": {
                         "200": ctx.openapi.response({"type": "object", "properties": {"id": {"type": "integer"}}})
                     },
                 },
                 "delete": {
                     "operationId": "deleteUser",
-                    "parameters": [{"in": "path", "name": "id", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                     "responses": {"204": {"description": "No Content"}},
                 },
             },

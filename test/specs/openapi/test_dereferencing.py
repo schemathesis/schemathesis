@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from flask import Flask, jsonify
-from hypothesis import given, settings
+from hypothesis import given
 from hypothesis.errors import Unsatisfiable
 from jsonschema_rs import Draft4Validator, Draft202012Validator
 from werkzeug.exceptions import InternalServerError
@@ -440,13 +440,11 @@ def test_recursion_with_no_finite_value(ctx, definition):
     build_schema_with_recursion(raw_schema, definition)
     schema = schemathesis.openapi.from_dict(raw_schema)
 
-    @given(case=schema["/users"]["POST"].as_strategy())
-    @settings(max_examples=1, deadline=None)
-    def test(case):
-        pass
-
     with pytest.raises(Unsatisfiable):
-        test()
+
+        @run_given(case=schema["/users"]["POST"].as_strategy(), max_examples=1)
+        def test(case):
+            pass
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Fails on Windows due to recursion")
@@ -516,7 +514,7 @@ def _body_operation(ctx, schema, definitions=None):
     return ctx.openapi.load_operation(
         "POST /users",
         {
-            "parameters": [{"schema": schema, "in": "body", "name": "object", "required": True}],
+            "parameters": [{"schema": schema, "name": "object", "in": "body", "required": True}],
         },
         version="2.0",
         definitions=definitions or {},
@@ -587,7 +585,7 @@ def test_path_item_reference_is_resolved(ctx):
             "x-paths": {
                 "UsersPath": {
                     "post": {
-                        "parameters": [{"schema": {"type": "string"}, "in": "body", "name": "object", "required": True}]
+                        "parameters": [{"schema": {"type": "string"}, "name": "object", "in": "body", "required": True}]
                     }
                 }
             }
@@ -635,11 +633,11 @@ def test_nullable_enum_without_null_keeps_null_out(ctx):
 @pytest.mark.parametrize("version", ["2.0", "3.0.2"])
 def test_nullable_parameters(ctx, version, extra):
     if version == "2.0":
-        parameter = {"in": "query", "name": "id", "type": "string", "x-nullable": True, "required": True, **extra}
+        parameter = {"name": "id", "in": "query", "type": "string", "x-nullable": True, "required": True, **extra}
     else:
         parameter = {
-            "in": "query",
             "name": "id",
+            "in": "query",
             "schema": {"type": "string", "nullable": True, **extra},
             "required": True,
         }
@@ -767,8 +765,8 @@ REFERENCE_TO_PARAM = {
             "parameters": [
                 {
                     "schema": {"$ref": "#/components/parameters/key"},
-                    "in": "query",
                     "name": "key",
+                    "in": "query",
                     "required": True,
                 }
             ],
@@ -1262,7 +1260,7 @@ def test_bundling_cache_with_shared_references(ctx):
             "/items": {
                 "put": {
                     "parameters": [
-                        {"in": "path", "name": "key", "type": "string"},
+                        {"name": "key", "in": "path", "type": "string"},
                         {"in": "body", "schema": {"$ref": "#/definitions/Connection"}},
                     ]
                 }
@@ -1316,18 +1314,13 @@ def test_bundling_cache_returns_independent_copies(ctx):
     op1 = ops[0].ok()
     op2 = ops[1].ok()
 
-    @given(case=op1.as_strategy())
-    @settings(max_examples=1)
+    @run_given(case=op1.as_strategy(), max_examples=1)
     def test1(case):
         pass
 
-    @given(case=op2.as_strategy())
-    @settings(max_examples=1)
+    @run_given(case=op2.as_strategy(), max_examples=1)
     def test2(case):
         pass
-
-    test1()
-    test2()
 
 
 def test_nested_external_refs_with_relative_paths(ctx):

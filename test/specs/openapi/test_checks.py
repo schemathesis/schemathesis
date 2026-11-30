@@ -195,13 +195,13 @@ def sample_paths():
             "post": {
                 "parameters": [
                     {
-                        "in": "query",
                         "name": "key",
+                        "in": "query",
                         "schema": {"type": "integer", "minimum": 5},
                     },
                     {
-                        "in": "header",
                         "name": "X-Key",
+                        "in": "header",
                         "schema": {"type": "integer", "minimum": 5},
                     },
                 ]
@@ -390,9 +390,9 @@ def _coverage_negative_metadata(parameter, location):
 
 
 _TAG_AND_LIMIT_PARAMETERS = [
-    {"in": "query", "name": "tag", "schema": {"type": "array", "items": {"type": "string"}}},
-    {"in": "query", "name": "limit", "schema": {"type": "integer"}},
-    {"in": "header", "name": "X-Limit", "schema": {"type": "integer"}},
+    {"name": "tag", "in": "query", "schema": {"type": "array", "items": {"type": "string"}}},
+    {"name": "limit", "in": "query", "schema": {"type": "integer"}},
+    {"name": "X-Limit", "in": "header", "schema": {"type": "integer"}},
 ]
 
 
@@ -436,7 +436,7 @@ _TAG_AND_LIMIT_PARAMETERS = [
             id="invalid-header-after-array-query",
         ),
         pytest.param(
-            [{"in": "query", "name": "title", "schema": {"type": "string"}}],
+            [{"name": "title", "in": "query", "schema": {"type": "string"}}],
             {
                 "query": {"title": "null", "unknown": "x"},
                 "_meta": build_metadata(
@@ -449,7 +449,7 @@ _TAG_AND_LIMIT_PARAMETERS = [
             id="null-text-for-string",
         ),
         pytest.param(
-            [{"in": "query", "name": "page", "schema": {"type": "integer", "nullable": True}}],
+            [{"name": "page", "in": "query", "schema": {"type": "integer", "nullable": True}}],
             {
                 "query": {"page": "null", "unknown": "x"},
                 "_meta": build_metadata(
@@ -475,7 +475,7 @@ _TAG_AND_LIMIT_PARAMETERS = [
             id="required-array-sent-as-nothing",
         ),
         pytest.param(
-            [{"in": "query", "name": "filter", "schema": {"type": "object"}}],
+            [{"name": "filter", "in": "query", "schema": {"type": "object"}}],
             {
                 "query": {"filter": "abc"},
                 "_meta": build_metadata(
@@ -501,8 +501,8 @@ def test_has_only_additional_properties_with_large_quantifier_pattern(ctx):
         {
             "parameters": [
                 {
-                    "in": "query",
                     "name": "key",
+                    "in": "query",
                     "schema": {
                         "type": "string",
                         "pattern": "^.{1,262144}$",
@@ -523,7 +523,7 @@ def _boolean_parameter_case(ctx, location, value):
         "GET /test",
         {
             "parameters": [
-                {"in": location.value, "name": "flag", "required": True, "schema": {"type": "boolean"}},
+                {"name": "flag", "in": location.value, "required": True, "schema": {"type": "boolean"}},
             ]
         },
     )
@@ -640,7 +640,7 @@ def test_negative_data_rejection_ignores_extras_next_to_allow_empty_value_string
         "GET /test",
         {
             "parameters": [
-                {"in": "query", "name": "title", "allowEmptyValue": True, "schema": {"type": "string"}},
+                {"name": "title", "in": "query", "allowEmptyValue": True, "schema": {"type": "string"}},
             ]
         },
     )
@@ -663,8 +663,8 @@ def _array_query_case(ctx, query, mutation, phase):
         {
             "parameters": [
                 {
-                    "in": "query",
                     "name": "tag",
+                    "in": "query",
                     "required": True,
                     "style": "form",
                     "explode": True,
@@ -711,8 +711,8 @@ def test_negative_data_rejection_reports_scalar_query_mutation_beside_array_para
         "GET /tags",
         {
             "parameters": [
-                {"in": "query", "name": "tag", "schema": {"type": "array", "items": {"type": "string"}}},
-                {"in": "query", "name": "limit", "schema": {"type": "integer"}},
+                {"name": "tag", "in": "query", "schema": {"type": "array", "items": {"type": "string"}}},
+                {"name": "limit", "in": "query", "schema": {"type": "integer"}},
             ]
         },
     )
@@ -1074,8 +1074,8 @@ def _wire_identical_schema(ctx, header_schema, **kwargs):
             "/test": {
                 "post": {
                     "parameters": [
-                        {"in": "query", "name": "key", "schema": {"type": "integer", "minimum": 5}},
-                        {"in": "header", "name": "X-Other", "schema": header_schema},
+                        {"name": "key", "in": "query", "schema": {"type": "integer", "minimum": 5}},
+                        {"name": "X-Other", "in": "header", "schema": header_schema},
                     ]
                 }
             }
@@ -1128,8 +1128,8 @@ def test_negative_data_rejection_ignores_repeated_query_value_with_unreadable_sc
         "GET /items/{id}",
         {
             "parameters": [
-                {"in": "path", "name": "id", "required": True, "schema": {"type": "string"}},
-                {"in": "query", "name": "key", "schema": {"type": "integer", "multipleOf": 0}},
+                {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}},
+                {"name": "key", "in": "query", "schema": {"type": "integer", "multipleOf": 0}},
             ]
         },
     )
@@ -1169,7 +1169,7 @@ def test_negative_data_rejection_names_no_parameters_when_several_locations_are_
 def test_negative_data_rejection_ignores_headers_on_operation_without_header_parameters(ctx, response_factory):
     operation = ctx.openapi.load_operation(
         "GET /items/{id}",
-        {"parameters": [{"in": "path", "name": "id", "required": True, "schema": {"type": "string"}}]},
+        {"parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}]},
     )
     case = operation.Case(
         _meta=build_metadata(
@@ -1190,9 +1190,9 @@ def path_and_query_schema(ctx):
             "/items/{id}": {
                 "get": {
                     "parameters": [
-                        {"in": "path", "name": "id", "required": True, "schema": {"type": "integer", "minimum": 1}},
-                        {"in": "query", "name": "key", "required": True, "schema": {"type": "integer", "minimum": 1}},
-                        {"in": "header", "name": "X-Key", "required": True, "schema": {"type": "integer"}},
+                        {"name": "id", "in": "path", "required": True, "schema": {"type": "integer", "minimum": 1}},
+                        {"name": "key", "in": "query", "required": True, "schema": {"type": "integer", "minimum": 1}},
+                        {"name": "X-Key", "in": "header", "required": True, "schema": {"type": "integer"}},
                     ]
                 }
             }
@@ -1268,7 +1268,7 @@ def test_negative_data_rejection_reports_type_mutations_of_wrapped_scalar_query(
         {
             "/thumb": {
                 "get": {
-                    "parameters": [{"in": "query", "name": name, **extra} for name, extra in parameters.items()],
+                    "parameters": [{"name": name, "in": "query", **extra} for name, extra in parameters.items()],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1323,7 +1323,7 @@ def test_negative_data_rejection_ignores_path_type_mutation_with_valid_wire_text
         {
             "/items/{id}": {
                 "get": {
-                    "parameters": [{"in": "path", "name": "id", "required": True, "schema": path_schema}],
+                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": path_schema}],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1343,7 +1343,7 @@ def test_negative_data_rejection_reports_type_mutation_of_query_parameter(ctx, r
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [{"in": "query", "name": "id", "required": True, "schema": {"type": "integer"}}],
+            "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}],
         },
     )
     case = operation.Case(
@@ -1415,7 +1415,7 @@ def test_negative_data_rejection_validates_serialized_query(ctx, response_factor
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [{"in": "query", "name": "value", "required": False, **parameter}],
+            "parameters": [{"name": "value", "in": "query", "required": False, **parameter}],
         },
     )
     case = operation.Case(
@@ -1435,7 +1435,7 @@ def test_negative_data_rejection_blank_numeric_query(ctx, response_factory, decl
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [{"in": "query", "name": "year", "required": required, "schema": {"type": declared_type}}],
+            "parameters": [{"name": "year", "in": "query", "required": required, "schema": {"type": declared_type}}],
         },
     )
     case = operation.Case(
@@ -1474,10 +1474,10 @@ def test_negative_data_rejection_validates_query_and_headers_as_sent(ctx, respon
         "GET /items",
         {
             "parameters": [
-                {"in": "query", "name": "flag", "schema": {"type": "boolean"}},
-                {"in": "query", "name": "title", "required": True, "schema": {"type": "string"}},
-                {"in": "query", "name": "limit", "schema": {"type": "integer"}},
-                {"in": "header", "name": "X-Mode", "schema": {"type": "string", "maxLength": 2}},
+                {"name": "flag", "in": "query", "schema": {"type": "boolean"}},
+                {"name": "title", "in": "query", "required": True, "schema": {"type": "string"}},
+                {"name": "limit", "in": "query", "schema": {"type": "integer"}},
+                {"name": "X-Mode", "in": "header", "schema": {"type": "string", "maxLength": 2}},
             ],
         },
     )
@@ -1542,14 +1542,14 @@ def _additional_properties_mutation(location, path, pointer, parameter=None):
     ("parameter", "path", "pointer"),
     [
         (
-            {"in": "query", "name": "fields", "style": "deepObject", "explode": True, "schema": DEEP_OBJECT_FIELDS},
+            {"name": "fields", "in": "query", "style": "deepObject", "explode": True, "schema": DEEP_OBJECT_FIELDS},
             ("fields",),
             "/properties/fields",
         ),
         (
             {
-                "in": "query",
                 "name": "fields",
+                "in": "query",
                 "style": "deepObject",
                 "explode": True,
                 "schema": {"$ref": "#/components/schemas/Fields"},
@@ -1559,8 +1559,8 @@ def _additional_properties_mutation(location, path, pointer, parameter=None):
         ),
         (
             {
-                "in": "query",
                 "name": "fields",
+                "in": "query",
                 "style": "deepObject",
                 "explode": True,
                 "schema": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/Member"}},
@@ -1570,8 +1570,8 @@ def _additional_properties_mutation(location, path, pointer, parameter=None):
         ),
         (
             {
-                "in": "query",
                 "name": "fields",
+                "in": "query",
                 "style": "deepObject",
                 "explode": True,
                 "schema": {"anyOf": [DEEP_OBJECT_FIELDS, {"type": "string"}]},
@@ -1581,8 +1581,8 @@ def _additional_properties_mutation(location, path, pointer, parameter=None):
         ),
         (
             {
-                "in": "querystring",
                 "name": "query",
+                "in": "querystring",
                 "content": {
                     "application/x-www-form-urlencoded": {
                         "schema": DEEP_OBJECT_FORM,
@@ -1595,8 +1595,8 @@ def _additional_properties_mutation(location, path, pointer, parameter=None):
         ),
         (
             {
-                "in": "querystring",
                 "name": "query",
+                "in": "querystring",
                 "content": {
                     "application/x-www-form-urlencoded": {
                         "schema": {
@@ -1613,8 +1613,8 @@ def _additional_properties_mutation(location, path, pointer, parameter=None):
         ),
         (
             {
-                "in": "querystring",
                 "name": "query",
+                "in": "querystring",
                 "content": {
                     "application/x-www-form-urlencoded": {
                         "schema": {"$ref": "#/components/schemas/Form"},
@@ -1664,7 +1664,7 @@ def test_negative_data_rejection_reads_deep_object_query_members_as_sent(
 
 
 def test_negative_data_rejection_reports_deep_object_sent_with_plain_value(ctx, response_factory):
-    parameter = {"in": "query", "name": "fields", "style": "deepObject", "explode": True, "schema": DEEP_OBJECT_FIELDS}
+    parameter = {"name": "fields", "in": "query", "style": "deepObject", "explode": True, "schema": DEEP_OBJECT_FIELDS}
     operation = ctx.openapi.load_operation("GET /items", {"parameters": [parameter]}, version="3.2.0")
     case = operation.Case(
         _meta=build_metadata(
@@ -1686,7 +1686,7 @@ def test_negative_data_rejection_reports_invalid_query_beside_negated_path(ctx, 
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [{"in": "query", "name": "limit", "schema": {"type": "integer"}}],
+            "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}],
         },
     )
     case = operation.Case(
@@ -1720,7 +1720,7 @@ def test_negative_data_rejection_skips_body_replaced_by_caller(
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "parameters": [{"in": "query", "name": "limit", "schema": {"type": "integer"}}],
+            "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}],
             "requestBody": ctx.openapi.request_body({"type": "object", "properties": {"name": {"type": "string"}}}),
         },
     )
@@ -1747,12 +1747,12 @@ def test_negative_data_rejection_validates_repeated_query_with_allowed_empty_val
         {
             "parameters": [
                 {
-                    "in": "query",
                     "name": "page",
+                    "in": "query",
                     "schema": {"anyOf": [{"type": "integer"}, {"type": "string", "enum": ["first"]}]},
                     "allowEmptyValue": True,
                 },
-                {"in": "query", "name": "filter_dead", "schema": {"type": "boolean"}},
+                {"name": "filter_dead", "in": "query", "schema": {"type": "boolean"}},
             ],
         },
     )
@@ -1832,7 +1832,7 @@ def test_negative_data_rejection_validates_scalar_query_by_sent_values(
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [{"in": "query", "name": "title", **parameter}],
+            "parameters": [{"name": "title", "in": "query", **parameter}],
         },
     )
     case = operation.Case(
@@ -1881,15 +1881,15 @@ def test_negative_data_rejection_validates_optional_query_omitted_on_the_wire(
         {
             "parameters": [
                 {
-                    "in": "query",
                     "name": "license",
+                    "in": "query",
                     "required": license_required,
                     "allowEmptyValue": True,
                     "schema": {"type": "string"},
                 },
                 {
-                    "in": "query",
                     "name": "collection",
+                    "in": "query",
                     "allowEmptyValue": True,
                     "schema": {"type": "string", "enum": ["tag", "source", "creator"]},
                 },
@@ -1926,8 +1926,8 @@ def test_negative_data_rejection_validates_boolean_spelling_beside_another_mutat
         "GET /audio",
         {
             "parameters": [
-                {"in": "query", "name": "title", "schema": {"type": "string", "minLength": 1}},
-                {"in": "query", "name": "authority", "schema": {"type": "boolean", "default": False}},
+                {"name": "title", "in": "query", "schema": {"type": "string", "minLength": 1}},
+                {"name": "authority", "in": "query", "schema": {"type": "boolean", "default": False}},
             ],
         },
     )
@@ -1959,12 +1959,12 @@ _NEGATED_NULLABLE_FLAG = _mutation(OperatorKind.NEGATE_CONSTRAINTS, ("anyOf",), 
             "3.0.2",
             [
                 {
-                    "in": "query",
                     "name": "full_size",
+                    "in": "query",
                     "schema": {"type": "boolean", "nullable": True, "default": False},
                     "allowEmptyValue": True,
                 },
-                {"in": "query", "name": "compressed", **_NULLABLE_FLAG},
+                {"name": "compressed", "in": "query", **_NULLABLE_FLAG},
             ],
             {"compressed": "null", "full_size": "null"},
             (
@@ -1977,7 +1977,7 @@ _NEGATED_NULLABLE_FLAG = _mutation(OperatorKind.NEGATE_CONSTRAINTS, ("anyOf",), 
         ),
         (
             "3.1.0",
-            [{"in": "query", "name": "compressed", "schema": {"type": ["boolean", "null"]}}],
+            [{"name": "compressed", "in": "query", "schema": {"type": ["boolean", "null"]}}],
             {"compressed": "null"},
             (_mutation(OperatorKind.CHANGE_TYPE, ("type",), parameter="compressed"),),
             "/thumb",
@@ -1986,7 +1986,7 @@ _NEGATED_NULLABLE_FLAG = _mutation(OperatorKind.NEGATE_CONSTRAINTS, ("anyOf",), 
         ),
         (
             "2.0",
-            [{"in": "query", "name": "compressed", "type": "boolean", "x-nullable": True}],
+            [{"name": "compressed", "in": "query", "type": "boolean", "x-nullable": True}],
             {"compressed": "null"},
             (_NEGATED_NULLABLE_FLAG,),
             "/api/thumb",
@@ -1995,7 +1995,7 @@ _NEGATED_NULLABLE_FLAG = _mutation(OperatorKind.NEGATE_CONSTRAINTS, ("anyOf",), 
         ),
         (
             "3.0.2",
-            [{"in": "query", "name": "compressed", **_NULLABLE_FLAG}],
+            [{"name": "compressed", "in": "query", **_NULLABLE_FLAG}],
             {"compressed": "NULL"},
             (_NEGATED_NULLABLE_FLAG,),
             "/thumb",
@@ -2004,7 +2004,7 @@ _NEGATED_NULLABLE_FLAG = _mutation(OperatorKind.NEGATE_CONSTRAINTS, ("anyOf",), 
         ),
         (
             "3.0.2",
-            [{"in": "query", "name": "compressed", **_NULLABLE_FLAG}],
+            [{"name": "compressed", "in": "query", **_NULLABLE_FLAG}],
             {"compressed": "Null"},
             (_NEGATED_NULLABLE_FLAG,),
             "/thumb",
@@ -2013,7 +2013,7 @@ _NEGATED_NULLABLE_FLAG = _mutation(OperatorKind.NEGATE_CONSTRAINTS, ("anyOf",), 
         ),
         (
             "3.0.2",
-            [{"in": "query", "name": "compressed", **_NULLABLE_FLAG}],
+            [{"name": "compressed", "in": "query", **_NULLABLE_FLAG}],
             {"compressed": ["bogus", "null"]},
             (_NEGATED_NULLABLE_FLAG,),
             "/thumb",
@@ -2022,7 +2022,7 @@ _NEGATED_NULLABLE_FLAG = _mutation(OperatorKind.NEGATE_CONSTRAINTS, ("anyOf",), 
         ),
         (
             "3.0.2",
-            [{"in": "query", "name": "compressed", "schema": {"type": "boolean"}}],
+            [{"name": "compressed", "in": "query", "schema": {"type": "boolean"}}],
             {"compressed": "null"},
             (_mutation(OperatorKind.CHANGE_TYPE, ("type",), parameter="compressed"),),
             "/thumb",
@@ -2032,8 +2032,8 @@ _NEGATED_NULLABLE_FLAG = _mutation(OperatorKind.NEGATE_CONSTRAINTS, ("anyOf",), 
         (
             "3.0.2",
             [
-                {"in": "query", "name": "compressed", **_NULLABLE_FLAG},
-                {"in": "query", "name": "collection", "schema": {"type": "string", "enum": ["tag"]}},
+                {"name": "compressed", "in": "query", **_NULLABLE_FLAG},
+                {"name": "collection", "in": "query", "schema": {"type": "string", "enum": ["tag"]}},
             ],
             {"compressed": "null", "collection": "bogus"},
             (_NEGATED_NULLABLE_FLAG, _mutation(OperatorKind.NEGATE_CONSTRAINTS, ("enum",), parameter="collection")),
@@ -2043,7 +2043,7 @@ _NEGATED_NULLABLE_FLAG = _mutation(OperatorKind.NEGATE_CONSTRAINTS, ("anyOf",), 
         ),
         (
             "3.0.2",
-            [{"in": "query", "name": "compressed", **_NULLABLE_FLAG}],
+            [{"name": "compressed", "in": "query", **_NULLABLE_FLAG}],
             {"compressed": "null"},
             (_NEGATED_NULLABLE_FLAG,),
             "/other",
@@ -2053,8 +2053,8 @@ _NEGATED_NULLABLE_FLAG = _mutation(OperatorKind.NEGATE_CONSTRAINTS, ("anyOf",), 
         (
             "3.0.2",
             [
-                {"in": "query", "name": "full_size", **_NULLABLE_FLAG},
-                {"in": "query", "name": "compressed", **_NULLABLE_FLAG},
+                {"name": "full_size", "in": "query", **_NULLABLE_FLAG},
+                {"name": "compressed", "in": "query", **_NULLABLE_FLAG},
             ],
             {"full_size": "true", "compressed": "null", "x": []},
             (_ADDITIONAL_PROPERTIES_MUTATION,),
@@ -2065,8 +2065,8 @@ _NEGATED_NULLABLE_FLAG = _mutation(OperatorKind.NEGATE_CONSTRAINTS, ("anyOf",), 
         (
             "3.0.2",
             [
-                {"in": "query", "name": "full_size", **_NULLABLE_FLAG},
-                {"in": "query", "name": "compressed", **_NULLABLE_FLAG},
+                {"name": "full_size", "in": "query", **_NULLABLE_FLAG},
+                {"name": "compressed", "in": "query", **_NULLABLE_FLAG},
             ],
             {"compressed": "null", "": "false"},
             (_ADDITIONAL_PROPERTIES_MUTATION,),
@@ -2122,7 +2122,7 @@ def test_negative_data_rejection_validates_boolean_spelling_in_headers_and_cooki
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [{"in": location.value, "name": "flag", "required": True, "schema": {"type": "boolean"}}],
+            "parameters": [{"name": "flag", "in": location.value, "required": True, "schema": {"type": "boolean"}}],
         },
     )
     case = _negative_case(operation, location, "flag", None, **{location.container_name: {"flag": value}})
@@ -2149,8 +2149,8 @@ def test_negative_data_rejection_validates_headers_without_surrounding_whitespac
         {
             "parameters": [
                 {
-                    "in": "header",
                     "name": "Idempotency-Key",
+                    "in": "header",
                     "required": True,
                     "schema": {"type": "string", "minLength": 1, "maxLength": 255},
                 }
@@ -2170,8 +2170,8 @@ def test_negative_data_rejection_reports_object_query_with_another_invalid_param
         "GET /items",
         {
             "parameters": [
-                {"in": "query", "name": "title", "schema": {"type": "string"}},
-                {"in": "header", "name": "X-Mode", "schema": {"enum": ["fast"]}},
+                {"name": "title", "in": "query", "schema": {"type": "string"}},
+                {"name": "X-Mode", "in": "header", "schema": {"enum": ["fast"]}},
             ],
         },
     )
@@ -2223,8 +2223,8 @@ def test_negative_data_rejection_validates_serialized_query_with_typed_values(
         "GET /items",
         {
             "parameters": [
-                {"in": "query", "name": "value", "schema": {"type": "string"}},
-                {"in": "query", "name": "extra", "schema": extra_schema},
+                {"name": "value", "in": "query", "schema": {"type": "string"}},
+                {"name": "extra", "in": "query", "schema": extra_schema},
             ],
         },
     )
@@ -2258,8 +2258,8 @@ def test_negative_data_rejection_reports_invalid_serialized_query(
         {
             "parameters": [
                 {
-                    "in": "query",
                     "name": "value",
+                    "in": "query",
                     "required": required,
                     "schema": parameter_schema,
                 }
@@ -2285,7 +2285,7 @@ _UNPARSABLE_INTEGER_TEXTS = pytest.mark.parametrize(
 @_UNPARSABLE_INTEGER_TEXTS
 def test_negative_data_rejection_reports_unparsable_integer_in_query_array(ctx, response_factory, value):
     operation = ctx.openapi.load_operation(
-        "GET /items", {"parameters": [{"in": "query", "name": "value", "schema": {"type": "integer"}}]}
+        "GET /items", {"parameters": [{"name": "value", "in": "query", "schema": {"type": "integer"}}]}
     )
     case = operation.Case(
         _meta=build_metadata(query=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
@@ -2302,8 +2302,8 @@ def test_negative_data_rejection_reports_unparsable_integer_type_mutation(ctx, r
         "GET /items/{value}",
         {
             "parameters": [
-                {"in": "path", "name": "value", "required": True, "schema": {"type": "integer"}},
-                {"in": "query", "name": "value", "required": True, "schema": {"type": "integer"}},
+                {"name": "value", "in": "path", "required": True, "schema": {"type": "integer"}},
+                {"name": "value", "in": "query", "required": True, "schema": {"type": "integer"}},
             ]
         },
     )
@@ -2326,8 +2326,8 @@ def test_negative_data_rejection_reports_unparsable_integer_in_path_array(ctx, r
         {
             "parameters": [
                 {
-                    "in": "path",
                     "name": "values",
+                    "in": "path",
                     "required": True,
                     "schema": {"type": "array", "items": {"type": "integer"}},
                 }
@@ -2350,8 +2350,8 @@ def test_negative_data_rejection_ignores_non_finite_numeric_wire_value(ctx, resp
         "GET /rate/{value}",
         {
             "parameters": [
-                {"in": "path", "name": "value", "required": True, "schema": {"type": "number"}},
-                {"in": "query", "name": "value", "required": True, "schema": {"type": "number"}},
+                {"name": "value", "in": "path", "required": True, "schema": {"type": "number"}},
+                {"name": "value", "in": "query", "required": True, "schema": {"type": "number"}},
             ]
         },
     )
@@ -2369,7 +2369,7 @@ def test_negative_data_rejection_ignores_non_finite_numeric_wire_value(ctx, resp
 def test_negative_data_rejection_ignores_huge_integer_wire_value(ctx, response_factory):
     operation = ctx.openapi.load_operation(
         "GET /items/{id}",
-        {"parameters": [{"in": "path", "name": "id", "required": True, "schema": {"type": "integer"}}]},
+        {"parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}]},
     )
     mutation = _mutation(OperatorKind.CHANGE_TYPE, ("type",), parameter="id", location=ParameterLocation.PATH)
     meta = build_metadata(generation_modes=[GenerationMode.NEGATIVE], mutations=(mutation,))
@@ -2381,7 +2381,7 @@ def test_negative_data_rejection_ignores_huge_integer_wire_value(ctx, response_f
 def test_negative_data_rejection_reports_non_string_path_value(ctx, response_factory):
     operation = ctx.openapi.load_operation(
         "GET /items/{id}",
-        {"parameters": [{"in": "path", "name": "id", "required": True, "schema": {"type": "string", "minLength": 3}}]},
+        {"parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string", "minLength": 3}}]},
     )
     case = operation.Case(
         _meta=build_metadata(path_parameters=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
@@ -2393,7 +2393,7 @@ def test_negative_data_rejection_reports_non_string_path_value(ctx, response_fac
 
 def test_negative_data_rejection_ignores_non_finite_element_in_query_array(ctx, response_factory):
     operation = ctx.openapi.load_operation(
-        "GET /rates", {"parameters": [{"in": "query", "name": "rate", "schema": {"type": "number"}}]}
+        "GET /rates", {"parameters": [{"name": "rate", "in": "query", "schema": {"type": "number"}}]}
     )
     case = operation.Case(
         _meta=build_metadata(
@@ -2413,8 +2413,8 @@ def test_negative_data_rejection_ignores_non_finite_item_in_path_array(ctx, resp
         {
             "parameters": [
                 {
-                    "in": "path",
                     "name": "values",
+                    "in": "path",
                     "required": True,
                     "schema": {"type": "array", "items": {"type": "number"}},
                 }
@@ -2589,8 +2589,8 @@ def test_body_negation_becomes_valid_after_serialization(
         "PUT /endpoint",
         {
             "parameters": [
-                {"in": "query", "name": "key", "schema": {"type": "integer"}},
-                {"in": "header", "name": "X-Key", "schema": {"type": "integer"}},
+                {"name": "key", "in": "query", "schema": {"type": "integer"}},
+                {"name": "X-Key", "in": "header", "schema": {"type": "integer"}},
             ],
             "requestBody": ctx.openapi.request_body({"type": "string"}, media_type=media_type),
         },
@@ -2651,8 +2651,8 @@ def test_body_negation_becomes_valid_after_serialization_reads_other_locations_a
         "PUT /endpoint",
         {
             "parameters": [
-                {"in": "query", "name": "flag", "schema": {"type": "boolean"}},
-                {"in": "header", "name": "X-Mode", "schema": {"type": "string", "maxLength": 2}},
+                {"name": "flag", "in": "query", "schema": {"type": "boolean"}},
+                {"name": "X-Mode", "in": "header", "schema": {"type": "string", "maxLength": 2}},
             ],
             "requestBody": ctx.openapi.request_body({"type": "string"}, media_type="text/plain"),
         },
@@ -2694,7 +2694,7 @@ def _load_form_operation(ctx, app_runner, media_type, properties=None, encoding=
         {
             "/post": {
                 "post": {
-                    "parameters": [{"in": "query", "name": "limit", "schema": {"type": "integer"}}],
+                    "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}],
                     "requestBody": {"required": True, "content": {media_type: definition}},
                     "responses": {"201": {"description": "Created"}},
                 }
@@ -3433,9 +3433,9 @@ def test_negative_data_rejection_single_element_array_beside_other_parameters(
         "GET /items",
         {
             "parameters": [
-                {"in": "query", "name": "tag", "schema": {"type": "array", "items": {"type": "string"}}},
-                {"in": "query", "name": "page", "schema": {"type": "integer", "maximum": 3}},
-                {"in": "query", "name": "q", "schema": {"type": "string"}},
+                {"name": "tag", "in": "query", "schema": {"type": "array", "items": {"type": "string"}}},
+                {"name": "page", "in": "query", "schema": {"type": "integer", "maximum": 3}},
+                {"name": "q", "in": "query", "schema": {"type": "string"}},
             ],
         },
     )
@@ -5252,13 +5252,13 @@ _USER_PROFILE_SCHEMA = {
     },
     "/users/{userId}": {
         "delete": {
-            "parameters": [{"in": "path", "name": "userId", "required": True, "schema": {"type": "string"}}],
+            "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "string"}}],
             "responses": {"204": {"description": "Deleted"}, "500": {"description": "Server error"}},
         },
     },
     "/users/{userId}/profile": {
         "get": {
-            "parameters": [{"in": "path", "name": "userId", "required": True, "schema": {"type": "string"}}],
+            "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "string"}}],
             "responses": {"200": {"content": {"application/json": {"schema": {"type": "object"}}}}},
         },
     },
@@ -5356,15 +5356,15 @@ _NESTED_RESOURCE_SCHEMA = {
     "/foos/{fooId}/bars/{barId}": {
         "delete": {
             "parameters": [
-                {"in": "path", "name": "fooId", "required": True, "schema": {"type": "string"}},
-                {"in": "path", "name": "barId", "required": True, "schema": {"type": "string"}},
+                {"name": "fooId", "in": "path", "required": True, "schema": {"type": "string"}},
+                {"name": "barId", "in": "path", "required": True, "schema": {"type": "string"}},
             ],
             "responses": {"204": {"description": "Deleted"}},
         },
         "put": {
             "parameters": [
-                {"in": "path", "name": "fooId", "required": True, "schema": {"type": "string"}},
-                {"in": "path", "name": "barId", "required": True, "schema": {"type": "string"}},
+                {"name": "fooId", "in": "path", "required": True, "schema": {"type": "string"}},
+                {"name": "barId", "in": "path", "required": True, "schema": {"type": "string"}},
             ],
             "requestBody": {
                 "required": True,
@@ -5404,7 +5404,7 @@ _RECREATION_SCHEMA = {
     "/users/{userId}": {
         **_USER_PROFILE_SCHEMA["/users/{userId}"],
         "put": {
-            "parameters": [{"in": "path", "name": "userId", "required": True, "schema": {"type": "string"}}],
+            "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "string"}}],
             "responses": {"200": {"description": "Replaced"}},
         },
     },

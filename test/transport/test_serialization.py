@@ -79,17 +79,15 @@ def test_no_serialization_possible(tsv_setup):
     # When API expects `application/x-tsv`
     # And there is no registered serializer for this media type
 
-    @given(case=tsv_schema["/api/csv"]["POST"].as_strategy())
-    @settings(max_examples=5)
-    def test(case):
-        pass
-
     # Then there should be an error indicating this
     with pytest.raises(
         SerializationNotPossible,
         match="No supported serializers for media types: application/x-tsv",
     ):
-        test()
+
+        @run_given(case=tsv_schema["/api/csv"]["POST"].as_strategy(), max_examples=5)
+        def test(case):
+            pass
 
 
 @pytest.mark.snapshot(replace_reproduce_with=False)
@@ -1529,8 +1527,8 @@ def test_multipart_swagger2_body_parameter_behind_ref(ctx, declared):
             "consumes": ["multipart/form-data"],
             "parameters": [
                 {
-                    "in": "body",
                     "name": "body",
+                    "in": "body",
                     "schema": upload if declared == "inline" else {"$ref": "#/definitions/Upload"},
                 }
             ],
@@ -2255,9 +2253,9 @@ def test_multipart_optional_binary_property_keeps_filename(ctx, property_schema,
             {
                 "consumes": ["multipart/form-data"],
                 "parameters": [
-                    {"in": "formData", "name": "description", "type": "string"},
-                    {"in": "formData", "name": "tags", "type": "array", "items": {"type": "string"}},
-                    {"in": "formData", "name": "upload", "type": "file"},
+                    {"name": "description", "in": "formData", "type": "string"},
+                    {"name": "tags", "in": "formData", "type": "array", "items": {"type": "string"}},
+                    {"name": "upload", "in": "formData", "type": "file"},
                 ],
             },
             {"description": "hello", "tags": ["a", "b"], "upload": b"x", "unknown": "seen"},
@@ -2272,8 +2270,8 @@ def test_multipart_optional_binary_property_keeps_filename(ctx, property_schema,
                 "consumes": ["multipart/form-data"],
                 "parameters": [
                     {
-                        "in": "body",
                         "name": "body",
+                        "in": "body",
                         "schema": {
                             "type": "object",
                             "properties": {"data": {"type": "string", "format": "binary"}, "note": {"type": "string"}},
@@ -2286,7 +2284,7 @@ def test_multipart_optional_binary_property_keeps_filename(ctx, property_schema,
         ),
         (
             "2.0",
-            {"consumes": ["multipart/form-data"], "parameters": [{"in": "body", "name": "body"}]},
+            {"consumes": ["multipart/form-data"], "parameters": [{"name": "body", "in": "body"}]},
             {"note": "foo"},
             {"form": {"note": ["foo"]}, "files": {}},
         ),
@@ -2336,8 +2334,8 @@ def test_unknown_multipart_fields_openapi2(ctx):
         {
             "parameters": [
                 {
-                    "in": "body",
                     "name": "body",
+                    "in": "body",
                     "required": True,
                     "schema": {
                         "type": "object",
@@ -3461,7 +3459,7 @@ def test_serialize_xml_body(ctx, schema, components, version, body, expected):
             "POST /test",
             {
                 "consumes": ["application/xml"],
-                "parameters": [{"in": "body", "name": "body", "required": True, "schema": schema}],
+                "parameters": [{"name": "body", "in": "body", "required": True, "schema": schema}],
             },
             definitions=components,
             version=version,

@@ -62,7 +62,7 @@ def test_b(request, case):
             "/foo": {
                 "parameters": [
                     {"$ref": "#/parameters/Param"},
-                    {"schema": {"$ref": "#/definitions/SimpleIntRef"}, "in": "body", "name": "id", "required": True},
+                    {"schema": {"$ref": "#/definitions/SimpleIntRef"}, "name": "id", "in": "body", "required": True},
                 ],
                 "put": {
                     "parameters": [integer(name="not_common_id", required=True)],
@@ -75,7 +75,7 @@ def test_b(request, case):
             }
         },
         definitions={"SimpleIntRef": {"type": "integer"}},
-        parameters={"Param": {"in": "query", "name": "key", "required": True, "type": "integer"}},
+        parameters={"Param": {"name": "key", "in": "query", "required": True, "type": "integer"}},
         generation_modes=[GenerationMode.POSITIVE],
     )
     result = testdir.runpytest("-v", "-s")
@@ -90,7 +90,7 @@ def test_common_parameters_with_references_stateful(ctx):
             "/foo": {
                 "parameters": [
                     {"$ref": "#/parameters/Param"},
-                    {"schema": {"$ref": "#/definitions/SimpleIntRef"}, "in": "body", "name": "id", "required": True},
+                    {"schema": {"$ref": "#/definitions/SimpleIntRef"}, "name": "id", "in": "body", "required": True},
                 ],
                 "put": {"parameters": [integer(name="not_common_id", required=True)], **responses},
                 "post": {
@@ -114,7 +114,7 @@ def test_common_parameters_with_references_stateful(ctx):
             },
         },
         definitions={"SimpleIntRef": {"type": "integer"}},
-        parameters={"Param": {"in": "query", "name": "key", "required": True, "type": "integer"}},
+        parameters={"Param": {"name": "key", "in": "query", "required": True, "type": "integer"}},
         basePath="/v1",
         version="2.0",
     )

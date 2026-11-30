@@ -1525,7 +1525,7 @@ def test_skip_non_negated_headers(ctx):
         {
             "/test": {
                 "get": {
-                    "parameters": [{"in": "header", "name": "If-Modified-Since", "schema": {"type": "string"}}],
+                    "parameters": [{"name": "If-Modified-Since", "in": "header", "schema": {"type": "string"}}],
                     "responses": {"200": {"description": ""}},
                 }
             }
@@ -1629,16 +1629,16 @@ def test_generation_config_in_explicit_examples(ctx):
                 "post": {
                     "parameters": [
                         {
-                            "in": "header",
                             "name": "X-VO-Api-Id",
+                            "in": "header",
                             "required": True,
                             "type": "string",
                             # An empty value would satisfy any character set.
                             "minLength": 1,
                         },
                         {
-                            "in": "body",
                             "name": "body",
+                            "in": "body",
                             "required": True,
                             "schema": {
                                 "properties": {

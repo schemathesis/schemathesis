@@ -64,7 +64,7 @@ def test_reference_in_path(ctx):
         servers=[{"url": "http://localhost/api"}],
         components={
             "parameters": {
-                "PathParameter": {"in": "path", "name": "key", "required": True, "schema": {"type": "string"}}
+                "PathParameter": {"name": "key", "in": "path", "required": True, "schema": {"type": "string"}}
             }
         },
     )

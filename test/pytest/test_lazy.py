@@ -370,7 +370,7 @@ def test_(case):
         paths={
             "/users": {
                 "get": {
-                    "parameters": [{"in": "query", "name": "key", "required": True, "type": "integer"}],
+                    "parameters": [{"name": "key", "in": "query", "required": True, "type": "integer"}],
                     "responses": {"200": {"description": "OK"}},
                 },
             }
@@ -423,7 +423,7 @@ def test_(case):
             "/users": {
                 "get": {
                     "parameters": [
-                        {"in": "query", "name": "key", "required": True, "type": "integer", "x-example": 42}
+                        {"name": "key", "in": "query", "required": True, "type": "integer", "x-example": 42}
                     ],
                     "responses": {"200": {"description": "OK"}},
                 },

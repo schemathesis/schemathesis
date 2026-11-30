@@ -426,8 +426,8 @@ def test_query_serialization_styles_swagger2(ctx, collection_format, expected):
                 "get": {
                     "parameters": [
                         {
-                            "in": "query",
                             "name": "color",
+                            "in": "query",
                             "required": True,
                             "type": "array",
                             "items": {"type": "string"},
@@ -516,8 +516,8 @@ def test_query_serialization_nested_swagger2(ctx, outer_format, inner_format, ex
                 "get": {
                     "parameters": [
                         {
-                            "in": "query",
                             "name": "connections",
+                            "in": "query",
                             "required": True,
                             "type": "array",
                             "items": items,
@@ -556,7 +556,7 @@ JSON_MEDIA_TYPES = ["application/json", "application/json; charset=utf-8", "appl
 @pytest.mark.parametrize("media_type", JSON_MEDIA_TYPES)
 def test_content_serialization(ctx, media_type):
     raw_schema = make_openapi_schema(
-        {"in": "query", "name": "filter", "required": True, "content": {media_type: {"schema": OBJECT_SCHEMA}}}
+        {"name": "filter", "in": "query", "required": True, "content": {media_type: {"schema": OBJECT_SCHEMA}}}
     )
     assert_generates(ctx, raw_schema, ({"filter": JSONString('{"r": "100", "g": "200", "b": "150"}')},), "query")
 

@@ -1,11 +1,12 @@
 import pytest
 from _pytest.main import ExitCode
-from hypothesis import Phase, given, settings
+from hypothesis import Phase
 from hypothesis import strategies as st
 from hypothesis.control import current_build_context
 
 import schemathesis
 from schemathesis.generation.metrics import MetricCollector, maximize
+from test.utils import run_given
 
 
 @pytest.fixture
@@ -60,13 +61,11 @@ def metric_function():
 def _observed_targets(fn):
     observed = []
 
-    @given(st.integers())
-    @settings(max_examples=1, database=None, phases=[Phase.generate])
+    @run_given(st.integers(), max_examples=1, phases=[Phase.generate])
     def run(_):
         fn()
         observed.append(dict(current_build_context().data.target_observations))
 
-    run()
     return observed[0]
 
 

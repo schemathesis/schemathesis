@@ -14,7 +14,7 @@ from pathlib import Path
 import jsonschema_rs
 import pytest
 from flask import jsonify, request
-from hypothesis import HealthCheck, Phase, assume, find, given, seed, settings
+from hypothesis import HealthCheck, Phase, assume, find, given, settings
 from hypothesis import strategies as st
 from hypothesis.database import InMemoryExampleDatabase
 from hypothesis.errors import FailedHealthCheck, NoSuchExample, Unsatisfiable
@@ -52,10 +52,10 @@ def operation(ctx):
         {
             "requestBody": ctx.openapi.request_body({"type": "string"}),
             "parameters": [
-                {"in": "path", "name": "p1", "required": True, "schema": {"type": "string", "enum": ["FOO"]}},
-                {"in": "header", "name": "h1", "required": True, "schema": {"type": "string", "enum": ["FOO"]}},
-                {"in": "cookie", "name": "c1", "required": True, "schema": {"type": "string", "enum": ["FOO"]}},
-                {"in": "query", "name": "q1", "required": True, "schema": {"type": "string", "enum": ["FOO"]}},
+                {"name": "p1", "in": "path", "required": True, "schema": {"type": "string", "enum": ["FOO"]}},
+                {"name": "h1", "in": "header", "required": True, "schema": {"type": "string", "enum": ["FOO"]}},
+                {"name": "c1", "in": "cookie", "required": True, "schema": {"type": "string", "enum": ["FOO"]}},
+                {"name": "q1", "in": "query", "required": True, "schema": {"type": "string", "enum": ["FOO"]}},
             ],
         },
     )
@@ -143,8 +143,8 @@ def test_required_array_parameter_is_non_empty(ctx, location):
         {
             "parameters": [
                 {
-                    "in": location,
                     "name": "ids",
+                    "in": location,
                     "required": True,
                     "schema": {"type": "array", "items": {"type": "integer"}},
                 }
@@ -165,8 +165,8 @@ def test_allow_empty_value_false_excludes_empty_string(ctx):
         {
             "parameters": [
                 {
-                    "in": "query",
                     "name": "name",
+                    "in": "query",
                     "required": True,
                     "allowEmptyValue": False,
                     "schema": {"type": "string"},
@@ -190,7 +190,7 @@ def test_optional_null_query_parameter_is_omitted(ctx, parameter_schema):
     operation = ctx.openapi.load_operation(
         "GET /data",
         {
-            "parameters": [{"in": "query", "name": "limit", "required": False, "schema": parameter_schema}],
+            "parameters": [{"name": "limit", "in": "query", "required": False, "schema": parameter_schema}],
         },
         version="3.1.0",
     )
@@ -204,7 +204,7 @@ def test_required_null_query_parameter_is_sent(ctx):
     operation = ctx.openapi.load_operation(
         "GET /data",
         {
-            "parameters": [{"in": "query", "name": "limit", "required": True, "schema": {"type": "null"}}],
+            "parameters": [{"name": "limit", "in": "query", "required": True, "schema": {"type": "null"}}],
         },
         version="3.1.0",
     )
@@ -248,7 +248,7 @@ def test_null_path_parameter_is_sent(ctx):
     operation = ctx.openapi.load_operation(
         "GET /data/{key}",
         {
-            "parameters": [{"in": "path", "name": "key", "required": True, "schema": {"type": "null"}}],
+            "parameters": [{"name": "key", "in": "path", "required": True, "schema": {"type": "null"}}],
         },
         version="3.1.0",
     )
@@ -956,7 +956,7 @@ def test_declared_content_type_header_matches_the_sent_body(ctx, app_runner, con
             "/items": {
                 "post": {
                     "parameters": [
-                        {"in": "header", "name": "Content-Type", "required": True, "schema": {"type": "string"}}
+                        {"name": "Content-Type", "in": "header", "required": True, "schema": {"type": "string"}}
                     ],
                     "requestBody": {"required": True, "content": content},
                     "responses": {"200": {"description": "OK"}},
@@ -989,7 +989,7 @@ def test_declared_content_type_header_keeps_values_its_schema_admits(ctx, header
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "parameters": [{"in": "header", "name": "Content-Type", "required": True, "schema": header_schema}],
+            "parameters": [{"name": "Content-Type", "in": "header", "required": True, "schema": header_schema}],
             "requestBody": {
                 "required": True,
                 "content": {
@@ -1082,12 +1082,9 @@ def test_email_format_passes_jsonschema_rs_validation(ctx):
     )
     validator = Draft4Validator({"type": "string", "format": "email"})
 
-    @given(case=operation.as_strategy())
-    @settings(deadline=None, suppress_health_check=list(HealthCheck))
+    @run_given(case=operation.as_strategy(), max_examples=100)
     def inner(case):
         assert validator.is_valid(case.body["email"])
-
-    inner()
 
 
 @pytest.mark.hypothesis_nested
@@ -1102,14 +1099,12 @@ def test_builtin_format_override(ctx):
         },
     )
 
-    @given(case=operation.as_strategy())
-    @settings(max_examples=20, deadline=None)
-    def inner(case):
-        assert date.fromisoformat(case.query["start_date"]) <= today
-
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        inner()
+
+        @run_given(case=operation.as_strategy(), max_examples=20)
+        def inner(case):
+            assert date.fromisoformat(case.query["start_date"]) <= today
 
 
 @pytest.mark.hypothesis_nested
@@ -1198,13 +1193,11 @@ def test_custom_format_path_value_that_cannot_be_url_encoded_is_rejected(ctx):
         },
     )
 
-    @given(case=operation.as_strategy())
-    @settings(max_examples=1, deadline=None)
-    def inner(case):
-        pass
-
     with pytest.raises(Unsatisfiable):
-        inner()
+
+        @run_given(case=operation.as_strategy(), max_examples=1)
+        def inner(case):
+            pass
 
 
 @pytest.mark.hypothesis_nested
@@ -1256,13 +1249,11 @@ def test_path_parameter_values_needing_encoded_characters_are_filtered(ctx, para
         mix_examples=False,
     )
 
-    @given(value=strategy)
-    @settings(max_examples=1, deadline=None)
-    def inner(value):
-        pass
-
     with pytest.raises((FailedHealthCheck, Unsatisfiable)):
-        inner()
+
+        @run_given(value=strategy, max_examples=1)
+        def inner(value):
+            pass
 
 
 @pytest.mark.hypothesis_nested
@@ -1734,8 +1725,8 @@ def test_unsatisfiable_parameter_is_the_one_the_engine_cannot_draw(ctx):
         {
             "parameters": [
                 {
-                    "in": "query",
                     "name": "choice",
+                    "in": "query",
                     "required": True,
                     "schema": {
                         "oneOf": [
@@ -1745,8 +1736,8 @@ def test_unsatisfiable_parameter_is_the_one_the_engine_cannot_draw(ctx):
                     },
                 },
                 {
-                    "in": "query",
                     "name": "impossible",
+                    "in": "query",
                     "required": True,
                     "schema": {"type": "string", "minLength": 5, "maxLength": 2},
                 },
@@ -1938,7 +1929,7 @@ def test_positive_bodies_ignore_keywords_next_to_root_ref(ctx, version):
         {
             "/data": {
                 "post": {
-                    "parameters": [{"in": "body", "name": "body", "required": True, "schema": body}],
+                    "parameters": [{"name": "body", "in": "body", "required": True, "schema": body}],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1997,12 +1988,9 @@ def test_ref_with_sibling_anyof_against_anyof_target(ctx):
     )
     validator = jsonschema_rs.validator_for({**body, "components": components})
 
-    @given(operation.as_strategy())
-    @settings(max_examples=1, deadline=None, database=InMemoryExampleDatabase())
+    @run_given(operation.as_strategy(), max_examples=1)
     def test(case):
         validator.validate(case.body)
-
-    test()
 
 
 def test_draft4_typed_integer_enum_stays_in_enum(ctx):
@@ -2014,12 +2002,9 @@ def test_draft4_typed_integer_enum_stays_in_enum(ctx):
         },
     )
 
-    @given(operation.as_strategy())
-    @settings(max_examples=10, deadline=None, database=InMemoryExampleDatabase())
+    @run_given(operation.as_strategy(), max_examples=10)
     def test(case):
         assert case.body in (1, 2), case.body
-
-    test()
 
 
 def test_empty_enum_body_is_omitted(ctx):
@@ -2034,12 +2019,9 @@ def test_empty_enum_body_is_omitted(ctx):
         },
     )
 
-    @given(operation.as_strategy())
-    @settings(max_examples=5, deadline=None, database=InMemoryExampleDatabase())
+    @run_given(operation.as_strategy(), max_examples=5)
     def test(case):
         assert case.body is NOT_SET
-
-    test()
 
 
 def test_enum_with_repeated_members_body(ctx):
@@ -2050,12 +2032,9 @@ def test_enum_with_repeated_members_body(ctx):
         },
     )
 
-    @given(operation.as_strategy())
-    @settings(max_examples=5, deadline=None, database=InMemoryExampleDatabase())
+    @run_given(operation.as_strategy(), max_examples=5)
     def test(case):
         assert case.body in ("a", 1)
-
-    test()
 
 
 def test_multitype_null_boolean_body(ctx):
@@ -2068,12 +2047,9 @@ def test_multitype_null_boolean_body(ctx):
         version="3.1.0",
     )
 
-    @given(operation.as_strategy())
-    @settings(max_examples=10, deadline=None, database=InMemoryExampleDatabase())
+    @run_given(operation.as_strategy(), max_examples=10)
     def test(case):
         assert case.body is None or isinstance(case.body, bool), case.body
-
-    test()
 
 
 @pytest.mark.parametrize(
@@ -2097,16 +2073,13 @@ def test_string_body_respects_alphabet(ctx, codec, allow_x00, body_schema):
     schema.config.generation.allow_x00 = allow_x00
     schema.config.generation.codec = codec
 
-    @given(schema["/data"]["POST"].as_strategy())
-    @settings(max_examples=10, deadline=None, database=InMemoryExampleDatabase())
+    @run_given(schema["/data"]["POST"].as_strategy(), max_examples=10)
     def test(case):
         assert isinstance(case.body, str)
         if not allow_x00:
             assert "\x00" not in case.body
         if codec is not None:
             case.body.encode(codec)
-
-    test()
 
 
 @pytest.mark.parametrize(
@@ -2147,12 +2120,9 @@ def test_anyof_disjoint_branches_body(ctx):
         version="3.1.0",
     )
 
-    @given(operation.as_strategy())
-    @settings(max_examples=10, deadline=None, database=InMemoryExampleDatabase())
+    @run_given(operation.as_strategy(), max_examples=10)
     def test(case):
         assert case.body is None or isinstance(case.body, int), case.body
-
-    test()
 
 
 @pytest.mark.parametrize("location", sorted(set(ParameterLocation) - {ParameterLocation.UNKNOWN}))
@@ -2163,8 +2133,8 @@ def test_get_examples(ctx, location):
         example = expected = {"name": "John"}
         media_type = "application/json"
         definition = {
-            "in": location,
             "name": "name",
+            "in": location,
             "required": True,
             "schema": {"type": "object", "properties": {"name": {"type": "string"}}},
             "x-example": example,
@@ -2174,8 +2144,8 @@ def test_get_examples(ctx, location):
         expected = {"name": example}
         media_type = None
         definition = {
-            "in": location,
             "name": "name",
+            "in": location,
             "required": True,
             "type": "string",
             "x-example": example,
@@ -2209,7 +2179,7 @@ def test_no_body_in_get(ctx):
     operation = ctx.openapi.load_operation(
         "GET /api/success",
         {
-            "parameters": [{"required": True, "in": "query", "type": "string", "name": "key", "x-example": "John"}],
+            "parameters": [{"required": True, "name": "key", "in": "query", "type": "string", "x-example": "John"}],
         },
         version="2.0",
     )
@@ -2308,13 +2278,14 @@ def test_end_anchored_patterns_do_not_exhaust_generation(ctx):
     )
 
     # Four end-anchored fields per item: any draw wasted on a trailing newline exhausts the filter budget.
-    @seed(14)
-    @settings(max_examples=15, deadline=None, database=None, phases=[Phase.generate])
-    @given(case=operation.as_strategy(generation_mode=GenerationMode.POSITIVE))
+    @run_given(
+        case=operation.as_strategy(generation_mode=GenerationMode.POSITIVE),
+        max_examples=15,
+        phases=[Phase.generate],
+        seed=14,
+    )
     def test(case):
         pass
-
-    test()
 
 
 @pytest.mark.parametrize(
@@ -2359,13 +2330,14 @@ def test_pattern_stricter_than_format_does_not_exhaust_generation(ctx, version):
     )
 
     # The format generator draws few values this pattern admits, so the pattern has to drive generation too.
-    @seed(0)
-    @settings(max_examples=15, deadline=None, database=None, phases=[Phase.generate])
-    @given(case=operation.as_strategy(generation_mode=GenerationMode.POSITIVE))
+    @run_given(
+        case=operation.as_strategy(generation_mode=GenerationMode.POSITIVE),
+        max_examples=15,
+        phases=[Phase.generate],
+        seed=0,
+    )
     def test(case):
         pass
-
-    test()
 
 
 def test_required_without_properties(ctx):
@@ -2525,8 +2497,8 @@ def test_string_with_allof_of_formats_and_patterns(ctx):
         {
             "parameters": [
                 {
-                    "in": "query",
                     "name": "host",
+                    "in": "query",
                     "required": True,
                     "schema": {
                         "allOf": [
@@ -2573,7 +2545,7 @@ def test_default_strategies_bytes(ctx):
         {
             "consumes": ["text/plain"],
             "parameters": [
-                {"in": "body", "name": "byte", "required": True, "schema": {"type": "string", "format": "byte"}}
+                {"name": "byte", "in": "body", "required": True, "schema": {"type": "string", "format": "byte"}}
             ],
         },
         version="2.0",
@@ -2805,7 +2777,7 @@ def test_parameters_jsonified(ctx, expected, locations):
 def test_optional_payload(ctx, version):
     paths = {"/users": {"post": {"responses": {"200": {"description": "OK"}}}}}
     if version == "2.0":
-        paths["/users"]["post"]["parameters"] = [{"in": "body", "name": "body", "schema": {"type": "string"}}]
+        paths["/users"]["post"]["parameters"] = [{"name": "body", "in": "body", "schema": {"type": "string"}}]
     else:
         paths["/users"]["post"]["requestBody"] = ctx.openapi.request_body({"type": "string"}, required=None)
     schema = ctx.openapi.load_schema(paths, version=version)
@@ -2980,13 +2952,11 @@ def test_hypothesis_observability_serialization(ctx):
     # Hypothesis observability serializes all dataclass fields on generated values
     operation = ctx.openapi.load_operation("GET /test")
 
-    @given(case=operation.as_strategy())
-    @settings(max_examples=1, database=None, phases=[Phase.generate])
-    def test(case):
-        pass
-
     with with_observability_callback(lambda _: None):
-        test()
+
+        @run_given(case=operation.as_strategy(), max_examples=1, phases=[Phase.generate])
+        def test(case):
+            pass
 
 
 @pytest.mark.parametrize("location", [ParameterLocation.QUERY, ParameterLocation.HEADER])
@@ -3009,8 +2979,8 @@ def test_apply_exclusions_reachable_via_auth_supplied_required_header():
         [
             OpenApiParameter.from_definition(
                 definition={
-                    "in": "header",
                     "name": "Authorization",
+                    "in": "header",
                     "required": True,
                     "type": "string",
                 },
@@ -3452,13 +3422,11 @@ def test_body_draws_satisfy_schema(ctx, body_schema):
 def test_body_nothing_can_be_drawn_for(ctx, body_schema):
     operation = _body_operation(ctx, body_schema)
 
-    @given(case=operation.as_strategy())
-    @settings(max_examples=10, database=None, suppress_health_check=list(HealthCheck))
-    def check(case):
-        pass
-
     with pytest.raises(Unsatisfiable):
-        check()
+
+        @run_given(case=operation.as_strategy(), max_examples=10)
+        def check(case):
+            pass
 
 
 def _query_operation(ctx, parameter_schema, config):

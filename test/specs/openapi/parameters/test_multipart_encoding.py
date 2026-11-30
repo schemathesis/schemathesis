@@ -2,7 +2,6 @@ import json
 
 import pytest
 import yaml
-from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 import schemathesis
@@ -18,9 +17,6 @@ def custom_part_serializer():
     @schemathesis.serializer("application/x-part-custom")
     def serialize_custom(ctx, value):
         return b"CUSTOM:" + json.dumps(value).encode()
-
-
-SUPPRESSED_HEALTH_CHECKS = list(HealthCheck)
 
 
 def make_operation(
@@ -435,12 +431,9 @@ def test_multipart_defensive_non_string_content_type(ctx):
         },
     )
 
-    @given(case=operation.as_strategy())
-    @settings(suppress_health_check=SUPPRESSED_HEALTH_CHECKS)
+    @run_given(case=operation.as_strategy(), max_examples=100)
     def test(case):
         assert isinstance(case.body["data"], ((bytes, Binary)))
-
-    test()
 
 
 def test_nested_object_with_encoding(ctx):
@@ -469,13 +462,10 @@ def test_nested_object_with_encoding(ctx):
         },
     )
 
-    @given(case=operation.as_strategy())
-    @settings(suppress_health_check=SUPPRESSED_HEALTH_CHECKS)
+    @run_given(case=operation.as_strategy(), max_examples=100)
     def test(case):
         assert "metadata" in case.body
         assert isinstance(case.body["metadata"], dict)
-
-    test()
 
 
 @pytest.mark.parametrize(

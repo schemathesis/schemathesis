@@ -148,8 +148,8 @@ def test_(request, case):
                     "parameters": [
                         {
                             "schema": {"type": "array", "items": {"type": "string"}, "minItems": 1},
-                            "in": "body",
                             "name": "object",
+                            "in": "body",
                             "required": True,
                         }
                     ],
@@ -181,8 +181,8 @@ def test(request, case):
                     "parameters": [
                         {
                             "schema": {"$ref": "#/definitions/ObjectRef"},
-                            "in": "body",
                             "name": "object",
+                            "in": "body",
                             "required": True,
                         }
                     ],
@@ -339,7 +339,7 @@ def test(request, case):
                                 }
                             }
                         },
-                        "parameters": [{"in": "query", "name": "age", "schema": {"type": "integer"}, "example": 35}],
+                        "parameters": [{"name": "age", "in": "query", "schema": {"type": "integer"}, "example": 35}],
                         "responses": {"200": {"description": "OK"}},
                     }
                 }
@@ -374,15 +374,15 @@ def test(request, case):
                     "parameters": [
                         {
                             "schema": {"type": "integer", "example": 42},
-                            "in": "path",
                             "name": "a",
+                            "in": "path",
                             "required": True,
                             "example": 1,
                         },
                         {
                             "schema": {"type": "integer", "example": 43},
-                            "in": "path",
                             "name": "b",
+                            "in": "path",
                             "required": True,
                             "example": 2,
                         },
@@ -509,8 +509,8 @@ def test_(request, case):
                     "parameters": [
                         {
                             "type": "string",
-                            "in": "query",
                             "name": "key5",
+                            "in": "query",
                             "minLength": 10,
                             "maxLength": 6,
                             "required": True,
