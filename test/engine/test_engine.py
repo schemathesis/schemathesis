@@ -2699,7 +2699,7 @@ def test_deterministic_fuzzing_sends_new_inputs_in_every_turn(ctx):
 
 
 def test_fuzzing_sends_values_suggested_after_responses_started_to_repeat(ctx):
-    app, spec = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -2716,7 +2716,7 @@ def test_fuzzing_sends_values_suggested_after_responses_started_to_repeat(ctx):
             return flask.jsonify({"detail": "planted"}), 500
         return flask.jsonify({})
 
-    api = ctx.openapi.serve(OpenAPIApp(spec=spec, server=app))
+    api = ctx.openapi.serve(app)
     schema = schemathesis.openapi.from_url(api.schema_url)
     calls = []
 
