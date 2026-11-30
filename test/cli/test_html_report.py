@@ -932,18 +932,13 @@ def test_html_report_stateful_failure(ctx, cli, app_runner, report_dir, snapshot
         {
             "/api/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string", "enum": ["apple"]}},
-                                    "required": ["name"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string", "enum": ["apple"]}},
+                            "required": ["name"],
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Created",
@@ -1018,19 +1013,14 @@ def test_html_report_copy_buttons_copy_shown_text(ctx, cli, app_runner, report_d
         {
             "/api/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string", "enum": [name]}},
-                                    "required": ["name"],
-                                    "additionalProperties": False,
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string", "enum": [name]}},
+                            "required": ["name"],
+                            "additionalProperties": False,
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Created",
@@ -1173,7 +1163,7 @@ def test_html_report_error_tip(ctx, cli, app_runner, report_dir, snapshot_html):
         {
             "/api/conflict": {
                 "post": {
-                    "requestBody": {"required": True, "content": {"application/json": {"schema": body}}},
+                    "requestBody": ctx.openapi.request_body(body),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1521,7 +1511,7 @@ def test_html_report_warning_with_details(ctx, cli, app_runner, report_dir, snap
         {
             "/api/tags": {
                 "post": {
-                    "requestBody": {"required": True, "content": {"application/json": {"schema": body}}},
+                    "requestBody": ctx.openapi.request_body(body),
                     "responses": {"200": {"description": "OK"}},
                 }
             }

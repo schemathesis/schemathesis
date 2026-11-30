@@ -105,14 +105,9 @@ def open_api_3_schema_with_yaml_payload(ctx):
         {
             "/yaml": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "text/yaml": {
-                                "schema": {"type": "array", "items": {"enum": [42]}, "minItems": 1, "maxItems": 1}
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "array", "items": {"enum": [42]}, "minItems": 1, "maxItems": 1}, media_type="text/yaml"
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 },
             },
@@ -143,10 +138,7 @@ def test_serialize_any(ctx):
     operation = ctx.openapi.load_operation(
         "POST /any",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"*/*": {"schema": {"type": "array"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "array"}, media_type="*/*"),
         },
     )
 
@@ -170,7 +162,7 @@ def test_media_range_sent_as_concrete_content_type(ctx, declared, expected):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {"required": True, "content": {declared: {"schema": {"type": "object"}}}},
+            "requestBody": ctx.openapi.request_body({"type": "object"}, media_type=declared),
         },
     )
     case = operation.Case(body={"key": "value"}, media_type=declared)
@@ -182,7 +174,7 @@ def test_explicit_content_type_overrides_payload_media_type(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {"required": True, "content": {"application/json": {"schema": {"type": "object"}}}},
+            "requestBody": ctx.openapi.request_body({"type": "object"}),
         },
     )
     case = operation.Case(
@@ -221,10 +213,7 @@ def test_custom_serializer_returning_none_omits_body(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/x-empty": {"schema": {"type": "object"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "object"}, media_type="application/x-empty"),
         },
     )
     case = operation.Case(body={"key": "value"}, media_type="application/x-empty")
@@ -287,10 +276,7 @@ def test_unknown_text_subtype_sent_as_plain_text(ctx, media_type):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {media_type: {"schema": {"type": "string", "enum": ["hello"]}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "string", "enum": ["hello"]}, media_type=media_type),
         },
     )
 
@@ -304,7 +290,7 @@ def test_unknown_text_subtype_needs_a_plain_text_serializer(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {"required": True, "content": {"text/html": {"schema": {"type": "string"}}}},
+            "requestBody": ctx.openapi.request_body({"type": "string"}, media_type="text/html"),
         },
     )
     case = operation.Case(body="hello", media_type="text/html")
@@ -317,12 +303,9 @@ def test_multipart_content_type_left_to_requests(ctx):
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "multipart/form-data": {"schema": {"type": "object", "properties": {"key": {"type": "string"}}}}
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"type": "object", "properties": {"key": {"type": "string"}}}, media_type="multipart/form-data"
+            ),
         },
     )
     case = operation.Case(body={"key": "value"}, media_type="multipart/form-data")
@@ -333,14 +316,7 @@ def test_serialization_not_possible_manual(ctx):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {"type": "integer"},
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body({"type": "integer"}),
         },
     )
 
@@ -493,7 +469,7 @@ def test_generated_binary_body(ctx, media_type, schema, body, expected):
         {
             "/test": {
                 "post": {
-                    "requestBody": {"required": True, "content": {media_type: {"schema": schema}}},
+                    "requestBody": ctx.openapi.request_body(schema, media_type=media_type),
                     "responses": {"200": {"description": "OK"}},
                 },
             },
@@ -515,7 +491,7 @@ def test_text_plain_boolean_and_null_use_json_spelling(ctx, value, expected):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
-            "requestBody": {"required": True, "content": {"text/plain": {"schema": {}}}},
+            "requestBody": ctx.openapi.request_body({}, media_type="text/plain"),
         },
     )
 
@@ -544,10 +520,9 @@ def test_octet_stream_non_bytes_use_json_spelling(ctx, value, expected):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"type": "string", "format": "binary"}, media_type="application/octet-stream"
+            ),
         },
     )
 
@@ -564,14 +539,9 @@ def multipart_echo_app(ctx):
         {
             "/upload": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "multipart/form-data": {
-                                "schema": {"type": "object", "properties": {"key": {"type": "string"}}}
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": {"key": {"type": "string"}}}, media_type="multipart/form-data"
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 },
             },
@@ -723,10 +693,7 @@ def test_urlencoded_non_object_body_is_sent_as_json(ctx, app_runner, body, trans
         {
             "/form": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/x-www-form-urlencoded": {"schema": {}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({}, media_type="application/x-www-form-urlencoded"),
                     "responses": {"200": {"description": "OK"}},
                 },
             },
@@ -752,10 +719,7 @@ def test_multipart_non_object_body_is_sent_as_text(ctx, app_runner, body, transp
         {
             "/form": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"multipart/form-data": {"schema": {}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({}, media_type="multipart/form-data"),
                     "responses": {"200": {"description": "OK"}},
                 },
             },
@@ -1221,7 +1185,7 @@ def test_multipart_mixed_array_body_for_undeclared_media_type(ctx):
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {"content": {"application/json": {"schema": {}}}},
+            "requestBody": ctx.openapi.request_body({}, required=None),
         },
     )
     case = operation.Case(body=[{"a": 1}, "x"], media_type="multipart/mixed")
@@ -1336,10 +1300,9 @@ def _multipart_upload_app(ctx, properties: dict, media_type: str):
         {
             "/upload": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {media_type: {"schema": {"type": "object", "properties": properties}}},
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": properties}, media_type=media_type
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1409,17 +1372,13 @@ def test_multipart_ref_to_object_serializes_as_json(ctx, case_factory):
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "multipart/form-data": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {"part": {"$ref": "#/components/schemas/Inner"}},
-                        }
-                    }
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {"part": {"$ref": "#/components/schemas/Inner"}},
                 },
-            },
+                media_type="multipart/form-data",
+            ),
         },
         components={
             "schemas": {
@@ -1446,17 +1405,13 @@ def test_multipart_ref_to_scalar_is_not_json_encoded(ctx, case_factory):
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "multipart/form-data": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {"part": {"$ref": "#/components/schemas/Token"}},
-                        }
-                    }
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {"part": {"$ref": "#/components/schemas/Token"}},
                 },
-            },
+                media_type="multipart/form-data",
+            ),
         },
         components={"schemas": {"Token": {"type": "string"}}},
     )
@@ -1594,22 +1549,18 @@ def test_multipart_nullable_object_property_serializes_as_json(ctx, case_factory
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "multipart/form-data": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {
-                                "part": {
-                                    "type": ["object", "null"],
-                                    "properties": {"value": {"type": "string"}},
-                                }
-                            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {
+                        "part": {
+                            "type": ["object", "null"],
+                            "properties": {"value": {"type": "string"}},
                         }
-                    }
+                    },
                 },
-            },
+                media_type="multipart/form-data",
+            ),
         },
         version="3.1.0",
     )
@@ -1628,17 +1579,13 @@ def test_multipart_property_without_type_but_with_properties_serializes_as_json(
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "multipart/form-data": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {"part": {"properties": {"value": {"type": "string"}}}},
-                        }
-                    }
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {"part": {"properties": {"value": {"type": "string"}}}},
                 },
-            },
+                media_type="multipart/form-data",
+            ),
         },
     )
     case = case_factory(
@@ -1658,10 +1605,9 @@ def test_multipart_boolean_property_schema_is_left_alone(ctx, case_factory):
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"multipart/form-data": {"schema": {"type": "object", "properties": {"part": True}}}},
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"type": "object", "properties": {"part": True}}, media_type="multipart/form-data"
+            ),
         },
         version="3.1.0",
     )
@@ -1679,10 +1625,7 @@ def test_multipart_boolean_schema_does_not_crash(ctx, case_factory):
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"multipart/form-data": {"schema": True}},
-            },
+            "requestBody": ctx.openapi.request_body(True, media_type="multipart/form-data"),
         },
         version="3.1.0",
     )
@@ -1870,10 +1813,9 @@ def test_multipart_structured_part_defaults_to_json(ctx, case_factory, part, exp
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"multipart/form-data": {"schema": {"type": "object", "properties": {"part": part}}}},
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"type": "object", "properties": {"part": part}}, media_type="multipart/form-data"
+            ),
         },
         version="3.1.0",
     )
@@ -1911,10 +1853,9 @@ def test_multipart_binary_filename_behind_alias_body_ref(ctx, version):
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"multipart/form-data": {"schema": {"$ref": "#/components/schemas/Upload"}}},
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"$ref": "#/components/schemas/Upload"}, media_type="multipart/form-data"
+            ),
         },
         version=version,
         components={
@@ -2044,10 +1985,9 @@ def test_multipart_optional_structured_parts_are_json(ctx, case_factory, meta, v
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"multipart/form-data": {"schema": {"type": "object", "properties": {"meta": meta}}}},
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"type": "object", "properties": {"meta": meta}}, media_type="multipart/form-data"
+            ),
         },
         version="3.1.0",
         components={"schemas": {"Meta": META}},
@@ -2060,22 +2000,18 @@ def test_unknown_multipart_fields_openapi3(ctx):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "multipart/form-data": {
-                        "schema": {
-                            "type": "object",
-                            "additionalProperties": False,
-                            "properties": {
-                                "data": {"type": "string", "format": "binary"},
-                                "note": {"type": "string"},
-                            },
-                            "required": ["data", "note"],
-                        }
-                    }
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "data": {"type": "string", "format": "binary"},
+                        "note": {"type": "string"},
+                    },
+                    "required": ["data", "note"],
                 },
-            },
+                media_type="multipart/form-data",
+            ),
         },
     )
     case = operation.Case(
@@ -2171,17 +2107,13 @@ def test_multipart_binary_field_filename_extension(ctx, value, expected_filename
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "multipart/form-data": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {"attachment": {"type": "string", "format": "binary"}},
-                        }
-                    }
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {"attachment": {"type": "string", "format": "binary"}},
                 },
-            },
+                media_type="multipart/form-data",
+            ),
         },
     )
     case = operation.Case(body={"attachment": value}, media_type="multipart/form-data")
@@ -2220,14 +2152,9 @@ def test_multipart_binary_property_filename_behind_ref(ctx, body_is_ref, propert
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "multipart/form-data": {
-                        "schema": {"$ref": "#/components/schemas/Upload"} if body_is_ref else upload
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"$ref": "#/components/schemas/Upload"} if body_is_ref else upload, media_type="multipart/form-data"
+            ),
         },
         components={
             "schemas": {
@@ -2306,12 +2233,9 @@ def test_multipart_optional_binary_property_keeps_filename(ctx, property_schema,
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "multipart/form-data": {"schema": {"type": "object", "properties": {"file": property_schema}}}
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"type": "object", "properties": {"file": property_schema}}, media_type="multipart/form-data"
+            ),
         },
         version="3.1.0",
         components={
@@ -2608,7 +2532,7 @@ def test_text_plain_body_spelled_as_json(ctx, app_runner, transport, body, expec
         {
             "/echo": {
                 "post": {
-                    "requestBody": {"content": {"text/plain": {"schema": {}}}},
+                    "requestBody": ctx.openapi.request_body({}, media_type="text/plain", required=None),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -2632,7 +2556,7 @@ def test_serialize_xml_with_boolean_schema(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {"required": True, "content": {"application/xml": {"schema": True}}},
+            "requestBody": ctx.openapi.request_body(True, media_type="application/xml"),
         },
         version="3.1.0",
     )
@@ -2646,7 +2570,7 @@ def test_serialize_xml_for_undeclared_media_type(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}},
+            "requestBody": ctx.openapi.request_body({"type": "object"}, required=None),
         },
     )
     case = operation.Case(body={"a": 1}, media_type="application/xml")
@@ -2660,7 +2584,7 @@ def openapi_3_schema_with_xml(ctx):
     def operation(schema: dict):
         return {
             "post": {
-                "requestBody": {"content": {"application/xml": {"schema": schema}}, "required": True},
+                "requestBody": ctx.openapi.request_body(schema, media_type="application/xml"),
                 "responses": {"200": {"description": "OK"}},
             }
         }
@@ -2938,10 +2862,9 @@ def test_serialize_xml_unbound_prefix(ctx, schema_object):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
-            "requestBody": {
-                "content": {"application/xml": {"schema": {"$ref": "#/components/schemas/Main"}}},
-                "required": True,
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"$ref": "#/components/schemas/Main"}, media_type="application/xml"
+            ),
         },
         components={"schemas": {"Main": schema_object}},
     )
@@ -3552,7 +3475,7 @@ def test_serialize_xml_body(ctx, schema, components, version, body, expected):
         operation = ctx.openapi.load_operation(
             "POST /test",
             {
-                "requestBody": {"content": {"application/xml": {"schema": schema}}, "required": True},
+                "requestBody": ctx.openapi.request_body(schema, media_type="application/xml"),
             },
             components={"schemas": components},
             version=version,
@@ -3597,10 +3520,7 @@ def test_serialize_xml_hypothesis(ctx, data, schema_object, media_type):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
-            "requestBody": {
-                "content": {media_type: {"schema": {"$ref": "#/components/schemas/Main"}}},
-                "required": True,
-            },
+            "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Main"}, media_type=media_type),
         },
         components={"schemas": {"Main": schema_object}},
     )
@@ -3622,10 +3542,9 @@ def test_serialize_xml_top_level_string(ctx):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
-            "requestBody": {
-                "content": {"application/xml": {"schema": {"type": "string", "enum": ["hello"]}}},
-                "required": True,
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"type": "string", "enum": ["hello"]}, media_type="application/xml"
+            ),
         },
     )
 
@@ -3639,10 +3558,7 @@ def test_xml_with_binary(ctx):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
-            "requestBody": {
-                "content": {"application/xml": {"schema": {"type": "string", "format": "file"}}},
-                "required": True,
-            },
+            "requestBody": ctx.openapi.request_body({"type": "string", "format": "file"}, media_type="application/xml"),
         },
     )
 
@@ -3655,26 +3571,22 @@ def test_duplicate_xml_attributes(ctx):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
-            "requestBody": {
-                "content": {
-                    "application/xml": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {
-                                "prop1": {
-                                    "type": "integer",
-                                    "xml": {"namespace": "foo", "name": "attr", "attribute": True},
-                                },
-                                "prop2": {
-                                    "type": "integer",
-                                    "xml": {"namespace": "foo", "name": "attr", "attribute": True},
-                                },
-                            },
-                        }
-                    }
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {
+                        "prop1": {
+                            "type": "integer",
+                            "xml": {"namespace": "foo", "name": "attr", "attribute": True},
+                        },
+                        "prop2": {
+                            "type": "integer",
+                            "xml": {"namespace": "foo", "name": "attr", "attribute": True},
+                        },
+                    },
                 },
-                "required": True,
-            },
+                media_type="application/xml",
+            ),
         },
     )
 
@@ -3698,9 +3610,7 @@ def test_serializer_alias_single(ctx, target, source, body, expected_content):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
-            "requestBody": {
-                "content": {target: {"schema": {"type": "object"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "object"}, media_type=target, required=None),
         },
     )
     case = operation.Case(body=body, media_type=target)
@@ -3717,11 +3627,9 @@ def test_serializer_alias_multiple_targets(ctx):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
-            "requestBody": {
-                "content": {
-                    "application/x-custom-yaml": {"schema": {"type": "object"}},
-                }
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"type": "object"}, media_type="application/x-custom-yaml", required=None
+            ),
         },
     )
 

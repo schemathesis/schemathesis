@@ -302,7 +302,7 @@ def test_record_request_ignores_unusable_slots(ctx):
         "POST /users/{user_id}",
         {
             "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
-            "requestBody": {"content": {"application/json": {"schema": {}}}},
+            "requestBody": ctx.openapi.request_body({}, required=None),
         },
     )
     user = ResourceDefinition.inferred_from_parameter("User", "id")
@@ -854,10 +854,7 @@ def test_captured_values_reach_body_behind_ref(ctx, note, phase):
             },
             "/orders": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Order"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Order"}),
                     "responses": {"201": {"description": "OK"}},
                 }
             },
@@ -937,21 +934,18 @@ def test_top_level_body_requirement_takes_precedence_over_nested_requirement(ctx
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "content": {
-                    "application/json": {
-                        "schema": {
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {
+                        "groupId": {
                             "type": "object",
-                            "properties": {
-                                "groupId": {
-                                    "type": "object",
-                                    "properties": {"ownerId": {"type": "string"}},
-                                }
-                            },
+                            "properties": {"ownerId": {"type": "string"}},
                         }
-                    }
-                }
-            },
+                    },
+                },
+                required=None,
+            ),
             "responses": {"201": {"description": "OK"}},
         },
     )
@@ -988,21 +982,18 @@ def test_unresolved_nested_body_requirement_is_ignored(ctx):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "content": {
-                    "application/json": {
-                        "schema": {
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {
+                        "nested": {
                             "type": "object",
-                            "properties": {
-                                "nested": {
-                                    "type": "object",
-                                    "properties": {"present": {"type": "string"}},
-                                }
-                            },
+                            "properties": {"present": {"type": "string"}},
                         }
-                    }
-                }
-            },
+                    },
+                },
+                required=None,
+            ),
             "responses": {"201": {"description": "OK"}},
         },
     )
@@ -1322,17 +1313,14 @@ def test_record_request_captures_required_create_key_once(ctx):
         {
             "/sessions": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["sessionId"],
-                                    "properties": {"sessionId": {"type": "string"}},
-                                }
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["sessionId"],
+                            "properties": {"sessionId": {"type": "string"}},
+                        },
+                        required=None,
+                    ),
                     "responses": {"201": {"description": "Created"}},
                 }
             },
@@ -1945,19 +1933,14 @@ def test_consumer_strategies_use_values_captured_after_previous_builds(ctx, mode
                 "put": {
                     "operationId": "updateItem",
                     "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"itemId": {"type": "string"}},
-                                    "required": ["itemId"],
-                                    "additionalProperties": False,
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"itemId": {"type": "string"}},
+                            "required": ["itemId"],
+                            "additionalProperties": False,
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -2025,20 +2008,15 @@ def test_pool_overlay_keeps_required_fields_for_body_without_type_object(ctx):
             "/tasks": {
                 "post": {
                     "operationId": "createTask",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "properties": {
-                                        "clientId": {"type": "string"},
-                                        "clientSecret": {"type": "string"},
-                                    },
-                                    "required": ["clientId", "clientSecret"],
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "properties": {
+                                "clientId": {"type": "string"},
+                                "clientSecret": {"type": "string"},
+                            },
+                            "required": ["clientId", "clientSecret"],
+                        }
+                    ),
                     "responses": {"201": {"description": "Created"}},
                 }
             },
@@ -2168,10 +2146,7 @@ def test_nested_body_pool_overlay_lands_pool_values(ctx, body, path):
             "/departments": {
                 "post": {
                     "operationId": "createDepartment",
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": body}},
-                    },
+                    "requestBody": ctx.openapi.request_body(body),
                     "responses": {"201": {"description": "OK"}},
                 }
             },
@@ -2230,24 +2205,19 @@ def test_top_level_array_body_variant_combines_item_fields(ctx):
             "/owners": {"post": {"responses": {"201": {"content": {"application/json": {"schema": owner}}}}}},
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "array",
-                                    "items": {
-                                        "type": "object",
-                                        "properties": {
-                                            "name": {"type": "string"},
-                                            "groupId": {"type": "string"},
-                                            "ownerId": {"type": "string"},
-                                        },
-                                    },
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "name": {"type": "string"},
+                                    "groupId": {"type": "string"},
+                                    "ownerId": {"type": "string"},
+                                },
+                            },
+                        }
+                    ),
                     "responses": {"201": {"description": "OK"}},
                 }
             },
@@ -2358,18 +2328,13 @@ def test_negative_aware_strategy_with_captured_values_body(ctx):
             "/tasks": {
                 "post": {
                     "operationId": "createTask",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"project_id": {"type": "string"}, "title": {"type": "string"}},
-                                    "required": ["project_id"],
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"project_id": {"type": "string"}, "title": {"type": "string"}},
+                            "required": ["project_id"],
+                        }
+                    ),
                     "responses": {"201": {"description": "Created"}},
                 }
             },
@@ -2690,22 +2655,17 @@ def test_pool_overlay_respects_max_properties(ctx, mode):
             "/posts": {
                 "post": {
                     "operationId": "createPost",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "maxProperties": 2,
-                                    "properties": {
-                                        "categoryId": {"type": "string"},
-                                        "title": {"type": "string"},
-                                        "tags": {"type": "string"},
-                                    },
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "maxProperties": 2,
+                            "properties": {
+                                "categoryId": {"type": "string"},
+                                "title": {"type": "string"},
+                                "tags": {"type": "string"},
+                            },
+                        }
+                    ),
                     "responses": {"201": {"description": "Created"}},
                 }
             },
@@ -3011,18 +2971,13 @@ def test_single_captured_value_reused_alongside_generated_body_fields(ctx):
         "/tasks": {
             "post": {
                 "operationId": "createTask",
-                "requestBody": {
-                    "required": True,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "properties": {"project_id": {"type": "string"}, "title": {"type": "string"}},
-                                "required": ["project_id", "title"],
-                            }
-                        }
-                    },
-                },
+                "requestBody": ctx.openapi.request_body(
+                    {
+                        "type": "object",
+                        "properties": {"project_id": {"type": "string"}, "title": {"type": "string"}},
+                        "required": ["project_id", "title"],
+                    }
+                ),
                 "responses": {"201": {"description": "Created"}},
             }
         },

@@ -664,20 +664,16 @@ def test_urlencoded_body_with_media_type_parameters(ctx, declared_media_type):
     operation = ctx.openapi.load_operation(
         "POST /form",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    declared_media_type: {
-                        "schema": {
-                            "type": "object",
-                            "properties": {
-                                "o": {"type": "object", "properties": {"x": {"type": "integer"}}},
-                                "b": {"type": "boolean"},
-                            },
-                        }
-                    }
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {
+                        "o": {"type": "object", "properties": {"x": {"type": "integer"}}},
+                        "b": {"type": "boolean"},
+                    },
                 },
-            },
+                media_type=declared_media_type,
+            ),
         },
     )
     [case] = generate_many(operation.as_strategy(), 1)
@@ -1404,10 +1400,7 @@ def test_unusual_form_schema(ctx, type_name):
     operation = ctx.openapi.load_operation(
         "POST /multipart",
         {
-            "requestBody": {
-                "content": {"multipart/form-data": {"schema": {"type": type_name}}},
-                "required": True,
-            },
+            "requestBody": ctx.openapi.request_body({"type": type_name}, media_type="multipart/form-data"),
         },
     )
 

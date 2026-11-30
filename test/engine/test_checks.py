@@ -40,7 +40,7 @@ def test_iter_chain_cases_includes_earlier_sibling(ctx, referenced):
         {
             "/users": {
                 "post": {
-                    "requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}},
+                    "requestBody": ctx.openapi.request_body({"type": "object"}, required=None),
                     "responses": {"201": {"description": "Created"}},
                 },
             },

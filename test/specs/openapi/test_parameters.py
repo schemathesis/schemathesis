@@ -391,10 +391,7 @@ def test_null_body(ctx):
         {
             "/api/payload": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"type": "boolean", "nullable": True}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "boolean", "nullable": True}),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1046,14 +1043,7 @@ def test_request_body_with_boolean_true_schema(ctx, cli, snapshot_cli):
     paths = {
         "/payload": {
             "post": {
-                "requestBody": {
-                    "required": True,
-                    "content": {
-                        "application/json": {
-                            "schema": True,
-                        }
-                    },
-                },
+                "requestBody": ctx.openapi.request_body(True),
                 "responses": {"200": {"description": "OK"}},
             }
         }
@@ -1097,10 +1087,7 @@ def test_optimized_schema_untouched_under_draft_2020_12(ctx):
     operation = ctx.openapi.load_operation(
         "POST /payload",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": array_schema}},
-            },
+            "requestBody": ctx.openapi.request_body(array_schema),
         },
         version="3.1.0",
     )
@@ -1204,7 +1191,7 @@ def test_non_string_property_name(ctx, location, mode):
         definition = {"parameters": [{"in": "query", "name": "key", "required": True, "schema": object_schema}]}
     else:
         definition = {
-            "requestBody": {"required": True, "content": {"application/json": {"schema": object_schema}}},
+            "requestBody": ctx.openapi.request_body(object_schema),
         }
     operation = ctx.openapi.load_operation("POST /foo", definition)
 
@@ -1374,10 +1361,7 @@ def schema_with_referenced_body(ctx):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Item"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Item"}),
                     "responses": {"200": {"description": "OK"}},
                 }
             }

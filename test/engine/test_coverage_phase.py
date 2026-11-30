@@ -425,14 +425,9 @@ def test_coverage_phase_negative_multiple_of_with_float_bounds(ctx, app_runner):
         {
             "/data": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {"type": "number", "multipleOf": 0.1, "minimum": 0.1, "maximum": 1}
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "number", "multipleOf": 0.1, "minimum": 0.1, "maximum": 1}
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -465,14 +460,9 @@ def test_coverage_phase_sends_oversized_strings_after_every_other_case(ctx):
         {
             "/notes": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {"type": "object", "properties": {"text": {"type": "string"}}}
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": {"text": {"type": "string"}}}
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             },

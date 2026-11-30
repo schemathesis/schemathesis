@@ -123,12 +123,7 @@ def openapi_3_schema_with_invalid_security(ctx):
         {
             "/data": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {"schema": {"type": "integer"}},
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "integer"}),
                     "responses": {"200": {"description": "OK"}},
                 },
             },

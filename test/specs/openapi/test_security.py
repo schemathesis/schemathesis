@@ -268,10 +268,7 @@ def test_configured_auth_skipped_when_negated_alongside_body(ctx, auth):
         "POST /test",
         {
             "security": [{"basicAuth": []}],
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"type": "object", "required": ["name"]}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "object", "required": ["name"]}),
         },
         components={"securitySchemes": {"basicAuth": {"type": "http", "scheme": "basic"}}},
     )

@@ -892,10 +892,7 @@ def test_openapi_31_legacy_exclusive_bounds_in_negative_generation(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"type": "number", "minimum": 0, "exclusiveMinimum": True}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "number", "minimum": 0, "exclusiveMinimum": True}),
         },
         version="3.1.0",
     )
@@ -945,22 +942,19 @@ def test_openapi_31_prefix_items_body_negative_generation(ctx):
     operation = ctx.openapi.load_operation(
         "POST /box",
         {
-            "requestBody": {
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {
-                                "box": {
-                                    "type": "array",
-                                    "prefixItems": [{"type": "integer"}],
-                                    "items": False,
-                                }
-                            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {
+                        "box": {
+                            "type": "array",
+                            "prefixItems": [{"type": "integer"}],
+                            "items": False,
                         }
-                    }
-                }
-            },
+                    },
+                },
+                required=None,
+            ),
         },
         version="3.1.0",
     )
@@ -1223,18 +1217,13 @@ def test_negative_body_property_is_invalid_against_one_of_siblings(ctx):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {"value": property_schema},
-                            "required": ["value"],
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {"value": property_schema},
+                    "required": ["value"],
+                }
+            ),
         },
     )
     validator = make_validator(property_schema, operation.schema.adapter.jsonschema_validator_cls)
@@ -1276,10 +1265,7 @@ def test_boolean_not_in_negative_body_schema(ctx, body_schema, negated):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": body_schema}},
-            },
+            "requestBody": ctx.openapi.request_body(body_schema),
         },
         version="3.1.0",
     )
@@ -1353,19 +1339,14 @@ def test_negative_body_respects_allow_extra_parameter_toggle(ctx):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string", "minLength": 3}},
-                                    "required": ["name"],
-                                    "additionalProperties": False,
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string", "minLength": 3}},
+                            "required": ["name"],
+                            "additionalProperties": False,
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1491,10 +1472,9 @@ def test_bundled_references(ctx, cli, snapshot_cli):
         {
             "/api/groups/migrations": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"multipart/form-data": {"schema": {"$ref": "#/components/schemas/Object"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"$ref": "#/components/schemas/Object"}, media_type="multipart/form-data"
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1545,10 +1525,7 @@ def test_negative_body_never_validates_against_its_own_schema(ctx):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": body_schema}},
-            },
+            "requestBody": ctx.openapi.request_body(body_schema),
         },
     )
     validator = jsonschema_rs.validator_for(body_schema)
@@ -1633,10 +1610,7 @@ def test_negative_format_values_violate_the_format(ctx, format, version):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"type": "string", "format": format}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "string", "format": format}),
         },
         version=version,
     )
@@ -1694,19 +1668,14 @@ def test_ecma_regex_patterns(ctx, pattern):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {
-                                "value": {"type": "string", "pattern": pattern},
-                            },
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {
+                        "value": {"type": "string", "pattern": pattern},
+                    },
+                }
+            ),
         },
     )
 
@@ -1809,14 +1778,9 @@ def _is_fractional(value):
 def test_negative_integer_produces_fractional_numbers(ctx, location):
     if location == "body":
         operation_schema = {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
-                    }
-                },
-            }
+            "requestBody": ctx.openapi.request_body(
+                {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+            )
         }
     else:
         operation_schema = {
@@ -2412,10 +2376,7 @@ def test_omitting_required_header_next_to_explicit_one_is_negative(ctx):
                 {"name": "X-Tenant", "in": "header", "required": True, "schema": {"type": "string"}},
                 {"name": "X-Token", "in": "header", "required": True, "schema": {"type": "string"}},
             ],
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"type": "object", "required": ["kind"]}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "object", "required": ["kind"]}),
         },
     )
     operation.schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
@@ -2490,24 +2451,19 @@ def test_negative_body_stays_invalid_when_a_sibling_carries_a_format(ctx):
         {
             "/x": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["txnId", "payload"],
-                                    "properties": {
-                                        "txnId": {"type": "string", "format": "uuid"},
-                                        "payload": {
-                                            "properties": {"inner": {"type": "string", "minLength": 5}},
-                                            "required": ["inner"],
-                                        },
-                                    },
-                                }
-                            }
-                        },
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["txnId", "payload"],
+                            "properties": {
+                                "txnId": {"type": "string", "format": "uuid"},
+                                "payload": {
+                                    "properties": {"inner": {"type": "string", "minLength": 5}},
+                                    "required": ["inner"],
+                                },
+                            },
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -2533,12 +2489,7 @@ def test_negative_declines_unbuildable_negated_body(ctx):
         "POST /items",
         {
             "operationId": "createItem",
-            "requestBody": {
-                "content": {
-                    "application/json": {"schema": {"$ref": "#/components/schemas/ExportCreateRequestRequest"}}
-                },
-                "required": True,
-            },
+            "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/ExportCreateRequestRequest"}),
             "responses": {"201": {"description": "OK"}},
         },
         version="3.1.0",

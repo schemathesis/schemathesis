@@ -96,7 +96,7 @@ def test_allof_of_contains_consts_placed_positionally(ctx, version, schema, expe
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {"required": True, "content": {"application/json": {"schema": schema}}},
+            "requestBody": ctx.openapi.request_body(schema),
         },
         version=version,
     )
@@ -458,10 +458,7 @@ def test_legacy_exclusive_flag_without_bound_dropped_on_openapi_3_1(ctx):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"type": "number", "exclusiveMinimum": True}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "number", "exclusiveMinimum": True}),
         },
         version="3.1.0",
     )
@@ -1008,17 +1005,12 @@ def test_discriminator_pin_reads_nullable_anyof_tag(ctx):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "anyOf": [{"$ref": "#/components/schemas/ItemReference"}],
-                                    "discriminator": {"propertyName": "type"},
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "anyOf": [{"$ref": "#/components/schemas/ItemReference"}],
+                            "discriminator": {"propertyName": "type"},
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1054,17 +1046,12 @@ def test_discriminator_pin_skipped_when_tag_has_several_candidates(ctx):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "anyOf": [{"$ref": "#/components/schemas/Ambiguous"}],
-                                    "discriminator": {"propertyName": "type"},
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "anyOf": [{"$ref": "#/components/schemas/Ambiguous"}],
+                            "discriminator": {"propertyName": "type"},
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1094,17 +1081,12 @@ def test_discriminator_pin_skipped_for_polymorphic_branch_target(ctx):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "oneOf": [{"$ref": "#/components/schemas/Item"}],
-                                    "discriminator": {"propertyName": "type"},
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "oneOf": [{"$ref": "#/components/schemas/Item"}],
+                            "discriminator": {"propertyName": "type"},
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1150,7 +1132,7 @@ def test_discriminator_pin_skipped_for_polymorphic_branch_target(ctx):
     ],
     ids=["implicit", "mapped", "mapped-bare-file-name", "dotted-implicit", "dotted-mapped"],
 )
-def test_discriminator_pin_uses_file_name_for_whole_file_ref(tmp_path, file_name, discriminator, expected):
+def test_discriminator_pin_uses_file_name_for_whole_file_ref(ctx, tmp_path, file_name, discriminator, expected):
     (tmp_path / file_name).write_text(
         json.dumps(
             {
@@ -1168,17 +1150,12 @@ def test_discriminator_pin_uses_file_name_for_whole_file_ref(tmp_path, file_name
                 "paths": {
                     "/pets": {
                         "post": {
-                            "requestBody": {
-                                "required": True,
-                                "content": {
-                                    "application/json": {
-                                        "schema": {
-                                            "oneOf": [{"$ref": file_name}],
-                                            "discriminator": discriminator,
-                                        }
-                                    }
-                                },
-                            },
+                            "requestBody": ctx.openapi.request_body(
+                                {
+                                    "oneOf": [{"$ref": file_name}],
+                                    "discriminator": discriminator,
+                                }
+                            ),
                             "responses": {"200": {"description": "OK"}},
                         }
                     }
@@ -1195,17 +1172,12 @@ def test_discriminator_pin_applies_to_boolean_branch_target(ctx):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "oneOf": [{"$ref": "#/components/schemas/Any"}],
-                            "discriminator": {"propertyName": "kind"},
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "oneOf": [{"$ref": "#/components/schemas/Any"}],
+                    "discriminator": {"propertyName": "kind"},
+                }
+            ),
         },
         version="3.1.0",
         components={"schemas": {"Any": True}},
@@ -1223,26 +1195,21 @@ def test_discriminator_pin_validates_with_openapi_3_0_draft4(ctx):
         {
             "/rules": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "oneOf": [
-                                        {"$ref": "#/components/schemas/Allow"},
-                                        {"$ref": "#/components/schemas/Deny"},
-                                    ],
-                                    "discriminator": {
-                                        "propertyName": "type",
-                                        "mapping": {
-                                            "allow": "#/components/schemas/Allow",
-                                            "deny": "#/components/schemas/Deny",
-                                        },
-                                    },
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "oneOf": [
+                                {"$ref": "#/components/schemas/Allow"},
+                                {"$ref": "#/components/schemas/Deny"},
+                            ],
+                            "discriminator": {
+                                "propertyName": "type",
+                                "mapping": {
+                                    "allow": "#/components/schemas/Allow",
+                                    "deny": "#/components/schemas/Deny",
+                                },
+                            },
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1380,10 +1347,7 @@ def test_malformed_properties_do_not_raise_for_operation(ctx, body_schema):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": body_schema}},
-            },
+            "requestBody": ctx.openapi.request_body(body_schema),
         },
     )
     assert operation.get_strategies_from_examples() == []

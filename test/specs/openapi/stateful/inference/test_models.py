@@ -126,17 +126,14 @@ def test_named_scalar_not_bound_when_operation_produces_the_resource(ctx):
                 },
                 "put": {
                     "operationId": "replaceCountries",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"country": {"type": "string"}},
-                                    "required": ["country"],
-                                }
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"country": {"type": "string"}},
+                            "required": ["country"],
+                        },
+                        required=None,
+                    ),
                     "responses": _json_response("201", {"type": "string"}),
                 },
             }

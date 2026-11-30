@@ -19,19 +19,14 @@ def _two_thresholds_schema_url(ctx, app_runner):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"price": {"type": "integer"}},
-                                    "required": ["price"],
-                                    "additionalProperties": False,
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"price": {"type": "integer"}},
+                            "required": ["price"],
+                            "additionalProperties": False,
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Created",

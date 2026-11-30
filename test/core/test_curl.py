@@ -175,7 +175,7 @@ def test_as_curl_command_sanitizes_json_body(ctx, body, expected):
     operation = ctx.openapi.load_operation(
         "POST /sign-in",
         {
-            "requestBody": {"content": {"application/json": {"schema": {}}}},
+            "requestBody": ctx.openapi.request_body({}, required=None),
         },
     )
     case = operation.Case(body=body, media_type="application/json")
@@ -412,7 +412,7 @@ def test_truncated_printable_body_is_quoted(monkeypatch, shell_type):
     assert command == expected_command
 
 
-def test_multipart_with_array_of_bytes_body(curl):
+def test_multipart_with_array_of_bytes_body(ctx, curl):
     multipart_schema = schemathesis.openapi.from_dict(
         {
             "openapi": "3.0.0",
@@ -420,23 +420,19 @@ def test_multipart_with_array_of_bytes_body(curl):
             "paths": {
                 "/upload": {
                     "post": {
-                        "requestBody": {
-                            "content": {
-                                "multipart/form-data": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {
-                                            "files": {
-                                                "type": "array",
-                                                "items": {"type": "string", "format": "binary"},
-                                            }
-                                        },
-                                        "required": ["files"],
+                        "requestBody": ctx.openapi.request_body(
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "files": {
+                                        "type": "array",
+                                        "items": {"type": "string", "format": "binary"},
                                     }
-                                }
+                                },
+                                "required": ["files"],
                             },
-                            "required": True,
-                        },
+                            media_type="multipart/form-data",
+                        ),
                         "responses": {"200": {"description": "OK"}},
                     }
                 }

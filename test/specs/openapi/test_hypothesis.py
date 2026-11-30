@@ -50,10 +50,7 @@ def operation(ctx):
     return ctx.openapi.load_operation(
         "POST /users",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"type": "string"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "string"}),
             "parameters": [
                 {"in": "path", "name": "p1", "required": True, "schema": {"type": "string", "enum": ["FOO"]}},
                 {"in": "header", "name": "h1", "required": True, "schema": {"type": "string", "enum": ["FOO"]}},
@@ -279,10 +276,7 @@ def test_nullable_recursive_reference(ctx):
     operation = ctx.openapi.load_operation(
         "POST /nodes",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Node", "nullable": True}}},
-            },
+            "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Node", "nullable": True}),
         },
         components={
             "schemas": {"Node": {"type": "object", "properties": {"child": {"$ref": "#/components/schemas/Node"}}}}
@@ -299,7 +293,7 @@ def _tags_body_schema(ctx, body):
         {
             "/tags": {
                 "post": {
-                    "requestBody": {"required": True, "content": {"application/json": {"schema": body}}},
+                    "requestBody": ctx.openapi.request_body(body),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -355,7 +349,7 @@ def test_contains_over_recursive_reference_keeps_items_valid(ctx):
     operation = ctx.openapi.load_operation(
         "POST /tags",
         {
-            "requestBody": {"required": True, "content": {"application/json": {"schema": body}}},
+            "requestBody": ctx.openapi.request_body(body),
         },
         version="3.1.0",
         components=components,
@@ -468,19 +462,14 @@ def test_seed_generates_same_cases_whatever_local_modules_are_imported(ctx):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": properties,
-                            "required": list(properties),
-                            "additionalProperties": False,
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": properties,
+                    "required": list(properties),
+                    "additionalProperties": False,
+                }
+            ),
         },
     )
     before = [case.body for case in generate_many(operation.as_strategy(), 10)]
@@ -1058,29 +1047,25 @@ def test_filter_urlencoded(ctx):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/x-www-form-urlencoded": {
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "properties": {
-                                    "value": {
-                                        "enum": ["A"],
-                                    },
-                                    "key": {
-                                        "enum": ["B"],
-                                    },
-                                },
-                                "required": ["key", "value"],
-                                # Additional properties are allowed
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "array",
+                    "items": {
+                        "properties": {
+                            "value": {
+                                "enum": ["A"],
                             },
-                            "maxItems": 3,
-                        }
-                    }
+                            "key": {
+                                "enum": ["B"],
+                            },
+                        },
+                        "required": ["key", "value"],
+                        # Additional properties are allowed
+                    },
+                    "maxItems": 3,
                 },
-            },
+                media_type="application/x-www-form-urlencoded",
+            ),
         },
     )
 
@@ -1119,18 +1104,13 @@ def test_email_format_passes_jsonschema_rs_validation(ctx):
     operation = ctx.openapi.load_operation(
         "POST /users",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {"email": {"type": "string", "format": "email"}},
-                            "required": ["email"],
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {"email": {"type": "string", "format": "email"}},
+                    "required": ["email"],
+                }
+            ),
         },
     )
     validator = Draft4Validator({"type": "string", "format": "email"})
@@ -1575,10 +1555,7 @@ def test_float_format_snapping_preserves_literal_const(ctx):
     operation = ctx.openapi.load_operation(
         "POST /route",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"const": literal}}},
-            },
+            "requestBody": ctx.openapi.request_body({"const": literal}),
         },
         version="3.1.0",
     )
@@ -1870,19 +1847,14 @@ def test_probe_survives_a_parameter_that_cannot_build(ctx, probe):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "array",
-                            "items": {"type": "integer"},
-                            "contains": {"const": 7},
-                            "minContains": 5000000,
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "array",
+                    "items": {"type": "integer"},
+                    "contains": {"const": 7},
+                    "minContains": 5000000,
+                }
+            ),
         },
         version="3.1.0",
     )
@@ -1898,10 +1870,7 @@ def test_fuzzing_phase_uses_its_generation_config(ctx):
         {
             "/data": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"type": "integer"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "integer"}),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1975,10 +1944,7 @@ def test_phase_generation_config_applies_after_another_phase_generated(ctx, gene
                 {"name": "q", "in": "query", "required": True, "schema": {"type": "string", "minLength": 10}},
                 {"name": "X-Token", "in": "header", "required": True, "schema": {"type": "string", "minLength": 10}},
             ],
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"type": "string", "minLength": 10}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "string", "minLength": 10}),
         },
         config=config,
     )
@@ -2002,7 +1968,7 @@ def test_negative_case_can_negate_the_body_alone(ctx):
                     "schema": {"type": "string", "enum": ["a", "b"]},
                 }
             ],
-            "requestBody": {"required": True, "content": {"application/json": {"schema": {"type": "string"}}}},
+            "requestBody": ctx.openapi.request_body({"type": "string"}),
         },
     )
     strategy = operation.as_strategy(generation_mode=GenerationMode.NEGATIVE)
@@ -2065,10 +2031,7 @@ def test_positive_bodies_ignore_keywords_next_to_root_ref(ctx, version):
         else {
             "/data": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": body}},
-                    },
+                    "requestBody": ctx.openapi.request_body(body),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -2112,10 +2075,7 @@ def test_ref_with_sibling_anyof_against_anyof_target(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": body}},
-            },
+            "requestBody": ctx.openapi.request_body(body),
         },
         components=components,
     )
@@ -2134,10 +2094,7 @@ def test_draft4_typed_integer_enum_stays_in_enum(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"type": "integer", "enum": [1, 2]}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "integer", "enum": [1, 2]}),
         },
     )
 
@@ -2173,10 +2130,7 @@ def test_enum_with_repeated_members_body(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"enum": ["a", "a", 1, 1.0]}}},
-            },
+            "requestBody": ctx.openapi.request_body({"enum": ["a", "a", 1, 1.0]}),
         },
     )
 
@@ -2193,10 +2147,7 @@ def test_multitype_null_boolean_body(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"type": ["null", "boolean"]}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": ["null", "boolean"]}),
         },
         version="3.1.0",
     )
@@ -2221,10 +2172,7 @@ def test_string_body_respects_alphabet(ctx, codec, allow_x00, body_schema):
         {
             "/data": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": body_schema}},
-                    },
+                    "requestBody": ctx.openapi.request_body(body_schema),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -2256,10 +2204,7 @@ def test_string_body_without_codec_has_no_lone_surrogates(ctx, body_schema):
         {
             "/data": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": body_schema}},
-                    },
+                    "requestBody": ctx.openapi.request_body(body_schema),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -2281,10 +2226,7 @@ def test_anyof_disjoint_branches_body(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"anyOf": [{"type": "integer"}, {"type": "null"}]}}},
-            },
+            "requestBody": ctx.openapi.request_body({"anyOf": [{"type": "integer"}, {"type": "null"}]}),
         },
         version="3.1.0",
     )
@@ -2396,20 +2338,15 @@ def test_merge_length_into_pattern(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "string",
-                            # Unlikely to generate a string of this length from a pattern
-                            "minLength": 460,
-                            "maxLength": 465,
-                            "pattern": "^[a-z]+$",
-                        },
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "string",
+                    # Unlikely to generate a string of this length from a pattern
+                    "minLength": 460,
+                    "maxLength": 465,
+                    "pattern": "^[a-z]+$",
+                }
+            ),
         },
     )
 
@@ -2427,10 +2364,7 @@ def test_end_anchored_patterns_do_not_exhaust_generation(ctx):
     operation = ctx.openapi.load_operation(
         "POST /d",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Bulk"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Bulk"}),
         },
         components={
             "schemas": {
@@ -2482,33 +2416,28 @@ def test_pattern_stricter_than_format_does_not_exhaust_generation(ctx, version):
     operation = ctx.openapi.load_operation(
         "POST /d",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "required": ["a", "b", "items", "ids"],
-                            "additionalProperties": False,
-                            "properties": {
-                                "a": reference,
-                                "b": reference,
-                                "items": {
-                                    "type": "array",
-                                    "minItems": 1,
-                                    "items": {
-                                        "type": "object",
-                                        "required": ["c", "d"],
-                                        "additionalProperties": False,
-                                        "properties": {"c": reference, "d": reference},
-                                    },
-                                },
-                                "ids": {"type": "array", "minItems": 1, "items": reference},
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "required": ["a", "b", "items", "ids"],
+                    "additionalProperties": False,
+                    "properties": {
+                        "a": reference,
+                        "b": reference,
+                        "items": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {
+                                "type": "object",
+                                "required": ["c", "d"],
+                                "additionalProperties": False,
+                                "properties": {"c": reference, "d": reference},
                             },
-                        }
-                    }
-                },
-            },
+                        },
+                        "ids": {"type": "array", "minItems": 1, "items": reference},
+                    },
+                }
+            ),
         },
         components={"schemas": {"Id": identifier}},
     )
@@ -2527,18 +2456,13 @@ def test_required_without_properties(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "additionalProperties": False,
-                            "type": "object",
-                            "required": ["A"],
-                        },
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "additionalProperties": False,
+                    "type": "object",
+                    "required": ["A"],
+                }
+            ),
         },
     )
 
@@ -2551,20 +2475,15 @@ def test_non_schema_property_value(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {
-                                "name": {"type": "string"},
-                                "maxItems": 0,
-                            },
-                        },
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "maxItems": 0,
+                    },
+                }
+            ),
         },
     )
 
@@ -2632,18 +2551,13 @@ def test_malformed_annotation_behind_a_reference_still_generates(ctx):
     operation = ctx.openapi.load_operation(
         "POST /probe",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {"field": {"$ref": "#/components/schemas/Annotated"}},
-                            "required": ["field"],
-                        },
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {"field": {"$ref": "#/components/schemas/Annotated"}},
+                    "required": ["field"],
+                }
+            ),
         },
         components={"schemas": {"Annotated": {"type": "string", "description": None}}},
     )
@@ -2660,29 +2574,24 @@ def test_array_with_allof_of_multiple_contains(ctx, version):
     operation = ctx.openapi.load_operation(
         "POST /probe",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "required": ["type"],
-                            "properties": {
-                                "type": {
-                                    "type": "array",
-                                    "minItems": 1,
-                                    "uniqueItems": True,
-                                    "items": {"type": "string"},
-                                    "allOf": [
-                                        {"contains": {"const": "VerifiablePresentation"}},
-                                        {"contains": {"const": "KyaManifest"}},
-                                    ],
-                                }
-                            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "required": ["type"],
+                    "properties": {
+                        "type": {
+                            "type": "array",
+                            "minItems": 1,
+                            "uniqueItems": True,
+                            "items": {"type": "string"},
+                            "allOf": [
+                                {"contains": {"const": "VerifiablePresentation"}},
+                                {"contains": {"const": "KyaManifest"}},
+                            ],
                         }
-                    }
-                },
-            },
+                    },
+                }
+            ),
         },
         version=version,
     )
@@ -2711,14 +2620,9 @@ def test_string_with_allof_of_formats_and_patterns(ctx):
                     },
                 }
             ],
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {"type": "string", "allOf": [{"pattern": "^[a-z]+$"}, {"pattern": "a"}]}
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"type": "string", "allOf": [{"pattern": "^[a-z]+$"}, {"pattern": "a"}]}
+            ),
         },
         version="3.1.0",
     )
@@ -2736,10 +2640,7 @@ def test_binary_is_serializable(ctx, media_type):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {media_type: {"schema": {"type": "string", "format": "binary"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "string", "format": "binary"}, media_type=media_type),
         },
     )
 
@@ -2858,15 +2759,13 @@ def test_optional_form_data(ctx):
         {
             "/form": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "multipart/form-data": {
-                                "schema": {
-                                    "type": "string",
-                                },
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "string",
+                        },
+                        media_type="multipart/form-data",
+                        required=None,
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -2898,7 +2797,7 @@ def test_positive_form_fields_are_never_null(ctx, media_type, version, body):
     operation = ctx.openapi.load_operation(
         "POST /form",
         {
-            "requestBody": {"required": True, "content": {media_type: {"schema": body}}},
+            "requestBody": ctx.openapi.request_body(body, media_type=media_type),
         },
         version=version,
         components={
@@ -2997,7 +2896,7 @@ def test_optional_payload(ctx, version):
     if version == "2.0":
         paths["/users"]["post"]["parameters"] = [{"in": "body", "name": "body", "schema": {"type": "string"}}]
     else:
-        paths["/users"]["post"]["requestBody"] = {"content": {"application/json": {"schema": {"type": "string"}}}}
+        paths["/users"]["post"]["requestBody"] = ctx.openapi.request_body({"type": "string"}, required=None)
     schema = ctx.openapi.load_schema(paths, version=version)
     strategy = schema["/users"]["post"].as_strategy()
     assert find_first(strategy, lambda x: x.body is NOT_SET, max_examples=2000).body is NOT_SET
@@ -3044,14 +2943,9 @@ def test_large_minimum_array_size(ctx, cli, snapshot_cli, min_items):
         {
             "/data": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {"type": "array", "items": {"type": "integer"}, "minItems": min_items}
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "array", "items": {"type": "integer"}, "minItems": min_items}
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 },
             },
@@ -3090,20 +2984,15 @@ def test_discriminator_property_pinned_in_generation(ctx, cat_name, discriminato
     operation = ctx.openapi.load_operation(
         "POST /pets",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "oneOf": [
-                                {"$ref": f"#/components/schemas/{cat_name}"},
-                                {"$ref": "#/components/schemas/Dog"},
-                            ],
-                            "discriminator": discriminator,
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "oneOf": [
+                        {"$ref": f"#/components/schemas/{cat_name}"},
+                        {"$ref": "#/components/schemas/Dog"},
+                    ],
+                    "discriminator": discriminator,
+                }
+            ),
         },
         components={
             "schemas": {
@@ -3122,24 +3011,19 @@ def _pets_with_default_mapping(ctx, default_mapping, other_pet_tag):
     return ctx.openapi.load_operation(
         "POST /pets",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "oneOf": [
-                                {"$ref": "#/components/schemas/Cat"},
-                                {"$ref": "#/components/schemas/OtherPet"},
-                            ],
-                            "discriminator": {
-                                "propertyName": "petType",
-                                "mapping": {"cat": "#/components/schemas/Cat"},
-                                "defaultMapping": default_mapping,
-                            },
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "oneOf": [
+                        {"$ref": "#/components/schemas/Cat"},
+                        {"$ref": "#/components/schemas/OtherPet"},
+                    ],
+                    "discriminator": {
+                        "propertyName": "petType",
+                        "mapping": {"cat": "#/components/schemas/Cat"},
+                        "defaultMapping": default_mapping,
+                    },
+                }
+            ),
         },
         version="3.2.0",
         components={
@@ -3260,18 +3144,13 @@ def test_positive_integers_stay_within_format_range(ctx, format, minimum, maximu
     operation = ctx.openapi.load_operation(
         "POST /x",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {"value": {"type": "integer", "format": format}},
-                            "required": ["value"],
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {"value": {"type": "integer", "format": format}},
+                    "required": ["value"],
+                }
+            ),
         },
         version="3.1.0",
     )
@@ -3286,10 +3165,7 @@ def test_integer_multiple_of_body(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"type": "integer", "multipleOf": 3, "minimum": 1}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "integer", "multipleOf": 3, "minimum": 1}),
         },
     )
 
@@ -3315,10 +3191,7 @@ def test_format_constrained_string_body(ctx, version, body_schema, extract):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": body_schema}},
-            },
+            "requestBody": ctx.openapi.request_body(body_schema),
         },
         version=version,
     )
@@ -3339,20 +3212,15 @@ def test_schema_with_a_non_json_value_is_reported(ctx, value, count):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {
-                                "count": count,
-                                "when": {"type": "string", "default": value},
-                            },
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {
+                        "count": count,
+                        "when": {"type": "string", "default": value},
+                    },
+                }
+            ),
         },
     )
     with pytest.raises(InvalidSchema, match="Unsupported type"):
@@ -3364,10 +3232,7 @@ def test_recursion_next_to_a_schema_that_declines_canonicalization(ctx):
     operation = ctx.openapi.load_operation(
         "POST /orders",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Order"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Order"}),
         },
         components={
             "schemas": {
@@ -3464,14 +3329,7 @@ def test_canonical_number_generation_respects_original_schema(ctx, body_schema):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": body_schema,
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(body_schema),
         },
         version="3.1.0",
     )
@@ -3488,10 +3346,7 @@ def test_positive_generation_respects_not_with_unicode_property_pattern(ctx, ver
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": body_schema}},
-            },
+            "requestBody": ctx.openapi.request_body(body_schema),
         },
         version=version,
     )
@@ -3532,7 +3387,7 @@ def test_canonical_object_property_formats(ctx, version):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {"required": True, "content": {"application/json": {"schema": body_schema}}},
+            "requestBody": ctx.openapi.request_body(body_schema),
         },
         version=version,
     )
@@ -3549,19 +3404,14 @@ def test_canonical_contains_demand_behind_a_branch_pointer(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "array",
-                            "items": {"type": ["integer", "string"]},
-                            "contains": {"anyOf": [{"$ref": "#/components/schemas/Big"}, {"type": "string"}]},
-                            "minItems": 1,
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "array",
+                    "items": {"type": ["integer", "string"]},
+                    "contains": {"anyOf": [{"$ref": "#/components/schemas/Big"}, {"type": "string"}]},
+                    "minItems": 1,
+                }
+            ),
         },
         version="3.1.0",
         components={"schemas": {"Big": big}},
@@ -3658,7 +3508,7 @@ def _body_operation(ctx, body_schema):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {"required": True, "content": {"application/json": {"schema": body_schema}}},
+            "requestBody": ctx.openapi.request_body(body_schema),
         },
         version="3.1.0",
     )
@@ -3766,10 +3616,7 @@ def test_body_dictionary_binding_through_recursive_reference(ctx):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"$ref": "#/components/schemas/A"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/A"}),
         },
         components={"schemas": {"A": node}},
         config=config,
@@ -3798,7 +3645,7 @@ def test_body_dictionary_binding_on_unknown_item_field_is_ignored(ctx):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {"required": True, "content": {"application/json": {"schema": body_schema}}},
+            "requestBody": ctx.openapi.request_body(body_schema),
         },
         config=config,
     )

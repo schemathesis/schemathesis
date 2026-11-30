@@ -186,7 +186,7 @@ def test_whole_float_constants_skip_optional_integers(ctx, location, limit):
         definition = {"parameters": [{"name": "limit", "in": "query", "schema": optional_limit}]}
     else:
         body = {"type": "object", "properties": {"limit": optional_limit}, "required": ["limit"]}
-        definition = {"requestBody": {"required": True, "content": {"application/json": {"schema": body}}}}
+        definition = {"requestBody": ctx.openapi.request_body(body)}
     operation = ctx.openapi.load_operation(
         "POST /items",
         definition,
@@ -257,7 +257,7 @@ def _unlock_schema(ctx, body_schema, version="3.0.2"):
         {
             "/unlock": {
                 "post": {
-                    "requestBody": {"required": True, "content": {"application/json": {"schema": body_schema}}},
+                    "requestBody": ctx.openapi.request_body(body_schema),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1412,10 +1412,7 @@ def test_constant_substituted_into_composed_or_nested_body(ctx, body_schema, bod
         "paths": {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": body_schema}},
-                    },
+                    "requestBody": ctx.openapi.request_body(body_schema),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1446,7 +1443,7 @@ def _nested_body_operation(ctx, body_schema):
     return ctx.openapi.load_operation(
         "POST /unlock",
         {
-            "requestBody": {"required": True, "content": {"application/json": {"schema": body_schema}}},
+            "requestBody": ctx.openapi.request_body(body_schema),
         },
         version="3.1.0",
     )
@@ -1501,10 +1498,7 @@ def test_constant_substituted_into_referencing_body(ctx, node):
     operation = ctx.openapi.load_operation(
         "POST /nodes",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Node"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Node"}),
         },
         version="3.1.0",
         components={"schemas": {"Node": node, "Name": {"type": "string"}}},
@@ -1529,14 +1523,9 @@ def test_constant_substituted_into_nested_body_property(ctx, outer):
     operation = ctx.openapi.load_operation(
         "POST /nodes",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {"type": "object", "properties": {"outer": outer}, "required": ["outer"]}
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"type": "object", "properties": {"outer": outer}, "required": ["outer"]}
+            ),
         },
         version="3.1.0",
         components={

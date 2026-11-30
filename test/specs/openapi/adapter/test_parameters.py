@@ -452,7 +452,7 @@ def test_request_body_resource_name_comes_from_its_reference(ctx, schema, expect
     operation = ctx.openapi.load_operation(
         "POST /users",
         {
-            "requestBody": {"content": {"application/json": {"schema": schema}}},
+            "requestBody": ctx.openapi.request_body(schema, required=None),
         },
         components={"schemas": {"User": {"type": "object"}}},
     )

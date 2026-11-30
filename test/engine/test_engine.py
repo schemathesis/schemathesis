@@ -612,20 +612,18 @@ def test_positive_data_acceptance_multipart_binary(ctx, app_runner):
         {
             "/upload": {
                 "put": {
-                    "requestBody": {
-                        "content": {
-                            "multipart/form-data": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "immagineFile": {"type": "string", "format": "binary"},
-                                        "librettoFile": {"type": "string", "format": "binary"},
-                                    },
-                                    "required": ["immagineFile"],
-                                }
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "immagineFile": {"type": "string", "format": "binary"},
+                                "librettoFile": {"type": "string", "format": "binary"},
+                            },
+                            "required": ["immagineFile"],
+                        },
+                        media_type="multipart/form-data",
+                        required=None,
+                    ),
                     "responses": {
                         "200": {"description": "OK"},
                         "422": {"description": "Unprocessable Entity"},
@@ -1029,18 +1027,15 @@ def test_unsatisfiable_example(ctx, phases, expected, total_errors):
                             "schema": {"type": "integer", "minimum": 5, "maximum": 4},
                         }
                     ],
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "foo": {"type": "string", "example": "foo example string"},
-                                    },
-                                },
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "foo": {"type": "string", "example": "foo example string"},
+                            },
+                        },
+                        required=None,
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1079,13 +1074,9 @@ def test_non_serializable_example(ctx, phases, expected):
                     "parameters": [
                         {"name": "key", "in": "query", "required": True, "schema": {"type": "integer"}, "example": 42}
                     ],
-                    "requestBody": {
-                        "content": {
-                            "video/mp4": {
-                                "schema": {"format": "base64", "type": "string"},
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"format": "base64", "type": "string"}, media_type="video/mp4", required=None
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1164,18 +1155,13 @@ def test_notes_present_before_the_run_are_not_deleted(ctx, app_runner, phase):
                     }
                 },
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"id": {"type": "integer"}, "text": {"type": "string"}},
-                                    "required": ["text"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"id": {"type": "integer"}, "text": {"type": "string"}},
+                            "required": ["text"],
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Created",
@@ -1312,16 +1298,12 @@ def test_encoding_octet_stream(ctx):
         {
             "/data": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/octet-stream": {
-                                "schema": {
-                                    "type": "string",
-                                },
-                            },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "string",
                         },
-                    },
+                        media_type="application/octet-stream",
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1783,13 +1765,9 @@ def test_stateful_phase_missing_deserializer_warnings(ctx):
         {
             "/users": {
                 "post": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {"type": "object", "properties": {"name": {"type": "string"}}}
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": {"name": {"type": "string"}}}, required=None
+                    ),
                     "responses": {
                         "201": {
                             "description": "Created",
@@ -2680,19 +2658,14 @@ def test_fuzzing_does_not_copy_values_between_fields(ctx):
         {
             "/notes": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"title": field, "text": field},
-                                    "required": ["title", "text"],
-                                    "additionalProperties": False,
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"title": field, "text": field},
+                            "required": ["title", "text"],
+                            "additionalProperties": False,
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }

@@ -392,6 +392,14 @@ class OpenApiContext:
         schema = self.load_schema({path: {method.lower(): definition}}, version=version, config=config, **kwargs)
         return schema[path][method]
 
+    def request_body(
+        self, schema: dict[str, Any] | bool, *, media_type: str = "application/json", required: bool | None = True
+    ) -> dict[str, Any]:
+        content = {media_type: {"schema": schema}}
+        if required is None:
+            return {"content": content}
+        return {"required": required, "content": content}
+
     def from_full_schema(self, raw_schema: dict[str, Any]) -> OpenApiSchema:
         version = raw_schema.get("openapi") or raw_schema["swagger"]
         kwargs = {key: value for key, value in raw_schema.items() if key not in ("openapi", "swagger", "paths")}

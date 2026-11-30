@@ -43,18 +43,13 @@ def test_auth_username_seeds_pool_for_username_path_param(cli, snapshot_cli, ctx
         "/users": {
             "post": {
                 "operationId": "createUser",
-                "requestBody": {
-                    "required": True,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "properties": {"username": {"type": "string"}, "name": {"type": "string"}},
-                                "required": ["username", "name"],
-                            }
-                        }
-                    },
-                },
+                "requestBody": ctx.openapi.request_body(
+                    {
+                        "type": "object",
+                        "properties": {"username": {"type": "string"}, "name": {"type": "string"}},
+                        "required": ["username", "name"],
+                    }
+                ),
                 "responses": {
                     "201": {"description": "Created", "content": {"application/json": {"schema": user_schema}}}
                 },

@@ -934,10 +934,7 @@ def test_validation_mismatch_ignores_undeclared_method_probes(ctx, cli, snapshot
             },
             "/bookings": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"type": "object"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "object"}),
                     "responses": {"201": {"description": "Created"}, "422": {"description": "Invalid"}},
                 }
             },
@@ -1023,19 +1020,14 @@ def test_no_validation_mismatch_when_only_oversized_strings_are_rejected(ctx, cl
         {
             "/notes": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"note": {"type": "string"}},
-                                    "required": ["note"],
-                                    "additionalProperties": False,
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"note": {"type": "string"}},
+                            "required": ["note"],
+                            "additionalProperties": False,
+                        }
+                    ),
                     "responses": {"201": {"description": "Stored"}, "400": {"description": "Too long"}},
                 }
             }
@@ -1084,18 +1076,13 @@ def test_rate_limited_operation_warning(ctx, cli, snapshot_cli):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["name"],
-                                    "properties": {"name": {"type": "string", "maxLength": 5}},
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["name"],
+                            "properties": {"name": {"type": "string", "maxLength": 5}},
+                        }
+                    ),
                     "responses": {
                         "200": {"description": "OK"},
                         "400": {"description": "Invalid"},

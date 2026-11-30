@@ -33,10 +33,7 @@ def test_request_body_schema_reference_to_plain_name_anchor(ctx):
     operation = ctx.openapi.load_operation(
         "POST /pets",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"application/json": {"schema": {"$ref": "#petName"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"$ref": "#petName"}),
         },
         version="3.1.0",
         components={"schemas": {"Name": {"$anchor": "petName", "type": "string"}}},
@@ -69,7 +66,7 @@ def test_request_body_relative_reference_to_declared_id(ctx, identifier, referen
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {"required": True, "content": {"application/json": {"schema": tree}}},
+            "requestBody": ctx.openapi.request_body(tree),
         },
         version="3.1.0",
     )
@@ -154,7 +151,7 @@ def test_request_body_reference_into_own_definitions_of_declared_id(ctx, version
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {"required": True, "content": {"application/json": {"schema": schema}}},
+            "requestBody": ctx.openapi.request_body(schema),
         },
         version=version,
         components={"schemas": schemas},
@@ -471,16 +468,11 @@ def test_nested_recursive_references(ctx):
         {
             "description": "Test",
             "summary": "Test",
-            "requestBody": {
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "$ref": "#/components/schemas/editFolder",
-                        }
-                    }
-                },
-                "required": True,
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "$ref": "#/components/schemas/editFolder",
+                }
+            ),
             "responses": {"200": {"description": "Test"}},
         },
         components={
@@ -747,9 +739,7 @@ def test_unique_objects_after_inlining(ctx):
         {
             "/test": {
                 "post": {
-                    "requestBody": {
-                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/step5"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/step5"}, required=None),
                     "responses": {"default": {"description": "Success"}},
                 }
             }
@@ -1129,10 +1119,7 @@ def test_iter_when_ref_resolves_to_none_in_body(ctx):
         {
             "/test": {
                 "get": {
-                    "requestBody": {
-                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Key0"}}},
-                        "required": True,
-                    },
+                    "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Key0"}),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1192,9 +1179,7 @@ def test_remote_ref_fails(ctx, kind, cli, app_runner, snapshot_cli):
     base_url = ""
 
     def operation(reference):
-        return {
-            "get": {"requestBody": {"content": {"application/json": {"schema": {"$ref": reference}}}, "required": True}}
-        }
+        return {"get": {"requestBody": ctx.openapi.request_body({"$ref": reference})}}
 
     @app.route("/openapi.json")
     def openapi():
@@ -1545,10 +1530,7 @@ def test_prefix_items_with_ref(ctx):
     operation = ctx.openapi.load_operation(
         "PATCH /v1/customers/",
         {
-            "requestBody": {
-                "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CustomerUpdate"}}},
-                "required": True,
-            },
+            "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/CustomerUpdate"}),
         },
         version="3.1.0",
         components={
@@ -1635,10 +1617,7 @@ def test_embedded_schema_dialect_declaration(ctx, version, body_schema):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "content": {"application/json": {"schema": body_schema}},
-                "required": True,
-            },
+            "requestBody": ctx.openapi.request_body(body_schema),
         },
         version=version,
         components={"schemas": {"Scalar": {"type": "string"}}},
@@ -1701,18 +1680,13 @@ def test_top_level_body_ref_siblings(ctx, version, accepts_body_without_extra):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Base",
-                                    "properties": {"extra": {"type": "integer"}},
-                                    "required": ["extra"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "$ref": "#/components/schemas/Base",
+                            "properties": {"extra": {"type": "integer"}},
+                            "required": ["extra"],
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }

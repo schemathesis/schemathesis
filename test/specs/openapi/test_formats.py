@@ -286,10 +286,9 @@ def test_binary_format_respects_length_keywords(ctx, media_type, keywords, low, 
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "requestBody": {
-                "required": True,
-                "content": {media_type: {"schema": {"type": "string", "format": "binary", **keywords}}},
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"type": "string", "format": "binary", **keywords}, media_type=media_type
+            ),
         },
     )
 

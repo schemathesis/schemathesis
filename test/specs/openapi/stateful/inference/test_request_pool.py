@@ -65,27 +65,22 @@ def test_coverage_phase_capture_feeds_fuzzing_pool(cli, snapshot_cli, ctx):
         "/products": {
             "post": {
                 "operationId": "createProduct",
-                "requestBody": {
-                    "required": True,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "required": ["productId"],
-                                "properties": {
-                                    "productId": {
-                                        "type": "string",
-                                        "examples": [
-                                            "alpha-product-7af3",
-                                            "bravo-product-9c11",
-                                            "charlie-product-fe22",
-                                        ],
-                                    },
-                                },
-                            }
-                        }
-                    },
-                },
+                "requestBody": ctx.openapi.request_body(
+                    {
+                        "type": "object",
+                        "required": ["productId"],
+                        "properties": {
+                            "productId": {
+                                "type": "string",
+                                "examples": [
+                                    "alpha-product-7af3",
+                                    "bravo-product-9c11",
+                                    "charlie-product-fe22",
+                                ],
+                            },
+                        },
+                    }
+                ),
                 "responses": {"201": {"description": "Created"}},
             },
         },
@@ -205,18 +200,13 @@ def test_request_pool_captures_body_fields(cli, snapshot_cli, ctx):
         "/sessions": {
             "post": {
                 "operationId": "createSession",
-                "requestBody": {
-                    "required": True,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "required": ["sessionId"],
-                                "properties": {"sessionId": {"type": "string"}},
-                            }
-                        }
-                    },
-                },
+                "requestBody": ctx.openapi.request_body(
+                    {
+                        "type": "object",
+                        "required": ["sessionId"],
+                        "properties": {"sessionId": {"type": "string"}},
+                    }
+                ),
                 "responses": {"201": {"description": "Created"}},
             }
         },
@@ -270,18 +260,13 @@ def test_pool_works_when_no_response_descriptors_exist(cli, snapshot_cli, ctx):
         "/products": {
             "post": {
                 "operationId": "createProduct",
-                "requestBody": {
-                    "required": True,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "required": ["productName"],
-                                "properties": {"productName": {"type": "string", "format": "uuid"}},
-                            }
-                        }
-                    },
-                },
+                "requestBody": ctx.openapi.request_body(
+                    {
+                        "type": "object",
+                        "required": ["productName"],
+                        "properties": {"productName": {"type": "string", "format": "uuid"}},
+                    }
+                ),
                 "responses": {"201": {"description": "Created"}},
             }
         },

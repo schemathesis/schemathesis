@@ -9,7 +9,7 @@ from schemathesis.resources import PoolDraw
 from schemathesis.specs.openapi.coverage._schema import OVERSIZED_STRING_LENGTH
 from test.apps.fragments.handlers import null_name_lookup
 from test.apps.fragments.schemas import null_name_responses
-from test.specs.openapi.coverage.helpers import iter_cases, make_request_body
+from test.specs.openapi.coverage.helpers import iter_cases
 from test.utils import objects_at
 
 OVERSIZED = "a" * OVERSIZED_STRING_LENGTH
@@ -20,7 +20,12 @@ def _path_parameter(name, schema=None):
 
 
 def _id_body(name, schema):
-    return make_request_body({"type": "object", "required": [name], "properties": {name: schema}})
+    return {
+        "content": {
+            "application/json": {"schema": {"type": "object", "required": [name], "properties": {name: schema}}}
+        },
+        "required": True,
+    }
 
 
 def _producer_consumer_paths(resource, id_type):
@@ -124,7 +129,7 @@ def test_coverage_param_mutation_preserves_nested_overlay_siblings(cli, ctx, sna
                         "schema": {"type": "string"},
                     }
                 ],
-                "requestBody": make_request_body(
+                "requestBody": ctx.openapi.request_body(
                     {
                         "type": "object",
                         "required": ["shipping"],
@@ -174,7 +179,7 @@ def test_coverage_consumes_body_field_keyed_pool(cli, snapshot_cli, ctx):
             "post": {
                 "operationId": "createEvent",
                 "parameters": [_path_parameter("sessionId", {"type": "string", "format": "uuid"})],
-                "requestBody": make_request_body(
+                "requestBody": ctx.openapi.request_body(
                     {
                         "type": "object",
                         "required": ["sessionId", "kind"],
@@ -469,7 +474,12 @@ def _id_producer(path, resource, id_schema):
 
 def _body_consumer(body_schema):
     return {
-        "/foo": {"post": {"requestBody": make_request_body(body_schema), "responses": {"200": {"description": "OK"}}}}
+        "/foo": {
+            "post": {
+                "requestBody": {"content": {"application/json": {"schema": body_schema}}, "required": True},
+                "responses": {"200": {"description": "OK"}},
+            }
+        }
     }
 
 

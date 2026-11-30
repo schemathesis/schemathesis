@@ -325,18 +325,14 @@ def test_form_data_string_body(cli, ctx, ndjson_path):
         {
             "/submit": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/x-www-form-urlencoded": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string"}},
-                                    "required": ["name"],
-                                }
-                            }
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}},
+                            "required": ["name"],
                         },
-                    },
+                        media_type="application/x-www-form-urlencoded",
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -460,14 +456,9 @@ def test_stateful_with_extraction_failure(cli, ctx, ndjson_path):
         {
             "/users": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {"type": "object", "properties": {"name": {"type": "string"}}}
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": {"name": {"type": "string"}}}
+                    ),
                     "responses": {
                         "201": {
                             "description": "Created",

@@ -118,19 +118,14 @@ def test_hooks_module_literals_stay_out_of_generated_data(ctx, cli, app_runner):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": dict.fromkeys(fields, integer),
-                                    "required": fields,
-                                    "additionalProperties": False,
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": dict.fromkeys(fields, integer),
+                            "required": fields,
+                            "additionalProperties": False,
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -596,10 +591,7 @@ def test_classify_call_outcome_reads_body(ctx, cli, snapshot_cli, error_type, ar
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"type": "object"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "object"}),
                     "responses": {"201": {"description": "Created"}, "400": {"description": "Refused"}},
                 }
             }

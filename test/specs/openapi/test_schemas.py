@@ -197,10 +197,7 @@ def test_external_file_ref_in_body_raises_invalid_schema(ctx):
         {
             "/probe": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"$ref": "external.json"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"$ref": "external.json"}),
                     "responses": {"200": {"description": "OK"}},
                 }
             }

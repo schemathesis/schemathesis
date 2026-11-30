@@ -480,12 +480,7 @@ def _make_unsatisfiable_fuzz_app(ctx, app_runner):
         {
             "/users": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {"schema": {"allOf": [{"type": "integer"}, {"type": "string"}]}}
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body({"allOf": [{"type": "integer"}, {"type": "string"}]}),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -837,22 +832,17 @@ def test_fuzz_chains_via_request_body_link(cli, app_runner, ctx, snapshot_cli):
         "/audit": {
             "post": {
                 "operationId": "auditProduct",
-                "requestBody": {
-                    "required": True,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "required": ["productId", "secret", "quantity"],
-                                "properties": {
-                                    "productId": {"type": "string"},
-                                    "secret": {"type": "string"},
-                                    "quantity": {"type": "integer"},
-                                },
-                            }
-                        }
-                    },
-                },
+                "requestBody": ctx.openapi.request_body(
+                    {
+                        "type": "object",
+                        "required": ["productId", "secret", "quantity"],
+                        "properties": {
+                            "productId": {"type": "string"},
+                            "secret": {"type": "string"},
+                            "quantity": {"type": "integer"},
+                        },
+                    }
+                ),
                 "responses": {
                     "200": null_name_response(),
                     "400": {"description": "Bad request"},

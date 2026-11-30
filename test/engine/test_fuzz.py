@@ -43,25 +43,21 @@ def _make_flaky_repro_schema(ctx):
             },
             "/csv": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/x-csv": {
-                                "schema": {
-                                    "type": "array",
-                                    "items": {
-                                        "type": "object",
-                                        "additionalProperties": False,
-                                        "properties": {
-                                            "first_name": {"type": "string"},
-                                            "last_name": {"type": "string"},
-                                        },
-                                        "required": ["first_name", "last_name"],
-                                    },
-                                }
-                            }
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": False,
+                                "properties": {
+                                    "first_name": {"type": "string"},
+                                    "last_name": {"type": "string"},
+                                },
+                                "required": ["first_name", "last_name"],
+                            },
                         },
-                    },
+                        media_type="application/x-csv",
+                    ),
                     "responses": {
                         "200": {"description": "OK"},
                     },
@@ -183,10 +179,7 @@ def test_fuzz_skips_operation_with_unresolvable_required_body(ctx):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Missing"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Missing"}),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -882,7 +875,7 @@ def test_iter_link_candidates_edge_links(ctx, case_factory, response_factory, li
             "/items": {
                 "post": {
                     "operationId": "createItem",
-                    "requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}},
+                    "requestBody": ctx.openapi.request_body({"type": "object"}, required=None),
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -952,22 +945,17 @@ def test_link_candidate_body_merging(ctx, case_factory, response_factory, link_v
             "/orders": {
                 "post": {
                     "operationId": "createOrder",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["productId", "quantity"],
-                                    "additionalProperties": False,
-                                    "properties": {
-                                        "productId": {"type": "string"},
-                                        "quantity": {"type": "integer", "enum": [1]},
-                                    },
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["productId", "quantity"],
+                            "additionalProperties": False,
+                            "properties": {
+                                "productId": {"type": "string"},
+                                "quantity": {"type": "integer", "enum": [1]},
+                            },
+                        }
+                    ),
                     "responses": {"201": {"description": "Created"}},
                 }
             },

@@ -41,10 +41,7 @@ def schema_with_payload(ctx):
         {
             "/data": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"text/plain": {"schema": {"type": "string"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "string"}, media_type="text/plain"),
                     "responses": {"200": {"description": "OK"}},
                 },
                 "put": {
@@ -157,7 +154,7 @@ def test_case_repr(ctx, kwargs, expected):
     operation = ctx.openapi.load_operation(
         "POST /users/{name}",
         {
-            "requestBody": {"content": {"application/json": {"schema": {}}}},
+            "requestBody": ctx.openapi.request_body({}, required=None),
         },
     )
     case = operation.Case(**deepclone(kwargs))
@@ -269,10 +266,7 @@ def test_as_transport_kwargs_override_content_type(ctx, header):
         {
             "/data": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"text/plain": {"schema": {"type": "string"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "string"}, media_type="text/plain"),
                     "responses": {"200": {"description": "OK"}},
                 },
             },
@@ -747,10 +741,7 @@ def test_generation_mode_is_available(ctx, mode):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": True,
-                "content": {"text/plain": {"schema": {"type": "string"}}},
-            },
+            "requestBody": ctx.openapi.request_body({"type": "string"}, media_type="text/plain"),
         },
     )
 

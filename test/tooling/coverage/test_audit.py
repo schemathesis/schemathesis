@@ -84,7 +84,7 @@ def test_audit_schema_does_not_synthesize_response_coverage(ctx):
         {
             "/users": {
                 "post": {
-                    "requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}},
+                    "requestBody": ctx.openapi.request_body({"type": "object"}, required=None),
                     "responses": {"201": {"description": "Created"}},
                 }
             }
@@ -134,18 +134,14 @@ def test_audit_schema_records_required_invalid_for_form_urlencoded_body(ctx):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/x-www-form-urlencoded": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["x"],
-                                    "properties": {"x": {"type": "string"}},
-                                },
-                            },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["x"],
+                            "properties": {"x": {"type": "string"}},
                         },
-                    },
+                        media_type="application/x-www-form-urlencoded",
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 },
             },
@@ -165,18 +161,14 @@ def test_audit_schema_records_required_invalid_for_multipart_body(ctx):
         {
             "/images": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "multipart/form-data": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["imageData"],
-                                    "properties": {"imageData": {"type": "string", "format": "binary"}},
-                                },
-                            },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["imageData"],
+                            "properties": {"imageData": {"type": "string", "format": "binary"}},
                         },
-                    },
+                        media_type="multipart/form-data",
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 },
             },
@@ -221,7 +213,7 @@ def test_audit_schema_preserves_error_message_for_malformed_media_type(ctx):
         {
             "/x": {
                 "post": {
-                    "requestBody": {"required": True, "content": {"form-data": {"schema": {"type": "object"}}}},
+                    "requestBody": ctx.openapi.request_body({"type": "object"}, media_type="form-data"),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -289,7 +281,9 @@ def test_strip_known_unsupported_drops_empty_request_body(ctx):
         {
             "/x": {
                 "post": {
-                    "requestBody": {"content": {"application/x-msgpack": {"schema": {"type": "object"}}}},
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object"}, media_type="application/x-msgpack", required=None
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -530,9 +524,7 @@ def test_audit_schema_counts_invalid_examples_behind_refs(ctx, example, expected
         {
             "/rides": {
                 "post": {
-                    "requestBody": {
-                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RideStatus"}}}
-                    },
+                    "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/RideStatus"}, required=None),
                     "responses": {"200": {"description": "OK"}},
                 }
             }

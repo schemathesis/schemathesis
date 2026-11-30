@@ -384,19 +384,15 @@ def test_xml_prefix_without_namespace_reports_serialization_error(ctx):
         {
             "/items": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/xml": {
-                                "schema": {
-                                    "type": "object",
-                                    "xml": {"name": "item"},
-                                    "required": ["a"],
-                                    "properties": {"a": {"type": "string", "xml": {"prefix": "x"}}},
-                                },
-                            }
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "xml": {"name": "item"},
+                            "required": ["a"],
+                            "properties": {"a": {"type": "string", "xml": {"prefix": "x"}}},
                         },
-                    },
+                        media_type="application/xml",
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }

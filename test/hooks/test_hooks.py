@@ -346,18 +346,13 @@ def test_before_generate_hooks_receive_raw_values_in_negative_mode(ctx):
             "/test": {
                 "post": {
                     "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}],
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"name": {"type": "string"}},
-                                    "required": ["name"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}},
+                            "required": ["name"],
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -895,7 +890,7 @@ def text_body_operation(ctx):
     return ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {"required": True, "content": {"text/x-scoped": {"schema": {"type": "string"}}}},
+            "requestBody": ctx.openapi.request_body({"type": "string"}, media_type="text/x-scoped"),
         },
     )
 

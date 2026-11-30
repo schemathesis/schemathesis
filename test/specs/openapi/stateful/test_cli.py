@@ -267,18 +267,13 @@ def test_dangling_link_with_inferred_links(ctx, cli, snapshot_cli, link):
             "/u": {
                 "post": {
                     "operationId": "create",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"n": {"type": "string"}},
-                                    "required": ["n"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"n": {"type": "string"}},
+                            "required": ["n"],
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Created",
@@ -314,10 +309,7 @@ def test_links_from_operation_with_unusable_body(ctx, cli, snapshot_cli):
         {
             "/users": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Missing"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Missing"}),
                     "responses": {
                         "201": {
                             "description": "Created",
@@ -467,20 +459,17 @@ def test_link_requestbody_extraction_fails_when_producer_missing_id(ctx, cli, sn
             "/products": {
                 "post": {
                     "operationId": "createProduct",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "name": {"type": "string", "enum": ["Product"]},
-                                        "price": {"type": "number", "enum": [9.99]},
-                                    },
-                                    "required": ["name", "price"],
-                                }
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string", "enum": ["Product"]},
+                                "price": {"type": "number", "enum": [9.99]},
+                            },
+                            "required": ["name", "price"],
+                        },
+                        required=None,
+                    ),
                     "responses": {
                         "201": {
                             "description": "Created product",
@@ -511,20 +500,17 @@ def test_link_requestbody_extraction_fails_when_producer_missing_id(ctx, cli, sn
             "/orders": {
                 "post": {
                     "operationId": "createOrder",
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "product_id": {"type": "string"},
-                                        "quantity": {"type": "integer"},
-                                    },
-                                    "required": ["product_id", "quantity"],
-                                }
-                            }
-                        }
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "product_id": {"type": "string"},
+                                "quantity": {"type": "integer"},
+                            },
+                            "required": ["product_id", "quantity"],
+                        },
+                        required=None,
+                    ),
                     "responses": {
                         "201": {
                             "description": "Order created",
@@ -867,19 +853,14 @@ def test_nested_path_shared_parameter_propagation(cli, ctx, snapshot_cli, phase)
             "/users": {
                 "post": {
                     "operationId": "createUser",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["name"],
-                                    "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 20}},
-                                    "additionalProperties": False,
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["name"],
+                            "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 20}},
+                            "additionalProperties": False,
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "User created",
@@ -894,19 +875,14 @@ def test_nested_path_shared_parameter_propagation(cli, ctx, snapshot_cli, phase)
                 ],
                 "post": {
                     "operationId": "createPost",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["content"],
-                                    "properties": {"content": {"type": "string", "minLength": 11, "maxLength": 100}},
-                                    "additionalProperties": False,
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "required": ["content"],
+                            "properties": {"content": {"type": "string", "minLength": 11, "maxLength": 100}},
+                            "additionalProperties": False,
+                        }
+                    ),
                     "responses": {
                         "201": {
                             "description": "Post created",
@@ -1212,10 +1188,7 @@ def test_before_call_body_mutation_does_not_leak_into_later_links(ctx, cli):
                 "put": {
                     "operationId": "replaceItem",
                     "parameters": [{"name": "name", "in": "path", "required": True, "schema": {"type": "string"}}],
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"type": "object"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "object"}),
                     "responses": {"200": {"description": "OK"}},
                 }
             },

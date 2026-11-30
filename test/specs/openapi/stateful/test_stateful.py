@@ -379,23 +379,18 @@ def test_body_field_link_parameters_keep_generated_body(ctx, response_factory, l
                 "put": {
                     "operationId": "updateItem",
                     "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "owner_id": {"type": "string"},
-                                        "name": {"type": "string"},
-                                        "quantity": {"type": "integer"},
-                                    },
-                                    "required": ["owner_id", "name", "quantity"],
-                                    "additionalProperties": False,
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "owner_id": {"type": "string"},
+                                "name": {"type": "string"},
+                                "quantity": {"type": "integer"},
+                            },
+                            "required": ["owner_id", "name", "quantity"],
+                            "additionalProperties": False,
+                        }
+                    ),
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -422,7 +417,7 @@ def test_body_field_link_parameters_keep_generated_body(ctx, response_factory, l
     ] == []
 
 
-def test_inferred_body_link_picks_from_every_listed_resource():
+def test_inferred_body_link_picks_from_every_listed_resource(ctx):
     project = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
     spec = {
         "openapi": "3.0.2",
@@ -446,18 +441,13 @@ def test_inferred_body_link_picks_from_every_listed_resource():
             "/tasks": {
                 "post": {
                     "operationId": "createTask",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"project_id": {"type": "string"}},
-                                    "required": ["project_id"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"project_id": {"type": "string"}},
+                            "required": ["project_id"],
+                        }
+                    ),
                     "responses": {"201": {"description": "Created"}},
                 }
             },
@@ -527,7 +517,7 @@ def _linked_items(body):
 
 
 @pytest.mark.parametrize("explicit", [False, True], ids=["inferred", "explicit"])
-def test_link_body_keeps_generated_fields_of_nested_objects_and_array_items(explicit):
+def test_link_body_keeps_generated_fields_of_nested_objects_and_array_items(ctx, explicit):
     links = {
         f"Create{path}": {"operationRef": f"#/paths/~1{path[1:]}/post", "requestBody": _EXPLICIT_ITEM_LINKS[path]}
         for path in _ITEM_BODIES
@@ -542,7 +532,7 @@ def test_link_body_keeps_generated_fields_of_nested_objects_and_array_items(expl
     for path, body_schema in _ITEM_BODIES.items():
         paths[path] = {
             "post": {
-                "requestBody": {"required": True, "content": {"application/json": {"schema": body_schema}}},
+                "requestBody": ctx.openapi.request_body(body_schema),
                 "responses": {"201": {"description": "Created"}},
             }
         }
@@ -790,34 +780,24 @@ def test_fk_consumer_with_producer_stays_root(ctx):
         {
             "/albums": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {"type": "object", "properties": {"name": {"type": "string"}}}
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": {"name": {"type": "string"}}}
+                    ),
                     "responses": {"201": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
             "/photos": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "albumId": {"type": "integer"},
-                                        "title": {"type": "string"},
-                                    },
-                                    "required": ["albumId", "title"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "albumId": {"type": "integer"},
+                                "title": {"type": "string"},
+                            },
+                            "required": ["albumId", "title"],
+                        }
+                    ),
                     "responses": {"201": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
@@ -852,21 +832,16 @@ def test_unsatisfiable_fk_consumer_not_classified_as_root(ctx):
                     }
                 },
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "albumId": {"type": "integer"},
-                                        "title": {"type": "string"},
-                                    },
-                                    "required": ["albumId", "title"],
-                                }
-                            }
-                        },
-                    },
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {
+                                "albumId": {"type": "integer"},
+                                "title": {"type": "string"},
+                            },
+                            "required": ["albumId", "title"],
+                        }
+                    ),
                     "responses": {"201": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 },
             },
@@ -1044,16 +1019,13 @@ def test_self_referential_fk_creator_remains_root(ctx):
         {
             "/person": {
                 "post": {
-                    "requestBody": {"required": True, "content": {"application/json": {"schema": person_req}}},
+                    "requestBody": ctx.openapi.request_body(person_req),
                     "responses": {"201": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
             "/persons": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"type": "array", "items": person_req}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "array", "items": person_req}),
                     "responses": {"201": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
@@ -1498,7 +1470,7 @@ def test_linked_whole_float_sent_as_integer(ctx, response_factory, link_values, 
         {
             "/users": {
                 "post": {
-                    "requestBody": {"required": True, "content": {"application/json": {"schema": user}}},
+                    "requestBody": ctx.openapi.request_body(user),
                     "responses": {
                         "201": {
                             "description": "Created",

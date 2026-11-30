@@ -459,7 +459,7 @@ def test_(request, case):
     result.stdout.re_match_lines([r".*Error during collection$"])
 
 
-def test_invalid_schema_with_parametrize(testdir):
+def test_invalid_schema_with_parametrize(ctx, testdir):
     testdir.make_test(
         """
 @schema.parametrize()
@@ -471,13 +471,9 @@ def test_(request, case):
         paths={
             "/users": {
                 "get": {
-                    "requestBody": {
-                        "content": {
-                            "application/json": {
-                                "schema": {"type": "object", "properties": {"id": {"type": "integer"}}}
-                            }
-                        }
-                    }
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": {"id": {"type": "integer"}}}, required=None
+                    )
                 }
             }
         },
@@ -624,10 +620,9 @@ def test_loose_multipart_definition(ctx):
     operation = ctx.openapi.load_operation(
         "POST /body",
         {
-            "requestBody": {
-                "content": {"multipart/form-data": {"schema": {"properties": {"foo": {"type": "string"}}}}},
-                "required": True,
-            },
+            "requestBody": ctx.openapi.request_body(
+                {"properties": {"foo": {"type": "string"}}}, media_type="multipart/form-data"
+            ),
         },
     )
 
@@ -679,18 +674,13 @@ def test_ref_field(ctx):
     operation = ctx.openapi.load_operation(
         "POST /body",
         {
-            "requestBody": {
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "properties": {"$ref": {"type": "string"}},
-                            "required": ["$ref"],
-                            "type": "object",
-                        }
-                    }
-                },
-                "required": True,
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "properties": {"$ref": {"type": "string"}},
+                    "required": ["$ref"],
+                    "type": "object",
+                }
+            ),
         },
     )
 

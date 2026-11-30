@@ -430,19 +430,14 @@ def test_value_channel_keeps_earlier_bodies_intact(ctx):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {
-                        "schema": {
-                            "type": "object",
-                            "required": ["a"],
-                            "properties": {"a": {"type": "string", "minLength": 2}},
-                            "enum": [{"a": "xx"}],
-                        }
-                    }
-                },
-            },
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "required": ["a"],
+                    "properties": {"a": {"type": "string", "minLength": 2}},
+                    "enum": [{"a": "xx"}],
+                }
+            ),
         },
     )
     # The value channel fires on a minority of draws, so a smaller budget can miss it.
