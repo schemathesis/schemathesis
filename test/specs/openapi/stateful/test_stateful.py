@@ -61,7 +61,7 @@ def test_response_bundle_for_status_code(ctx, case_factory, response_factory, li
             "/items/{id}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -378,7 +378,7 @@ def test_body_field_link_parameters_keep_generated_body(ctx, response_factory, l
             "/items/{id}": {
                 "put": {
                     "operationId": "updateItem",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "requestBody": ctx.openapi.request_body(
                         {
                             "type": "object",
@@ -591,7 +591,7 @@ def test_link_body_keeps_generated_fields_of_nested_objects_and_array_items(ctx,
     assert not incomplete, f"Linked bodies lost `name`: {incomplete[:3]!r}"
 
 
-def test_link_sends_parameter_undeclared_on_target():
+def test_link_sends_parameter_undeclared_on_target(ctx):
     spec = {
         "openapi": "3.0.2",
         "info": {"title": "Items", "version": "1"},
@@ -615,7 +615,7 @@ def test_link_sends_parameter_undeclared_on_target():
             "/items/{id}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -1122,7 +1122,7 @@ def test_negative_step_with_link_supplied_parameters_falls_back_to_positive(ctx)
     operation = ctx.openapi.load_operation(
         "GET /users/{userId}",
         {
-            "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+            "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
         },
     )
     strategy = operation.as_strategy(
@@ -1325,8 +1325,8 @@ def test_linked_steps_keep_negative_share_of_scenario_starts(ctx, response_facto
                 "get": {
                     "operationId": "getItem",
                     "parameters": [
-                        {"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}},
-                        {"name": "limit", "in": "query", "required": True, "schema": {"type": "integer"}},
+                        ctx.openapi.parameter("path", "itemId", {"type": "integer"}),
+                        ctx.openapi.parameter("query", "limit", {"type": "integer"}),
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -1474,7 +1474,7 @@ def test_linked_whole_float_sent_as_integer(ctx, response_factory, link_values, 
             "/users/{userId}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },

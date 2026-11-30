@@ -687,7 +687,7 @@ def test_find_operation_by_reference_outside_paths(ctx):
 
 def test_find_operation_by_id_in_referenced_path_shared_parameters(ctx):
     # The referenced path item carries parameters that must merge into the operation.
-    parameter = {"name": "foo", "in": "query", "schema": {"type": "string"}}
+    parameter = ctx.openapi.parameter("query", "foo", {"type": "string"}, required=None)
     schema = ctx.openapi.load_schema(
         {"/foo": {"$ref": "#/components/x-paths/Path"}},
         components={
@@ -834,14 +834,7 @@ def test_number_deserializing(ctx, testdir):
             "/teapot": {
                 "get": {
                     "summary": "Test",
-                    "parameters": [
-                        {
-                            "name": "key",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"type": "number", "multipleOf": 0.00001},
-                        }
-                    ],
+                    "parameters": [ctx.openapi.parameter("query", "key", {"type": "number", "multipleOf": 0.00001})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -854,7 +847,7 @@ def test_number_deserializing(ctx, testdir):
     assert isinstance(value, float)
 
 
-def test_from_dict_yaml_aliases_with_non_string_keys():
+def test_from_dict_yaml_aliases_with_non_string_keys(ctx):
     raw_schema = yaml.safe_load("""
 openapi: 3.0.2
 info: {title: t, version: "1"}
@@ -875,7 +868,7 @@ paths:
 
     assert [schema[p]["GET"].definition.raw for p in ("/a", "/b")] == [
         {
-            "parameters": [{"name": "q", "in": "query", "schema": {"type": "string"}}],
+            "parameters": [ctx.openapi.parameter("query", "q", {"type": "string"}, required=None)],
             "responses": {"200": {"description": "OK"}},
         }
     ] * 2
@@ -902,7 +895,7 @@ paths:
     }
 
 
-def test_split_file_schema_with_uri_reserved_path_chars(tmp_path):
+def test_split_file_schema_with_uri_reserved_path_chars(ctx, tmp_path):
     # Split-file OpenAPI layouts mirror path templates; refs like './paths/{id}/op.yaml' must resolve.
     target_dir = tmp_path / "paths" / "{id}"
     target_dir.mkdir(parents=True)
@@ -911,7 +904,7 @@ def test_split_file_schema_with_uri_reserved_path_chars(tmp_path):
             {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {"200": {"description": "ok"}},
                 }
             }

@@ -268,7 +268,7 @@ def test_stateful_only_run_stops_calling_persistently_405_operations(ctx, app_ru
             "/items/{itemId}": {
                 "delete": {
                     "operationId": "deleteItem",
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "integer"})],
                     "responses": {"204": {"description": "Deleted"}},
                 }
             },

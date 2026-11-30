@@ -24,7 +24,7 @@ def test_cli_displays_dictionary_stats(ctx, cli, app_runner, snapshot_cli):
     paths = {
         "/test": {
             "get": {
-                "parameters": [{"name": "q", "in": "query", "schema": {"type": "string"}}],
+                "parameters": [ctx.openapi.parameter("query", "q", {"type": "string"}, required=None)],
                 "responses": {"200": {"description": "OK"}},
             }
         }

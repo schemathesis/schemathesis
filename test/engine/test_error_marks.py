@@ -22,14 +22,7 @@ from test.utils import EventStream
 
 def _schema_with_query_and_body_example(ctx, *, query_schema=None, extra_operation=None):
     operation = {
-        "parameters": [
-            {
-                "name": "key",
-                "in": "query",
-                "required": True,
-                "schema": query_schema or {"type": "string"},
-            }
-        ],
+        "parameters": [ctx.openapi.parameter("query", "key", query_schema or {"type": "string"})],
         "requestBody": {
             "content": {
                 "application/json": {

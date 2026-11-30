@@ -57,7 +57,7 @@ def test_auth_username_seeds_pool_for_username_path_param(cli, snapshot_cli, ctx
             "get": {
                 "operationId": "getUser",
                 "parameters": [
-                    {"name": "username", "in": "path", "required": True, "schema": {"type": "string"}},
+                    ctx.openapi.parameter("path", "username", {"type": "string"}),
                 ],
                 "responses": {
                     "200": ctx.openapi.response(user_schema),

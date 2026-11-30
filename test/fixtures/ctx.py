@@ -400,6 +400,13 @@ class OpenApiContext:
             return {"content": content}
         return {"required": required, "content": content}
 
+    def parameter(
+        self, location: str, name: str, schema: dict[str, Any] | bool, *, required: bool | None = True
+    ) -> dict[str, Any]:
+        if required is None:
+            return {"name": name, "in": location, "schema": schema}
+        return {"name": name, "in": location, "required": required, "schema": schema}
+
     def from_full_schema(self, raw_schema: dict[str, Any]) -> OpenApiSchema:
         version = raw_schema.get("openapi") or raw_schema["swagger"]
         kwargs = {key: value for key, value in raw_schema.items() if key not in ("openapi", "swagger", "paths")}

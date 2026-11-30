@@ -244,7 +244,7 @@ def test_fuzz_reports_once_when_generation_fails_after_preflight(ctx, app_runner
         {
             "/search": {
                 "get": {
-                    "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -398,7 +398,7 @@ def test_fuzz_operation_weights_producer_higher_than_consumer(ctx):
             "/users/{user_id}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -725,7 +725,7 @@ def _build_schema_with_link(ctx):
             "/products/{productId}": {
                 "get": {
                     "operationId": "getProduct",
-                    "parameters": [{"name": "productId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "productId", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },
@@ -801,14 +801,14 @@ def test_collect_link_candidates_from_most_specific_response(ctx, case_factory, 
             "/items/{id}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
             "/audit/{code}": {
                 "get": {
                     "operationId": "getAudit",
-                    "parameters": [{"name": "code", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "code", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -864,7 +864,7 @@ def test_iter_link_candidates_edge_links(ctx, case_factory, response_factory, li
             "/products/{productId}": {
                 "get": {
                     "operationId": "getProduct",
-                    "parameters": [{"name": "productId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "productId", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -992,7 +992,7 @@ def test_fuzz_follows_wildcard_link_with_one_listed_identifier(ctx, app_runner):
             },
             "/users/{user_id}": {
                 "delete": {
-                    "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "integer"})],
                     "responses": {"204": {"description": "Deleted"}, "404": {"description": "Not found"}},
                 }
             },
@@ -1082,7 +1082,7 @@ def test_fuzz_keeps_running_when_server_state_changes_which_links_apply(ctx, app
             "/items/{item_id}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },

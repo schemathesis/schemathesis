@@ -113,7 +113,9 @@ def test_api(case):
                 "/items": {
                     "get": {
                         "parameters": [
-                            {"name": "q", "in": "query", "schema": {"type": "string", "pattern": "(?<=a)+b"}}
+                            ctx.openapi.parameter(
+                                "query", "q", {"type": "string", "pattern": "(?<=a)+b"}, required=None
+                            )
                         ],
                         "responses": {
                             "200": ctx.openapi.response({"type": "object"}, media_type="application/msgpack")
@@ -1006,12 +1008,7 @@ def test(case):
             "/success": {
                 "post": {
                     "parameters": [
-                        {
-                            "name": "key",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"type": "integer", "minimum": 5, "maximum": 4},
-                        }
+                        ctx.openapi.parameter("query", "key", {"type": "integer", "minimum": 5, "maximum": 4})
                     ],
                     "requestBody": ctx.openapi.request_body(
                         {
@@ -1723,7 +1720,7 @@ def test_range_strategy_discovers_server_bug(testdir, ctx):
         {
             "/files": {
                 "get": {
-                    "parameters": [{"name": "Range", "in": "header", "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("header", "Range", {"type": "string"}, required=None)],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1864,7 +1861,7 @@ def test(case):
     [("@pytest.mark.skip", False), ("", True)],
     ids=["skipped", "running"],
 )
-def test_coverage_cases_generated_only_when_the_test_runs(testdir, tmp_path, marker, expected_generated):
+def test_coverage_cases_generated_only_when_the_test_runs(ctx, testdir, tmp_path, marker, expected_generated):
     log_path = tmp_path / "coverage_cases.log"
     testdir.make_test(
         f"""
@@ -1885,7 +1882,7 @@ def test(case):
         paths={
             "/items": {
                 "get": {
-                    "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "key", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

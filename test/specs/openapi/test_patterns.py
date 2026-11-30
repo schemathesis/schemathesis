@@ -105,7 +105,7 @@ def test_pcre_pattern_in_response_schema_during_dependency_analysis(cli, ctx, sn
             "/owners/{ownerId}": {
                 "get": {
                     "operationId": "getOwner",
-                    "parameters": [{"name": "ownerId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "ownerId", {"type": "integer"})],
                     "responses": {
                         "200": ctx.openapi.response(
                             {
@@ -216,11 +216,9 @@ def test_unicode_surrogate_patterns_are_dropped_with_warning(cli, ctx, snapshot_
             "/test": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "description",
-                            "in": "query",
-                            "schema": {"type": "string", "pattern": query_pattern},
-                        }
+                        ctx.openapi.parameter(
+                            "query", "description", {"type": "string", "pattern": query_pattern}, required=None
+                        )
                     ],
                     "responses": {"200": {"description": "OK"}},
                 },
@@ -260,11 +258,9 @@ def test_pattern_the_validator_cannot_compile_is_dropped(ctx):
         "GET /items",
         {
             "parameters": [
-                {
-                    "name": "q",
-                    "in": "query",
-                    "schema": {"type": "string", "pattern": "[A-Z]{,3}", "maxLength": 5},
-                }
+                ctx.openapi.parameter(
+                    "query", "q", {"type": "string", "pattern": "[A-Z]{,3}", "maxLength": 5}, required=None
+                )
             ],
         },
     )
@@ -280,9 +276,7 @@ def test_named_group_pattern_is_kept(ctx, pattern):
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [
-                {"name": "q", "in": "query", "required": True, "schema": {"type": "string", "pattern": pattern}}
-            ],
+            "parameters": [ctx.openapi.parameter("query", "q", {"type": "string", "pattern": pattern})],
         },
     )
     assert next(iter(operation.query)).optimized_schema["pattern"] == r"^(\d+)$"
@@ -319,9 +313,7 @@ def test_pcre_class_syntax_is_translated_or_dropped(ctx, pattern, expected):
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [
-                {"name": "q", "in": "query", "required": True, "schema": {"type": "string", "pattern": pattern}}
-            ],
+            "parameters": [ctx.openapi.parameter("query", "q", {"type": "string", "pattern": pattern})],
         },
     )
     assert next(iter(operation.query)).optimized_schema.get("pattern") == expected
@@ -344,12 +336,7 @@ def test_huge_length_is_not_folded_into_pattern(ctx, length_keyword):
         "GET /items",
         {
             "parameters": [
-                {
-                    "name": "q",
-                    "in": "query",
-                    "required": True,
-                    "schema": {"type": "string", "pattern": "^a+$", length_keyword: length},
-                }
+                ctx.openapi.parameter("query", "q", {"type": "string", "pattern": "^a+$", length_keyword: length})
             ],
         },
     )
@@ -455,7 +442,7 @@ def test_length_bounds_beside_a_pattern(ctx, parameter_schema, expected):
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [{"name": "q", "in": "query", "required": True, "schema": parameter_schema}],
+            "parameters": [ctx.openapi.parameter("query", "q", parameter_schema)],
         },
     )
     assert next(iter(operation.query)).optimized_schema == expected
@@ -476,14 +463,7 @@ def test_coverage_phase_header_values_match_pattern(ctx, app_runner, pattern, me
         {
             "/items": {
                 "get": {
-                    "parameters": [
-                        {
-                            "name": "X-Key",
-                            "in": "header",
-                            "required": True,
-                            "schema": {"type": "string", "pattern": pattern},
-                        }
-                    ],
+                    "parameters": [ctx.openapi.parameter("header", "X-Key", {"type": "string", "pattern": pattern})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

@@ -531,7 +531,7 @@ def test_equivalence_with_recursive_all_of(ctx):
 # A key the client picks for what it creates is not a reference, unlike an id that names another object.
 def test_body_values_a_create_references(ctx):
     book = {"type": "object", "properties": {"book_title": {"type": "string"}, "secret": {"type": "string"}}}
-    title = {"name": "book_title", "in": "path", "required": True, "schema": {"type": "string"}}
+    title = ctx.openapi.parameter("path", "book_title", {"type": "string"})
     ok = ctx.openapi.response(book)
     listed = {"type": "object", "properties": {"Books": {"type": "array", "items": book}}}
     schema = ctx.openapi.load_schema(
@@ -555,13 +555,13 @@ def test_nested_collection_without_the_parent_value_is_not_listed(ctx):
         {
             "/users/{user}/orders": {
                 "get": {
-                    "parameters": [{"name": "user", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "user", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
             "/orders/{order_id}": {
                 "get": {
-                    "parameters": [{"name": "order_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "order_id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },

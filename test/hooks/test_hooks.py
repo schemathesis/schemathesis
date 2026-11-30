@@ -345,7 +345,7 @@ def test_before_generate_hooks_receive_raw_values_in_negative_mode(ctx):
         {
             "/test": {
                 "post": {
-                    "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})],
                     "requestBody": ctx.openapi.request_body(
                         {
                             "type": "object",
@@ -711,7 +711,7 @@ def test_component_hooks_shape_generated_parts_in_examples_phase(ctx):
                 "get": {
                     "parameters": [
                         {"name": "q", "in": "query", "required": True, "schema": {"type": "string"}, "example": "e"},
-                        {"name": "limit", "in": "query", "required": True, "schema": {"type": "integer"}},
+                        ctx.openapi.parameter("query", "limit", {"type": "integer"}),
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -905,7 +905,7 @@ def generated_body(ctx, response_factory):
 
 
 def generated_query(ctx, response_factory):
-    parameter = {"name": "q", "in": "query", "required": True, "schema": {"type": "string", "format": "scoped"}}
+    parameter = ctx.openapi.parameter("query", "q", {"type": "string", "format": "scoped"})
     operation = ctx.openapi.load_operation("GET /items", {"parameters": [parameter]})
     return examples.generate_one(operation.as_strategy()).query
 

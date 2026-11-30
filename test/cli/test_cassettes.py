@@ -153,12 +153,7 @@ def test_bad_yaml_headers(ctx, cli, cassette_path, hypothesis_max_examples):
             "/users": {
                 "post": {
                     "parameters": [
-                        {
-                            "name": header_name,
-                            "in": "header",
-                            "required": True,
-                            "schema": {"type": "string", "enum": [fixed_header]},
-                        }
+                        ctx.openapi.parameter("header", header_name, {"type": "string", "enum": [fixed_header]})
                     ],
                     "responses": {"200": ctx.openapi.response({"type": "object"})},
                 }
@@ -311,8 +306,8 @@ def test_reports_sanitize_cookies_and_api_keys_by_name(ctx, cli, tmp_path, snaps
             "/items": {
                 "get": {
                     "parameters": [
-                        {"name": "sessionid", "in": "cookie", "required": True, "schema": {"type": "string"}},
-                        {"name": "lang", "in": "cookie", "required": True, "schema": {"type": "string"}},
+                        ctx.openapi.parameter("cookie", "sessionid", {"type": "string"}),
+                        ctx.openapi.parameter("cookie", "lang", {"type": "string"}),
                     ],
                     "security": [{"JwtCookie": [], "AccessHeader": [], "QueryKey": []}],
                     "responses": {"200": {"description": "OK"}},

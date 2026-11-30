@@ -675,7 +675,7 @@ def test_positive_path_parameters_are_never_null(ctx, version, schema):
     operation = ctx.openapi.load_operation(
         "GET /items/{a}",
         {
-            "parameters": [{"name": "a", "in": "path", "required": True, "schema": schema}],
+            "parameters": [ctx.openapi.parameter("path", "a", schema)],
             "responses": {"200": {"description": "OK"}},
         },
         version=version,
@@ -1033,7 +1033,7 @@ def test_default_wrong_type_is_not_used(ctx):
 
 @pytest.mark.parametrize("declared_type", ["integer", ["integer", "null"]], ids=["single", "list"])
 def test_non_numeric_default_of_integer_is_not_sent(ctx, declared_type):
-    parameters = [{"name": "q", "in": "query", "schema": {"type": declared_type, "default": b"y"}}]
+    parameters = [ctx.openapi.parameter("query", "q", {"type": declared_type, "default": b"y"}, required=None)]
     operation = load_schema(ctx, parameters)["/foo"]["post"]
     cases = collect_cases(operation, GenerationMode.POSITIVE)
     assert cases
@@ -1272,10 +1272,10 @@ def test_positive_oversized_strings_skip_parameters(ctx):
         "GET /foo/{id}",
         {
             "parameters": [
-                {"name": location, "in": location, "required": True, "schema": {"type": "string"}}
+                ctx.openapi.parameter(location, location, {"type": "string"})
                 for location in ("query", "header", "cookie")
             ]
-            + [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+            + [ctx.openapi.parameter("path", "id", {"type": "string"})],
         },
     )
 
@@ -1536,11 +1536,10 @@ def test_mixed_type_keyword(ctx):
     schema = build_schema(
         ctx,
         [
-            {
-                "name": "key",
-                "in": "query",
-                "required": False,
-                "schema": {
+            ctx.openapi.parameter(
+                "query",
+                "key",
+                {
                     "type": "array",
                     "items": {
                         "type": "string",
@@ -1548,7 +1547,8 @@ def test_mixed_type_keyword(ctx):
                         "additionalProperties": False,
                     },
                 },
-            },
+                required=False,
+            ),
         ],
     )
     assert_negative_coverage(
@@ -1655,15 +1655,15 @@ def test_positive_oneof_number_branch_covered_when_example_pins_string(ctx):
     schema = build_schema(
         ctx,
         [
-            {
-                "name": "statusCode",
-                "in": "query",
-                "required": False,
-                "schema": {
+            ctx.openapi.parameter(
+                "query",
+                "statusCode",
+                {
                     "examples": ["5xx"],
                     "oneOf": [{"type": "number"}, {"type": "string"}],
                 },
-            },
+                required=False,
+            ),
         ],
     )
     assert_coverage(
@@ -1683,17 +1683,17 @@ def test_positive_oneof_query_array_and_string_both_reach_valid(ctx):
     operation = load_schema(
         ctx,
         [
-            {
-                "name": "domain",
-                "in": "query",
-                "required": False,
-                "schema": {
+            ctx.openapi.parameter(
+                "query",
+                "domain",
+                {
                     "oneOf": [
                         {"type": "array", "items": {"type": "string"}, "maxItems": 20},
                         {"type": "string"},
                     ],
                 },
-            },
+                required=False,
+            ),
         ],
         method="get",
     )["/foo"]["get"]
@@ -1856,7 +1856,7 @@ def test_strings_stay_within_configured_codec(ctx):
     operation = ctx.openapi.load_operation(
         "POST /foo",
         {
-            "parameters": [{"name": "q", "in": "query", "required": True, "schema": patterned}],
+            "parameters": [ctx.openapi.parameter("query", "q", patterned)],
             "requestBody": ctx.openapi.request_body(
                 {"type": "object", "properties": {"n": patterned}, "required": ["n"]}
             ),
@@ -1871,7 +1871,7 @@ def test_strings_stay_within_configured_codec(ctx):
 
 def test_header_and_cookie_values_avoid_excluded_characters(ctx):
     parameters = [
-        {"name": f"X-{name}", "in": location, "required": True, "schema": schema}
+        ctx.openapi.parameter(location, f"X-{name}", schema)
         for location in ("header", "cookie")
         for name, schema in (
             ("Sized", {"type": "string", "minLength": 3}),
@@ -1945,9 +1945,9 @@ def test_array_in_header_path_query(ctx):
     schema = build_schema(
         ctx,
         [
-            {"name": "X-API-Key-1", "in": "header", "required": True, "schema": {"type": "number"}},
-            {"name": "key", "in": "query", "required": True, "schema": {"type": "number"}},
-            {"name": "bar", "in": "path", "required": True, "schema": {"type": "number"}},
+            ctx.openapi.parameter("header", "X-API-Key-1", {"type": "number"}),
+            ctx.openapi.parameter("query", "key", {"type": "number"}),
+            ctx.openapi.parameter("path", "bar", {"type": "number"}),
         ],
         path="/foo/{bar}",
     )
@@ -1986,8 +1986,8 @@ def test_required_header_as_string(ctx):
     schema = build_schema(
         ctx,
         [
-            {"name": "X-API-Key-1", "in": "header", "required": True, "schema": {"type": "string"}},
-            {"name": "X-API-Key-2", "in": "header", "required": True, "schema": {"type": "string"}},
+            ctx.openapi.parameter("header", "X-API-Key-1", {"type": "string"}),
+            ctx.openapi.parameter("header", "X-API-Key-2", {"type": "string"}),
         ],
     )
     # Nothing about a bare string can be negated, so each required header is only tested by its own omission.
@@ -2013,14 +2013,7 @@ def test_underspecified_path_parameters(ctx, cli, app_runner, snapshot_cli, sche
     paths = {
         "/organizations/{organization_id}/": {
             "get": {
-                "parameters": [
-                    {
-                        "name": "organization_id",
-                        "in": "path",
-                        "required": True,
-                        "schema": schema,
-                    }
-                ],
+                "parameters": [ctx.openapi.parameter("path", "organization_id", schema)],
                 "responses": {"200": {"description": "Successful Response"}},
             }
         }
@@ -2047,18 +2040,8 @@ def test_path_parameters_arent_missing(ctx, cli):
             "/organizations/{organization_id}/": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "organization_id",
-                            "in": "path",
-                            "required": True,
-                            "schema": {"type": "string"},
-                        },
-                        {
-                            "name": "q",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"type": "integer", "minimum": 10},
-                        },
+                        ctx.openapi.parameter("path", "organization_id", {"type": "string"}),
+                        ctx.openapi.parameter("query", "q", {"type": "integer", "minimum": 10}),
                     ],
                     "responses": {"200": {"description": "Successful Response"}},
                 }
@@ -2124,14 +2107,7 @@ def test_quote_path_parameter_space(value, expected):
 def test_path_parameter_dots(ctx):
     schema = build_schema(
         ctx,
-        [
-            {
-                "name": "name",
-                "in": "path",
-                "required": True,
-                "schema": {"type": "number", "pattern": "[^.]"},
-            }
-        ],
+        [ctx.openapi.parameter("path", "name", {"type": "number", "pattern": "[^.]"})],
     )
     assert_negative_coverage(
         schema,
@@ -2183,12 +2159,7 @@ def test_parameters_only_negative_value_reaches_the_operations_own_method(ctx):
     schema = build_schema(
         ctx,
         [
-            {
-                "name": "id",
-                "in": "path",
-                "required": True,
-                "schema": {"type": "string", "minLength": 1, "maxLength": 255},
-            },
+            ctx.openapi.parameter("path", "id", {"type": "string", "minLength": 1, "maxLength": 255}),
         ],
         path="/foo/{id}",
     )
@@ -2203,8 +2174,8 @@ def test_required_header(ctx):
     schema = build_schema(
         ctx,
         [
-            {"name": "X-API-Key-1", "in": "header", "required": True, "schema": {"type": "string", "maxLength": 5}},
-            {"name": "X-API-Key-2", "in": "header", "required": True, "schema": {"type": "string", "maxLength": 5}},
+            ctx.openapi.parameter("header", "X-API-Key-1", {"type": "string", "maxLength": 5}),
+            ctx.openapi.parameter("header", "X-API-Key-2", {"type": "string", "maxLength": 5}),
         ],
     )
     assert_negative_coverage(
@@ -2230,8 +2201,8 @@ def test_required_and_optional_headers_only_type(ctx):
     schema = build_schema(
         ctx,
         [
-            {"name": "X-API-Key-1", "in": "header", "required": True, "schema": {"type": "string"}},
-            {"name": "X-API-Key-2", "in": "header", "schema": {"type": "string"}},
+            ctx.openapi.parameter("header", "X-API-Key-1", {"type": "string"}),
+            ctx.openapi.parameter("header", "X-API-Key-2", {"type": "string"}, required=None),
         ],
     )
     assert_negative_coverage(
@@ -2250,13 +2221,8 @@ def test_required_and_optional_headers(ctx):
     schema = build_schema(
         ctx,
         [
-            {
-                "name": "X-API-Key-1",
-                "in": "header",
-                "required": True,
-                "schema": {"type": "string", "pattern": "^[0-9]{5}$"},
-            },
-            {"name": "X-API-Key-2", "in": "header", "schema": {"type": "string", "pattern": "^[0-9]{5}$"}},
+            ctx.openapi.parameter("header", "X-API-Key-1", {"type": "string", "pattern": "^[0-9]{5}$"}),
+            ctx.openapi.parameter("header", "X-API-Key-2", {"type": "string", "pattern": "^[0-9]{5}$"}, required=None),
         ],
     )
     assert_negative_coverage(
@@ -2290,14 +2256,7 @@ def test_required_and_optional_headers(ctx):
 def test_path_parameter_string_non_empty(ctx):
     schema = build_schema(
         ctx,
-        [
-            {
-                "name": "name",
-                "in": "path",
-                "required": True,
-                "schema": {"type": "string"},
-            }
-        ],
+        [ctx.openapi.parameter("path", "name", {"type": "string"})],
     )
     assert_positive_coverage(schema, [{"path_parameters": {"name": "0"}}])
 
@@ -2329,7 +2288,7 @@ def test_path_parameter_as_string(ctx):
     schema = build_schema(
         ctx,
         [
-            {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}},
+            ctx.openapi.parameter("path", "id", {"type": "string"}),
         ],
         path="/foo/{id}",
     )
@@ -2345,7 +2304,7 @@ def test_path_parameter(ctx):
     schema = build_schema(
         ctx,
         [
-            {"name": "id", "in": "path", "required": True, "schema": {"type": "string", "maxLength": 5}},
+            ctx.openapi.parameter("path", "id", {"type": "string", "maxLength": 5}),
         ],
         path="/foo/{id}",
     )
@@ -2366,7 +2325,7 @@ def test_path_parameter_as_string_non_empty(ctx):
     schema = build_schema(
         ctx,
         [
-            {"name": "id", "in": "path", "required": True, "schema": {"type": "string", "minLength": 1}},
+            ctx.openapi.parameter("path", "id", {"type": "string", "minLength": 1}),
         ],
         path="/foo/{id}",
     )
@@ -2393,12 +2352,9 @@ def test_path_parameter_preserves_min_length(ctx):
     schema = build_schema(
         ctx,
         [
-            {
-                "name": "uid",
-                "in": "path",
-                "required": True,
-                "schema": {"type": "string", "minLength": 5, "maxLength": 64, "pattern": "^[0-9.]*$"},
-            },
+            ctx.openapi.parameter(
+                "path", "uid", {"type": "string", "minLength": 5, "maxLength": 64, "pattern": "^[0-9.]*$"}
+            ),
         ],
         path="/foo/{uid}",
     )
@@ -2418,12 +2374,12 @@ def test_incorrect_headers_with_loose_schema(ctx):
     schema = build_schema(
         ctx,
         [
-            {
-                "name": "authorization",
-                "in": "header",
-                "required": False,
-                "schema": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Authorization"},
-            }
+            ctx.openapi.parameter(
+                "header",
+                "authorization",
+                {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Authorization"},
+                required=False,
+            )
         ],
     )
     assert_positive_coverage(
@@ -2462,12 +2418,7 @@ def test_use_default(ctx):
     schema = build_schema(
         ctx,
         [
-            {
-                "name": "Key",
-                "in": "query",
-                "required": True,
-                "schema": {"type": "string", "default": "DEFAULT-VALUE"},
-            },
+            ctx.openapi.parameter("query", "Key", {"type": "string", "default": "DEFAULT-VALUE"}),
         ],
     )
     assert_positive_coverage(schema, [{"query": {"Key": "DEFAULT-VALUE"}}])
@@ -2511,12 +2462,7 @@ def test_incorrect_headers_with_enum(ctx):
     schema = build_schema(
         ctx,
         [
-            {
-                "name": "X-API-Key-1",
-                "in": "header",
-                "required": True,
-                "schema": {"enum": ["foo"]},
-            },
+            ctx.openapi.parameter("header", "X-API-Key-1", {"enum": ["foo"]}),
         ],
     )
     assert_negative_coverage(
@@ -2539,12 +2485,9 @@ def test_incorrect_type_is_not_spelled_as_enum_value_on_the_wire(ctx, location):
     schema = build_schema(
         ctx,
         [
-            {
-                "name": "X-Flag",
-                "in": location,
-                "required": True,
-                "schema": {"type": "string", "enum": ["true", "false", "null", "null,null"]},
-            },
+            ctx.openapi.parameter(
+                location, "X-Flag", {"type": "string", "enum": ["true", "false", "null", "null,null"]}
+            ),
         ],
     )
     container = "headers" if location == "header" else "cookies"
@@ -2563,16 +2506,15 @@ def test_generate_empty_headers_too(ctx):
     schema = build_schema(
         ctx,
         [
-            {
-                "name": "X-API-Key-1",
-                "in": "header",
-                "required": True,
-                "schema": {
+            ctx.openapi.parameter(
+                "header",
+                "X-API-Key-1",
+                {
                     "maxLength": 40,
                     "pattern": "^[\\w\\W]+$",
                     "type": "string",
                 },
-            },
+            ),
         ],
     )
     assert_negative_coverage(
@@ -2857,17 +2799,17 @@ def test_query_parameters_dont_exceed_max_length(ctx):
     schema = build_schema(
         ctx,
         [
-            {
-                "name": "foo",
-                "in": "query",
-                "required": False,
-                "schema": {
+            ctx.openapi.parameter(
+                "query",
+                "foo",
+                {
                     "type": "string",
                     "pattern": "^bar\\.spam\\.[^,]+(?:,bar\\.spam\\.[^,]+)*$",
                     "minLength": 1,
                     "maxLength": 60,
                 },
-            },
+                required=False,
+            ),
         ],
     )
     assert_positive_coverage(
@@ -2919,12 +2861,7 @@ def test_path_parameters_always_present(ctx, schema, expected):
     schema = build_schema(
         ctx,
         [
-            {
-                "name": "foo_id",
-                "in": "path",
-                "required": True,
-                "schema": schema,
-            },
+            ctx.openapi.parameter("path", "foo_id", schema),
         ],
         path="/foo/{foo_id}",
     )
@@ -2945,12 +2882,7 @@ def test_path_parameters_without_negative_values(ctx, parameter_schema):
     schema = build_schema(
         ctx,
         [
-            {
-                "name": "foo_id",
-                "in": "path",
-                "required": True,
-                "schema": parameter_schema,
-            },
+            ctx.openapi.parameter("path", "foo_id", parameter_schema),
         ],
         path="/foo/{foo_id}",
     )
@@ -2967,12 +2899,7 @@ def test_query_without_constraints_negative(ctx):
     schema = build_schema(
         ctx,
         [
-            {
-                "name": "q",
-                "in": "query",
-                "required": True,
-                "schema": {},
-            },
+            ctx.openapi.parameter("query", "q", {}),
         ],
     )
     assert_negative_coverage(schema, [{}, {"query": {"q": ["null", "null"]}}])
@@ -3042,14 +2969,7 @@ def test_query_without_constraints_negative(ctx):
 def test_negative_query_parameter(ctx, schema, expected, required):
     schema = load_schema(
         ctx,
-        [
-            {
-                "name": "q",
-                "in": "query",
-                "required": required,
-                "schema": schema,
-            }
-        ],
+        [ctx.openapi.parameter("query", "q", schema, required=required)],
     )
 
     urls = []
@@ -3861,7 +3781,7 @@ def test_unexpected_methods_skip_methods_declared_by_templated_sibling(ctx, uid_
             # A templated path that does not match the sent URL must not stop the search.
             "/other/{uid}": {"patch": {"responses": {"200": {"description": "OK"}}}},
             "/items/{uid}": {
-                "parameters": [{"name": "uid", "in": "path", "required": True, "schema": {"type": uid_type}}],
+                "parameters": [ctx.openapi.parameter("path", "uid", {"type": uid_type})],
                 "get": {"responses": {"200": {"description": "OK"}}},
                 "patch": {"responses": {"200": {"description": "OK"}}},
             },
@@ -3879,8 +3799,8 @@ def test_unexpected_methods_skip_methods_declared_by_templated_sibling(ctx, uid_
     ids=["segment-fits-parameter", "segment-violates-parameter"],
 )
 def test_unexpected_methods_skip_methods_declared_by_partly_templated_sibling(ctx, sub_type, probed):
-    id_parameter = {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}
-    sub_parameter = {"name": "sub", "in": "path", "required": True, "schema": {"type": sub_type}}
+    id_parameter = ctx.openapi.parameter("path", "id", {"type": "string"})
+    sub_parameter = ctx.openapi.parameter("path", "sub", {"type": sub_type})
     schema = ctx.openapi.load_schema(
         {
             "/items/{id}/headers": {
@@ -3933,7 +3853,7 @@ def test_unexpected_methods_skip_sibling_parameter_missing_from_template(ctx, ui
             "/items/{uid}": {
                 "patch": {
                     "parameters": [
-                        {"name": "other", "in": "path", "required": True, "schema": {"type": "string"}},
+                        ctx.openapi.parameter("path", "other", {"type": "string"}),
                         *uid_parameters,
                     ],
                     "responses": {"200": {"description": "OK"}},
@@ -4272,9 +4192,9 @@ def test_no_missing_header_duplication(ctx):
     schema = load_schema(
         ctx,
         [
-            {"name": "X-Key-1", "in": "header", "required": False, "schema": {"type": "string"}},
-            {"name": "X-Key-2", "in": "header", "required": False, "schema": {"type": "string"}},
-            {"name": "X-Key-3", "in": "header", "required": True, "schema": {"type": "string"}},
+            ctx.openapi.parameter("header", "X-Key-1", {"type": "string"}, required=False),
+            ctx.openapi.parameter("header", "X-Key-2", {"type": "string"}, required=False),
+            ctx.openapi.parameter("header", "X-Key-3", {"type": "string"}),
         ],
     )
 
@@ -4304,7 +4224,7 @@ def test_security_scheme_does_not_shadow_declared_header(ctx, declared, security
     # Header names are case-insensitive, so a credential spelled differently would replace the generated value.
     schema = load_schema(
         ctx,
-        [{"name": declared, "in": "header", "required": True, "schema": {"type": "string", "minLength": 5}}],
+        [ctx.openapi.parameter("header", declared, {"type": "string", "minLength": 5})],
         components={"securitySchemes": {"scheme": security_scheme}},
         security=[{"scheme": []}],
     )
@@ -4319,15 +4239,12 @@ def test_path_item_header_does_not_shadow_operation_header(ctx):
     schema = ctx.openapi.load_schema(
         {
             "/foo": {
-                "parameters": [{"name": "X-Amz-Content-Sha256", "in": "header", "schema": {"type": "string"}}],
+                "parameters": [
+                    ctx.openapi.parameter("header", "X-Amz-Content-Sha256", {"type": "string"}, required=None)
+                ],
                 "post": {
                     "parameters": [
-                        {
-                            "name": "x-amz-content-sha256",
-                            "in": "header",
-                            "required": True,
-                            "schema": {"type": "string", "minLength": 5},
-                        }
+                        ctx.openapi.parameter("header", "x-amz-content-sha256", {"type": "string", "minLength": 5})
                     ],
                     "responses": {"default": {"description": "OK"}},
                 },
@@ -4870,7 +4787,7 @@ def test_positive_untyped_schema_with_keywords_does_not_widen_string_locations(c
     else:
         operation = load_schema(
             ctx,
-            parameters=[{"name": "value", "in": location, "required": True, "schema": schema}],
+            parameters=[ctx.openapi.parameter(location, "value", schema)],
             path=path,
             version="3.1.0",
         )[path]["POST"]
@@ -5118,14 +5035,7 @@ def test_query_enum_intersection_with_binary_entry(ctx, app_runner):
     # YAML `!!binary` values load as bytes.
     raw_schema = build_schema(
         ctx,
-        parameters=[
-            {
-                "name": "q",
-                "in": "query",
-                "required": True,
-                "schema": {"allOf": [{"enum": [b"a", "x"]}, {"enum": ["x", "y"]}]},
-            }
-        ],
+        parameters=[ctx.openapi.parameter("query", "q", {"allOf": [{"enum": [b"a", "x"]}, {"enum": ["x", "y"]}]})],
         method="get",
     )
     cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.POSITIVE)
@@ -5136,10 +5046,10 @@ def test_only_required_case_skipped_when_optional_parameter_is_unsatisfiable(ctx
     raw_schema = build_schema(
         ctx,
         parameters=[
-            {"name": "a", "in": "query", "required": True, "schema": {"type": "string"}},
-            {"name": "b", "in": "query", "required": False, "schema": {"not": {}}},
-            {"name": "X-H", "in": "header", "required": True, "schema": {"type": "string"}},
-            {"name": "X-K", "in": "header", "required": False, "schema": {"type": "string"}},
+            ctx.openapi.parameter("query", "a", {"type": "string"}),
+            ctx.openapi.parameter("query", "b", {"not": {}}, required=False),
+            ctx.openapi.parameter("header", "X-H", {"type": "string"}),
+            ctx.openapi.parameter("header", "X-K", {"type": "string"}, required=False),
         ],
         method="get",
     )
@@ -5154,7 +5064,7 @@ def test_query_binary_default_is_the_positive_value(ctx, app_runner):
     # YAML `!!binary` values load as bytes.
     raw_schema = build_schema(
         ctx,
-        parameters=[{"name": "q", "in": "query", "required": True, "schema": {"type": "string", "default": b"zz"}}],
+        parameters=[ctx.openapi.parameter("query", "q", {"type": "string", "default": b"zz"})],
         method="get",
     )
     cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.POSITIVE)
@@ -5165,13 +5075,8 @@ def test_format_negative_with_binary_keyword_values(ctx, app_runner):
     raw_schema = build_schema(
         ctx,
         parameters=[
-            {
-                "name": "q",
-                "in": "query",
-                "required": True,
-                "schema": {"type": "string", "format": "date", "default": b"zz"},
-            },
-            {"name": "r", "in": "query", "required": True, "schema": {"type": "string", "format": "date"}},
+            ctx.openapi.parameter("query", "q", {"type": "string", "format": "date", "default": b"zz"}),
+            ctx.openapi.parameter("query", "r", {"type": "string", "format": "date"}),
         ],
         body={"type": "object", "required": ["a"], "properties": {"a": {"type": "string", "example": b"x"}}},
     )
@@ -5202,14 +5107,7 @@ def test_negative_min_properties_on_string_body_not_repeated(ctx, app_runner):
 def test_no_short_header_value_when_pattern_needs_non_latin_characters(ctx, app_runner):
     raw_schema = build_schema(
         ctx,
-        parameters=[
-            {
-                "name": "X-Key",
-                "in": "header",
-                "required": True,
-                "schema": {"type": "string", "pattern": "^€+$", "minLength": 3},
-            }
-        ],
+        parameters=[ctx.openapi.parameter("header", "X-Key", {"type": "string", "pattern": "^€+$", "minLength": 3})],
         method="get",
     )
     cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.NEGATIVE)
@@ -5236,9 +5134,9 @@ def test_no_short_header_value_when_pattern_needs_non_latin_characters(ctx, app_
     ids=["array-default", "array-examples", "array-enum", "object-default"],
 )
 def test_positive_header_containers_skip_hints_the_wire_cannot_carry(ctx, location, schema):
-    operation = load_schema(
-        ctx, parameters=[{"name": "X-Key", "in": location, "required": True, "schema": schema}], method="get"
-    )["/foo"]["GET"]
+    operation = load_schema(ctx, parameters=[ctx.openapi.parameter(location, "X-Key", schema)], method="get")["/foo"][
+        "GET"
+    ]
     run_positive_test(operation, assert_requests_call)
 
 
@@ -5660,8 +5558,8 @@ def test_path_template_with_dot_prefixed_placeholder(ctx):
         path="/projects/{id}{.format}",
         method="get",
         parameters=[
-            {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}},
-            {"name": ".format", "in": "path", "required": True, "schema": {"type": "string", "enum": ["json"]}},
+            ctx.openapi.parameter("path", "id", {"type": "string"}),
+            ctx.openapi.parameter("path", ".format", {"type": "string", "enum": ["json"]}),
         ],
     )["/projects/{id}{.format}"]["get"]
     config = SanitizationConfig(enabled=False)
@@ -5679,14 +5577,7 @@ def test_path_parameter_with_slash_in_custom_format(ctx):
         ctx,
         path="/blocks/{block}",
         method="get",
-        parameters=[
-            {
-                "name": "block",
-                "in": "path",
-                "required": True,
-                "schema": {"type": "string", "format": "ipv4-network"},
-            }
-        ],
+        parameters=[ctx.openapi.parameter("path", "block", {"type": "string", "format": "ipv4-network"})],
     )["/blocks/{block}"]["get"]
 
     path_values = [case.path_parameters.get("block") for case in collect_cases(operation, GenerationMode.POSITIVE)]
@@ -5712,7 +5603,7 @@ def test_path_parameter_percent_escape(ctx, schema, expected):
         ctx,
         path="/accounts/{email}",
         method="get",
-        parameters=[{"name": "email", "in": "path", "required": True, "schema": schema}],
+        parameters=[ctx.openapi.parameter("path", "email", schema)],
     )["/accounts/{email}"]["get"]
 
     path_values = {case.path_parameters.get("email") for case in collect_cases(operation, GenerationMode.POSITIVE)}
@@ -5727,12 +5618,7 @@ def test_path_parameter_enum_value_with_slash_is_covered(ctx):
         path="/metrics/{metricId}",
         method="get",
         parameters=[
-            {
-                "name": "metricId",
-                "in": "path",
-                "required": True,
-                "schema": {"type": "string", "enum": ["requests/count", "users/count"]},
-            }
+            ctx.openapi.parameter("path", "metricId", {"type": "string", "enum": ["requests/count", "users/count"]})
         ],
     )["/metrics/{metricId}"]["get"]
 
@@ -5941,14 +5827,7 @@ def test_duration_format_generates_required_query_positive_cases(ctx, version):
     # Required query parameters should not be omitted for duration format.
     operation = load_schema(
         ctx,
-        parameters=[
-            {
-                "name": "duration",
-                "in": "query",
-                "required": True,
-                "schema": {"type": "string", "format": "duration"},
-            }
-        ],
+        parameters=[ctx.openapi.parameter("query", "duration", {"type": "string", "format": "duration"})],
         version=version,
     )["/foo"]["post"]
     validator_cls = operation.schema.adapter.jsonschema_validator_cls
@@ -6152,7 +6031,7 @@ def test_negative_only_mode_emits_required_and_optional_combinations(ctx):
     operation = load_schema(
         ctx,
         parameters=[
-            {"name": name, "in": "query", "required": name == "q", "schema": {"type": "integer", "minimum": 1}}
+            ctx.openapi.parameter("query", name, {"type": "integer", "minimum": 1}, required=name == "q")
             for name in ("q", "r", "s")
         ],
         path="/items",
@@ -6180,9 +6059,9 @@ def test_negative_combinations_are_invalid_under_the_declared_parameter_schema(c
     operation = load_schema(
         ctx,
         parameters=[
-            {"name": "q", "in": "query", "required": True, "schema": {"type": "integer"}},
-            {"name": "t", "in": "query", "required": False, "schema": declared},
-            {"name": "u", "in": "query", "required": False, "schema": {"type": "integer"}},
+            ctx.openapi.parameter("query", "q", {"type": "integer"}),
+            ctx.openapi.parameter("query", "t", declared, required=False),
+            ctx.openapi.parameter("query", "u", {"type": "integer"}, required=False),
         ],
         path="/items",
         method="get",
@@ -6209,12 +6088,7 @@ def test_unsatisfiable_required_param_emits_no_positive_case(ctx, modes):
     operation = load_schema(
         ctx,
         parameters=[
-            {
-                "name": "f",
-                "in": "query",
-                "required": True,
-                "schema": {"type": "number", "format": "float", "exclusiveMinimum": 10**1000},
-            }
+            ctx.openapi.parameter("query", "f", {"type": "number", "format": "float", "exclusiveMinimum": 10**1000})
         ],
         path="/route",
         method="get",
@@ -6231,12 +6105,7 @@ def test_unsatisfiable_required_path_param_emits_no_positive_case(ctx):
     operation = load_schema(
         ctx,
         parameters=[
-            {
-                "name": "f",
-                "in": "path",
-                "required": True,
-                "schema": {"type": "number", "format": "float", "exclusiveMinimum": 10**1000},
-            }
+            ctx.openapi.parameter("path", "f", {"type": "number", "format": "float", "exclusiveMinimum": 10**1000})
         ],
         path="/items/{f}",
         method="get",
@@ -6252,18 +6121,8 @@ def test_unsatisfiable_required_param_suppresses_positive_from_other_params(ctx)
     operation = load_schema(
         ctx,
         parameters=[
-            {
-                "name": "f",
-                "in": "query",
-                "required": True,
-                "schema": {"type": "number", "format": "float", "exclusiveMinimum": 10**1000},
-            },
-            {
-                "name": "h",
-                "in": "header",
-                "required": False,
-                "schema": {"type": "integer", "minimum": 1, "maximum": 100},
-            },
+            ctx.openapi.parameter("query", "f", {"type": "number", "format": "float", "exclusiveMinimum": 10**1000}),
+            ctx.openapi.parameter("header", "h", {"type": "integer", "minimum": 1, "maximum": 100}, required=False),
         ],
         path="/route",
         method="get",
@@ -6279,13 +6138,10 @@ def test_unsatisfiable_required_header_emits_no_positive_case(ctx):
     operation = load_schema(
         ctx,
         parameters=[
-            {
-                "name": "X-Required",
-                "in": "header",
-                "required": True,
-                "schema": {"type": "number", "format": "float", "exclusiveMinimum": 10**1000},
-            },
-            {"name": "X-Optional", "in": "header", "required": False, "schema": {"type": "string"}},
+            ctx.openapi.parameter(
+                "header", "X-Required", {"type": "number", "format": "float", "exclusiveMinimum": 10**1000}
+            ),
+            ctx.openapi.parameter("header", "X-Optional", {"type": "string"}, required=False),
         ],
         body={"type": "object", "properties": {"a": {"type": "string"}}},
         path="/route",
@@ -6315,14 +6171,7 @@ def test_missing_required_header_case_uses_invalid_template_body(ctx):
     operation = body_operation(
         ctx,
         body_schema,
-        parameters=[
-            {
-                "name": "X-Required-Header",
-                "in": "header",
-                "required": True,
-                "schema": {"type": "string"},
-            }
-        ],
+        parameters=[ctx.openapi.parameter("header", "X-Required-Header", {"type": "string"})],
         path="/test",
     )
     validator = operation.schema.adapter.jsonschema_validator_cls(body_schema, validate_formats=False)
@@ -6419,13 +6268,10 @@ def test_missing_body_case_clears_the_content_type_negation_it_drops(ctx):
         "POST /items",
         {
             "parameters": [
-                {
-                    "name": "Content-Type",
-                    "in": "header",
-                    "required": False,
-                    "schema": {"type": "string", "enum": ["application/zip"]},
-                },
-                {"name": "X-Token", "in": "header", "required": True, "schema": {"type": "string"}},
+                ctx.openapi.parameter(
+                    "header", "Content-Type", {"type": "string", "enum": ["application/zip"]}, required=False
+                ),
+                ctx.openapi.parameter("header", "X-Token", {"type": "string"}),
             ],
             "requestBody": ctx.openapi.request_body(BODY_WITH_REQUIRED_PROPERTY),
             "responses": DEFAULT_RESPONSES,
@@ -6487,7 +6333,7 @@ def test_resolvable_media_type_is_covered_when_sibling_reference_is_unresolvable
     operation = load_schema(
         ctx,
         request_body=PARTIALLY_UNRESOLVABLE_REQUIRED_BODY,
-        parameters=[{"name": "tag", "in": "query", "required": True, "schema": {"type": "string"}}],
+        parameters=[ctx.openapi.parameter("query", "tag", {"type": "string"})],
     )["/foo"]["post"]
 
     assert {
@@ -6505,14 +6351,7 @@ def test_resolvable_media_type_is_covered_when_sibling_reference_is_unresolvable
 def test_missing_required_header_case_respects_before_call_hook_restoring_header(ctx):
     operation = load_schema(
         ctx,
-        parameters=[
-            {
-                "name": "X-Required-Header",
-                "in": "header",
-                "required": True,
-                "schema": {"type": "string"},
-            }
-        ],
+        parameters=[ctx.openapi.parameter("header", "X-Required-Header", {"type": "string"})],
         path="/items",
         method="put",
     )["/items"]["put"]
@@ -6536,7 +6375,7 @@ def test_missing_required_header_case_respects_before_call_hook_restoring_header
 def test_filter_case_hook_applied_in_coverage_phase(ctx):
     loaded = load_schema(
         ctx,
-        parameters=[{"name": "key", "in": "query", "schema": {"type": "integer"}}],
+        parameters=[ctx.openapi.parameter("query", "key", {"type": "integer"}, required=None)],
         method="get",
     )
     operation = loaded["/foo"]["get"]
@@ -6555,7 +6394,7 @@ def test_filter_case_hook_applied_in_coverage_phase(ctx):
 def test_map_case_hook_applied_in_coverage_phase(ctx):
     loaded = load_schema(
         ctx,
-        parameters=[{"name": "key", "in": "query", "schema": {"type": "integer"}}],
+        parameters=[ctx.openapi.parameter("query", "key", {"type": "integer"}, required=None)],
         method="get",
     )
 
@@ -6714,14 +6553,7 @@ def test_coverage_body_with_boolean_property_key_negative(ctx):
     operation = body_operation(
         ctx,
         BOOLEAN_KEY_BODY_SCHEMA,
-        parameters=[
-            {
-                "name": "X-Hook-Key",
-                "in": "header",
-                "required": True,
-                "schema": {"type": "string"},
-            }
-        ],
+        parameters=[ctx.openapi.parameter("header", "X-Hook-Key", {"type": "string"})],
         path="/hooks",
     )
 
@@ -8848,8 +8680,8 @@ def test_ref_parameter_schema_keeps_combination_coverage(ctx):
         operation = load_schema(
             ctx,
             parameters=[
-                {"name": "q", "in": "query", "required": True, "schema": first},
-                {"name": "r", "in": "query", "required": False, "schema": second},
+                ctx.openapi.parameter("query", "q", first),
+                ctx.openapi.parameter("query", "r", second, required=False),
             ],
             path="/r",
             method="get",
@@ -8909,9 +8741,9 @@ def test_allow_header_conformance(ctx, cli, snapshot_cli):
 )
 def test_container_path_parameter_never_blanks_the_path_segment(ctx, item_schema):
     # A blank segment collapses the URL onto another operation, so the case tests something else.
-    operation = load_schema(
-        ctx, parameters=[{"name": "v", "in": "path", "required": True, "schema": item_schema}], path="/p/{v}"
-    )["/p/{v}"]["post"]
+    operation = load_schema(ctx, parameters=[ctx.openapi.parameter("path", "v", item_schema)], path="/p/{v}")["/p/{v}"][
+        "post"
+    ]
     for case in iter_cases(operation, *GenerationMode):
         assert case.formatted_path != "/p/", f"blank path segment from {case.path_parameters!r}"
 
@@ -8920,9 +8752,7 @@ def test_path_parameter_enum_never_blanks_the_path_segment(ctx):
     # A blank segment collapses the URL onto another operation, so the case tests something else.
     operation = load_schema(
         ctx,
-        parameters=[
-            {"name": "v", "in": "path", "required": True, "schema": {"type": "string", "enum": ["", "active"]}}
-        ],
+        parameters=[ctx.openapi.parameter("path", "v", {"type": "string", "enum": ["", "active"]})],
         path="/p/{v}",
     )["/p/{v}"]["post"]
     assert {case.path_parameters["v"] for case in collect_cases(operation, GenerationMode.POSITIVE)} == {"active"}
@@ -9228,7 +9058,7 @@ def test_multipart_template_body_built_from_custom_property_encodings(ctx, decla
     }[declared]
     operation = load_schema(
         ctx,
-        parameters=[{"name": "q", "in": "query", "schema": {"type": "string", "enum": ["a", "b"]}}],
+        parameters=[ctx.openapi.parameter("query", "q", {"type": "string", "enum": ["a", "b"]}, required=None)],
         request_body={
             "required": True,
             "content": {
@@ -9301,9 +9131,7 @@ def test_body_examples_mismatching_schema_do_not_suppress_positive_generation(ct
     # often disagree); they shouldn't poison generation into never producing a valid body.
     operation = load_schema(
         ctx,
-        parameters=[
-            {"name": "feedType", "in": "query", "required": True, "schema": {"type": "string", "enum": ["a", "b"]}}
-        ],
+        parameters=[ctx.openapi.parameter("query", "feedType", {"type": "string", "enum": ["a", "b"]})],
         request_body={
             "required": True,
             "content": {
@@ -9549,24 +9377,9 @@ def test_combination_cases_deduplicate_repeated_requests(ctx):
         "GET /items",
         {
             "parameters": [
-                {
-                    "name": "x-token",
-                    "in": "header",
-                    "required": True,
-                    "schema": {"type": "string", "enum": ["secret"]},
-                },
-                {
-                    "name": "X-Token",
-                    "in": "header",
-                    "required": False,
-                    "schema": {"type": "string", "enum": ["secret"]},
-                },
-                {
-                    "name": "X-Other",
-                    "in": "header",
-                    "required": False,
-                    "schema": {"type": "string", "enum": ["other"]},
-                },
+                ctx.openapi.parameter("header", "x-token", {"type": "string", "enum": ["secret"]}),
+                ctx.openapi.parameter("header", "X-Token", {"type": "string", "enum": ["secret"]}, required=False),
+                ctx.openapi.parameter("header", "X-Other", {"type": "string", "enum": ["other"]}, required=False),
             ],
         },
     )
@@ -9637,7 +9450,7 @@ def test_boolean_parameter_schema(ctx, location, boolean_schema):
     path = "/items/{p}" if location == "path" else "/items"
     operation = load_schema(
         ctx,
-        parameters=[{"name": "p", "in": location, "required": True, "schema": boolean_schema}],
+        parameters=[ctx.openapi.parameter(location, "p", boolean_schema)],
         path=path,
         method="get",
         version="3.1.0",
@@ -9660,7 +9473,7 @@ def test_boolean_parameter_type_negatives_are_not_boolean_spellings(ctx, locatio
     # Servers read text such as `0` or `true` sent for a boolean parameter as a valid boolean.
     operation = load_schema(
         ctx,
-        parameters=[{"name": "p", "in": location, "required": True, "schema": {"type": "boolean"}}],
+        parameters=[ctx.openapi.parameter(location, "p", {"type": "boolean"})],
         path="/items",
         method="get",
     )["/items"]["get"]
@@ -9685,7 +9498,7 @@ def test_string_query_parameter_with_boolean_subschema_has_no_wire_valid_negativ
     # Every query value is a string on the wire, so only omitting the parameter is negative.
     operation = load_schema(
         ctx,
-        parameters=[{"name": "q", "in": "query", "required": True, "schema": schema}],
+        parameters=[ctx.openapi.parameter("query", "q", schema)],
         path="/items",
         method="get",
         version="3.1.0",

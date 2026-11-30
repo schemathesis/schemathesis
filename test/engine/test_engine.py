@@ -541,9 +541,7 @@ def test_path_enum_value_with_slash_is_sent_encoded(ctx, app_runner):
         {
             "/items/{item}": {
                 "get": {
-                    "parameters": [
-                        {"name": "item", "in": "path", "required": True, "schema": {"type": "string", "enum": ["a/b"]}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "item", {"type": "string", "enum": ["a/b"]})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -695,7 +693,7 @@ def test_explicit_examples_from_response(ctx):
         {
             "/items/{itemId}/": {
                 "get": {
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "string"})],
                     "responses": {
                         "200": {
                             "description": "",
@@ -793,14 +791,7 @@ def test_identical_schema_errors_across_generation_modes_reported_once(ctx):
         {
             "/items": {
                 "get": {
-                    "parameters": [
-                        {
-                            "name": "q",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"type": "integer", "maximum": "x"},
-                        }
-                    ],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "integer", "maximum": "x"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -872,7 +863,7 @@ def _authorization_header_schema(ctx, app_runner):
         {
             "/items": {
                 "post": {
-                    "parameters": [{"name": "authorization", "in": "header", "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("header", "authorization", {"type": "string"}, required=None)],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1015,12 +1006,7 @@ def test_unsatisfiable_example(ctx, phases, expected, total_errors):
             "/success": {
                 "post": {
                     "parameters": [
-                        {
-                            "name": "key",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"type": "integer", "minimum": 5, "maximum": 4},
-                        }
+                        ctx.openapi.parameter("query", "key", {"type": "integer", "minimum": 5, "maximum": 4})
                     ],
                     "requestBody": ctx.openapi.request_body(
                         {
@@ -1133,7 +1119,7 @@ def test_notes_present_before_the_run_are_not_deleted(ctx, app_runner, phase):
         "properties": {"id": {"type": "integer"}, "text": {"type": "string"}},
         "required": ["id", "text"],
     }
-    note_id = {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}
+    note_id = ctx.openapi.parameter("path", "id", {"type": "integer"})
     app, _ = ctx.openapi.make_flask_app(
         {
             "/notes": {
@@ -1763,7 +1749,7 @@ def test_stateful_phase_missing_deserializer_warnings(ctx):
             "/users/{userId}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                     "responses": {
                         "200": ctx.openapi.response(
                             {
@@ -1946,9 +1932,7 @@ def _keyed_items_app(ctx):
         {
             "/items/{key}": {
                 "get": {
-                    "parameters": [
-                        {"name": "key", "in": "path", "required": True, "schema": {"type": "string", "minLength": 1}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "key", {"type": "string", "minLength": 1})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -2069,12 +2053,7 @@ def test_max_time_stops_generating_once_the_budget_is_gone(ctx, app_runner):
             "/wide": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "kind",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"enum": [f"v{index}" for index in range(12000)]},
-                        }
+                        ctx.openapi.parameter("query", "kind", {"enum": [f"v{index}" for index in range(12000)]})
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -2192,7 +2171,7 @@ def test_links_inferred_from_location_headers(ctx, app_runner, algorithms, expec
             "/users": {"post": {"responses": {"201": {"description": "Created"}}}},
             "/users/{userId}": {
                 "get": {
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -2240,13 +2219,13 @@ def test_stateful_learns_links_from_its_own_location_headers(ctx, app_runner):
             },
             "/users/{userId}/children": {
                 "post": {
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                     "responses": {"201": {"description": "Created"}, "404": {"description": "Not found"}},
                 }
             },
             "/children/{child_ref}": {
                 "get": {
-                    "parameters": [{"name": "child_ref", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "child_ref", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },
@@ -2323,7 +2302,7 @@ def test_links_inferred_from_urls_in_response_bodies(ctx, app_runner, body, stat
             "/teams": {"get": {"responses": {"default": {"description": "OK"}}}},
             "/teams/{pk}": {
                 "get": {
-                    "parameters": [{"name": "pk", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "pk", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -2362,13 +2341,13 @@ def test_links_inferred_from_urls_in_response_bodies_after_empty_pages(ctx, app_
         {
             "/teams": {
                 "get": {
-                    "parameters": [{"name": "page", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "page", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
             "/teams/{pk}": {
                 "get": {
-                    "parameters": [{"name": "pk", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "pk", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -2416,7 +2395,7 @@ def test_links_inferred_for_path_parameters_with_non_identifier_names(ctx, app_r
             "/teams": {"post": {"responses": {"201": {"description": "Created"}}}},
             "/teams/{team-id}": {
                 "get": {
-                    "parameters": [{"name": "team-id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "team-id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -2457,8 +2436,8 @@ def test_max_time_reserves_for_stateful_while_links_may_still_appear(ctx, app_ru
             "/users/{userId}": {
                 "get": {
                     "parameters": [
-                        {"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}},
-                        {"name": "q", "in": "query", "required": True, "schema": {"type": "string"}},
+                        ctx.openapi.parameter("path", "userId", {"type": "integer"}),
+                        ctx.openapi.parameter("query", "q", {"type": "string"}),
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -2494,8 +2473,8 @@ def test_max_time_stops_reserving_once_stateful_proves_idle(ctx, app_runner):
             "/users/{userId}": {
                 "get": {
                     "parameters": [
-                        {"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}},
-                        {"name": "q", "in": "query", "required": True, "schema": {"type": "string"}},
+                        ctx.openapi.parameter("path", "userId", {"type": "integer"}),
+                        ctx.openapi.parameter("query", "q", {"type": "string"}),
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -2662,7 +2641,7 @@ def serve_items(ctx):
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "key", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

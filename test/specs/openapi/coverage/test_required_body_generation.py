@@ -17,24 +17,9 @@ def test_malformed_regex_removed_allows_body_generation(ctx):
         method="put",
         version="3.0.2",
         parameters=[
-            {
-                "name": "orderId",
-                "in": "path",
-                "required": True,
-                "schema": {"type": "string", "pattern": "^[0-9A-Z]{26}$"},
-            },
-            {
-                "name": "Idempotency-Key",
-                "in": "header",
-                "required": True,
-                "schema": {"type": "string"},
-            },
-            {
-                "name": "X-Optional",
-                "in": "header",
-                "required": False,
-                "schema": {"type": "string"},
-            },
+            ctx.openapi.parameter("path", "orderId", {"type": "string", "pattern": "^[0-9A-Z]{26}$"}),
+            ctx.openapi.parameter("header", "Idempotency-Key", {"type": "string"}),
+            ctx.openapi.parameter("header", "X-Optional", {"type": "string"}, required=False),
         ],
     )
 

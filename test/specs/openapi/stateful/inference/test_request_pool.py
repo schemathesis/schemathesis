@@ -11,26 +11,12 @@ def test_request_pool_captures_path_parameters(cli, snapshot_cli, ctx):
         "/products/{productName}": {
             "post": {
                 "operationId": "createProduct",
-                "parameters": [
-                    {
-                        "name": "productName",
-                        "in": "path",
-                        "required": True,
-                        "schema": {"type": "string"},
-                    }
-                ],
+                "parameters": [ctx.openapi.parameter("path", "productName", {"type": "string"})],
                 "responses": {"201": {"description": "Created"}},
             },
             "get": {
                 "operationId": "getProduct",
-                "parameters": [
-                    {
-                        "name": "productName",
-                        "in": "path",
-                        "required": True,
-                        "schema": {"type": "string"},
-                    }
-                ],
+                "parameters": [ctx.openapi.parameter("path", "productName", {"type": "string"})],
                 "responses": null_name_responses(),
             },
         }
@@ -87,14 +73,7 @@ def test_coverage_phase_capture_feeds_fuzzing_pool(cli, snapshot_cli, ctx):
         "/products/{productId}": {
             "get": {
                 "operationId": "getProduct",
-                "parameters": [
-                    {
-                        "name": "productId",
-                        "in": "path",
-                        "required": True,
-                        "schema": {"type": "string"},
-                    }
-                ],
+                "parameters": [ctx.openapi.parameter("path", "productId", {"type": "string"})],
                 "responses": null_name_responses(),
             },
         },
@@ -161,14 +140,7 @@ def test_request_pool_serializes_array_path_parameters(cli, snapshot_cli, ctx):
         "/items/{itemId}": {
             "delete": {
                 "operationId": "deleteItem",
-                "parameters": [
-                    {
-                        "name": "itemId",
-                        "in": "path",
-                        "required": True,
-                        "schema": {"type": "array", "items": {"type": "string"}},
-                    }
-                ],
+                "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "array", "items": {"type": "string"}})],
                 "responses": {"204": {"description": "Deleted"}},
             }
         },
@@ -209,14 +181,7 @@ def test_request_pool_captures_body_fields(cli, snapshot_cli, ctx):
         "/sessions/{sessionId}": {
             "get": {
                 "operationId": "getSession",
-                "parameters": [
-                    {
-                        "name": "sessionId",
-                        "in": "path",
-                        "required": True,
-                        "schema": {"type": "string"},
-                    }
-                ],
+                "parameters": [ctx.openapi.parameter("path", "sessionId", {"type": "string"})],
                 "responses": null_name_responses(),
             }
         },
@@ -270,12 +235,7 @@ def test_pool_works_when_no_response_descriptors_exist(cli, snapshot_cli, ctx):
             "get": {
                 "operationId": "getProduct",
                 "parameters": [
-                    {
-                        "name": "productName",
-                        "in": "path",
-                        "required": True,
-                        "schema": {"type": "string", "minLength": 36, "maxLength": 36},
-                    }
+                    ctx.openapi.parameter("path", "productName", {"type": "string", "minLength": 36, "maxLength": 36})
                 ],
                 "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
             }

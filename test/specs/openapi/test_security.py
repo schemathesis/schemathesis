@@ -828,7 +828,7 @@ def test_auth_hook_header_keeps_positive_cases_positive(ctx, cli, snapshot_cli):
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "authorization", "in": "header", "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("header", "authorization", {"type": "string"}, required=None)],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

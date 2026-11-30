@@ -173,7 +173,7 @@ def test_only_anonymous_modifications_are_308(ctx, cli, tmp_path, accepts_anonym
         {
             "/items/{id}": {
                 "delete": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "security": [{"bearer": []}],
                     "responses": {"204": {"description": "Deleted"}, "401": {"description": "Unauthorized"}},
                 }

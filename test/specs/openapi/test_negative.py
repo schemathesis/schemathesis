@@ -903,10 +903,10 @@ def test_openapi_31_prefix_items_query_param_negative_generation(ctx):
         {
             "/box": {
                 "parameters": [
-                    {
-                        "name": "box",
-                        "in": "query",
-                        "schema": {
+                    ctx.openapi.parameter(
+                        "query",
+                        "box",
+                        {
                             "type": "array",
                             "minItems": 4,
                             "maxItems": 4,
@@ -918,7 +918,8 @@ def test_openapi_31_prefix_items_query_param_negative_generation(ctx):
                             ],
                             "items": {"type": "number", "minimum": -180.0, "maximum": 180.0},
                         },
-                    }
+                        required=None,
+                    )
                 ],
                 "get": {"responses": {"200": {"description": "OK"}}},
             },
@@ -1004,7 +1005,7 @@ def test_optional_query_param_negation(ctx):
             "/bug": {
                 "get": {
                     "parameters": [
-                        {"name": "key1", "in": "query", "required": False, "schema": {"type": "string"}},
+                        ctx.openapi.parameter("query", "key1", {"type": "string"}, required=False),
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -1101,7 +1102,7 @@ def _wire_readings(value):
 )
 def test_negative_parameter_value_is_invalid_as_sent(ctx, version, location, parameter_schema, allow_empty_value):
     # A string that spells a value a sibling branch accepts is that value once it reaches the server.
-    parameter = {"name": "value", "in": location.value, "required": True, "schema": parameter_schema}
+    parameter = ctx.openapi.parameter(location.value, "value", parameter_schema)
     if allow_empty_value:
         parameter["allowEmptyValue"] = True
     path = "/items/{value}" if location == ParameterLocation.PATH else "/items"
@@ -1141,7 +1142,7 @@ def test_negative_parameter_behind_reference_is_invalid_as_sent(ctx, location, p
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [{"name": "value", "in": location, "required": True, "schema": parameter_schema}],
+            "parameters": [ctx.openapi.parameter(location, "value", parameter_schema)],
         },
         # `pattern` applies once a mutation turns the integer into a string, so most such strings spell an integer.
         components={
@@ -1175,11 +1176,10 @@ def test_negative_query_does_not_negate_annotation_keywords(ctx):
         "GET /items",
         {
             "parameters": [
-                {
-                    "name": "value",
-                    "in": "query",
-                    "required": True,
-                    "schema": {
+                ctx.openapi.parameter(
+                    "query",
+                    "value",
+                    {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 10,
@@ -1191,7 +1191,7 @@ def test_negative_query_does_not_negate_annotation_keywords(ctx):
                         "readOnly": False,
                         "writeOnly": True,
                     },
-                }
+                )
             ],
         },
         version="3.1.0",
@@ -1279,8 +1279,8 @@ def test_negating_multiple_query_params(ctx):
             "/bug": {
                 "get": {
                     "parameters": [
-                        {"name": "key1", "in": "query", "required": False, "schema": {"type": "integer"}},
-                        {"name": "key2", "in": "query", "required": False, "schema": {"type": "integer"}},
+                        ctx.openapi.parameter("query", "key1", {"type": "integer"}, required=False),
+                        ctx.openapi.parameter("query", "key2", {"type": "integer"}, required=False),
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -1546,9 +1546,7 @@ def test_negative_format_generates_invalid_values(ctx):
     operation = ctx.openapi.load_operation(
         "GET /items/{id}",
         {
-            "parameters": [
-                {"name": "id", "in": "path", "required": True, "schema": {"type": "string", "format": "uuid"}}
-            ],
+            "parameters": [ctx.openapi.parameter("path", "id", {"type": "string", "format": "uuid"})],
         },
     )
     invalid_uuid_found = False
@@ -1577,9 +1575,7 @@ def test_negative_custom_format_generates_invalid_values(ctx):
     operation = ctx.openapi.load_operation(
         "GET /items/{id}",
         {
-            "parameters": [
-                {"name": "id", "in": "path", "required": True, "schema": {"type": "string", "format": "uuid4"}}
-            ],
+            "parameters": [ctx.openapi.parameter("path", "id", {"type": "string", "format": "uuid4"})],
         },
     )
     invalid_uuid4_found = False
@@ -1687,11 +1683,10 @@ def test_path_parameters_never_contain_slash(ctx):
         "GET /api/groups/{id}",
         {
             "parameters": [
-                {
-                    "name": "id",
-                    "in": "path",
-                    "required": True,
-                    "schema": {
+                ctx.openapi.parameter(
+                    "path",
+                    "id",
+                    {
                         "anyOf": [
                             {
                                 "type": "string",
@@ -1701,7 +1696,7 @@ def test_path_parameters_never_contain_slash(ctx):
                             {"enum": ["valid-id-1", "valid-id-2"]},
                         ]
                     },
-                }
+                )
             ],
         },
         version="3.0.0",
@@ -1721,8 +1716,8 @@ def test_path_boolean_param_is_not_coerced_to_int_alongside_integer_param(ctx):
         "GET /items/{id}/{flag}",
         {
             "parameters": [
-                {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}},
-                {"name": "flag", "in": "path", "required": True, "schema": {"type": "boolean"}},
+                ctx.openapi.parameter("path", "id", {"type": "integer"}),
+                ctx.openapi.parameter("path", "flag", {"type": "boolean"}),
             ],
         },
     )
@@ -1742,7 +1737,7 @@ def test_negative_boolean_query_not_mutated_to_object(ctx):
             "/users": {
                 "get": {
                     "parameters": [
-                        {"name": "active", "in": "query", "required": False, "schema": {"type": "boolean"}},
+                        ctx.openapi.parameter("query", "active", {"type": "boolean"}, required=False),
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -1778,9 +1773,7 @@ def test_negative_integer_produces_fractional_numbers(ctx, location):
             )
         }
     else:
-        operation_schema = {
-            "parameters": [{"name": "n", "in": "query", "required": True, "schema": {"type": "integer"}}]
-        }
+        operation_schema = {"parameters": [ctx.openapi.parameter("query", "n", {"type": "integer"})]}
     operation = ctx.openapi.load_operation("POST /items", operation_schema)
     values = []
 
@@ -1800,11 +1793,10 @@ def test_negative_path_parameters_reject_encoded_slash_for_explicit_slash_exampl
         "GET /api/groups/{id}",
         {
             "parameters": [
-                {
-                    "name": "id",
-                    "in": "path",
-                    "required": True,
-                    "schema": {
+                ctx.openapi.parameter(
+                    "path",
+                    "id",
+                    {
                         # Explicit slash intent for positive generation
                         "example": "foo/bar",
                         "anyOf": [
@@ -1816,7 +1808,7 @@ def test_negative_path_parameters_reject_encoded_slash_for_explicit_slash_exampl
                             {"enum": ["valid-id-1", "valid-id-2"]},
                         ],
                     },
-                }
+                )
             ],
         },
         version="3.0.0",
@@ -1835,16 +1827,15 @@ def test_integer_path_parameter_no_false_positive(ctx, cli, snapshot_cli):
             "/device/audio/sources/{idx}": {
                 "delete": {
                     "parameters": [
-                        {
-                            "name": "idx",
-                            "in": "path",
-                            "required": True,
-                            "schema": {
+                        ctx.openapi.parameter(
+                            "path",
+                            "idx",
+                            {
                                 "type": "integer",
                                 "minimum": 0,
                                 "maximum": 9,
                             },
-                        }
+                        )
                     ],
                     "responses": {
                         "200": {"description": "Source was deleted correctly"},
@@ -1884,18 +1875,8 @@ def test_negative_data_rejection_enum_path_params_no_false_positive(ctx, cli, ap
             "/items/{kind}/{id}": {
                 "post": {
                     "parameters": [
-                        {
-                            "name": "kind",
-                            "in": "path",
-                            "required": True,
-                            "schema": {"$ref": "#/components/schemas/ItemKind"},
-                        },
-                        {
-                            "name": "id",
-                            "in": "path",
-                            "required": True,
-                            "schema": {"$ref": "#/components/schemas/ItemId"},
-                        },
+                        ctx.openapi.parameter("path", "kind", {"$ref": "#/components/schemas/ItemKind"}),
+                        ctx.openapi.parameter("path", "id", {"$ref": "#/components/schemas/ItemId"}),
                     ],
                     "responses": {
                         "200": {"description": "OK"},
@@ -1944,18 +1925,8 @@ def test_negative_data_rejection_enum_path_params_non_validating_server(ctx, cli
             "/items/{kind}/{id}": {
                 "post": {
                     "parameters": [
-                        {
-                            "name": "kind",
-                            "in": "path",
-                            "required": True,
-                            "schema": {"$ref": "#/components/schemas/ItemKind"},
-                        },
-                        {
-                            "name": "id",
-                            "in": "path",
-                            "required": True,
-                            "schema": {"$ref": "#/components/schemas/ItemId"},
-                        },
+                        ctx.openapi.parameter("path", "kind", {"$ref": "#/components/schemas/ItemKind"}),
+                        ctx.openapi.parameter("path", "id", {"$ref": "#/components/schemas/ItemId"}),
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -2029,17 +2000,16 @@ def test_negative_data_rejection_array_path_param_no_false_positive(ctx, cli, ap
         {
             "/get/{projects}": {
                 "parameters": [
-                    {
-                        "name": "projects",
-                        "in": "path",
-                        "required": True,
-                        "schema": {
+                    ctx.openapi.parameter(
+                        "path",
+                        "projects",
+                        {
                             "type": "array",
                             "items": {"type": "string"},
                             "minItems": 1,
                             "uniqueItems": True,
                         },
-                    }
+                    )
                 ],
                 "get": {
                     "responses": {
@@ -2073,18 +2043,17 @@ def test_negative_data_rejection_array_path_param_hook_rewrite_no_false_positive
         {
             "/get/{projects}": {
                 "parameters": [
-                    {
-                        "name": "projects",
-                        "in": "path",
-                        "required": True,
-                        "schema": {
+                    ctx.openapi.parameter(
+                        "path",
+                        "projects",
+                        {
                             "type": "array",
                             "examples": ["hello", "world", "hello,world"],
                             "items": {"type": "string", "enum": ["hello", "world"]},
                             "minItems": 1,
                             "uniqueItems": True,
                         },
-                    }
+                    )
                 ],
                 "get": {
                     "responses": {
@@ -2252,13 +2221,8 @@ def test_boolean_header_schema(ctx, subschema):
         "GET /items",
         {
             "parameters": [
-                {"name": "X-Key", "in": "header", "schema": subschema},
-                {
-                    "name": "X-Token",
-                    "in": "header",
-                    "required": True,
-                    "schema": {"type": "string", "pattern": r"^[a-z]+$"},
-                },
+                ctx.openapi.parameter("header", "X-Key", subschema, required=None),
+                ctx.openapi.parameter("header", "X-Token", {"type": "string", "pattern": r"^[a-z]+$"}),
             ],
         },
         version="3.1.0",
@@ -2368,8 +2332,8 @@ def test_omitting_required_header_next_to_explicit_one_is_negative(ctx):
         "POST /items",
         {
             "parameters": [
-                {"name": "X-Tenant", "in": "header", "required": True, "schema": {"type": "string"}},
-                {"name": "X-Token", "in": "header", "required": True, "schema": {"type": "string"}},
+                ctx.openapi.parameter("header", "X-Tenant", {"type": "string"}),
+                ctx.openapi.parameter("header", "X-Token", {"type": "string"}),
             ],
             "requestBody": ctx.openapi.request_body({"type": "object", "required": ["kind"]}),
         },
@@ -2411,8 +2375,8 @@ def test_optional_plain_header_falls_back_to_positive(ctx, header_schema):
         "GET /items",
         {
             "parameters": [
-                {"name": "Authorization", "in": "header", "required": False, "schema": header_schema},
-                {"name": "limit", "in": "query", "required": True, "schema": {"type": "integer"}},
+                ctx.openapi.parameter("header", "Authorization", header_schema, required=False),
+                ctx.openapi.parameter("query", "limit", {"type": "integer"}),
             ],
         },
         version="3.1.0",
@@ -2431,7 +2395,7 @@ def test_optional_plain_header_falls_back_to_positive(ctx, header_schema):
     ids=["plain", "annotated"],
 )
 def test_required_string_header_is_negated_by_omission(ctx, header_schema):
-    header = {"name": "Authorization", "in": "header", "required": True, "schema": header_schema}
+    header = ctx.openapi.parameter("header", "Authorization", header_schema)
     operation = _operation_with_parameters(ctx, [PLAIN_STRING_PARAMETER, header])
     cases = [
         (case.meta.components[ParameterLocation.HEADER].mode, "Authorization" in (case.headers or {}))

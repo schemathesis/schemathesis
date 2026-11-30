@@ -77,7 +77,7 @@ def test_max_examples_option_wins_over_profile_from_hooks(ctx, cli, app_runner, 
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

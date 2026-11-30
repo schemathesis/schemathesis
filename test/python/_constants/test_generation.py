@@ -183,7 +183,7 @@ def test_whole_float_constants_skip_optional_integers(ctx, location, limit):
     # A whole float is a valid integer, but it goes out as `100.0`, which servers expecting integers reject.
     optional_limit = {"anyOf": [limit, {"type": "null"}]}
     if location == "query":
-        definition = {"parameters": [{"name": "limit", "in": "query", "schema": optional_limit}]}
+        definition = {"parameters": [ctx.openapi.parameter("query", "limit", optional_limit, required=None)]}
     else:
         body = {"type": "object", "properties": {"limit": optional_limit}, "required": ["limit"]}
         definition = {"requestBody": ctx.openapi.request_body(body)}
@@ -375,7 +375,7 @@ def test_constants_reach_a_parameter_whose_strategy_was_built_without_them(ctx):
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [{"name": "code", "in": "query", "required": True, "schema": {"type": "string"}}],
+            "parameters": [ctx.openapi.parameter("query", "code", {"type": "string"})],
         },
     )
     generate_many(operation.as_strategy(generation_mode=GenerationMode.POSITIVE), 1)
@@ -393,9 +393,7 @@ def test_constant_substituted_into_referenced_query_parameter(ctx):
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [
-                {"name": "code", "in": "query", "required": True, "schema": {"$ref": "#/components/schemas/Code"}}
-            ],
+            "parameters": [ctx.openapi.parameter("query", "code", {"$ref": "#/components/schemas/Code"})],
         },
         components={
             "schemas": {"Code": {"allOf": [{"$ref": "#/components/schemas/Text"}]}, "Text": {"type": "string"}}

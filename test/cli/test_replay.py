@@ -389,7 +389,7 @@ def test_replay_unsupported_method_crash(cli, ctx, tmp_path):
         {
             "/api/thing/{id}": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -580,7 +580,7 @@ def test_replay_applies_terminal_step_link(cli, app_runner, ctx, tmp_path, crash
             "/tokens": {"get": {"responses": {"200": {"description": "OK"}}}},
             "/resource/{id}": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {"500": {"description": "Error"}},
                 }
             },
@@ -631,7 +631,7 @@ def test_replay_applies_non_path_link_parameter(cli, app_runner, ctx, tmp_path, 
             "/tokens": {"get": {"responses": {"200": {"description": "OK"}}}},
             "/resource": {
                 "get": {
-                    "parameters": [{"name": "token", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "token", {"type": "string"})],
                     "responses": {"500": {"description": "Error"}},
                 }
             },
@@ -894,9 +894,7 @@ def test_openapi_crash_url_template_keeps_path_placeholders(cli, app_runner, ctx
         {
             "/api/items/{id}": {
                 "get": {
-                    "parameters": [
-                        {"name": "id", "in": "path", "required": True, "schema": {"type": "integer", "enum": [7]}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer", "enum": [7]})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1022,11 +1020,11 @@ def test_replay_links_resolve_against_recorded_parent_not_previous_step(cli, app
             "/items": {"post": {"responses": {"201": {"description": "Created"}}}},
             "/items/{item_id}": {
                 "delete": {
-                    "parameters": [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 },
                 "get": {
-                    "parameters": [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 },
             },
@@ -1693,7 +1691,7 @@ def test_replay_query_link_param_falls_back_to_recorded_when_unresolvable(
             "/first": {"get": {"responses": {"200": {"description": "OK"}}}},
             "/second": {
                 "get": {
-                    "parameters": [{"name": "token", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "token", {"type": "string"})],
                     "responses": {"500": {"description": "Error"}},
                 }
             },
@@ -1766,8 +1764,8 @@ def test_replay_fixed_when_link_value_was_missing_from_recorded_response(cli, ap
                 "put": {
                     "operationId": "updateItem",
                     "parameters": [
-                        {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}},
-                        {"name": "extra", "in": "query", "schema": {"type": "string"}},
+                        ctx.openapi.parameter("path", "id", {"type": "integer"}),
+                        ctx.openapi.parameter("query", "extra", {"type": "string"}, required=None),
                     ],
                     "requestBody": ctx.openapi.request_body({"type": "object"}, required=None),
                     "responses": {"200": {"description": "OK"}, "500": {"description": "Error"}},
@@ -1927,7 +1925,7 @@ def test_replay_invalid_link_location_is_errored(cli, app_runner, ctx, tmp_path,
             "/source": {"get": {"responses": {"200": {"description": "OK"}}}},
             "/target": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "id", {"type": "string"})],
                     "responses": {"500": {"description": "Error"}},
                 }
             },
@@ -2421,7 +2419,7 @@ def test_replay_unrestorable_masked_value_is_errored(
         {
             "/users/{id}": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -2456,7 +2454,7 @@ def test_replay_ignores_link_with_out_of_range_parent_index(cli, app_runner, ctx
             "/source": {"get": {"responses": {"200": {"description": "OK"}}}},
             "/target": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "id", {"type": "string"})],
                     "responses": {"500": {"description": "Error"}},
                 }
             },
@@ -2726,7 +2724,7 @@ def test_replay_chain_with_rejected_credentials_at_earlier_step_is_errored(
             "/users": {"post": {"responses": {"201": {"description": "Created"}}}},
             "/users/{id}": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },

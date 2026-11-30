@@ -61,8 +61,8 @@ def test_cookie_names_are_case_sensitive(ctx):
         "GET /x",
         {
             "parameters": [
-                {"name": "sid", "in": "cookie", "required": True, "schema": {"enum": ["lower"]}},
-                {"name": "SID", "in": "cookie", "required": True, "schema": {"enum": ["upper"]}},
+                ctx.openapi.parameter("cookie", "sid", {"enum": ["lower"]}),
+                ctx.openapi.parameter("cookie", "SID", {"enum": ["upper"]}),
             ],
         },
     )
@@ -329,18 +329,17 @@ def test_date_deserializing(ctx):
                 "get": {
                     "summary": "Test",
                     "parameters": [
-                        {
-                            "name": "key",
-                            "in": "query",
-                            "required": True,
-                            "schema": {
+                        ctx.openapi.parameter(
+                            "query",
+                            "key",
+                            {
                                 "allOf": [
                                     # Exercises `allOf` handling
                                     {"type": "string", "example": datetime.date(2020, 1, 1)},
                                     {"type": "string", "example": datetime.date(2020, 1, 1)},
                                 ]
                             },
-                        }
+                        )
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -875,7 +874,7 @@ def test_path_string_minimum_length_defaults_to_one(ctx, schema, expected):
     operation = ctx.openapi.load_operation(
         "GET /items/{id}",
         {
-            "parameters": [{"name": "id", "in": "path", "required": True, "schema": schema}],
+            "parameters": [ctx.openapi.parameter("path", "id", schema)],
         },
     )
     assert operation.path_parameters.schema["properties"] == {"id": expected}
@@ -944,7 +943,7 @@ def test_exclude_chars_for_known_headers_in_negative_mode(ctx):
         "GET /items",
         {
             "parameters": [
-                {"name": name, "in": "header", "required": True, "schema": {"type": "string"}}
+                ctx.openapi.parameter("header", name, {"type": "string"})
                 for name in ("If-Match", "If-Modified-Since", "Range")
             ],
         },
@@ -1011,7 +1010,7 @@ def test_path_parameter_with_boolean_true_schema(ctx):
     operation = ctx.openapi.load_operation(
         "GET /items/{id}",
         {
-            "parameters": [{"name": "id", "in": "path", "required": True, "schema": True}],
+            "parameters": [ctx.openapi.parameter("path", "id", True)],
         },
         version="3.1.0",
     )
@@ -1025,13 +1024,7 @@ def test_parameter_with_boolean_false_schema(ctx):
     operation = ctx.openapi.load_operation(
         "GET /test",
         {
-            "parameters": [
-                {
-                    "name": "impossible",
-                    "in": "query",
-                    "schema": False,
-                }
-            ],
+            "parameters": [ctx.openapi.parameter("query", "impossible", False, required=None)],
         },
         version="3.1.0",
     )
@@ -1102,13 +1095,14 @@ def test_parameter_type_detection(ctx, cli, snapshot_cli):
             "/success": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "longitude",
-                            "in": "query",
-                            "schema": {
+                        ctx.openapi.parameter(
+                            "query",
+                            "longitude",
+                            {
                                 "maximum": 180,
                             },
-                        }
+                            required=None,
+                        )
                     ]
                 }
             }
@@ -1412,7 +1406,7 @@ def test_query_parameter_validate(ctx, version, schema, valid, invalid):
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [{"name": "limit", "in": "query", "schema": schema}],
+            "parameters": [ctx.openapi.parameter("query", "limit", schema, required=None)],
         },
         version=version,
     )
@@ -1429,7 +1423,7 @@ def test_query_parameter_validate(ctx, version, schema, valid, invalid):
 )
 @pytest.mark.parametrize("allow_empty_value", [True, False, None], ids=["allowed", "forbidden", "default"])
 def test_query_parameter_allow_empty_value(ctx, parameter_schema, allow_empty_value):
-    parameter = {"name": "filter", "in": "query", "required": True, "schema": parameter_schema}
+    parameter = ctx.openapi.parameter("query", "filter", parameter_schema)
     if allow_empty_value is not None:
         parameter["allowEmptyValue"] = allow_empty_value
     operation = ctx.openapi.load_operation(
@@ -1499,14 +1493,7 @@ def test_validate_ignores_serialization_bounds(ctx):
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [
-                {
-                    "name": "tags",
-                    "in": "query",
-                    "required": True,
-                    "schema": {"type": "array", "items": {"type": "string"}},
-                }
-            ],
+            "parameters": [ctx.openapi.parameter("query", "tags", {"type": "array", "items": {"type": "string"}})],
         },
     )
     tags = operation.query[0]
@@ -1543,9 +1530,7 @@ def test_malformed_array_bound_is_a_schema_error(ctx):
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [
-                {"name": "q", "in": "query", "required": True, "schema": {"type": "array", "minItems": "1"}}
-            ],
+            "parameters": [ctx.openapi.parameter("query", "q", {"type": "array", "minItems": "1"})],
         },
     )
     with pytest.raises(RejectedSchemaDefinition):
@@ -1627,7 +1612,7 @@ TREE_SCHEMA = {
 
 
 def test_request_bodies_share_converted_schemas_across_other_bundled_parameters(ctx):
-    filter_parameter = {"name": "filter", "in": "query", "schema": {"$ref": "#/components/schemas/Filter"}}
+    filter_parameter = ctx.openapi.parameter("query", "filter", {"$ref": "#/components/schemas/Filter"}, required=None)
     schema = ctx.openapi.load_schema(
         {
             "/a": {"post": item_body()},

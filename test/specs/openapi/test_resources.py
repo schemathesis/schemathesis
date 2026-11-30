@@ -61,7 +61,7 @@ def user_schema_builder(ctx):
             # A consumer of `User.id` keeps the descriptor past the orphan-resource filter.
             "/users/{id}": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -212,7 +212,7 @@ def test_lenient_2xx_matching(ctx, case_factory, response_factory, responses, st
             "/users": {"post": {"responses": responses}},
             "/users/{id}": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -301,7 +301,7 @@ def test_record_request_ignores_unusable_slots(ctx):
     operation = ctx.openapi.load_operation(
         "POST /users/{user_id}",
         {
-            "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+            "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
             "requestBody": ctx.openapi.request_body({}, required=None),
         },
     )
@@ -699,7 +699,7 @@ def test_pool_map_by_id_unrecoverable_path_emits_no_descriptor(ctx):
             "/{slug}": {
                 "get": {
                     "operationId": "rootMap",
-                    "parameters": [{"name": "slug", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "slug", {"type": "string"})],
                     "responses": {
                         "200": {
                             "content": {
@@ -774,7 +774,7 @@ def test_descriptor_kept_when_consumer_exists(ctx):
             "/widgets/{id}": {
                 "get": {
                     "operationId": "getWidget",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -807,14 +807,7 @@ def test_captured_variants_filter_values_invalid_for_destination(ctx):
             "/items/{itemId}/sync": {
                 "post": {
                     "operationId": "syncItem",
-                    "parameters": [
-                        {
-                            "name": "itemId",
-                            "in": "path",
-                            "required": True,
-                            "schema": {"type": "integer", "minimum": 1},
-                        }
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "integer", "minimum": 1})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -846,7 +839,7 @@ def test_captured_values_reach_body_behind_ref(ctx, note, phase):
             "/items": {"post": {"responses": {"201": ctx.openapi.response(item)}}},
             "/items/{itemId}": {
                 "get": {
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "integer"})],
                     "responses": {"200": ctx.openapi.response(item)},
                 }
             },
@@ -890,7 +883,7 @@ def test_captured_whole_float_reused_as_integer(ctx, phase):
             "/items": {
                 "post": {"responses": {"201": ctx.openapi.response(item)}},
                 "get": {
-                    "parameters": [{"name": "itemId", "in": "query", "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "itemId", {"type": "integer"}, required=None)],
                     "responses": {"200": {"description": "OK"}},
                 },
             },
@@ -1018,7 +1011,7 @@ def test_data_source_provides_captured_variants(ctx, user_schema_builder):
         "/users/{user_id}": {
             "get": {
                 "operationId": "getUser",
-                "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
                 "responses": {"200": ctx.openapi.response(user_schema, description="Success")},
             }
         }
@@ -1071,12 +1064,12 @@ def test_record_successful_delete_evicts_pool_entry_and_filters_subsequent_draws
             "/items/{itemId}": {
                 "delete": {
                     "operationId": "deleteItem",
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "string"})],
                     "responses": {"204": {"description": "Deleted"}, "404": {"description": "Not found"}},
                 },
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 },
             },
@@ -1320,7 +1313,7 @@ def test_record_request_captures_required_create_key_once(ctx):
             },
             "/sessions/{sessionId}": {
                 "get": {
-                    "parameters": [{"name": "sessionId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "sessionId", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -1364,12 +1357,12 @@ def test_tombstoned_value_falls_through_when_pool_is_otherwise_empty(ctx):
             "/items/{itemId}": {
                 "delete": {
                     "operationId": "deleteItem",
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "string"})],
                     "responses": {"204": {"description": "Deleted"}},
                 },
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 },
             },
@@ -1423,8 +1416,8 @@ def test_record_successful_delete_uses_only_resource_linked_params(ctx):
                 "delete": {
                     "operationId": "deleteItem",
                     "parameters": [
-                        {"name": "itemId", "in": "path", "required": True, "schema": {"type": "string"}},
-                        {"name": "version", "in": "path", "required": True, "schema": {"type": "string"}},
+                        ctx.openapi.parameter("path", "itemId", {"type": "string"}),
+                        ctx.openapi.parameter("path", "version", {"type": "string"}),
                     ],
                     "responses": {"204": {"description": "Deleted"}},
                 }
@@ -1599,7 +1592,7 @@ def test_custom_deserializer(ctx, response_factory):
             "/users/{user_id}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
                     "responses": {"200": {"description": "Success"}},
                 }
             },
@@ -1677,7 +1670,7 @@ def test_prepopulate_from_response_examples(ctx):
             "/users/{user_id}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
                     "responses": {"200": ctx.openapi.response(user_schema, description="Success")},
                 }
             },
@@ -1721,7 +1714,7 @@ def test_response_examples_seed_the_resource_of_their_status(ctx, examples, expe
     def lookup(parameter):
         return {
             "get": {
-                "parameters": [{"name": parameter, "in": "path", "required": True, "schema": {"type": "string"}}],
+                "parameters": [ctx.openapi.parameter("path", parameter, {"type": "string"})],
                 "responses": {"200": {"description": "OK"}},
             }
         }
@@ -1764,7 +1757,7 @@ def test_object_level_augmentation_preserves_relationships(ctx):
             "/users/{userId}/posts": {
                 "post": {
                     "operationId": "createPost",
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "string"})],
                     "responses": {"201": {"content": {"application/json": {"schema": post_schema}}}},
                 }
             },
@@ -1772,8 +1765,8 @@ def test_object_level_augmentation_preserves_relationships(ctx):
                 "get": {
                     "operationId": "getPost",
                     "parameters": [
-                        {"name": "userId", "in": "path", "required": True, "schema": {"type": "string"}},
-                        {"name": "postId", "in": "path", "required": True, "schema": {"type": "string"}},
+                        ctx.openapi.parameter("path", "userId", {"type": "string"}),
+                        ctx.openapi.parameter("path", "postId", {"type": "string"}),
                     ],
                     "responses": {"200": {"content": {"application/json": {"schema": post_schema}}}},
                 }
@@ -1810,7 +1803,7 @@ def test_context_aware_eviction_maintains_diversity(ctx):
             "/owners/{ownerId}/pets": {
                 "post": {
                     "operationId": "createPet",
-                    "parameters": [{"name": "ownerId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "ownerId", {"type": "integer"})],
                     "responses": {"201": {"content": {"application/json": {"schema": pet_schema}}}},
                 }
             },
@@ -1818,8 +1811,8 @@ def test_context_aware_eviction_maintains_diversity(ctx):
                 "get": {
                     "operationId": "getPet",
                     "parameters": [
-                        {"name": "ownerId", "in": "path", "required": True, "schema": {"type": "integer"}},
-                        {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}},
+                        ctx.openapi.parameter("path", "ownerId", {"type": "integer"}),
+                        ctx.openapi.parameter("path", "id", {"type": "integer"}),
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -1856,7 +1849,7 @@ def test_negative_aware_strategy_with_captured_values(ctx):
             "/items/{id}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {"200": {"description": "Success"}},
                 }
             },
@@ -1924,7 +1917,7 @@ def test_consumer_strategies_use_values_captured_after_previous_builds(ctx, mode
             "/items/{id}": {
                 "put": {
                     "operationId": "updateItem",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "requestBody": ctx.openapi.request_body(
                         {
                             "type": "object",
@@ -2369,7 +2362,7 @@ def test_primitive_identifier_extraction(ctx):
             "/recipes/{slug}": {
                 "get": {
                     "operationId": "getRecipe",
-                    "parameters": [{"name": "slug", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "slug", {"type": "string"})],
                     "responses": {"200": {"content": {"application/json": {"schema": recipe_schema}}}},
                 }
             },
@@ -2401,7 +2394,7 @@ def test_primitive_identifier_adds_field_to_empty_resource(ctx):
             },
             "/items/{id}": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {"200": {"content": {"application/json": {"schema": {"type": "object"}}}}},
                 }
             },
@@ -2503,7 +2496,7 @@ def test_pick_correlated_values_returns_none_for_empty_pool(ctx, user_schema_bui
         "/users/{user_id}": {
             "get": {
                 "operationId": "getUser",
-                "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
                 "responses": {"200": ctx.openapi.response(user_schema, description="Success")},
             }
         }
@@ -2526,7 +2519,7 @@ def test_pick_correlated_values_rotate_across_consecutive_picks(ctx, user_schema
         "/users/{user_id}": {
             "get": {
                 "operationId": "getUser",
-                "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
                 "responses": {"200": ctx.openapi.response(user_schema, description="Success")},
             }
         }
@@ -2565,7 +2558,7 @@ def test_pick_correlated_values_single_family_correlated_pair(ctx, user_schema_b
         "/users/{user_id}": {
             "get": {
                 "operationId": "getUser",
-                "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
                 "responses": {"200": ctx.openapi.response(user_schema)},
             }
         }
@@ -2597,7 +2590,7 @@ def test_correlated_and_per_slot_share_rotation_state(ctx, user_schema_builder):
         "/users/{user_id}": {
             "get": {
                 "operationId": "getUser",
-                "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
                 "responses": {"200": ctx.openapi.response(user_schema)},
             }
         }
@@ -2706,7 +2699,7 @@ def test_pool_draw_names_the_identity_that_produced_the_resource(ctx, user_schem
         "/users/{user_id}": {
             "get": {
                 "operationId": "getUser",
-                "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
                 "responses": {"200": ctx.openapi.response(user_schema)},
             }
         }
@@ -2745,10 +2738,7 @@ print(json.dumps([list(data_source.pick_correlated_values(operation=get).values.
 
 
 def test_correlated_picks_identical_across_hash_seeds(ctx):
-    parameters = [
-        {"name": name, "in": "path", "required": True, "schema": {"type": "string"}}
-        for name in ("accountId", "templateId")
-    ]
+    parameters = [ctx.openapi.parameter("path", name, {"type": "string"}) for name in ("accountId", "templateId")]
     raw_schema = ctx.openapi.build_schema(
         {
             "/accounts/{accountId}/templates/{templateId}": {
@@ -2992,8 +2982,8 @@ def test_single_captured_value_reused_alongside_generated_path_parameters(ctx):
             "get": {
                 "operationId": "getSession",
                 "parameters": [
-                    {"name": "source", "in": "path", "required": True, "schema": {"type": "string"}},
-                    {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}},
+                    ctx.openapi.parameter("path", "source", {"type": "string"}),
+                    ctx.openapi.parameter("path", "id", {"type": "string"}),
                 ],
                 "responses": {"200": {"description": "Success"}},
             }

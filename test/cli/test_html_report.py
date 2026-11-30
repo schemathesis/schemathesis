@@ -398,7 +398,7 @@ def test_html_report_some_operations_errored(ctx, cli, app_runner, report_dir, s
 
 # Slow requests time out after other cases of the same operation passed; the invalid body errors before any case.
 def test_html_report_operations_errored_after_cases(ctx, cli, app_runner, report_dir):
-    parameter = {"name": "q", "in": "query", "required": True, "schema": {"type": "integer"}}
+    parameter = ctx.openapi.parameter("query", "q", {"type": "integer"})
     app, _ = ctx.openapi.make_flask_app(
         {
             "/api/broken": INVALID_BODY,
@@ -440,7 +440,7 @@ def test_html_report_operations_errored_after_cases(ctx, cli, app_runner, report
 
 # The undecodable body errors only for non-integer `q`; other cases of the same operation pass.
 def test_html_report_operation_tested_and_errored(ctx, cli, app_runner, report_dir, snapshot_html):
-    parameter = {"name": "q", "in": "query", "required": True, "schema": {"type": "integer"}}
+    parameter = ctx.openapi.parameter("query", "q", {"type": "integer"})
     app, _ = ctx.openapi.make_flask_app(
         {
             "/api/flaky": {"get": {"parameters": [parameter], "responses": {"200": {"description": "OK"}}}},
@@ -577,7 +577,7 @@ def test_html_report_continue_on_failure(ctx, cli, report_dir, snapshot_html):
 
 
 def test_html_report_skipped_operations(ctx, cli, app_runner, report_dir, snapshot_html):
-    parameter = {"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}
+    parameter = ctx.openapi.parameter("query", "q", {"type": "string"})
     app, _ = ctx.openapi.make_flask_app(
         {
             "/api/with-example": {
@@ -912,7 +912,7 @@ def test_html_report_schema_violation_message_truncates_large_value(ctx, cli, ap
 # Under an unknown shell, curl commands for invalid bodies end with warning lines.
 def test_html_report_stateful_failure(ctx, cli, app_runner, report_dir, snapshot_html, monkeypatch):
     monkeypatch.setenv("SHELL", "/bin/unknown")
-    item_id = {"name": "item_id", "in": "path", "required": True, "schema": {"type": "integer"}}
+    item_id = ctx.openapi.parameter("path", "item_id", {"type": "integer"})
     app, _ = ctx.openapi.make_flask_app(
         {
             "/api/items": {
@@ -1022,7 +1022,7 @@ def test_html_report_copy_buttons_copy_shown_text(ctx, cli, app_runner, report_d
             "/api/items/{item_id}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -1195,7 +1195,7 @@ def test_html_report_graphql_unknown_scalar_tip(ctx, cli, report_dir, snapshot_h
 
 # Each phase times out on different parameters; timing varies the case count, so only error cards are compared.
 def test_html_report_repeated_error_shown_once(ctx, cli, app_runner, report_dir):
-    parameter = {"name": "q", "in": "query", "required": True, "schema": {"type": "integer"}}
+    parameter = ctx.openapi.parameter("query", "q", {"type": "integer"})
     app, _ = ctx.openapi.make_flask_app(
         {"/api/slow": {"get": {"parameters": [parameter], "responses": {"200": {"description": "OK"}}}}}
     )
@@ -1444,7 +1444,7 @@ def test_html_report_lanes_count_only_new_failures(ctx, cli, app_runner, report_
             "/api/items/{id}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -1526,7 +1526,7 @@ def test_html_report_startup_warning(ctx, cli, report_dir, snapshot_html):
 
 # Startup warnings come first, then warnings that affect the verdict, then setup notes.
 def test_html_report_warnings_order(ctx, cli, app_runner, report_dir):
-    order_id = {"name": "order_id", "in": "path", "required": True, "schema": {"type": "integer"}}
+    order_id = ctx.openapi.parameter("path", "order_id", {"type": "integer"})
     app, _ = ctx.openapi.make_flask_app(
         {"/api/orders/{order_id}": {"get": {"parameters": [order_id], "responses": {"200": {"description": "OK"}}}}}
     )
@@ -1562,7 +1562,7 @@ def test_html_report_warnings_order(ctx, cli, app_runner, report_dir):
 
 
 def test_html_report_caveat_counts_affecting_warnings(ctx, cli, app_runner, report_dir):
-    order_id = {"name": "order_id", "in": "path", "required": True, "schema": {"type": "integer"}}
+    order_id = ctx.openapi.parameter("path", "order_id", {"type": "integer"})
     app, _ = ctx.openapi.make_flask_app(
         {
             "/api/orders/{order_id}": {"get": {"parameters": [order_id], "responses": {"200": {"description": "OK"}}}},
@@ -1687,7 +1687,7 @@ def test_html_report_extraction_failures(ctx, cli, app_runner, report_dir, snaps
             "/api/items/{id}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },

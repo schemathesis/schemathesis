@@ -103,18 +103,8 @@ def test_audit_schema_records_cookie_parameter_coverage(ctx):
                 "/a": {
                     "get": {
                         "parameters": [
-                            {
-                                "name": "sid",
-                                "in": "cookie",
-                                "required": True,
-                                "schema": {"type": "string", "minLength": 2},
-                            },
-                            {
-                                "name": "q",
-                                "in": "query",
-                                "required": True,
-                                "schema": {"type": "string", "minLength": 2},
-                            },
+                            ctx.openapi.parameter("cookie", "sid", {"type": "string", "minLength": 2}),
+                            ctx.openapi.parameter("query", "q", {"type": "string", "minLength": 2}),
                         ],
                         "responses": {"200": {"description": "OK"}},
                     }

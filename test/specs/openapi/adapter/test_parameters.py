@@ -527,7 +527,7 @@ def test_fuzzing_mixes_in_examples_of_boolean_schema_query_parameter(ctx):
         "GET /users",
         {
             "parameters": [
-                {"name": "page", "in": "query", "schema": {"type": "integer"}},
+                ctx.openapi.parameter("query", "page", {"type": "integer"}, required=None),
                 {"name": "q", "in": "query", "required": True, "schema": True, "example": "picked"},
             ],
         },

@@ -88,7 +88,7 @@ def test_fingerprint_keeps_negative_cases_outside_an_unserializable_body(ctx):
         {
             "/u": {
                 "post": {
-                    "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "integer"})],
                     "requestBody": ctx.openapi.request_body({"type": "string"}, media_type="application/x-custom"),
                     "responses": {"200": {"description": "OK"}},
                 }

@@ -36,7 +36,7 @@ def test_drf_detail_envelope_does_not_add_detail_query_parameter(ctx, app_runner
         {
             "/api/audio": {
                 "get": {
-                    "parameters": [{"name": "tags", "in": "query", "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "tags", {"type": "string"}, required=None)],
                     "responses": {"200": {"description": "OK"}, "400": {"description": "Bad"}},
                 }
             }

@@ -903,9 +903,7 @@ def test_validation_mismatch_ignores_undeclared_method_probes(ctx, cli, snapshot
         {
             "/bookings/{booking_id}": {
                 "get": {
-                    "parameters": [
-                        {"name": "booking_id", "in": "path", "required": True, "schema": {"type": "string"}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "booking_id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },
@@ -935,13 +933,10 @@ def test_validation_mismatch_ignores_negative_rejections(ctx, cli, snapshot_cli)
             "/items/{item_id}": {
                 "get": {
                     "parameters": [
-                        {"name": "item_id", "in": "path", "required": True, "schema": {"type": "integer"}},
-                        {
-                            "name": "p0",
-                            "in": "query",
-                            "required": False,
-                            "schema": {"type": "integer", "minimum": 1, "maximum": 100},
-                        },
+                        ctx.openapi.parameter("path", "item_id", {"type": "integer"}),
+                        ctx.openapi.parameter(
+                            "query", "p0", {"type": "integer", "minimum": 1, "maximum": 100}, required=False
+                        ),
                     ],
                     "responses": {
                         "200": {"description": "OK"},
@@ -973,9 +968,7 @@ def test_validation_mismatch_ignores_conflicts(ctx, cli, status, expected):
         {
             "/items/{item_id}": {
                 "delete": {
-                    "parameters": [
-                        {"name": "item_id", "in": "path", "required": True, "schema": {"type": "integer", "minimum": 1}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "integer", "minimum": 1})],
                     "responses": {"204": {"description": "Deleted"}, "409": {"description": "Referenced"}},
                 }
             }
@@ -1029,7 +1022,7 @@ def test_missing_test_data_ignores_negative_not_found(ctx, cli, snapshot_cli):
         {
             "/items/{item_id}": {
                 "get": {
-                    "parameters": [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}, "422": {"description": "Invalid"}},
                 }
             }
@@ -1299,14 +1292,7 @@ def test_low_valid_rate_counts_skipped_duplicates_across_phases(ctx, cli, app_ru
         {
             "/items/{item_id}": {
                 "get": {
-                    "parameters": [
-                        {
-                            "name": "item_id",
-                            "in": "path",
-                            "required": True,
-                            "schema": {"type": "integer", "minimum": 1},
-                        }
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "integer", "minimum": 1})],
                     "responses": {
                         "200": {"description": "OK"},
                         "404": {"description": "Not found"},

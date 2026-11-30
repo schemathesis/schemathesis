@@ -747,7 +747,7 @@ def test_negative_changing_to_positive(ctx, app_runner):
                 "put": {
                     "operationId": "UpdateCustomer",
                     "parameters": [
-                        {"name": "id", "in": "path", "schema": {"type": "integer"}},
+                        ctx.openapi.parameter("path", "id", {"type": "integer"}, required=None),
                     ],
                     "requestBody": ctx.openapi.request_body(
                         {"$ref": "#/components/schemas/CustomerUpdate"}, required=None
@@ -997,7 +997,7 @@ def test_transition_count_follows_chained_response_references(ctx):
             "/users/{id}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -1015,7 +1015,7 @@ def test_transition_count_follows_chained_response_references(ctx):
     assert (schema.statistic.transitions.total, schema.statistic.transitions.selected) == (1, 1)
 
 
-def test_explicit_link_in_referenced_path_file_is_selected_and_not_duplicated(tmp_path):
+def test_explicit_link_in_referenced_path_file_is_selected_and_not_duplicated(ctx, tmp_path):
     (tmp_path / "users.json").write_text(
         json.dumps(
             {
@@ -1049,9 +1049,7 @@ def test_explicit_link_in_referenced_path_file_is_selected_and_not_duplicated(tm
                     "/users/{id}": {
                         "get": {
                             "operationId": "getUser",
-                            "parameters": [
-                                {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}
-                            ],
+                            "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                             "responses": {"200": {"description": "OK"}},
                         }
                     },
@@ -1258,7 +1256,7 @@ def test_reproduce_chain_renders_each_step_with_its_own_headers(ctx, app_runner,
             "/items/{itemId}": {
                 "post": {
                     "operationId": "createItem",
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "string"})],
                     "requestBody": ctx.openapi.request_body(
                         {
                             "type": "object",
@@ -1328,7 +1326,7 @@ def test_ensure_resource_availability_after_own_path_post(
     app, _ = ctx.openapi.make_flask_app(
         {
             "/users/{userId}": {
-                "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                 "post": {
                     "operationId": "removeUser",
                     "responses": {
@@ -1402,7 +1400,7 @@ def test_removal_by_non_delete_verb_suppresses_resource_availability(ctx, app_ru
                 }
             },
             "/users/{userId}": {
-                "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                 "post": {
                     "operationId": "removeUser",
                     "responses": {"200": {"description": "Removed"}},
@@ -1509,7 +1507,7 @@ def test_ensure_resource_availability_with_request_body(ctx, app_runner, stop_ev
             "/parents/{parentId}/children": {
                 "delete": {
                     "operationId": "deleteChildren",
-                    "parameters": [{"name": "parentId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "parentId", {"type": "string"})],
                     "requestBody": ctx.openapi.request_body(body_schema),
                     "responses": {"200": {"description": "Deleted"}, "404": {"description": "Not Found"}},
                 }
@@ -1698,7 +1696,7 @@ def test_suites_start_from_different_roots(ctx, app_runner, stop_event):
             "/items/{itemId}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -1765,7 +1763,7 @@ def _listed_items_app(ctx):
             "/items/{id}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },

@@ -13,7 +13,7 @@ def operation(ctx):
     operation = ctx.openapi.load_operation(
         "PUT /users/{user_id}",
         {
-            "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+            "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "integer"})],
             "requestBody": ctx.openapi.request_body({}, required=None),
         },
     )

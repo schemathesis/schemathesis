@@ -171,7 +171,7 @@ def test_references_to_self_uri_resolve_in_document(ctx, response_factory):
             "/items": {"$ref": f"{SELF_URI}#/components/pathItems/Items"},
             "/items/{id}": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -187,7 +187,7 @@ def test_references_to_self_uri_resolve_in_document(ctx, response_factory):
                     }
                 }
             },
-            "parameters": {"Limit": {"name": "limit", "in": "query", "required": True, "schema": {"enum": [5]}}},
+            "parameters": {"Limit": ctx.openapi.parameter("query", "limit", {"enum": [5]})},
             "requestBodies": {
                 "Item": {
                     "required": True,
@@ -282,9 +282,7 @@ def test_served_schema_references_resolve_against_relative_self_uri(ctx):
     app, spec = ctx.openapi.make_flask_app(
         paths,
         version="3.2.0",
-        components={
-            "parameters": {"Limit": {"name": "limit", "in": "query", "required": True, "schema": {"enum": [5]}}}
-        },
+        components={"parameters": {"Limit": ctx.openapi.parameter("query", "limit", {"enum": [5]})}},
         **{"$self": "/api/v1/openapi.json"},
     )
 
@@ -839,7 +837,7 @@ def test_parameter_ref_chain_repeating_pointer_across_files(ctx, tmp_path):
                 "components": {
                     "parameters": {
                         "Alias": {"$ref": "#/components/parameters/Limit"},
-                        "Limit": {"name": "limit", "in": "query", "required": True, "schema": {"type": "integer"}},
+                        "Limit": ctx.openapi.parameter("query", "limit", {"type": "integer"}),
                     }
                 }
             }
@@ -1231,12 +1229,7 @@ def test_remote_ref_missing_fragment_reports_document_url(ctx, cli, app_runner, 
                     "/test": {
                         "get": {
                             "parameters": [
-                                {
-                                    "name": "key",
-                                    "in": "query",
-                                    "required": True,
-                                    "schema": {"$ref": f"{base_url}{path}#/Missing"},
-                                }
+                                ctx.openapi.parameter("query", "key", {"$ref": f"{base_url}{path}#/Missing"})
                             ],
                             "responses": {"200": {"description": "OK"}},
                         }
@@ -1350,7 +1343,7 @@ def test_nested_external_refs_with_relative_paths(ctx):
 
     # parameters.json - references types.json (sibling file)
     ctx.makefile(
-        {"Page": {"name": "page", "in": "query", "schema": {"$ref": "types.json#/MetaPage"}}},
+        {"Page": ctx.openapi.parameter("query", "page", {"$ref": "types.json#/MetaPage"}, required=None)},
         filename="parameters",
     )
 
@@ -1630,9 +1623,7 @@ def test_external_path_items_reparsed_after_document_eviction(ctx):
             json.dumps(
                 {
                     "get": {
-                        "parameters": [
-                            {"name": f"op{index}_id", "in": "path", "required": True, "schema": {"type": "string"}}
-                        ],
+                        "parameters": [ctx.openapi.parameter("path", f"op{index}_id", {"type": "string"})],
                         "responses": {"200": {"description": "OK"}},
                     }
                 }

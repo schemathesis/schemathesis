@@ -61,7 +61,7 @@ def _schema_with_query(ctx, query_schema):
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "q", "in": "query", "required": True, "schema": query_schema}],
+                    "parameters": [ctx.openapi.parameter("query", "q", query_schema)],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -149,7 +149,7 @@ def test_assertion_error_in_hook_reports_schema_error_for_invalid_schema(ctx):
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "string"})],
                     "responses": {"200": {"description": 5}},
                 }
             }
@@ -176,7 +176,7 @@ def test_generation_changing_between_replays_is_not_reported_as_error(ctx, app_r
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "n", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "n", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -303,14 +303,7 @@ def test_custom_format_beyond_size_limit_in_examples_reports_failed_health_check
         {
             "/items": {
                 "post": {
-                    "parameters": [
-                        {
-                            "name": "q",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"type": "string", "format": "oversized"},
-                        }
-                    ],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "string", "format": "oversized"})],
                     "requestBody": {
                         "content": {"application/json": {"schema": {"type": "object"}, "example": {"x": 1}}}
                     },
@@ -354,7 +347,7 @@ def test_timeout_found_alongside_a_check_failure_is_reported(ctx, app_runner):
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

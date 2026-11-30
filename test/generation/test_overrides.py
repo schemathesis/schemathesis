@@ -6,7 +6,7 @@ def test_qualified_key_wins_over_bare(ctx):
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [{"name": "user_id", "in": "query", "schema": {"type": "integer"}}],
+            "parameters": [ctx.openapi.parameter("query", "user_id", {"type": "integer"}, required=None)],
         },
         config=SchemathesisConfig.from_dict({"parameters": {"user_id": 1, "query.user_id": 2}}),
     )

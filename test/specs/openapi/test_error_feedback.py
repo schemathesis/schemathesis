@@ -108,7 +108,7 @@ def test_spring_parser_locates_declared_query_parameters(ctx, case_factory):
     operation = ctx.openapi.load_operation(
         "GET /api/stats",
         {
-            "parameters": [{"name": "month", "in": "query", "schema": {"type": "integer"}}],
+            "parameters": [ctx.openapi.parameter("query", "month", {"type": "integer"}, required=None)],
         },
     )
     body = {"errors": [{"field": "month", "defaultMessage": "must be between 1 and 12"}]}
@@ -164,7 +164,7 @@ def test_drf_parser_unwraps_detail_envelope_around_query_errors(ctx, case_factor
     ids=["detail-message", "detail-envelope"],
 )
 def test_drf_parser_detail_message_is_not_an_envelope(ctx, case_factory, body, expected_paths):
-    operation = _drf_query_operation(ctx, [{"name": "tags", "in": "query", "schema": {"type": "string"}}])
+    operation = _drf_query_operation(ctx, [ctx.openapi.parameter("query", "tags", {"type": "string"}, required=None)])
     observations = DRFParser().parse(operation=operation, body=body, case=case_factory(operation=operation))
     assert [observation.parameter_path for observation in observations] == expected_paths
 
@@ -178,7 +178,7 @@ def test_drf_parser_detail_message_is_not_an_envelope(ctx, case_factory, body, e
     ids=["detail", "details-next-to-error-code"],
 )
 def test_drf_detail_envelope_refines_declared_query_parameter(ctx, response_factory, body):
-    operation = _drf_query_operation(ctx, [{"name": "tags", "in": "query", "schema": {"type": "string"}}])
+    operation = _drf_query_operation(ctx, [ctx.openapi.parameter("query", "tags", {"type": "string"}, required=None)])
     response = Response.from_any(response_factory.requests(content=json.dumps(body).encode(), status_code=400))
     store = ErrorFeedbackStore()
     record_response(store=store, operation=operation, case=operation.Case(query={"tags": "x"}), response=response)
@@ -256,7 +256,7 @@ def test_pipeline_locates_post_errors_in_declared_query_parameters(ctx, response
     operation = ctx.openapi.load_operation(
         "POST /api/items",
         {
-            "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}],
+            "parameters": [ctx.openapi.parameter("query", "limit", {"type": "integer"}, required=None)],
             "requestBody": ctx.openapi.request_body(
                 {"type": "object", "properties": {"name": {"type": "string"}}}, required=None
             ),
@@ -331,7 +331,7 @@ def test_pipeline_prefers_sent_body_field_over_declared_path_parameter(
     operation = ctx.openapi.load_operation(
         "PUT /api/items/{id}",
         {
-            "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+            "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
             "requestBody": ctx.openapi.request_body(
                 {
                     "type": "object",

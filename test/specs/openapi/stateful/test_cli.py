@@ -372,7 +372,7 @@ def test_extraction_failures_order_is_stable(ctx, cli):
             "/users/{userId}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                     "responses": {"404": {"description": "Not found"}},
                 }
             },
@@ -422,8 +422,8 @@ def test_link_with_multiple_failing_parameters(ctx, cli, snapshot_cli):
                 "get": {
                     "operationId": "getItem",
                     "parameters": [
-                        {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}},
-                        {"name": "owner", "in": "query", "required": True, "schema": {"type": "string"}},
+                        ctx.openapi.parameter("path", "id", {"type": "integer"}),
+                        ctx.openapi.parameter("query", "owner", {"type": "string"}),
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -735,7 +735,7 @@ def test_link_operation_ref_with_path_template(ctx, cli, operation_ref):
             },
             "/items/{item_id}": {
                 "get": {
-                    "parameters": [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },
@@ -794,7 +794,7 @@ def test_nested_link_refs(cli, snapshot_cli, ctx):
                 }
             },
             "/foo/{id}": {
-                "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                 "get": {
                     "operationId": "get-by-id",
                     "responses": {"200": {"description": "OK"}},
@@ -995,7 +995,7 @@ def test_links_between_error_responses_only(ctx, cli, snapshot_cli):
             "/second": {
                 "get": {
                     "operationId": "second",
-                    "parameters": [{"name": "q", "in": "query", "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "string"}, required=None)],
                     "responses": {"409": {"description": "Conflict"}},
                 }
             },
@@ -1029,7 +1029,7 @@ def test_links_from_operations_that_produce_no_resources(ctx, cli, snapshot_cli)
             "/second": {
                 "get": {
                     "operationId": "second",
-                    "parameters": [{"name": "q", "in": "query", "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "string"}, required=None)],
                     "responses": {"409": {"description": "Conflict"}},
                 }
             },
@@ -1083,7 +1083,7 @@ def test_known_stateful_failure_does_not_fail_the_run(ctx, cli, snapshot_cli, tm
             "/users/{id}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -1164,7 +1164,7 @@ def test_before_call_body_mutation_does_not_leak_into_later_links(ctx, cli):
             "/items/{name}": {
                 "put": {
                     "operationId": "replaceItem",
-                    "parameters": [{"name": "name", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "name", {"type": "string"})],
                     "requestBody": ctx.openapi.request_body({"type": "object"}),
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -1172,7 +1172,7 @@ def test_before_call_body_mutation_does_not_leak_into_later_links(ctx, cli):
             "/catalogs/{name}/status": {
                 "get": {
                     "operationId": "getStatus",
-                    "parameters": [{"name": "name", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "name", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },
@@ -1238,13 +1238,13 @@ def test_inferred_link_to_templated_path_is_not_reported_as_schema_error(cli, ct
             },
             "/items/{item_id}": {
                 "get": {
-                    "parameters": [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
             "/upload": {
                 "post": {
-                    "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -1300,7 +1300,7 @@ def test_negative_only_steps_without_negatable_parameters_still_run(ctx, cli):
             "/items/{itemId}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -1348,7 +1348,7 @@ def test_skip_raised_during_stateful_skips_the_suite(ctx, cli):
             "/items/{itemId}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -1406,7 +1406,7 @@ def test_request_the_api_keeps_refusing_is_not_repeated(ctx, cli, status_code, e
             "/items/{id}": {
                 "delete": {
                     "operationId": "deleteItem",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {
                         "204": {"description": "Deleted"},
                         "403": {"description": "Forbidden"},
@@ -1463,7 +1463,7 @@ def test_request_refused_by_a_temporary_condition_is_sent_again(ctx, cli, status
             "/items/{id}": {
                 "delete": {
                     "operationId": "deleteItem",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {
                         "204": {"description": "Deleted"},
                         "403": {"description": "Forbidden"},

@@ -237,7 +237,7 @@ def collect_fuzzed_query_values(ctx, cli, *args):
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -269,7 +269,7 @@ def failing_items_app(ctx, received):
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -703,7 +703,7 @@ def test_max_time_cuts_hanging_request(ctx, cli, snapshot_cli, stall):
             **{
                 f"/b/fast{index}": {
                     "get": {
-                        "parameters": [{"name": "q", "in": "query", "schema": {"type": "integer"}}],
+                        "parameters": [ctx.openapi.parameter("query", "q", {"type": "integer"}, required=None)],
                         "responses": {"200": {"description": "OK"}},
                     }
                 }
@@ -757,7 +757,7 @@ def test_max_time_cuts_hanging_request_in_coverage_phase(ctx, cli, snapshot_cli)
 def test_max_time_reports_unreached_operations(ctx, cli, snapshot_cli):
     operation = {
         "get": {
-            "parameters": [{"name": "q", "in": "query", "schema": {"type": "integer"}}],
+            "parameters": [ctx.openapi.parameter("query", "q", {"type": "integer"}, required=None)],
             "responses": {"200": {"description": "OK"}},
         }
     }
@@ -896,12 +896,7 @@ def test_schema_errors(cli, ctx, snapshot_cli, version):
             "/unsatisfiable-query": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "id",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"type": "integer", "minimum": 100, "maximum": 10},
-                        }
+                        ctx.openapi.parameter("query", "id", {"type": "integer", "minimum": 100, "maximum": 10})
                     ],
                     "responses": {"default": {"description": "Ok"}},
                 }
@@ -1021,7 +1016,7 @@ def test_server_that_times_out_connections(ctx, cli):
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "api_key", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "api_key", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1304,7 +1299,7 @@ def test_keyboard_interrupt_exit_code(ctx, cli, app_runner, tmp_path, command, s
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1620,7 +1615,7 @@ def test_multiple_generation_errors_in_fuzzing(ctx, cli, snapshot_cli):
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "kind", "in": "query", "required": True, "schema": {"enum": ["a", "b"]}}],
+                    "parameters": [ctx.openapi.parameter("query", "kind", {"enum": ["a", "b"]})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -3156,7 +3151,7 @@ def test_required_body_with_one_unresolvable_media_type(ctx, cli, snapshot_cli):
         {
             "/things": {
                 "post": {
-                    "parameters": [{"name": "tag", "in": "query", "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "tag", {"type": "string"}, required=None)],
                     "requestBody": {
                         "required": True,
                         "content": {
@@ -3709,7 +3704,7 @@ def test_null_byte_in_header_probe(ctx, cli, snapshot_cli, no_null_bytes):
         {
             "/success": {
                 "get": {
-                    "parameters": [{"name": "X-KEY", "in": "header", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("header", "X-KEY", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -3734,9 +3729,7 @@ def test_slow_probe_response_does_not_adapt_generation(ctx, cli):
         {
             "/items/{name}": {
                 "get": {
-                    "parameters": [
-                        {"name": "name", "in": "path", "required": True, "schema": {"type": "string", "enum": ["\\"]}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "name", {"type": "string", "enum": ["\\"]})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -5318,7 +5311,7 @@ def test_link_extraction_from_invalid_json_response(ctx, cli, snapshot_cli, payl
             "/items/{id}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -5570,7 +5563,7 @@ def test_additional_operations_are_tested(ctx, cli, snapshot_cli):
                 }
             },
             "/files/{id}": {
-                "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                 "additionalOperations": {
                     "COPY": {"responses": {"201": {"description": "Copied"}, "404": not_found}},
                     "PURGE": {
@@ -5836,7 +5829,7 @@ def test_app_handler_exceptions_of_different_types_are_separate_failures(ctx, cl
         {
             "/api/items": {
                 "get": {
-                    "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

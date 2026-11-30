@@ -179,7 +179,7 @@ def test_query_serialization_styles_openapi3(ctx, schema, explode, style, expect
     ],
 )
 def test_query_serialization_default_style_explode(ctx, schema, expected):
-    raw_schema = make_openapi_schema({"name": "color", "in": "query", "required": True, "schema": schema})
+    raw_schema = make_openapi_schema(ctx.openapi.parameter("query", "color", schema))
     assert_generates(ctx, raw_schema, (expected,), "query")
 
 
@@ -196,14 +196,7 @@ def test_query_serialization_default_style_explode_via_ref(ctx, schema, expected
         {
             "/teapot": {
                 "get": {
-                    "parameters": [
-                        {
-                            "name": "color",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"$ref": "#/components/schemas/Color"},
-                        }
-                    ],
+                    "parameters": [ctx.openapi.parameter("query", "color", {"$ref": "#/components/schemas/Color"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -257,7 +250,7 @@ def test_header_serialization_styles_openapi3(ctx, schema, explode, expected):
     ],
 )
 def test_cookie_serialization_styles_openapi3(ctx, schema, style, explode, expected):
-    parameter = {"name": "SessionID", "in": "cookie", "required": True, "schema": schema}
+    parameter = ctx.openapi.parameter("cookie", "SessionID", schema)
     if style is not None:
         parameter["style"] = style
     if explode is not None:
@@ -1285,17 +1278,11 @@ def test_exploded_object_key_does_not_overwrite_declared_query_parameter(ctx):
         "GET /items",
         {
             "parameters": [
-                {
-                    "name": "Version",
-                    "in": "query",
-                    "required": True,
-                    "schema": {"type": "string", "enum": ["2016-11-15"]},
-                },
-                {
-                    "name": "LaunchTemplate",
-                    "in": "query",
-                    "required": True,
-                    "schema": {
+                ctx.openapi.parameter("query", "Version", {"type": "string", "enum": ["2016-11-15"]}),
+                ctx.openapi.parameter(
+                    "query",
+                    "LaunchTemplate",
+                    {
                         "type": "object",
                         "properties": {
                             "LaunchTemplateId": {"type": "string", "enum": ["lt-1"]},
@@ -1304,7 +1291,7 @@ def test_exploded_object_key_does_not_overwrite_declared_query_parameter(ctx):
                         "required": ["LaunchTemplateId", "Version"],
                         "additionalProperties": False,
                     },
-                },
+                ),
             ],
         },
     )

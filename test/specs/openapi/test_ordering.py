@@ -88,17 +88,17 @@ def test_dependency_layers_restful_order_within_layer(ctx):
             },
             "/users/{userId}": {
                 "get": {
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 },
                 "delete": {
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "string"})],
                     "responses": {"204": {"description": "Deleted"}},
                 },
             },
             "/items/{itemId}": {
                 "get": {
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -385,9 +385,9 @@ def test_cycle_detection_inferred_dependencies(ctx, operations, expected_layers)
 def test_dependent_of_two_cycles_waits_for_both(ctx):
     items_response = {"200": ctx.openapi.response({"type": "object", "properties": {"itemId": {"type": "string"}}})}
     users_response = {"200": ctx.openapi.response({"type": "object", "properties": {"userId": {"type": "string"}}})}
-    item_query = {"name": "itemId", "in": "query", "schema": {"type": "string"}}
-    user_query = {"name": "userId", "in": "query", "schema": {"type": "string"}}
-    id_path = {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}
+    item_query = ctx.openapi.parameter("query", "itemId", {"type": "string"}, required=None)
+    user_query = ctx.openapi.parameter("query", "userId", {"type": "string"}, required=None)
+    id_path = ctx.openapi.parameter("path", "id", {"type": "string"})
     loaded = ctx.openapi.load_schema(
         {
             "/items": {"get": {"parameters": [item_query], "responses": items_response}},
