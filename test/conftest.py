@@ -498,8 +498,10 @@ def response_factory():
 @pytest.fixture
 def case_factory(swagger_20):
     def factory(**kwargs):
-        operation = kwargs.pop("operation", None) or swagger_20["/users"]["get"]
-        kwargs.setdefault("method", "GET")
+        operation = kwargs.pop("operation", None)
+        if operation is None:
+            operation = swagger_20["/users"]["get"]
+            kwargs.setdefault("method", "GET")
         kwargs.setdefault("media_type", "application/json")
         return operation.Case(**kwargs)
 
