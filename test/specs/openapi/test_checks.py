@@ -7398,18 +7398,15 @@ def test_header_conformance(ctx, response_factory, version, name, definition, va
 
 
 def test_header_conformance_definition_behind_ref(ctx, response_factory):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "GET /data",
         {
-            "/data": {
-                "get": {
-                    "responses": {
-                        "200": {
-                            "description": "OK",
-                            "headers": {
-                                "Link": {
-                                    "$ref": "#/components/headers/Link",
-                                }
-                            },
+            "responses": {
+                "200": {
+                    "description": "OK",
+                    "headers": {
+                        "Link": {
+                            "$ref": "#/components/headers/Link",
                         }
                     },
                 }
@@ -7423,26 +7420,23 @@ def test_header_conformance_definition_behind_ref(ctx, response_factory):
             },
         },
     )
-    case = schema["/data"]["GET"].Case()
+    case = operation.Case()
     response = Response.from_requests(response_factory.requests(headers={"Link": "Test"}), True)
     with pytest.raises(AssertionError, match="Response header does not conform to the schema"):
         response_headers_conformance(check_context(), response, case)
 
 
 def test_header_conformance_schema_behind_ref(ctx, response_factory):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "GET /data",
         {
-            "/data": {
-                "get": {
-                    "responses": {
-                        "200": {
-                            "description": "OK",
-                            "headers": {
-                                "X-RateLimit-Limit": {
-                                    "description": "Header",
-                                    "schema": {"$ref": "#/components/schemas/IntegerLimit"},
-                                }
-                            },
+            "responses": {
+                "200": {
+                    "description": "OK",
+                    "headers": {
+                        "X-RateLimit-Limit": {
+                            "description": "Header",
+                            "schema": {"$ref": "#/components/schemas/IntegerLimit"},
                         }
                     },
                 }
@@ -7454,7 +7448,7 @@ def test_header_conformance_schema_behind_ref(ctx, response_factory):
             },
         },
     )
-    case = schema["/data"]["GET"].Case()
+    case = operation.Case()
 
     response = Response.from_requests(response_factory.requests(headers={"X-RateLimit-Limit": "50"}), True)
     assert response_headers_conformance(check_context(), response, case) is None
@@ -7491,16 +7485,13 @@ def test_header_conformance_media_type_behind_ref(ctx, response_factory):
 
 
 def test_header_conformance_no_headers_defined(ctx, response_factory):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "GET /data",
         {
-            "/data": {
-                "get": {
-                    "responses": {"200": ctx.openapi.response({"type": "object"})},
-                }
-            },
-        }
+            "responses": {"200": ctx.openapi.response({"type": "object"})},
+        },
     )
-    case = schema["/data"]["GET"].Case()
+    case = operation.Case()
     response = Response.from_requests(response_factory.requests(), True)
 
     assert response_headers_conformance(check_context(), response, case) is None
@@ -7654,27 +7645,24 @@ def test_coerce_header_value(value, schema, explode, expected):
 
 
 def test_response_schema_conformance_reports_all_errors(ctx, response_factory):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "GET /data",
         {
-            "/data": {
-                "get": {
-                    "responses": {
-                        "200": ctx.openapi.response(
-                            {
-                                "type": "object",
-                                "properties": {
-                                    "id": {"type": "integer"},
-                                    "name": {"type": "string"},
-                                },
-                                "required": ["id", "name"],
-                            }
-                        )
+            "responses": {
+                "200": ctx.openapi.response(
+                    {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "integer"},
+                            "name": {"type": "string"},
+                        },
+                        "required": ["id", "name"],
                     }
-                }
+                )
             }
-        }
+        },
     )
-    case = schema["/data"]["GET"].Case()
+    case = operation.Case()
     response = Response.from_requests(
         response_factory.requests(content=b'{"id": "not-an-int", "name": 42}'),
         True,
@@ -7689,23 +7677,20 @@ def test_response_schema_conformance_reports_all_errors(ctx, response_factory):
 
 
 def test_response_schema_conformance_deduplicates_same_schema_path(ctx, response_factory):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "GET /data",
         {
-            "/data": {
-                "get": {
-                    "responses": {
-                        "200": ctx.openapi.response(
-                            {
-                                "type": "array",
-                                "items": {"type": "string"},
-                            }
-                        )
+            "responses": {
+                "200": ctx.openapi.response(
+                    {
+                        "type": "array",
+                        "items": {"type": "string"},
                     }
-                }
+                )
             }
-        }
+        },
     )
-    case = schema["/data"]["GET"].Case()
+    case = operation.Case()
     # All three items fail at `items/type`, so deduplication leaves one error.
     response = Response.from_requests(
         response_factory.requests(content=b"[1, 2, 3]"),
@@ -7717,21 +7702,18 @@ def test_response_schema_conformance_deduplicates_same_schema_path(ctx, response
 
 
 def test_header_conformance_reports_multiple_errors_from_one_header(ctx, response_factory):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "GET /data",
         {
-            "/data": {
-                "get": {
-                    "responses": {
-                        "200": {
-                            "description": "OK",
-                            "headers": {"X-Rate-Limit": {"schema": {"type": "integer", "minimum": 100, "maximum": 50}}},
-                        }
-                    }
+            "responses": {
+                "200": {
+                    "description": "OK",
+                    "headers": {"X-Rate-Limit": {"schema": {"type": "integer", "minimum": 100, "maximum": 50}}},
                 }
             }
-        }
+        },
     )
-    case = schema["/data"]["GET"].Case()
+    case = operation.Case()
     # 75 violates both `minimum: 100` and `maximum: 50`.
     response = Response.from_requests(
         response_factory.requests(headers={"X-Rate-Limit": "75"}),
@@ -7957,8 +7939,8 @@ _RESPONSES_WITH_UNRESOLVABLE_404 = {
     ids=["unresolvable-is-skipped", "sibling-still-validates"],
 )
 def test_response_schema_conformance_with_unresolvable_reference(ctx, response_factory, status_code, content, raises):
-    schema = ctx.openapi.load_schema({"/data": {"get": {"responses": _RESPONSES_WITH_UNRESOLVABLE_404}}})
-    case = schema["/data"]["GET"].Case()
+    operation = ctx.openapi.load_operation("GET /data", {"responses": _RESPONSES_WITH_UNRESOLVABLE_404})
+    case = operation.Case()
     response = Response.from_requests(response_factory.requests(status_code=status_code, content=content), True)
 
     if raises:
@@ -7970,24 +7952,21 @@ def test_response_schema_conformance_with_unresolvable_reference(ctx, response_f
 
 @pytest.mark.parametrize(("value", "is_valid"), [("42", True), ("not-an-integer", False)])
 def test_response_headers_conformance_skips_unresolvable_reference(ctx, response_factory, value, is_valid):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "GET /data",
         {
-            "/data": {
-                "get": {
-                    "responses": {
-                        "200": {
-                            "description": "OK",
-                            "headers": {
-                                "X-Total": {"schema": {"$ref": "#/components/schemas/Missing"}},
-                                "X-Limit": {"schema": {"type": "integer"}},
-                            },
-                        }
-                    }
+            "responses": {
+                "200": {
+                    "description": "OK",
+                    "headers": {
+                        "X-Total": {"schema": {"$ref": "#/components/schemas/Missing"}},
+                        "X-Limit": {"schema": {"type": "integer"}},
+                    },
                 }
             }
-        }
+        },
     )
-    case = schema["/data"]["GET"].Case()
+    case = operation.Case()
     response = Response.from_requests(
         response_factory.requests(headers={"X-Total": "anything", "X-Limit": value}), True
     )

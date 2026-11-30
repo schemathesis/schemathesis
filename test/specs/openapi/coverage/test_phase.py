@@ -504,29 +504,25 @@ def test_required_parameter_without_a_positive_value_yields_no_positive_cases(ct
 
 
 def test_examples_do_not_leak_into_parameter_or_top_level_body_schemas(ctx):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "POST /foo/{id}",
         {
-            "/foo/{id}": {
-                "post": {
-                    "parameters": [
-                        {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}, "example": 5},
-                        {"name": "q", "in": "query", "schema": {"type": "string"}},
-                    ],
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"type": "object"}, "example": {"a": 3}}},
-                    },
-                    "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {"application/json": {"schema": {"type": "object"}, "example": {"q": "seen"}}},
-                        }
-                    },
+            "parameters": [
+                {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}, "example": 5},
+                {"name": "q", "in": "query", "schema": {"type": "string"}},
+            ],
+            "requestBody": {
+                "required": True,
+                "content": {"application/json": {"schema": {"type": "object"}, "example": {"a": 3}}},
+            },
+            "responses": {
+                "200": {
+                    "description": "OK",
+                    "content": {"application/json": {"schema": {"type": "object"}, "example": {"q": "seen"}}},
                 }
-            }
-        }
+            },
+        },
     )
-    operation = schema["/foo/{id}"]["POST"]
     assert [
         (case.path_parameters, case.query, case.body) for case in iter_cases(operation, GenerationMode.POSITIVE)
     ] == [
@@ -541,29 +537,25 @@ def test_examples_do_not_leak_into_parameter_or_top_level_body_schemas(ctx):
 
 
 def test_body_alternative_without_values_does_not_hide_the_next_one(ctx):
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "POST /foo",
         {
-            "/foo": {
-                "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {"schema": {"not": {}}},
-                            "application/xml": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"a": {"type": "integer", "enum": [1]}},
-                                    "required": ["a"],
-                                }
-                            },
-                        },
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {"schema": {"not": {}}},
+                    "application/xml": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {"a": {"type": "integer", "enum": [1]}},
+                            "required": ["a"],
+                        }
                     },
-                    "responses": {"200": {"description": "OK"}},
-                }
+                },
             }
-        }
+        },
     )
-    assert [(case.media_type, case.body) for case in iter_cases(schema["/foo"]["POST"], GenerationMode.POSITIVE)] == [
+    assert [(case.media_type, case.body) for case in iter_cases(operation, GenerationMode.POSITIVE)] == [
         ("application/xml", {"a": 1})
     ]
 

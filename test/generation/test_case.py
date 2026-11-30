@@ -262,17 +262,10 @@ def test_as_transport_kwargs_override_user_agent(ctx, headers, expected):
 
 @pytest.mark.parametrize("header", ["content-Type", "Content-Type"])
 def test_as_transport_kwargs_override_content_type(ctx, header):
-    schema = ctx.openapi.load_schema(
-        {
-            "/data": {
-                "post": {
-                    "requestBody": ctx.openapi.request_body({"type": "string"}, media_type="text/plain"),
-                    "responses": {"200": {"description": "OK"}},
-                },
-            },
-        }
+    operation = ctx.openapi.load_operation(
+        "POST /data", {"requestBody": ctx.openapi.request_body({"type": "string"}, media_type="text/plain")}
     )
-    case = schema["/data"]["post"].Case(body="<html></html>", media_type="text/plain")
+    case = operation.Case(body="<html></html>", media_type="text/plain")
     data = case.as_transport_kwargs(headers={header: "text/html"})
     assert data == {
         "method": "POST",

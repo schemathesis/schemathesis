@@ -176,17 +176,9 @@ def test_missing_paths_schema_error(ctx, simple_schema):
 
 
 def test_invalid_parameter_schema_type(ctx):
-    schema = ctx.openapi.load_schema(
-        {
-            "/users": {
-                "get": {
-                    "parameters": [{"name": "filter", "in": "query", "schema": ["invalid", "list"]}],
-                    "responses": {"200": {"description": "OK"}},
-                }
-            }
-        },
+    operation = ctx.openapi.load_operation(
+        "GET /users", {"parameters": [{"name": "filter", "in": "query", "schema": ["invalid", "list"]}]}
     )
-    operation = schema["/users"]["get"]
     with pytest.raises(InvalidSchema, match="Can not generate data for query parameter"):
         _ = operation.query[0].optimized_schema
 

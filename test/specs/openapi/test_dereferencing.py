@@ -730,14 +730,11 @@ def assert_unique_objects(item):
 
 def test_unique_objects_after_inlining(ctx):
     # When the schema contains deep references
-    schema = ctx.openapi.load_schema(
+    operation = ctx.openapi.load_operation(
+        "POST /test",
         {
-            "/test": {
-                "post": {
-                    "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/step5"}, required=None),
-                    "responses": {"default": {"description": "Success"}},
-                }
-            }
+            "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/step5"}, required=None),
+            "responses": {"default": {"description": "Success"}},
         },
         components={
             "schemas": {
@@ -756,7 +753,7 @@ def test_unique_objects_after_inlining(ctx):
         },
     )
     # Then inlined objects should be unique
-    assert_unique_objects(schema["/test"]["post"].body[0].definition)
+    assert_unique_objects(operation.body[0].definition)
 
 
 REFERENCE_TO_PARAM = {
