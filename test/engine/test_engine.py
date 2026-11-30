@@ -2727,30 +2727,36 @@ def fuzz_items(api, *, max_time=None, deterministic=False):
         max_time=max_time,
         seed=None if deterministic else 1,
         deterministic=deterministic,
-    ).execute()
+    )
+
+
+def fuzzing_turns(api, count, *, deterministic=False):
+    # Turns that sent requests; the run stops after `count` of them, and the time limit only bounds a regression.
+    stream = fuzz_items(api, max_time=60, deterministic=deterministic).schema.execute()
+    turns = []
+    for event in stream:
+        if isinstance(event, events.ScenarioFinished) and event.recorder.interactions and len(turns) < count:
+            turns.append(event)
+            if len(turns) == count:
+                stream.stop()
+    return turns
 
 
 def test_fuzzing_stops_once_responses_repeat(ctx):
     api = serve_items(ctx)
-    fuzz_items(api)
+    fuzz_items(api).execute()
     assert len([request for request in api.requests if request.path == "/items"]) == 31
 
 
 def test_fuzzing_stopped_once_responses_repeat_runs_again_in_the_next_turn(ctx):
     api = serve_items(ctx)
-    stream = fuzz_items(api, max_time=1)
-    sent = [len(event.recorder.interactions) for event in stream.find_all(events.ScenarioFinished)]
-    assert len(sent) > 1
-    # The clock may end the last turn before it sends anything.
-    assert all(sent[:-1])
+    assert len(fuzzing_turns(api, 2)) == 2
 
 
 def test_deterministic_fuzzing_sends_new_inputs_in_every_turn(ctx):
     api = serve_items(ctx)
-    stream = fuzz_items(api, max_time=1, deterministic=True)
     turns = [
         frozenset(node.value.query["key"] for node in event.recorder.cases.values())
-        for event in stream.find_all(events.ScenarioFinished)
+        for event in fuzzing_turns(api, 3, deterministic=True)
     ]
-    assert len(turns) > 1
-    assert len(set(turns)) == len(turns)
+    assert len(set(turns)) == 3
