@@ -129,7 +129,7 @@ schemathesis run --phases=examples,coverage <SCHEMA_URL>
 - `schemathesis.GenerationConfig`. Use config file instead.
 - `schemathesis.HeaderConfig`. Use config file instead.
 - `schemathesis.runner`. The Schemathesis engine is not a public API anymore.
-- `add_case` hook.
+- `add_case` hook. Append cases to `examples` in a `before_add_examples` hook instead.
 - `process_call_kwargs` hook. Use `before_call` instead.
 - `SCHEMA_ANALYSIS` experimental feature. Parts of this feature will be open sourced in the future.
 - `as_requests_kwargs` / `as_werkzeug_kwargs`. Use `as_transport_kwargs` instead.
@@ -159,3 +159,4 @@ Schema loaders are moved to namespaces:
 
 - `AuthProvider.get` now always accepts two arguments (`case`, `ctx`).
 - `@schemathesis.serializer` now expects a function that accepts `ctx` & `value` and returns bytes.
+- `before_call` hooks take a third argument with the keyword arguments for the network call: `def before_call(ctx, case, kwargs)`. A hook defined with two arguments fails to register.
