@@ -46,11 +46,11 @@ def test_iter_chain_cases_includes_earlier_sibling(ctx, referenced):
             },
             "/users/{userId}": {
                 "get": {
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 },
                 "delete": {
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                     "responses": {"204": {"description": "No Content"}},
                 },
             },

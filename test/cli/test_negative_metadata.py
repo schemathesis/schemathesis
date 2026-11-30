@@ -150,24 +150,9 @@ def test_hook_modified_path_parameter_no_false_positive(ctx, cli):
             "/{z}/{x}/{y}.png": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "z",
-                            "in": "path",
-                            "required": True,
-                            "schema": {"type": "integer", "minimum": 2, "maximum": 6},
-                        },
-                        {
-                            "name": "x",
-                            "in": "path",
-                            "required": True,
-                            "schema": {"type": "integer", "minimum": 0, "maximum": 63},
-                        },
-                        {
-                            "name": "y",
-                            "in": "path",
-                            "required": True,
-                            "schema": {"type": "integer", "minimum": 0, "maximum": 63},
-                        },
+                        ctx.openapi.parameter("path", "z", {"type": "integer", "minimum": 2, "maximum": 6}),
+                        ctx.openapi.parameter("path", "x", {"type": "integer", "minimum": 0, "maximum": 63}),
+                        ctx.openapi.parameter("path", "y", {"type": "integer", "minimum": 0, "maximum": 63}),
                     ],
                     "responses": {"200": {"description": "OK"}, "422": {"description": "OK"}},
                 }
@@ -317,7 +302,7 @@ def test_hook_writing_path_identifier_as_string(ctx, cli, replacement, accepted_
             },
             "/users/{id}/lock": {
                 "delete": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },

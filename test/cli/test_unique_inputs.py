@@ -177,12 +177,7 @@ def test_explicit_headers(
             "/success": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": name,
-                            "in": location,
-                            "required": True,
-                            "schema": {"type": "string"},
-                        }
+                        ctx.openapi.parameter(location, name, {"type": "string"})
                         for name, location in (
                             (header_name, "header"),
                             ("key", "query"),
@@ -257,7 +252,7 @@ def test_sensitive_parameter_values_are_distinct_inputs(ctx, cli):
         {
             "/success": {
                 "get": {
-                    "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "key", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

@@ -241,7 +241,7 @@ def test_login_operation_is_not_a_sign_up(ctx):
 def test_templated_login_path(ctx):
     paths = _flow(login_path="/tenants/{tenant}/login")
     paths["/tenants/{tenant}/login"]["post"]["parameters"] = [
-        {"name": "tenant", "in": "path", "required": True, "schema": {"type": "string"}}
+        ctx.openapi.parameter("path", "tenant", {"type": "string"})
     ]
     assert _detect(ctx, paths) is None
 

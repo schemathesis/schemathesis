@@ -111,7 +111,7 @@ def test_probe_metadata_stays_as_sent(ctx, app_runner):
             "/items": {
                 "get": {
                     "security": [{"basicAuth": []}],
-                    "parameters": [{"name": "limit", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "limit", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -229,10 +229,10 @@ def test_hook_modifies_query_with_prefix_items_revalidates(ctx):
         {
             "/box": {
                 "parameters": [
-                    {
-                        "name": "box",
-                        "in": "query",
-                        "schema": {
+                    ctx.openapi.parameter(
+                        "query",
+                        "box",
+                        {
                             "type": "array",
                             "minItems": 4,
                             "maxItems": 4,
@@ -244,7 +244,8 @@ def test_hook_modifies_query_with_prefix_items_revalidates(ctx):
                             ],
                             "items": {"type": "number", "minimum": -180.0, "maximum": 180.0},
                         },
-                    },
+                        required=None,
+                    ),
                 ],
                 "get": {"responses": {"200": {"description": "OK"}}},
             },
@@ -270,18 +271,8 @@ def test_hook_self_assigns_stringified_query_keeps_positive(ctx):
         {
             "/point": {
                 "parameters": [
-                    {
-                        "name": "lat",
-                        "in": "query",
-                        "required": True,
-                        "schema": {"type": "number", "minimum": -90, "maximum": 90},
-                    },
-                    {
-                        "name": "lon",
-                        "in": "query",
-                        "required": True,
-                        "schema": {"type": "number", "minimum": -180, "maximum": 180},
-                    },
+                    ctx.openapi.parameter("query", "lat", {"type": "number", "minimum": -90, "maximum": 90}),
+                    ctx.openapi.parameter("query", "lon", {"type": "number", "minimum": -180, "maximum": 180}),
                 ],
                 "get": {"responses": {"200": {"description": "OK"}}},
             },
@@ -395,14 +386,7 @@ def test_map_case_hook_with_metadata(ctx):
         {
             "/users/{user_id}": {
                 "get": {
-                    "parameters": [
-                        {
-                            "name": "user_id",
-                            "in": "path",
-                            "required": True,
-                            "schema": {"type": "string", "pattern": "^[0-9]+$"},
-                        }
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string", "pattern": "^[0-9]+$"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -427,13 +411,7 @@ def test_query_parameter_modification_revalidates(ctx):
     operation = ctx.openapi.load_operation(
         "GET /users",
         {
-            "parameters": [
-                {
-                    "name": "include_deleted",
-                    "in": "query",
-                    "schema": {"type": "boolean"},
-                }
-            ],
+            "parameters": [ctx.openapi.parameter("query", "include_deleted", {"type": "boolean"}, required=None)],
         },
     )
 
@@ -475,7 +453,7 @@ def test_replacing_query_container_revalidates_as_negative(ctx, query):
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}],
+            "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})],
         },
     )
     case = find_first(operation.as_strategy(generation_mode=GenerationMode.POSITIVE), lambda case: True, max_examples=1)
@@ -487,14 +465,7 @@ def test_header_case_insensitive_dict_hash(ctx):
     operation = ctx.openapi.load_operation(
         "GET /users",
         {
-            "parameters": [
-                {
-                    "name": "X-API-Version",
-                    "in": "header",
-                    "required": True,
-                    "schema": {"type": "string"},
-                }
-            ],
+            "parameters": [ctx.openapi.parameter("header", "X-API-Version", {"type": "string"})],
         },
     )
 
@@ -517,13 +488,8 @@ def header_operation(ctx):
         "GET /items",
         {
             "parameters": [
-                {"name": "authorization", "in": "header", "schema": {"type": "string"}},
-                {
-                    "name": "x-count",
-                    "in": "header",
-                    "required": True,
-                    "schema": {"type": "string", "pattern": "^[0-9]+$"},
-                },
+                ctx.openapi.parameter("header", "authorization", {"type": "string"}, required=None),
+                ctx.openapi.parameter("header", "x-count", {"type": "string", "pattern": "^[0-9]+$"}),
             ],
         },
     )
@@ -613,14 +579,7 @@ def test_path_parameter_modification_revalidates(ctx):
     operation = ctx.openapi.load_operation(
         "GET /users/{user_id}",
         {
-            "parameters": [
-                {
-                    "name": "user_id",
-                    "in": "path",
-                    "required": True,
-                    "schema": {"type": "string", "pattern": "^[0-9]+$"},
-                }
-            ],
+            "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string", "pattern": "^[0-9]+$"})],
         },
     )
 
@@ -640,14 +599,7 @@ def test_multiple_components_modified_all_revalidate(ctx):
     operation = ctx.openapi.load_operation(
         "POST /users/{user_id}",
         {
-            "parameters": [
-                {
-                    "name": "user_id",
-                    "in": "path",
-                    "required": True,
-                    "schema": {"type": "string", "pattern": "^[0-9]+$"},
-                }
-            ],
+            "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string", "pattern": "^[0-9]+$"})],
             "requestBody": ctx.openapi.request_body(
                 {
                     "type": "object",

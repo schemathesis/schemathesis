@@ -49,14 +49,7 @@ def test_message_names_the_keywords_with_their_values(ctx):
     operation = ctx.openapi.load_operation(
         "GET /test",
         {
-            "parameters": [
-                {
-                    "name": "id",
-                    "in": "query",
-                    "required": True,
-                    "schema": {"type": "integer", "minimum": 100, "maximum": 10},
-                }
-            ],
+            "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer", "minimum": 100, "maximum": 10})],
             **RESPONSES,
         },
     )

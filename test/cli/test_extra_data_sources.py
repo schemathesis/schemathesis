@@ -421,7 +421,7 @@ def test_examples_phase_merges_pool_with_schema_examples(cli, snapshot_cli, ctx)
     # `filter` has an example that keeps the phase active; only the pool supplies the real `id`.
     get_params = [
         _path_param("id"),
-        {"name": "filter", "in": "query", "schema": {"type": "string", "example": "active"}},
+        ctx.openapi.parameter("query", "filter", {"type": "string", "example": "active"}, required=None),
     ]
 
     assert (
@@ -966,7 +966,7 @@ def test_pool_skips_ids_that_cannot_fill_a_path_segment(cli, snapshot_cli, ctx):
             "/clients/{clientId}": {
                 "delete": {
                     "operationId": "deleteClient",
-                    "parameters": [{"name": "clientId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "clientId", {"type": "string"})],
                     "responses": {"204": {"description": "Deleted"}, "404": {"description": "Not found"}},
                 }
             },
@@ -1675,7 +1675,7 @@ def test_examples_phase_completes_captured_body_missing_required_fields(cli, ctx
             },
             "/groups/{groupId}/items": {
                 "post": {
-                    "parameters": [{"name": "groupId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "groupId", {"type": "string"})],
                     "requestBody": _json_request_body(_ITEM_SCHEMA),
                     "responses": {"201": {"description": ""}},
                 }

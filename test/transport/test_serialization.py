@@ -2368,12 +2368,7 @@ def test_internal_raw_query_marker_does_not_consume_user_query_parameter(ctx):
         "GET /test",
         {
             "parameters": [
-                {
-                    "name": RAW_QUERY_STRING_KEY,
-                    "in": "query",
-                    "required": True,
-                    "schema": {"type": "string", "enum": ["visible"]},
-                }
+                ctx.openapi.parameter("query", RAW_QUERY_STRING_KEY, {"type": "string", "enum": ["visible"]})
             ],
         },
     )

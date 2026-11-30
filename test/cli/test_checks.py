@@ -18,25 +18,24 @@ def test_negative_data_rejection_displays_all_cases(ctx, cli, snapshot_cli):
             "/test": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "Accept-Language",
-                            "in": "header",
-                            "required": True,
-                            "schema": {
+                        ctx.openapi.parameter(
+                            "header",
+                            "Accept-Language",
+                            {
                                 "type": "string",
                                 "enum": ["en-US", "fr-FR"],
                             },
-                        },
-                        {
-                            "name": "$lang",
-                            "in": "query",
-                            "required": False,
-                            "schema": {
+                        ),
+                        ctx.openapi.parameter(
+                            "query",
+                            "$lang",
+                            {
                                 "type": "string",
                                 "enum": ["ro-RO", "th-TH"],
                                 "example": "en-US",
                             },
-                        },
+                            required=False,
+                        ),
                     ],
                     "responses": {
                         "default": ctx.openapi.response(
@@ -120,7 +119,7 @@ def test_negative_data_rejection_path_parameter_number_type_mutation(ctx, cli, s
         {
             "/api/rate/{value}": {
                 "get": {
-                    "parameters": [{"name": "value", "in": "path", "required": True, "schema": {"type": "number"}}],
+                    "parameters": [ctx.openapi.parameter("path", "value", {"type": "number"})],
                     "responses": {"200": {"description": "Success"}},
                 }
             }
@@ -183,16 +182,15 @@ def test_negative_data_rejection_uuid_path_param_with_pattern_no_false_positive(
                 "get": {
                     "operationId": "getTask",
                     "parameters": [
-                        {
-                            "name": "taskId",
-                            "in": "path",
-                            "required": True,
-                            "schema": {
+                        ctx.openapi.parameter(
+                            "path",
+                            "taskId",
+                            {
                                 "type": "string",
                                 "format": "uuid",
                                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
                             },
-                        }
+                        )
                     ],
                     "responses": {
                         "200": {"description": "OK"},
@@ -238,14 +236,7 @@ def test_negative_data_rejection_configured_user_agent_header_parameter_no_false
         {
             "/api/agent": {
                 "get": {
-                    "parameters": [
-                        {
-                            "name": "User-Agent",
-                            "in": "header",
-                            "required": True,
-                            "schema": {"type": "string", "enum": ["ok"]},
-                        }
-                    ],
+                    "parameters": [ctx.openapi.parameter("header", "User-Agent", {"type": "string", "enum": ["ok"]})],
                     "responses": {"200": {"description": "OK"}, "400": {"description": "Bad"}},
                 }
             }
@@ -508,9 +499,7 @@ def test_positive_data_acceptance_body_override_of_shared_ref_field_no_false_pos
             "/resources/{id}": {
                 "get": {
                     "operationId": "getResource",
-                    "parameters": [
-                        {"name": "id", "in": "path", "required": True, "schema": {"$ref": "#/components/schemas/Id"}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"$ref": "#/components/schemas/Id"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -562,14 +551,7 @@ def test_negative_data_rejection_query_integer_param_accepts_numeric_string_no_f
         {
             "/users": {
                 "get": {
-                    "parameters": [
-                        {
-                            "name": "page_size",
-                            "in": "query",
-                            "required": False,
-                            "schema": {"type": "integer"},
-                        }
-                    ],
+                    "parameters": [ctx.openapi.parameter("query", "page_size", {"type": "integer"}, required=False)],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -604,7 +586,7 @@ def test_negative_data_rejection_boolean_query_param_with_api_key_query_auth_no_
         {
             "/check": {
                 "get": {
-                    "parameters": [{"name": "flag", "in": "query", "required": False, "schema": {"type": "boolean"}}],
+                    "parameters": [ctx.openapi.parameter("query", "flag", {"type": "boolean"}, required=False)],
                     "responses": {
                         "200": {"description": "OK"},
                         "401": {"description": "Unauthorized"},
@@ -646,7 +628,7 @@ def test_negative_data_rejection_boolean_query_param_accepts_coercible_no_false_
         {
             "/users": {
                 "get": {
-                    "parameters": [{"name": "active", "in": "query", "required": False, "schema": {"type": "boolean"}}],
+                    "parameters": [ctx.openapi.parameter("query", "active", {"type": "boolean"}, required=False)],
                     "responses": {"200": {"description": "OK"}, "422": {"description": "Bad Request"}},
                 }
             }
@@ -901,14 +883,15 @@ def test_format_parameter_csv_response(ctx, cli, snapshot_cli):
             "/data": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "format",
-                            "in": "query",
-                            "schema": {
+                        ctx.openapi.parameter(
+                            "query",
+                            "format",
+                            {
                                 "type": "string",
                                 "enum": ["json", "csv"],
                             },
-                        }
+                            required=None,
+                        )
                     ],
                     "responses": {"200": ctx.openapi.response({"type": "object"}, description="Data response")},
                 }
@@ -1066,14 +1049,7 @@ def app(ctx):
             "/organizations/{organization_id}/": {
                 "delete": {
                     "operationId": "organizations:delete",
-                    "parameters": [
-                        {
-                            "name": "organization_id",
-                            "in": "path",
-                            "required": True,
-                            "schema": {"type": "integer"},
-                        }
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "organization_id", {"type": "integer"})],
                     "responses": {
                         "204": {"description": "No Content"},
                         "404": {"description": "Not Found"},
@@ -1083,9 +1059,7 @@ def app(ctx):
             "/organizations/{organization_id}/projects/": {
                 "post": {
                     "operationId": "organizations:projects:create",
-                    "parameters": [
-                        {"name": "organization_id", "in": "path", "required": True, "schema": {"type": "integer"}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "organization_id", {"type": "integer"})],
                     "requestBody": ctx.openapi.request_body(
                         {
                             "type": "object",
@@ -1172,11 +1146,9 @@ def test_response_schema_conformance(ctx, cli, app_runner, snapshot_cli, app):
             "/organizations/{organization_slug}/": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "organization_slug",
-                            "in": "path",
-                            "schema": {"type": "string", "minLength": 1},
-                        }
+                        ctx.openapi.parameter(
+                            "path", "organization_slug", {"type": "string", "minLength": 1}, required=None
+                        )
                     ],
                     "responses": {
                         "200": {
@@ -1231,7 +1203,7 @@ def test_stateful_resource_checks_do_not_trigger_on_error(cli, snapshot_cli, app
 
 def test_stateful_custom_method_path_segments(ctx, cli, snapshot_cli):
     job = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
-    job_id = [{"name": "job_id", "in": "path", "required": True, "schema": {"type": "string"}}]
+    job_id = [ctx.openapi.parameter("path", "job_id", {"type": "string"})]
     app, _ = ctx.openapi.make_flask_app(
         {
             "/jobs": {"post": {"responses": {"201": ctx.openapi.response(job, description="Created")}}},
@@ -1580,12 +1552,9 @@ def test_positive_data_acceptance_float_format_exclusive_minimum_no_false_positi
             "/route": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "f",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"type": "number", "format": "float", "exclusiveMinimum": 0},
-                        }
+                        ctx.openapi.parameter(
+                            "query", "f", {"type": "number", "format": "float", "exclusiveMinimum": 0}
+                        )
                     ],
                     "responses": {
                         "200": {"description": "OK"},
@@ -1928,18 +1897,8 @@ def test_missing_required_header_body_first_server_no_false_negative(ctx, cli, a
                 "/items/{kind}": {
                     "post": {
                         "parameters": [
-                            {
-                                "name": "kind",
-                                "in": "path",
-                                "required": True,
-                                "schema": {"type": "string", "enum": ["Foo", "Bar"]},
-                            },
-                            {
-                                "name": "X-Required-Header",
-                                "in": "header",
-                                "required": True,
-                                "schema": {"type": "string"},
-                            },
+                            ctx.openapi.parameter("path", "kind", {"type": "string", "enum": ["Foo", "Bar"]}),
+                            ctx.openapi.parameter("header", "X-Required-Header", {"type": "string"}),
                         ],
                         "requestBody": ctx.openapi.request_body(
                             {
@@ -2108,18 +2067,10 @@ def test_coverage_scalar_query_negation_reported_next_to_array_parameter(ctx, cl
             "/items": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "limit",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"type": "integer", "maximum": 100},
-                        },
-                        {
-                            "name": "tags",
-                            "in": "query",
-                            "required": False,
-                            "schema": {"type": "array", "items": {"enum": ["a", "b"]}},
-                        },
+                        ctx.openapi.parameter("query", "limit", {"type": "integer", "maximum": 100}),
+                        ctx.openapi.parameter(
+                            "query", "tags", {"type": "array", "items": {"enum": ["a", "b"]}}, required=False
+                        ),
                     ],
                     "responses": {"200": {"description": "OK"}, "400": {"description": "Bad"}},
                 }

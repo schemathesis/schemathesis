@@ -156,7 +156,7 @@ def test_as_curl_command_sanitizes_raw_query_with_empty_segments(ctx):
     operation = ctx.openapi.load_operation(
         "GET /q",
         {
-            "parameters": [{"name": "token", "in": "query", "schema": {"type": "string"}}],
+            "parameters": [ctx.openapi.parameter("query", "token", {"type": "string"}, required=None)],
         },
     )
     case = operation.Case(query={RAW_QUERY_STRING_KEY: RawQueryString("token=se=cret&&flag")})
@@ -189,7 +189,7 @@ def test_as_curl_command_keeps_non_sensitive_raw_query_pairs(ctx):
     operation = ctx.openapi.load_operation(
         "GET /q",
         {
-            "parameters": [{"name": "token", "in": "query", "schema": {"type": "string"}}],
+            "parameters": [ctx.openapi.parameter("query", "token", {"type": "string"}, required=None)],
         },
     )
     case = operation.Case(query={RAW_QUERY_STRING_KEY: RawQueryString("token=secret&page=2")})
@@ -218,8 +218,8 @@ def test_as_curl_command_sanitizes_cookies_by_name(ctx, case_kwargs, headers, sa
         "GET /items",
         {
             "parameters": [
-                {"name": "sessionid", "in": "cookie", "schema": {"type": "string"}},
-                {"name": "lang", "in": "cookie", "schema": {"type": "string"}},
+                ctx.openapi.parameter("cookie", "sessionid", {"type": "string"}, required=None),
+                ctx.openapi.parameter("cookie", "lang", {"type": "string"}, required=None),
             ],
         },
         config=schemathesis.Config.from_dict({"output": {"sanitization": sanitization}}),
@@ -291,7 +291,7 @@ def test_reproduce_after_same_host_redirect(ctx, app_runner, validate):
         {
             "/items/{item_id}": {
                 "get": {
-                    "parameters": [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "integer"})],
                     "responses": {"500": {"description": "Error"}},
                 }
             }
@@ -578,7 +578,7 @@ def test_as_curl_command_keeps_encoded_sensitive_raw_query_key(ctx):
     operation = ctx.openapi.load_operation(
         "GET /q",
         {
-            "parameters": [{"name": "api key", "in": "query", "schema": {"type": "string"}}],
+            "parameters": [ctx.openapi.parameter("query", "api key", {"type": "string"}, required=None)],
         },
     )
     case = operation.Case(query={RAW_QUERY_STRING_KEY: RawQueryString("api%20key=secret&page=2")})

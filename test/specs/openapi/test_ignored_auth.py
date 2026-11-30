@@ -161,7 +161,7 @@ def test_validate_response_probes_the_server_that_answered(ctx, app_runner, enfo
         {
             "/items/{item_id}": {
                 "get": {
-                    "parameters": [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "integer"})],
                     "security": [{"basicAuth": []}],
                     "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
                 }
@@ -501,7 +501,7 @@ def test_enforced_auth_is_probed_once_per_operation(ctx, app_runner):
         {
             "/secured": {
                 "get": {
-                    "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "integer"})],
                     "security": [{"bearerAuth": []}],
                     "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
                 }

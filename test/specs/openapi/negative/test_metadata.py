@@ -181,13 +181,8 @@ def test_mutations_cover_every_negated_location(ctx):
         "GET /data",
         {
             "parameters": [
-                {
-                    "name": "X-Token",
-                    "in": "header",
-                    "required": True,
-                    "schema": {"type": "string", "minLength": 5},
-                },
-                {"name": "offset", "in": "query", "schema": {"type": "integer"}},
+                ctx.openapi.parameter("header", "X-Token", {"type": "string", "minLength": 5}),
+                ctx.openapi.parameter("query", "offset", {"type": "integer"}, required=None),
             ],
         },
     )

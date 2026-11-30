@@ -1283,7 +1283,7 @@ def test_denial_caused_by_request_data_does_not_cost_an_operation_its_identity(c
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "page", "in": "query", "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "page", {"type": "integer"}, required=None)],
                     "responses": {"200": {"description": "OK"}, "403": {"description": "Forbidden"}},
                 }
             }

@@ -113,7 +113,7 @@ def test_custom_media_type_raw_binary_body_in_negative_mode(ctx):
     operation = ctx.openapi.load_operation(
         "POST /upload",
         {
-            "parameters": [{"name": "limit", "in": "query", "required": True, "schema": {"type": "integer"}}],
+            "parameters": [ctx.openapi.parameter("query", "limit", {"type": "integer"})],
             "requestBody": ctx.openapi.request_body(
                 {"type": "string", "format": "binary"}, media_type="application/x-tar"
             ),

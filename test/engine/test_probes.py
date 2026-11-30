@@ -144,9 +144,7 @@ def test_unreachable_api_does_not_narrow_generation(ctx, unreachable_url):
         {
             "/items/{name}": {
                 "get": {
-                    "parameters": [
-                        {"name": "name", "in": "path", "required": True, "schema": {"type": "string", "enum": ["a\\b"]}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "name", {"type": "string", "enum": ["a\\b"]})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

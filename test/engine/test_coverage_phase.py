@@ -238,12 +238,7 @@ def test_coverage_phase_applies_override_when_container_is_absent(ctx, app_runne
             "get": {
                 "security": [{"bearer": []}],
                 "parameters": [
-                    {
-                        "name": "tag",
-                        "in": "query",
-                        "required": False,
-                        "schema": {"type": "string"},
-                    },
+                    ctx.openapi.parameter("query", "tag", {"type": "string"}, required=False),
                 ],
                 "responses": {"200": {"description": "OK"}},
             }

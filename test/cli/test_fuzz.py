@@ -208,7 +208,7 @@ def test_fuzz_interrupted(cli, app_runner, ctx, snapshot_cli):
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -660,7 +660,7 @@ def test_fuzz_section_max_time_overrides_root(cli, ctx, app_runner, tmp_path):
         {
             "/users": {
                 "get": {
-                    "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -753,14 +753,7 @@ def test_fuzz_chains_post_with_get_via_link(cli, app_runner, ctx, snapshot_cli):
         "/products/{productId}": {
             "get": {
                 "operationId": "getProduct",
-                "parameters": [
-                    {
-                        "name": "productId",
-                        "in": "path",
-                        "required": True,
-                        "schema": {"type": "string"},
-                    }
-                ],
+                "parameters": [ctx.openapi.parameter("path", "productId", {"type": "string"})],
                 "responses": null_name_responses(),
             }
         },
@@ -900,7 +893,7 @@ def test_fuzz_deadline_does_not_flake_strategy(cli, app_runner, ctx):
             "get": {
                 "operationId": "getProduct",
                 "parameters": [
-                    {"name": "productId", "in": "path", "required": True, "schema": {"type": "string"}},
+                    ctx.openapi.parameter("path", "productId", {"type": "string"}),
                 ],
                 "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
             }
@@ -973,7 +966,7 @@ def test_fuzz_generation_database_replays_failure(cli, app_runner, ctx, tmp_path
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -1064,7 +1057,7 @@ def test_fuzz_negative_mode_from_config_skips_operations_without_negatable_parts
             **PING_PATHS,
             "/items": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}, "400": {"description": "Bad"}},
                 }
             },
@@ -1093,9 +1086,7 @@ def test_fuzz_negative_without_negatable_operations(cli, app_runner, ctx, snapsh
 # The link fills the only parameter of the follow-up step, so that step has nothing left to negate.
 def test_fuzz_negative_link_leaves_nothing_to_negate(cli, app_runner, ctx):
     paths = linked_users()
-    paths["/users"]["post"]["parameters"] = [
-        {"name": "name", "in": "query", "required": True, "schema": {"type": "integer"}}
-    ]
+    paths["/users"]["post"]["parameters"] = [ctx.openapi.parameter("query", "name", {"type": "integer"})]
     app, _ = ctx.openapi.make_flask_app(paths)
 
     @app.route("/users", methods=["POST"])

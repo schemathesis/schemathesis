@@ -205,16 +205,12 @@ def test_create_scheduler_respects_layer_order_for_single_layer(ctx):
             "/products/{productName}": {
                 "get": {
                     "operationId": "getProduct",
-                    "parameters": [
-                        {"name": "productName", "in": "path", "required": True, "schema": {"type": "string"}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "productName", {"type": "string"})],
                     "responses": null_name_responses(),
                 },
                 "post": {
                     "operationId": "createProduct",
-                    "parameters": [
-                        {"name": "productName", "in": "path", "required": True, "schema": {"type": "string"}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "productName", {"type": "string"})],
                     "responses": {"201": {"description": "Created"}},
                 },
             }
@@ -335,16 +331,12 @@ def test_create_scheduler_filters_to_requested_operations(ctx):
             "/products/{productName}": {
                 "get": {
                     "operationId": "getProduct",
-                    "parameters": [
-                        {"name": "productName", "in": "path", "required": True, "schema": {"type": "string"}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "productName", {"type": "string"})],
                     "responses": null_name_responses(),
                 },
                 "post": {
                     "operationId": "createProduct",
-                    "parameters": [
-                        {"name": "productName", "in": "path", "required": True, "schema": {"type": "string"}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "productName", {"type": "string"})],
                     "responses": {"201": {"description": "Created"}},
                 },
             }

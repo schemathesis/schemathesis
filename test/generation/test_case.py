@@ -584,7 +584,7 @@ def test_failure_in_hypothesis_test_is_shrunk(ctx, response_factory, validate):
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [{"name": "price", "in": "query", "required": True, "schema": {"type": "integer"}}],
+            "parameters": [ctx.openapi.parameter("query", "price", {"type": "integer"})],
             "responses": {
                 "200": ctx.openapi.response(
                     {
@@ -804,7 +804,7 @@ def test_case_insensitive_headers(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "parameters": [{"name": "X-id", "in": "header", "required": True, "schema": {"type": "string"}}],
+            "parameters": [ctx.openapi.parameter("header", "X-id", {"type": "string"})],
         },
     )
 
@@ -821,8 +821,8 @@ def test_iter_parameters(ctx):
         "POST /data",
         {
             "parameters": [
-                {"name": "X-id", "in": "header", "required": True, "schema": {"type": "string"}},
-                {"name": "q", "in": "query", "required": True, "schema": {"type": "string"}},
+                ctx.openapi.parameter("header", "X-id", {"type": "string"}),
+                ctx.openapi.parameter("query", "q", {"type": "string"}),
             ],
         },
     )
@@ -1072,7 +1072,7 @@ def test_call_network_error_masks_sensitive_query(ctx, server, error, expected):
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [{"name": "api_key", "in": "query", "required": True, "schema": {"type": "string"}}],
+            "parameters": [ctx.openapi.parameter("query", "api_key", {"type": "string"})],
         },
     )
     with server() as base_url, pytest.raises(error) as exc_info:
@@ -1188,8 +1188,8 @@ def test_get_parameter(ctx, name, location, exists):
         "GET /data/",
         {
             "parameters": [
-                {"name": "X-Key", "in": "header", "required": True, "schema": {"type": "string"}},
-                {"name": "key", "in": "query", "required": True, "schema": {"type": "string"}},
+                ctx.openapi.parameter("header", "X-Key", {"type": "string"}),
+                ctx.openapi.parameter("query", "key", {"type": "string"}),
             ],
             "requestBody": {
                 "required": True,
@@ -1233,7 +1233,7 @@ def test_formatted_path_missing_parameter(ctx):
     operation = ctx.openapi.load_operation(
         "GET /users/{name}",
         {
-            "parameters": [{"name": "name", "in": "path", "required": True, "schema": {"type": "string"}}],
+            "parameters": [ctx.openapi.parameter("path", "name", {"type": "string"})],
         },
     )
     case = operation.Case(path_parameters={})

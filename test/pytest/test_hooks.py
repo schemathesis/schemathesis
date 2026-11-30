@@ -195,7 +195,7 @@ def test_(case):
     result.stdout.re_match_lines([r".*Error in.*before_init_operation.*hook.*AttributeError.*test hook error.*"])
 
 
-def test_test_scoped_case_hooks_apply_in_coverage_phase(testdir):
+def test_test_scoped_case_hooks_apply_in_coverage_phase(ctx, testdir):
     testdir.make_test(
         """
 schema.config.phases.examples.enabled = False
@@ -222,7 +222,7 @@ def test_api(case):
         paths={
             "/users": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -232,7 +232,7 @@ def test_api(case):
     result.assert_outcomes(passed=1)
 
 
-def test_schema_filter_case_sees_global_map_case_in_coverage_phase(testdir):
+def test_schema_filter_case_sees_global_map_case_in_coverage_phase(ctx, testdir):
     testdir.make_test(
         """
 schema.config.phases.examples.enabled = False
@@ -259,7 +259,7 @@ def test_coverage_cases_generated():
         paths={
             "/users": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -675,7 +675,7 @@ def test_values_suggested_by_a_hook_reach_later_requests(ctx, testdir, app_runne
         {
             "/check": {
                 "get": {
-                    "parameters": [{"name": "code", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "code", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

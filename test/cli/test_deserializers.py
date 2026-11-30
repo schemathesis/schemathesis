@@ -183,11 +183,11 @@ def test_deserializer_error_in_stateful_phase(ctx, cli, snapshot_cli):
             "/items/{itemId}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "integer"})],
                     "responses": {"200": {"description": "OK", "content": custom}},
                 },
                 "delete": {
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "integer"})],
                     "responses": {"204": {"description": "Deleted"}},
                 },
             },

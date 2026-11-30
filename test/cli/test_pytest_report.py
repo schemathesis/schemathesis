@@ -81,7 +81,7 @@ def test_stateful_failure_replays_the_chain(ctx, cli, tmp_path, pytester):
             "/items/{id}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -553,7 +553,7 @@ def test_reused_response_value_names_the_operation_that_returned_it(ctx, cli, tm
             "/orders": {"post": {"responses": {"201": ctx.openapi.response(order, description="Created")}}},
             "/orders/{id}": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {
                         "200": ctx.openapi.response(order),
                         "404": {"description": "Not found"},

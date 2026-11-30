@@ -99,14 +99,7 @@ def test_cookies(ctx):
     operation = ctx.openapi.load_operation(
         "GET /cookies",
         {
-            "parameters": [
-                {
-                    "name": "token",
-                    "in": "cookie",
-                    "required": True,
-                    "schema": {"type": "string", "enum": ["test"]},
-                }
-            ],
+            "parameters": [ctx.openapi.parameter("cookie", "token", {"type": "string", "enum": ["test"]})],
         },
     )
 

@@ -121,14 +121,7 @@ def test_coverage_param_mutation_preserves_nested_overlay_siblings(cli, ctx, sna
         "/departments": {
             "post": {
                 "operationId": "createDepartment",
-                "parameters": [
-                    {
-                        "name": "X-Required-Header",
-                        "in": "header",
-                        "required": True,
-                        "schema": {"type": "string"},
-                    }
-                ],
+                "parameters": [ctx.openapi.parameter("header", "X-Required-Header", {"type": "string"})],
                 "requestBody": ctx.openapi.request_body(
                     {
                         "type": "object",

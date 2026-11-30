@@ -191,12 +191,7 @@ def test_examples_phase_unsatisfiable_names_the_offending_parameter(ctx):
                             "schema": {"type": "string"},
                             "example": "alpha",
                         },
-                        {
-                            "name": "key",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"type": "integer", "minimum": 5, "maximum": 4},
-                        },
+                        ctx.openapi.parameter("query", "key", {"type": "integer", "minimum": 5, "maximum": 4}),
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -265,12 +260,7 @@ def test_examples_phase_fill_missing_fallback_defers_unsatisfiable(ctx):
             "/items": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "key",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"type": "integer", "minimum": 5, "maximum": 4},
-                        }
+                        ctx.openapi.parameter("query", "key", {"type": "integer", "minimum": 5, "maximum": 4})
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -300,7 +290,7 @@ def test_examples_phase_fill_missing_does_not_draw_constants(ctx):
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "code", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "code", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

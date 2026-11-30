@@ -580,18 +580,13 @@ def test_multipart_encoding_with_properties_composed_through_all_of(ctx, body_sc
 
 def test_multipart_encoding_with_custom_strategy_in_coverage_phase(ctx):
     # GH-3345: negative mode generates intentionally invalid data, so only positive cases are checked.
-    tag = {"name": "tag", "in": "query", "required": False, "schema": {"type": "string"}}
+    tag = ctx.openapi.parameter("query", "tag", {"type": "string"}, required=False)
     cases = _pdf_upload_coverage_cases(ctx, PDF_MULTIPART, [tag], [GenerationMode.POSITIVE])
     assert {case.body["file"] for case in cases} == {b"%PDF-1.4"}
 
 
 def test_multipart_encoding_required_body_parameter_coverage(ctx):
     # GH-3345: a custom body strategy must not suppress parameter coverage.
-    count = {
-        "name": "count",
-        "in": "query",
-        "required": True,
-        "schema": {"type": "integer", "minimum": 1, "maximum": 10},
-    }
+    count = ctx.openapi.parameter("query", "count", {"type": "integer", "minimum": 1, "maximum": 10})
     cases = _pdf_upload_coverage_cases(ctx, PDF_MULTIPART, [count], [GenerationMode.POSITIVE])
     assert {case.query["count"] for case in cases} == {"1", "2", "9", "10"}

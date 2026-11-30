@@ -1094,7 +1094,7 @@ def test_reauth_recovers_expired_token(ctx, cli, app_runner, tmp_path, snapshot_
                 "get": {
                     "operationId": "getProtected",
                     "security": [{"OAuth2": []}],
-                    "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "key", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
                 }
             }
@@ -1141,7 +1141,7 @@ def test_reauth_recovers_expired_token_in_multi_step_runs(ctx, cli, app_runner, 
                 "get": {
                     "operationId": "getProtected",
                     "security": [{"OAuth2": []}],
-                    "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "key", {"type": "string"})],
                     "responses": {
                         "200": {
                             "description": "OK",
@@ -1253,7 +1253,7 @@ def test_oauth2_case_without_explicit_auth_does_not_reauth(ctx, cli, app_runner)
             "/public": {
                 "get": {
                     "operationId": "getPublic",
-                    "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
                 }
             },
@@ -1261,7 +1261,7 @@ def test_oauth2_case_without_explicit_auth_does_not_reauth(ctx, cli, app_runner)
                 "get": {
                     "operationId": "getProtected",
                     "security": [{"OAuth2": []}],
-                    "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "key", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
                 }
             },
@@ -1365,7 +1365,7 @@ def test_failed_reactive_refresh_keeps_last_token(ctx, cli, app_runner):
                 "get": {
                     "operationId": "getProtected",
                     "security": [{"OAuth2": []}],
-                    "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "key", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
                 }
             }
@@ -1411,7 +1411,7 @@ def test_401_after_successful_relogin_is_not_invalidated_credentials(ctx, cli, a
                 "get": {
                     "operationId": "getTool",
                     "security": [{"OAuth2": []}],
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
                 }
             }
@@ -1454,7 +1454,7 @@ def test_dead_login_endpoint_does_not_storm(ctx, cli, app_runner):
                 "get": {
                     "operationId": "getProtected",
                     "security": [{"OAuth2": []}],
-                    "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "key", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
                 }
             }
@@ -1497,7 +1497,7 @@ def test_custom_provider_reauth_recovers_with_alternative_security_scheme(ctx, c
             "/protected": {
                 "get": {
                     "security": [{"ApiKey": []}, {"Bearer": []}],
-                    "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "key", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
                 }
             }

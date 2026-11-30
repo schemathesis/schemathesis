@@ -108,7 +108,7 @@ def test_wait_for_schema_is_used(ctx):
 
 
 @pytest.mark.parametrize("is_lazy", [False, True])
-def test_fuzzing_phase_max_examples_is_used(testdir, is_lazy):
+def test_fuzzing_phase_max_examples_is_used(ctx, testdir, is_lazy):
     max_examples = 3
     schema_setup = _schema_setup_with_mutation(
         f"""
@@ -133,12 +133,7 @@ def test_max_examples(request, case):
             "/test": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "id",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"type": "integer", "minimum": 0, "maximum": 1000},
-                        }
+                        ctx.openapi.parameter("query", "id", {"type": "integer", "minimum": 0, "maximum": 1000})
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -150,7 +145,7 @@ def test_max_examples(request, case):
     result.stdout.re_match_lines([rf"Hypothesis calls: {max_examples}"])
 
 
-def test_examples_fill_missing_generates_a_case_for_operations_without_examples(testdir):
+def test_examples_fill_missing_generates_a_case_for_operations_without_examples(ctx, testdir):
     testdir.make_test(
         """
 schema.config.phases.examples.fill_missing = True
@@ -165,7 +160,7 @@ def test_fill_missing(request, case):
         paths={
             "/test": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -176,7 +171,7 @@ def test_fill_missing(request, case):
     result.stdout.re_match_lines([r"Hypothesis calls: 1$"])
 
 
-def test_examples_fill_missing_uses_parameter_overrides_and_examples_phase(testdir):
+def test_examples_fill_missing_uses_parameter_overrides_and_examples_phase(ctx, testdir):
     testdir.makefile(
         ".toml",
         schemathesis="""
@@ -199,7 +194,7 @@ def test_fill_missing(case):
         paths={
             "/test": {
                 "get": {
-                    "parameters": [{"name": "code", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "code", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

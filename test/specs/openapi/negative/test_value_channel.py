@@ -453,9 +453,7 @@ def test_value_channel_breaks_one_parameter_value(ctx, location):
     operation = ctx.openapi.load_operation(
         "GET /items/{code}" if location == "path" else "GET /items",
         {
-            "parameters": [
-                {"name": "code", "in": location, "required": True, "schema": {"type": "string", "enum": ["alpha"]}}
-            ],
+            "parameters": [ctx.openapi.parameter(location, "code", {"type": "string", "enum": ["alpha"]})],
         },
     )
     case = find_first(

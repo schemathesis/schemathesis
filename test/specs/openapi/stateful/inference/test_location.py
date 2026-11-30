@@ -656,7 +656,7 @@ def user_api_schema(ctx):
             "/users/{userId}": {
                 "get": {
                     "operationId": "get_user",
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                     "responses": {
                         "200": ctx.openapi.response(
                             {
@@ -671,7 +671,7 @@ def user_api_schema(ctx):
                 },
                 "put": {
                     "operationId": "update_user",
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                     "requestBody": ctx.openapi.request_body(
                         {
                             "type": "object",
@@ -836,7 +836,7 @@ def test_location_link_inferred_when_every_response_has_location(cli, snapshot_c
             },
             "/users/{user_id}": {
                 "get": {
-                    "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },
@@ -876,7 +876,7 @@ def test_inferred_link_for_undocumented_response_reaches_state_machine(ctx, resp
             "/users/{userId}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -911,7 +911,7 @@ def test_learned_link_stays_with_operation_sharing_response(ctx, created):
     ctx.makefile({"Created": {"description": "Created"}}, filename="responses")
     item = {
         "get": {
-            "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+            "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
             "responses": {"200": {"description": "OK"}},
         }
     }
@@ -964,7 +964,7 @@ def test_location_link_inferred_for_referenced_media_type(ctx, version, content,
             "/users": {"post": {"responses": {"201": {"description": "Created", "content": content}}}},
             "/users/{userId}": {
                 "get": {
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },

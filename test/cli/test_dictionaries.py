@@ -46,7 +46,7 @@ def test_dictionary_mismatch_warning_for_false_schema(ctx, cli, snapshot_cli):
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "disabled", "in": "query", "schema": False}],
+                    "parameters": [ctx.openapi.parameter("query", "disabled", False, required=None)],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -79,7 +79,7 @@ def test_dictionary_mismatch_warning_with_invalid_parameter_schema_in_another_op
             **ITEMS,
             "/broken": {
                 "get": {
-                    "parameters": [{"name": "q", "in": "query", "schema": "string"}],
+                    "parameters": [ctx.openapi.parameter("query", "q", "string", required=None)],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -131,7 +131,7 @@ def _id_app(ctx, types):
         {
             f"/{resource}/{{id}}": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": type_}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": type_})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -177,8 +177,8 @@ SHORT_CODES = {"type": "string", "maxLength": 2}
 # Two operations share both parameters, so each pair is reported once, not once per operation.
 def test_type_wide_dictionary_mismatch_reported_once_per_parameter(ctx, cli, snapshot_cli):
     parameters = [
-        {"name": "lang", "in": "query", "required": True, "schema": SHORT_CODES},
-        {"name": "region", "in": "query", "required": True, "schema": SHORT_CODES},
+        ctx.openapi.parameter("query", "lang", SHORT_CODES),
+        ctx.openapi.parameter("query", "region", SHORT_CODES),
     ]
     app, _ = ctx.openapi.make_flask_app(
         {
@@ -242,11 +242,12 @@ def test_dictionary_for_parameter_referencing_shared_schema(ctx, cli, snapshot_c
             "/reports": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "kind",
-                            "in": "query",
-                            "schema": {"anyOf": [{"$ref": "#/components/schemas/Kind"}, {"type": "null"}]},
-                        }
+                        ctx.openapi.parameter(
+                            "query",
+                            "kind",
+                            {"anyOf": [{"$ref": "#/components/schemas/Kind"}, {"type": "null"}]},
+                            required=None,
+                        )
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }

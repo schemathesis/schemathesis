@@ -68,7 +68,7 @@ def test_ndjson_includes_case_meta(cli, ctx, ndjson_path):
             "/items/{itemId}": {
                 "get": {
                     "parameters": [
-                        {"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}},
+                        ctx.openapi.parameter("path", "itemId", {"type": "integer"}),
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -261,14 +261,7 @@ def test_serialization_without_sanitization(cli, ctx, ndjson_path):
         {
             "/users": {
                 "get": {
-                    "parameters": [
-                        {
-                            "name": "api_key",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"type": "string", "example": SECRET},
-                        }
-                    ],
+                    "parameters": [ctx.openapi.parameter("query", "api_key", {"type": "string", "example": SECRET})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -480,7 +473,7 @@ def test_stateful_with_extraction_failure(cli, ctx, ndjson_path):
             "/users/{userId}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -542,7 +535,7 @@ def test_unresolvable_extraction_serialized(cli, ctx, ndjson_path):
             "/tags/{tagId}": {
                 "get": {
                     "operationId": "getTag",
-                    "parameters": [{"name": "tagId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "tagId", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -762,7 +755,8 @@ def test_behavior_parameter_sets_of_accepted_requests(cli, ctx, ndjson_path, opt
             "/api/items": {
                 "get": {
                     "parameters": [
-                        {"name": name, "in": "query", "schema": {"type": "boolean"}} for name in [*names, "refused"]
+                        ctx.openapi.parameter("query", name, {"type": "boolean"}, required=None)
+                        for name in [*names, "refused"]
                     ],
                     "responses": {"200": {"description": "OK"}, "400": {"description": "Refused"}},
                 }

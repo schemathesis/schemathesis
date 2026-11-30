@@ -604,7 +604,7 @@ def test_record_response_excludes_path_parameter_names(ctx, case_factory, respon
         {
             "/api/items/{id}": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {
                         "200": ctx.openapi.response(
                             {
@@ -733,7 +733,7 @@ def test_pooled_response_value_reaches_consumer_parameter(
     field_schema = {"type": "string", **field}
     producer = ctx.openapi.response({"type": "object", "properties": {"nickname": field_schema}})
     consumer = {
-        "parameters": [{"name": name, "in": location, "required": True, "schema": field_schema}],
+        "parameters": [ctx.openapi.parameter(location, name, field_schema)],
         "responses": {"200": {"description": "OK"}},
     }
     schema, extra_data_source = _extra_data_source_for(
@@ -759,7 +759,7 @@ def test_parameter_strategy_follows_the_current_semantic_pool(ctx, case_factory,
     email = {"type": "string", "format": "email"}
     producer = ctx.openapi.response({"type": "object", "properties": {"email": email}})
     consumer = {
-        "parameters": [{"name": "recipient", "in": "query", "required": True, "schema": email}],
+        "parameters": [ctx.openapi.parameter("query", "recipient", email)],
         "responses": {"200": {"description": "OK"}},
     }
     schema, extra_data_source = _extra_data_source_for(
@@ -1034,14 +1034,7 @@ def test_overlay_substitution_into_header_filtered_before_transport(ctx, cli):
             },
             "/api/target": {
                 "get": {
-                    "parameters": [
-                        {
-                            "name": "X-Tag",
-                            "in": "header",
-                            "required": True,
-                            "schema": {"type": "string", "minLength": 1},
-                        }
-                    ],
+                    "parameters": [ctx.openapi.parameter("header", "X-Tag", {"type": "string", "minLength": 1})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -1158,7 +1151,7 @@ def test_walker_excludes_path_parameter_under_normalized_name(ctx, case_factory,
         {
             "/api/items/{userId}": {
                 "get": {
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "string"})],
                     "responses": {
                         "200": ctx.openapi.response(
                             {
@@ -1404,7 +1397,7 @@ def test_parameter_set_cache_distinguishes_semantic_source_from_no_source(ctx):
         {
             "/api/produce": {
                 "get": {
-                    "parameters": [{"name": "label", "in": "query", "required": False, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "label", {"type": "string"}, required=False)],
                     "responses": {
                         "200": ctx.openapi.response(
                             {
@@ -1438,7 +1431,7 @@ def test_parameter_set_strategy_does_not_leak_generated_value_through_filter(ctx
         {
             "/api/items": {
                 "get": {
-                    "parameters": [{"name": "label", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("query", "label", {"type": "string"})],
                     "responses": {
                         "200": ctx.openapi.response(
                             {
@@ -1491,7 +1484,7 @@ def test_strategy_caching_disabled_for_captured_variant_consumer(ctx):
             },
             "/users/{id}": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },

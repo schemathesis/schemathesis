@@ -3210,8 +3210,8 @@ def test_missing_required_header(ctx, cli, snapshot_cli, path, header_name, expe
             path: {
                 "get": {
                     "parameters": [
-                        {"name": header_name, "in": "header", "required": True, "schema": {"type": "string"}},
-                        {"name": "X-API-Key-2", "in": "header", "schema": {"type": "string"}},
+                        ctx.openapi.parameter("header", header_name, {"type": "string"}),
+                        ctx.openapi.parameter("header", "X-API-Key-2", {"type": "string"}, required=None),
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -3272,9 +3272,7 @@ def test_missing_required_header_default_accepts_401(ctx, cli, tmp_path):
         {
             "/basic": {
                 "get": {
-                    "parameters": [
-                        {"name": "X-API-Token", "in": "header", "required": True, "schema": {"type": "string"}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("header", "X-API-Token", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -3303,12 +3301,7 @@ def test_missing_required_accept_header(ctx, cli, tmp_path):
             "/success": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "Accept",
-                            "in": "header",
-                            "required": True,
-                            "schema": {"type": "string", "enum": ["application/json"]},
-                        },
+                        ctx.openapi.parameter("header", "Accept", {"type": "string", "enum": ["application/json"]}),
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -3370,7 +3363,7 @@ def test_missing_required_header_default_statuses(ctx, response_factory, status_
     operation = ctx.openapi.load_operation(
         "GET /test",
         {
-            "parameters": [{"name": "X-API-Token", "in": "header", "required": True, "schema": {"type": "string"}}],
+            "parameters": [ctx.openapi.parameter("header", "X-API-Token", {"type": "string"})],
         },
     )
     response = response_factory.requests(status_code=status_code)
@@ -3471,14 +3464,7 @@ def test_negative_data_rejection_single_element_array_serialization(ctx, respons
     operation = ctx.openapi.load_operation(
         "GET /job_info/scroll",
         {
-            "parameters": [
-                {
-                    "name": "page",
-                    "in": "query",
-                    "required": False,
-                    "schema": {"type": "integer"},
-                }
-            ],
+            "parameters": [ctx.openapi.parameter("query", "page", {"type": "integer"}, required=False)],
             "responses": {
                 "200": {"description": "Success"},
                 "400": {"description": "Bad Request"},
@@ -3510,8 +3496,8 @@ def test_negative_data_rejection_non_mapping_query_with_another_invalid_location
         "GET /items",
         {
             "parameters": [
-                {"name": "a", "in": "query", "schema": {"type": "integer"}},
-                {"name": "X-Id", "in": "header", "required": True, "schema": {"type": "integer"}},
+                ctx.openapi.parameter("query", "a", {"type": "integer"}, required=None),
+                ctx.openapi.parameter("header", "X-Id", {"type": "integer"}),
             ],
         },
     )
@@ -3547,9 +3533,7 @@ def test_negative_data_rejection_single_element_array_element_validity(ctx, resp
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [
-                {"name": "id", "in": "query", "required": True, "schema": {"type": "integer", "minimum": 1}}
-            ],
+            "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer", "minimum": 1})],
         },
     )
     case = operation.Case(
@@ -3573,7 +3557,7 @@ def test_negative_data_rejection_single_element_array_with_untyped_schema(ctx, r
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
-            "parameters": [{"name": "id", "in": "query", "required": True, "schema": schema}],
+            "parameters": [ctx.openapi.parameter("query", "id", schema)],
         },
         version=version,
     )
@@ -3612,8 +3596,8 @@ def test_negative_data_rejection_valid_array_element_beside_invalid_parameter(
         "GET /items",
         {
             "parameters": [
-                {"name": "a", "in": "query", "required": True, "schema": {"type": "integer"}},
-                {"name": "b", "in": other_location.value, "required": True, "schema": {"type": "integer"}},
+                ctx.openapi.parameter("query", "a", {"type": "integer"}),
+                ctx.openapi.parameter(other_location.value, "b", {"type": "integer"}),
             ],
         },
     )
@@ -3644,18 +3628,8 @@ def test_negative_data_rejection_nullable_query_beside_invalid_header(ctx, app_r
             "/items": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "page",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"type": "integer", "minimum": 1, "nullable": True},
-                        },
-                        {
-                            "name": "X-Token",
-                            "in": "header",
-                            "required": True,
-                            "schema": {"type": "string", "minLength": 1},
-                        },
+                        ctx.openapi.parameter("query", "page", {"type": "integer", "minimum": 1, "nullable": True}),
+                        ctx.openapi.parameter("header", "X-Token", {"type": "string", "minLength": 1}),
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -3685,8 +3659,8 @@ def test_negative_data_rejection_multiple_mutations_name_parameters(ctx, respons
         "GET /api/items",
         {
             "parameters": [
-                {"name": "kind", "in": "query", "required": True, "schema": {"type": "string", "minLength": 2}},
-                {"name": "tag", "in": "query", "required": False, "schema": {"type": "string", "minLength": 2}},
+                ctx.openapi.parameter("query", "kind", {"type": "string", "minLength": 2}),
+                ctx.openapi.parameter("query", "tag", {"type": "string", "minLength": 2}, required=False),
             ],
             "responses": {"200": {"description": "Success"}, "400": {"description": "Bad Request"}},
         },
@@ -3738,12 +3712,9 @@ def test_negative_data_rejection_query_string_parameter_wire_form(ctx, response_
         "GET /api/items",
         {
             "parameters": [
-                {
-                    "name": "kind",
-                    "in": "query",
-                    "required": True,
-                    "schema": {"type": "string", "minLength": 1, "maxLength": 100, "pattern": "^\\S+$"},
-                }
+                ctx.openapi.parameter(
+                    "query", "kind", {"type": "string", "minLength": 1, "maxLength": 100, "pattern": "^\\S+$"}
+                )
             ],
             "responses": {"200": {"description": "Success"}, "400": {"description": "Bad Request"}},
         },
@@ -3771,7 +3742,7 @@ def test_negative_data_rejection_query_string_parameter_wire_form(ctx, response_
 )
 @pytest.mark.parametrize("allow_empty_value", [True, False, None], ids=["allowed", "forbidden", "default"])
 def test_negative_data_rejection_query_allow_empty_value(ctx, response_factory, parameter_schema, allow_empty_value):
-    parameter = {"name": "filter", "in": "query", "required": True, "schema": parameter_schema}
+    parameter = ctx.openapi.parameter("query", "filter", parameter_schema)
     if allow_empty_value is not None:
         parameter["allowEmptyValue"] = allow_empty_value
     operation = ctx.openapi.load_operation(
@@ -3811,12 +3782,7 @@ def test_negative_data_rejection_path_array_negated_to_scalar(ctx, response_fact
         "GET /api/items/{ids}",
         {
             "parameters": [
-                {
-                    "name": "ids",
-                    "in": "path",
-                    "required": True,
-                    "schema": {"type": "array", "items": {"type": "integer"}, "minItems": 1},
-                }
+                ctx.openapi.parameter("path", "ids", {"type": "array", "items": {"type": "integer"}, "minItems": 1})
             ],
             "responses": {"200": {"description": "Success"}, "400": {"description": "Bad Request"}},
         },
@@ -3856,7 +3822,7 @@ def test_negative_data_rejection_path_array_beside_other_path_parameter(
         "GET /api/items/{kind}/{ids}",
         {
             "parameters": [
-                {"name": "kind", "in": "path", "required": True, "schema": {"type": "string"}},
+                ctx.openapi.parameter("path", "kind", {"type": "string"}),
                 {
                     "name": "ids",
                     "in": "path",
@@ -3882,8 +3848,8 @@ def test_negative_data_rejection_path_string_numeric_serialization_with_other_ne
         "POST /api/run/{id}",
         {
             "parameters": [
-                {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}},
-                {"name": "key", "in": "query", "required": False, "schema": {"type": "integer"}},
+                ctx.openapi.parameter("path", "id", {"type": "integer"}),
+                ctx.openapi.parameter("query", "key", {"type": "integer"}, required=False),
             ],
             "responses": {"200": {"description": "Success"}, "400": {"description": "Bad Request"}},
         },
@@ -5513,9 +5479,7 @@ def test_unsupported_method_404_on_templated_path(
     ctx, response_factory, path, path_parameters, status_code, should_raise
 ):
     # A generated path parameter rarely points at an existing resource, so routing 404s before method dispatch.
-    parameters = (
-        [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "string"}}] if path_parameters else []
-    )
+    parameters = [ctx.openapi.parameter("path", "item_id", {"type": "string"})] if path_parameters else []
     schema = ctx.openapi.load_schema(
         {path: {"get": {"parameters": parameters, "responses": {"200": {"description": "OK"}}}}}
     )
@@ -5578,7 +5542,7 @@ def test_unsupported_method_404_on_pinned_templated_path(ctx, response_factory, 
     operation = ctx.openapi.load_operation(
         "GET /items/{item_id}",
         {
-            "parameters": [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+            "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "string"})],
         },
     )
     case = operation.Case(
@@ -5621,8 +5585,8 @@ def test_missing_required_header_404_on_templated_path(ctx, response_factory, pi
         "DELETE /items/{item_id}",
         {
             "parameters": [
-                {"name": "item_id", "in": "path", "required": True, "schema": {"type": "string"}},
-                {"name": "X-Token", "in": "header", "required": True, "schema": {"type": "string"}},
+                ctx.openapi.parameter("path", "item_id", {"type": "string"}),
+                ctx.openapi.parameter("header", "X-Token", {"type": "string"}),
             ],
             "responses": {"204": {"description": "Deleted"}},
         },
@@ -5879,7 +5843,7 @@ def test_allow_header_conformance_additional_operations(ctx, response_factory, a
                 "additionalOperations": {"COPY": {"responses": {"201": {"description": "Copied"}}}},
             },
             "/{collection}": {
-                "parameters": [{"name": "collection", "in": "path", "required": True, "schema": {"type": "string"}}],
+                "parameters": [ctx.openapi.parameter("path", "collection", {"type": "string"})],
                 "additionalOperations": {"PURGE": {"responses": {"204": {"description": "Purged"}}}},
             },
         },
@@ -5911,7 +5875,7 @@ def test_allow_header_conformance_templated_sibling_path(ctx, response_factory, 
         {
             "/items/import": {"post": {"responses": {"201": {"description": "Created"}}}},
             "/items/{slug}": {
-                "parameters": [{"name": "slug", "in": "path", "required": True, "schema": {"type": "string"}}],
+                "parameters": [ctx.openapi.parameter("path", "slug", {"type": "string"})],
                 "delete": {"responses": {"204": {"description": "Deleted"}}},
             },
         }
@@ -6001,12 +5965,9 @@ def test_negative_data_rejection_single_parameter(
     ctx, response_factory, location, parameter_schema, value, type_mutation, reported, phase
 ):
     path = "/items/{value}" if location == ParameterLocation.PATH else "/items"
-    parameter = {
-        "name": "value",
-        "in": location.value,
-        "required": location == ParameterLocation.PATH,
-        "schema": parameter_schema,
-    }
+    parameter = ctx.openapi.parameter(
+        location.value, "value", parameter_schema, required=location == ParameterLocation.PATH
+    )
     operation = ctx.openapi.load_operation(f"GET {path}", {"parameters": [parameter]})
     mutation = (
         _mutation(OperatorKind.CHANGE_TYPE, ("type",), parameter="value", location=location) if type_mutation else None
@@ -6056,9 +6017,9 @@ def test_negative_data_rejection_single_parameter(
 def test_negative_data_rejection_skips_schemas_rejected_by_validator(
     ctx, response_factory, location, parameter_schema, value, mutation
 ):
-    parameters = [{"name": "key", "in": location.value, "required": True, "schema": parameter_schema}]
+    parameters = [ctx.openapi.parameter(location.value, "key", parameter_schema)]
     if location != ParameterLocation.PATH:
-        parameters.append({"name": "key", "in": "path", "required": True, "schema": {"type": "string"}})
+        parameters.append(ctx.openapi.parameter("path", "key", {"type": "string"}))
     operation = ctx.openapi.load_operation("GET /items/{key}", {"parameters": parameters})
     case = _negative_case(
         operation,
@@ -6076,8 +6037,8 @@ def test_negative_data_rejection_reports_header_beside_query_rejected_by_validat
         "GET /items",
         {
             "parameters": [
-                {"name": "q", "in": "query", "required": True, "schema": {"type": "integer", "multipleOf": 0}},
-                {"name": "X-Id", "in": "header", "required": True, "schema": {"type": "integer"}},
+                ctx.openapi.parameter("query", "q", {"type": "integer", "multipleOf": 0}),
+                ctx.openapi.parameter("header", "X-Id", {"type": "integer"}),
             ],
         },
     )
@@ -6210,7 +6171,7 @@ def test_additional_properties_hint_ignores_blame_on_query_parameter(ctx, respon
     operation = ctx.openapi.load_operation(
         "POST /foo",
         {
-            "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}],
+            "parameters": [ctx.openapi.parameter("query", "limit", {"type": "integer"}, required=None)],
             "requestBody": ctx.openapi.request_body(_NAME_PROPERTY),
         },
     )
@@ -7841,7 +7802,7 @@ def test_use_after_free_no_false_positive_on_idempotent_delete(ctx, response_fac
             },
             "/users/{userId}": {
                 "delete": {
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                     "responses": {"204": {"description": "No Content"}, "404": {"description": "Not Found"}},
                 }
             },
@@ -7885,11 +7846,11 @@ def test_use_after_free_failure_references_prior_delete(ctx, response_factory):
             },
             "/users/{userId}": {
                 "get": {
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not Found"}},
                 },
                 "delete": {
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                     "responses": {"204": {"description": "No Content"}, "404": {"description": "Not Found"}},
                 },
             },
