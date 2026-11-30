@@ -300,12 +300,16 @@ class HookDispatcher:
         container: ContainerName | Literal["case"],
         context: HookContext,
         *,
+        before_generate_wrapper: Callable[[Callable], Callable] | None = None,
         filter_wrapper: Callable[[Callable], Callable] | None = None,
         map_wrapper: Callable[[Callable], Callable] | None = None,
         flatmap_wrapper: Callable[[Callable], Callable] | None = None,
     ) -> st.SearchStrategy:
         for hook in self.applicable(f"before_generate_{container}", context):
-            strategy = hook(context, strategy)
+            hook = partial(hook, context)
+            if before_generate_wrapper is not None:
+                hook = before_generate_wrapper(hook)
+            strategy = hook(strategy)
         for hook in self.applicable(f"filter_{container}", context):
             hook = partial(hook, context)
             if filter_wrapper is not None:
@@ -370,12 +374,14 @@ def apply_to_all_dispatchers(
     strategy: st.SearchStrategy,
     container: ContainerName,
     *,
+    before_generate_wrapper: Callable[[Callable], Callable] | None = None,
     filter_wrapper: Callable[[Callable], Callable] | None = None,
     map_wrapper: Callable[[Callable], Callable] | None = None,
     flatmap_wrapper: Callable[[Callable], Callable] | None = None,
 ) -> st.SearchStrategy:
     """Apply all hooks related to the given location."""
     wrappers = {
+        "before_generate_wrapper": before_generate_wrapper,
         "filter_wrapper": filter_wrapper,
         "map_wrapper": map_wrapper,
         "flatmap_wrapper": flatmap_wrapper,

@@ -12,9 +12,12 @@ from hypothesis.errors import NoSuchExample
 
 import schemathesis
 from schemathesis.core.failures import FailureGroup
+from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transport import USER_AGENT
 from schemathesis.engine import Status
+from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis import examples
+from schemathesis.generation.value import GeneratedValue
 from schemathesis.hooks import (
     HookContext,
     HookDispatcher,
@@ -334,6 +337,62 @@ def test_flatmap(ctx):
         value = case.query["id"]
         assert value.isdigit()
         assert case.query["square"] == int(value) ** 2
+
+
+@pytest.mark.hypothesis_nested
+def test_before_generate_hooks_receive_raw_values_in_negative_mode(ctx):
+    schema = ctx.openapi.load_schema(
+        {
+            "/test": {
+                "post": {
+                    "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {"name": {"type": "string"}},
+                                    "required": ["name"],
+                                }
+                            }
+                        },
+                    },
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        }
+    )
+    received = []
+
+    def record(value):
+        received.append(value)
+        return value
+
+    @schema.hook
+    def before_generate_query(context, strategy):
+        # A copy keeps the mutation metadata of the value it was made from, as with `map_query`.
+        return strategy.map(lambda query: {**record(query)})
+
+    @schema.hook
+    def before_generate_body(context, strategy):
+        return strategy.map(record)
+
+    seen_modes = set()
+
+    @run_given(
+        case=schema["/test"]["POST"].as_strategy(generation_mode=GenerationMode.NEGATIVE),
+        max_examples=10,
+        derandomize=True,
+    )
+    def test(case):
+        seen_modes.update((location, info.mode) for location, info in case.meta.components.items())
+
+    assert [value for value in received if isinstance(value, GeneratedValue)] == []
+    assert {
+        (ParameterLocation.QUERY, GenerationMode.NEGATIVE),
+        (ParameterLocation.BODY, GenerationMode.NEGATIVE),
+    } <= seen_modes
 
 
 @pytest.mark.hypothesis_nested

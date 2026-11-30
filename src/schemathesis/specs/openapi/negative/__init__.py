@@ -91,15 +91,7 @@ def wrap_map_hook_for_generated_value(hook: Callable, *, prune_constants: bool =
         if not prune_constants:
             return value.map_value(hook)
         previous_constants = _constant_values_at_draws(value.constants_draws, value.value)
-        result = hook(value.value)
-        return GeneratedValue(
-            value=result,
-            meta=value.meta,
-            pool_draws=value.pool_draws,
-            semantic_draws=value.semantic_draws,
-            dictionary_draws=value.dictionary_draws,
-            constants_draws=_prune_modified_constants(value.constants_draws, previous_constants, result),
-        )
+        return _rewrap(value, previous_constants, hook(value.value))
 
     return wrapper
 
@@ -112,25 +104,56 @@ def wrap_flatmap_hook_for_generated_value(hook: Callable) -> Callable:
 
     def wrapper(value: Any) -> st.SearchStrategy:
         if isinstance(value, GeneratedValue):
-            meta = value.meta
-            pool_draws = value.pool_draws
-            semantic_draws = value.semantic_draws
-            dictionary_draws = value.dictionary_draws
-            constants_draws = value.constants_draws
-            previous_constants = _constant_values_at_draws(constants_draws, value.value)
-            return hook(value.value).map(
-                lambda v: GeneratedValue(
-                    value=v,
-                    meta=meta,
-                    pool_draws=pool_draws,
-                    semantic_draws=semantic_draws,
-                    dictionary_draws=dictionary_draws,
-                    constants_draws=_prune_modified_constants(constants_draws, previous_constants, v),
-                )
-            )
+            previous_constants = _constant_values_at_draws(value.constants_draws, value.value)
+            return hook(value.value).map(lambda result: _rewrap(value, previous_constants, result))
         return hook(value)
 
     return wrapper
+
+
+def wrap_before_generate_hook_for_generated_value(hook: Callable) -> Callable:
+    """Adapter so user-supplied `before_generate_*` hooks get a strategy of plain values, not `GeneratedValue` wrappers.
+
+    Each value the hook's strategy yields gets the metadata of the value it last drew from the original strategy.
+    """
+
+    def wrapper(strategy: st.SearchStrategy) -> st.SearchStrategy:
+        drawn: list[tuple[GeneratedValue, tuple[object, ...]]] = []
+
+        def unwrap(value: Any) -> Any:
+            if isinstance(value, GeneratedValue):
+                # Captured now: the hook may modify the value in place before it is re-wrapped.
+                drawn.append((value, _constant_values_at_draws(value.constants_draws, value.value)))
+                return value.value
+            return value
+
+        hooked = hook(strategy.map(unwrap))
+
+        @st.composite
+        def rewrapped(draw: st.DrawFn) -> Any:
+            # An aborted draw leaves its values behind; they must not label the next draw.
+            drawn.clear()
+            value = draw(hooked)
+            if not drawn:
+                return value
+            source, previous_constants = drawn[-1]
+            return _rewrap(source, previous_constants, value)
+
+        return rewrapped()
+
+    return wrapper
+
+
+def _rewrap(source: GeneratedValue, previous_constants: tuple[object, ...], value: Any) -> GeneratedValue:
+    """Wrap `value` with the metadata of `source`, dropping constant draws that `value` no longer holds."""
+    return GeneratedValue(
+        value=value,
+        meta=source.meta,
+        pool_draws=source.pool_draws,
+        semantic_draws=source.semantic_draws,
+        dictionary_draws=source.dictionary_draws,
+        constants_draws=_prune_modified_constants(source.constants_draws, previous_constants, value),
+    )
 
 
 @dataclass(slots=True)
