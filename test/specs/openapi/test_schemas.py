@@ -324,40 +324,40 @@ SELF_DOCUMENTED_PATHS = {
 
 
 def test_schema_endpoint_is_not_tested(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(SELF_DOCUMENTED_PATHS)
+    app = ctx.openapi.make_flask_app(SELF_DOCUMENTED_PATHS)
     schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
     assert [result.ok().label for result in schema.get_all_operations()] == ["GET /users"]
     assert (schema.statistic.operations.total, schema.statistic.operations.selected) == (1, 1)
 
 
 def test_schema_endpoint_is_tested_when_selected(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(SELF_DOCUMENTED_PATHS)
+    app = ctx.openapi.make_flask_app(SELF_DOCUMENTED_PATHS)
     schema = schemathesis.openapi.from_url(app_runner.openapi_url(app)).include(path="/openapi.json")
     assert [result.ok().label for result in schema.get_all_operations()] == ["GET /openapi.json"]
     assert (schema.statistic.operations.total, schema.statistic.operations.selected) == (2, 1)
 
 
 def test_schema_endpoint_is_not_tested_for_a_relative_wsgi_path(ctx):
-    app, _ = ctx.openapi.make_flask_app(SELF_DOCUMENTED_PATHS)
+    app = ctx.openapi.make_flask_app(SELF_DOCUMENTED_PATHS)
     schema = schemathesis.openapi.from_wsgi("openapi.json", app)
     assert [result.ok().label for result in schema.get_all_operations()] == ["GET /users"]
 
 
 def test_schema_endpoint_is_not_found_by_path(ctx):
-    app, _ = ctx.openapi.make_flask_app(SELF_DOCUMENTED_PATHS)
+    app = ctx.openapi.make_flask_app(SELF_DOCUMENTED_PATHS)
     schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
     assert schema.find_operation_by_path("GET", "/openapi.json") is None
     assert schema.find_operation_by_path("GET", "/users").label == "GET /users"
 
 
 def test_filter_excluding_the_schema_endpoint_is_not_reported_as_unmatched(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(SELF_DOCUMENTED_PATHS)
+    app = ctx.openapi.make_flask_app(SELF_DOCUMENTED_PATHS)
     schema = schemathesis.openapi.from_url(app_runner.openapi_url(app)).exclude(path="/openapi.json")
     assert schema.statistic.unmatched_filters == []
 
 
 def test_non_get_operation_on_schema_path_is_tested(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/openapi.json": {
                 "get": {"responses": {"200": {"description": "OK"}}},
@@ -397,7 +397,7 @@ def test_schema_endpoint_under_base_path_is_not_tested(ctx, app_runner, fetch_pa
 
 
 def test_path_with_lone_surrogate_is_a_schema_error(ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/a\ud800b": {"get": {"responses": {"200": {"description": "OK"}}}},
             "/users": {"get": {"responses": {"200": {"description": "OK"}}}},

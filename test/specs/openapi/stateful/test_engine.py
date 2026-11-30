@@ -542,7 +542,7 @@ def test_operation_without_generatable_data_is_reported_by_name(
         "GetUser": {"operationId": "getUser", "parameters": {"userId": "$response.body#/id"}},
         "UpdateUser": {"operationId": "updateUser", "parameters": {"userId": "$response.body#/id"}},
     }
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {"post": {**_body(NAMED), "responses": _created(user_links)}},
             "/users/{userId}": {
@@ -1234,7 +1234,7 @@ def test_no_false_positive_ensure_resource_availability_cross_subtree(ctx, respo
 
 def test_reproduce_chain_renders_each_step_with_its_own_headers(ctx, app_runner, stop_event):
     # A bodyless step must not be printed with the failing step's `Content-Type`.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -1323,7 +1323,7 @@ def test_reproduce_chain_renders_each_step_with_its_own_headers(ctx, app_runner,
 def test_ensure_resource_availability_after_own_path_post(
     ctx, app_runner, stop_event, status_code, with_location, expected
 ):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users/{userId}": {
                 "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
@@ -1376,7 +1376,7 @@ def test_ensure_resource_availability_after_own_path_post(
 
 # A resource removed by a POST is as gone as one removed by DELETE; the follow-up 404 explains itself.
 def test_removal_by_non_delete_verb_suppresses_resource_availability(ctx, app_runner, stop_event):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "post": {
@@ -1482,7 +1482,7 @@ def test_ensure_resource_availability_with_request_body(ctx, app_runner, stop_ev
     link = {"operationId": "deleteChildren", "parameters": {"parentId": "$response.body#/id"}}
     if link_body is not None:
         link["requestBody"] = link_body
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/parents": {
                 "post": {
@@ -1550,7 +1550,7 @@ def test_inferred_body_link_sends_a_listed_value(ctx, app_runner, stop_event, me
         "required": ["name", "code"],
     }
     check = {"type": "object", "properties": {"language": {"type": "string"}}, "required": ["language"]}
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/languages": {"get": {"responses": {"200": ctx.openapi.response({"type": "array", "items": language})}}},
             "/check": {
@@ -1608,7 +1608,7 @@ def test_inferred_form_body_link_sends_credentials_from_unique_producer(ctx, app
         "required": ["client_id", "client_secret", "grant_type"],
     }
     components = {"schemas": {"OAuth2Application": application, "OAuth2TokenRequest": token_request}}
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/v1/auth_tokens/register/": {
                 "post": {
@@ -1690,7 +1690,7 @@ def test_suites_start_from_different_roots(ctx, app_runner, stop_event):
     # Every suite opens with its simplest scenario, which must not always start from the alphabetically first root.
     roots = ["alpha", "beta", "gamma", "delta"]
     link = {"item": {"operationId": "getItem", "parameters": {"itemId": "$response.body#/itemId"}}}
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             **{f"/{name}": {"get": {"responses": {"200": {"description": "OK", "links": link}}}} for name in roots},
             "/items/{itemId}": {
@@ -1806,7 +1806,7 @@ def _root_steps(result):
     ids=["unauthorized", "empty-list"],
 )
 def test_root_that_feeds_no_link_is_not_repeated(ctx, app_runner, stop_event, unproductive_response):
-    app, _ = _listed_items_app(ctx)
+    app = _listed_items_app(ctx)
     items = {}
 
     @app.route("/announcements", methods=["GET"])
@@ -1848,7 +1848,7 @@ def _run_items_app_with_server_errors(app, app_runner, stop_event):
 
 
 def test_server_error_on_root_that_feeds_no_link_is_reported(ctx, app_runner, stop_event):
-    app, _ = _listed_items_app(ctx)
+    app = _listed_items_app(ctx)
 
     @app.route("/announcements", methods=["GET"])
     def list_announcements():
@@ -1869,7 +1869,7 @@ def test_server_error_on_root_that_feeds_no_link_is_reported(ctx, app_runner, st
 
 def test_bug_behind_root_that_feeds_links_once_data_exists(ctx, app_runner, stop_event):
     # Listing is empty until an item is created; only the listing exposes item ids.
-    app, _ = _listed_items_app(ctx)
+    app = _listed_items_app(ctx)
     items = set()
 
     @app.route("/announcements", methods=["GET"])

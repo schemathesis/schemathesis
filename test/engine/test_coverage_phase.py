@@ -13,7 +13,6 @@ from schemathesis.engine import Status, events
 from schemathesis.engine.run import PhaseName
 from schemathesis.specs.openapi.checks import negative_data_rejection
 from test.apps.catalog.openapi import basic
-from test.apps.runtime import OpenAPIApp
 from test.engine.helpers import (
     raise_invalid_argument,
     raise_keyboard_interrupt,
@@ -201,7 +200,7 @@ def test_examples_and_coverage_phases_apply_parameter_and_header_overrides(ctx, 
             }
         }
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     @app.route("/items/<key>", methods=["GET"])
     def items(key):
@@ -244,7 +243,7 @@ def test_coverage_phase_applies_override_when_container_is_absent(ctx, app_runne
             }
         }
     }
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         paths,
         components={"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}},
     )
@@ -336,7 +335,7 @@ def test_unique_inputs_dedupes_repeated_explicit_examples(ctx, app_runner):
         }
     }
     captured: list[str] = []
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     @app.route("/items", methods=["GET"])
     def items():
@@ -416,7 +415,7 @@ def test_coverage_phase_handles_keyboard_interrupt_during_iteration(ctx):
 
 def test_coverage_phase_negative_multiple_of_with_float_bounds(ctx, app_runner):
     # Negating `multipleOf` next to float bounds must not duplicate the `type` list.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/data": {
                 "post": {
@@ -451,7 +450,7 @@ def test_coverage_phase_negative_empty_array_path_parameter(ctx):
 
 def test_coverage_phase_sends_oversized_strings_after_every_other_case(ctx):
     # A very long string may break a server for good, so it must not cut off the operations tested after it.
-    app, spec = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/notes": {
                 "post": {
@@ -473,7 +472,7 @@ def test_coverage_phase_sends_oversized_strings_after_every_other_case(ctx):
     def tags():
         return jsonify([])
 
-    api = ctx.openapi.serve(OpenAPIApp(spec=spec, server=app))
+    api = ctx.openapi.serve(app)
     _coverage_only(schemathesis.openapi.from_url(api.schema_url))
 
     sent = ["oversized" if len(item.body) > 65536 else f"{item.method} {item.path}" for item in api.requests]

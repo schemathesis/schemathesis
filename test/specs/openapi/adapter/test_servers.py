@@ -118,7 +118,7 @@ def test_absolute_url_passes_through(ctx):
 
 
 def test_relative_url_combines_with_location(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/admin": {
                 "servers": [{"url": "/admin/v1"}],
@@ -285,7 +285,7 @@ def test_base_url_override_ignores_variables(ctx):
 
 
 def test_project_scope_variables_override_global_server_defaults(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/items": {"get": {"responses": {"200": {"description": "OK"}}}}},
         servers=[
             {

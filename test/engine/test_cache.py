@@ -19,7 +19,6 @@ from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.engine.run import cache
 from schemathesis.engine.supervisor import SchedulingDirective
 from schemathesis.specs.openapi.auth_inference import record_auth_inference
-from test.apps.runtime import OpenAPIApp
 from test.utils import refusing_url
 
 
@@ -113,7 +112,7 @@ def test_error_feedback_confirmed_hydrates_store(ctx, tmp_path):
 
 
 def test_error_feedback_contradicted_drops_entry(ctx, tmp_path, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/x": {
                 "post": {
@@ -190,7 +189,7 @@ def _security_scheme_credentials(schema):
     ids=["basic-auth", "schema-provider", "global-provider", "security-scheme"],
 )
 def test_method_not_allowed_confirmed_with_configured_auth_hydrates_skip(ctx, tmp_path, configure_auth, authorization):
-    app, spec = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/missing": {
                 "post": {
@@ -207,7 +206,7 @@ def test_method_not_allowed_confirmed_with_configured_auth_hydrates_skip(ctx, tm
     def missing():
         return jsonify({"error": "Method Not Allowed"}), 405
 
-    api = ctx.openapi.serve(OpenAPIApp(spec=spec, server=app))
+    api = ctx.openapi.serve(app)
     schema = schemathesis.openapi.from_url(api.schema_url)
     configure_auth(schema)
     _point_cache_at(schema, tmp_path)
@@ -269,7 +268,7 @@ def test_method_not_allowed_skipped_when_auth_provider_fails(ctx, tmp_path):
 
 
 def test_method_not_allowed_contradicted_drops_entry(ctx, tmp_path, app_runner):
-    app, _ = ctx.openapi.make_flask_app({"/x": {"post": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/x": {"post": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/x", methods=["POST"])
     def x():
@@ -291,7 +290,7 @@ def test_method_not_allowed_contradicted_drops_entry(ctx, tmp_path, app_runner):
 
 def _multi_media_type_schema(ctx, app_runner):
     object_schema = {"schema": {"type": "object", "properties": {"name": {"type": "string"}}}}
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/w": {
                 "post": {
@@ -403,7 +402,7 @@ def test_auth_required_replay_uses_configured_client_certificate(ctx, tmp_path):
 
 
 def test_auth_required_contradicted_when_unauth_response_succeeds(ctx, tmp_path, app_runner):
-    app, _ = ctx.openapi.make_flask_app({"/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/protected")
     def protected():
@@ -472,7 +471,7 @@ def test_auth_required_skipped_when_no_credentials_configured(ctx, tmp_path):
 
 @pytest.mark.parametrize("kind", [Kind.METHOD_NOT_ALLOWED, Kind.ERROR_FEEDBACK, Kind.AUTH_REQUIRED])
 def test_skipped_on_network_error(ctx, tmp_path, app_runner, kind):
-    app, _ = ctx.openapi.make_flask_app({"/x": {"post": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/x": {"post": {"responses": {"200": {"description": "OK"}}}}})
     schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
     schema.config.request_timeout = 1
     _point_cache_at(schema, tmp_path)

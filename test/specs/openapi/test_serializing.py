@@ -260,7 +260,7 @@ def test_cookie_serialization_styles_openapi3(ctx, schema, style, explode, expec
 
 
 def test_cookie_style_exploded_object_reaches_wire(ctx, case_factory, app_runner):
-    app, raw_schema = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/teapot": {
                 "get": {
@@ -291,7 +291,7 @@ def test_cookie_style_exploded_object_reaches_wire(ctx, case_factory, app_runner
         received.append(request.headers.get("Cookie"))
         return ""
 
-    operation = ctx.openapi.from_full_schema(raw_schema)["/teapot"]["GET"]
+    operation = ctx.openapi.from_full_schema(app.config["spec"])["/teapot"]["GET"]
     case_factory(operation=operation, cookies={"prefs": {"a": "x", "b": 1}}).call(
         base_url=app_runner.openapi_url(app, path="")
     )

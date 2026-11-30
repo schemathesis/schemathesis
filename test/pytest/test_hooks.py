@@ -671,7 +671,7 @@ def test_a(case):
 
 
 def test_values_suggested_by_a_hook_reach_later_requests(ctx, testdir, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/check": {
                 "get": {

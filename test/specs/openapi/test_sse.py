@@ -105,7 +105,7 @@ def _sse_app(app, body):
 
 
 def _make_sse_app(ctx, body, item_schema=SSE_ITEM_SCHEMA, *, content_key="itemSchema", version="3.0.2"):
-    app, _ = ctx.openapi.make_flask_app(_sse_paths(item_schema, content_key=content_key), version=version)
+    app = ctx.openapi.make_flask_app(_sse_paths(item_schema, content_key=content_key), version=version)
     return _sse_app(app, body)
 
 
@@ -148,7 +148,7 @@ def test_sse_empty_stream(ctx, cli, snapshot_cli):
 
 
 def test_sse_itemschema_ignored_for_json(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/json": {
                 "get": {
@@ -890,7 +890,7 @@ async def _endless_stream_async():
 
 
 def _endless_flask_app(ctx):
-    app, _ = ctx.openapi.make_flask_app(ENDLESS_STREAM_PATHS, version="3.2.0")
+    app = ctx.openapi.make_flask_app(ENDLESS_STREAM_PATHS, version="3.2.0")
 
     @app.route("/sse")
     def _sse():
@@ -925,7 +925,7 @@ def test_endless_sse_stream_over_http(ctx, app_runner, timeout):
 
 
 def test_silent_sse_stream_over_http(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(ENDLESS_STREAM_PATHS, version="3.2.0")
+    app = ctx.openapi.make_flask_app(ENDLESS_STREAM_PATHS, version="3.2.0")
 
     @app.route("/sse")
     def _sse():
@@ -972,7 +972,7 @@ def _dropped_sse_stream():
     ids=["dropped-connection", "undecodable-body"],
 )
 def test_broken_sse_stream_over_http(ctx, app_runner, respond, error):
-    app, _ = ctx.openapi.make_flask_app(_sse_paths(SSE_VALUE_ITEM_SCHEMA), version="3.2.0")
+    app = ctx.openapi.make_flask_app(_sse_paths(SSE_VALUE_ITEM_SCHEMA), version="3.2.0")
     app.add_url_rule("/sse", "sse", respond)
     schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
     with pytest.raises(error):
@@ -996,7 +996,7 @@ async def _event_after_event_async():
 
 
 def _event_after_event_flask_app(ctx):
-    app, _ = ctx.openapi.make_flask_app(ENDLESS_STREAM_PATHS, version="3.2.0")
+    app = ctx.openapi.make_flask_app(ENDLESS_STREAM_PATHS, version="3.2.0")
 
     @app.route("/sse")
     def _sse():

@@ -221,7 +221,7 @@ def test_detect_unsafe_path_decoder_success(engine_ctx, null_byte_strict_url):
 
 # Ctrl-C lands while a probe waits for the base URL to respond.
 def test_ctrl_c(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app({"/api/success": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/success": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/")
     def root():

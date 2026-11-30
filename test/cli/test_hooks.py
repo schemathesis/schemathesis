@@ -73,7 +73,7 @@ def before_call(context, case, kwargs):
 
 @pytest.mark.parametrize("max_examples", [3, 30])
 def test_max_examples_option_wins_over_profile_from_hooks(ctx, cli, app_runner, max_examples):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -114,7 +114,7 @@ ACCOUNT_ID = 937418265
 def test_hooks_module_literals_stay_out_of_generated_data(ctx, cli, app_runner):
     fields = [f"field_{index}" for index in range(20)]
     integer = {"type": "integer", "minimum": 900000000, "maximum": 999999990}
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -473,7 +473,7 @@ def teardown(context, schema):
 
 
 def _lifecycle_app(ctx, calls, *, interrupt=False):
-    app, _ = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/items")
     def items():
@@ -587,7 +587,7 @@ def second(context, schema):
     ],
 )
 def test_classify_call_outcome_reads_body(ctx, cli, snapshot_cli, error_type, args):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {

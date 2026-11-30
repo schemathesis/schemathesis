@@ -275,7 +275,7 @@ class Native:
 
 
 def _code_app(ctx, seen):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/check": {
                 "get": {
@@ -338,7 +338,7 @@ def test_values_suggested_during_fuzzing_reach_later_requests(ctx, cli, app_runn
 
 
 def test_suggested_value_exposes_a_failure(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/check": {
                 "get": {

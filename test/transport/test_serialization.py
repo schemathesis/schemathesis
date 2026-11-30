@@ -535,7 +535,7 @@ def test_octet_stream_non_bytes_use_json_spelling(ctx, value, expected):
 
 
 def multipart_echo_app(ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/upload": {
                 "post": {
@@ -656,7 +656,7 @@ def test_urlencoded_body_follows_encoding(ctx, app_runner, body_schema, encoding
     media_type_object = {"schema": body_schema}
     if encoding is not None:
         media_type_object["encoding"] = encoding
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/form": {
                 "post": {
@@ -689,7 +689,7 @@ def test_urlencoded_body_follows_encoding(ctx, app_runner, body_schema, encoding
 @pytest.mark.parametrize("body", [[1, 2], 5], ids=["array", "scalar"])
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])
 def test_urlencoded_non_object_body_is_sent_as_json(ctx, app_runner, body, transport):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/form": {
                 "post": {
@@ -715,7 +715,7 @@ def test_urlencoded_non_object_body_is_sent_as_json(ctx, app_runner, body, trans
 @pytest.mark.parametrize("body", [[1, 2], 5, True], ids=["array", "integer", "boolean"])
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])
 def test_multipart_non_object_body_is_sent_as_text(ctx, app_runner, body, transport):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/form": {
                 "post": {
@@ -874,7 +874,7 @@ def _received_part(part):
 def test_multipart_part_encoded_with_its_content_type(
     ctx, app_runner, transport, content_type, schema, value, expected
 ):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/upload": {
                 "post": {
@@ -1035,7 +1035,7 @@ def test_multipart_part_encoded_with_its_content_type(
     ids=["openapi-3.1", "openapi-3.0", "openapi-3.1-untyped", "swagger-2.0"],
 )
 def test_multipart_form_fields_default_content_types(ctx, app_runner, transport, version, definition, body, expected):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/upload": {"post": {**definition, "responses": {"200": {"description": "OK"}}}}}, version=version
     )
 
@@ -1154,7 +1154,7 @@ def test_multipart_form_fields_default_content_types(ctx, app_runner, transport,
 def test_multipart_mixed_array_items_are_unnamed_parts(
     ctx, app_runner, transport, version, media_type_object, body, expected
 ):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/upload": {
                 "post": {
@@ -1296,7 +1296,7 @@ def _multipart_content_type(serialized: dict, name: str) -> str | None:
 
 
 def _multipart_upload_app(ctx, properties: dict, media_type: str):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/upload": {
                 "post": {
@@ -2308,7 +2308,7 @@ def test_multipart_optional_binary_property_keeps_filename(ctx, property_schema,
     ids=["swagger-form-data", "swagger-body-schema", "swagger-body-without-schema", "openapi3-undeclared-list"],
 )
 def test_multipart_plain_fields_are_not_sent_as_files(ctx, app_runner, transport, version, operation, body, expected):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/upload": {"post": {**operation, "responses": {"200": {"description": "OK"}}}}}, version=version
     )
     prefix = "/api" if version == "2.0" else ""
@@ -2523,7 +2523,7 @@ def test_get_matching_serializers(media_type, expected):
 )
 @pytest.mark.parametrize("transport", ["http", "wsgi"])
 def test_text_plain_body_spelled_as_json(ctx, app_runner, transport, body, expected):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/echo": {
                 "post": {
@@ -3715,7 +3715,7 @@ def test_multipart_serialization_keeps_case_body(ctx, transport):
 
 
 def query_echo_operation(ctx, app_runner, transport, parameters, version="3.0.2"):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/q": {"get": {"parameters": parameters, "responses": {"200": {"description": "OK"}}}}}, version=version
     )
 
@@ -3784,7 +3784,7 @@ def test_extra_params_appended_to_pre_encoded_query(ctx, app_runner, transport, 
 
 
 def test_multipart_encoded_field_absent_from_body(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/upload": {
                 "post": {
@@ -3815,7 +3815,7 @@ def test_multipart_encoded_field_absent_from_body(ctx, app_runner):
 
 
 def test_wsgi_swagger_multipart_mixed_form_field_reaches_the_app(ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/upload": {
                 "post": {

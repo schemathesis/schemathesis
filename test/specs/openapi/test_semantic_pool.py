@@ -968,7 +968,7 @@ def test_planted_bugs_surface_via_semantic_pools(ctx, cli, snapshot_cli):
                 "responses": {"200": {"description": "OK"}},
             }
         }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
     for producer_path, producer_property, value, consumer_path, consumer_property, _ in _PLANTED_BUGS:
         _attach_planted_bug(app, producer_path, producer_property, value, consumer_path, consumer_property)
     assert (
@@ -1017,7 +1017,7 @@ def test_overlay_skips_candidate_violating_consumer_constraint():
 
 def test_overlay_substitution_into_header_filtered_before_transport(ctx, cli):
     # Non-Latin-1 substitutions into header parameters must be filtered before transport, not after.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/api/source": {
                 "get": {

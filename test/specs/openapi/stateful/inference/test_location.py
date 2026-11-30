@@ -793,7 +793,7 @@ def test_inference_disabled_via_config(cli, snapshot_cli, user_api_app):
 
 
 def test_location_points_to_nonexistent_endpoint(cli, snapshot_cli, ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -820,7 +820,7 @@ def test_location_points_to_nonexistent_endpoint(cli, snapshot_cli, ctx):
 
 
 def test_location_link_inferred_when_every_response_has_location(cli, snapshot_cli, ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "post": {

@@ -274,7 +274,7 @@ def test_operation_with_unresolvable_ref_is_still_dispatched(ctx):
 
 # A definition-level schema error must not abort a dependency-ordered run; it is reported after all layers finish.
 def test_layered_run_reports_operations_with_schema_errors(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "post": {

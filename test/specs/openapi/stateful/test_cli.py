@@ -15,7 +15,6 @@ from test.apps.catalog.openapi.modifiers.stateful import (
     Slowdown,
     SlowOperations,
 )
-from test.apps.runtime import OpenAPIApp
 from test.utils import load_yaml_or_fail, refusing_url
 
 
@@ -262,7 +261,7 @@ def test_missing_link(ctx, cli, snapshot_cli):
     ids=["unknown-operation-id", "unknown-operation-ref", "external-operation-ref", "unknown-ref", "no-target"],
 )
 def test_dangling_link_with_inferred_links(ctx, cli, snapshot_cli, link):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/u": {
                 "post": {
@@ -305,7 +304,7 @@ def test_not_enough_links(ctx, cli, snapshot_cli):
 
 
 def test_links_from_operation_with_unusable_body(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "post": {
@@ -361,7 +360,7 @@ def test_extraction_failures_order_is_stable(ctx, cli):
         name: {"operationId": "getUser", "parameters": {"userId": "$response.body#/id"}}
         for name in EXTRACTION_FAILURE_LINKS
     }
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "post": {
@@ -399,7 +398,7 @@ def test_extraction_failures_order_is_stable(ctx, cli):
 
 
 def test_link_with_multiple_failing_parameters(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -654,7 +653,7 @@ def test_stateful_link_coverage_with_no_parameters_or_body(cli, snapshot_cli, ct
         "required": ["sessions"],
     }
 
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/sessions": {
                 "post": {
@@ -711,7 +710,7 @@ def test_stateful_link_coverage_with_no_parameters_or_body(cli, snapshot_cli, ct
     ids=["percent-encoded", "unencoded"],
 )
 def test_link_operation_ref_with_path_template(ctx, cli, operation_ref):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -770,7 +769,7 @@ def test_link_operation_ref_with_path_template(ctx, cli, operation_ref):
 
 def test_nested_link_refs(cli, snapshot_cli, ctx):
     # GH-3394: Links with nested $refs should be fully resolved
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/foo": {
                 "get": {
@@ -839,7 +838,7 @@ def test_nested_link_refs(cli, snapshot_cli, ctx):
 
 @pytest.mark.parametrize("phase", ["stateful", "fuzzing"])
 def test_nested_path_shared_parameter_propagation(cli, ctx, snapshot_cli, phase):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "post": {
@@ -980,7 +979,7 @@ def test_without_error_feedback_and_link_calibration(ctx, cli, snapshot_cli):
 
 
 def test_links_between_error_responses_only(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/first": {
                 "post": {
@@ -1014,7 +1013,7 @@ def test_links_between_error_responses_only(ctx, cli, snapshot_cli):
 
 
 def test_links_from_operations_that_produce_no_resources(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/first": {
                 "post": {
@@ -1061,7 +1060,7 @@ def test_links_from_operations_that_produce_no_resources(ctx, cli, snapshot_cli)
 
 
 def test_known_stateful_failure_does_not_fail_the_run(ctx, cli, snapshot_cli, tmp_path):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "post": {
@@ -1128,7 +1127,7 @@ def test_known_stateful_failure_does_not_fail_the_run(ctx, cli, snapshot_cli, tm
 
 
 def test_before_call_body_mutation_does_not_leak_into_later_links(ctx, cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/catalogs": {
                 "post": {
@@ -1218,7 +1217,7 @@ def before_call(context, case, kwargs):
 
 def test_inferred_link_to_templated_path_is_not_reported_as_schema_error(cli, ctx):
     # A time budget infers links before fuzzing, so a failing operation is explained against the schema with them.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -1282,7 +1281,7 @@ def map_query(context, query):
 # An exception leaking out of the stateful thread is printed as a traceback.
 @pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
 def test_negative_only_steps_without_negatable_parameters_still_run(ctx, cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -1330,7 +1329,7 @@ def test_negative_only_steps_without_negatable_parameters_still_run(ctx, cli):
 
 @pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
 def test_skip_raised_during_stateful_skips_the_suite(ctx, cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -1380,7 +1379,7 @@ def before_call(context, case, **kwargs):
     ("status_code", "exit_code"), [(403, ExitCode.OK), (500, ExitCode.TESTS_FAILED)], ids=["refused", "server-error"]
 )
 def test_request_the_api_keeps_refusing_is_not_repeated(ctx, cli, status_code, exit_code):
-    app, spec = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -1425,7 +1424,7 @@ def test_request_the_api_keeps_refusing_is_not_repeated(ctx, cli, status_code, e
     def delete_item(item_id):
         return jsonify({"error": "Refused"}), status_code
 
-    api = ctx.openapi.serve(OpenAPIApp(spec=spec, server=app))
+    api = ctx.openapi.serve(app)
 
     result = cli.run(api.schema_url, "--phases=stateful", "--max-examples=30", "-c", "not_a_server_error")
 
@@ -1437,7 +1436,7 @@ def test_request_the_api_keeps_refusing_is_not_repeated(ctx, cli, status_code, e
 
 @pytest.mark.parametrize("status_code", [429, 503], ids=["rate-limited", "unavailable"])
 def test_request_refused_by_a_temporary_condition_is_sent_again(ctx, cli, status_code):
-    app, spec = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -1489,7 +1488,7 @@ def test_request_refused_by_a_temporary_condition_is_sent_again(ctx, cli, status
         return "", 204
 
     deletions = []
-    api = ctx.openapi.serve(OpenAPIApp(spec=spec, server=app))
+    api = ctx.openapi.serve(app)
 
     cli.run(api.schema_url, "--phases=stateful", "--max-examples=30", "-c", "not_a_server_error")
 

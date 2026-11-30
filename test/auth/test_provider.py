@@ -293,7 +293,7 @@ def test_dynamic_auth_token_fetch_with_request_cert(auth_operation):
     ids=["schema-auth", "global-auth"],
 )
 def test_negative_data_rejection_no_false_positive_with_cookie_security_scheme(ctx, app_runner, registrar):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/api/secure": {
                 "get": {
@@ -335,7 +335,7 @@ def test_negative_data_rejection_no_false_positive_with_cookie_security_scheme(c
 
 
 def _wsgi_echo_authorization(ctx):
-    app, _ = ctx.openapi.make_flask_app({"/echo": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/echo": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/echo")
     def echo():
@@ -403,7 +403,7 @@ def test_reapply_auth_refetches_only_expired_tokens(ctx, register, refresh_inter
 
 
 def test_reapply_auth_keeps_credentials_it_did_not_set(ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/echo": {"get": {"security": [{"ApiKey": []}], "responses": {"200": {"description": "OK"}}}}},
         components={"securitySchemes": {"ApiKey": {"type": "apiKey", "in": "header", "name": "X-API-Key"}}},
     )

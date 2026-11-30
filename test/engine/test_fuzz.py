@@ -32,7 +32,7 @@ from test.utils import run_given
 
 
 def _make_flaky_repro_schema(ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/failure": {
                 "get": {
@@ -149,7 +149,7 @@ def test_fuzz_signs_up_in_setup_before_fuzzing(ctx):
 # Only waits at or above the reporting threshold are announced, so the test sleeps that long once.
 def test_fuzz_emits_rate_limit_retry(ctx, app_runner):
     calls = []
-    app, _ = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/users")
     def users():
@@ -240,7 +240,7 @@ def test_fuzz_preflight_excludes_non_generatable_operation_before_hypothesis(ctx
 
 
 def test_fuzz_reports_once_when_generation_fails_after_preflight(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/search": {
                 "get": {
@@ -466,7 +466,7 @@ def test_fuzz_unique_inputs_sends_each_input_once(ctx, app_runner, workers):
     # Following a link or not is a separate choice in every step, so scenarios vastly outnumber the two inputs.
     paths = linked_users()
     paths["/users/{userId}"]["get"]["parameters"][0]["schema"]["enum"] = [1]
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
     handlers.register_linked_users_create(app)
 
     @app.route("/users/<int:user_id>")
@@ -981,7 +981,7 @@ def test_link_candidate_body_merging(ctx, case_factory, response_factory, link_v
 
 
 def test_fuzz_follows_wildcard_link_with_one_listed_identifier(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "get": {
@@ -1064,7 +1064,7 @@ def test_relay_events_drains_event_put_right_before_worker_exit():
 
 def test_fuzz_keeps_running_when_server_state_changes_which_links_apply(ctx, app_runner):
     # The same generated scenario gets a link to follow on one run and none on the next.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/toggle": {
                 "get": {

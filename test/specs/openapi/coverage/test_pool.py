@@ -81,7 +81,7 @@ def test_coverage_consumes_path_keyed_pool(cli, snapshot_cli, ctx):
             },
         }
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     widgets: set[str] = set()
 
@@ -142,7 +142,7 @@ def test_coverage_param_mutation_preserves_nested_overlay_siblings(cli, ctx, sna
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     @app.route("/locations", methods=["POST"])
     def locations():
@@ -186,7 +186,7 @@ def test_coverage_consumes_body_field_keyed_pool(cli, snapshot_cli, ctx):
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     sessions: set[str] = set()
 
@@ -223,7 +223,7 @@ def test_coverage_consumes_pool_for_ref_body_property(cli, snapshot_cli, ctx):
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         paths,
         components={
             "schemas": {
@@ -276,7 +276,7 @@ def test_coverage_correlates_nested_resource_pool_picks(cli, snapshot_cli, ctx):
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     products: set[str] = set()
     reviews: set[tuple[str, str]] = set()
@@ -331,7 +331,7 @@ def test_coverage_negative_does_not_pollute_pool_with_invalid_values(cli, snapsh
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     @app.route("/payments", methods=["POST"])
     def payments():
@@ -375,7 +375,7 @@ def test_coverage_pool_overlay_respects_stricter_destination_constraints(cli, sn
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     @app.route("/clients", methods=["POST"])
     def create_client():
@@ -419,7 +419,7 @@ def test_coverage_pool_overlay_respects_destination_format(cli, snapshot_cli, ct
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     @app.route("/a-create", methods=["POST"])
     def create_session():
@@ -1041,7 +1041,7 @@ def test_pool_pairs_child_with_its_parent_across_parameter_names(cli, ctx, phase
     # Commits are listed under `{id}` but fetched under `{project_id}`; both name the same project.
     project = {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}
     commit = {"type": "object", "required": ["sha"], "properties": {"sha": {"type": "string"}}}
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/projects": {"get": {"operationId": "listProjects", "responses": _array_response(project)}},
             f"/projects/{{{producer_parameter}}}/commits": {
@@ -1177,7 +1177,7 @@ def test_coverage_pool_falls_back_when_pinning_breaks_unique_items(ctx):
 def test_coverage_pool_skips_oversized_values_echoed_in_responses(cli, ctx):
     # Servers reject a URL carrying the echoed oversized value before the handler sees it.
     product = {"type": "object", "required": ["productId"], "properties": {"productId": {"type": "string"}}}
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/products": {
                 "post": {

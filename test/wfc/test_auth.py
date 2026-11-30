@@ -403,7 +403,7 @@ def test_wfc_http_login_times_out_without_configured_timeout(ctx, silent_url):
 
 
 def _redirect_login_app(ctx) -> Flask:
-    app, _ = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/api/login", methods=["POST"])
     def login() -> object:
@@ -469,7 +469,7 @@ def test_wfc_asgi_login_redirect_yields_cookies():
     ids=["brackets-in-name", "at-sign-in-name", "unknown-attribute"],
 )
 def test_wfc_wsgi_cookie_login_reads_set_cookie_like_http(ctx, set_cookie, expected):
-    app, _ = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/api/login", methods=["POST"])
     def login() -> object:
@@ -486,7 +486,7 @@ def test_wfc_wsgi_cookie_login_reads_set_cookie_like_http(ctx, set_cookie, expec
 
 
 def test_wfc_login_endpoint_is_resolved_against_the_server_root(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/protected": {"get": {"responses": {"200": {"description": "OK"}}}}},
         servers=[{"url": "/app"}],
     )
@@ -509,7 +509,7 @@ def test_wfc_login_endpoint_is_resolved_against_the_server_root(ctx, app_runner)
 
 def _bouncing_login_app(ctx) -> Flask:
     # Form-login servers hand out a session cookie on rejected credentials too, so only the target tells them apart.
-    app, _ = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/api/login", methods=["POST"])
     def login() -> object:
@@ -556,7 +556,7 @@ def test_wfc_external_login_redirect_back_to_login_is_rejected(ctx, app_runner):
 
 @pytest.mark.parametrize("location", [None, "http://a]b/x"], ids=["no-location", "malformed-location"])
 def test_wfc_login_redirect_without_location_yields_cookies(ctx, location):
-    app, _ = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
     inner = app.wsgi_app
 
     # Werkzeug refuses to emit a Location that URL parsing rejects, so the login answer is written raw.
@@ -582,7 +582,7 @@ def test_wfc_login_redirect_without_location_yields_cookies(ctx, location):
 @pytest.mark.parametrize("charset", ["bogus-xyz", "undefined"], ids=["unknown-charset", "undefined-codec"])
 def test_wfc_http_login_bad_charset(ctx, app_runner, charset):
     # A login endpoint declaring an unknown or broken charset must not crash the login request.
-    app, _ = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/api/login", methods=["POST"])
     def login() -> tuple[str, int, dict]:
@@ -598,7 +598,7 @@ def test_wfc_http_login_bad_charset(ctx, app_runner, charset):
 
 def test_wfc_http_login_bom_json(ctx, app_runner):
     # UTF-8-BOM JSON login responses (common for .NET services) must still yield the token.
-    app, _ = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/api/login", methods=["POST"])
     def login() -> tuple[bytes, int, dict]:
@@ -713,7 +713,7 @@ def test_wfc_login_endpoint_that_never_comes_up_fails_after_the_startup_wait(ctx
 
 
 def test_wfc_login_endpoint_outage_after_a_login_fails_at_once(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
     attempts = []
 
     @app.route("/api/login", methods=["POST"])
@@ -1258,7 +1258,7 @@ def test_denials_count_against_the_identity_that_was_sent(cli, ctx, tmp_path):
 
 def test_content_type_probe_refusal_does_not_move_the_identity(cli, ctx, tmp_path):
     # A server may refuse a malformed request before authorizing it; that says nothing about the identity.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/items": {"get": {"responses": {"200": {"description": "OK"}, "403": {"description": "Forbidden"}}}}}
     )
     sent = []
@@ -1279,7 +1279,7 @@ def test_content_type_probe_refusal_does_not_move_the_identity(cli, ctx, tmp_pat
 
 def test_denial_caused_by_request_data_does_not_cost_an_operation_its_identity(cli, ctx, tmp_path):
     # A server may answer 403 for what a request carries, whoever sends it.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -1330,7 +1330,7 @@ def test_case_without_credentials_does_not_move_the_identity(ctx, app_runner, tm
         if version == "2.0"
         else {"components": {"securitySchemes": {"auth": scheme}}}
     )
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/api/first": {"get": {"responses": responses}}, "/api/orders": {"get": {"responses": responses}}},
         version=version,
         security=[{"auth": []}],

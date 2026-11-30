@@ -21,7 +21,7 @@ def test_request_pool_captures_path_parameters(cli, snapshot_cli, ctx):
             },
         }
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     products: set[str] = set()
 
@@ -78,7 +78,7 @@ def test_coverage_phase_capture_feeds_fuzzing_pool(cli, snapshot_cli, ctx):
             },
         },
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     products: set[str] = set()
 
@@ -145,7 +145,7 @@ def test_request_pool_serializes_array_path_parameters(cli, snapshot_cli, ctx):
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
     request_paths = []
 
     @app.route("/items", methods=["POST"])
@@ -186,7 +186,7 @@ def test_request_pool_captures_body_fields(cli, snapshot_cli, ctx):
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     sessions: set[str] = set()
 
@@ -241,7 +241,7 @@ def test_pool_works_when_no_response_descriptors_exist(cli, snapshot_cli, ctx):
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(paths)
+    app = ctx.openapi.make_flask_app(paths)
 
     products: set[str] = set()
 

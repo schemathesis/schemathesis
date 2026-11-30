@@ -4,7 +4,6 @@ import pytest
 from flask import abort, jsonify, request
 
 from test.apps.catalog.openapi import basic
-from test.apps.runtime import OpenAPIApp
 
 
 def _object_schema(properties, *, required=None, **extra):
@@ -57,7 +56,7 @@ def _examples_response_pool_config(*, enabled):
 
 def _items_app(ctx, create_item):
     item_schema = _object_schema({"id": {"type": "string"}, "name": {"type": "string"}}, required=["id", "name"])
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -153,7 +152,7 @@ def test_pool_captures_response_only_under_its_documented_status(cli, ctx):
             }
         }
 
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/orders": {
                 "post": {
@@ -223,7 +222,7 @@ def test_extra_data_sources_with_body_parameters(cli, snapshot_cli, ctx):
         {"id": {"type": "string"}, "project_id": {"type": "string"}, "title": {"type": "string"}},
         required=["id", "project_id", "title"],
     )
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/projects": {
                 "post": {
@@ -298,7 +297,7 @@ def test_extra_data_sources_with_body_parameters(cli, snapshot_cli, ctx):
 def test_extra_data_sources_with_response_examples_prepopulation(cli, snapshot_cli, ctx, extra_data_enabled):
     known_user_id = "seeded-user-abc-123"
     user_schema = _object_schema({"id": {"type": "string"}, "name": {"type": "string"}}, required=["id", "name"])
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "post": {
@@ -387,7 +386,7 @@ _POST_ITEMS_SCHEMA = {
 
 def _make_items_app(ctx, get_params):
     """GET /items/{id} triggers a 500 only when called with a real UUID from POST."""
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {"post": _POST_ITEMS_SCHEMA},
             "/items/{id}": {
@@ -453,7 +452,7 @@ def test_examples_phase_uses_pool_as_fill_missing_source(cli, snapshot_cli, ctx)
 
 def test_extra_data_sources_with_examples_and_fuzzing_phases(cli, snapshot_cli, ctx):
     user_schema = _object_schema({"id": {"type": "string"}, "email": {"type": "string"}}, required=["id", "email"])
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "post": {
@@ -521,7 +520,7 @@ def test_extra_data_sources_with_examples_and_fuzzing_phases(cli, snapshot_cli, 
 def test_examples_phase_uses_pool_for_body_fields(cli, snapshot_cli, ctx):
     # Without body-side pool consumption, fill-missing has nothing to fill the body-only consumer with.
     session_schema = _object_schema({"sessionId": {"type": "string", "format": "uuid"}}, required=["sessionId"])
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/sessions": {
                 "post": {
@@ -601,7 +600,7 @@ def test_no_false_positive_when_pool_body_missing_required_fields(cli, snapshot_
 )
 def test_pool_survives_unusual_response_bodies(cli, snapshot_cli, ctx, deserializer_body):
     # A custom deserializer may produce maps with non-string keys or crash; a server may send YAML the parser rejects.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -657,7 +656,7 @@ def deserialize_custom(ctx, response):
 
 
 def test_pool_records_responses_with_unbundlable_schema(cli, snapshot_cli, ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -698,7 +697,7 @@ def test_pool_captures_ids_from_multi_array_root_get_list_response(cli, snapshot
         "properties": {"Name": {"type": "string", "format": "uuid"}, "Driver": {"type": "string"}},
         "required": ["Name", "Driver"],
     }
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/volumes": {
                 "get": {
@@ -792,7 +791,7 @@ def test_parent_aware_pool_correlates_path_params(cli, snapshot_cli, ctx):
             }
         },
     }
-    app, _ = ctx.openapi.make_flask_app(spec)
+    app = ctx.openapi.make_flask_app(spec)
 
     @app.route("/products/<product_name>", methods=["POST"])
     def create_product(product_name):
@@ -839,7 +838,7 @@ def test_pool_chains_picks_when_no_instance_covers_every_slot(cli, ctx):
     def created(name):
         return {"201": _json_response({"$ref": f"#/components/schemas/{name}"}, description="Created")}
 
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/projects": {
                 "post": {
@@ -955,7 +954,7 @@ def test_pool_chains_picks_when_no_instance_covers_every_slot(cli, ctx):
 
 def test_pool_skips_ids_that_cannot_fill_a_path_segment(cli, snapshot_cli, ctx):
     client_schema = _object_schema({"clientId": {"type": "string"}}, required=["clientId"])
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/clients": {
                 "get": {
@@ -990,7 +989,7 @@ def test_post_delete_pool_does_not_re_feed_deleted_ids(cli, ctx):
     deleted_ids: set[str] = set()
     stale_get_calls = 0
 
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -1081,7 +1080,7 @@ def test_stateful_reaches_every_list_producer_element(cli, snapshot_cli, ctx, pr
             "properties": {"data": {"type": "array", "items": {"$ref": widget_ref}}},
             "required": ["data"],
         }
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/widgets": {
                 "get": {
@@ -1184,7 +1183,7 @@ def test_pool_captures_subresources_from_every_parent(
             "Post": _object_schema({"id": {"type": "string"}, sub_field: sub_property}, required=["id", sub_field]),
         }
     }
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/posts": {
                 "get": {
@@ -1270,7 +1269,7 @@ def test_pool_reuses_created_identifiers(cli, ctx, booking_properties, parameter
         created_schema = _object_schema(
             {"bookingid": {"type": "string"}, "booking": booking_ref}, required=["bookingid", "booking"]
         )
-    app, spec = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/bookings": {
                 "post": {
@@ -1308,7 +1307,7 @@ def test_pool_reuses_created_identifiers(cli, ctx, booking_properties, parameter
             return "", 404
         return jsonify(bookings[key])
 
-    api = ctx.openapi.serve(OpenAPIApp(spec=spec, server=app))
+    api = ctx.openapi.serve(app)
     cli.run(api.schema_url, "--phases=fuzzing", "--max-examples=10", "--mode=positive", "-c not_a_server_error")
 
     requested = {call.path for call in api.calls_under("/bookings/", method="GET")}
@@ -1323,7 +1322,7 @@ def test_pool_reuses_created_identifiers(cli, ctx, booking_properties, parameter
 def test_extra_data_sources_overlays_nested_body_foreign_key(cli, snapshot_cli, ctx):
     # Only a real Location id in `shipping.location_id` triggers the 500; random ints never hit one.
     location_schema = _object_schema({"id": {"type": "integer"}}, required=["id"], example={"id": 11})
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/a/locations": {
                 "post": {
@@ -1385,7 +1384,7 @@ def test_extra_data_sources_overlays_nested_body_foreign_key(cli, snapshot_cli, 
 
 def test_extra_data_sources_handles_boolean_body_schema(cli, snapshot_cli, ctx):
     # A `schema: true` body alongside pool-using operations must not derail generation.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/widgets": {
                 "post": {
@@ -1441,7 +1440,7 @@ def test_extra_data_sources_handles_boolean_body_schema(cli, snapshot_cli, ctx):
 def test_extra_data_sources_fills_boolean_schema_property(cli, ctx):
     project_ids = set()
     task_project_ids = set()
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/projects": {
                 "post": {
@@ -1481,7 +1480,7 @@ def test_extra_data_sources_fills_boolean_schema_property(cli, ctx):
 
 
 def test_extra_data_sources_examples_phase_disabled(cli, snapshot_cli, ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -1560,7 +1559,7 @@ _ITEM_SCHEMA = _object_schema(
 )
 def test_examples_phase_keeps_example_fields_around_nested_captured_id(cli, ctx, data_schema, example, expected):
     request_body_extra = {} if example is None else {"example": {"data": example}}
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/groups": {
                 "post": {
@@ -1619,7 +1618,7 @@ def test_examples_phase_keeps_example_fields_around_nested_captured_id(cli, ctx,
     ids=["inline", "ref", "captured-id-not-allowed"],
 )
 def test_examples_phase_fills_captured_id_into_example_that_supplies_required_fields(cli, ctx, body_schema, expected):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/groups": {
                 "post": {
@@ -1661,7 +1660,7 @@ def test_examples_phase_fills_captured_id_into_example_that_supplies_required_fi
 
 def test_examples_phase_completes_captured_body_missing_required_fields(cli, ctx):
     # The captured path value yields a case, so the examples phase does not fall back to one generated case.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/groups": {
                 "post": {
@@ -1700,7 +1699,7 @@ def test_examples_phase_completes_captured_body_missing_required_fields(cli, ctx
 
 
 def test_examples_phase_discards_completed_pool_body_that_violates_schema(cli, ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/groups": {
                 "post": {

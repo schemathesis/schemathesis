@@ -106,7 +106,7 @@ def test_direct_assignment_marks_dirty_and_revalidates(simple_operation):
 
 def test_probe_metadata_stays_as_sent(ctx, app_runner):
     # Reporters read recorded cases on other threads; a sent case revalidating there races the worker.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {

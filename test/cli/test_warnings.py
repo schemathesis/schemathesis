@@ -313,7 +313,7 @@ def test_missing_test_data_advice_for_linked_operations(ctx, cli, snapshot_cli):
 
 
 def test_missing_test_data_advice_for_unusable_linked_data(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -363,7 +363,7 @@ def test_missing_test_data_advice_for_unusable_linked_data(ctx, cli, snapshot_cl
 
 
 def test_withdrawn_missing_test_data_warning_does_not_fail_the_run(ctx, cli, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -437,7 +437,7 @@ def _run_missing_test_data(cli, app_runner, app, phases, **config):
 
 def test_missing_test_data_warning_withdrawn_by_later_phase(ctx, cli, app_runner):
     # The schema example names a resource the server lacks; generated values reach existing ones.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items/{item_id}": {
                 "get": {
@@ -469,7 +469,7 @@ def test_missing_test_data_per_operation_fail_on_ignores_other_operations(ctx, c
     # Only `GET /orders/{id}` fails on the warning, and a later phase withdraws it; `GET /items/{id}` stays warned.
     parameters = [{"in": "path", "name": "id", "required": True, "schema": {"type": "string"}, "example": "missing"}]
     responses = {"200": {"description": "OK"}, "404": {"description": "Not found"}}
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items/{id}": {"get": {"parameters": parameters, "responses": responses}},
             "/orders/{id}": {"get": {"parameters": parameters, "responses": responses}},
@@ -497,7 +497,7 @@ def test_missing_test_data_per_operation_fail_on_ignores_other_operations(ctx, c
 
 
 def test_missing_test_data_warning_withdrawn_by_documented_redirect(ctx, cli, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -551,7 +551,7 @@ def test_missing_test_data_warning_withdrawn_by_documented_redirect(ctx, cli, ap
 
 def test_missing_test_data_advice_from_dependency_graph(ctx, cli, snapshot_cli):
     # Inferred graph advice: `POST /orders` feeds the receipt, nothing feeds invoices, `GET /status` needs no resource.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/orders": {
                 "post": {
@@ -739,7 +739,7 @@ LOW_VALID_RATE_ARGS = ("--max-examples=10", "--phases=fuzzing", "-m", "positive"
 
 
 def _orders_app(ctx, *, accept_every, rejection_status=404):
-    app, _ = ctx.openapi.make_flask_app(ORDERS)
+    app = ctx.openapi.make_flask_app(ORDERS)
     calls = itertools.count()
 
     @app.route("/orders/<order_id>")
@@ -899,7 +899,7 @@ def test_missing_test_data_for_graphql_survives_stateful(ctx, cli, app_runner, s
 
 
 def test_validation_mismatch_ignores_undeclared_method_probes(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/bookings/{booking_id}": {
                 "get": {
@@ -928,7 +928,7 @@ def test_validation_mismatch_ignores_undeclared_method_probes(ctx, cli, snapshot
 
 
 def test_validation_mismatch_ignores_negative_rejections(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items/{item_id}": {
                 "get": {
@@ -964,7 +964,7 @@ def test_validation_mismatch_ignores_negative_rejections(ctx, cli, snapshot_cli)
 
 @pytest.mark.parametrize(("status", "expected"), [(422, True), (409, False)], ids=["rejected", "conflict"])
 def test_validation_mismatch_ignores_conflicts(ctx, cli, status, expected):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items/{item_id}": {
                 "delete": {
@@ -986,7 +986,7 @@ def test_validation_mismatch_ignores_conflicts(ctx, cli, status, expected):
 
 # Oversized strings go out after the other coverage cases; a size limit refusing them is not a schema mismatch.
 def test_no_validation_mismatch_when_only_oversized_strings_are_rejected(ctx, cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/notes": {
                 "post": {
@@ -1018,7 +1018,7 @@ def test_no_validation_mismatch_when_only_oversized_strings_are_rejected(ctx, cl
 
 
 def test_missing_test_data_ignores_negative_not_found(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items/{item_id}": {
                 "get": {
@@ -1042,7 +1042,7 @@ def test_missing_test_data_ignores_negative_not_found(ctx, cli, snapshot_cli):
 
 # The auth-rejected operation keeps its own warning; only the throttled one is reported as rate-limited.
 def test_rate_limited_operation_warning(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {

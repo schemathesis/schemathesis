@@ -14,7 +14,7 @@ from .fixtures import make_fixture_app
 @pytest.fixture(scope="session")
 def analyzer_ndjson(app_runner, tmp_path_factory) -> Path:
     # Session-scoped: the NDJSON is read-only, every test consumes the same shard.
-    app, _ = make_flask_app(make_fixture_app.PATHS)
+    app = make_flask_app(make_fixture_app.PATHS)
     make_fixture_app.attach_handlers(app)
     url = app_runner.openapi_url(app)
 

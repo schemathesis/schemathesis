@@ -233,7 +233,7 @@ def test_hypothesis_database_with_derandomize(ctx, cli, snapshot_cli):
 
 
 def collect_fuzzed_query_values(ctx, cli, *args):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -265,7 +265,7 @@ def test_explicit_seed_takes_precedence_over_deterministic_mode(ctx, cli):
 
 
 def failing_items_app(ctx, received):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -336,7 +336,7 @@ def test_hypothesis_parameters(ctx, cli):
 @pytest.mark.usefixtures("hypothesis_ci_profile")
 @pytest.mark.parametrize("args", [("--suppress-health-check=all",), ()], ids=["suppressed", "not-suppressed"])
 def test_suppress_health_check_under_ci_profile(ctx, cli, snapshot_cli, args):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -556,7 +556,7 @@ def test_timeout_reclassified_as_error_on_flaky_replay(ctx, cli):
     counter = [0]
     counter_lock = threading.Lock()
 
-    app, _ = ctx.openapi.make_flask_app({"/flaky": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/flaky": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/flaky")
     def flaky():
@@ -601,7 +601,7 @@ def test_connection_timeout(ctx, cli, workers):
 
 # Only the first request stalls, and only past the default timeout, so a missing timeout fails instead of hanging.
 def test_default_request_timeout(ctx, cli):
-    app, _ = ctx.openapi.make_flask_app({"/stall": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/stall": {"get": {"responses": {"200": {"description": "OK"}}}}})
     release = threading.Event()
     calls = count()
 
@@ -620,7 +620,7 @@ def test_default_request_timeout(ctx, cli):
 
 @pytest.mark.snapshot(replace_test_cases=False)
 def test_stateful_timeout_absorbed_by_health_monitor(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(linked_users())
+    app = ctx.openapi.make_flask_app(linked_users())
     release = threading.Event()
     calls = count()
     handlers.register_linked_users_create(app)
@@ -650,7 +650,7 @@ def test_stateful_timeout_absorbed_by_health_monitor(ctx, cli, snapshot_cli):
 @pytest.mark.snapshot(replace_test_cases=False)
 def test_fuzzing_timeout_outlasting_time_budget(ctx, cli, snapshot_cli):
     # The first request times out on its own; the second one is still waiting when `--max-time` runs out.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/first": {"get": {"responses": {"200": {"description": "OK"}}}},
             "/second": {"get": {"responses": {"200": {"description": "OK"}}}},
@@ -697,7 +697,7 @@ def _stall_mid_body(release):
 
 @pytest.mark.parametrize("stall", [_stall_before_headers, _stall_mid_body], ids=["before-headers", "mid-body"])
 def test_max_time_cuts_hanging_request(ctx, cli, snapshot_cli, stall):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/a/hanging": {"get": {"responses": {"200": {"description": "OK"}}}},
             **{
@@ -737,7 +737,7 @@ def test_max_time_cuts_hanging_request(ctx, cli, snapshot_cli, stall):
 
 
 def test_max_time_cuts_hanging_request_in_coverage_phase(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app({"/hanging": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/hanging": {"get": {"responses": {"200": {"description": "OK"}}}}})
     release = threading.Event()
 
     @app.route("/hanging")
@@ -761,7 +761,7 @@ def test_max_time_reports_unreached_operations(ctx, cli, snapshot_cli):
             "responses": {"200": {"description": "OK"}},
         }
     }
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/a/fast": operation,
             "/b/hanging": {"get": {"responses": {"200": {"description": "OK"}}}},
@@ -1012,7 +1012,7 @@ def test_connection_error(ctx, cli, tmp_path, workers, snapshot_cli):
 
 # A listener with a full accept queue drops new connection attempts, so they time out instead of being refused.
 def test_server_that_times_out_connections(ctx, cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -1295,7 +1295,7 @@ def after_call(context, case, response):
     ids=["run", "run-after-failure", "fuzz"],
 )
 def test_keyboard_interrupt_exit_code(ctx, cli, app_runner, tmp_path, command, status, args, failures):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -1359,7 +1359,7 @@ def test_keyboard_interrupt_in_custom_handler_during_stateful(ctx, cli, snapshot
 
 # Ctrl-C lands while the stateful phase waits for a response.
 def test_keyboard_interrupt_while_stateful_phase_waits_for_a_response(ctx, cli):
-    app, _ = ctx.openapi.make_flask_app(linked_users())
+    app = ctx.openapi.make_flask_app(linked_users())
     interrupted = []
 
     @app.route("/users", methods=["POST"])
@@ -1564,7 +1564,7 @@ def test_no_useless_traceback(ctx, cli, snapshot_cli):
 
 
 def test_negative_mode_with_unsupported_regex_in_body(cli, ctx, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -1611,7 +1611,7 @@ def test_useful_traceback(ctx, cli, snapshot_cli, with_error):
 # Errors raised from two places make Hypothesis report them together as a group.
 @pytest.mark.snapshot(replace_traceback=True)
 def test_multiple_generation_errors_in_fuzzing(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -1725,7 +1725,7 @@ def test_multipart_encoding_content_type(ctx, cli, snapshot_cli, field_name, fie
         "properties": {field_name: field_schema},
         "required": [field_name],
     }
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/upload": {
                 "post": {
@@ -1766,7 +1766,7 @@ def test_multipart_encoding_content_type(ctx, cli, snapshot_cli, field_name, fie
 
 @pytest.mark.parametrize("version", ["3.0.2", "3.1.0"])
 def test_coverage_multipart_comma_separated_content_type(ctx, cli, snapshot_cli, version):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/upload": {
                 "post": {
@@ -1807,7 +1807,7 @@ def test_coverage_multipart_comma_separated_content_type(ctx, cli, snapshot_cli,
 
 
 def test_no_schema_in_media_type(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/property": {
                 "post": {
@@ -1925,7 +1925,7 @@ def test_malformed_keyword(ctx, cli, snapshot_cli, phase):
 
 @pytest.mark.parametrize("phase", ["examples", "coverage", "fuzzing"])
 def test_non_string_pattern(ctx, cli, snapshot_cli, phase):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/data": {
                 "post": {
@@ -1969,9 +1969,7 @@ def test_non_string_pattern(ctx, cli, snapshot_cli, phase):
     ids=["body", "query"],
 )
 def test_negative_mode_malformed_keyword(ctx, cli, snapshot_cli, operation):
-    app, _ = ctx.openapi.make_flask_app(
-        {"/items": {"post": {**operation, "responses": {"200": {"description": "OK"}}}}}
-    )
+    app = ctx.openapi.make_flask_app({"/items": {"post": {**operation, "responses": {"200": {"description": "OK"}}}}})
     assert cli.run_openapi_app(app, "--max-examples=5", "--phases=fuzzing", "--mode=negative") == snapshot_cli
 
 
@@ -2029,7 +2027,7 @@ def test_urlencoded_example_with_dangling_exclusive_bound(ctx, cli, snapshot_cli
         "type": "object",
         "properties": {"bound": {"type": "integer", keyword: True}, "value": {"type": "integer", "example": 1}},
     }
-    app, _ = ctx.openapi.make_flask_app({"/form": {"post": _urlencoded_operation(version, schema)}}, version=version)
+    app = ctx.openapi.make_flask_app({"/form": {"post": _urlencoded_operation(version, schema)}}, version=version)
 
     @app.route("/form", methods=["POST"])
     @app.route("/api/form", methods=["POST"])
@@ -2114,7 +2112,7 @@ def test_filter_by(ctx, cli, snapshot_cli, value):
 
 
 def test_schema_serving_endpoint_is_not_tested(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/openapi.json": {"get": {"responses": {"200": {"description": "OK"}}}},
             "/users": {"get": {"responses": {"200": {"description": "OK"}}}},
@@ -2291,7 +2289,7 @@ def test_exit_first(ctx, cli, snapshot_cli, ensure_reachability_module):
 @pytest.mark.snapshot(replace_cycle_metrics=True)
 def test_max_time_reports_the_first_cycle_in_full(ctx, cli, snapshot_cli):
     # Each phase still reports everything it covered on its first pass, budget or no budget.
-    app, _ = ctx.openapi.make_flask_app(linked_users())
+    app = ctx.openapi.make_flask_app(linked_users())
     counter = count()
     handlers.register_linked_users_create(app)
 
@@ -2330,7 +2328,7 @@ def test_max_time_live_cycle_line_counts_errors(ctx, cli):
 
 def test_max_time_counts_every_operation_once(ctx, cli, snapshot_cli):
     # A phase repeats until the budget is gone; its block still counts operations, not passes over them.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {"get": {"responses": {"200": {"description": "OK"}}}},
             "/boom": {"get": {"responses": {"200": {"description": "OK"}}}},
@@ -2369,7 +2367,7 @@ def test_coverage_stops_at_failure_limit(ctx, cli, snapshot_cli):
 @pytest.mark.snapshot(replace_cycle_metrics=True)
 def test_max_time_reports_a_failure_found_in_a_repeat(ctx, cli, snapshot_cli):
     # The collapsed line stands for every repeat, so a failure inside one has to show on it.
-    app, _ = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
     counter = count()
 
     @app.route("/users")
@@ -2408,7 +2406,7 @@ def test_max_time_reports_coverage_once_with_its_repeats(ctx, cli, snapshot_cli)
 @pytest.mark.snapshot(replace_cycle_metrics=True)
 def test_max_time_reports_coverage_once_beside_fuzzing(ctx, cli, snapshot_cli):
     # Rejections only start teaching after the first coverage pass, so coverage repeats between fuzzing passes.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "post": {
@@ -2445,7 +2443,7 @@ def test_max_time_reports_coverage_once_beside_fuzzing(ctx, cli, snapshot_cli):
 
 def test_reports_coverage_once_with_held_back_oversized_strings(ctx, cli, snapshot_cli):
     # Oversized strings go out in a pass of their own; its failures still show in the one coverage block.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/notes": {
                 "post": {
@@ -2475,7 +2473,7 @@ def test_long_operation_output(ctx, cli, snapshot_cli):
     # A narrow screen and a long operation name.
     long_path = f"/{'a' * 100}"
     short_path = f"/{'a' * 10}"
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             long_path: {"get": {"responses": {"200": {"description": "OK"}}}},
             short_path: {"get": {"responses": {"200": {"description": "OK"}}}},
@@ -2891,7 +2889,7 @@ def test_skipped_on_no_explicit_examples(ctx, cli, snapshot_cli):
 
 
 def test_skipped_on_no_coverage_cases(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -3025,7 +3023,7 @@ def test_unresolvable_reference(ctx, cli, open_api_3_schema_with_recoverable_err
 
 def test_optional_parameter_with_unresolvable_reference(ctx, cli, snapshot_cli):
     # The operation stays testable; the dropped parameter is reported instead
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/things": {
                 "get": {
@@ -3052,7 +3050,7 @@ def test_optional_parameter_with_unresolvable_reference(ctx, cli, snapshot_cli):
 
 def test_unresolvable_reference_in_response_schema(ctx, cli, snapshot_cli):
     # Only the unresolvable response goes unvalidated; the operation keeps running every other check
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/things": {
                 "get": {
@@ -3078,7 +3076,7 @@ def test_unresolvable_reference_in_response_schema(ctx, cli, snapshot_cli):
 
 def test_required_body_with_unresolvable_reference(ctx, cli, snapshot_cli):
     # With no body schema, omitting the body is the only request the operation can be judged on.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/things": {
                 "post": {
@@ -3127,7 +3125,7 @@ def test_array_form_items_tuple_in_request_body(ctx, cli, version):
         operation = {"requestBody": ctx.openapi.request_body(body_schema)}
         extra = {"components": {"schemas": definitions}}
     operation["responses"] = {"200": {"description": "OK"}}
-    app, _ = ctx.openapi.make_flask_app({"/update": {"post": operation}}, version=version, **extra)
+    app = ctx.openapi.make_flask_app({"/update": {"post": operation}}, version=version, **extra)
     bodies = []
 
     @app.route(route, methods=["POST"])
@@ -3147,7 +3145,7 @@ def test_array_form_items_tuple_in_request_body(ctx, cli, version):
 
 def test_required_body_with_one_unresolvable_media_type(ctx, cli, snapshot_cli):
     # A sibling media type that resolves keeps the operation in every phase
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/things": {
                 "post": {
@@ -3262,7 +3260,7 @@ def test_multiple_failures_in_single_check(ctx, app_runner, cli, snapshot_cli):
 
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_binary_payload(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/binary": {
                 "get": {
@@ -3297,7 +3295,7 @@ def test_binary_payload(ctx, cli, snapshot_cli):
 
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_long_payload(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/long": {
                 "get": {"responses": {"default": ctx.openapi.response({"type": "array"}, description="text")}},
@@ -3631,7 +3629,7 @@ def test_cross_host_redirect_not_followed(cli, app_runner, ctx, snapshot_cli, ho
         return jsonify({})
 
     third_party_port = app_runner.run_flask_app(third_party)
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/redirect": {"get": {"responses": {"200": {"description": "OK"}}}}},
     )
 
@@ -3649,7 +3647,7 @@ def test_cross_host_redirect_not_followed(cli, app_runner, ctx, snapshot_cli, ho
 @pytest.mark.parametrize("location", ["absolute", "relative"])
 def test_same_host_redirect_followed(cli, ctx, location):
     target_requests = []
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/redirect": {"get": {"responses": {"200": {"description": "OK"}}}}},
     )
 
@@ -3669,7 +3667,7 @@ def test_same_host_redirect_followed(cli, ctx, location):
 
 def test_documented_redirect_not_followed(cli, ctx):
     target_requests = []
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/redirect": {"get": {"responses": {"302": {"description": "Found"}}}}},
     )
 
@@ -3725,7 +3723,7 @@ def test_null_byte_in_header_probe(ctx, cli, snapshot_cli, no_null_bytes):
 
 
 def test_slow_probe_response_does_not_adapt_generation(ctx, cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items/{name}": {
                 "get": {
@@ -3764,7 +3762,7 @@ def test_slow_probe_response_does_not_adapt_generation(ctx, cli):
 
 
 def test_probe_waits_as_long_as_test_requests_by_default(ctx, cli):
-    app, _ = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.before_request
     def delay_probe():
@@ -5151,7 +5149,7 @@ def test_request_retries_option(cli, ctx, snapshot_cli):
 
 # `GET /beta` is skipped because its phases are disabled; the examples-phase reason belongs to tested `GET /alpha`.
 def test_skip_reasons_not_borrowed_from_tested_operations(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/alpha": {"get": {"responses": {"200": {"description": "OK"}}}},
             "/beta": {"get": {"responses": {"200": {"description": "OK"}}}},
@@ -5217,7 +5215,7 @@ def test_repeated_phase_keeps_its_executed_status():
     ],
 )
 def test_origin_resolution(ctx, cli, app_runner, snapshot_cli, version, extra, args, config):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/success": {"get": {"responses": {"200": {"description": "OK"}}}}}, version=version, **extra
     )
     handlers.register_success(app)
@@ -5245,14 +5243,14 @@ def test_origin_resolution(ctx, cli, app_runner, snapshot_cli, version, extra, a
     ids=["object", "non-object-entry", "non-string-url"],
 )
 def test_invalid_servers(ctx, cli, snapshot_cli, servers):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/success": {"get": {"responses": {"200": {"description": "OK"}}}}}, servers=servers
     )
     assert cli.run_openapi_app(app) == snapshot_cli
 
 
 def test_origin_satisfies_the_base_url_requirement_for_files(ctx, cli, app_runner, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {"/success": {"get": {"responses": {"200": {"description": "OK"}}}}}, servers=[{"url": "/api"}]
     )
 
@@ -5268,13 +5266,13 @@ def test_origin_satisfies_the_base_url_requirement_for_files(ctx, cli, app_runne
 
 
 def test_origin_with_path_is_rejected(ctx, cli, app_runner, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app({"/success": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/success": {"get": {"responses": {"200": {"description": "OK"}}}}})
     base_url = app_runner.openapi_url(app, path="")
     assert cli.run(f"{base_url}/openapi.json", f"--origin={base_url}/api") == snapshot_cli
 
 
 def test_origin_conflicts_with_url(ctx, cli, app_runner, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app({"/success": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/success": {"get": {"responses": {"200": {"description": "OK"}}}}})
     base_url = app_runner.openapi_url(app, path="")
     assert cli.run(f"{base_url}/openapi.json", f"--origin={base_url}", f"--url={base_url}") == snapshot_cli
 
@@ -5292,7 +5290,7 @@ def test_ctrl_c_in_custom_handler_after_probing(ctx, cli, snapshot_cli):
 
 @pytest.mark.parametrize("payload", [b"not json", b"\xff\xfe\x00"], ids=["malformed", "binary"])
 def test_link_extraction_from_invalid_json_response(ctx, cli, snapshot_cli, payload):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -5339,7 +5337,7 @@ def test_link_extraction_from_invalid_json_response(ctx, cli, snapshot_cli, payl
 
 
 def test_network_error_reported_when_suite_ends_with_failure(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(linked_users())
+    app = ctx.openapi.make_flask_app(linked_users())
     counter = count()
     handlers.register_linked_users_create(app)
 
@@ -5367,7 +5365,7 @@ def test_network_error_reported_when_suite_ends_with_failure(ctx, cli, snapshot_
 
 
 def test_stateful_flaky_replay_keeps_network_error(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(linked_users())
+    app = ctx.openapi.make_flask_app(linked_users())
     counter = count()
     handlers.register_linked_users_create(app)
 
@@ -5436,7 +5434,7 @@ def before_generate_case(context, strategy):
 
 @pytest.mark.snapshot(replace_test_cases=False, replace_generated=True)
 def test_stateful_step_rejected_for_unresponsive_operation_is_not_counted(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(linked_users())
+    app = ctx.openapi.make_flask_app(linked_users())
     handlers.register_linked_users_create(app)
 
     @app.route("/users/<int:user_id>")
@@ -5543,7 +5541,7 @@ def test_interrupt_counts_each_operation_once(ctx, cli, workers):
 def test_additional_operations_are_tested(ctx, cli, snapshot_cli):
     file = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
     not_found = {"description": "Not found"}
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/files": {
                 "post": {

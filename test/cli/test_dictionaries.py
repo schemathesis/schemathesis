@@ -32,7 +32,7 @@ ITEMS = {
 
 
 def _items_app(ctx):
-    app, _ = ctx.openapi.make_flask_app(ITEMS)
+    app = ctx.openapi.make_flask_app(ITEMS)
 
     @app.route("/items/<item_id>")
     def get_item(item_id):
@@ -42,7 +42,7 @@ def _items_app(ctx):
 
 
 def test_dictionary_mismatch_warning_for_false_schema(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -74,7 +74,7 @@ def test_dictionary_mismatch_warning_for_false_schema(ctx, cli, snapshot_cli):
 
 
 def test_dictionary_mismatch_warning_with_invalid_parameter_schema_in_another_operation(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             **ITEMS,
             "/broken": {
@@ -127,7 +127,7 @@ def test_no_dictionary_mismatch_warning_when_most_entries_match(ctx, cli):
 
 
 def _id_app(ctx, types):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             f"/{resource}/{{id}}": {
                 "get": {
@@ -180,7 +180,7 @@ def test_type_wide_dictionary_mismatch_reported_once_per_parameter(ctx, cli, sna
         ctx.openapi.parameter("query", "lang", SHORT_CODES),
         ctx.openapi.parameter("query", "region", SHORT_CODES),
     ]
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/books": {"get": {"parameters": parameters, "responses": {"200": {"description": "OK"}}}},
             "/films": {"get": {"parameters": parameters, "responses": {"200": {"description": "OK"}}}},
@@ -237,7 +237,7 @@ def test_examples_phase_fill_missing_uses_examples_phase_dictionaries(ctx, cli):
 
 
 def test_dictionary_for_parameter_referencing_shared_schema(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/reports": {
                 "get": {

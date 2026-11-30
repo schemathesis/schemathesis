@@ -32,7 +32,7 @@ def _collect_query_tokens(schema, *, phase) -> list[str]:
 
 
 def test_drf_detail_envelope_does_not_add_detail_query_parameter(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/api/audio": {
                 "get": {
@@ -91,7 +91,7 @@ def test_stale_example_evicted_after_format_inference_on_query_param(ctx):
 
 
 def test_example_of_rejected_query_parameter_not_sent(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/api/items": {
                 "get": {

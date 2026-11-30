@@ -110,7 +110,7 @@ def test_built_in_image_media_types_send_matching_files(ctx, declared, expected)
 
 
 def test_explicit_example_with_custom_media_type(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/csv": {
                 "post": {

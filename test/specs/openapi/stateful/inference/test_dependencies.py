@@ -9689,7 +9689,7 @@ def test_schema_inference_discovers_state_corruption(cli, snapshot_cli, ctx):
         },
         "required": ["id", "name", "price"],
     }
-    app, schema = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/products": {
                 "post": {
@@ -9815,7 +9815,7 @@ def test_schema_inference_discovers_state_corruption(cli, snapshot_cli, ctx):
 
 
 def test_stateful_discovers_bug_with_no_body_producer_with_explicit_links_mixed_with_others(cli, snapshot_cli, ctx):
-    app, schema = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/sessions": {
                 "post": {
@@ -9921,7 +9921,7 @@ def _customer_order_app(ctx, create_customer_body, create_order):
         "required": ["id", "customer_id", "total"],
     }
 
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/customers": {
                 "post": {
@@ -10016,7 +10016,7 @@ def test_schema_inference_link_extraction_fails_due_to_producer_missing_id(cli, 
         "required": ["id", "name", "price"],
     }
 
-    app, schema = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/products": {
                 "post": {
@@ -10728,7 +10728,7 @@ def test_echoed_update_field_in_dependency_graph(ctx, snapshot_json):
 
 # Only the item GET returns the version, under a different model than creation returns.
 def test_stateful_echoes_version_returned_only_by_item_get(ctx, cli, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -10821,7 +10821,7 @@ def test_stateful_bug_when_link_always_used(cli, snapshot_cli, ctx):
         "required": ["id", "name"],
     }
 
-    app, schema = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -11284,7 +11284,7 @@ def test_inject_links_with_reference_to_components(ctx):
 
 
 def test_paginated_list_links_to_detail_through_identifier(ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/v1/images/": {
                 "get": {
@@ -11463,7 +11463,7 @@ def test_stateful_discovers_bug_with_custom_deserializer(cli, snapshot_cli, ctx)
                 result[line] = None
         return result
 
-    app, schema = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "post": {

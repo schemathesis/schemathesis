@@ -99,7 +99,7 @@ curl -X GET {api.base_url}/api/failure
 
 def test_failure_report_uses_detected_shell(ctx, cli, tmp_path, monkeypatch):
     monkeypatch.setenv("SHELL", "/usr/bin/fish")
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -145,7 +145,7 @@ def test_failure_reported_once_is_one_test_case(ctx, cli, tmp_path):
 
 def test_undeclared_method_fault_belongs_to_declared_operation(ctx, cli, tmp_path):
     # WFC requires every fault to name an operation listed in `endpointIds`.
-    app, _ = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/items", methods=["GET", "TRACE"])
     def items():
@@ -169,7 +169,7 @@ def test_undeclared_method_fault_belongs_to_declared_operation(ctx, cli, tmp_pat
     ids=["missing-credentials", "invalid-credentials"],
 )
 def test_only_anonymous_modifications_are_308(ctx, cli, tmp_path, accepts_anonymous, code):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items/{id}": {
                 "delete": {
@@ -210,7 +210,7 @@ def test_only_anonymous_modifications_are_308(ctx, cli, tmp_path, accepts_anonym
 
 def test_same_failure_on_two_operations_is_two_faults(ctx, cli, tmp_path):
     # WFC identifies a fault by code and context, so the context has to name the operation.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/first": {"get": {"responses": {"200": {"description": "OK"}}}},
             "/second": {"get": {"responses": {"200": {"description": "OK"}}}},
@@ -260,7 +260,7 @@ def test_endpoint_ids_list_declared_operations(ctx, cli, tmp_path):
     ids=["query", "additional-operations"],
 )
 def test_endpoint_ids_list_open_api_3_2_methods(ctx, cli, tmp_path, operation, method):
-    app, _ = ctx.openapi.make_flask_app({"/items": operation}, version="3.2.0")
+    app = ctx.openapi.make_flask_app({"/items": operation}, version="3.2.0")
 
     @app.route("/items", methods=[method])
     def items():
@@ -277,7 +277,7 @@ def test_endpoint_ids_list_open_api_3_2_methods(ctx, cli, tmp_path, operation, m
 
 
 def test_one_case_can_carry_several_faults(ctx, cli, tmp_path):
-    app, _ = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/items")
     def items():
@@ -305,7 +305,7 @@ def test_one_case_can_carry_several_faults(ctx, cli, tmp_path):
 
 
 def test_violations_in_one_response_are_one_fault_per_check(ctx, cli, tmp_path):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {

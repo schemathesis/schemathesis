@@ -37,7 +37,6 @@ from schemathesis.specs.openapi.checks import (
 from test.apps.catalog.openapi import basic, error_feedback
 from test.apps.fragments import handlers
 from test.apps.fragments.schemas import linked_users
-from test.apps.runtime import OpenAPIApp
 from test.utils import EventStream
 
 IS_PYPY = platform.python_implementation() == "PyPy"
@@ -163,7 +162,7 @@ def test_asgi_interactions():
 
 
 def test_wsgi_interactions(ctx):
-    app, _ = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
     received = []
 
     @app.route("/users")
@@ -194,7 +193,7 @@ LARGE_RESPONSE_BODY = json.dumps({"padding": "x" * 2000, "marker": "tail"}).enco
 
 
 def _large_response_schema(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/api/large": {
                 "get": {
@@ -537,7 +536,7 @@ def test_path_parameters_encoding(ctx):
 
 
 def test_path_enum_value_with_slash_is_sent_encoded(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items/{item}": {
                 "get": {
@@ -601,7 +600,7 @@ def test_behavior_source_added_again_on_the_next_run(ctx):
 
 def test_positive_data_acceptance_multipart_binary(ctx, app_runner):
     # `format: binary` fields hold raw bytes the JSON Schema validator cannot accept.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/upload": {
                 "put": {
@@ -859,7 +858,7 @@ def test_max_time_reaches_every_operation(ctx, workers):
 
 
 def _authorization_header_schema(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -1120,7 +1119,7 @@ def test_notes_present_before_the_run_are_not_deleted(ctx, app_runner, phase):
         "required": ["id", "text"],
     }
     note_id = ctx.openapi.parameter("path", "id", {"type": "integer"})
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/notes": {
                 "get": {
@@ -1928,7 +1927,7 @@ def test_max_time_cycles_differ_between_consecutive_seeds(ctx):
 
 
 def _keyed_items_app(ctx):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items/{key}": {
                 "get": {
@@ -2017,7 +2016,7 @@ def test_max_time_stops_reserving_for_a_phase_that_only_skips(ctx):
 
 def test_max_time_keeps_results_that_landed_as_the_budget_ran_out(ctx, app_runner):
     # Workers finish moments apart; the one that lands after the deadline is still work that happened.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/first": {"get": {"responses": {"200": {"description": "OK"}}}},
             "/second": {"get": {"responses": {"200": {"description": "OK"}}}},
@@ -2048,7 +2047,7 @@ def test_max_time_keeps_results_that_landed_as_the_budget_ran_out(ctx, app_runne
 
 def test_max_time_stops_generating_once_the_budget_is_gone(ctx, app_runner):
     # Enumerating an operation the run can no longer test costs the same time as testing it.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/wide": {
                 "get": {
@@ -2137,7 +2136,7 @@ INFERRABLE_LINK_PATHS = {
 
 def test_max_time_reserves_for_stateful_when_links_are_only_inferred(ctx, app_runner):
     # Inference runs when the phase starts, too late for the phases ahead of it to hold time back.
-    app, _ = ctx.openapi.make_flask_app(INFERRABLE_LINK_PATHS)
+    app = ctx.openapi.make_flask_app(INFERRABLE_LINK_PATHS)
 
     @app.route("/users", methods=["POST"])
     def create_user():
@@ -2166,7 +2165,7 @@ def test_max_time_reserves_for_stateful_when_links_are_only_inferred(ctx, app_ru
 )
 def test_links_inferred_from_location_headers(ctx, app_runner, algorithms, expected):
     # The `Location` header of a created resource is the only hint that these two operations chain.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {"post": {"responses": {"201": {"description": "Created"}}}},
             "/users/{userId}": {
@@ -2201,7 +2200,7 @@ def test_links_inferred_from_location_headers(ctx, app_runner, algorithms, expec
 
 def test_stateful_learns_links_from_its_own_location_headers(ctx, app_runner):
     # Only a stateful step reaches an existing user, so only stateful responses carry the child `Location`.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {
                 "post": {
@@ -2297,7 +2296,7 @@ TEAM_ID = 982451653
 )
 def test_links_inferred_from_urls_in_response_bodies(ctx, app_runner, body, status_code, content_type, expected):
     # Hyperlinked APIs (e.g. DRF) expose identifiers only inside URLs in the body.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/teams": {"get": {"responses": {"default": {"description": "OK"}}}},
             "/teams/{pk}": {
@@ -2337,7 +2336,7 @@ def test_links_inferred_from_urls_in_response_bodies(ctx, app_runner, body, stat
 
 
 def test_links_inferred_from_urls_in_response_bodies_after_empty_pages(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/teams": {
                 "get": {
@@ -2390,7 +2389,7 @@ def test_links_inferred_from_urls_in_response_bodies_after_empty_pages(ctx, app_
     ids=["location-header", "body-url"],
 )
 def test_links_inferred_for_path_parameters_with_non_identifier_names(ctx, app_runner, headers, body):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/teams": {"post": {"responses": {"201": {"description": "Created"}}}},
             "/teams/{team-id}": {
@@ -2430,7 +2429,7 @@ def test_links_inferred_for_path_parameters_with_non_identifier_names(ctx, app_r
 
 def test_max_time_reserves_for_stateful_while_links_may_still_appear(ctx, app_runner):
     # Runtime-inferred links only show up once fuzzing has run, so the share has to be held before that.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {"post": {"responses": {"201": {"description": "Created"}}}},
             "/users/{userId}": {
@@ -2467,7 +2466,7 @@ def test_max_time_reserves_for_stateful_while_links_may_still_appear(ctx, app_ru
 
 def test_max_time_stops_reserving_once_stateful_proves_idle(ctx, app_runner):
     # No link ever surfaces, so after one pass the share held for stateful is dead weight.
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/users": {"post": {"responses": {"201": {"description": "Created"}}}},
             "/users/{userId}": {
@@ -2506,7 +2505,7 @@ def test_max_time_stops_reserving_once_stateful_proves_idle(ctx, app_runner):
 
 def test_max_time_stateful_suite_with_no_time_left_is_not_a_pass(ctx, app_runner):
     # A retry that starts with the budget already gone issues no request, so it vouches for nothing.
-    app, _ = ctx.openapi.make_flask_app(linked_users())
+    app = ctx.openapi.make_flask_app(linked_users())
     handlers.register_linked_users_create(app)
 
     @app.route("/users/<int:user_id>")
@@ -2560,7 +2559,7 @@ def test_planted_bug_behind_a_value_only_the_listing_carries(ctx, factory):
 
 
 def test_operation_that_hung_in_earlier_phases_gets_a_shorter_timeout(ctx, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/hang": {
                 "get": {
@@ -2600,7 +2599,7 @@ def test_operation_that_hung_in_earlier_phases_gets_a_shorter_timeout(ctx, app_r
 
 def test_fuzzing_does_not_copy_values_between_fields(ctx):
     field = {"type": "string", "minLength": 6}
-    app, spec = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/notes": {
                 "post": {
@@ -2622,7 +2621,7 @@ def test_fuzzing_does_not_copy_values_between_fields(ctx):
     def notes():
         return flask.jsonify({})
 
-    api = ctx.openapi.serve(OpenAPIApp(spec=spec, server=app))
+    api = ctx.openapi.serve(app)
     # Copies show up only after the first few dozen cases.
     EventStream(
         schemathesis.openapi.from_url(api.schema_url),
@@ -2637,7 +2636,7 @@ def test_fuzzing_does_not_copy_values_between_fields(ctx):
 
 
 def serve_items(ctx):
-    app, spec = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -2652,7 +2651,7 @@ def serve_items(ctx):
     def items():
         return flask.jsonify({})
 
-    return ctx.openapi.serve(OpenAPIApp(spec=spec, server=app))
+    return ctx.openapi.serve(app)
 
 
 def fuzz_items(api, *, max_time=None, deterministic=False):

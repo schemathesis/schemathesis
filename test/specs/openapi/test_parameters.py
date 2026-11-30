@@ -1059,7 +1059,7 @@ def test_request_body_with_boolean_true_schema(ctx, cli, snapshot_cli):
     with pytest.raises((Unsatisfiable, FailedHealthCheck)):
         test_negative()
 
-    app, _ = ctx.openapi.make_flask_app(paths, version="3.1.0")
+    app = ctx.openapi.make_flask_app(paths, version="3.1.0")
 
     @app.route("/payload", methods=["POST"])
     def payload():

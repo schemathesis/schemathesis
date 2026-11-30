@@ -166,7 +166,7 @@ def test_wildcard_deserializer_matches_concrete_media_type(ctx, response_factory
 def test_deserializer_error_in_stateful_phase(ctx, cli, snapshot_cli):
     # Without `response_schema_conformance` the deserializer first runs between stateful suites.
     custom = {"application/vnd.custom": {"schema": {"type": "object"}}}
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {

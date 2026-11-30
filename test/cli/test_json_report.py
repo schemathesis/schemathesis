@@ -116,7 +116,7 @@ def test_report_records_failures(ctx, cli, json_path):
 
 
 def test_valid_rates_count_held_back_oversized_strings_with_other_coverage_cases(ctx, cli, json_path):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/notes": {
                 "post": {
@@ -308,7 +308,7 @@ def test_json_and_fuzz_output_handlers_are_built_in(json_path):
 
 def test_valid_rates_include_skipped_duplicates_across_phases(ctx, cli, json_path):
     calls = []
-    app, _ = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/items")
     def items():

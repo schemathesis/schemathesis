@@ -224,7 +224,7 @@ def test_refusal_from_another_address_is_not_an_outage(operation):
 
 def test_requests_to_an_app_are_never_tracked(ctx):
     # An app is called in-process, so it has no host that could start refusing connections.
-    app, _ = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
     operation = schemathesis.openapi.from_wsgi("/openapi.json", app)["/users"]["GET"]
     monitor = ServerMonitor()
     case = operation.Case()

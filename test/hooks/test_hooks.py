@@ -1060,7 +1060,7 @@ def test_scoped_extensions_free_extension_names(ctx, response_factory):
 
 
 def test_scoped_extensions_do_not_reach_schemas_tested_after_the_scope(ctx):
-    app, _ = ctx.openapi.make_flask_app({"/user": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/user": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/user")
     def user():

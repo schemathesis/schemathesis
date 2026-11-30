@@ -229,7 +229,7 @@ def test_permission_denied(cli, tmp_path, snapshot_cli):
 def test_cli_check_selection_re_enables_check_disabled_in_config(
     ctx, cli, app_runner, tmp_path, monkeypatch, selection
 ):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/api/data": {
                 "get": {
@@ -327,7 +327,7 @@ def test_phase_level_check_disabled(ctx, cli, phase):
 
 
 def test_phase_level_generation_mode(ctx, cli, app_runner):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {

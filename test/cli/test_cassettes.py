@@ -177,7 +177,7 @@ def test_bad_yaml_headers(ctx, cli, cassette_path, hypothesis_max_examples):
 
 
 def test_cassette_uri_with_single_quote(ctx, cli, cassette_path):
-    app, _ = ctx.openapi.make_flask_app({"/api/o'brien": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/o'brien": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/api/o'brien")
     def obrien():
@@ -246,7 +246,7 @@ LARGE_RESPONSE_BODY = json.dumps({"padding": "x" * 2000}).encode()
 
 
 def test_cassettes_mark_truncated_response_body(ctx, cli, cassette_path):
-    app, _ = ctx.openapi.make_flask_app({"/api/large": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/large": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/api/large")
     def large():
@@ -273,7 +273,7 @@ def test_cassettes_mark_truncated_response_body(ctx, cli, cassette_path):
 
 
 def test_har_cookies(ctx, cli, cassette_path):
-    app, _ = ctx.openapi.make_flask_app({"/api/cookies": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/cookies": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/api/cookies")
     def cookies():
@@ -301,7 +301,7 @@ def test_har_cookies(ctx, cli, cassette_path):
 # HAR headers and crash files keep only the first value of a repeated header.
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_reports_sanitize_cookies_and_api_keys_by_name(ctx, cli, tmp_path, snapshot_cli):
-    app, _ = ctx.openapi.make_flask_app(
+    app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
@@ -416,7 +416,7 @@ def test_reports_sanitize_cookies_and_api_keys_by_name(ctx, cli, tmp_path, snaps
 
 
 def test_har_response_mime_type_and_redirect_url(ctx, cli, cassette_path):
-    app, _ = ctx.openapi.make_flask_app({"/api/items": {"post": {"responses": {"201": {"description": "Created"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/items": {"post": {"responses": {"201": {"description": "Created"}}}}})
 
     @app.route("/api/items", methods=["POST"])
     def create():
@@ -442,7 +442,7 @@ def test_har_response_mime_type_and_redirect_url(ctx, cli, cassette_path):
     ids=["latin-1", "unknown-charset"],
 )
 def test_response_body_charset_in_reports(ctx, cli, cassette_path, charset, body, text):
-    app, _ = ctx.openapi.make_flask_app({"/api/text": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/text": {"get": {"responses": {"200": {"description": "OK"}}}}})
 
     @app.route("/api/text")
     def text_body():
