@@ -57,6 +57,8 @@ class HypothesisTestConfig:
     # Whether the `ci` profile Hypothesis loads on its own in CI environments applies; the CLI skips it.
     apply_ci_profile: bool = True
     seed: int | None = None
+    # Seeds a repeat of a deterministic run; unlike `seed`, it applies under `derandomize`.
+    repeat_seed: int | None = None
     override: Override = field(default_factory=Override)
     feedback: FeedbackSources = field(default_factory=FeedbackSources)
     given_args: tuple[GivenInput, ...] = ()
@@ -140,13 +142,11 @@ def create_test(
     if missing_path_parameters is not None:
         MissingPathParameters.set(hypothesis_test, missing_path_parameters)
 
-    # A seed takes precedence over `derandomize`, so deterministic mode gets one only when the user provided it.
-    if (
-        config.seed is not None
-        and (not settings.derandomize or config.project.has_explicit_seed)
-        and not hasattr(test_func, "_hypothesis_internal_use_seed")
-    ):
-        hypothesis_test = hypothesis.seed(config.seed)(hypothesis_test)
+    # A seed takes precedence over `derandomize`, so deterministic mode gets one only when the user provided it
+    # or for a repeat, which would otherwise replay the first pass.
+    seed = config.seed if not settings.derandomize or config.project.has_explicit_seed else config.repeat_seed
+    if seed is not None and not hasattr(test_func, "_hypothesis_internal_use_seed"):
+        hypothesis_test = hypothesis.seed(seed)(hypothesis_test)
 
     setattr(hypothesis_test, SETTINGS_ATTRIBUTE_NAME, settings)
 

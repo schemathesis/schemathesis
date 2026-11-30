@@ -313,6 +313,12 @@ class EngineContext:
         """Cycle seed mixed with the operation label, so operations with identical parameters draw different inputs."""
         return derive_operation_seed(self.cycle_seed, operation.label)
 
+    def repeat_seed(self, operation: APIOperation) -> int | None:
+        """Fixed seed for a repeat of a deterministic run, so it does not replay the first pass."""
+        if self.cycle_index == 0:
+            return None
+        return derive_operation_seed(derive_repeat_seed(0, self.cycle_index), operation.label)
+
     def next_stateful_seed(self) -> int | None:
         """Seed for the next stateful suite; every suite in the run gets its own, cycles included."""
         index = self._stateful_suites
