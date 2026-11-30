@@ -384,18 +384,14 @@ def test_fuzz_operation_weights_producer_higher_than_consumer(ctx):
                 "post": {
                     "operationId": "createUser",
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"id": {"type": "integer"}},
-                                        "required": ["id"],
-                                    }
-                                }
+                        "201": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"id": {"type": "integer"}},
+                                "required": ["id"],
                             },
-                        }
+                            description="Created",
+                        )
                     },
                 }
             },
@@ -990,14 +986,7 @@ def test_fuzz_follows_wildcard_link_with_one_listed_identifier(ctx, app_runner):
             "/users": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {"type": "array", "items": {"$ref": "#/components/schemas/User"}}
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response({"type": "array", "items": {"$ref": "#/components/schemas/User"}})
                     }
                 }
             },

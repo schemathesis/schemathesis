@@ -550,16 +550,12 @@ def test_reused_response_value_names_the_operation_that_returned_it(ctx, cli, tm
     order = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
     app, _ = ctx.openapi.make_flask_app(
         {
-            "/orders": {
-                "post": {
-                    "responses": {"201": {"description": "Created", "content": {"application/json": {"schema": order}}}}
-                }
-            },
+            "/orders": {"post": {"responses": {"201": ctx.openapi.response(order, description="Created")}}},
             "/orders/{id}": {
                 "get": {
                     "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                     "responses": {
-                        "200": {"description": "OK", "content": {"application/json": {"schema": order}}},
+                        "200": ctx.openapi.response(order),
                         "404": {"description": "Not found"},
                     },
                 }

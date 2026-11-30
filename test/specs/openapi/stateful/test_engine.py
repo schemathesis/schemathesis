@@ -1332,17 +1332,13 @@ def test_ensure_resource_availability_after_own_path_post(
                 "post": {
                     "operationId": "removeUser",
                     "responses": {
-                        str(status_code): {
-                            "description": "Removed",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"userId": {"type": "integer"}},
-                                    }
-                                }
+                        str(status_code): ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"userId": {"type": "integer"}},
                             },
-                        }
+                            description="Removed",
+                        )
                     },
                 },
                 "get": {
@@ -1395,17 +1391,13 @@ def test_removal_by_non_delete_verb_suppresses_resource_availability(ctx, app_ru
                         }
                     ),
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"userId": {"type": "integer"}},
-                                    }
-                                }
+                        "201": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"userId": {"type": "integer"}},
                             },
-                        }
+                            description="Created",
+                        )
                     },
                 }
             },
@@ -1562,16 +1554,7 @@ def test_inferred_body_link_sends_a_listed_value(ctx, app_runner, stop_event, me
     check = {"type": "object", "properties": {"language": {"type": "string"}}, "required": ["language"]}
     app, _ = ctx.openapi.make_flask_app(
         {
-            "/languages": {
-                "get": {
-                    "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {"application/json": {"schema": {"type": "array", "items": language}}},
-                        }
-                    }
-                }
-            },
+            "/languages": {"get": {"responses": {"200": ctx.openapi.response({"type": "array", "items": language})}}},
             "/check": {
                 "post": {
                     "requestBody": ctx.openapi.request_body(check, media_type=media_type),
@@ -1633,12 +1616,9 @@ def test_inferred_form_body_link_sends_credentials_from_unique_producer(ctx, app
                 "post": {
                     "operationId": "register",
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {"schema": {"$ref": "#/components/schemas/OAuth2Application"}}
-                            },
-                        }
+                        "201": ctx.openapi.response(
+                            {"$ref": "#/components/schemas/OAuth2Application"}, description="Created"
+                        )
                     },
                 }
             },

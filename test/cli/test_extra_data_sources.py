@@ -607,14 +607,11 @@ def test_pool_survives_unusual_response_bodies(cli, snapshot_cli, ctx, deseriali
                 "post": {
                     "operationId": "createItem",
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/vnd.custom": {
-                                    "schema": _object_schema({"id": {"type": "string"}}, required=["id"])
-                                }
-                            },
-                        }
+                        "201": ctx.openapi.response(
+                            _object_schema({"id": {"type": "string"}}, required=["id"]),
+                            description="Created",
+                            media_type="application/vnd.custom",
+                        )
                     },
                 }
             },
@@ -623,10 +620,9 @@ def test_pool_survives_unusual_response_bodies(cli, snapshot_cli, ctx, deseriali
                     "operationId": "getItem",
                     "parameters": [_path_param("id")],
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {"application/yaml": {"schema": _object_schema({"id": {"type": "string"}})}},
-                        }
+                        "200": ctx.openapi.response(
+                            _object_schema({"id": {"type": "string"}}), media_type="application/yaml"
+                        )
                     },
                 }
             },

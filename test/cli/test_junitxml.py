@@ -265,10 +265,11 @@ def test_binary_response(ctx, cli, app_runner, tmp_path):
             "/binary": {
                 "get": {
                     "responses": {
-                        "default": {
-                            "description": "text",
-                            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
-                        }
+                        "default": ctx.openapi.response(
+                            {"type": "string", "format": "binary"},
+                            description="text",
+                            media_type="application/octet-stream",
+                        )
                     }
                 },
             },

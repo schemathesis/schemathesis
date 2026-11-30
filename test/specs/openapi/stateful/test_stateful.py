@@ -427,14 +427,9 @@ def test_inferred_body_link_picks_from_every_listed_resource(ctx):
                 "get": {
                     "operationId": "listProjects",
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {"type": "array", "items": {"$ref": "#/components/schemas/Project"}}
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {"type": "array", "items": {"$ref": "#/components/schemas/Project"}}
+                        )
                     },
                 }
             },
@@ -522,10 +517,7 @@ def test_link_body_keeps_generated_fields_of_nested_objects_and_array_items(ctx,
         f"Create{path}": {"operationRef": f"#/paths/~1{path[1:]}/post", "requestBody": _EXPLICIT_ITEM_LINKS[path]}
         for path in _ITEM_BODIES
     }
-    group_response = {
-        "description": "Created",
-        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GroupResponse"}}},
-    }
+    group_response = ctx.openapi.response({"$ref": "#/components/schemas/GroupResponse"}, description="Created")
     if explicit:
         group_response["links"] = links
     paths = {"/groups": {"post": {"responses": {"201": group_response}}}}

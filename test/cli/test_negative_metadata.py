@@ -224,19 +224,15 @@ def test_hook_editing_headers_keeps_captured_body_positive(ctx, cli):
                         }
                     ),
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "required": ["id"],
-                                        "additionalProperties": False,
-                                        "properties": {"id": {"type": "string", "format": "uuid"}},
-                                    }
-                                }
+                        "201": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "required": ["id"],
+                                "additionalProperties": False,
+                                "properties": {"id": {"type": "string", "format": "uuid"}},
                             },
-                        },
+                            description="Created",
+                        ),
                         "422": {"description": "Invalid"},
                     },
                 }
@@ -306,21 +302,16 @@ def test_hook_writing_path_identifier_as_string(ctx, cli, replacement, accepted_
             "/users": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "array",
-                                        "items": {
-                                            "type": "object",
-                                            "required": ["id"],
-                                            "properties": {"id": {"type": "integer"}},
-                                        },
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "required": ["id"],
+                                    "properties": {"id": {"type": "integer"}},
+                                },
+                            }
+                        )
                     }
                 }
             },

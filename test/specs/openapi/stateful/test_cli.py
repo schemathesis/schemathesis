@@ -512,18 +512,14 @@ def test_link_requestbody_extraction_fails_when_producer_missing_id(ctx, cli, sn
                         required=None,
                     ),
                     "responses": {
-                        "201": {
-                            "description": "Order created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"id": {"type": "string"}},
-                                        "required": ["id"],
-                                    }
-                                }
+                        "201": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"id": {"type": "string"}},
+                                "required": ["id"],
                             },
-                        }
+                            description="Order created",
+                        )
                     },
                 }
             },
@@ -677,12 +673,7 @@ def test_stateful_link_coverage_with_no_parameters_or_body(cli, snapshot_cli, ct
                 },
                 "get": {
                     "operationId": "getSessions",
-                    "responses": {
-                        "200": {
-                            "description": "List of sessions",
-                            "content": {"application/json": {"schema": sessions_list_schema}},
-                        }
-                    },
+                    "responses": {"200": ctx.openapi.response(sessions_list_schema, description="List of sessions")},
                 },
             },
         }
@@ -862,10 +853,7 @@ def test_nested_path_shared_parameter_propagation(cli, ctx, snapshot_cli, phase)
                         }
                     ),
                     "responses": {
-                        "201": {
-                            "description": "User created",
-                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/User"}}},
-                        },
+                        "201": ctx.openapi.response({"$ref": "#/components/schemas/User"}, description="User created"),
                     },
                 },
             },
@@ -884,10 +872,7 @@ def test_nested_path_shared_parameter_propagation(cli, ctx, snapshot_cli, phase)
                         }
                     ),
                     "responses": {
-                        "201": {
-                            "description": "Post created",
-                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Post"}}},
-                        },
+                        "201": ctx.openapi.response({"$ref": "#/components/schemas/Post"}, description="Post created"),
                         "404": {"description": "User not found"},
                     },
                 },
@@ -900,10 +885,7 @@ def test_nested_path_shared_parameter_propagation(cli, ctx, snapshot_cli, phase)
                 "get": {
                     "operationId": "getPost",
                     "responses": {
-                        "200": {
-                            "description": "Post found",
-                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Post"}}},
-                        },
+                        "200": ctx.openapi.response({"$ref": "#/components/schemas/Post"}, description="Post found"),
                         "404": {"description": "Post not found"},
                         "500": {"description": "Server error"},
                     },
@@ -1054,14 +1036,9 @@ def test_links_from_operations_that_produce_no_resources(ctx, cli, snapshot_cli)
             "/users": {
                 "post": {
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {"type": "object", "properties": {"id": {"type": "integer"}}}
-                                }
-                            },
-                        }
+                        "201": ctx.openapi.response(
+                            {"type": "object", "properties": {"id": {"type": "integer"}}}, description="Created"
+                        )
                     }
                 }
             },
@@ -1246,21 +1223,16 @@ def test_inferred_link_to_templated_path_is_not_reported_as_schema_error(cli, ct
             "/items": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "array",
-                                        "items": {
-                                            "type": "object",
-                                            "properties": {"item_id": {"type": "string"}},
-                                            "required": ["item_id"],
-                                        },
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {"item_id": {"type": "string"}},
+                                    "required": ["item_id"],
+                                },
+                            }
+                        )
                     }
                 }
             },

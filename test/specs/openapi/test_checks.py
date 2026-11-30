@@ -67,7 +67,7 @@ from schemathesis.specs.openapi.checks import (
 )
 from schemathesis.specs.openapi.negative.mutations import Mutation, MutationChannel
 from schemathesis.specs.openapi.validation import _check_discriminator
-from test.utils import EventStream, check_context, make_case, oas3_response, run_given
+from test.utils import EventStream, check_context, make_case, run_given
 
 
 @pytest.mark.parametrize(
@@ -3088,22 +3088,18 @@ def test_negative_data_rejection_reports_form_body_with_undeclared_media_type(ct
         negative_data_rejection(check_context(), case.call(), case)
 
 
-def test_response_schema_conformance_with_unspecified_method(response_factory, sample_raw_schema):
+def test_response_schema_conformance_with_unspecified_method(ctx, response_factory, sample_raw_schema):
     response = response_factory.requests()
     response = Response.from_requests(response, True)
     sample_raw_schema["paths"]["/test"]["post"]["responses"] = {
-        "200": {
-            "description": "Successful response",
-            "content": {
-                "application/json": {
-                    "schema": {
-                        "type": "object",
-                        "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
-                        "required": ["id", "name"],
-                    }
-                }
+        "200": ctx.openapi.response(
+            {
+                "type": "object",
+                "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
+                "required": ["id", "name"],
             },
-        }
+            description="Successful response",
+        )
     }
     schema = schemathesis.openapi.from_dict(sample_raw_schema)
     operation = schema["/test"]["POST"]
@@ -3919,14 +3915,7 @@ def test_response_schema_conformance_with_surrogate_chars_in_response(response_f
     # `json.loads` accepts the lone surrogate `\uDCF3`, which the validator then fails to encode as UTF-8.
     operation = ctx.openapi.load_operation(
         "GET /test",
-        {
-            "responses": {
-                "200": {
-                    "description": "OK",
-                    "content": {"application/json": {"schema": {"type": "string"}}},
-                }
-            }
-        },
+        {"responses": {"200": ctx.openapi.response({"type": "string"})}},
     )
     case = operation.Case()
     response = response_factory.requests(content=b'"\\udcf3"')
@@ -3948,14 +3937,7 @@ def test_response_schema_conformance_with_surrogate_chars_in_response(response_f
 def test_compact_jwt_response_is_not_parsed_as_json(ctx, response_factory):
     operation = ctx.openapi.load_operation(
         "GET /token",
-        {
-            "responses": {
-                "200": {
-                    "description": "OK",
-                    "content": {"application/jwt": {"schema": {"type": "string"}}},
-                }
-            }
-        },
+        {"responses": {"200": ctx.openapi.response({"type": "string"}, media_type="application/jwt")}},
     )
     response = response_factory.requests(content=b"eyJhbGciOiJIUzI1NiJ9.e30.c2ln", content_type="application/jwt")
     response = Response.from_requests(response, True)
@@ -3970,14 +3952,7 @@ def test_response_validation_reports_surrogate_returned_by_deserializer(ctx, res
 
     operation = ctx.openapi.load_operation(
         "GET /test",
-        {
-            "responses": {
-                "200": {
-                    "description": "OK",
-                    "content": {"application/vnd.surrogate": {"schema": {"type": "string"}}},
-                }
-            }
-        },
+        {"responses": {"200": ctx.openapi.response({"type": "string"}, media_type="application/vnd.surrogate")}},
     )
     response = Response.from_requests(
         response_factory.requests(content=b"x", content_type="application/vnd.surrogate"), True
@@ -3990,7 +3965,7 @@ def test_response_validation_reports_surrogate_returned_by_deserializer(ctx, res
 
 def test_response_schema_conformance_reports_malformed_response_media_type(response_factory, ctx):
     operation = ctx.openapi.load_operation(
-        "GET /foo", {"responses": {"200": {"description": "OK", "content": {"text": {"schema": {"type": "object"}}}}}}
+        "GET /foo", {"responses": {"200": ctx.openapi.response({"type": "object"}, media_type="text")}}
     )
     case = operation.Case()
     response = response_factory.requests(content=b'{"a": 1}', content_type="text")
@@ -4043,9 +4018,7 @@ def _operation_with_ref_sibling_response(ctx, version, sibling):
         }
         schema = ctx.openapi.load_schema({"/x": {"get": definition}}, version=version, definitions={"Base": base})
     else:
-        definition = {
-            "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": reference}}}}
-        }
+        definition = {"responses": {"200": ctx.openapi.response(reference)}}
         schema = ctx.openapi.load_schema(
             {"/x": {"get": definition}}, version=version, components={"schemas": {"Base": base}}
         )
@@ -4092,14 +4065,8 @@ def test_response_schema_conformance_names_matched_response(ctx, response_factor
         "GET /test",
         {
             "responses": {
-                "200": {
-                    "description": "OK",
-                    "content": {"application/json": {"schema": {"properties": {"code": {"type": "string"}}}}},
-                },
-                response_key: {
-                    "description": "Error",
-                    "content": {"application/json": {"schema": {"properties": {"code": {"type": "integer"}}}}},
-                },
+                "200": ctx.openapi.response({"properties": {"code": {"type": "string"}}}),
+                response_key: ctx.openapi.response({"properties": {"code": {"type": "integer"}}}, description="Error"),
             }
         },
     )
@@ -4145,17 +4112,12 @@ def test_response_schema_conformance_forbidden_property_message(ctx, response_fa
         "GET /test",
         {
             "responses": {
-                "200": {
-                    "description": "OK",
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "properties": {"secret": {"type": "string", "writeOnly": True}},
-                            }
-                        }
-                    },
-                }
+                "200": ctx.openapi.response(
+                    {
+                        "type": "object",
+                        "properties": {"secret": {"type": "string", "writeOnly": True}},
+                    }
+                )
             }
         },
     )
@@ -4250,14 +4212,7 @@ def test_response_schema_conformance_accepts_missing_nested_write_only_property(
 def test_response_schema_conformance_reports_boolean_branch_rejection(ctx, response_factory):
     operation = ctx.openapi.load_operation(
         "GET /test",
-        {
-            "responses": {
-                "200": {
-                    "description": "OK",
-                    "content": {"application/json": {"schema": {"allOf": [{"type": "object"}, False]}}},
-                }
-            }
-        },
+        {"responses": {"200": ctx.openapi.response({"allOf": [{"type": "object"}, False]})}},
         version="3.1.0",
     )
     case = operation.Case()
@@ -4477,7 +4432,7 @@ def test_response_schema_conformance_resolves_references_inside_embedded_resourc
     # A reference inside a schema that declares `$id` resolves against that schema, falling back to the document.
     operation = ctx.openapi.load_operation(
         "GET /items",
-        {"responses": {"200": {"description": "OK", "content": {"application/json": {"schema": schema}}}}},
+        {"responses": {"200": ctx.openapi.response(schema)}},
         version=version,
         components={"schemas": schemas},
     )
@@ -4500,7 +4455,7 @@ def test_response_schema_conformance_names_negated_reference(ctx, response_facto
         response = {"description": "OK", "schema": schema}
         components = {"definitions": {"Tag": {"type": "string"}}}
     else:
-        response = {"description": "OK", "content": {"application/json": {"schema": schema}}}
+        response = ctx.openapi.response(schema)
         components = {"components": {"schemas": {"Tag": {"type": "string"}}}}
     operation = ctx.openapi.load_operation(
         "GET /items", {"responses": {"200": response}}, version=version, **components
@@ -4535,11 +4490,7 @@ def test_response_schema_conformance_follows_relative_id_in_document_loaded_from
         "properties": {"id": {"type": "integer"}, "children": {"type": "array", "items": {"$ref": reference}}},
     }
     raw_schema = ctx.openapi.build_schema(
-        {
-            "/items": {
-                "get": {"responses": {"200": {"description": "OK", "content": {"application/json": {"schema": tree}}}}}
-            }
-        },
+        {"/items": {"get": {"responses": {"200": ctx.openapi.response(tree)}}}},
         version="3.1.0",
     )
     (tmp_path / "openapi.json").write_text(json.dumps(raw_schema))
@@ -4560,23 +4511,18 @@ def _discriminator_schema(ctx, *, discriminator, version="3.0.2"):
             "/pets": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "anyOf": [
-                                            {"$ref": "#/components/schemas/Cat"},
-                                            {"$ref": "#/components/schemas/Dog"},
-                                            {"$ref": "#/components/schemas/Bird"},
-                                            {"$ref": "#/components/schemas/Feline"},
-                                            {"$ref": "#/components/schemas/Lion"},
-                                        ],
-                                        "discriminator": discriminator,
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "anyOf": [
+                                    {"$ref": "#/components/schemas/Cat"},
+                                    {"$ref": "#/components/schemas/Dog"},
+                                    {"$ref": "#/components/schemas/Bird"},
+                                    {"$ref": "#/components/schemas/Feline"},
+                                    {"$ref": "#/components/schemas/Lion"},
+                                ],
+                                "discriminator": discriminator,
+                            }
+                        )
                     }
                 }
             }
@@ -4681,7 +4627,7 @@ def test_response_schema_conformance_discriminator(ctx, response_factory, body, 
         assert response_schema_conformance(_CHECK_CTX, response, case) is None
 
 
-def test_response_schema_conformance_discriminator_whole_file_ref(tmp_path, response_factory):
+def test_response_schema_conformance_discriminator_whole_file_ref(ctx, tmp_path, response_factory):
     (tmp_path / "cat.json").write_text(
         json.dumps(
             {
@@ -4700,20 +4646,15 @@ def test_response_schema_conformance_discriminator_whole_file_ref(tmp_path, resp
                     "/pets": {
                         "get": {
                             "responses": {
-                                "200": {
-                                    "description": "OK",
-                                    "content": {
-                                        "application/json": {
-                                            "schema": {
-                                                "anyOf": [
-                                                    {"$ref": "cat.json"},
-                                                    {"$ref": "#/components/schemas/Dog"},
-                                                ],
-                                                "discriminator": {"propertyName": "petType"},
-                                            }
-                                        }
-                                    },
-                                }
+                                "200": ctx.openapi.response(
+                                    {
+                                        "anyOf": [
+                                            {"$ref": "cat.json"},
+                                            {"$ref": "#/components/schemas/Dog"},
+                                        ],
+                                        "discriminator": {"propertyName": "petType"},
+                                    }
+                                )
                             }
                         }
                     }
@@ -4745,20 +4686,15 @@ def test_response_schema_conformance_discriminator_ignores_nameless_reference(ct
         "GET /pets",
         {
             "responses": {
-                "200": {
-                    "description": "OK",
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "anyOf": [
-                                    {"$ref": "https://example.invalid/"},
-                                    {"$ref": "#/components/schemas/Dog"},
-                                ],
-                                "discriminator": {"propertyName": "petType"},
-                            }
-                        }
-                    },
-                }
+                "200": ctx.openapi.response(
+                    {
+                        "anyOf": [
+                            {"$ref": "https://example.invalid/"},
+                            {"$ref": "#/components/schemas/Dog"},
+                        ],
+                        "discriminator": {"propertyName": "petType"},
+                    }
+                )
             }
         },
         version="3.1.0",
@@ -4798,7 +4734,7 @@ LEGACY_INTEGER_TUPLE = {"type": "array", "items": [{"type": "integer"}]}
 def test_response_schema_conformance_tuple_arrays(ctx, response_factory, version, schema, body, instance_path):
     operation = ctx.openapi.load_operation(
         "GET /items",
-        {"responses": {"200": {"description": "OK", "content": {"application/json": {"schema": schema}}}}},
+        {"responses": {"200": ctx.openapi.response(schema)}},
         version=version,
     )
     response = response_factory.requests(content=json.dumps(body).encode())
@@ -5033,20 +4969,15 @@ def test_response_schema_conformance_discriminator_boolean_schema(ctx, response_
         "GET /pets",
         {
             "responses": {
-                "200": {
-                    "description": "OK",
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "anyOf": [
-                                    {"$ref": "#/components/schemas/Cat"},
-                                    True,
-                                ],
-                                "discriminator": {"propertyName": "petType"},
-                            }
-                        }
-                    },
-                }
+                "200": ctx.openapi.response(
+                    {
+                        "anyOf": [
+                            {"$ref": "#/components/schemas/Cat"},
+                            True,
+                        ],
+                        "discriminator": {"propertyName": "petType"},
+                    }
+                )
             }
         },
         version="3.1.0",
@@ -5178,7 +5109,7 @@ def test_response_schema_conformance_discriminator_nested(
 ):
     operation = ctx.openapi.load_operation(
         "GET /pets",
-        {"responses": {"200": {"description": "OK", "content": {"application/json": {"schema": response_schema}}}}},
+        {"responses": {"200": ctx.openapi.response(response_schema)}},
         version=version,
         components={
             "schemas": {
@@ -5213,20 +5144,15 @@ def test_response_schema_conformance_discriminator_walk_handles_shared_recursive
         "GET /pets",
         {
             "responses": {
-                "200": {
-                    "description": "OK",
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "properties": {
-                                    "first": {"$ref": "#/components/schemas/Node"},
-                                    "second": {"$ref": "#/components/schemas/Node"},
-                                },
-                            }
-                        }
-                    },
-                }
+                "200": ctx.openapi.response(
+                    {
+                        "type": "object",
+                        "properties": {
+                            "first": {"$ref": "#/components/schemas/Node"},
+                            "second": {"$ref": "#/components/schemas/Node"},
+                        },
+                    }
+                )
             }
         },
         version="3.1.0",
@@ -5260,26 +5186,21 @@ def test_response_schema_conformance_discriminator_walk_ignores_non_object_items
         "GET /pets",
         {
             "responses": {
-                "200": {
-                    "description": "OK",
-                    "content": {
-                        "application/json": {
-                            "schema": {
+                "200": ctx.openapi.response(
+                    {
+                        "type": "object",
+                        "properties": {
+                            "values": {"type": "array", **array_schema},
+                            "pet": {
                                 "type": "object",
-                                "properties": {
-                                    "values": {"type": "array", **array_schema},
-                                    "pet": {
-                                        "type": "object",
-                                        "discriminator": {
-                                            "propertyName": "kind",
-                                            "mapping": {"cat": "#/components/schemas/Cat"},
-                                        },
-                                    },
+                                "discriminator": {
+                                    "propertyName": "kind",
+                                    "mapping": {"cat": "#/components/schemas/Cat"},
                                 },
-                            }
-                        }
-                    },
-                }
+                            },
+                        },
+                    }
+                )
             }
         },
         version="3.1.0",
@@ -5302,14 +5223,7 @@ def test_response_schema_conformance_keeps_large_instance_when_truncation_is_dis
     value = "x" * 200
     operation = ctx.openapi.load_operation(
         "GET /value",
-        {
-            "responses": {
-                "200": {
-                    "description": "OK",
-                    "content": {"application/json": {"schema": {"type": "string", "maxLength": 1}}},
-                }
-            }
-        },
+        {"responses": {"200": ctx.openapi.response({"type": "string", "maxLength": 1})}},
         config=SchemathesisConfig.from_dict({"output": {"truncation": {"enabled": False}}}),
     )
     response = Response.from_requests(response_factory.requests(content=json.dumps(value).encode()), True)
@@ -5319,7 +5233,7 @@ def test_response_schema_conformance_keeps_large_instance_when_truncation_is_dis
     assert exc_info.value.validation_message == f'"{value}" is longer than 1 character'
 
 
-def test_response_schema_conformance_discriminator_with_file_branches(tmp_path, response_factory):
+def test_response_schema_conformance_discriminator_with_file_branches(ctx, tmp_path, response_factory):
     pet = json.dumps({"type": "object", "properties": {"petType": {"type": "string"}}})
     (tmp_path / "cat.json").write_text(pet)
     (tmp_path / "bird.json").write_text(pet)
@@ -5333,21 +5247,16 @@ def test_response_schema_conformance_discriminator_with_file_branches(tmp_path, 
                     "/pets": {
                         "get": {
                             "responses": {
-                                "200": {
-                                    "description": "OK",
-                                    "content": {
-                                        "application/json": {
-                                            "schema": {
-                                                "anyOf": [
-                                                    {"$ref": "cat.json"},
-                                                    {"$ref": "bird.json#"},
-                                                    {"$ref": "#/components/schemas/Dog"},
-                                                ],
-                                                "discriminator": {"propertyName": "petType"},
-                                            }
-                                        }
-                                    },
-                                }
+                                "200": ctx.openapi.response(
+                                    {
+                                        "anyOf": [
+                                            {"$ref": "cat.json"},
+                                            {"$ref": "bird.json#"},
+                                            {"$ref": "#/components/schemas/Dog"},
+                                        ],
+                                        "discriminator": {"propertyName": "petType"},
+                                    }
+                                )
                             }
                         }
                     }
@@ -6419,12 +6328,7 @@ def test_shared_response_reference_shares_one_validator(ctx):
         },
         components={
             "schemas": {"Item": ITEM},
-            "responses": {
-                "Ok": {
-                    "description": "OK",
-                    "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Item"}}},
-                }
-            },
+            "responses": {"Ok": ctx.openapi.response({"$ref": "#/components/schemas/Item"})},
         },
     )
 
@@ -6475,7 +6379,7 @@ def test_same_response_schema_text_in_two_documents_does_not_share_a_validator(c
         "/b": {"get": {"responses": {"200": {"$ref": "./second/responses.json#/Ok"}}}},
     }
     schema_path = ctx.openapi.write_schema(paths)
-    ok = {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/Item"}}}}
+    ok = ctx.openapi.response({"$ref": "#/Item"})
     ctx.makefile({"Ok": ok, "Item": ITEM}, filename="responses", parent="first")
     ctx.makefile({"Ok": ok, "Item": {"type": "string"}}, filename="responses", parent="second")
     schema = schemathesis.openapi.from_path(str(schema_path))
@@ -6572,7 +6476,7 @@ def test_draft4_response_rejects_invalid_supplemental_format(ctx, response_facto
 
 
 def _oas3_definition(schema, *, status="default", description="text", media_type="application/json"):
-    return {"responses": {status: oas3_response(schema, description=description, media_type=media_type)}}
+    return {"responses": {status: {"description": description, "content": {media_type: {"schema": schema}}}}}
 
 
 def _swagger_definition(schema, *, status="default", description="text"):
@@ -6686,7 +6590,7 @@ def test_content_type_conformance_default_response(ctx, response_factory, conten
         "paths": {
             "/users": {
                 "get": {
-                    "responses": {"default": {"description": "OK", "content": {"application/json": {"schema": {}}}}},
+                    "responses": {"default": ctx.openapi.response({})},
                 }
             }
         },
@@ -6706,7 +6610,7 @@ def test_malformed_content_type(ctx, schema_media_type, response_media_type, res
         "paths": {
             "/users": {
                 "get": {
-                    "responses": {"default": {"description": "OK", "content": {schema_media_type: {"schema": {}}}}},
+                    "responses": {"default": ctx.openapi.response({}, media_type=schema_media_type)},
                 }
             }
         },
@@ -6732,7 +6636,7 @@ def test_content_type_conformance_another_status_code(ctx, response_factory):
         "paths": {
             "/users": {
                 "get": {
-                    "responses": {"400": {"description": "Error", "content": {"application/json": {"schema": {}}}}},
+                    "responses": {"400": ctx.openapi.response({}, description="Error")},
                 }
             }
         },
@@ -6756,7 +6660,7 @@ def test_content_type_wildcards(ctx, content_type, is_error, response_factory):
         {
             "/users": {
                 "get": {
-                    "responses": {"200": {"description": "Error", "content": {content_type: {"schema": {}}}}},
+                    "responses": {"200": ctx.openapi.response({}, description="Error", media_type=content_type)},
                 }
             }
         }
@@ -6959,11 +6863,22 @@ Value:
         ),
         (
             b'{"success": true}',
-            {"responses": {"default": oas3_response(SUCCESS_SCHEMA)}},
+            {
+                "responses": {
+                    "default": {"description": "text", "content": {"application/json": {"schema": SUCCESS_SCHEMA}}}
+                }
+            },
         ),
         (
             b'{"value": "2017-07-21"}',
-            {"responses": {"default": oas3_response(STRING_FORMAT_SCHEMA)}},
+            {
+                "responses": {
+                    "default": {
+                        "description": "text",
+                        "content": {"application/json": {"schema": STRING_FORMAT_SCHEMA}},
+                    }
+                }
+            },
         ),
     ],
 )
@@ -7033,17 +6948,13 @@ def test_response_schema_conformance_invalid_properties(ctx, openapi_30, respons
         openapi_30,
         {
             "responses": {
-                "default": {
-                    "description": "text",
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                # Seen in real-life schema
-                                "properties": "ABC",
-                            }
-                        }
+                "default": ctx.openapi.response(
+                    {
+                        # Seen in real-life schema
+                        "properties": "ABC",
                     },
-                }
+                    description="text",
+                )
             }
         },
     )
@@ -7623,12 +7534,7 @@ def test_header_conformance_no_headers_defined(ctx, response_factory):
         {
             "/data": {
                 "get": {
-                    "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {"application/json": {"schema": {"type": "object"}}},
-                        }
-                    },
+                    "responses": {"200": ctx.openapi.response({"type": "object"})},
                 }
             },
         }
@@ -7792,21 +7698,16 @@ def test_response_schema_conformance_reports_all_errors(ctx, response_factory):
             "/data": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {
-                                            "id": {"type": "integer"},
-                                            "name": {"type": "string"},
-                                        },
-                                        "required": ["id", "name"],
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "id": {"type": "integer"},
+                                    "name": {"type": "string"},
+                                },
+                                "required": ["id", "name"],
+                            }
+                        )
                     }
                 }
             }
@@ -7832,17 +7733,12 @@ def test_response_schema_conformance_deduplicates_same_schema_path(ctx, response
             "/data": {
                 "get": {
                     "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "array",
-                                        "items": {"type": "string"},
-                                    }
-                                }
-                            },
-                        }
+                        "200": ctx.openapi.response(
+                            {
+                                "type": "array",
+                                "items": {"type": "string"},
+                            }
+                        )
                     }
                 }
             }

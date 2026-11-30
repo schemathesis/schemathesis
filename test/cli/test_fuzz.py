@@ -739,18 +739,14 @@ def test_fuzz_chains_post_with_get_via_link(cli, app_runner, ctx, snapshot_cli):
             "post": {
                 "operationId": "createProduct",
                 "responses": {
-                    "201": {
-                        "description": "Created",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["productId"],
-                                    "properties": {"productId": {"type": "string"}},
-                                }
-                            }
+                    "201": ctx.openapi.response(
+                        {
+                            "type": "object",
+                            "required": ["productId"],
+                            "properties": {"productId": {"type": "string"}},
                         },
-                    }
+                        description="Created",
+                    )
                 },
             }
         },

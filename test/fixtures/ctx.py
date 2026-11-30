@@ -428,6 +428,9 @@ class OpenApiContext:
     def make_permissive_flask_app(self, schema: dict[str, Any]) -> Flask:
         return builders.make_permissive_flask_app(schema)
 
+    def response(self, schema, *, description: str = "OK", media_type: str = "application/json") -> dict[str, Any]:
+        return {"description": description, "content": {media_type: {"schema": schema}}}
+
 
 @dataclass
 class Context:

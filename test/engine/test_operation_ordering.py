@@ -242,18 +242,14 @@ def test_operation_with_unresolvable_ref_is_still_dispatched(ctx):
             "/users": {
                 "post": {
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"userId": {"type": "string"}},
-                                        "required": ["userId"],
-                                    }
-                                }
+                        "201": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"userId": {"type": "string"}},
+                                "required": ["userId"],
                             },
-                        }
+                            description="Created",
+                        )
                     },
                 }
             },
@@ -263,16 +259,7 @@ def test_operation_with_unresolvable_ref_is_still_dispatched(ctx):
                     "responses": {"200": {"description": "OK"}},
                 }
             },
-            "/processes": {
-                "get": {
-                    "responses": {
-                        "200": {
-                            "description": "OK",
-                            "content": {"application/json": {"schema": {"$ref": "./nonexistent.yaml#/Foo"}}},
-                        }
-                    }
-                }
-            },
+            "/processes": {"get": {"responses": {"200": ctx.openapi.response({"$ref": "./nonexistent.yaml#/Foo"})}}},
         }
     )
 
@@ -296,18 +283,14 @@ def test_layered_run_reports_operations_with_schema_errors(ctx, app_runner):
             "/users": {
                 "post": {
                     "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"userId": {"type": "string"}},
-                                        "required": ["userId"],
-                                    }
-                                }
+                        "201": ctx.openapi.response(
+                            {
+                                "type": "object",
+                                "properties": {"userId": {"type": "string"}},
+                                "required": ["userId"],
                             },
-                        }
+                            description="Created",
+                        )
                     }
                 }
             },

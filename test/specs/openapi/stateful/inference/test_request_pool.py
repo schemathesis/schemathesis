@@ -147,18 +147,14 @@ def test_request_pool_serializes_array_path_parameters(cli, snapshot_cli, ctx):
             "post": {
                 "operationId": "createItem",
                 "responses": {
-                    "201": {
-                        "description": "Created",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "required": ["id"],
-                                    "properties": {"id": {"type": "array", "items": {"type": "string"}}},
-                                }
-                            }
+                    "201": ctx.openapi.response(
+                        {
+                            "type": "object",
+                            "required": ["id"],
+                            "properties": {"id": {"type": "array", "items": {"type": "string"}}},
                         },
-                    }
+                        description="Created",
+                    )
                 },
             }
         },
