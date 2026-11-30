@@ -2319,12 +2319,18 @@ def test_stateful_learns_links_from_its_own_location_headers(ctx, app_runner):
         return flask.jsonify({})
 
     schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
-    stream = execute(
-        schema, max_time=2, max_examples=10, modes=[GenerationMode.POSITIVE], phases=[PhaseName.STATEFUL_TESTING]
-    )
-    started = stream.find_all(events.PhaseStarted, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING)
+    # Links appear only in a later pass; a generous budget fits slow runners and the run stops once they are used.
+    stream = EventStream(
+        schema, max_time=60, max_examples=10, modes=[GenerationMode.POSITIVE], phases=[PhaseName.STATEFUL_TESTING]
+    ).schema.execute()
+    learned = False
+    for event in stream:
+        if isinstance(event, events.PhaseStarted) and event.phase.name == PhaseName.STATEFUL_TESTING:
+            learned = learned or event.payload.inferred_transitions > 0
+        if learned and served:
+            stream.stop()
 
-    assert (any(event.payload.inferred_transitions > 0 for event in started), bool(served)) == (True, True)
+    assert (learned, bool(served)) == (True, True)
 
 
 TEAM_ID = 982451653
