@@ -387,16 +387,20 @@ def _body_negation_becomes_valid_after_serialization(response: Response, case: C
 
 
 def _is_unnamed_form_body(case: Case) -> bool:
-    """Whether a `multipart/form-data` body has no named fields to send, e.g. a top-level array."""
+    """Whether a form body has no named fields to send, e.g. a top-level array."""
     # Bytes go out verbatim and may already be a complete form.
     if case.body is NOT_SET or isinstance(case.body, (dict, bytes)) or case.media_type is None:
         return False
+    if media_types.is_form_urlencoded(case.media_type):
+        # Text goes out verbatim as an encoded form.
+        return not isinstance(case.body, str)
     return media_types.parse(case.media_type) == ("multipart", "form-data")
 
 
 def _unnamed_form_body_is_valid_as_sent(case: Case, media_type: str) -> bool:
-    """Whether a form body without named fields satisfies its schema as the empty form a server reads from it."""
-    if not _is_unnamed_form_body(case):
+    """Whether a multipart body without named fields satisfies its schema as the empty form a server reads from it."""
+    # A urlencoded body goes out as text, read from the fields it holds.
+    if media_types.is_form_urlencoded(media_type) or not _is_unnamed_form_body(case):
         return False
     body = case.operation.get_body_for_media_type(media_type)
     if body is None:
@@ -431,16 +435,19 @@ def _parts_body_is_valid_as_sent(response: Response, case: Case, media_type: str
 def _form_body_is_valid_as_sent(response: Response, case: Case, media_type: str) -> bool:
     """Whether a form body satisfies its schema as the server reads the fields sent."""
     body = case.body
+    # Urlencoded names round-trip exactly, while multipart escapes some characters in part names.
+    is_urlencoded = media_types.is_form_urlencoded(media_type)
     if not isinstance(body, dict):
-        return False
+        # A non-object urlencoded body goes out as text a server reads as fields, e.g. `[]` as one empty field.
+        if not (is_urlencoded and _is_unnamed_form_body(case)):
+            return False
+        body = {}
     fields = _sent_form_fields(response, media_type)
     if fields is None:
         return False
     alternative = case.operation.get_body_for_media_type(media_type)
     if alternative is None:
         return False
-    # Urlencoded names round-trip exactly, while multipart escapes some characters in part names.
-    is_urlencoded = media_types.is_form_urlencoded(media_type)
     try:
         validator_cls = _get_openapi_schema(case).adapter.jsonschema_validator_cls
         validator = make_validator(alternative.optimized_schema, validator_cls)

@@ -19,6 +19,7 @@
 - False positive `positive_data_acceptance` for nullable fields in form bodies, sent as the text `null`.
 - False positive `positive_data_acceptance` for nullable path parameters, sent as the text `null`.
 - `generation.dictionaries` substituting values far more often than their configured `probability`.
+- False positive `positive_data_acceptance` and `negative_data_rejection` for non-object `application/x-www-form-urlencoded` bodies.
 - `--generation-deterministic` with `--max-time` sending the same fuzzing inputs on every pass.
 - `before_generate_*` hooks receiving internal wrapper objects in negative mode or with `generation.dictionaries`.
 
