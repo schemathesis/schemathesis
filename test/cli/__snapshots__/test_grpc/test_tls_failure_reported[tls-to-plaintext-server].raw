@@ -20,7 +20,7 @@ Network Error
 
 Connection failed
 
-    TLS handshake with 127.0.0.1 failed: failed to connect to all addresses; last error: UNKNOWN: ipv4:127.0.0.1: Tls handshake failed (TSI_PROTOCOL_FAILURE): SSL_ERROR_SSL: error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER: Invalid certificate verification context: OK
+    TLS handshake with 127.0.0.1 failed: failed to connect to all addresses; last error: UNKNOWN: ipv4:127.0.0.1: Tls handshake failed (TSI_PROTOCOL_FAILURE): SSL_ERROR_SSL: error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER: OK
 
 Need more help?
     Join our Discord server: https://discord.gg/R9ASRAmHnA

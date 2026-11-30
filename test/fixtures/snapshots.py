@@ -537,6 +537,8 @@ def normalize_connection_errors(data: str) -> str:
         .replace("Cannot connect to proxy.", "Unable to connect to proxy")
         # gRPC on Windows names a connection closed by the server differently.
         .replace("End of TCP stream", "Socket closed")
+        # gRPC before 1.86 appends the certificate check state to a failed TLS handshake.
+        .replace(": Invalid certificate verification context: OK", ": OK")
     )
     data = data.replace(
         "No connection could be made because the target machine actively refused it", "Connection refused"
