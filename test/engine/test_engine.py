@@ -2697,3 +2697,38 @@ def test_deterministic_fuzzing_sends_new_inputs_in_every_turn(ctx):
         for event in fuzzing_turns(api, 3, deterministic=True)
     ]
     assert len(set(turns)) == 3
+
+
+def test_fuzzing_sends_values_suggested_after_responses_started_to_repeat(ctx):
+    app, spec = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        }
+    )
+
+    @app.route("/items")
+    def items():
+        if flask.request.args.get("key") == "987654":
+            return flask.jsonify({"detail": "planted"}), 500
+        return flask.jsonify({})
+
+    api = ctx.openapi.serve(OpenAPIApp(spec=spec, server=app))
+    schema = schemathesis.openapi.from_url(api.schema_url)
+    calls = []
+
+    # Like an application reporting what it compared the input with, just before responses count as repeating.
+    @schema.hook
+    def after_call(context, case, response):
+        calls.append(case)
+        if len(calls) == 30:
+            context.suggest({"const": 987654}, parameter="query.key")
+
+    stream = EventStream(
+        schema, phases=[PhaseName.FUZZING], modes=[GenerationMode.POSITIVE], max_examples=100, seed=1
+    ).execute()
+    assert [event.status for event in stream.find_all(events.ScenarioFinished)] == [Status.FAILURE]

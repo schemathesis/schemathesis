@@ -73,10 +73,13 @@ MAX_REPEATING_RESPONSES = 30
 
 
 def _responses_repeat(ctx: EngineContext, scenario: Scenario) -> bool:
-    return (
-        scenario.phase == PhaseName.FUZZING
-        and ctx.behaviors.repeating(scenario.operation.label) >= MAX_REPEATING_RESPONSES
-    )
+    if scenario.phase != PhaseName.FUZZING:
+        return False
+    label = scenario.operation.label
+    # Suggested values need many draws to reach what they point at, however alike the responses look.
+    if scenario.operation.schema.suggestions.parameters(label):
+        return False
+    return ctx.behaviors.repeating(label) >= MAX_REPEATING_RESPONSES
 
 
 def run_one_case(
