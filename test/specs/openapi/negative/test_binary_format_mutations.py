@@ -49,7 +49,6 @@ def test_binary_format_negative_mutations(ctx, encoding):
                 "content": {"multipart/form-data": content},
                 "required": True,
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -77,7 +76,6 @@ def test_binary_format_negative_mutations_with_multiple_content_types(ctx):
                 },
                 "required": True,
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -102,7 +100,6 @@ def test_negative_body_is_invalid_against_real_schema_when_only_field_is_optiona
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     real_validator = make_validator(operation.body[0].optimized_schema, jsonschema_rs.Draft4Validator)
@@ -125,7 +122,6 @@ def test_custom_media_type_raw_binary_body_in_negative_mode(ctx):
                 "content": {"application/x-tar": {"schema": {"type": "string", "format": "binary"}}},
                 "required": True,
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.0.3",
     )

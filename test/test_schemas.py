@@ -59,7 +59,6 @@ def test_reference_in_path(ctx):
         "GET /{key}",
         {
             "parameters": [{"$ref": "#/components/parameters/PathParameter"}],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.0.0",
         servers=[{"url": "http://localhost/api"}],

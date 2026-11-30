@@ -896,7 +896,6 @@ def test_openapi_31_legacy_exclusive_bounds_in_negative_generation(ctx):
                 "required": True,
                 "content": {"application/json": {"schema": {"type": "number", "minimum": 0, "exclusiveMinimum": True}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -962,7 +961,6 @@ def test_openapi_31_prefix_items_body_negative_generation(ctx):
                     }
                 }
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -977,7 +975,6 @@ def test_negative_json_sequence_body_reads_as_an_invalid_stream(ctx):
         "POST /items",
         {
             "requestBody": {"required": True, "content": {"application/jsonl": {"itemSchema": {"type": "integer"}}}},
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.2.0",
     )
@@ -1005,7 +1002,6 @@ def test_json_sequence_body_is_negatable_only_with_violations_on_the_wire(ctx, v
         "POST /items",
         {
             "requestBody": {"required": True, "content": {"application/jsonl": media_type_object}},
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
     )
@@ -1120,9 +1116,7 @@ def test_negative_parameter_value_is_invalid_as_sent(ctx, version, location, par
     if allow_empty_value:
         parameter["allowEmptyValue"] = True
     path = "/items/{value}" if location == ParameterLocation.PATH else "/items"
-    operation = ctx.openapi.load_operation(
-        f"GET {path}", {"parameters": [parameter], "responses": {"200": {"description": "OK"}}}, version=version
-    )
+    operation = ctx.openapi.load_operation(f"GET {path}", {"parameters": [parameter]}, version=version)
     validator = make_validator(
         operation.get_parameter_set(location).items[0].validation_schema,
         operation.schema.adapter.jsonschema_validator_cls,
@@ -1159,7 +1153,6 @@ def test_negative_parameter_behind_reference_is_invalid_as_sent(ctx, location, p
         "GET /items",
         {
             "parameters": [{"name": "value", "in": location, "required": True, "schema": parameter_schema}],
-            "responses": {"200": {"description": "OK"}},
         },
         # `pattern` applies once a mutation turns the integer into a string, so most such strings spell an integer.
         components={
@@ -1211,7 +1204,6 @@ def test_negative_query_does_not_negate_annotation_keywords(ctx):
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -1243,7 +1235,6 @@ def test_negative_body_property_is_invalid_against_one_of_siblings(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     validator = make_validator(property_schema, operation.schema.adapter.jsonschema_validator_cls)
@@ -1289,7 +1280,6 @@ def test_boolean_not_in_negative_body_schema(ctx, body_schema, negated):
                 "required": True,
                 "content": {"application/json": {"schema": body_schema}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -1559,7 +1549,6 @@ def test_negative_body_never_validates_against_its_own_schema(ctx):
                 "required": True,
                 "content": {"application/json": {"schema": body_schema}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     validator = jsonschema_rs.validator_for(body_schema)
@@ -1588,7 +1577,6 @@ def test_negative_format_generates_invalid_values(ctx):
             "parameters": [
                 {"name": "id", "in": "path", "required": True, "schema": {"type": "string", "format": "uuid"}}
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     invalid_uuid_found = False
@@ -1620,7 +1608,6 @@ def test_negative_custom_format_generates_invalid_values(ctx):
             "parameters": [
                 {"name": "id", "in": "path", "required": True, "schema": {"type": "string", "format": "uuid4"}}
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     invalid_uuid4_found = False
@@ -1650,7 +1637,6 @@ def test_negative_format_values_violate_the_format(ctx, format, version):
                 "required": True,
                 "content": {"application/json": {"schema": {"type": "string", "format": format}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
     )
@@ -1721,7 +1707,6 @@ def test_ecma_regex_patterns(ctx, pattern):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -1754,7 +1739,6 @@ def test_path_parameters_never_contain_slash(ctx):
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.0.0",
     )
@@ -1776,7 +1760,6 @@ def test_path_boolean_param_is_not_coerced_to_int_alongside_integer_param(ctx):
                 {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}},
                 {"name": "flag", "in": "path", "required": True, "schema": {"type": "boolean"}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -1839,9 +1822,7 @@ def test_negative_integer_produces_fractional_numbers(ctx, location):
         operation_schema = {
             "parameters": [{"name": "n", "in": "query", "required": True, "schema": {"type": "integer"}}]
         }
-    operation = ctx.openapi.load_operation(
-        "POST /items", {**operation_schema, "responses": {"200": {"description": "OK"}}}
-    )
+    operation = ctx.openapi.load_operation("POST /items", operation_schema)
     values = []
 
     # High count: a fraction needs a type change to `number` among many other mutation kinds.
@@ -1878,7 +1859,6 @@ def test_negative_path_parameters_reject_encoded_slash_for_explicit_slash_exampl
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.0.0",
     )
@@ -2278,9 +2258,7 @@ def test_has_negatable_target(location, allow_extra_parameters, schema, expected
 
 
 def _operation_with_parameters(ctx, parameters, *, version="3.0.2"):
-    operation = ctx.openapi.load_operation(
-        "GET /items/{itemId}", {"parameters": parameters, "responses": {"200": {"description": "OK"}}}, version=version
-    )
+    operation = ctx.openapi.load_operation("GET /items/{itemId}", {"parameters": parameters}, version=version)
     return operation
 
 
@@ -2323,7 +2301,6 @@ def test_boolean_header_schema(ctx, subschema):
                     "schema": {"type": "string", "pattern": r"^[a-z]+$"},
                 },
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -2348,7 +2325,6 @@ def test_negative_multipart_boolean_property_with_content_type(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -2440,7 +2416,6 @@ def test_omitting_required_header_next_to_explicit_one_is_negative(ctx):
                 "required": True,
                 "content": {"application/json": {"schema": {"type": "object", "required": ["kind"]}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     operation.schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
@@ -2483,7 +2458,6 @@ def test_optional_plain_header_falls_back_to_positive(ctx, header_schema):
                 {"name": "Authorization", "in": "header", "required": False, "schema": header_schema},
                 {"name": "limit", "in": "query", "required": True, "schema": {"type": "integer"}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )

@@ -286,14 +286,14 @@ def test_restler_parser_can_parse_rejects_non_restler_bodies(body):
     ],
     ids=["non-string-message", "unrecognised-message"],
 )
-def test_restler_parser_parse_ignores_unclassifiable_bodies(make_operation, case_factory, body):
-    assert parse_observations(RestlerParser(), body, make_operation, case_factory) == ()
+def test_restler_parser_parse_ignores_unclassifiable_bodies(ctx, case_factory, body):
+    assert parse_observations(RestlerParser(), body, ctx, case_factory) == ()
 
 
 @_RESTLER_VERSIONS
 @pytest.mark.parametrize(("message", "expected"), _RESTLER_MESSAGES)
-def test_restler_parser_parse(make_operation, case_factory, message, expected, version):
+def test_restler_parser_parse(ctx, case_factory, message, expected, version):
     assert tuple(
         (o.location, o.parameter_path, o.kind, o.payload)
-        for o in parse_observations(RestlerParser(), _restler(message, version=version), make_operation, case_factory)
+        for o in parse_observations(RestlerParser(), _restler(message, version=version), ctx, case_factory)
     ) == ((ParameterLocation.BODY, *expected),)

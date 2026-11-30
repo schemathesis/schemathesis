@@ -15,7 +15,6 @@ def operation(ctx):
         {
             "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
             "requestBody": {"content": {"application/json": {"schema": {}}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     return operation

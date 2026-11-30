@@ -16,7 +16,7 @@ def test_plain_wsgi_app_exception_reaches_the_caller(ctx):
     def app(environ, start_response):
         raise ValueError("something broke")
 
-    operation = ctx.openapi.load_operation("GET /api/crash", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /api/crash")
     with pytest.raises(ValueError, match="something broke"):
         operation.Case().call(app=app)
 
@@ -29,7 +29,7 @@ def test_wsgi_reraises_server_exception(ctx):
     def crash():
         raise ValueError("something broke")
 
-    operation = ctx.openapi.load_operation("GET /api/crash", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /api/crash")
     strategy = operation.as_strategy()
 
     @run_given(case=strategy, max_examples=1)
@@ -63,7 +63,7 @@ def test_wsgi_response_decodes_declared_charset(ctx):
     def text():
         return Response("café".encode("latin-1"), content_type="text/plain; charset=latin-1")
 
-    operation = ctx.openapi.load_operation("GET /api/text", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /api/text")
     response = operation.Case().call(app=app)
 
     assert (response.message, response.encoding, response.text) == ("OK", "latin-1", "café")
@@ -107,7 +107,6 @@ def test_cookies(ctx):
                     "schema": {"type": "string", "enum": ["test"]},
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -143,7 +142,6 @@ def test_session_auth_reaches_the_app(ctx, base_url):
         "POST /items",
         {
             "requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     session = requests.Session()
@@ -175,7 +173,6 @@ def test_binary_body(ctx):
             "requestBody": {
                 "content": {"application/octet-stream": {"schema": {"format": "binary", "type": "string"}}}
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     strategy = operation.as_strategy()

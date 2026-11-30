@@ -28,7 +28,6 @@ def test_content_type_for_undefined_property(ctx, encoding, form_data, expected)
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.0.0",
     )
@@ -47,7 +46,6 @@ def make_multipart_operation(ctx, property_schema, *, version):
                     "multipart/form-data": {"schema": {"type": "object", "properties": {"file": property_schema}}}
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
     )
@@ -121,7 +119,6 @@ def test_declared_part_content_types(ctx, content_type, expected):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert [body.get_property_content_types("file") for body in operation.body] == [expected]

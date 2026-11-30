@@ -615,9 +615,7 @@ def test_app_with_parametrize(testdir):
 
 
 def test_empty_content(ctx):
-    operation = ctx.openapi.load_operation(
-        "POST /body", {"requestBody": {"content": {}}, "responses": {"200": {"description": "OK"}}}
-    )
+    operation = ctx.openapi.load_operation("POST /body", {"requestBody": {"content": {}}})
     assert operation.body == PayloadAlternatives([])
 
 
@@ -630,7 +628,6 @@ def test_loose_multipart_definition(ctx):
                 "content": {"multipart/form-data": {"schema": {"properties": {"foo": {"type": "string"}}}}},
                 "required": True,
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -647,7 +644,6 @@ def test_multipart_behind_a_reference(ctx):
             "requestBody": {
                 "$ref": "#/components/requestBodies/MultipartBody",
             },
-            "responses": {"200": {"description": "OK"}},
         },
         components={
             "requestBodies": {
@@ -695,7 +691,6 @@ def test_ref_field(ctx):
                 },
                 "required": True,
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 

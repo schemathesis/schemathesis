@@ -650,26 +650,26 @@ def test_go_validator_parser_can_parse_rejects_non_go_bodies(body):
         ),
     ],
 )
-def test_go_validator_parser_parse(make_operation, body, expected, case_factory):
-    operation = make_operation(method="post", path="/api/users")
+def test_go_validator_parser_parse(ctx, body, expected, case_factory):
+    operation = ctx.openapi.load_operation("POST /api/users")
     actual = GoValidatorParser().parse(operation=operation, body=body, case=case_factory())
     actual_signatures = tuple((o.parameter_path, o.kind, o.payload) for o in actual)
     assert actual_signatures == expected
 
 
-def test_go_validator_parser_default_multi_field(make_operation, case_factory):
+def test_go_validator_parser_default_multi_field(ctx, case_factory):
     # The default form lacks `param`, so only required/email/url/uuid survive; `min`/`max`/`gte`/`lte`/`oneof` drop.
     observations = GoValidatorParser().parse(
-        operation=make_operation(), body=_GO_DEFAULT_MULTI_FIELD, case=case_factory()
+        operation=ctx.openapi.load_operation("POST /api/users"), body=_GO_DEFAULT_MULTI_FIELD, case=case_factory()
     )
     assert observation_signatures(observations) == [
         (("email",), ObservationKind.FORMAT, FormatPayload(name="email")),
     ]
 
 
-def test_go_validator_parser_structured_multi_field(make_operation, case_factory):
+def test_go_validator_parser_structured_multi_field(ctx, case_factory):
     observations = GoValidatorParser().parse(
-        operation=make_operation(), body=_GO_STRUCTURED_MULTI_FIELD, case=case_factory()
+        operation=ctx.openapi.load_operation("POST /api/users"), body=_GO_STRUCTURED_MULTI_FIELD, case=case_factory()
     )
     assert observation_signatures(observations) == sorted(
         [
@@ -684,9 +684,9 @@ def test_go_validator_parser_structured_multi_field(make_operation, case_factory
     )
 
 
-def test_go_validator_parser_get_routes_to_query_location(make_operation, case_factory):
+def test_go_validator_parser_get_routes_to_query_location(ctx, case_factory):
     obs = GoValidatorParser().parse(
-        operation=make_operation(method="get", path="/api/users"),
+        operation=ctx.openapi.load_operation("GET /api/users"),
         body=_GO_STRUCTURED_EMAIL,
         case=case_factory(),
     )
@@ -728,7 +728,7 @@ def test_go_validator_parser_get_routes_to_query_location(make_operation, case_f
         "empty-namespace",
     ],
 )
-def test_go_validator_parser_structured_drops_malformed(make_operation, issue, case_factory):
+def test_go_validator_parser_structured_drops_malformed(ctx, issue, case_factory):
     body = {
         "errors": [
             issue,
@@ -743,6 +743,6 @@ def test_go_validator_parser_structured_drops_malformed(make_operation, issue, c
             },
         ]
     }
-    actual = parse_observations(GoValidatorParser(), body, make_operation, case_factory)
+    actual = parse_observations(GoValidatorParser(), body, ctx, case_factory)
     actual_paths = tuple(o.parameter_path for o in actual)
     assert actual_paths == (("seed",),)

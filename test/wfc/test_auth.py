@@ -695,7 +695,7 @@ def test_wfc_login_connection_error(cli, ctx, tmp_path, login):
 
 
 def test_wfc_login_endpoint_that_never_comes_up_fails_after_the_startup_wait(ctx):
-    operation = ctx.openapi.load_operation("GET /api/protected", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /api/protected")
     with refusing_url() as url:
         login = {
             "verb": "POST",

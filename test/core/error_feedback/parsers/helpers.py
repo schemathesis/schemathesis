@@ -13,14 +13,14 @@ from schemathesis.core.parameters import ParameterLocation
 def parse_observations(
     parser,
     body,
-    make_operation,
+    ctx,
     case_factory,
     *,
     method: str = "post",
     path: str = "/api/users",
     case_kwargs: dict[str, Any] | None = None,
 ):
-    operation = make_operation(method=method, path=path)
+    operation = ctx.openapi.load_operation(f"{method.upper()} {path}")
     return parser.parse(operation=operation, body=body, case=case_factory(**(case_kwargs or {})))
 
 

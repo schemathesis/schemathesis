@@ -443,7 +443,6 @@ def test_value_channel_keeps_earlier_bodies_intact(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     # The value channel fires on a minority of draws, so a smaller budget can miss it.
@@ -462,7 +461,6 @@ def test_value_channel_breaks_one_parameter_value(ctx, location):
             "parameters": [
                 {"name": "code", "in": location, "required": True, "schema": {"type": "string", "enum": ["alpha"]}}
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = find_first(

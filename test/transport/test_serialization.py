@@ -147,7 +147,6 @@ def test_serialize_any(ctx):
                 "required": True,
                 "content": {"*/*": {"schema": {"type": "array"}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -172,7 +171,6 @@ def test_media_range_sent_as_concrete_content_type(ctx, declared, expected):
         "POST /data",
         {
             "requestBody": {"required": True, "content": {declared: {"schema": {"type": "object"}}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body={"key": "value"}, media_type=declared)
@@ -185,7 +183,6 @@ def test_explicit_content_type_overrides_payload_media_type(ctx):
         "POST /data",
         {
             "requestBody": {"required": True, "content": {"application/json": {"schema": {"type": "object"}}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -208,7 +205,6 @@ def test_exact_media_type_wins_over_earlier_media_range(ctx):
                     "application/xml": {"schema": {"type": "object", "xml": {"name": "item"}}},
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body={"x": 1}, media_type="application/xml")
@@ -229,7 +225,6 @@ def test_custom_serializer_returning_none_omits_body(ctx):
                 "required": True,
                 "content": {"application/x-empty": {"schema": {"type": "object"}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body={"key": "value"}, media_type="application/x-empty")
@@ -268,7 +263,6 @@ def test_custom_serializer_for_multipart_part_receives_the_case(ctx, case_factor
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = case_factory(operation=operation, method="POST", body={"meta": {"a": 1}}, media_type="multipart/form-data")
@@ -297,7 +291,6 @@ def test_unknown_text_subtype_sent_as_plain_text(ctx, media_type):
                 "required": True,
                 "content": {media_type: {"schema": {"type": "string", "enum": ["hello"]}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -312,7 +305,6 @@ def test_unknown_text_subtype_needs_a_plain_text_serializer(ctx):
         "POST /data",
         {
             "requestBody": {"required": True, "content": {"text/html": {"schema": {"type": "string"}}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body="hello", media_type="text/html")
@@ -331,7 +323,6 @@ def test_multipart_content_type_left_to_requests(ctx):
                     "multipart/form-data": {"schema": {"type": "object", "properties": {"key": {"type": "string"}}}}
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body={"key": "value"}, media_type="multipart/form-data")
@@ -350,7 +341,6 @@ def test_serialization_not_possible_manual(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -390,7 +380,6 @@ def test_binary_data(ctx, media_type):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     # When an explicit bytes value is passed as body (it happens with `externalValue`)
@@ -445,7 +434,6 @@ def test_sequential_body(ctx, media_type, body, expected):
         "POST /items",
         {
             "requestBody": {"required": True, "content": {media_type: {"itemSchema": {"type": "object"}}}},
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.2.0",
     )
@@ -528,7 +516,6 @@ def test_text_plain_boolean_and_null_use_json_spelling(ctx, value, expected):
         "POST /test",
         {
             "requestBody": {"required": True, "content": {"text/plain": {"schema": {}}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -561,7 +548,6 @@ def test_octet_stream_non_bytes_use_json_spelling(ctx, value, expected):
                 "required": True,
                 "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -1236,7 +1222,6 @@ def test_multipart_mixed_array_body_for_undeclared_media_type(ctx):
         "POST /upload",
         {
             "requestBody": {"content": {"application/json": {"schema": {}}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body=[{"a": 1}, "x"], media_type="multipart/mixed")
@@ -1266,7 +1251,6 @@ def test_multipart_array_part_items_need_a_serializer(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body={"f": [1]}, media_type="multipart/form-data")
@@ -1291,7 +1275,6 @@ def test_multipart_xml_part_without_declared_schema_uses_part_name(ctx, schema):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body={"f": {"x": "1"}}, media_type="multipart/form-data")
@@ -1317,7 +1300,6 @@ def test_multipart_nested_object_serializes_as_json(ctx, case_factory):
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="2.0",
     )
@@ -1438,7 +1420,6 @@ def test_multipart_ref_to_object_serializes_as_json(ctx, case_factory):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         components={
             "schemas": {
@@ -1476,7 +1457,6 @@ def test_multipart_ref_to_scalar_is_not_json_encoded(ctx, case_factory):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         components={"schemas": {"Token": {"type": "string"}}},
     )
@@ -1566,7 +1546,6 @@ def test_multipart_parts_of_body_behind_ref(ctx, declared, properties, encoding,
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         components={
             "schemas": {
@@ -1600,7 +1579,6 @@ def test_multipart_swagger2_body_parameter_behind_ref(ctx, declared):
                     "schema": upload if declared == "inline" else {"$ref": "#/definitions/Upload"},
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="2.0",
         definitions={"Upload": upload, "Kind": {"type": "string"}},
@@ -1632,7 +1610,6 @@ def test_multipart_nullable_object_property_serializes_as_json(ctx, case_factory
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -1662,7 +1639,6 @@ def test_multipart_property_without_type_but_with_properties_serializes_as_json(
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = case_factory(
@@ -1686,7 +1662,6 @@ def test_multipart_boolean_property_schema_is_left_alone(ctx, case_factory):
                 "required": True,
                 "content": {"multipart/form-data": {"schema": {"type": "object", "properties": {"part": True}}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -1708,7 +1683,6 @@ def test_multipart_boolean_schema_does_not_crash(ctx, case_factory):
                 "required": True,
                 "content": {"multipart/form-data": {"schema": True}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -1900,7 +1874,6 @@ def test_multipart_structured_part_defaults_to_json(ctx, case_factory, part, exp
                 "required": True,
                 "content": {"multipart/form-data": {"schema": {"type": "object", "properties": {"part": part}}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -1921,7 +1894,6 @@ def test_multipart_part_serialized_with_selected_content_type(ctx, case_factory)
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = case_factory(
@@ -1943,7 +1915,6 @@ def test_multipart_binary_filename_behind_alias_body_ref(ctx, version):
                 "required": True,
                 "content": {"multipart/form-data": {"schema": {"$ref": "#/components/schemas/Upload"}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
         components={
@@ -2017,7 +1988,6 @@ def test_multipart_array_parts_follow_items_type(ctx, case_factory, items, encod
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = case_factory(
@@ -2078,7 +2048,6 @@ def test_multipart_optional_structured_parts_are_json(ctx, case_factory, meta, v
                 "required": True,
                 "content": {"multipart/form-data": {"schema": {"type": "object", "properties": {"meta": meta}}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
         components={"schemas": {"Meta": META}},
@@ -2107,7 +2076,6 @@ def test_unknown_multipart_fields_openapi3(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(
@@ -2185,7 +2153,6 @@ def test_multipart_binary_part_filename(ctx, encoding, expected_filename, proper
                 "required": True,
                 "content": {"multipart/form-data": content},
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body={"attachment": value}, media_type="multipart/form-data")
@@ -2215,7 +2182,6 @@ def test_multipart_binary_field_filename_extension(ctx, value, expected_filename
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body={"attachment": value}, media_type="multipart/form-data")
@@ -2262,7 +2228,6 @@ def test_multipart_binary_property_filename_behind_ref(ctx, body_is_ref, propert
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         components={
             "schemas": {
@@ -2347,7 +2312,6 @@ def test_multipart_optional_binary_property_keeps_filename(ctx, property_schema,
                     "multipart/form-data": {"schema": {"type": "object", "properties": {"file": property_schema}}}
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
         components={
@@ -2462,7 +2426,6 @@ def test_unknown_multipart_fields_openapi2(ctx):
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="2.0",
     )
@@ -2488,7 +2451,6 @@ def test_internal_raw_query_marker_does_not_consume_user_query_parameter(ctx):
                     "schema": {"type": "string", "enum": ["visible"]},
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(query={RAW_QUERY_STRING_KEY: "visible"})
@@ -2671,7 +2633,6 @@ def test_serialize_xml_with_boolean_schema(ctx):
         "POST /data",
         {
             "requestBody": {"required": True, "content": {"application/xml": {"schema": True}}},
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -2686,7 +2647,6 @@ def test_serialize_xml_for_undeclared_media_type(ctx):
         "POST /data",
         {
             "requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body={"a": 1}, media_type="application/xml")
@@ -2982,7 +2942,6 @@ def test_serialize_xml_unbound_prefix(ctx, schema_object):
                 "content": {"application/xml": {"schema": {"$ref": "#/components/schemas/Main"}}},
                 "required": True,
             },
-            "responses": {"200": {"description": "OK"}},
         },
         components={"schemas": {"Main": schema_object}},
     )
@@ -3585,7 +3544,6 @@ def test_serialize_xml_body(ctx, schema, components, version, body, expected):
             {
                 "consumes": ["application/xml"],
                 "parameters": [{"in": "body", "name": "body", "required": True, "schema": schema}],
-                "responses": {"200": {"description": "OK"}},
             },
             definitions=components,
             version=version,
@@ -3595,7 +3553,6 @@ def test_serialize_xml_body(ctx, schema, components, version, body, expected):
             "POST /test",
             {
                 "requestBody": {"content": {"application/xml": {"schema": schema}}, "required": True},
-                "responses": {"200": {"description": "OK"}},
             },
             components={"schemas": components},
             version=version,
@@ -3644,7 +3601,6 @@ def test_serialize_xml_hypothesis(ctx, data, schema_object, media_type):
                 "content": {media_type: {"schema": {"$ref": "#/components/schemas/Main"}}},
                 "required": True,
             },
-            "responses": {"200": {"description": "OK"}},
         },
         components={"schemas": {"Main": schema_object}},
     )
@@ -3670,7 +3626,6 @@ def test_serialize_xml_top_level_string(ctx):
                 "content": {"application/xml": {"schema": {"type": "string", "enum": ["hello"]}}},
                 "required": True,
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -3688,7 +3643,6 @@ def test_xml_with_binary(ctx):
                 "content": {"application/xml": {"schema": {"type": "string", "format": "file"}}},
                 "required": True,
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -3721,7 +3675,6 @@ def test_duplicate_xml_attributes(ctx):
                 },
                 "required": True,
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -3748,7 +3701,6 @@ def test_serializer_alias_single(ctx, target, source, body, expected_content):
             "requestBody": {
                 "content": {target: {"schema": {"type": "object"}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body=body, media_type=target)
@@ -3770,7 +3722,6 @@ def test_serializer_alias_multiple_targets(ctx):
                     "application/x-custom-yaml": {"schema": {"type": "object"}},
                 }
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -3848,7 +3799,6 @@ def test_multipart_serialization_keeps_case_body(ctx, transport):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     data = Binary(b"\x92\x42")
@@ -4007,7 +3957,6 @@ def test_multipart_parts_follow_body_for_case_media_type(ctx):
                     },
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body={"file": b"data"}, media_type="multipart/form-data")

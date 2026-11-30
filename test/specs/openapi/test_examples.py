@@ -268,7 +268,6 @@ def test_examples_phase_keeps_examples_when_schema_too_malformed_to_validate(ctx
         "POST /r",
         {
             "requestBody": {"required": True, "content": {"application/json": {"schema": inner}}},
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -296,7 +295,6 @@ def test_examples_phase_skips_properties_it_cannot_generate(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -322,7 +320,6 @@ def test_extract_from_schemas_without_examples_skips_shared_references(ctx):
         {
             "parameters": [{"name": "q", "in": "query", "schema": {"$ref": "#/components/schemas/Node0"}}],
             "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Node0"}}}},
-            "responses": {"200": {"description": "OK"}},
         },
         components={"schemas": schemas},
     )
@@ -1091,7 +1088,6 @@ def test_partial_path_examples_are_escaped(ctx):
                     "example": "192.168.1.0/24",
                 },
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     strategy = operation.get_strategies_from_examples()[0]
@@ -1200,7 +1196,6 @@ def test_example_query_parameters_use_wire_form(ctx, version, nullable_integer):
                     "example": [None, 1],
                 },
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
     )
@@ -1225,7 +1220,6 @@ def test_example_path_parameters_use_wire_form(ctx):
                     "example": True,
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -1252,7 +1246,6 @@ def test_example_boolean_header_and_cookie_render_like_the_fuzzing_phase(ctx):
                     "example": False,
                 },
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     example = examples.generate_one(operation.get_strategies_from_examples()[0])
@@ -1275,7 +1268,6 @@ def test_example_case_with_generated_query_stays_positive(ctx):
                 },
                 {"name": "note", "in": "query", "required": True, "schema": {"type": "string"}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -1305,7 +1297,6 @@ def test_example_case_with_generated_header_or_cookie_stays_positive(ctx, locati
                 },
                 {"name": generated_name, "in": location, "required": True, "schema": {"type": "string"}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -1335,7 +1326,6 @@ def test_example_body_keeps_json_types(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -1435,7 +1425,6 @@ def test_data_value_example(ctx, value):
                 "required": True,
                 "content": {"application/json": {"schema": {}, "examples": {"a": {"dataValue": value}}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.2.0",
     )
@@ -1532,7 +1521,6 @@ def test_data_value_query_example(ctx, container):
             "parameters": [
                 {"name": "q", "in": "query", "required": True, "schema": {"type": "integer"}, "examples": container}
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.2.0",
     )
@@ -1666,7 +1654,6 @@ def test_example_reference_chains(ctx, components, expected):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         components={"examples": components},
     )
@@ -1688,7 +1675,6 @@ def test_example_reference_in_schema_examples(ctx, components):
         {
             "parameters": [{"name": "q", "in": "query", "required": True, "schema": schema}],
             "requestBody": {"required": True, "content": {"application/json": {"schema": schema}}},
-            "responses": {"200": {"description": "OK"}},
         },
         components={
             "schemas": {"Name": {"type": "string", "examples": {"a": {"$ref": "#/components/examples/A"}}}},
@@ -2960,7 +2946,6 @@ def test_non_recursive_duplicate_refs_unit(ctx):
         "PUT /test",
         {
             "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Container"}}}},
-            "responses": {"200": {"description": "OK"}},
         },
         components={
             "schemas": {
@@ -3218,7 +3203,6 @@ def test_non_string_pattern_in_schema(ctx):
                     }
                 }
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert list(extract_from_schemas(operation)) == []
@@ -3372,7 +3356,6 @@ def test_get_pool_combos_merges_multiple_locations(ctx):
                 {"name": "itemId", "in": "path", "required": True, "schema": {"type": "string"}},
                 {"name": "tenantId", "in": "query", "required": True, "schema": {"type": "string"}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -3448,7 +3431,6 @@ def test_body_example_violating_schema_is_not_used_in_positive_generation(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     body = operation.body[0]
@@ -3493,7 +3475,6 @@ def test_get_pool_combos_filters_swagger_2_path_value_violating_schemathesis_min
             "parameters": [
                 {"name": "name", "in": "path", "required": True, "type": "string"},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="2.0",
     )
@@ -3605,9 +3586,7 @@ def test_property_without_example_uses_valid_default(ctx, age, expected):
 
 
 def _example_cases(ctx, operation_definition, *, fill_missing, version="3.0.2"):
-    operation = ctx.openapi.load_operation(
-        "POST /items", {**operation_definition, "responses": {"200": {"description": "OK"}}}, version=version
-    )
+    operation = ctx.openapi.load_operation("POST /items", operation_definition, version=version)
     return [
         (case.query, case.body)
         for case in ExamplesGenerator(
@@ -4059,7 +4038,6 @@ def test_array_item_example_in_query_parameter(ctx):
                     "schema": {"type": "array", "items": {"type": "integer", "example": 7}},
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert list(extract_from_schemas(operation)) == [ParameterExample(container="query", name="q", value=[7])]
@@ -4164,7 +4142,6 @@ def test_top_level_body_example_violating_schema_is_skipped(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert [example.value for example in extract_top_level(operation) if isinstance(example, BodyExample)] == []
@@ -4233,7 +4210,6 @@ def test_top_level_body_examples_container_filters_invalid(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     body_schema = operation.body[0].optimized_schema
@@ -4256,7 +4232,6 @@ def test_top_level_parameter_schema_examples_container_filters_invalid(ctx):
                     "schema": {"type": "integer", "examples": ["not-an-int", 42]},
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -4372,7 +4347,6 @@ def test_schema_level_parameter_example_violating_pattern_is_skipped(ctx):
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert list(extract_top_level(operation)) == []
@@ -4437,7 +4411,6 @@ def test_allof_example_violating_anyof_in_parameter_is_not_yielded(ctx):
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         components={
             "schemas": {
@@ -4503,7 +4476,6 @@ def test_assembled_parameter_example_violating_schema_is_not_yielded(ctx):
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert list(extract_from_schemas(operation)) == [
@@ -4528,7 +4500,6 @@ def test_parameter_example_with_wrong_type_is_not_yielded(ctx):
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert list(extract_top_level(operation)) == []
@@ -4560,7 +4531,6 @@ def test_assembled_body_violating_allof_additional_properties_is_not_yielded(ctx
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert list(extract_from_schemas(operation)) == []
@@ -4582,7 +4552,6 @@ def test_content_encoded_header_parameter_example_is_valid(ctx):
                     },
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         components={
             "schemas": {
@@ -4910,7 +4879,6 @@ def test_both_example_keywords_yield_in_a_stable_order(ctx):
                     "example": "from-example",
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="2.0",
     )
@@ -5229,7 +5197,6 @@ def test_x_example_in_openapi_3_parameter_schema(ctx):
                     "schema": {"type": "object", "properties": {"name": {"type": "string", "x-example": "nn"}}},
                 },
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -5260,7 +5227,6 @@ def test_x_examples_in_openapi_3_parameters(ctx):
                     "schema": {"type": "string"},
                 },
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -5296,7 +5262,6 @@ def test_parameter_examples_assembled_from_nested_ones_respect_the_parameter_sch
         "GET /r",
         {
             "parameters": [{"name": "q", "in": "query", "required": True, "schema": parameter_schema}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert [example_to_dict(example) for example in extract_from_schemas(operation)] == expected
@@ -5332,7 +5297,6 @@ def test_media_type_body_examples_container_is_completed(ctx, declaration):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert [example_to_dict(example) for example in extract_top_level(operation)] == [

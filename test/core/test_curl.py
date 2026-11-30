@@ -157,7 +157,6 @@ def test_as_curl_command_sanitizes_raw_query_with_empty_segments(ctx):
         "GET /q",
         {
             "parameters": [{"name": "token", "in": "query", "schema": {"type": "string"}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(query={RAW_QUERY_STRING_KEY: RawQueryString("token=se=cret&&flag")})
@@ -177,7 +176,6 @@ def test_as_curl_command_sanitizes_json_body(ctx, body, expected):
         "POST /sign-in",
         {
             "requestBody": {"content": {"application/json": {"schema": {}}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body=body, media_type="application/json")
@@ -192,7 +190,6 @@ def test_as_curl_command_keeps_non_sensitive_raw_query_pairs(ctx):
         "GET /q",
         {
             "parameters": [{"name": "token", "in": "query", "schema": {"type": "string"}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(query={RAW_QUERY_STRING_KEY: RawQueryString("token=secret&page=2")})
@@ -224,7 +221,6 @@ def test_as_curl_command_sanitizes_cookies_by_name(ctx, case_kwargs, headers, sa
                 {"name": "sessionid", "in": "cookie", "schema": {"type": "string"}},
                 {"name": "lang", "in": "cookie", "schema": {"type": "string"}},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         config=schemathesis.Config.from_dict({"output": {"sanitization": sanitization}}),
     )
@@ -323,7 +319,7 @@ def test_reproduce_after_same_host_redirect(ctx, app_runner, validate):
 
 
 def test_reproduce_when_validated_response_has_no_request_url(ctx, response_factory):
-    operation = ctx.openapi.load_operation("GET /items", {"responses": {"200": {"description": "OK"}}})
+    operation = ctx.openapi.load_operation("GET /items")
     case = operation.Case()
     response = response_factory.requests(status_code=500, content=b"Error", content_type="text/plain", method="GET")
     response.request.url = None
@@ -587,7 +583,6 @@ def test_as_curl_command_keeps_encoded_sensitive_raw_query_key(ctx):
         "GET /q",
         {
             "parameters": [{"name": "api key", "in": "query", "schema": {"type": "string"}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(query={RAW_QUERY_STRING_KEY: RawQueryString("api%20key=secret&page=2")})

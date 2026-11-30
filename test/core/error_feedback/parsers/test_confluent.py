@@ -203,8 +203,8 @@ def test_confluent_parser_accepts_client_error_codes_only(error_code, expected):
         ),
     ],
 )
-def test_confluent_parser_parse(make_operation, case_factory, body, case_kwargs, expected):
-    operation = make_operation(method="post", path="/api/users")
+def test_confluent_parser_parse(ctx, case_factory, body, case_kwargs, expected):
+    operation = ctx.openapi.load_operation("POST /api/users")
     case = case_factory(**case_kwargs)
     assert ConfluentParser().parse(operation=operation, body=body, case=case) == tuple(
         Observation(
@@ -236,33 +236,35 @@ def test_confluent_parser_parse(make_operation, case_factory, body, case_kwargs,
         "p6-pattern-type",
     ],
 )
-def test_confluent_parser_recognises_unattributable_envelope_without_observations(make_operation, case_factory, body):
-    actual = ConfluentParser().parse(operation=make_operation(), body=body, case=case_factory(body={}))
+def test_confluent_parser_recognises_unattributable_envelope_without_observations(ctx, case_factory, body):
+    actual = ConfluentParser().parse(
+        operation=ctx.openapi.load_operation("POST /api/users"), body=body, case=case_factory(body={})
+    )
     assert actual == ()
 
 
-def test_confluent_parser_p4_drops_when_multiple_empty_strings_match(make_operation, case_factory):
+def test_confluent_parser_p4_drops_when_multiple_empty_strings_match(ctx, case_factory):
     body_with_two_empty_fields = {"data": [{"name": "compression.type", "operation": "", "value": ""}]}
     actual = ConfluentParser().parse(
-        operation=make_operation(),
+        operation=ctx.openapi.load_operation("POST /api/users"),
         body=_CONFLUENT_P4_ALTER_OPERATION,
         case=case_factory(body=body_with_two_empty_fields),
     )
     assert actual == ()
 
 
-def test_confluent_parser_p4_drops_when_no_empty_string_in_body(make_operation, case_factory):
+def test_confluent_parser_p4_drops_when_no_empty_string_in_body(ctx, case_factory):
     actual = ConfluentParser().parse(
-        operation=make_operation(),
+        operation=ctx.openapi.load_operation("POST /api/users"),
         body=_CONFLUENT_P4_ALTER_OPERATION,
         case=case_factory(body={"data": [{"operation": "SET"}]}),
     )
     assert actual == ()
 
 
-def test_confluent_parser_get_routes_to_query_location(make_operation, case_factory):
+def test_confluent_parser_get_routes_to_query_location(ctx, case_factory):
     obs = ConfluentParser().parse(
-        operation=make_operation(method="get", path="/api/topics"),
+        operation=ctx.openapi.load_operation("GET /api/topics"),
         body=_CONFLUENT_P7_TOPIC_NAME_OLD,
         case=case_factory(query={"topic_name": "foo!bar"}),
     )

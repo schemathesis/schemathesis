@@ -97,7 +97,6 @@ def test_allof_of_contains_consts_placed_positionally(ctx, version, schema, expe
         "POST /items",
         {
             "requestBody": {"required": True, "content": {"application/json": {"schema": schema}}},
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
     )
@@ -463,7 +462,6 @@ def test_legacy_exclusive_flag_without_bound_dropped_on_openapi_3_1(ctx):
                 "required": True,
                 "content": {"application/json": {"schema": {"type": "number", "exclusiveMinimum": True}}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -1208,7 +1206,6 @@ def test_discriminator_pin_applies_to_boolean_branch_target(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
         components={"schemas": {"Any": True}},
@@ -1387,7 +1384,6 @@ def test_malformed_properties_do_not_raise_for_operation(ctx, body_schema):
                 "required": True,
                 "content": {"application/json": {"schema": body_schema}},
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert operation.get_strategies_from_examples() == []

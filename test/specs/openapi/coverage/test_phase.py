@@ -592,7 +592,6 @@ def test_negative_json_sequence_bodies_read_as_invalid_streams(ctx):
         "POST /items",
         {
             "requestBody": {"required": True, "content": {"application/jsonl": {"itemSchema": {"type": "integer"}}}},
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.2.0",
     )
@@ -627,7 +626,7 @@ def test_missing_json_sequence_body_is_the_empty_stream(ctx, content, expected):
     # An empty sequence serializes to no content, so a missing body is a valid request when the schema admits it.
     operation = ctx.openapi.load_operation(
         "POST /items",
-        {"requestBody": {"required": True, "content": content}, "responses": {"200": {"description": "OK"}}},
+        {"requestBody": {"required": True, "content": content}},
         version="3.2.0",
     )
     assert [
@@ -1256,7 +1255,6 @@ def test_positive_oversized_strings_skip_parameters(ctx):
                 for location in ("query", "header", "cookie")
             ]
             + [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -3405,7 +3403,6 @@ def test_unspecified_http_method_stays_negative_after_body_edit(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     [case] = [case for case in _unspecified_method_cases(operation) if case.method == "PATCH"]
@@ -4795,7 +4792,6 @@ def test_unique_items_on_string_path_parameter_yields_no_negatives(ctx, generati
                 {"in": "path", "name": "name", "required": True, "type": "string", "uniqueItems": True},
                 {"in": "query", "name": "q", "type": "integer"},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="2.0",
     )
@@ -9283,7 +9279,6 @@ def test_multipart_unique_binary_items_differ_by_bytes(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     files = [
@@ -9569,7 +9564,6 @@ def test_combination_cases_deduplicate_repeated_requests(ctx):
                     "schema": {"type": "string", "enum": ["other"]},
                 },
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     stream = [
@@ -11139,7 +11133,6 @@ def test_positive_body_for_repeated_consumes_entry_is_not_sent_twice(ctx):
                     "schema": {"type": "object", "properties": {"a": {"type": "integer"}}},
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="2.0",
         consumes=["application/json", "application/json"],

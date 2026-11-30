@@ -509,11 +509,3 @@ def case_factory(swagger_20):
         return operation.Case(**kwargs)
 
     return factory
-
-
-@pytest.fixture
-def make_operation(ctx):
-    def factory(method: str = "post", path: str = "/api/users"):
-        return ctx.openapi.load_operation(f"{method.upper()} {path}", {"responses": {"200": {"description": "OK"}}})
-
-    return factory

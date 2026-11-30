@@ -379,13 +379,16 @@ class OpenApiContext:
     def load_operation(
         self,
         label: str,
-        definition: dict[str, Any],
+        definition: dict[str, Any] | None = None,
         *,
         version: str = "3.0.2",
         config: SchemathesisConfig | None = None,
         **kwargs: dict[str, Any],
     ) -> APIOperation:
         method, path = label.split(" ", 1)
+        definition = definition or {}
+        if "responses" not in definition:
+            definition = {**definition, "responses": {"200": {"description": "OK"}}}
         schema = self.load_schema({path: {method.lower(): definition}}, version=version, config=config, **kwargs)
         return schema[path][method]
 

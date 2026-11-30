@@ -213,7 +213,6 @@ def test_nested_dict_modification_detected(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -450,7 +449,6 @@ def test_query_parameter_modification_revalidates(ctx):
                     "schema": {"type": "boolean"},
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -479,9 +477,7 @@ def test_pipe_delimited_query_parameters_revalidate_after_edit(ctx):
         }
         for name in ("tags", "labels")
     ]
-    operation = ctx.openapi.load_operation(
-        "GET /items", {"parameters": parameters, "responses": {"200": {"description": "OK"}}}
-    )
+    operation = ctx.openapi.load_operation("GET /items", {"parameters": parameters})
     case = find_first(operation.as_strategy(generation_mode=GenerationMode.POSITIVE), lambda case: True, max_examples=1)
 
     assert case.meta.components[ParameterLocation.QUERY].mode == GenerationMode.POSITIVE
@@ -495,7 +491,6 @@ def test_replacing_query_container_revalidates_as_negative(ctx, query):
         "GET /items",
         {
             "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "integer"}}],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = find_first(operation.as_strategy(generation_mode=GenerationMode.POSITIVE), lambda case: True, max_examples=1)
@@ -515,7 +510,6 @@ def test_header_case_insensitive_dict_hash(ctx):
                     "schema": {"type": "string"},
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -546,7 +540,6 @@ def header_operation(ctx):
                     "schema": {"type": "string", "pattern": "^[0-9]+$"},
                 },
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     return operation
@@ -627,12 +620,7 @@ def test_content_type_probe_stays_negative_when_a_hook_adds_a_header(json_body_o
 
 
 def test_case_hash_is_case_insensitive_for_headers(ctx):
-    operation = ctx.openapi.load_operation(
-        "GET /users",
-        {
-            "responses": {"200": {"description": "OK"}},
-        },
-    )
+    operation = ctx.openapi.load_operation("GET /users")
 
     lower_case = operation.Case(headers={"x-token": "a"})
     upper_case = operation.Case(headers={"X-Token": "a"})
@@ -653,7 +641,6 @@ def test_path_parameter_modification_revalidates(ctx):
                     "schema": {"type": "string", "pattern": "^[0-9]+$"},
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -697,7 +684,6 @@ def test_multiple_components_modified_all_revalidate(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -801,7 +787,6 @@ def test_case_without_metadata_no_crash(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 
@@ -844,7 +829,6 @@ def test_revalidation_with_openapi_30_boolean_exclusive_minimum(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
 

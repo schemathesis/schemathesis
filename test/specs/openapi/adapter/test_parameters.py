@@ -262,7 +262,6 @@ def test_swagger_form_body_requires_only_required_parameters(ctx):
                 {"name": "name", "in": "formData", "type": "string", "required": True},
                 {"name": "nickname", "in": "formData", "type": "string"},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="2.0",
     )
@@ -380,9 +379,7 @@ def test_query_and_querystring_are_mutually_exclusive(ctx, parameters):
 
 
 def test_single_querystring_parameter_is_accepted(ctx):
-    operation = ctx.openapi.load_operation(
-        "GET /users", {"parameters": [QUERYSTRING], "responses": {"200": {"description": "OK"}}}, version="3.2.0"
-    )
+    operation = ctx.openapi.load_operation("GET /users", {"parameters": [QUERYSTRING]}, version="3.2.0")
     assert [parameter.name for parameter in operation.query] == ["raw"]
 
 
@@ -396,7 +393,6 @@ def test_parameter_with_non_string_location_is_skipped(ctx, version, schema):
         "GET /users",
         {
             "parameters": [{"name": "q", "in": 5, **schema}, {"name": "id", "in": "query", **schema}],
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
     )
@@ -457,7 +453,6 @@ def test_request_body_resource_name_comes_from_its_reference(ctx, schema, expect
         "POST /users",
         {
             "requestBody": {"content": {"application/json": {"schema": schema}}},
-            "responses": {"200": {"description": "OK"}},
         },
         components={"schemas": {"User": {"type": "object"}}},
     )
@@ -488,7 +483,6 @@ def test_swagger_array_enum_constrains_items(ctx, enum, items, expected):
                     "items": items,
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="2.0",
     )
@@ -536,7 +530,6 @@ def test_fuzzing_mixes_in_examples_of_boolean_schema_query_parameter(ctx):
                 {"name": "page", "in": "query", "schema": {"type": "integer"}},
                 {"name": "q", "in": "query", "required": True, "schema": True, "example": "picked"},
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="3.1.0",
     )
@@ -558,7 +551,6 @@ def test_parameter_lists_each_declared_example_once(ctx, version, parameter):
         "GET /users",
         {
             "parameters": [{"name": "q", "in": "query", "required": True, **parameter}],
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
     )
@@ -580,7 +572,6 @@ def test_fuzzing_skips_examples_that_drop_a_required_parameter_from_the_wire(ctx
                     "examples": {"empty": {"value": []}},
                 }
             ],
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert [case.query for case in generate_many(operation.as_strategy(), 50) if not case.query.get("tags")] == []
@@ -600,7 +591,7 @@ def test_fuzzing_skips_examples_that_drop_a_required_parameter_from_the_wire(ctx
 def test_parameter_examples_come_from_definition_and_schema(ctx, parameter, expected):
     operation = ctx.openapi.load_operation(
         "GET /users",
-        {"parameters": [{"name": "q", "in": "query", **parameter}], "responses": {"200": {"description": "OK"}}},
+        {"parameters": [{"name": "q", "in": "query", **parameter}]},
     )
     assert [parameter.examples for parameter in operation.query] == [expected]
 
@@ -610,7 +601,6 @@ def test_request_body_without_schema_has_an_empty_schema(ctx):
         "POST /users",
         {
             "requestBody": {"required": True, "content": {"application/json": {}}},
-            "responses": {"200": {"description": "OK"}},
         },
     )
     assert [body.raw_schema for body in operation.body] == [{}]
@@ -623,7 +613,6 @@ def test_swagger_examples_list_holds_example_objects_and_raw_values(ctx):
             "parameters": [
                 {"name": "q", "in": "query", "type": "string", "x-examples": [{"value": "wrapped"}, "raw value"]}
             ],
-            "responses": {"200": {"description": "OK"}},
         },
         version="2.0",
     )
@@ -647,7 +636,6 @@ def test_fuzzing_mixes_in_named_body_examples(ctx, example):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
         components={"examples": {"Picked": {"value": {"name": "picked"}}}},
     )
@@ -668,7 +656,6 @@ def test_negative_bodies_never_reuse_schema_examples(ctx):
                     }
                 },
             },
-            "responses": {"200": {"description": "OK"}},
         },
     )
     bodies = [case.body for case in generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 50)]

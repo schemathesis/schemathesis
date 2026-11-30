@@ -22,7 +22,7 @@ from test.core.error_feedback.parsers.helpers import parse_observations
     ["Object", "Array"],
     ids=["object-source", "array-source"],
 )
-def test_jackson_parser_extracts_type_mismatch_for_object_or_array_source(source, make_operation, case_factory):
+def test_jackson_parser_extracts_type_mismatch_for_object_or_array_source(source, ctx, case_factory):
     body = {
         "message": (
             f"JSON parse error: Cannot deserialize value of type `java.lang.String` "
@@ -30,7 +30,7 @@ def test_jackson_parser_extracts_type_mismatch_for_object_or_array_source(source
             f'(through reference chain: AirportRequest["cityName"])'
         ),
     }
-    obs = parse_observations(JacksonParser(), body, make_operation, case_factory)
+    obs = parse_observations(JacksonParser(), body, ctx, case_factory)
     assert [(o.parameter_path, o.location, o.kind, o.payload) for o in obs] == [
         (
             ("cityName",),
@@ -75,15 +75,15 @@ _DATE_TIME_FORMAT_OBS = [
         ),
     ],
 )
-def test_jackson_parser_extracts_date_parse_format(rejected_value, body, expected, make_operation, case_factory):
+def test_jackson_parser_extracts_date_parse_format(rejected_value, body, expected, ctx, case_factory):
     response_body = {"message": f"JSON parse error: Text '{rejected_value}' could not be parsed"}
-    operation = make_operation(method="post", path="/api/v1/flights/search")
+    operation = ctx.openapi.load_operation("POST /api/v1/flights/search")
     case = case_factory(operation=operation, body=body)
     obs = JacksonParser().parse(operation=operation, body=response_body, case=case)
     assert [(o.parameter_path, o.location, o.kind, o.payload) for o in obs] == expected
 
 
-def test_pipeline_falls_through_to_jackson_for_empty_field_errors_envelope(make_operation, case_factory):
+def test_pipeline_falls_through_to_jackson_for_empty_field_errors_envelope(ctx, case_factory):
     # Spring yields nothing for an empty `fieldErrors`, so the pipeline falls through to Jackson's top-level `message`.
     body = {
         "message": (
@@ -94,7 +94,7 @@ def test_pipeline_falls_through_to_jackson_for_empty_field_errors_envelope(make_
         "entityName": None,
         "fieldErrors": [],
     }
-    operation = make_operation()
+    operation = ctx.openapi.load_operation("POST /api/users")
     case = case_factory()
     spring_obs = SpringParser().parse(operation=operation, body=body, case=case)
     jackson_obs = JacksonParser().parse(operation=operation, body=body, case=case)
@@ -216,19 +216,17 @@ _JACKSON_ENUM_BARE = (
         "non-string-array-source",
     ],
 )
-def test_jackson_parser_extracts_observations(
-    carrier_key, message, expected_path, expected_type, make_operation, case_factory
-):
+def test_jackson_parser_extracts_observations(carrier_key, message, expected_path, expected_type, ctx, case_factory):
     body = {carrier_key: message}
-    obs = parse_observations(JacksonParser(), body, make_operation, case_factory)
+    obs = parse_observations(JacksonParser(), body, ctx, case_factory)
     assert [(o.parameter_path, o.kind, o.payload) for o in obs] == [
         (expected_path, ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=expected_type)),
     ]
 
 
-def test_jackson_parser_emits_both_type_and_enum_for_enum_message(make_operation, case_factory):
+def test_jackson_parser_emits_both_type_and_enum_for_enum_message(ctx, case_factory):
     body = {"msg": _JACKSON_ENUM_USERTYPE}
-    obs = parse_observations(JacksonParser(), body, make_operation, case_factory)
+    obs = parse_observations(JacksonParser(), body, ctx, case_factory)
     assert [(o.kind, o.payload) for o in obs] == [
         (
             ObservationKind.TYPE_MISMATCH,
@@ -239,9 +237,9 @@ def test_jackson_parser_emits_both_type_and_enum_for_enum_message(make_operation
     assert all(o.parameter_path == ("userType",) for o in obs)
 
 
-def test_jackson_parser_emits_enum_only_when_type_clause_is_absent(make_operation, case_factory):
+def test_jackson_parser_emits_enum_only_when_type_clause_is_absent(ctx, case_factory):
     body = {"msg": _JACKSON_ENUM_BARE}
-    obs = parse_observations(JacksonParser(), body, make_operation, case_factory)
+    obs = parse_observations(JacksonParser(), body, ctx, case_factory)
     assert [(o.parameter_path, o.kind, o.payload) for o in obs] == [
         (
             ("status",),
@@ -262,13 +260,13 @@ def test_jackson_parser_emits_enum_only_when_type_clause_is_absent(make_operatio
     ],
     ids=["space-separated", "no-spaces", "single-value", "extra-whitespace", "many-values"],
 )
-def test_jackson_parser_enum_value_list_variants(values_blob, expected, make_operation, case_factory):
+def test_jackson_parser_enum_value_list_variants(values_blob, expected, ctx, case_factory):
     message = (
         f'Cannot deserialize value of type `Status` from String "x": '
         f"not one of the values accepted for Enum class: [{values_blob}] "
         f'through reference chain: Order["status"]'
     )
-    obs = parse_observations(JacksonParser(), {"msg": message}, make_operation, case_factory)
+    obs = parse_observations(JacksonParser(), {"msg": message}, ctx, case_factory)
     enum_payloads = [o.payload for o in obs if o.kind is ObservationKind.ENUM]
     assert enum_payloads == [EnumPayload(values=expected)]
 
@@ -312,11 +310,11 @@ def test_jackson_parser_can_parse_recognises_envelope(message):
     assert JacksonParser().can_parse(body={"msg": message}) is True
 
 
-def test_jackson_parser_skips_message_without_reference_chain(make_operation, case_factory):
+def test_jackson_parser_skips_message_without_reference_chain(ctx, case_factory):
     # Without request context, no field can be attributed; message is dropped.
     body = {"msg": 'Cannot deserialize value of type `java.time.LocalDate` from String "x"'}
     assert JacksonParser().can_parse(body=body) is True
-    assert parse_observations(JacksonParser(), body, make_operation, case_factory) == ()
+    assert parse_observations(JacksonParser(), body, ctx, case_factory) == ()
 
 
 @pytest.mark.parametrize(
@@ -329,8 +327,8 @@ def test_jackson_parser_skips_message_without_reference_chain(make_operation, ca
     ],
     ids=["none", "string", "list", "no-jackson-text"],
 )
-def test_jackson_parser_parse_returns_empty_for_unparsable_bodies(body, make_operation, case_factory):
-    assert parse_observations(JacksonParser(), body, make_operation, case_factory) == ()
+def test_jackson_parser_parse_returns_empty_for_unparsable_bodies(body, ctx, case_factory):
+    assert parse_observations(JacksonParser(), body, ctx, case_factory) == ()
 
 
 @pytest.mark.parametrize(
@@ -348,26 +346,26 @@ def test_jackson_parser_parse_returns_empty_for_unparsable_bodies(body, make_ope
         "fieldErrors-message",
     ],
 )
-def test_jackson_parser_walks_into_array_shape_envelopes(array_key, item_key, make_operation, case_factory):
+def test_jackson_parser_walks_into_array_shape_envelopes(array_key, item_key, ctx, case_factory):
     # Custom `@ControllerAdvice` handlers may put Jackson errors and Bean-validation results in one `errors[]`.
     body = {array_key: [{item_key: _JACKSON_LOCAL_DATE}]}
-    obs = parse_observations(JacksonParser(), body, make_operation, case_factory)
+    obs = parse_observations(JacksonParser(), body, ctx, case_factory)
     assert [o.payload for o in obs] == [TypeMismatchPayload(type_name="java.time.LocalDate")]
 
 
-def test_jackson_parser_skips_non_dict_array_items(make_operation, case_factory):
+def test_jackson_parser_skips_non_dict_array_items(ctx, case_factory):
     body = {"errors": ["string-item", 123, None, {"message": _JACKSON_LOCAL_DATE}]}
-    obs = parse_observations(JacksonParser(), body, make_operation, case_factory)
+    obs = parse_observations(JacksonParser(), body, ctx, case_factory)
     assert [o.payload for o in obs] == [TypeMismatchPayload(type_name="java.time.LocalDate")]
 
 
-def test_jackson_parser_extracts_one_observation_per_carrier_key(make_operation, case_factory):
+def test_jackson_parser_extracts_one_observation_per_carrier_key(ctx, case_factory):
     # Each carrier key may hold its own Jackson error; each match emits one observation, in key order.
     body = {
         "msg": _JACKSON_LOCAL_DATE,
         "detail": _JACKSON_UUID,
     }
-    obs = parse_observations(JacksonParser(), body, make_operation, case_factory)
+    obs = parse_observations(JacksonParser(), body, ctx, case_factory)
     assert [(o.parameter_path, o.payload) for o in obs] == [
         (("hire_date",), TypeMismatchPayload(type_name="java.time.LocalDate")),
         (("id",), TypeMismatchPayload(type_name="java.util.UUID")),
@@ -383,8 +381,8 @@ _JACKSON_OVERFLOW_INT = (
 )
 
 
-def test_jackson_numeric_overflow_int(make_operation, case_factory):
-    obs = parse_observations(JacksonParser(), {"msg": _JACKSON_OVERFLOW_INT}, make_operation, case_factory)
+def test_jackson_numeric_overflow_int(ctx, case_factory):
+    obs = parse_observations(JacksonParser(), {"msg": _JACKSON_OVERFLOW_INT}, ctx, case_factory)
     assert [(o.parameter_path, o.kind, o.payload) for o in obs] == [
         (
             ("availableBeds",),
@@ -399,12 +397,12 @@ def test_jackson_numeric_overflow_int(make_operation, case_factory):
     ]
 
 
-def test_jackson_numeric_overflow_long(make_operation, case_factory):
+def test_jackson_numeric_overflow_long(ctx, case_factory):
     message = (
         "JSON parse error: Numeric value (99999999999999999999) out of range of long "
         'through reference chain: Order["quantity"]'
     )
-    obs = parse_observations(JacksonParser(), {"msg": message}, make_operation, case_factory)
+    obs = parse_observations(JacksonParser(), {"msg": message}, ctx, case_factory)
     assert [(o.parameter_path, o.kind, o.payload) for o in obs] == [
         (
             ("quantity",),
@@ -442,8 +440,8 @@ def test_jackson_numeric_overflow_long(make_operation, case_factory):
     ],
     ids=["recovered-via-request-walk", "reference-chain-wins", "non-string-source-dropped"],
 )
-def test_jackson_field_attribution(make_operation, case_factory, response_message, request_body, expected_path):
-    operation = make_operation(method="post", path="/api/records")
+def test_jackson_field_attribution(ctx, case_factory, response_message, request_body, expected_path):
+    operation = ctx.openapi.load_operation("POST /api/records")
     case = case_factory(operation=operation, body=request_body, method="POST")
     body = {"message": response_message}
     observations = JacksonParser().parse(operation=operation, body=body, case=case)
