@@ -2718,14 +2718,15 @@ def serve_items(ctx):
     return ctx.openapi.serve(OpenAPIApp(spec=spec, server=app))
 
 
-def fuzz_items(api, *, max_time=None):
+def fuzz_items(api, *, max_time=None, deterministic=False):
     return EventStream(
         schemathesis.openapi.from_url(api.schema_url),
         phases=[PhaseName.FUZZING],
         modes=[GenerationMode.POSITIVE],
         max_examples=100,
         max_time=max_time,
-        seed=1,
+        seed=None if deterministic else 1,
+        deterministic=deterministic,
     ).execute()
 
 
@@ -2740,4 +2741,16 @@ def test_fuzzing_stopped_once_responses_repeat_runs_again_in_the_next_turn(ctx):
     stream = fuzz_items(api, max_time=1)
     sent = [len(event.recorder.interactions) for event in stream.find_all(events.ScenarioFinished)]
     assert len(sent) > 1
-    assert all(sent)
+    # The clock may end the last turn before it sends anything.
+    assert all(sent[:-1])
+
+
+def test_deterministic_fuzzing_sends_new_inputs_in_every_turn(ctx):
+    api = serve_items(ctx)
+    stream = fuzz_items(api, max_time=1, deterministic=True)
+    turns = [
+        frozenset(node.value.query["key"] for node in event.recorder.cases.values())
+        for event in stream.find_all(events.ScenarioFinished)
+    ]
+    assert len(turns) > 1
+    assert len(set(turns)) == len(turns)
