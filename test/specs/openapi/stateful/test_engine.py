@@ -1184,7 +1184,7 @@ def test_no_false_positive_ensure_resource_availability_cross_subtree(ctx, respo
                 }
             },
             "/users/{userId}": {
-                "parameters": [{"in": "path", "name": "userId", "required": True, "schema": {"type": "integer"}}],
+                "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
                 "get": {
                     "operationId": "getUser",
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not Found"}},

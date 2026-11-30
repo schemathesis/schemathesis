@@ -5,7 +5,7 @@ from hypothesis import strategies as st
 
 from schemathesis.core.jsonschema import make_validator_for
 from schemathesis.engine.run import PhaseName
-from test.utils import EventStream
+from test.utils import EventStream, run_given
 
 
 def examples_only(schema) -> EventStream:
@@ -13,12 +13,9 @@ def examples_only(schema) -> EventStream:
 
 
 def raise_unsatisfiable():
-    @hypothesis.given(st.integers().filter(lambda x: False))
-    @hypothesis.settings(max_examples=1, suppress_health_check=list(hypothesis.HealthCheck))
+    @run_given(st.integers().filter(lambda x: False), max_examples=1)
     def t(_):
         pass
-
-    t()
 
 
 def raise_invalid_argument():

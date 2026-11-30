@@ -35,17 +35,17 @@ USER_FORM_JSONSCHEMA_WITH_FILE = make_user_schema(
     middle_name={"anyOf": [{"type": "string"}]}, scan={"type": "string", "format": "binary"}
 )
 OPEN_API_2_USER_FORM_PARAMETERS = [
-    {"in": "formData", "name": "first_name", "required": True, "type": "string"},
-    {"in": "formData", "name": "last_name", "required": True, "type": "string"},
-    {"in": "formData", "name": "middle_name", "required": True, "type": "string", "x-nullable": True},
+    {"name": "first_name", "in": "formData", "required": True, "type": "string"},
+    {"name": "last_name", "in": "formData", "required": True, "type": "string"},
+    {"name": "middle_name", "in": "formData", "required": True, "type": "string", "x-nullable": True},
 ]
 OPEN_API_2_USER_FORM_WITH_FILE_PARAMETERS = [
     *OPEN_API_2_USER_FORM_PARAMETERS,
-    {"in": "formData", "name": "scan", "required": True, "type": "file"},
+    {"name": "scan", "in": "formData", "required": True, "type": "file"},
 ]
 OPEN_API_2_USER_IN_BODY = {
-    "in": "body",
     "name": "user",
+    "in": "body",
     "schema": make_user_schema(middle_name={"type": "string", "x-nullable": True}),
 }
 OPEN_API_3_USER = make_user_schema(middle_name={"type": "string", "nullable": True})
@@ -347,7 +347,7 @@ def test_payload_open_api_3(media_types, expected, make_openapi_3_schema):
 
 
 def test_parameter_set_get(ctx, make_openapi_3_schema):
-    header = {"in": "header", "name": "id", "required": True, "schema": {}}
+    header = {"name": "id", "in": "header", "required": True, "schema": {}}
     raw_schema = make_openapi_3_schema(parameters=[header])
     schema = ctx.openapi.load_schema(raw_schema["paths"])
     headers = schema["/users"]["POST"].headers

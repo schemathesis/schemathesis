@@ -22,8 +22,8 @@ def test_get_operation_via_remote_reference(ctx):
     assert len(resolved.query) == 1
     # Via common parameters for all methods
     assert resolved.query[0].definition == {
-        "in": "query",
         "name": "common",
+        "in": "query",
         "required": True,
         "schema": {"type": "integer"},
     }
@@ -92,7 +92,7 @@ def test_find_operation_by_path_no_match(ctx, method, path):
         (
             {
                 "/users": {
-                    "parameters": [{"in": "query", "name": "common", "required": True}],
+                    "parameters": [{"name": "common", "in": "query", "required": True}],
                     "get": {"operationId": "get_users", "responses": {"200": {"description": "OK"}}},
                 },
                 "x-codegen-contextRoot": "/apis/registry/v2",
@@ -103,7 +103,7 @@ def test_find_operation_by_path_no_match(ctx, method, path):
         (
             {
                 "/users": {
-                    "parameters": [{"in": "query", "name": "common", "required": True}],
+                    "parameters": [{"name": "common", "in": "query", "required": True}],
                     "get": {"operationId": "get_users", "responses": {"200": {"description": "OK"}}},
                 },
                 "/alias": {"$ref": "#/paths/~1vendor"},

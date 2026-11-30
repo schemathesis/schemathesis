@@ -40,16 +40,16 @@ def _build_users_schema() -> dict:
             },
             "/users/{user_id}": {
                 "parameters": [
-                    {"in": "path", "name": "user_id", "required": True, "schema": {"type": "string"}},
-                    {"in": "query", "name": "common", "required": True, "schema": {"type": "integer"}},
+                    {"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}},
+                    {"name": "common", "in": "query", "required": True, "schema": {"type": "integer"}},
                 ],
                 "get": {
                     "operationId": "getUser",
                     "parameters": [
-                        {"in": "query", "name": "code", "required": True, "schema": {"type": "integer"}},
+                        {"name": "code", "in": "query", "required": True, "schema": {"type": "integer"}},
                         {
-                            "in": "query",
                             "name": "user_id",
+                            "in": "query",
                             "required": True,
                             "schema": {"type": "string"},
                             "example": "test-id",

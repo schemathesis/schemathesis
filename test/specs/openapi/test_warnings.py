@@ -246,7 +246,7 @@ EMBEDDED_RESOURCE = {
     [
         (
             {
-                "parameters": [{"in": "query", "name": "filter", "required": False, "schema": MISSING_SCHEMA}],
+                "parameters": [{"name": "filter", "in": "query", "required": False, "schema": MISSING_SCHEMA}],
                 "responses": {"200": {"description": "Success"}},
             },
             [("`query` parameter `filter`", "#/components/schemas/Missing")],
@@ -488,8 +488,8 @@ def test_detect_unsupported_regex(ctx, pattern, expected):
         {
             "parameters": [
                 {
-                    "in": "query",
                     "name": "filter",
+                    "in": "query",
                     "required": True,
                     "schema": {"type": "string", "pattern": pattern},
                 }

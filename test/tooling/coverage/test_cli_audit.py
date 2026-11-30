@@ -65,8 +65,8 @@ def test_is_complete_treats_error_only_schema_as_complete(ctx):
                 "post": {
                     "parameters": [
                         {
-                            "in": "query",
                             "name": "filter",
+                            "in": "query",
                             "required": True,
                             "schema": {"$ref": "#/components/schemas/Missing"},
                         }

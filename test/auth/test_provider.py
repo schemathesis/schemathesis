@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI, Request
 from flask import jsonify, request
-from hypothesis import given, settings
 from requests.auth import HTTPBasicAuth
 
 import schemathesis
@@ -18,7 +17,7 @@ from schemathesis.generation.case import Case
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.specs.openapi.auths import DynamicTokenAuthProvider, HttpBearerAuthProvider
 from schemathesis.specs.openapi.checks import negative_data_rejection
-from test.utils import EventStream
+from test.utils import EventStream, run_given
 
 TOKEN = "EXAMPLE-TOKEN"
 CERT_PATH = Path(__file__).parent.parent / "cli" / "cert.pem"
@@ -129,13 +128,11 @@ def test_filtered_provider_error_names_user_class(ctx, kwargs, message):
         def set(self, case, data, context):
             pass
 
-    @given(schema["/a"]["GET"].as_strategy())
-    @settings(max_examples=1)
-    def test(case):
-        pass
-
     with pytest.raises(AuthenticationError, match=rf"^Error in 'Broken.get\(\)': {message}\n"):
-        test()
+
+        @run_given(schema["/a"]["GET"].as_strategy(), max_examples=1)
+        def test(case):
+            pass
 
 
 MULTI_SCOPE_SCHEMA = {

@@ -594,7 +594,7 @@ def test_(request, case):
         paths={
             "/pets": {
                 "post": {
-                    "parameters": [{"in": "query", "name": "key", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "integer"}}],
                     "requestBody": ctx.openapi.request_body({}),
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -623,8 +623,8 @@ def test_(request, case):
             "/pets/{key}/": {
                 "get": {
                     "parameters": [
-                        {"in": "path", "name": "key", "required": True, "schema": {}},
-                        {"in": location, "name": "foo", "required": True, "schema": {"type": "integer"}},
+                        {"name": "key", "in": "path", "required": True, "schema": {}},
+                        {"name": "foo", "in": location, "required": True, "schema": {"type": "integer"}},
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }
@@ -653,9 +653,9 @@ def test_(request, case):
             "/pets/{key}/{value}/": {
                 "get": {
                     "parameters": [
-                        {"in": "path", "name": "key", "required": True, "schema": {}},
-                        {"in": "path", "name": "value", "required": True, "schema": {"type": "integer"}},
-                        {"in": "query", "name": "foo", "required": True, "schema": {"type": "integer"}},
+                        {"name": "key", "in": "path", "required": True, "schema": {}},
+                        {"name": "value", "in": "path", "required": True, "schema": {"type": "integer"}},
+                        {"name": "foo", "in": "query", "required": True, "schema": {"type": "integer"}},
                     ],
                     "responses": {"200": {"description": "OK"}},
                 }

@@ -377,13 +377,12 @@ def test_server_error(ctx):
     api = ctx.graphql.apps.from_schema(strawberry.Schema(Query))
     schema = schemathesis.graphql.from_url(api.schema_url)
 
-    @given(case=schema["Query"]["showBug1"].as_strategy())
-    @settings(max_examples=1, deadline=None, phases=[Phase.generate])
-    def test(case):
-        case.call_and_validate()
-
     with pytest.raises(FailureGroup) as exc:
-        test()
+
+        @run_given(case=schema["Query"]["showBug1"].as_strategy(), max_examples=1, phases=[Phase.generate])
+        def test(case):
+            case.call_and_validate()
+
     assert "Hidden 1 / 0 bug" in str(exc.value.exceptions[0])
 
 
@@ -534,13 +533,12 @@ def test_schema_violation_on_real_server(ctx):
     api = ctx.graphql.apps.from_schema(strawberry.Schema(Query))
     schema = schemathesis.graphql.from_url(api.schema_url)
 
-    @given(case=schema["Query"]["authorName"].as_strategy())
-    @settings(max_examples=1, deadline=None, phases=[Phase.generate])
-    def test(case):
-        case.call_and_validate()
-
     with pytest.raises(FailureGroup) as exc:
-        test()
+
+        @run_given(case=schema["Query"]["authorName"].as_strategy(), max_examples=1, phases=[Phase.generate])
+        def test(case):
+            case.call_and_validate()
+
     assert isinstance(exc.value.exceptions[0], GraphQLSchemaViolation)
 
 

@@ -431,7 +431,7 @@ def unrecognized_property_planted_bug() -> OpenAPIApp:
             "/cart": {
                 "put": {
                     "parameters": [
-                        {"in": "query", "name": "filter", "required": False, "schema": {"type": "string"}},
+                        {"name": "filter", "in": "query", "required": False, "schema": {"type": "string"}},
                     ],
                     "requestBody": {
                         "required": True,

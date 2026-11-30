@@ -664,8 +664,8 @@ def test_negative_data_rejection_array_of_strings_boolean_collision(ctx, cli, sn
                 "get": {
                     "parameters": [
                         {
-                            "in": "query",
                             "name": "names",
+                            "in": "query",
                             "schema": {
                                 "type": "array",
                                 "items": {"type": "string"},
@@ -1458,14 +1458,14 @@ def test_negative_data_rejection_nullable_query_values_sent_as_text(
                 "get": {
                     "parameters": [
                         {
-                            "in": "query",
                             "name": "full_size",
+                            "in": "query",
                             "schema": {"type": "boolean", "nullable": True, "default": False},
                             "allowEmptyValue": True,
                         },
                         {
-                            "in": "query",
                             "name": "compressed",
+                            "in": "query",
                             "schema": {"type": "boolean", "nullable": True},
                             "allowEmptyValue": True,
                         },

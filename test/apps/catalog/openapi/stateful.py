@@ -222,7 +222,7 @@ def _build_stateful_schema() -> dict:
                 },
             },
             "/users/{userId}": {
-                "parameters": [{"in": "path", "name": "userId", "required": True, "schema": {"type": "integer"}}],
+                "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
                 "get": {
                     "summary": "Get a user",
                     "operationId": "getUser",
@@ -268,7 +268,7 @@ def _build_stateful_schema() -> dict:
             "/orders/{orderId}": {
                 # Stub to check that not every "DELETE" counts
                 "delete": {
-                    "parameters": [{"in": "path", "name": "orderId", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [{"name": "orderId", "in": "path", "required": True, "schema": {"type": "integer"}}],
                     "operationId": "deleteOrder",
                     "responses": {
                         "200": {

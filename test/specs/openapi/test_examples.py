@@ -7,7 +7,7 @@ from unittest.mock import ANY
 import jsonschema_rs
 import pytest
 from flask import Flask, Response, jsonify
-from hypothesis import HealthCheck, Phase, given, settings
+from hypothesis import Phase, given
 from hypothesis import strategies as st
 
 import schemathesis
@@ -1115,14 +1115,11 @@ def test_partial_examples_without_null_bytes_and_formats(ctx):
     operation = schema["/test/"]["POST"]
     strategy = operation.get_strategies_from_examples()[0]
 
-    @given(case=strategy)
-    @settings(deadline=None, suppress_health_check=list(HealthCheck), phases=[Phase.generate])
+    @run_given(case=strategy, max_examples=100, phases=[Phase.generate])
     def test(case):
         assert "\x00" not in case.query["q1foo"]
         assert len(case.query["q2foo"]) == 4
         assert int(case.query["q2foo"]) % 2 == 0
-
-    test()
 
 
 @pytest.mark.parametrize(
@@ -1322,13 +1319,10 @@ def test_examples_validity(ctx):
     operation = next(schema.get_all_operations()).ok()
     strategy = get_strategies_from_examples(operation)[0]
 
-    @given(case=strategy)
-    @settings(deadline=None)
+    @run_given(case=strategy, max_examples=100)
     def test(case):
         # Generated examples must be sendable, e.g. headers must be latin-1 encodable.
         case.call(base_url=f"{api.base_url}/api")
-
-    test()
 
 
 def test_external_value(ctx, app_runner):
@@ -1769,8 +1763,8 @@ def test_openapi_2_example(ctx):
                     "tags": ["items"],
                     "parameters": [
                         {
-                            "in": "body",
                             "name": "Item",
+                            "in": "body",
                             "required": True,
                             "description": "item object for POST body",
                             "schema": {"$ref": "#/definitions/Item"},
@@ -1853,8 +1847,8 @@ def test_property_examples_behind_ref(ctx):
                     "responses": {"200": {"description": "Ok"}},
                     "parameters": [
                         {
-                            "in": "body",
                             "name": "Tree",
+                            "in": "body",
                             "schema": {"$ref": "#/definitions/Tree"},
                             "description": "tree to create",
                             "required": True,
@@ -2969,7 +2963,7 @@ def test_multiple_hops_in_examples(ctx, cli, app_runner, snapshot_cli):
         }
     }
     components = {
-        "parameters": {"TraceSpan": {"example": {}, "in": "header", "name": "Zan", "schema": {}}},
+        "parameters": {"TraceSpan": {"example": {}, "name": "Zan", "in": "header", "schema": {}}},
         "schemas": {
             "ArrayExpression": {},
             "Expression": {
@@ -3216,7 +3210,7 @@ def test_allof_with_nested_refs_to_same_target(ctx):
         "paths": {
             "/test": {
                 "post": {
-                    "parameters": [{"in": "body", "name": "body", "schema": {"$ref": "#/definitions/Item"}}],
+                    "parameters": [{"name": "body", "in": "body", "schema": {"$ref": "#/definitions/Item"}}],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

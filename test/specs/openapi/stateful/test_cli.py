@@ -289,7 +289,7 @@ def test_dangling_link_with_inferred_links(ctx, cli, snapshot_cli, link):
             "/u/{id}": {
                 "get": {
                     "operationId": "get",
-                    "parameters": [{"in": "path", "name": "id", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -322,7 +322,7 @@ def test_links_from_operation_with_unusable_body(ctx, cli, snapshot_cli):
             "/users/{id}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"in": "path", "name": "id", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
                     "responses": {"200": {"description": "OK"}},
                 }
             },
@@ -858,7 +858,7 @@ def test_nested_path_shared_parameter_propagation(cli, ctx, snapshot_cli, phase)
             },
             "/users/{userId}/posts": {
                 "parameters": [
-                    {"in": "path", "name": "userId", "required": True, "schema": {"type": "string", "format": "uuid"}}
+                    {"name": "userId", "in": "path", "required": True, "schema": {"type": "string", "format": "uuid"}}
                 ],
                 "post": {
                     "operationId": "createPost",
@@ -878,8 +878,8 @@ def test_nested_path_shared_parameter_propagation(cli, ctx, snapshot_cli, phase)
             },
             "/users/{userId}/posts/{postId}": {
                 "parameters": [
-                    {"in": "path", "name": "userId", "required": True, "schema": {"type": "string", "format": "uuid"}},
-                    {"in": "path", "name": "postId", "required": True, "schema": {"type": "string", "format": "uuid"}},
+                    {"name": "userId", "in": "path", "required": True, "schema": {"type": "string", "format": "uuid"}},
+                    {"name": "postId", "in": "path", "required": True, "schema": {"type": "string", "format": "uuid"}},
                 ],
                 "get": {
                     "operationId": "getPost",

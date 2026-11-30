@@ -1288,8 +1288,7 @@ def test_negating_multiple_query_params(ctx):
         }
     )
 
-    @given(case=schema["/bug"]["get"].as_strategy(generation_mode=GenerationMode.NEGATIVE))
-    @settings(deadline=None, suppress_health_check=SUPPRESSED_HEALTH_CHECKS)
+    @run_given(case=schema["/bug"]["get"].as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=100)
     def test(case):
         request = requests.PreparedRequest()
         request.prepare(**case.as_transport_kwargs(base_url="http://127.0.0.1"))
@@ -1298,8 +1297,6 @@ def test_negating_multiple_query_params(ctx):
             assert "key1" in query, case.query
         if "key2" in case.query:
             assert "key2" in query, case.query
-
-    test()
 
 
 @given(data=st.data())
@@ -1526,8 +1523,7 @@ def test_negative_body_never_validates_against_its_own_schema(ctx):
     validator = jsonschema_rs.validator_for(body_schema)
     stacked = 0
 
-    @given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE))
-    @settings(deadline=None, suppress_health_check=SUPPRESSED_HEALTH_CHECKS)
+    @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=100)
     def test(case):
         nonlocal stacked
         if len(case.meta.phase.data.mutations) > 1:
@@ -1537,7 +1533,6 @@ def test_negative_body_never_validates_against_its_own_schema(ctx):
             return
         assert not validator.is_valid(case.body), f"Negative body still valid: {case.body!r}"
 
-    test()
     assert stacked, "Expected some cases to stack several mutations"
 
 
@@ -1967,8 +1962,8 @@ def test_query_param_invalid_ecma262_pattern_no_runtime_error(ctx, cli, app_runn
                 "get": {
                     "parameters": [
                         {
-                            "in": "query",
                             "name": "filter",
+                            "in": "query",
                             "required": True,
                             "schema": {"type": "string", "pattern": "[A-Z]{,3}"},
                         }
@@ -2302,13 +2297,11 @@ def test_path_schema_leaves_nothing_to_negate(ctx, path_schema, version):
     operation = _operation_with_parameters(ctx, [{**PLAIN_STRING_PARAMETER, "schema": path_schema}], version=version)
     operation.schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
 
-    @given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE))
-    @settings(max_examples=1, database=None)
-    def test(case):
-        pass
-
     with pytest.raises(SkipTest, match="Impossible to generate negative test cases"):
-        test()
+
+        @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=1)
+        def test(case):
+            pass
 
 
 def test_path_combinator_without_string_branch_is_negated(ctx):

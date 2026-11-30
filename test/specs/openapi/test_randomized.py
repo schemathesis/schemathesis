@@ -294,7 +294,7 @@ def _operation(
     if spec.body_as_parameter:
         # Swagger 2.0 writes a body as a parameter, and `formData` claims the same slot.
         if not any(parameter.get("in") == "formData" for parameter in named):
-            named.append({**request_body, "in": "body", "name": "body", "required": True})
+            named.append({**request_body, "name": "body", "in": "body", "required": True})
     else:
         result["requestBody"] = request_body
     result["parameters"] = named

@@ -335,7 +335,7 @@ def test_missing_test_data_advice_for_unusable_linked_data(ctx, cli, snapshot_cl
             "/items/{item_id}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"in": "path", "name": "item_id", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "string"}}],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },
@@ -383,7 +383,7 @@ def test_withdrawn_missing_test_data_warning_does_not_fail_the_run(ctx, cli, app
             "/items/{item_id}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"in": "path", "name": "item_id", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "string"}}],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },
@@ -443,8 +443,8 @@ def test_missing_test_data_warning_withdrawn_by_later_phase(ctx, cli, app_runner
                 "get": {
                     "parameters": [
                         {
-                            "in": "path",
                             "name": "item_id",
+                            "in": "path",
                             "required": True,
                             "schema": {"type": "string"},
                             "example": "missing",
@@ -467,7 +467,7 @@ def test_missing_test_data_warning_withdrawn_by_later_phase(ctx, cli, app_runner
 
 def test_missing_test_data_per_operation_fail_on_ignores_other_operations(ctx, cli, app_runner):
     # Only `GET /orders/{id}` fails on the warning, and a later phase withdraws it; `GET /items/{id}` stays warned.
-    parameters = [{"in": "path", "name": "id", "required": True, "schema": {"type": "string"}, "example": "missing"}]
+    parameters = [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}, "example": "missing"}]
     responses = {"200": {"description": "OK"}, "404": {"description": "Not found"}}
     app = ctx.openapi.make_flask_app(
         {
@@ -516,8 +516,8 @@ def test_missing_test_data_warning_withdrawn_by_documented_redirect(ctx, cli, ap
                     "operationId": "getItem",
                     "parameters": [
                         {
-                            "in": "path",
                             "name": "item_id",
+                            "in": "path",
                             "required": True,
                             "schema": {"type": "string"},
                             "example": "missing",
@@ -564,13 +564,13 @@ def test_missing_test_data_advice_from_dependency_graph(ctx, cli, snapshot_cli):
             },
             "/orders/{orderId}/receipt": {
                 "get": {
-                    "parameters": [{"in": "path", "name": "orderId", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [{"name": "orderId", "in": "path", "required": True, "schema": {"type": "string"}}],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },
             "/invoices/{invoiceId}": {
                 "get": {
-                    "parameters": [{"in": "path", "name": "invoiceId", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [{"name": "invoiceId", "in": "path", "required": True, "schema": {"type": "string"}}],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },

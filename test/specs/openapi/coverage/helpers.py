@@ -40,7 +40,7 @@ def build_schema(
 ):
     operation = {"responses": responses if responses is not None else DEFAULT_RESPONSES}
     if body is not None and version.startswith("2"):
-        parameters = [*(parameters or []), {"in": "body", "name": "body", "required": body_required, "schema": body}]
+        parameters = [*(parameters or []), {"name": "body", "in": "body", "required": body_required, "schema": body}]
     elif body is not None:
         request_body = ctx.openapi.request_body(body, media_type=media_type, required=body_required)
     if parameters is not None:

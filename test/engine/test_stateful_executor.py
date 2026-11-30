@@ -17,6 +17,7 @@ from schemathesis.engine.run.stateful._executor import (
 )
 from schemathesis.engine.run.stateful.context import StatefulContext
 from schemathesis.generation.stateful.state_machine import DEFAULT_STATE_MACHINE_SETTINGS
+from test.utils import run_given
 
 
 # Naming a subset of health checks must not re-enable the ones stateful testing suppresses by default.
@@ -50,15 +51,16 @@ def _inconsistent_replay_error() -> AssertionError:
         calls.append(value)
         return len(calls) > 1
 
-    @hypothesis.given(st.tuples(st.booleans().filter(rejects_first_value), st.integers()))
-    @hypothesis.settings(
-        max_examples=10, derandomize=True, database=None, phases=[hypothesis.Phase.generate, hypothesis.Phase.shrink]
-    )
-    def always_fails(value):
-        raise ValueError(value)
-
     try:
-        always_fails()
+
+        @run_given(
+            st.tuples(st.booleans().filter(rejects_first_value), st.integers()),
+            max_examples=10,
+            derandomize=True,
+            phases=[hypothesis.Phase.generate, hypothesis.Phase.shrink],
+        )
+        def always_fails(value):
+            raise ValueError(value)
     except AssertionError as exc:
         return exc
     raise AssertionError("Hypothesis replayed the shrunk example without diverging")

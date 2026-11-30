@@ -978,13 +978,13 @@ def additional_properties_bug() -> dict[str, Any]:
 
 
 def parents_with_children() -> dict[str, Any]:
-    parent_id = {"in": "path", "name": "parentId", "required": True, "schema": {"type": "string"}}
-    child_id = {"in": "path", "name": "childId", "required": True, "schema": {"type": "string"}}
+    parent_id = {"name": "parentId", "in": "path", "required": True, "schema": {"type": "string"}}
+    child_id = {"name": "childId", "in": "path", "required": True, "schema": {"type": "string"}}
     responses = {"200": {"description": "OK"}, "404": {"description": "Not Found"}}
     return {
         "/api/parents": {
             "get": {
-                "parameters": [{"in": "query", "name": "limit", "schema": {"type": "integer"}}],
+                "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}],
                 "responses": {"200": {"description": "OK"}},
             }
         },
@@ -999,7 +999,7 @@ def parents_with_children() -> dict[str, Any]:
             "get": {
                 "parameters": [
                     child_id,
-                    {"in": "query", "name": "parentId", "required": True, "schema": {"type": "string"}},
+                    {"name": "parentId", "in": "query", "required": True, "schema": {"type": "string"}},
                 ],
                 "responses": responses,
             }
@@ -1100,7 +1100,7 @@ def languages_with_codes() -> dict[str, Any]:
         },
         "/languages/{code}": {
             "delete": {
-                "parameters": [{"in": "path", "name": "code", "required": True, "schema": {"type": "string"}}],
+                "parameters": [{"name": "code", "in": "path", "required": True, "schema": {"type": "string"}}],
                 "responses": {"204": {"description": "Deleted"}},
             }
         },
@@ -1112,7 +1112,7 @@ def basic_with_query() -> dict[str, Any]:
         "/api/basic_query": {
             "get": {
                 "security": [{"basicAuth": []}],
-                "parameters": [{"in": "query", "name": "q", "required": True, "schema": {"type": "integer"}}],
+                "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "integer"}}],
                 "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
             }
         }

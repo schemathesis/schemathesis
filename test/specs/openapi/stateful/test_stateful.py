@@ -795,7 +795,7 @@ def test_fk_consumer_with_producer_stays_root(ctx):
             },
             "/photos/{photoId}": {
                 "get": {
-                    "parameters": [{"in": "path", "name": "photoId", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [{"name": "photoId", "in": "path", "required": True, "schema": {"type": "integer"}}],
                     "responses": {"200": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
@@ -839,7 +839,7 @@ def test_unsatisfiable_fk_consumer_not_classified_as_root(ctx):
             },
             "/photos/{photoId}": {
                 "get": {
-                    "parameters": [{"in": "path", "name": "photoId", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [{"name": "photoId", "in": "path", "required": True, "schema": {"type": "integer"}}],
                     "responses": {"200": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
@@ -856,7 +856,7 @@ def test_unsatisfiable_fk_consumer_not_classified_as_root(ctx):
     ]
 
 
-_GROUP_FILTER = {"in": "query", "name": "groupId", "schema": {"type": "integer"}}
+_GROUP_FILTER = {"name": "groupId", "in": "query", "schema": {"type": "integer"}}
 _TEAM_ID = {"teamId": {"type": "integer"}}
 
 
@@ -869,17 +869,17 @@ def _json_body(schema):
     [
         (
             [],
-            {"parameters": [{"in": "query", "name": "firstName", "required": False, "schema": {"type": "string"}}]},
+            {"parameters": [{"name": "firstName", "in": "query", "required": False, "schema": {"type": "string"}}]},
             True,
         ),
         (
             [],
-            {"parameters": [{"in": "query", "name": "groupId", "required": False, "schema": {"type": "integer"}}]},
+            {"parameters": [{"name": "groupId", "in": "query", "required": False, "schema": {"type": "integer"}}]},
             True,
         ),
         (
             [],
-            {"parameters": [{"in": "query", "name": "groupId", "required": True, "schema": {"type": "integer"}}]},
+            {"parameters": [{"name": "groupId", "in": "query", "required": True, "schema": {"type": "integer"}}]},
             False,
         ),
         ([_GROUP_FILTER], _json_body({"type": "object", "properties": _TEAM_ID}), True),
@@ -906,10 +906,10 @@ def _json_body(schema):
             ),
             False,
         ),
-        ([_GROUP_FILTER], {"parameters": [{"in": "header", "name": "X-Team-Id", "schema": {"type": "integer"}}]}, True),
+        ([_GROUP_FILTER], {"parameters": [{"name": "X-Team-Id", "in": "header", "schema": {"type": "integer"}}]}, True),
         (
             [_GROUP_FILTER],
-            {"parameters": [{"in": "cookie", "name": "teamId", "required": True, "schema": {"type": "integer"}}]},
+            {"parameters": [{"name": "teamId", "in": "cookie", "required": True, "schema": {"type": "integer"}}]},
             False,
         ),
     ],
@@ -943,7 +943,7 @@ def test_omittable_input_keeps_operation_as_root(ctx, list_parameters, create, i
             },
             "/users/{userId}": {
                 "get": {
-                    "parameters": [{"in": "path", "name": "userId", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
                     "responses": {"200": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
@@ -978,13 +978,13 @@ def test_path_foreign_key_without_required_flag_demotes_root(ctx):
             },
             "/teams/{teamId}/users": {
                 "post": {
-                    "parameters": [{"in": "path", "name": "teamId", "schema": {"type": "integer"}}],
+                    "parameters": [{"name": "teamId", "in": "path", "schema": {"type": "integer"}}],
                     "responses": {"201": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
             "/users/{userId}": {
                 "get": {
-                    "parameters": [{"in": "path", "name": "userId", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
                     "responses": {"200": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
@@ -1023,7 +1023,7 @@ def test_self_referential_fk_creator_remains_root(ctx):
             },
             "/person/{id}": {
                 "get": {
-                    "parameters": [{"in": "path", "name": "id", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                     "responses": {"200": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
@@ -1049,7 +1049,7 @@ def test_transitions_with_colliding_normalized_names_keep_separate_rules(ctx):
             "/users/{id}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"in": "path", "name": "id", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                     "responses": {"200": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
