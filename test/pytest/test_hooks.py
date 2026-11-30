@@ -281,7 +281,7 @@ def local_after_validate(context, case, response, results):
     validated.extend((result.name, result.status.name) for result in results)
 
 @schema.hooks.apply(local_after_validate, name="after_validate")
-@schema.include(path_regex="success").parametrize()
+@schema.parametrize()
 @settings(max_examples=1, phases=[Phase.generate])
 def test_api(case):
     validated.clear()

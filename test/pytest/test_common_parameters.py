@@ -48,12 +48,12 @@ def impl(request, case):
         assert_int(case.query["not_common_id"])
         assert_int(case.query["key"])
 
-@schema.include(path_regex="/foo").parametrize()
+@schema.parametrize()
 @settings(max_examples=1)
 def test_a(request, case):
     impl(request, case)
 
-@schema.include(path_regex="/foo").parametrize()
+@schema.parametrize()
 @settings(max_examples=1)
 def test_b(request, case):
     impl(request, case)
@@ -149,6 +149,7 @@ def test_b(request, case):
         paths={
             "/users": {
                 "parameters": [integer(name="common_id", required=True)],
+                "get": {"responses": {"200": {"description": "OK"}}},
                 "post": {"responses": {"200": {"description": "OK"}}},
             }
         },

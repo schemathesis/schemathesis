@@ -84,7 +84,7 @@ def test_config_request_timeout_is_used(ctx, testdir, is_lazy):
         f"""
 {schema_setup}
 
-@schema.include(path_regex="slow").parametrize()
+@schema.parametrize()
 @settings(max_examples=1, phases=[Phase.generate])
 def test_timeout(case):
     with pytest.raises(requests.exceptions.Timeout):
@@ -124,7 +124,7 @@ schema.config.phases.stateful.enabled = False
         f"""
 {schema_setup}
 
-@schema.include(path_regex="test").parametrize()
+@schema.parametrize()
 def test_max_examples(request, case):
     request.config.HYPOTHESIS_CASES += 1
     pass
@@ -152,7 +152,7 @@ schema.config.phases.examples.fill_missing = True
 schema.config.phases.fuzzing.enabled = False
 schema.config.phases.coverage.enabled = False
 
-@schema.include(path_regex="test").parametrize()
+@schema.parametrize()
 def test_fill_missing(request, case):
     request.config.HYPOTHESIS_CASES += 1
     assert set(case.query) == {"id"}
@@ -187,7 +187,7 @@ schema.config.phases.examples.fill_missing = True
 schema.config.phases.fuzzing.enabled = False
 schema.config.phases.coverage.enabled = False
 
-@schema.include(path_regex="test").parametrize()
+@schema.parametrize()
 def test_fill_missing(case):
     assert (case.query, case.meta.phase.name.value) == ({"code": "OVR"}, "examples")
 """,
