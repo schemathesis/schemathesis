@@ -213,7 +213,6 @@ def test_lenient_2xx_matching(ctx, case_factory, response_factory, responses, st
             "/users/{id}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         },
@@ -775,7 +774,6 @@ def test_descriptor_kept_when_consumer_exists(ctx):
                 "get": {
                     "operationId": "getWidget",
                     "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -808,7 +806,6 @@ def test_captured_variants_filter_values_invalid_for_destination(ctx):
                 "post": {
                     "operationId": "syncItem",
                     "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "integer", "minimum": 1})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -884,7 +881,6 @@ def test_captured_whole_float_reused_as_integer(ctx, phase):
                 "post": {"responses": {"201": ctx.openapi.response(item)}},
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "itemId", {"type": "integer"}, required=None)],
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         },
@@ -1314,7 +1310,6 @@ def test_record_request_captures_required_create_key_once(ctx):
             "/sessions/{sessionId}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "sessionId", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -1814,7 +1809,6 @@ def test_context_aware_eviction_maintains_diversity(ctx):
                         ctx.openapi.parameter("path", "ownerId", {"type": "integer"}),
                         ctx.openapi.parameter("path", "id", {"type": "integer"}),
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -1926,7 +1920,6 @@ def test_consumer_strategies_use_values_captured_after_previous_builds(ctx, mode
                             "additionalProperties": False,
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -2257,7 +2250,6 @@ def test_positive_form_urlencoded_body_pool_overlay_survives_form_prep(ctx):
                             "application/x-www-form-urlencoded": {"schema": consumer_body_schema},
                         },
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -2743,7 +2735,7 @@ def test_correlated_picks_identical_across_hash_seeds(ctx):
         {
             "/accounts/{accountId}/templates/{templateId}": {
                 "post": {"parameters": parameters, "responses": {"201": {"description": "Created"}}},
-                "get": {"parameters": parameters, "responses": {"200": {"description": "OK"}}},
+                "get": {"parameters": parameters},
             }
         }
     )

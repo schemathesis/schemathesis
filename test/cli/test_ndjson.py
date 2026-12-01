@@ -35,7 +35,7 @@ SECRET = "secret-token"
 
 
 def test_ndjson_records_truncated_response_body(cli, ctx, ndjson_path):
-    app = ctx.openapi.make_flask_app({"/api/large": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/large": {"get": {}}})
 
     @app.route("/api/large")
     def large():
@@ -70,7 +70,6 @@ def test_ndjson_includes_case_meta(cli, ctx, ndjson_path):
                     "parameters": [
                         ctx.openapi.parameter("path", "itemId", {"type": "integer"}),
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -262,7 +261,6 @@ def test_serialization_without_sanitization(cli, ctx, ndjson_path):
             "/users": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "api_key", {"type": "string", "example": SECRET})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -326,7 +324,6 @@ def test_form_data_string_body(cli, ctx, ndjson_path):
                         },
                         media_type="application/x-www-form-urlencoded",
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -388,9 +385,7 @@ def test_form_data_string_body(cli, ctx, ndjson_path):
     ids=["header", "query", "cookie"],
 )
 def test_recorded_cases_sanitized(cli, ctx, ndjson_path, parameters, args, config, expected, raw_containers):
-    app = ctx.openapi.make_flask_app(
-        {"/foo": {"get": {"parameters": parameters, "responses": {"200": {"description": "OK"}}}}}
-    )
+    app = ctx.openapi.make_flask_app({"/foo": {"get": {"parameters": parameters}}})
 
     @app.route("/foo")
     def foo():
@@ -474,7 +469,6 @@ def test_stateful_with_extraction_failure(cli, ctx, ndjson_path):
                 "get": {
                     "operationId": "getUser",
                     "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -536,7 +530,6 @@ def test_unresolvable_extraction_serialized(cli, ctx, ndjson_path):
                 "get": {
                     "operationId": "getTag",
                     "parameters": [ctx.openapi.parameter("path", "tagId", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }

@@ -118,7 +118,7 @@ def test_set_noop(auth_storage, case_factory):
     ids=["uncached", "cached", "broken-cache-key"],
 )
 def test_filtered_provider_error_names_user_class(ctx, kwargs, message):
-    schema = ctx.openapi.load_schema({"/a": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/a": {"get": {}}})
 
     @schema.auth(**kwargs).apply_to(method="GET")
     class Broken:
@@ -289,7 +289,7 @@ def test_dynamic_auth_token_fetch_with_request_cert(auth_operation):
     [lambda schema: schema.auth, lambda schema: schemathesis.auth],
     ids=["schema-auth", "global-auth"],
 )
-def test_negative_data_rejection_no_false_positive_with_cookie_security_scheme(ctx, app_runner, registrar):
+def test_negative_data_rejection_no_false_positive_with_cookie_security_scheme(ctx, registrar):
     app = ctx.openapi.make_flask_app(
         {
             "/api/secure": {
@@ -311,7 +311,7 @@ def test_negative_data_rejection_no_false_positive_with_cookie_security_scheme(c
             return jsonify({"error": "unauthorized"}), 401
         return jsonify({}), 200
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
 
     @registrar(schema)(refresh_interval=None)
     class CookieAuth:
@@ -332,7 +332,7 @@ def test_negative_data_rejection_no_false_positive_with_cookie_security_scheme(c
 
 
 def _wsgi_echo_authorization(ctx):
-    app = ctx.openapi.make_flask_app({"/echo": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/echo": {"get": {}}})
 
     @app.route("/echo")
     def echo():
@@ -401,7 +401,7 @@ def test_reapply_auth_refetches_only_expired_tokens(ctx, register, refresh_inter
 
 def test_reapply_auth_keeps_credentials_it_did_not_set(ctx):
     app = ctx.openapi.make_flask_app(
-        {"/echo": {"get": {"security": [{"ApiKey": []}], "responses": {"200": {"description": "OK"}}}}},
+        {"/echo": {"get": {"security": [{"ApiKey": []}]}}},
         components={"securitySchemes": {"ApiKey": {"type": "apiKey", "in": "header", "name": "X-API-Key"}}},
     )
 

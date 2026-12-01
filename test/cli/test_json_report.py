@@ -199,7 +199,7 @@ LOADING_ERRORS = [{"title": "Schema Loading Error", "count": 1}]
 def schema_files(ctx, tmp_path):
     malformed = tmp_path / "broken.json"
     malformed.write_text('{"openapi": "3.0.0", "info": {', encoding="utf-8")
-    valid = ctx.openapi.write_schema({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    valid = ctx.openapi.write_schema({"/users": {"get": {}}})
     return {"malformed": str(malformed), "valid": str(valid)}
 
 
@@ -308,7 +308,7 @@ def test_json_and_fuzz_output_handlers_are_built_in(json_path):
 
 def test_valid_rates_include_skipped_duplicates_across_phases(ctx, cli, json_path):
     calls = []
-    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
 
     @app.route("/items")
     def items():

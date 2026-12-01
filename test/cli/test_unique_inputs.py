@@ -57,7 +57,6 @@ def raw_schema(ctx, request):
                             ("cookie", {}),
                         )
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -180,7 +179,6 @@ def test_explicit_headers(
                             ("key", "query"),
                         )
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -250,7 +248,6 @@ def test_sensitive_parameter_values_are_distinct_inputs(ctx, cli):
             "/success": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "key", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }

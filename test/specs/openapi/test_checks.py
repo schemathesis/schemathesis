@@ -67,6 +67,7 @@ from schemathesis.specs.openapi.checks import (
 )
 from schemathesis.specs.openapi.negative.mutations import Mutation, MutationChannel
 from schemathesis.specs.openapi.validation import _check_discriminator
+from test.apps import builders
 from test.utils import EventStream, check_context, make_case, run_given
 
 
@@ -605,7 +606,6 @@ def test_negative_data_rejection_reports_scalar_parameter_behind_reference(ctx, 
             "/items": {
                 "get": {
                     "parameters": [{"in": location, **parameter} for parameter in parameters],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1262,14 +1262,13 @@ NULLABLE_BOOLEAN = {"type": "boolean", "nullable": True}
     ],
 )
 def test_negative_data_rejection_reports_type_mutations_of_wrapped_scalar_query(
-    ctx, app_runner, version, parameters, query, reported
+    ctx, version, parameters, query, reported
 ):
     app = ctx.openapi.make_flask_app(
         {
             "/thumb": {
                 "get": {
                     "parameters": [{"name": name, "in": "query", **extra} for name, extra in parameters.items()],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1280,7 +1279,7 @@ def test_negative_data_rejection_reports_type_mutations_of_wrapped_scalar_query(
     def thumb():
         return jsonify({})
 
-    operation = schemathesis.openapi.from_url(app_runner.openapi_url(app))["/thumb"]["GET"]
+    operation = ctx.openapi.load_app_schema(app)["/thumb"]["GET"]
     case = operation.Case(
         _meta=build_metadata(
             query=GenerationMode.NEGATIVE,
@@ -1324,7 +1323,6 @@ def test_negative_data_rejection_ignores_path_type_mutation_with_valid_wire_text
             "/items/{id}": {
                 "get": {
                     "parameters": [{"name": "id", "in": "path", "required": True, "schema": path_schema}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -2676,7 +2674,7 @@ MULTIPART = "multipart/form-data"
 URLENCODED = "application/x-www-form-urlencoded"
 
 
-def _load_form_operation(ctx, app_runner, media_type, properties=None, encoding=None, version="3.0.2", components=None):
+def _load_form_operation(ctx, media_type, properties=None, encoding=None, version="3.0.2", components=None):
     definition = {
         "schema": {
             "type": "object",
@@ -2708,7 +2706,7 @@ def _load_form_operation(ctx, app_runner, media_type, properties=None, encoding=
     def post():
         return jsonify({}), 201
 
-    return schemathesis.openapi.from_url(app_runner.openapi_url(app))["/post"]["POST"]
+    return ctx.openapi.load_app_schema(app)["/post"]["POST"]
 
 
 @pytest.mark.parametrize(
@@ -2762,11 +2760,9 @@ def _load_form_operation(ctx, app_runner, media_type, properties=None, encoding=
         "file-parts-of-referenced-array",
     ],
 )
-def test_negative_data_rejection_accepts_form_fields_valid_as_sent(
-    ctx, app_runner, media_type, properties, value, wire
-):
+def test_negative_data_rejection_accepts_form_fields_valid_as_sent(ctx, media_type, properties, value, wire):
     components = {"schemas": {"Files": {"type": "array", "items": {"type": "string", "format": "binary"}}}}
-    operation = _load_form_operation(ctx, app_runner, media_type, properties, components=components)
+    operation = _load_form_operation(ctx, media_type, properties, components=components)
     name = next(iter(properties)) if properties else "description"
     case = operation.Case(
         _meta=build_metadata(body=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
@@ -2778,9 +2774,9 @@ def test_negative_data_rejection_accepts_form_fields_valid_as_sent(
     assert negative_data_rejection(check_context(), response, case) is None
 
 
-def test_negative_data_rejection_accepts_form_scalars_declared_with_media_type_parameters(ctx, app_runner):
+def test_negative_data_rejection_accepts_form_scalars_declared_with_media_type_parameters(ctx):
     # Generated cases carry the media type without the declared `; charset=utf-8`.
-    operation = _load_form_operation(ctx, app_runner, f"{URLENCODED}; charset=utf-8")
+    operation = _load_form_operation(ctx, f"{URLENCODED}; charset=utf-8")
     case = operation.Case(
         _meta=build_metadata(body=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
         body={"reason": "dmca", "description": True},
@@ -2796,8 +2792,8 @@ def test_negative_data_rejection_accepts_form_scalars_declared_with_media_type_p
     [(MULTIPART, []), (URLENCODED, []), (URLENCODED, {})],
     ids=["multipart-empty-list", "urlencoded-empty-list", "urlencoded-empty-object"],
 )
-def test_negative_data_rejection_accepts_optional_form_fields_not_sent(ctx, app_runner, media_type, value):
-    operation = _load_form_operation(ctx, app_runner, media_type)
+def test_negative_data_rejection_accepts_optional_form_fields_not_sent(ctx, media_type, value):
+    operation = _load_form_operation(ctx, media_type)
     case = operation.Case(
         _meta=build_metadata(body=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
         body={"reason": "dmca", "description": value},
@@ -2998,9 +2994,9 @@ def test_negative_data_rejection_reads_multipart_without_parts_as_empty_array(
     ],
 )
 def test_negative_data_rejection_reports_form_fields_invalid_as_sent(
-    ctx, app_runner, media_type, properties, encoding, version, body, query
+    ctx, media_type, properties, encoding, version, body, query
 ):
-    operation = _load_form_operation(ctx, app_runner, media_type, properties, encoding, version)
+    operation = _load_form_operation(ctx, media_type, properties, encoding, version)
     case = operation.Case(
         _meta=build_metadata(
             body=GenerationMode.NEGATIVE,
@@ -3037,7 +3033,7 @@ def test_negative_data_rejection_reports_form_fields_invalid_as_sent(
     ],
 )
 @DEEP_OBJECT_MEMBERS
-def test_negative_data_rejection_reads_deep_object_form_members_as_sent(ctx, app_runner, schema, key, member, reported):
+def test_negative_data_rejection_reads_deep_object_form_members_as_sent(ctx, schema, key, member, reported):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -3051,7 +3047,6 @@ def test_negative_data_rejection_reads_deep_object_form_members_as_sent(ctx, app
                             }
                         },
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -3063,7 +3058,7 @@ def test_negative_data_rejection_reads_deep_object_form_members_as_sent(ctx, app
     def items():
         return jsonify({})
 
-    operation = schemathesis.openapi.from_url(app_runner.openapi_url(app))["/items"]["POST"]
+    operation = ctx.openapi.load_app_schema(app)["/items"]["POST"]
     case = operation.Case(
         _meta=build_metadata(
             body=GenerationMode.NEGATIVE,
@@ -3077,8 +3072,8 @@ def test_negative_data_rejection_reads_deep_object_form_members_as_sent(ctx, app
     _assert_rejection(case, case.call(), reported=reported)
 
 
-def test_negative_data_rejection_reports_form_body_with_undeclared_media_type(ctx, app_runner):
-    operation = _load_form_operation(ctx, app_runner, URLENCODED)
+def test_negative_data_rejection_reports_form_body_with_undeclared_media_type(ctx):
+    operation = _load_form_operation(ctx, URLENCODED)
     case = operation.Case(
         _meta=build_metadata(body=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
         body={"reason": "dmca", "description": True},
@@ -3213,7 +3208,6 @@ def test_missing_required_header(ctx, cli, snapshot_cli, path, header_name, expe
                         ctx.openapi.parameter("header", header_name, {"type": "string"}),
                         ctx.openapi.parameter("header", "X-API-Key-2", {"type": "string"}, required=None),
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -3273,7 +3267,6 @@ def test_missing_required_header_default_accepts_401(ctx, cli, tmp_path):
             "/basic": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("header", "X-API-Token", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -3303,7 +3296,6 @@ def test_missing_required_accept_header(ctx, cli, tmp_path):
                     "parameters": [
                         ctx.openapi.parameter("header", "Accept", {"type": "string", "enum": ["application/json"]}),
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -3622,7 +3614,7 @@ def test_negative_data_rejection_valid_array_element_beside_invalid_parameter(
 
 
 @pytest.mark.parametrize("page", ["null", ["null", "null"]], ids=["single", "repeated"])
-def test_negative_data_rejection_nullable_query_beside_invalid_header(ctx, app_runner, page):
+def test_negative_data_rejection_nullable_query_beside_invalid_header(ctx, page):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -3631,7 +3623,6 @@ def test_negative_data_rejection_nullable_query_beside_invalid_header(ctx, app_r
                         ctx.openapi.parameter("query", "page", {"type": "integer", "minimum": 1, "nullable": True}),
                         ctx.openapi.parameter("header", "X-Token", {"type": "string", "minLength": 1}),
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -3641,7 +3632,7 @@ def test_negative_data_rejection_nullable_query_beside_invalid_header(ctx, app_r
     def items():
         return jsonify({})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     case = schema["/items"]["GET"].Case(
         query={"page": page},
         headers={"X-Token": ""},
@@ -5480,9 +5471,7 @@ def test_unsupported_method_404_on_templated_path(
 ):
     # A generated path parameter rarely points at an existing resource, so routing 404s before method dispatch.
     parameters = [ctx.openapi.parameter("path", "item_id", {"type": "string"})] if path_parameters else []
-    schema = ctx.openapi.load_schema(
-        {path: {"get": {"parameters": parameters, "responses": {"200": {"description": "OK"}}}}}
-    )
+    schema = ctx.openapi.load_schema({path: {"get": {"parameters": parameters}}})
     operation = schema[path]["GET"]
     case = operation.Case(
         path_parameters=path_parameters,
@@ -5761,7 +5750,7 @@ def test_positive_data_acceptance_token_url_carries_base_path(ctx, response_fact
 
 
 def test_positive_data_acceptance_empty_token_path_does_not_match_root(ctx, response_factory):
-    schema = ctx.openapi.load_schema({"/": {"post": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/": {"post": {}}})
     schema.config.auth.dynamic.schemes["oauth2"] = DynamicTokenAuthConfig(extract_from="body")
     case = schema["/"]["POST"].Case(_meta=build_metadata())
     with pytest.raises(Failure):
@@ -5839,7 +5828,7 @@ def test_allow_header_conformance_additional_operations(ctx, response_factory, a
     schema = ctx.openapi.load_schema(
         {
             "/items": {
-                "get": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
                 "additionalOperations": {"COPY": {"responses": {"201": {"description": "Copied"}}}},
             },
             "/{collection}": {
@@ -6226,7 +6215,6 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
         "DELETE /bulk",
         {
             "requestBody": ctx.openapi.request_body(schema, media_type=media_type),
-            "responses": {"200": {"description": "OK"}},
         },
     )
     case = operation.Case(body=body, media_type=media_type, _meta=build_metadata())
@@ -6671,7 +6659,7 @@ def test_content_type_conformance_invalid(spec, response, case):
 
 def test_invalid_schema_on_content_type_check(ctx, response_factory):
     # The operation lacks the required `responses` key.
-    schema = ctx.openapi.load_schema({"/users": {"get": {}}})
+    schema = schemathesis.openapi.from_dict(builders.build_schema({"/users": {"get": {}}}))
     operation = schema["/users"]["get"]
     case = operation.Case()
     response = response_factory.requests(content_type="application/json")
@@ -7878,7 +7866,7 @@ def test_use_after_free_no_false_positive_on_collection_delete(ctx, response_fac
                     "requestBody": ctx.openapi.request_body({"type": "object"}, required=None),
                     "responses": {"201": {"description": "Created"}},
                 },
-                "get": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
                 "delete": {"responses": {"200": {"description": "OK"}, "204": {"description": "No Content"}}},
             },
         }

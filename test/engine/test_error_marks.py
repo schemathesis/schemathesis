@@ -62,7 +62,6 @@ def test_create_test_auth_provider_failure_surfaces_as_non_fatal_error(ctx):
                             }
                         },
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -117,7 +116,6 @@ def test_invalid_headers_example_mark(ctx):
                             "example": "bad\nvalue",
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }

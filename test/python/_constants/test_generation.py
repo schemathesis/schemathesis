@@ -258,7 +258,6 @@ def _unlock_schema(ctx, body_schema, version="3.0.2"):
             "/unlock": {
                 "post": {
                     "requestBody": ctx.openapi.request_body(body_schema),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },

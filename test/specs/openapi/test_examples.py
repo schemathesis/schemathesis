@@ -531,7 +531,6 @@ def test_parameter_override(ctx, cli, snapshot_cli, explicit_header):
                             "example": "query0",
                         },
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 },
             }
         }
@@ -1307,7 +1306,6 @@ def test_examples_validity(ctx):
                         ctx.openapi.parameter("header", "anyKey", {"type": "string"}, required=None),
                         ctx.openapi.parameter("query", "id", {"type": "string", "example": "1"}, required=None),
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },

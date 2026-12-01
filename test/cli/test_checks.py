@@ -294,7 +294,6 @@ def test_negative_data_rejection_wildcard_media_type_link_body_no_false_positive
                     "requestBody": ctx.openapi.request_body(
                         {"type": "object", "properties": {"id": {"type": "integer"}}}, media_type="*/*"
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -380,7 +379,6 @@ def test_negative_data_rejection_number_body_field_accepts_integer_no_false_posi
                             },
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -500,7 +498,6 @@ def test_positive_data_acceptance_body_override_of_shared_ref_field_no_false_pos
                 "get": {
                     "operationId": "getResource",
                     "parameters": [ctx.openapi.parameter("path", "id", {"$ref": "#/components/schemas/Id"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         },
@@ -552,7 +549,6 @@ def test_negative_data_rejection_query_integer_param_accepts_numeric_string_no_f
             "/users": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "page_size", {"type": "integer"}, required=False)],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -768,7 +764,7 @@ def test_final_line_when_no_checks_ran(ctx, cli, snapshot_cli):
 @pytest.mark.snapshot(replace_test_cases=False)
 def test_login_redirect_counts_as_enforced_auth(ctx, cli, snapshot_cli):
     app = ctx.openapi.make_flask_app(
-        {"/me": {"get": {"security": [{"session": []}], "responses": {"200": {"description": "OK"}}}}},
+        {"/me": {"get": {"security": [{"session": []}]}}},
         components={"securitySchemes": {"session": {"type": "apiKey", "in": "cookie", "name": "session"}}},
     )
 
@@ -820,7 +816,7 @@ def test_ignored_auth_with_credentials_in_undeclared_authorization_header(
 ):
     # The `Token` scheme is declared, but the enforcing server reads `Authorization`
     app = ctx.openapi.make_flask_app(
-        {"/items": {"get": {"security": [{"auth": []}], "responses": {"200": {"description": "OK"}}}}},
+        {"/items": {"get": {"security": [{"auth": []}]}}},
         components={"securitySchemes": {"auth": scheme}},
     )
 
@@ -2039,7 +2035,6 @@ def test_negative_data_rejection_nested_body_description(ctx, cli, snapshot_cli)
                             },
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -2092,7 +2087,6 @@ def test_readonly_in_allof_branch_does_not_collapse_positive_generation(ctx, cli
             "/widgets": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Widget"}),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },

@@ -47,7 +47,6 @@ def test_dictionary_mismatch_warning_for_false_schema(ctx, cli, snapshot_cli):
             "/items": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "disabled", False, required=None)],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -80,13 +79,11 @@ def test_dictionary_mismatch_warning_with_invalid_parameter_schema_in_another_op
             "/broken": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "q", "string", required=None)],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/unresolvable": {
                 "get": {
                     "parameters": [{"$ref": "#/components/parameters/Missing"}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -182,8 +179,8 @@ def test_type_wide_dictionary_mismatch_reported_once_per_parameter(ctx, cli, sna
     ]
     app = ctx.openapi.make_flask_app(
         {
-            "/books": {"get": {"parameters": parameters, "responses": {"200": {"description": "OK"}}}},
-            "/films": {"get": {"parameters": parameters, "responses": {"200": {"description": "OK"}}}},
+            "/books": {"get": {"parameters": parameters}},
+            "/films": {"get": {"parameters": parameters}},
         }
     )
 
@@ -249,7 +246,6 @@ def test_dictionary_for_parameter_referencing_shared_schema(ctx, cli, snapshot_c
                             required=None,
                         )
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },

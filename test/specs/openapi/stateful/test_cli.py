@@ -290,7 +290,6 @@ def test_dangling_link_with_inferred_links(ctx, cli, snapshot_cli, link):
                 "get": {
                     "operationId": "get",
                     "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -323,7 +322,6 @@ def test_links_from_operation_with_unusable_body(ctx, cli, snapshot_cli):
                 "get": {
                     "operationId": "getUser",
                     "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -424,7 +422,6 @@ def test_link_with_multiple_failing_parameters(ctx, cli, snapshot_cli):
                         ctx.openapi.parameter("path", "id", {"type": "integer"}),
                         ctx.openapi.parameter("query", "owner", {"type": "string"}),
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -796,7 +793,6 @@ def test_nested_link_refs(cli, snapshot_cli, ctx):
                 "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                 "get": {
                     "operationId": "get-by-id",
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         },
@@ -1083,7 +1079,6 @@ def test_known_stateful_failure_does_not_fail_the_run(ctx, cli, snapshot_cli, tm
                 "get": {
                     "operationId": "getUser",
                     "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -1165,7 +1160,6 @@ def test_before_call_body_mutation_does_not_leak_into_later_links(ctx, cli):
                     "operationId": "replaceItem",
                     "parameters": [ctx.openapi.parameter("path", "name", {"type": "string"})],
                     "requestBody": ctx.openapi.request_body({"type": "object"}),
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/catalogs/{name}/status": {
@@ -1238,13 +1232,11 @@ def test_inferred_link_to_templated_path_is_not_reported_as_schema_error(cli, ct
             "/items/{item_id}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/upload": {
                 "post": {
                     "parameters": [ctx.openapi.parameter("query", "q", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         },
@@ -1300,7 +1292,6 @@ def test_negative_only_steps_without_negatable_parameters_still_run(ctx, cli):
                 "get": {
                     "operationId": "getItem",
                     "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -1348,7 +1339,6 @@ def test_skip_raised_during_stateful_skips_the_suite(ctx, cli):
                 "get": {
                     "operationId": "getItem",
                     "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }

@@ -401,7 +401,7 @@ def test_xdist_workers_share_reported_seed(testdir, ctx, explicit_seed):
     api = ctx.openapi.apps.success()
     cassette_path = testdir.tmpdir.join("cassette.yaml")
     seeds_dir = testdir.mkdir("seeds")
-    schema_dict = ctx.openapi.build_schema({"/success": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema_dict = ctx.openapi.build_schema({"/success": {"get": {}}})
     seed_setup = "" if explicit_seed is None else f"schema.config.seed = {explicit_seed}"
     content = f"""
 import os
@@ -470,11 +470,11 @@ def test_two_schemas_same_vcr_path_via_xdist(testdir, ctx):
     api = ctx.openapi.apps.success()
     report_dir = str(testdir.tmpdir.mkdir("reports"))
     schema_a = ctx.openapi.build_schema(
-        {"/users": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/users": {"get": {}}},
         info={"title": "A", "description": "", "version": "0.1.0"},
     )
     schema_b = ctx.openapi.build_schema(
-        {"/health": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/health": {"get": {}}},
         info={"title": "B", "description": "", "version": "0.1.0"},
     )
     testdir.makepyfile(
@@ -710,7 +710,7 @@ schema.config.reports.update(html_path=r"{report_dir}")
 def test_api(case):
     case.call_and_validate()
 """,
-        schema=ctx.openapi.build_schema({"/success": {"get": {"responses": {"200": {"description": "OK"}}}}}),
+        schema=ctx.openapi.build_schema({"/success": {"get": {}}}),
     )
     testdir.runpytest().assert_outcomes(passed=1)
 
@@ -743,7 +743,7 @@ schema.config.reports.update(html_path=r"{report_dir}")
 def test_api(case, user):
     case.call_and_validate(headers={{"X-User": user}})
 """,
-        schema=ctx.openapi.build_schema({"/failure": {"get": {"responses": {"200": {"description": "OK"}}}}}),
+        schema=ctx.openapi.build_schema({"/failure": {"get": {}}}),
     )
     testdir.runpytest().assert_outcomes(failed=2)
 
@@ -771,7 +771,7 @@ def test_ok(case):
 def test_err(case):
     raise RuntimeError("boom")
 """,
-        schema=ctx.openapi.build_schema({"/success": {"get": {"responses": {"200": {"description": "OK"}}}}}),
+        schema=ctx.openapi.build_schema({"/success": {"get": {}}}),
     )
     testdir.runpytest().assert_outcomes(passed=1, failed=1)
 

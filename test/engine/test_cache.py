@@ -111,13 +111,12 @@ def test_error_feedback_confirmed_hydrates_store(ctx, tmp_path):
     )
 
 
-def test_error_feedback_contradicted_drops_entry(ctx, tmp_path, app_runner):
+def test_error_feedback_contradicted_drops_entry(ctx, tmp_path):
     app = ctx.openapi.make_flask_app(
         {
             "/x": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({"type": "object"}),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -127,7 +126,7 @@ def test_error_feedback_contradicted_drops_entry(ctx, tmp_path, app_runner):
     def x():
         return jsonify({"ok": True})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     _point_cache_at(schema, tmp_path)
     _seed(
         tmp_path,
@@ -194,7 +193,6 @@ def test_method_not_allowed_confirmed_with_configured_auth_hydrates_skip(ctx, tm
             "/missing": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({"type": "object"}, required=None),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -267,14 +265,14 @@ def test_method_not_allowed_skipped_when_auth_provider_fails(ctx, tmp_path):
     assert api.requests == []
 
 
-def test_method_not_allowed_contradicted_drops_entry(ctx, tmp_path, app_runner):
-    app = ctx.openapi.make_flask_app({"/x": {"post": {"responses": {"200": {"description": "OK"}}}}})
+def test_method_not_allowed_contradicted_drops_entry(ctx, tmp_path):
+    app = ctx.openapi.make_flask_app({"/x": {"post": {}}})
 
     @app.route("/x", methods=["POST"])
     def x():
         return jsonify({"ok": True})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     _point_cache_at(schema, tmp_path)
     _seed(
         tmp_path,
@@ -288,7 +286,7 @@ def test_method_not_allowed_contradicted_drops_entry(ctx, tmp_path, app_runner):
     assert engine.supervisor.verdict("POST /x").directive is SchedulingDirective.RUN
 
 
-def _multi_media_type_schema(ctx, app_runner):
+def _multi_media_type_schema(ctx):
     object_schema = {"schema": {"type": "object", "properties": {"name": {"type": "string"}}}}
     app = ctx.openapi.make_flask_app(
         {
@@ -302,7 +300,6 @@ def _multi_media_type_schema(ctx, app_runner):
                             "multipart/form-data": object_schema,
                         },
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -312,11 +309,11 @@ def _multi_media_type_schema(ctx, app_runner):
     def w():
         return jsonify({"ok": True})
 
-    return schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    return ctx.openapi.load_app_schema(app)
 
 
-def test_replay_of_entry_with_several_request_media_types(ctx, tmp_path, app_runner):
-    schema = _multi_media_type_schema(ctx, app_runner)
+def test_replay_of_entry_with_several_request_media_types(ctx, tmp_path):
+    schema = _multi_media_type_schema(ctx)
     _point_cache_at(schema, tmp_path)
     operation = schema["/w"]["POST"]
     recording = _engine_for(schema)
@@ -330,8 +327,8 @@ def test_replay_of_entry_with_several_request_media_types(ctx, tmp_path, app_run
     assert _engine_for(schema).cache.run() == cache.CacheReport(replayed=1, dropped=0, skipped=0)
 
 
-def test_entry_without_media_type_is_skipped_when_several_are_declared(ctx, tmp_path, app_runner):
-    schema = _multi_media_type_schema(ctx, app_runner)
+def test_entry_without_media_type_is_skipped_when_several_are_declared(ctx, tmp_path):
+    schema = _multi_media_type_schema(ctx)
     _point_cache_at(schema, tmp_path)
     _seed(
         tmp_path,
@@ -348,8 +345,8 @@ def test_entry_without_media_type_is_skipped_when_several_are_declared(ctx, tmp_
     assert _engine_for(schema).cache.run() == cache.CacheReport(replayed=0, dropped=0, skipped=1)
 
 
-def test_auth_required_entry_without_media_type_is_skipped_when_several_are_declared(ctx, tmp_path, app_runner):
-    schema = _multi_media_type_schema(ctx, app_runner)
+def test_auth_required_entry_without_media_type_is_skipped_when_several_are_declared(ctx, tmp_path):
+    schema = _multi_media_type_schema(ctx)
     _point_cache_at(schema, tmp_path)
     _seed(
         tmp_path,
@@ -401,14 +398,14 @@ def test_auth_required_replay_uses_configured_client_certificate(ctx, tmp_path):
     assert _engine_for(schema).cache.run() == cache.CacheReport(replayed=1, dropped=0, skipped=0)
 
 
-def test_auth_required_contradicted_when_unauth_response_succeeds(ctx, tmp_path, app_runner):
-    app = ctx.openapi.make_flask_app({"/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+def test_auth_required_contradicted_when_unauth_response_succeeds(ctx, tmp_path):
+    app = ctx.openapi.make_flask_app({"/protected": {"get": {}}})
 
     @app.route("/protected")
     def protected():
         return jsonify({"ok": True})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     _point_cache_at(schema, tmp_path)
     _seed(
         tmp_path,
@@ -470,9 +467,9 @@ def test_auth_required_skipped_when_no_credentials_configured(ctx, tmp_path):
 
 
 @pytest.mark.parametrize("kind", [Kind.METHOD_NOT_ALLOWED, Kind.ERROR_FEEDBACK, Kind.AUTH_REQUIRED])
-def test_skipped_on_network_error(ctx, tmp_path, app_runner, kind):
-    app = ctx.openapi.make_flask_app({"/x": {"post": {"responses": {"200": {"description": "OK"}}}}})
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+def test_skipped_on_network_error(ctx, tmp_path, kind):
+    app = ctx.openapi.make_flask_app({"/x": {"post": {}}})
+    schema = ctx.openapi.load_app_schema(app)
     schema.config.request_timeout = 1
     _point_cache_at(schema, tmp_path)
     _seed(tmp_path, [Entry(id=1, kind=kind, operation="POST /x", request=Request(method="POST"))])

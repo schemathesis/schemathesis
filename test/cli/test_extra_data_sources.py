@@ -888,7 +888,6 @@ def test_pool_chains_picks_when_no_instance_covers_every_slot(cli, ctx):
                 "get": {
                     "operationId": "getUserTag",
                     "parameters": [_path_param("project_id"), _path_param("user_id"), _path_param("tag_id")],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         },
@@ -1401,14 +1400,12 @@ def test_extra_data_sources_handles_boolean_body_schema(cli, snapshot_cli, ctx):
                 "get": {
                     "operationId": "getWidget",
                     "parameters": [_path_param("id")],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/anything": {
                 "post": {
                     "operationId": "postAnything",
                     "requestBody": _json_request_body(True),
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         },

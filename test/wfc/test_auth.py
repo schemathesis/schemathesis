@@ -381,7 +381,7 @@ def test_wfc_asgi_login_applies_token():
 
 
 def test_wfc_http_login_goes_through_configured_proxy(ctx, app_runner):
-    schema = ctx.openapi.load_schema({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/api/protected": {"get": {}}})
     schema.config.proxy = app_runner.openapi_url(wfc_apps.wfc_login().server, path="")
     operation = schema["/api/protected"]["GET"]
     provider = _provider_for(_login(token=_token()))
@@ -394,7 +394,7 @@ def test_wfc_http_login_goes_through_configured_proxy(ctx, app_runner):
 
 
 def test_wfc_http_login_times_out_without_configured_timeout(ctx, silent_url):
-    schema = ctx.openapi.load_schema({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/api/protected": {"get": {}}})
     operation = schema["/api/protected"]["GET"]
     provider = _provider_for(_login(token=_token()))
     schema.config.update(base_url=silent_url)
@@ -403,7 +403,7 @@ def test_wfc_http_login_times_out_without_configured_timeout(ctx, silent_url):
 
 
 def _redirect_login_app(ctx) -> Flask:
-    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {}}})
 
     @app.route("/api/login", methods=["POST"])
     def login() -> object:
@@ -469,7 +469,7 @@ def test_wfc_asgi_login_redirect_yields_cookies():
     ids=["brackets-in-name", "at-sign-in-name", "unknown-attribute"],
 )
 def test_wfc_wsgi_cookie_login_reads_set_cookie_like_http(ctx, set_cookie, expected):
-    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {}}})
 
     @app.route("/api/login", methods=["POST"])
     def login() -> object:
@@ -485,9 +485,9 @@ def test_wfc_wsgi_cookie_login_reads_set_cookie_like_http(ctx, set_cookie, expec
     assert case.cookies == expected
 
 
-def test_wfc_login_endpoint_is_resolved_against_the_server_root(ctx, app_runner):
+def test_wfc_login_endpoint_is_resolved_against_the_server_root(ctx):
     app = ctx.openapi.make_flask_app(
-        {"/protected": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/protected": {"get": {}}},
         servers=[{"url": "/app"}],
     )
 
@@ -499,7 +499,7 @@ def test_wfc_login_endpoint_is_resolved_against_the_server_root(ctx, app_runner)
     def protected() -> object:
         return jsonify({"ok": True})
 
-    operation = schemathesis.openapi.from_url(app_runner.openapi_url(app))["/protected"]["GET"]
+    operation = ctx.openapi.load_app_schema(app)["/protected"]["GET"]
     provider = _provider_for(_login(token=_token(), endpoint="/app/login"))
     context = AuthContext(operation=operation, app=None)
     case = operation.Case()
@@ -509,7 +509,7 @@ def test_wfc_login_endpoint_is_resolved_against_the_server_root(ctx, app_runner)
 
 def _bouncing_login_app(ctx) -> Flask:
     # Form-login servers hand out a session cookie on rejected credentials too, so only the target tells them apart.
-    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {}}})
 
     @app.route("/api/login", methods=["POST"])
     def login() -> object:
@@ -556,7 +556,7 @@ def test_wfc_external_login_redirect_back_to_login_is_rejected(ctx, app_runner):
 
 @pytest.mark.parametrize("location", [None, "http://a]b/x"], ids=["no-location", "malformed-location"])
 def test_wfc_login_redirect_without_location_yields_cookies(ctx, location):
-    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {}}})
     inner = app.wsgi_app
 
     # Werkzeug refuses to emit a Location that URL parsing rejects, so the login answer is written raw.
@@ -580,15 +580,15 @@ def test_wfc_login_redirect_without_location_yields_cookies(ctx, location):
 
 
 @pytest.mark.parametrize("charset", ["bogus-xyz", "undefined"], ids=["unknown-charset", "undefined-codec"])
-def test_wfc_http_login_bad_charset(ctx, app_runner, charset):
+def test_wfc_http_login_bad_charset(ctx, charset):
     # A login endpoint declaring an unknown or broken charset must not crash the login request.
-    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {}}})
 
     @app.route("/api/login", methods=["POST"])
     def login() -> tuple[str, int, dict]:
         return json.dumps({"access_token": WFC_TOKEN}), 200, {"Content-Type": f"application/json; charset={charset}"}
 
-    operation = schemathesis.openapi.from_url(app_runner.openapi_url(app))["/api/protected"]["GET"]
+    operation = ctx.openapi.load_app_schema(app)["/api/protected"]["GET"]
     provider = _provider_for(_login(token=_token()))
     context = AuthContext(operation=operation, app=None)
     case = operation.Case()
@@ -596,16 +596,16 @@ def test_wfc_http_login_bad_charset(ctx, app_runner, charset):
     assert case.headers["Authorization"] == f"Bearer {WFC_TOKEN}"
 
 
-def test_wfc_http_login_bom_json(ctx, app_runner):
+def test_wfc_http_login_bom_json(ctx):
     # UTF-8-BOM JSON login responses (common for .NET services) must still yield the token.
-    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {}}})
 
     @app.route("/api/login", methods=["POST"])
     def login() -> tuple[bytes, int, dict]:
         body = b"\xef\xbb\xbf" + json.dumps({"access_token": WFC_TOKEN}).encode("utf-8")
         return body, 200, {"Content-Type": "application/json"}
 
-    operation = schemathesis.openapi.from_url(app_runner.openapi_url(app))["/api/protected"]["GET"]
+    operation = ctx.openapi.load_app_schema(app)["/api/protected"]["GET"]
     provider = _provider_for(_login(token=_token()))
     context = AuthContext(operation=operation, app=None)
     case = operation.Case()
@@ -712,8 +712,8 @@ def test_wfc_login_endpoint_that_never_comes_up_fails_after_the_startup_wait(ctx
     assert time.monotonic() - started >= 0.2
 
 
-def test_wfc_login_endpoint_outage_after_a_login_fails_at_once(ctx, app_runner):
-    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}})
+def test_wfc_login_endpoint_outage_after_a_login_fails_at_once(ctx):
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {}}})
     attempts = []
 
     @app.route("/api/login", methods=["POST"])
@@ -723,7 +723,7 @@ def test_wfc_login_endpoint_outage_after_a_login_fails_at_once(ctx, app_runner):
             return jsonify({"access_token": WFC_TOKEN})
         return jsonify({"error": "down"}), 503
 
-    operation = schemathesis.openapi.from_url(app_runner.openapi_url(app))["/api/protected"]["GET"]
+    operation = ctx.openapi.load_app_schema(app)["/api/protected"]["GET"]
     provider = _provider_for(_login(token=_token()))
     context = AuthContext(operation=operation, app=None)
     assert provider.get(operation.Case(), context) == f"Bearer {WFC_TOKEN}"
@@ -1212,7 +1212,7 @@ def test_escalating_provider_exposes_its_caching_providers(ctx, tmp_path):
     # Reactive reauth finds caching providers through the schema; an escalating provider must not hide them.
     auth = _write(tmp_path, EXPIRING_AUTH)
     schema = ctx.openapi.load_schema(
-        {"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/api/protected": {"get": {}}},
         config=schemathesis.Config.from_dict({"auth": {"wfc": {"path": auth}}}),
     )
 
@@ -1322,7 +1322,7 @@ BASIC_AUTH = {
     ],
     ids=["swagger-basic", "openapi-basic", "openapi-bearer"],
 )
-def test_case_without_credentials_does_not_move_the_identity(ctx, app_runner, tmp_path, version, scheme):
+def test_case_without_credentials_does_not_move_the_identity(ctx, tmp_path, version, scheme):
     # The coverage phase drops the credentials on purpose, so its 401 says nothing about the identity.
     responses = {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}}
     security = (
@@ -1343,7 +1343,7 @@ def test_case_without_credentials_does_not_move_the_identity(ctx, app_runner, tm
         return jsonify({}), 200 if request.headers.get("Authorization") else 401
 
     config = schemathesis.Config.from_dict({"auth": {"wfc": {"path": _write(tmp_path, BASIC_AUTH)}}})
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app), config=config)
+    schema = ctx.openapi.load_app_schema(app, config=config)
     schema.config.phases.fuzzing.enabled = False
     schema.config.phases.stateful.enabled = False
     list(schemathesis.engine.from_schema(schema).execute())
@@ -1527,7 +1527,7 @@ PEER_AUTH = {
 def _peer_schema(ctx, tmp_path, *, peers=("alice", "bob"), **wfc):
     config = {"path": _write(tmp_path, PEER_AUTH), "peers": list(peers), **wfc}
     return ctx.openapi.load_schema(
-        {"/api/protected": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/api/protected": {"get": {}}},
         config=schemathesis.Config.from_dict({"auth": {"wfc": config}}),
     )
 

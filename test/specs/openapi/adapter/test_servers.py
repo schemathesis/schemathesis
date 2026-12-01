@@ -49,7 +49,7 @@ def test_empty_path_servers_falls_through_to_global(ctx):
         {
             "/admin": {
                 "servers": [],
-                "get": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
             }
         },
         servers=[{"url": "https://global.example.com/g"}],
@@ -60,8 +60,8 @@ def test_empty_path_servers_falls_through_to_global(ctx):
 def test_no_per_scope_servers_uses_global(ctx):
     schema = ctx.openapi.load_schema(
         {
-            "/admin": {"get": {"responses": {"200": {"description": "OK"}}}},
-            "/public": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/admin": {"get": {}},
+            "/public": {"get": {}},
         },
         servers=[{"url": "https://api.example.com/v1"}],
     )
@@ -99,7 +99,7 @@ def test_variable_substitution_from_defaults(ctx):
 )
 def test_variable_names_with_format_syntax(ctx, url, variables, expected):
     schema = ctx.openapi.load_schema(
-        {"/items": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/items": {"get": {}}},
         servers=[{"url": url, "variables": variables}],
     )
     assert schema.base_path == expected
@@ -110,23 +110,23 @@ def test_absolute_url_passes_through(ctx):
         {
             "/admin": {
                 "servers": [{"url": "https://other.example.com:8443/admin/v1"}],
-                "get": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
             }
         }
     )
     assert schema["/admin"]["GET"].base_url == "https://other.example.com:8443/admin/v1"
 
 
-def test_relative_url_combines_with_location(ctx, app_runner):
+def test_relative_url_combines_with_location(ctx):
     app = ctx.openapi.make_flask_app(
         {
             "/admin": {
                 "servers": [{"url": "/admin/v1"}],
-                "get": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
             }
         }
     )
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     base_url = schema["/admin"]["GET"].base_url
     assert base_url.startswith("http://127.0.0.1:")
     assert base_url.endswith("/admin/v1")
@@ -173,7 +173,6 @@ def test_config_base_url_short_circuits(ctx):
                 "servers": [{"url": "https://path.example.com/p"}],
                 "get": {
                     "servers": [{"url": "https://op.example.com/o"}],
-                    "responses": {"200": {"description": "OK"}},
                 },
             }
         },
@@ -190,7 +189,6 @@ def _per_op_schema_dict(ctx):
                 "get": {
                     "operationId": "adminGet",
                     "servers": [{"url": "https://op.example.com/o"}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -237,7 +235,6 @@ def _templated_schema(ctx):
                             },
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -286,7 +283,7 @@ def test_base_url_override_ignores_variables(ctx):
 
 def test_project_scope_variables_override_global_server_defaults(ctx, app_runner):
     app = ctx.openapi.make_flask_app(
-        {"/items": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/items": {"get": {}}},
         servers=[
             {
                 "url": "https://{host}.example.com/{version}",

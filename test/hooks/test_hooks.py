@@ -350,7 +350,6 @@ def test_before_generate_hooks_receive_raw_values_in_negative_mode(ctx):
                             "required": ["name"],
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -610,7 +609,7 @@ def test_after_validate_fires_for_schema_level_hook(ctx):
 
 
 def test_after_validate_reports_success_when_filter_failure_drops_every_failure(ctx, response_factory):
-    schema = ctx.openapi.load_schema({"/foo": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/foo": {"get": {}}})
     results = []
 
     @schema.hooks.hook
@@ -668,7 +667,6 @@ def test_component_hooks_leave_examples_untouched(ctx):
                             }
                         },
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -704,7 +702,6 @@ def test_component_hooks_shape_generated_parts_in_examples_phase(ctx):
                         {"name": "q", "in": "query", "required": True, "schema": {"type": "string"}, "example": "e"},
                         ctx.openapi.parameter("query", "limit", {"type": "integer"}),
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -1051,7 +1048,7 @@ def test_scoped_extensions_free_extension_names(ctx, response_factory):
 
 
 def test_scoped_extensions_do_not_reach_schemas_tested_after_the_scope(ctx):
-    app = ctx.openapi.make_flask_app({"/user": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/user": {"get": {}}})
 
     @app.route("/user")
     def user():

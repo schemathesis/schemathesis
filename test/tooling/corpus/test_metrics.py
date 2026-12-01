@@ -44,7 +44,6 @@ def test_collect_dependency_metrics_counts_resources_inputs_outputs(ctx):
                 },
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "id", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 },
             }
         }

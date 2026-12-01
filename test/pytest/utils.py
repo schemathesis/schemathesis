@@ -40,7 +40,7 @@ def make_pytest_outcome_test(testdir: Any, ctx: Any, outcome: str, report_config
         body = "case.call_and_validate()"
         label = "POST /api/unsatisfiable"
     elif outcome == "network_error":
-        schema_dict = ctx.openapi.build_schema({"/network": {"get": {"responses": {"200": {"description": "OK"}}}}})
+        schema_dict = ctx.openapi.build_schema({"/network": {"get": {}}})
         schema = f"schemathesis.openapi.from_dict({schema_dict!r})"
         config = 'schema.config.update(base_url="http://127.0.0.1:1")'
         body = "case.call()"
@@ -51,7 +51,6 @@ def make_pytest_outcome_test(testdir: Any, ctx: Any, outcome: str, report_config
                 "/invalid": {
                     "get": {
                         "parameters": [{"$ref": "#/components/parameters/Missing"}],
-                        "responses": {"200": {"description": "OK"}},
                     }
                 }
             }

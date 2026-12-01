@@ -1,18 +1,14 @@
 import pytest
 from flask import Response, jsonify
 
-import schemathesis
-import schemathesis.openapi
-
 
 @pytest.fixture
-def auth_operation(ctx, app_runner):
+def auth_operation(ctx):
     app = ctx.openapi.make_flask_app(
         {
             "/data": {
                 "get": {
                     "operationId": "getData",
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -67,5 +63,5 @@ def auth_operation(ctx, app_runner):
             '{"access_token": "café-token"}'.encode("latin-1"), content_type="application/json; charset=latin-1"
         )
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     return schema["/data"]["GET"]

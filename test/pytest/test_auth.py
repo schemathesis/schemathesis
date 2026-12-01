@@ -397,7 +397,6 @@ def test_api(case):
                 "/protected": {
                     "get": {
                         "security": [{"BasicAuth": []}],
-                        "responses": {"200": {"description": "OK"}},
                     }
                 }
             },

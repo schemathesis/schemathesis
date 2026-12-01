@@ -62,7 +62,6 @@ def test_response_bundle_for_status_code(ctx, case_factory, response_factory, li
                 "get": {
                     "operationId": "getItem",
                     "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -391,7 +390,6 @@ def test_body_field_link_parameters_keep_generated_body(ctx, response_factory, l
                             "additionalProperties": False,
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -666,7 +664,7 @@ def test_custom_config_in_test_case(ctx):
 
 
 def test_state_machine_is_public_api_state_machine(ctx):
-    schema = ctx.openapi.load_schema({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/items": {"get": {}}})
     assert issubclass(schema.as_state_machine(), schemathesis.stateful.APIStateMachine)
 
 
@@ -1101,7 +1099,6 @@ def test_links_to_operations_with_unresolvable_references_are_skipped(ctx, broke
                 "get": {
                     "operationId": "getItem",
                     "parameters": [_ITEM_ID_PARAMETER],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/items/{id}/children": {
@@ -1328,7 +1325,6 @@ def test_linked_steps_keep_negative_share_of_scenario_starts(ctx, response_facto
                         ctx.openapi.parameter("path", "itemId", {"type": "integer"}),
                         ctx.openapi.parameter("query", "limit", {"type": "integer"}),
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -1475,7 +1471,6 @@ def test_linked_whole_float_sent_as_integer(ctx, response_factory, link_values, 
                 "get": {
                     "operationId": "getUser",
                     "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }

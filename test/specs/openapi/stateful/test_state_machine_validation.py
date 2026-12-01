@@ -99,7 +99,7 @@ def test_missing_operation(ctx):
                 }
             },
             "/users/{user_id}": {
-                "get": {"operationId": "getUser", "responses": {"200": {"description": "OK"}}},
+                "get": {"operationId": "getUser"},
             },
         }
     )

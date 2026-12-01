@@ -24,7 +24,6 @@ def test_format_password_false_positive(ctx, cli, snapshot_cli):
                             "format": "password",
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -58,7 +57,6 @@ def test_text_plain_negative_becomes_valid_after_serialization(ctx, cli, snapsho
             "/some-string-endpoint": {
                 "put": {
                     "requestBody": ctx.openapi.request_body({"type": "string"}, media_type="text/plain"),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -91,7 +89,6 @@ def test_text_plain_with_query_negative_still_fails(ctx, cli, snapshot_cli):
                         {"name": "age", "in": "query", "required": True, "schema": {"type": "integer", "minimum": 0}}
                     ],
                     "requestBody": ctx.openapi.request_body({"type": "string"}, media_type="text/plain"),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }

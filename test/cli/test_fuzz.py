@@ -193,7 +193,7 @@ def test_fuzz_final_line_with_error(cli, ctx, snapshot_cli):
 
 # Ctrl-C lands while a setup probe waits for the base URL to respond.
 def test_fuzz_interrupted_during_setup(cli, app_runner, ctx, snapshot_cli):
-    app = ctx.openapi.make_flask_app({"/api/success": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/success": {"get": {}}})
 
     @app.route("/")
     def root():
@@ -209,7 +209,6 @@ def test_fuzz_interrupted(cli, app_runner, ctx, snapshot_cli):
             "/items": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "q", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -481,7 +480,6 @@ def _make_unsatisfiable_fuzz_app(ctx, app_runner):
             "/users": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({"allOf": [{"type": "integer"}, {"type": "string"}]}),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -520,8 +518,8 @@ def _make_fuzz_failure_event(operation, response_factory):
 def _make_fuzz_multi_operation_event(ctx, response_factory):
     schema = ctx.openapi.load_schema(
         {
-            "/users": {"get": {"responses": {"200": {"description": "OK"}}}},
-            "/orders": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/users": {"get": {}},
+            "/orders": {"get": {}},
         }
     )
     recorder = ScenarioRecorder(label=FUZZ_TESTS_LABEL)
@@ -636,7 +634,6 @@ def test_fuzz_reports_malformed_media_type_beside_usable_one(cli, app_runner, ct
                             "application/json": {"schema": {"type": "object"}},
                         },
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -661,7 +658,6 @@ def test_fuzz_section_max_time_overrides_root(cli, ctx, app_runner, tmp_path):
             "/users": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "q", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -967,7 +963,6 @@ def test_fuzz_generation_database_replays_failure(cli, app_runner, ctx, tmp_path
             "/items": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }

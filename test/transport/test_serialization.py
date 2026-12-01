@@ -106,7 +106,6 @@ def open_api_3_schema_with_yaml_payload(ctx):
                     "requestBody": ctx.openapi.request_body(
                         {"type": "array", "items": {"enum": [42]}, "minItems": 1, "maxItems": 1}, media_type="text/yaml"
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         }
@@ -468,7 +467,6 @@ def test_generated_binary_body(ctx, media_type, schema, body, expected):
             "/test": {
                 "post": {
                     "requestBody": ctx.openapi.request_body(schema, media_type=media_type),
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         }
@@ -540,7 +538,6 @@ def multipart_echo_app(ctx):
                     "requestBody": ctx.openapi.request_body(
                         {"type": "object", "properties": {"key": {"type": "string"}}}, media_type="multipart/form-data"
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         }
@@ -650,7 +647,7 @@ URLENCODED_COMPONENTS = {
     "body_schema", [URLENCODED_NESTED_SCHEMA, {"$ref": "#/components/schemas/Form"}], ids=["inline", "referenced"]
 )
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])
-def test_urlencoded_body_follows_encoding(ctx, app_runner, body_schema, encoding, expected, transport):
+def test_urlencoded_body_follows_encoding(ctx, body_schema, encoding, expected, transport):
     media_type_object = {"schema": body_schema}
     if encoding is not None:
         media_type_object["encoding"] = encoding
@@ -662,7 +659,6 @@ def test_urlencoded_body_follows_encoding(ctx, app_runner, body_schema, encoding
                         "required": True,
                         "content": {"application/x-www-form-urlencoded": media_type_object},
                     },
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         },
@@ -676,7 +672,7 @@ def test_urlencoded_body_follows_encoding(ctx, app_runner, body_schema, encoding
     if transport == "wsgi":
         schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
     else:
-        schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+        schema = ctx.openapi.load_app_schema(app)
     case = schema["/form"]["POST"].Case(
         body={"o": {"a": 1, "b": True}, "arr": [1, 2], "s": "x"},
         media_type="application/x-www-form-urlencoded",
@@ -686,13 +682,12 @@ def test_urlencoded_body_follows_encoding(ctx, app_runner, body_schema, encoding
 
 @pytest.mark.parametrize("body", [[1, 2], 5], ids=["array", "scalar"])
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])
-def test_urlencoded_non_object_body_is_sent_as_json(ctx, app_runner, body, transport):
+def test_urlencoded_non_object_body_is_sent_as_json(ctx, body, transport):
     app = ctx.openapi.make_flask_app(
         {
             "/form": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({}, media_type="application/x-www-form-urlencoded"),
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         },
@@ -705,20 +700,19 @@ def test_urlencoded_non_object_body_is_sent_as_json(ctx, app_runner, body, trans
     if transport == "wsgi":
         schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
     else:
-        schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+        schema = ctx.openapi.load_app_schema(app)
     case = schema["/form"]["POST"].Case(body=body, media_type="application/x-www-form-urlencoded")
     assert case.call().content == json.dumps(body).encode()
 
 
 @pytest.mark.parametrize("body", [[1, 2], 5, True], ids=["array", "integer", "boolean"])
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])
-def test_multipart_non_object_body_is_sent_as_text(ctx, app_runner, body, transport):
+def test_multipart_non_object_body_is_sent_as_text(ctx, body, transport):
     app = ctx.openapi.make_flask_app(
         {
             "/form": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({}, media_type="multipart/form-data"),
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         },
@@ -731,7 +725,7 @@ def test_multipart_non_object_body_is_sent_as_text(ctx, app_runner, body, transp
     if transport == "wsgi":
         schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
     else:
-        schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+        schema = ctx.openapi.load_app_schema(app)
     case = schema["/form"]["POST"].Case(body=body, media_type="multipart/form-data")
     received = case.call().json()
     boundary = received["content_type"].removeprefix("multipart/form-data; boundary=")
@@ -869,9 +863,7 @@ def _received_part(part):
         "octet-stream-file-list-boolean",
     ],
 )
-def test_multipart_part_encoded_with_its_content_type(
-    ctx, app_runner, transport, content_type, schema, value, expected
-):
+def test_multipart_part_encoded_with_its_content_type(ctx, transport, content_type, schema, value, expected):
     app = ctx.openapi.make_flask_app(
         {
             "/upload": {
@@ -885,7 +877,6 @@ def test_multipart_part_encoded_with_its_content_type(
                             }
                         },
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -901,7 +892,7 @@ def test_multipart_part_encoded_with_its_content_type(
     if transport == "wsgi":
         loaded = schemathesis.openapi.from_wsgi("/openapi.json", app)
     else:
-        loaded = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+        loaded = ctx.openapi.load_app_schema(app)
     case = loaded["/upload"]["POST"].Case(body={"f": value}, media_type="multipart/form-data")
     assert case.call().json() == expected
 
@@ -1032,10 +1023,8 @@ def test_multipart_part_encoded_with_its_content_type(
     ],
     ids=["openapi-3.1", "openapi-3.0", "openapi-3.1-untyped", "swagger-2.0"],
 )
-def test_multipart_form_fields_default_content_types(ctx, app_runner, transport, version, definition, body, expected):
-    app = ctx.openapi.make_flask_app(
-        {"/upload": {"post": {**definition, "responses": {"200": {"description": "OK"}}}}}, version=version
-    )
+def test_multipart_form_fields_default_content_types(ctx, transport, version, definition, body, expected):
+    app = ctx.openapi.make_flask_app({"/upload": {"post": {**definition}}}, version=version)
 
     # Swagger 2.0 schemas are served under `/api`.
     @app.route("/upload", methods=["POST"])
@@ -1048,7 +1037,7 @@ def test_multipart_form_fields_default_content_types(ctx, app_runner, transport,
     if transport == "wsgi":
         loaded = schemathesis.openapi.from_wsgi("/openapi.json", app)
     else:
-        loaded = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+        loaded = ctx.openapi.load_app_schema(app)
     case = loaded["/upload"]["POST"].Case(body=body, media_type="multipart/form-data")
     assert case.call().json() == expected
 
@@ -1149,15 +1138,12 @@ def test_multipart_form_fields_default_content_types(ctx, app_runner, transport,
     ],
     ids=["by-position", "nested", "defaults", "ref-items", "untyped-items-without-serializer"],
 )
-def test_multipart_mixed_array_items_are_unnamed_parts(
-    ctx, app_runner, transport, version, media_type_object, body, expected
-):
+def test_multipart_mixed_array_items_are_unnamed_parts(ctx, transport, version, media_type_object, body, expected):
     app = ctx.openapi.make_flask_app(
         {
             "/upload": {
                 "post": {
                     "requestBody": {"required": True, "content": {"multipart/mixed": media_type_object}},
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1174,7 +1160,7 @@ def test_multipart_mixed_array_items_are_unnamed_parts(
     if transport == "wsgi":
         loaded = schemathesis.openapi.from_wsgi("/openapi.json", app)
     else:
-        loaded = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+        loaded = ctx.openapi.load_app_schema(app)
     case = loaded["/upload"]["POST"].Case(body=body, media_type="multipart/mixed")
     assert case.call().json() == ["multipart/mixed", expected]
 
@@ -1301,7 +1287,6 @@ def _multipart_upload_app(ctx, properties: dict, media_type: str):
                     "requestBody": ctx.openapi.request_body(
                         {"type": "object", "properties": properties}, media_type=media_type
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -2305,10 +2290,8 @@ def test_multipart_optional_binary_property_keeps_filename(ctx, property_schema,
     ],
     ids=["swagger-form-data", "swagger-body-schema", "swagger-body-without-schema", "openapi3-undeclared-list"],
 )
-def test_multipart_plain_fields_are_not_sent_as_files(ctx, app_runner, transport, version, operation, body, expected):
-    app = ctx.openapi.make_flask_app(
-        {"/upload": {"post": {**operation, "responses": {"200": {"description": "OK"}}}}}, version=version
-    )
+def test_multipart_plain_fields_are_not_sent_as_files(ctx, transport, version, operation, body, expected):
+    app = ctx.openapi.make_flask_app({"/upload": {"post": {**operation}}}, version=version)
     prefix = "/api" if version == "2.0" else ""
 
     @app.route(f"{prefix}/upload", methods=["POST"])
@@ -2323,7 +2306,7 @@ def test_multipart_plain_fields_are_not_sent_as_files(ctx, app_runner, transport
     if transport == "wsgi":
         schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
     else:
-        schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+        schema = ctx.openapi.load_app_schema(app)
     case = schema["/upload"]["POST"].Case(body=body, media_type="multipart/form-data")
     assert case.call().json() == expected
 
@@ -2520,13 +2503,12 @@ def test_get_matching_serializers(media_type, expected):
     ids=["object", "array", "nested-object", "true", "null", "string"],
 )
 @pytest.mark.parametrize("transport", ["http", "wsgi"])
-def test_text_plain_body_spelled_as_json(ctx, app_runner, transport, body, expected):
+def test_text_plain_body_spelled_as_json(ctx, transport, body, expected):
     app = ctx.openapi.make_flask_app(
         {
             "/echo": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({}, media_type="text/plain", required=None),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -2537,7 +2519,7 @@ def test_text_plain_body_spelled_as_json(ctx, app_runner, transport, body, expec
         return request.get_data()
 
     if transport == "http":
-        schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+        schema = ctx.openapi.load_app_schema(app)
     else:
         schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
     case = schema["/echo"]["POST"].Case(body=body, media_type="text/plain")
@@ -3712,10 +3694,8 @@ def test_multipart_serialization_keeps_case_body(ctx, transport):
     assert case.body["data"] is data
 
 
-def query_echo_operation(ctx, app_runner, transport, parameters, version="3.0.2"):
-    app = ctx.openapi.make_flask_app(
-        {"/q": {"get": {"parameters": parameters, "responses": {"200": {"description": "OK"}}}}}, version=version
-    )
+def query_echo_operation(ctx, transport, parameters, version="3.0.2"):
+    app = ctx.openapi.make_flask_app({"/q": {"get": {"parameters": parameters}}}, version=version)
 
     @app.route("/q")
     def echo_query():
@@ -3723,7 +3703,7 @@ def query_echo_operation(ctx, app_runner, transport, parameters, version="3.0.2"
 
     if transport == "wsgi":
         return schemathesis.openapi.from_wsgi("/openapi.json", app)["/q"]["GET"]
-    return schemathesis.openapi.from_url(app_runner.openapi_url(app))["/q"]["GET"]
+    return ctx.openapi.load_app_schema(app)["/q"]["GET"]
 
 
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])
@@ -3738,8 +3718,8 @@ def query_echo_operation(ctx, app_runner, transport, parameters, version="3.0.2"
     ],
     ids=["both", "empty-params", "empty-query", "array-query"],
 )
-def test_string_params_merge_into_case_query(ctx, app_runner, transport, query, params, expected):
-    operation = query_echo_operation(ctx, app_runner, transport, [])
+def test_string_params_merge_into_case_query(ctx, transport, query, params, expected):
+    operation = query_echo_operation(ctx, transport, [])
     assert operation.Case(query=query).call(params=params).json() == expected
 
 
@@ -3773,15 +3753,15 @@ def test_string_params_merge_into_case_query(ctx, app_runner, transport, query, 
     ],
     ids=["pipe-delimited", "querystring"],
 )
-def test_extra_params_appended_to_pre_encoded_query(ctx, app_runner, transport, params, parameter, version, encoded):
-    operation = query_echo_operation(ctx, app_runner, transport, [parameter], version=version)
+def test_extra_params_appended_to_pre_encoded_query(ctx, transport, params, parameter, version, encoded):
+    operation = query_echo_operation(ctx, transport, [parameter], version=version)
 
     @run_given(operation.as_strategy(), max_examples=1, phases=[Phase.generate])
     def test(case):
         assert case.call(params=params).json() == f"{encoded}&x=1&x=2"
 
 
-def test_multipart_encoded_field_absent_from_body(ctx, app_runner):
+def test_multipart_encoded_field_absent_from_body(ctx):
     app = ctx.openapi.make_flask_app(
         {
             "/upload": {
@@ -3798,7 +3778,6 @@ def test_multipart_encoded_field_absent_from_body(ctx, app_runner):
                             }
                         },
                     },
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         }
@@ -3808,7 +3787,7 @@ def test_multipart_encoded_field_absent_from_body(ctx, app_runner):
     def upload():
         return jsonify(dict(request.form))
 
-    operation = schemathesis.openapi.from_url(app_runner.openapi_url(app))["/upload"]["POST"]
+    operation = ctx.openapi.load_app_schema(app)["/upload"]["POST"]
     assert operation.Case(body={"name": "x"}, media_type="multipart/form-data").call().json() == {"name": "x"}
 
 
@@ -3822,7 +3801,6 @@ def test_wsgi_swagger_multipart_mixed_form_field_reaches_the_app(ctx):
                         {"name": "name", "in": "formData", "type": "string", "required": True},
                         {"name": "tags", "in": "formData", "type": "array", "items": {"type": "string"}},
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },

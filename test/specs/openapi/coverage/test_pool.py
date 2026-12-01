@@ -780,7 +780,6 @@ def test_coverage_pool_draws_multi_slot_correlated(ctx):
                 "get": {
                     "operationId": "getPost",
                     "parameters": [_path_parameter("userId"), _path_parameter("postId")],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -838,7 +837,6 @@ def test_coverage_attaches_pool_draws_to_consumer_cases(ctx):
                 "get": {
                     "operationId": "getAlbum",
                     "parameters": [_path_parameter("albumId")],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -921,7 +919,6 @@ def _album_schema(ctx, parameter_schema):
                 "get": {
                     "operationId": "getAlbum",
                     "parameters": [_path_parameter("albumId", parameter_schema)],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -986,7 +983,6 @@ def _album_with_response_example(ctx):
                 "get": {
                     "operationId": "getAlbum",
                     "parameters": [_path_parameter("albumId")],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }

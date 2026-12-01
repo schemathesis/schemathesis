@@ -9,6 +9,7 @@ from schemathesis.engine.observations import BodyUrlEntry, LocationHeaderEntry, 
 from schemathesis.generation.stateful.state_machine import StepOutput
 from schemathesis.specs.openapi import expressions
 from schemathesis.specs.openapi.stateful.inference import LinkInferencer
+from test.apps import builders
 
 
 def assert_links_work(response_factory, location, results, schema):
@@ -870,7 +871,8 @@ def test_inferred_link_for_undocumented_response_reaches_state_machine(ctx, resp
     source = {"operationId": "createUser"}
     if responses is not None:
         source["responses"] = responses
-    schema = ctx.openapi.load_schema(
+    # Built as written: the "absent" case needs an operation without `responses`.
+    raw_schema = builders.build_schema(
         {
             "/users": {"post": source},
             "/users/{userId}": {
@@ -883,6 +885,7 @@ def test_inferred_link_for_undocumented_response_reaches_state_machine(ctx, resp
         },
         version="3.1.0",
     )
+    schema = schemathesis.openapi.from_dict(raw_schema)
     operation = schema["/users"]["POST"]
     observations = Observations()
     observations.location_headers[operation] = [LocationHeaderEntry(value="/users/123", status_code=201)]
@@ -965,7 +968,6 @@ def test_location_link_inferred_for_referenced_media_type(ctx, version, content,
             "/users/{userId}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "userId", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         },

@@ -20,7 +20,7 @@ pytestmark = pytest.mark.skipif(platform.system() == "Windows", reason="Unused p
 
 @pytest.fixture
 def operation(ctx):
-    schema = ctx.openapi.load_schema({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/users": {"get": {}}})
     with refusing_url() as url:
         schema.config.update(base_url=url)
         yield schema["/users"]["get"]
@@ -82,7 +82,7 @@ def test_outage_lists_the_newest_requests_in_send_order(operation):
 )
 def test_outage_masks_credentials_in_the_server_address(ctx, sanitization, credentials):
     schema = ctx.openapi.load_schema(
-        {"/users": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/users": {"get": {}}},
         config=schemathesis.Config.from_dict({"output": {"sanitization": sanitization}}),
     )
     with refusing_url() as url:
@@ -224,7 +224,7 @@ def test_refusal_from_another_address_is_not_an_outage(operation):
 
 def test_requests_to_an_app_are_never_tracked(ctx):
     # An app is called in-process, so it has no host that could start refusing connections.
-    app = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/users": {"get": {}}})
     operation = schemathesis.openapi.from_wsgi("/openapi.json", app)["/users"]["GET"]
     monitor = ServerMonitor()
     case = operation.Case()

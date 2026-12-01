@@ -107,7 +107,6 @@ def test_api(case):
                             },
                             required=None,
                         ),
-                        "responses": {"200": {"description": "OK"}},
                     }
                 },
                 "/items": {
@@ -807,7 +806,7 @@ def test(case):
 
 def test_content_type_probe_control_request_keeps_call_auth(testdir, ctx, app_runner):
     # A server that fails every authenticated request fails the probe for reasons other than its Content-Type.
-    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
 
     @app.route("/items")
     def items():
@@ -833,7 +832,7 @@ def test(case):
 
 
 def test_content_type_probe_control_request_keeps_requests_auth(testdir, ctx, app_runner):
-    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
 
     @app.route("/items")
     def items():
@@ -1324,7 +1323,7 @@ def test_api(case):
 
 
 def test_transport_kwargs_from_config(ctx, testdir, app_runner, tmp_path):
-    app = ctx.openapi.make_flask_app({"/api/success": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/success": {"get": {}}})
     received = []
 
     # Records what arrived, then outlasts the configured timeout.
@@ -1710,7 +1709,6 @@ def test_range_strategy_discovers_server_bug(testdir, ctx):
             "/files": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("header", "Range", {"type": "string"}, required=None)],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }

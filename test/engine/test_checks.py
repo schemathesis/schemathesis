@@ -47,7 +47,6 @@ def test_iter_chain_cases_includes_earlier_sibling(ctx, referenced):
             "/users/{userId}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 },
                 "delete": {
                     "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],

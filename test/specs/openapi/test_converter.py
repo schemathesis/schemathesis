@@ -1011,7 +1011,6 @@ def test_discriminator_pin_reads_nullable_anyof_tag(ctx):
                             "discriminator": {"propertyName": "type"},
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1052,7 +1051,6 @@ def test_discriminator_pin_skipped_when_tag_has_several_candidates(ctx):
                             "discriminator": {"propertyName": "type"},
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1087,7 +1085,6 @@ def test_discriminator_pin_skipped_for_polymorphic_branch_target(ctx):
                             "discriminator": {"propertyName": "type"},
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1210,7 +1207,6 @@ def test_discriminator_pin_validates_with_openapi_3_0_draft4(ctx):
                             },
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },

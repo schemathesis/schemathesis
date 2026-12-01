@@ -50,7 +50,6 @@ def _two_thresholds_schema_url(ctx, app_runner):
                 "get": {
                     "operationId": "getItem",
                     "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }

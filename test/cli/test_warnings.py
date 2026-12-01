@@ -689,7 +689,6 @@ def _rejected_once_then_served(ctx, cli, app_runner, paths, routes):
                     "parameters": [
                         {"name": "q", "in": "query", "schema": {"type": "integer"}, "examples": {"only": {"value": 7}}}
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             **paths,

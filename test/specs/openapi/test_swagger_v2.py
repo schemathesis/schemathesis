@@ -201,8 +201,7 @@ def test_oauth2_definition_loads(ctx):
     def oauth_protected():
         return jsonify({})
 
-    api = ctx.openapi.serve(app)
-    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema = ctx.openapi.load_app_schema(app)
     operations = list(schema.get_all_operations())
     assert all(not isinstance(op, Err) for op in operations)
     EventStream(schema, max_examples=2).execute()
@@ -238,8 +237,7 @@ def test_nullable_response_passes_validation(ctx):
     def nullable(id):
         return jsonify({"name": id, "tag": None})
 
-    api = ctx.openapi.serve(app)
-    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema = ctx.openapi.load_app_schema(app)
     stream = EventStream(schema, checks=[response_schema_conformance], max_examples=3).execute()
     stream.assert_no_failures()
 
@@ -291,7 +289,7 @@ def test_examples_phase_uses_x_example(ctx):
     assert {"name": "from-x-example"} in bodies
 
 
-def test_response_header_validation_only_complains_about_headers(ctx, app_runner):
+def test_response_header_validation_only_complains_about_headers(ctx):
     # A header that breaks its schema must fail with a header message, not body-schema errors against it.
     app = ctx.openapi.make_flask_app(
         {
@@ -317,7 +315,7 @@ def test_response_header_validation_only_complains_about_headers(ctx, app_runner
         response.headers["X-Total-Count"] = "not-a-number"
         return response
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     stream = EventStream(schema, checks=[response_headers_conformance], max_examples=1).execute()
     failures = {
         str(check.failure_info.failure)
@@ -358,8 +356,7 @@ def test_default_response_used_when_status_undocumented(ctx):
     def errors():
         return Response('{"code": 418, "message": "I am a teapot"}', status=418, content_type="application/json")
 
-    api = ctx.openapi.serve(app)
-    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema = ctx.openapi.load_app_schema(app)
     stream = EventStream(schema, checks=[response_schema_conformance], max_examples=3).execute()
     stream.assert_no_failures()
     interactions = list(stream.find(events.ScenarioFinished, status=Status.SUCCESS).recorder.interactions.values())
@@ -714,8 +711,7 @@ def test_diverse_response_headers_accepted(ctx):
         response.headers["X-Timestamp"] = "2026-01-01T00:00:00Z"
         return response
 
-    api = ctx.openapi.serve(app)
-    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema = ctx.openapi.load_app_schema(app)
     stream = EventStream(schema, checks=[response_headers_conformance], max_examples=3).execute()
     stream.assert_no_failures()
 
@@ -748,8 +744,7 @@ def test_array_response_header_with_collection_format(ctx):
         response.headers["X-Tags"] = "alpha,beta"
         return response
 
-    api = ctx.openapi.serve(app)
-    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema = ctx.openapi.load_app_schema(app)
     stream = EventStream(schema, checks=[response_headers_conformance], max_examples=3).execute()
     stream.assert_no_failures()
 

@@ -676,7 +676,6 @@ def test_values_suggested_by_a_hook_reach_later_requests(ctx, testdir, app_runne
             "/check": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "code", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }

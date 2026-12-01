@@ -4,7 +4,6 @@ from hypothesis import Phase
 from hypothesis import strategies as st
 from requests.structures import CaseInsensitiveDict
 
-import schemathesis
 from schemathesis.core.mutations import OperatorKind
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.engine.recorder import ScenarioRecorder
@@ -104,7 +103,7 @@ def test_direct_assignment_marks_dirty_and_revalidates(simple_operation):
     assert case.meta.generation.mode == GenerationMode.POSITIVE
 
 
-def test_probe_metadata_stays_as_sent(ctx, app_runner):
+def test_probe_metadata_stays_as_sent(ctx):
     # Reporters read recorded cases on other threads; a sent case revalidating there races the worker.
     app = ctx.openapi.make_flask_app(
         {
@@ -112,7 +111,6 @@ def test_probe_metadata_stays_as_sent(ctx, app_runner):
                 "get": {
                     "security": [{"basicAuth": []}],
                     "parameters": [ctx.openapi.parameter("query", "limit", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -125,7 +123,7 @@ def test_probe_metadata_stays_as_sent(ctx, app_runner):
             return jsonify({}), 401
         return jsonify([])
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     case = schema["/items"]["GET"].Case(query={"limit": 1}, _meta=make_positive_meta(ParameterLocation.QUERY))
     transport_kwargs = {"auth": ("user", "pass")}
     response = case.call(**transport_kwargs)
@@ -247,7 +245,7 @@ def test_hook_modifies_query_with_prefix_items_revalidates(ctx):
                         required=None,
                     ),
                 ],
-                "get": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
             },
         },
         version="3.1.0",
@@ -274,7 +272,7 @@ def test_hook_self_assigns_stringified_query_keeps_positive(ctx):
                     ctx.openapi.parameter("query", "lat", {"type": "number", "minimum": -90, "maximum": 90}),
                     ctx.openapi.parameter("query", "lon", {"type": "number", "minimum": -180, "maximum": 180}),
                 ],
-                "get": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
             },
         },
         version="3.1.0",
@@ -355,7 +353,6 @@ def test_before_call_hook_with_negative_cases(ctx):
                             "additionalProperties": False,
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -387,7 +384,6 @@ def test_map_case_hook_with_metadata(ctx):
             "/users/{user_id}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string", "pattern": "^[0-9]+$"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }

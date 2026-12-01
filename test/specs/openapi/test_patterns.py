@@ -220,7 +220,6 @@ def test_unicode_surrogate_patterns_are_dropped_with_warning(cli, ctx, snapshot_
                             "query", "description", {"type": "string", "pattern": query_pattern}, required=None
                         )
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 },
                 "post": {
                     "requestBody": ctx.openapi.request_body(
@@ -231,7 +230,6 @@ def test_unicode_surrogate_patterns_are_dropped_with_warning(cli, ctx, snapshot_
                             },
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 },
             }
         }
@@ -458,18 +456,17 @@ def test_length_bounds_beside_a_pattern(ctx, parameter_schema, expected):
     [("[^ab]x", "[^ab]x"), ("[[:alpha:]]+", r"[a-zA-Z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F]+")],
     ids=["negated-class", "posix-class"],
 )
-def test_coverage_phase_header_values_match_pattern(ctx, app_runner, pattern, meaning):
+def test_coverage_phase_header_values_match_pattern(ctx, pattern, meaning):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("header", "X-Key", {"type": "string", "pattern": pattern})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
     )
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     schema.config.phases.update(phases=["coverage"])
     schema.config.checks.update(included_check_names=["not_a_server_error"])
     values = []

@@ -133,7 +133,7 @@ def test_get_raises_on_error(auth_operation, path, extract_from, extract_selecto
 
 @pytest.mark.parametrize("name", ["user[id]", "a@b"], ids=["brackets-in-name", "at-sign-in-name"])
 def test_get_extracts_cookie_over_wsgi(ctx, name):
-    app = ctx.openapi.make_flask_app({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/data": {"get": {}}})
 
     @app.route("/api/auth", methods=["POST"])
     def auth():
@@ -204,7 +204,7 @@ def test_fetch_http_forwards_tls_config(ctx, app_runner):
     def auth():
         return jsonify({"access_token": "test-token"})
 
-    schema = ctx.openapi.load_schema({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/data": {"get": {}}})
     schema.config.update(base_url=f"https://127.0.0.1:{app_runner.run_https_flask_app(app)}")
     schema.config.tls_verify = False
     operation = schema["/data"]["GET"]
@@ -219,9 +219,9 @@ def test_fetch_http_forwards_tls_config(ctx, app_runner):
     assert provider.get(operation.Case(), AuthContext(operation=operation, app=None)) == "test-token"
 
 
-def test_get_raises_on_connection_error(ctx, cli, app_runner):
-    app = ctx.openapi.make_flask_app({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+def test_get_raises_on_connection_error(ctx, cli):
+    app = ctx.openapi.make_flask_app({"/data": {"get": {}}})
+    schema = ctx.openapi.load_app_schema(app)
     operation = schema["/data"]["GET"]
 
     auth_ctx = AuthContext(operation=operation, app=None)
@@ -239,9 +239,9 @@ def test_get_raises_on_connection_error(ctx, cli, app_runner):
             provider.get(operation.Case(), auth_ctx)
 
 
-def test_get_raises_on_missing_request_cert_file(ctx, app_runner):
-    app = ctx.openapi.make_flask_app({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+def test_get_raises_on_missing_request_cert_file(ctx):
+    app = ctx.openapi.make_flask_app({"/data": {"get": {}}})
+    schema = ctx.openapi.load_app_schema(app)
     operation = schema["/data"]["GET"]
     schema.config.request_cert = "/nonexistent/cert.pem"
 
@@ -275,7 +275,7 @@ def test_fetch_http_goes_through_configured_proxy(ctx, app_runner):
     def auth():
         return jsonify({"access_token": "test-token"})
 
-    schema = ctx.openapi.load_schema({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/data": {"get": {}}})
     schema.config.proxy = app_runner.openapi_url(proxy, path="")
     operation = schema["/data"]["GET"]
     with refusing_url() as url:
@@ -284,7 +284,7 @@ def test_fetch_http_goes_through_configured_proxy(ctx, app_runner):
 
 
 def test_fetch_http_times_out_without_configured_timeout(ctx, silent_url):
-    schema = ctx.openapi.load_schema({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/data": {"get": {}}})
     operation = schema["/data"]["GET"]
     schema.config.update(base_url=silent_url)
     with pytest.raises(AuthenticationError, match="Read timed out"):
@@ -345,9 +345,7 @@ def test_config_rejects_invalid_fields(scheme, message):
 
 @pytest.fixture
 def form_auth_app(ctx, app_runner):
-    app = ctx.openapi.make_flask_app(
-        {"/data": {"get": {"operationId": "getData", "responses": {"200": {"description": "OK"}}}}}
-    )
+    app = ctx.openapi.make_flask_app({"/data": {"get": {"operationId": "getData"}}})
     received: dict = {}
 
     @app.route("/api/form-auth", methods=["POST"])
@@ -513,7 +511,7 @@ def test_build_auth_provider_carries_configured_retry_on():
 
 def test_reauth_state_not_shared_across_calls(ctx):
     # Each `call_and_validate` gets a fresh breaker, so one tripped call leaves reactive refresh on for later calls.
-    schema = ctx.openapi.load_schema({"/a": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/a": {"get": {}}})
     tripped = schema.reauth_state
     for _ in range(REAUTH_BREAKER_THRESHOLD):
         tripped.note_refresh_failure()
@@ -529,7 +527,6 @@ def test_unused_dynamic_auth_warning(ctx, cli, app_runner, snapshot_cli):
                 "get": {
                     "operationId": "getData",
                     "security": [{"BearerAuth": []}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -929,7 +926,7 @@ def test_dynamic_auth_transport_error(testdir, toml, app_source, message):
 
 def test_per_test_auth_skipped_for_negated_security_header(ctx, testdir):
     raw_schema = ctx.openapi.build_schema(
-        {"/protected": {"get": {"security": [{"ApiKeyAuth": []}], "responses": {"200": {"description": "OK"}}}}},
+        {"/protected": {"get": {"security": [{"ApiKeyAuth": []}]}}},
         components={"securitySchemes": {"ApiKeyAuth": {"type": "apiKey", "name": "X-API-Key", "in": "header"}}},
     )
     testdir.make_test(
@@ -1018,7 +1015,6 @@ def test_refresh_auth_wsgi_propagates_app(ctx):
                 "get": {
                     "operationId": "getProtected",
                     "security": [{"BearerAuth": []}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1054,7 +1050,6 @@ def test_refresh_auth_keeps_static_scheme(ctx):
             "/protected": {
                 "get": {
                     "security": [{"ApiKeyAuth": [], "BearerAuth": []}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },

@@ -328,7 +328,6 @@ def test_phase_level_generation_mode(ctx, cli, app_runner):
             "/items": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }

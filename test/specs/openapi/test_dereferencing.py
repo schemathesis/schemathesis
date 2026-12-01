@@ -171,7 +171,6 @@ def test_references_to_self_uri_resolve_in_document(ctx, response_factory):
             "/items/{id}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         },
@@ -845,7 +844,6 @@ def test_parameter_ref_chain_repeating_pointer_across_files(ctx, tmp_path):
                     "/items": {
                         "get": {
                             "parameters": [{"$ref": "#/components/parameters/Limit"}],
-                            "responses": {"200": {"description": "OK"}},
                         }
                     }
                 },
@@ -1112,7 +1110,6 @@ def test_iter_when_ref_resolves_to_none_in_body(ctx):
             "/test": {
                 "get": {
                     "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Key0"}),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1225,7 +1222,6 @@ def test_remote_ref_missing_fragment_reports_document_url(ctx, cli, app_runner, 
                             "parameters": [
                                 ctx.openapi.parameter("query", "key", {"$ref": f"{base_url}{path}#/Missing"})
                             ],
-                            "responses": {"200": {"description": "OK"}},
                         }
                     }
                 }
@@ -1379,7 +1375,6 @@ def test_nested_external_refs_in_request_body(ctx):
                 "post": {
                     "operationId": "createItem",
                     "requestBody": {"$ref": "requests/body.json#/CreateItem"},
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1654,7 +1649,6 @@ def test_top_level_body_ref_siblings(ctx, version, accepts_body_without_extra):
                             "required": ["extra"],
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },

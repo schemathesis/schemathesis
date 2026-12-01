@@ -1,5 +1,6 @@
 import pytest
 
+from test.apps import builders
 from test.utils import load_yaml_or_fail
 
 RESPONSES = {"responses": {"default": {"description": "OK"}}}
@@ -265,7 +266,7 @@ def test_no_report_when_an_operation_is_skipped_while_walking(ctx, cli, snapshot
     api = ctx.openapi.apps.success()
     assert (
         cli.run(
-            str(ctx.openapi.write_schema({**SCHEMA, "/empty": {"get": {}}})),
+            str(ctx.makefile(builders.build_schema({**SCHEMA, "/empty": {"get": {}}}))),
             "--checks=not_a_server_error",
             "--max-examples=1",
             "--phases=fuzzing",

@@ -540,7 +540,6 @@ def test_body_values_a_create_references(ctx):
                 "get": {"responses": {"200": ctx.openapi.response(listed)}},
                 "post": {
                     "requestBody": ctx.openapi.request_body(book, required=None),
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
             "/books/{book_title}": {"get": {"parameters": [title], "responses": {"200": ok}}},
@@ -556,13 +555,11 @@ def test_nested_collection_without_the_parent_value_is_not_listed(ctx):
             "/users/{user}/orders": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "user", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/orders/{order_id}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "order_id", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -582,7 +579,6 @@ def test_dependency_candidates_skip_unrelated_slots_and_operations(ctx):
                         {**parameter, "name": "order_id"},
                         {**parameter, "name": "opaque"},
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/orders": {"get": {"responses": {"200": ctx.openapi.response({"type": "array", "items": ORDER_SCHEMA})}}},
