@@ -338,6 +338,24 @@ class ContentTypeServerError(ServerError):
         )
 
 
+class AcceptServerError(ServerError):
+    """Server failed on a request whose `Accept` header is malformed."""
+
+    code = "ST121"
+    checks = ("not_a_server_error",)
+    kind_title = "Server error on malformed Accept header"
+
+    __slots__ = ()
+
+    def __init__(self, *, operation: str, status_code: int, message: str, case_id: str | None = None) -> None:
+        super().__init__(
+            operation=operation,
+            status_code=status_code,
+            message=message,
+            case_id=case_id,
+        )
+
+
 class MalformedJson(Failure):
     code = "ST109"
     checks = ("response_schema_conformance",)

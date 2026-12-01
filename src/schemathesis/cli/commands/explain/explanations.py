@@ -34,7 +34,7 @@ EXPLANATIONS: dict[str, Explanation] = {
             "succeeds."
         ),
         notes="""
-            Schemathesis sends media types the operation doesn't declare, and multipart without a boundary.
+            Schemathesis sends media types the operation doesn't declare, multipart without a boundary and `;`.
             Reject them with `415` or `400` before the body parser runs.
         """,
     ),
@@ -141,6 +141,13 @@ EXPLANATIONS: dict[str, Explanation] = {
             descriptor, e.g. a custom `bytes` type with a fixed length. Declare the constraint, or validate in the
             handler and answer `INVALID_ARGUMENT`. Recognized on Go, Node and synchronous Python servers; on
             others, the same failure is ST101.
+        """,
+    ),
+    "ST121": Explanation(
+        summary="5xx for a request with an unparsable `Accept` header, while the same request without it succeeds.",
+        notes="""
+            Schemathesis sends `Accept: ;`. Frameworks often parse `Accept` before any handler runs, so the error
+            can affect every operation. Ignore an unparsable `Accept` or reject it with `400` or `406`.
         """,
     ),
     "ST201": Explanation(

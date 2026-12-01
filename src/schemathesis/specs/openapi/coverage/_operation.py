@@ -86,8 +86,9 @@ def _is_content_type_header(location: ParameterLocation, name: str) -> bool:
     return location == ParameterLocation.HEADER and name.lower() == "content-type"
 
 
-def _without_content_type(headers: dict[str, Any]) -> dict[str, Any]:
-    return {name: value for name, value in headers.items() if name.lower() != "content-type"}
+def _without_header(headers: dict[str, Any], header: str) -> dict[str, Any]:
+    """`headers` without `header`, given in lowercase."""
+    return {name: value for name, value in headers.items() if name.lower() != header}
 
 
 def _without_body(kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -262,7 +263,7 @@ class Template:
         components = {**self._components, ParameterLocation.BODY: ComponentInfo(mode=GenerationMode.NEGATIVE)}
         headers = raw.get("headers")
         if isinstance(headers, dict):
-            headers = _without_content_type(headers)
+            headers = _without_header(headers, "content-type")
             raw["headers"] = headers
             components[ParameterLocation.HEADER] = ComponentInfo(mode=self._mode_for(ParameterLocation.HEADER, headers))
         kwargs = self._serialize(raw, components)
@@ -1306,6 +1307,7 @@ def _content_type_probes(run: CoverageRun) -> Generator[Case, None, None]:
             "multipart/form-data",
             "Malformed Content-Type: multipart/form-data without boundary",
         ),
+        (CoverageScenario.MALFORMED_CONTENT_TYPE, ";", "Malformed Content-Type: ;"),
         (
             CoverageScenario.UNSUPPORTED_CONTENT_TYPE,
             "application/xml" if any(body.media_type == "text/plain" for body in run.operation.body) else "text/plain",
@@ -1314,16 +1316,13 @@ def _content_type_probes(run: CoverageRun) -> Generator[Case, None, None]:
     ):
         if scenario == CoverageScenario.UNSUPPORTED_CONTENT_TYPE and not run.operation.body:
             continue
-        headers = _without_content_type(data.kwargs.get("headers", {}))
+        headers = _without_header(data.kwargs.get("headers", {}), "content-type")
         headers["Content-Type"] = content_type
         kwargs = {**data.kwargs, "headers": headers}
-        raw_headers = _without_content_type(data.raw.get("headers", {}))
+        raw_headers = _without_header(data.raw.get("headers", {}), "content-type")
         raw_headers["Content-Type"] = content_type
         raw = {**data.raw, "headers": raw_headers}
-        if (
-            scenario == CoverageScenario.MALFORMED_CONTENT_TYPE
-            and data.kwargs.get("media_type") == "multipart/form-data"
-        ):
+        if content_type == "multipart/form-data" and data.kwargs.get("media_type") == "multipart/form-data":
             kwargs = _without_body(kwargs)
             raw = _without_body(raw)
         yield emitter.build(
@@ -1338,6 +1337,19 @@ def _content_type_probes(run: CoverageRun) -> Generator[Case, None, None]:
             kwargs=kwargs,
             raw=raw,
         )
+    # Frameworks parse `Accept` before any handler runs, so an unparsable one can fail every operation.
+    yield emitter.build(
+        data,
+        mode=GenerationMode.NEGATIVE,
+        elapsed=Instant().elapsed,
+        scenario=CoverageScenario.MALFORMED_ACCEPT,
+        description="Malformed Accept: ;",
+        location="/",
+        parameter="Accept",
+        parameter_location=ParameterLocation.HEADER,
+        kwargs={**data.kwargs, "headers": {**_without_header(data.kwargs.get("headers", {}), "accept"), "Accept": ";"}},
+        raw={**data.raw, "headers": {**_without_header(data.raw.get("headers", {}), "accept"), "Accept": ";"}},
+    )
 
 
 def _duplicate_query(run: CoverageRun, generate_duplicate_query_parameters: bool) -> Generator[Case, None, None]:

@@ -15,7 +15,7 @@ from schemathesis.generation import GenerationMode
 from schemathesis.generation.drivers import CoverageGenerator
 from schemathesis.generation.feedback import FeedbackSources
 from schemathesis.generation.hypothesis.builder import HypothesisTestConfig, HypothesisTestMode, create_test
-from schemathesis.generation.meta import CONTENT_TYPE_PROBES, REQUEST_SHAPE_PROBES, CoverageScenario, TestPhase
+from schemathesis.generation.meta import MEDIA_TYPE_PROBES, REQUEST_SHAPE_PROBES, CoverageScenario, TestPhase
 from schemathesis.generation.overrides import Override
 from schemathesis.specs.openapi.coverage._schema import cover_schema_iter
 from test.utils import assert_requests_call
@@ -141,7 +141,7 @@ def iter_cases(operation, *generation_modes, extra_data_source=None, error_feedb
             extra_data_source=extra_data_source,
             error_feedback=error_feedback,
         )
-        if case.meta.phase.data.scenario not in CONTENT_TYPE_PROBES
+        if case.meta.phase.data.scenario not in MEDIA_TYPE_PROBES
     ]
 
 

@@ -25,12 +25,12 @@ from schemathesis.core.error_feedback.store import (
     SizeBoundPayload,
 )
 from schemathesis.core.errors import InvalidSchema
-from schemathesis.core.failures import AcceptedNegativeData, ContentTypeServerError, FailureGroup
+from schemathesis.core.failures import AcceptedNegativeData, AcceptServerError, ContentTypeServerError, FailureGroup
 from schemathesis.core.file_samples import FILE_SAMPLES, file_extension
 from schemathesis.core.parameters import LOCATION_TO_CONTAINER, ParameterLocation
 from schemathesis.generation.coverage import GenerationSession
 from schemathesis.generation.meta import (
-    CONTENT_TYPE_PROBES,
+    MEDIA_TYPE_PROBES,
     REQUEST_SHAPE_PROBES,
     ComponentInfo,
     CoverageScenario,
@@ -3352,7 +3352,13 @@ def test_content_type_probes(ctx):
         for case in scenario_cases(
             collect_cases(bodyless_operation, GenerationMode.NEGATIVE), CoverageScenario.MALFORMED_CONTENT_TYPE
         )
-    ] == [{"Content-Type": "multipart/form-data"}]
+    ] == [{"Content-Type": ";"}, {"Content-Type": "multipart/form-data"}]
+    assert [
+        case.headers
+        for case in scenario_cases(
+            collect_cases(bodyless_operation, GenerationMode.NEGATIVE), CoverageScenario.MALFORMED_ACCEPT
+        )
+    ] == [{"Accept": ";"}]
 
     operation = body_operation(
         ctx,
@@ -3364,7 +3370,7 @@ def test_content_type_probes(ctx):
         for case in operation.schema.iter_coverage_cases(
             operation, generation_modes=ALL_MODES, generation_config=operation.schema.config.generation
         )
-        if case.meta.phase.data.scenario in CONTENT_TYPE_PROBES
+        if case.meta.phase.data.scenario in MEDIA_TYPE_PROBES
     ]
     assert [
         (
@@ -3393,6 +3399,17 @@ def test_content_type_probes(ctx):
             "application/json",
         ),
         (
+            CoverageScenario.MALFORMED_CONTENT_TYPE,
+            "Malformed Content-Type: ;",
+            "/",
+            "Content-Type",
+            ParameterLocation.HEADER,
+            {"X-Key": "k", "Content-Type": ";"},
+            {ParameterLocation.HEADER: {"X-Key": "k", "Content-Type": ";"}},
+            {},
+            "application/json",
+        ),
+        (
             CoverageScenario.UNSUPPORTED_CONTENT_TYPE,
             "Unsupported Content-Type: text/plain",
             "/",
@@ -3400,6 +3417,17 @@ def test_content_type_probes(ctx):
             ParameterLocation.HEADER,
             {"X-Key": "k", "Content-Type": "text/plain"},
             {ParameterLocation.HEADER: {"X-Key": "k", "Content-Type": "text/plain"}},
+            {},
+            "application/json",
+        ),
+        (
+            CoverageScenario.MALFORMED_ACCEPT,
+            "Malformed Accept: ;",
+            "/",
+            "Accept",
+            ParameterLocation.HEADER,
+            {"X-Key": "k", "Accept": ";"},
+            {ParameterLocation.HEADER: {"X-Key": "k", "Accept": ";"}},
             {},
             "application/json",
         ),
@@ -3516,7 +3544,13 @@ def test_unsupported_content_type_uses_xml_when_text_is_declared(ctx):
 
 def test_malformed_multipart_probe_does_not_serialize_a_boundary(ctx):
     operation = body_operation(ctx, {"type": "object"}, media_type="multipart/form-data")
-    (case,) = scenario_cases(collect_cases(operation, GenerationMode.NEGATIVE), CoverageScenario.MALFORMED_CONTENT_TYPE)
+    (case,) = [
+        case
+        for case in scenario_cases(
+            collect_cases(operation, GenerationMode.NEGATIVE), CoverageScenario.MALFORMED_CONTENT_TYPE
+        )
+        if case.headers["Content-Type"] == "multipart/form-data"
+    ]
 
     assert case.body is NOT_SET
     assert prepare_request(case, headers=None, config=SanitizationConfig(enabled=False)).headers["Content-Type"] == (
@@ -3524,13 +3558,19 @@ def test_malformed_multipart_probe_does_not_serialize_a_boundary(ctx):
     )
 
 
-def test_content_type_probe_reports_server_error(ctx, cli, snapshot_cli):
-    app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
+def test_media_type_probes_report_server_errors(ctx, cli, snapshot_cli):
+    app = ctx.openapi.make_flask_app({"/items": {"get": {}}, "/negotiated": {"get": {}}})
 
     @app.route("/items")
     def items():
         content_type = request.headers.get("Content-Type", "")
         if content_type.startswith("multipart/form-data") and "boundary=" not in content_type:
+            return "", 500
+        return "", 200
+
+    @app.route("/negotiated")
+    def negotiated():
+        if "/" not in request.headers.get("Accept", "*/*"):
             return "", 500
         return "", 200
 
@@ -3555,23 +3595,45 @@ def test_content_type_probe_does_not_hide_plain_server_error(ctx, cli):
 
 
 @pytest.mark.parametrize(
-    ("scenario", "message"),
+    ("scenario", "header", "value", "failure", "message"),
     [
         (
             CoverageScenario.MALFORMED_CONTENT_TYPE,
+            "Content-Type",
+            "multipart/form-data",
+            ContentTypeServerError,
             "`Content-Type: multipart/form-data` without a boundary returned 500, "
             "expected 400 Bad Request or 415 Unsupported Media Type\n\n"
             "Reject a malformed `Content-Type` before parsing the request body",
         ),
         (
+            CoverageScenario.MALFORMED_CONTENT_TYPE,
+            "Content-Type",
+            ";",
+            ContentTypeServerError,
+            "Malformed `Content-Type: ;` returned 500, expected 400 Bad Request or 415 Unsupported Media Type\n\n"
+            "Reject a malformed `Content-Type` before parsing the request body",
+        ),
+        (
             CoverageScenario.UNSUPPORTED_CONTENT_TYPE,
+            "Content-Type",
+            "text/plain",
+            ContentTypeServerError,
             "Undeclared `Content-Type: text/plain` returned 500, expected 415 Unsupported Media Type\n\n"
             "Reject media types the operation does not accept with 415",
         ),
+        (
+            CoverageScenario.MALFORMED_ACCEPT,
+            "Accept",
+            ";",
+            AcceptServerError,
+            "Malformed `Accept: ;` returned 500, expected a non-5xx response such as 406 Not Acceptable\n\n"
+            "Ignore an unparsable `Accept` or reject it with 400 or 406",
+        ),
     ],
-    ids=["malformed", "unsupported"],
+    ids=["malformed-multipart", "malformed", "unsupported", "malformed-accept"],
 )
-def test_content_type_probe_server_error_via_wsgi(ctx, scenario, message):
+def test_media_type_probe_server_error_via_wsgi(ctx, scenario, header, value, failure, message):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -3584,12 +3646,16 @@ def test_content_type_probe_server_error_via_wsgi(ctx, scenario, message):
 
     @app.route("/items", methods=["POST"])
     def items():
-        if request.content_type != "application/json":
+        if request.content_type != "application/json" or request.headers.get("Accept", "*/*") != "*/*":
             return "", 500
         return "", 200
 
     operation = schemathesis.openapi.from_wsgi("/openapi.json", app)["/items"]["POST"]
-    (case,) = scenario_cases(collect_cases(operation, GenerationMode.NEGATIVE), scenario)
+    (case,) = [
+        case
+        for case in scenario_cases(collect_cases(operation, GenerationMode.NEGATIVE), scenario)
+        if case.headers[header] == value
+    ]
 
     with pytest.raises(FailureGroup) as exc_info:
         case.call_and_validate(checks=[not_a_server_error])
@@ -3597,7 +3663,7 @@ def test_content_type_probe_server_error_via_wsgi(ctx, scenario, message):
     assert [
         (type(failure), failure.operation, failure.status_code, failure.message)
         for failure in exc_info.value.exceptions
-    ] == [(ContentTypeServerError, "POST /items", 500, message)]
+    ] == [(failure, "POST /items", 500, message)]
 
 
 def test_content_type_probe_ignores_non_server_errors(ctx, cli, snapshot_cli):
@@ -6203,7 +6269,7 @@ def test_required_parameter_without_negative_value_kept_in_negative_cases(ctx, l
             _component_mode(case, parameter_location),
         )
         for case in _required_parameter_cases(ctx, location)
-        if case.meta.phase.data.parameter != "X-Token" and case.meta.phase.data.scenario not in CONTENT_TYPE_PROBES
+        if case.meta.phase.data.parameter != "X-Token" and case.meta.phase.data.scenario not in MEDIA_TYPE_PROBES
     } == {((("X-Token", ""),), GenerationMode.POSITIVE)}
 
 
@@ -10733,7 +10799,7 @@ def test_no_invalid_format_query_value_when_its_pattern_has_no_python_spelling(c
         "schema": {"type": "string", "format": "date", "pattern": "\\p{Tibetan}"},
     }
     operation = build_operation(ctx, parameters=[parameter], method="get", version="3.1.0")
-    assert [case.query for case in collect_cases(operation, GenerationMode.NEGATIVE)] == [{}] * 9
+    assert [case.query for case in collect_cases(operation, GenerationMode.NEGATIVE)] == [{}] * 11
 
 
 def targeted_values(operation, mode, container, name):
@@ -11002,7 +11068,9 @@ def test_custom_encoded_multipart_body_in_optional_request_body(ctx):
     assert [
         (case.headers, case.body) for case in collect_cases(operation, GenerationMode.NEGATIVE) if case.headers
     ] == [
+        ({"Accept": ";"}, {"file": b"\x89PNG"}),
         ({"Content-Type": "text/plain"}, {"file": b"\x89PNG"}),
+        ({"Content-Type": ";"}, {"file": b"\x89PNG"}),
         ({"Content-Type": "multipart/form-data"}, NOT_SET),
     ]
 

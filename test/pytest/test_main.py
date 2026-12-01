@@ -659,7 +659,7 @@ def test_(request, case):
     # The path parameter `key` stays positive while the others are negated.
     result = testdir.runpytest("-v", "-s")
     result.assert_outcomes(passed=1)
-    result.stdout.re_match_lines([r"Hypothesis calls: 20$"])
+    result.stdout.re_match_lines([r"Hypothesis calls: 22$"])
 
 
 def test_output_trimmed_only_for_schemathesis_tests(testdir, ctx):
@@ -803,13 +803,13 @@ def test_content_type_probe_control_request_keeps_call_auth(testdir, ctx, app_ru
     testdir.make_test(
         f"""
 from schemathesis.checks import not_a_server_error
-from schemathesis.generation.meta import CONTENT_TYPE_PROBES, coverage_scenario
+from schemathesis.generation.meta import MEDIA_TYPE_PROBES, coverage_scenario
 
 schema.config.update(base_url="{app_runner.openapi_url(app, path="")}")
 
 @schema.parametrize()
 def test(case):
-    if coverage_scenario(case) in CONTENT_TYPE_PROBES:
+    if coverage_scenario(case) in MEDIA_TYPE_PROBES:
         case.call_and_validate(auth=("test", "test"), checks=[not_a_server_error])
 """,
         paths={"/items": {"get": {}}},
@@ -830,14 +830,14 @@ def test_content_type_probe_control_request_keeps_requests_auth(testdir, ctx, ap
         f"""
 from requests.auth import HTTPBasicAuth
 from schemathesis.checks import not_a_server_error
-from schemathesis.generation.meta import CONTENT_TYPE_PROBES, coverage_scenario
+from schemathesis.generation.meta import MEDIA_TYPE_PROBES, coverage_scenario
 
 schema.config.update(base_url="{app_runner.openapi_url(app, path="")}")
 schema.auth.set_from_requests(HTTPBasicAuth("test", "test"))
 
 @schema.parametrize()
 def test(case):
-    if coverage_scenario(case) in CONTENT_TYPE_PROBES:
+    if coverage_scenario(case) in MEDIA_TYPE_PROBES:
         case.call_and_validate(checks=[not_a_server_error])
 """,
         paths={"/items": {"get": {}}},

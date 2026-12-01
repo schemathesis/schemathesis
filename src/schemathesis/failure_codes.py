@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from schemathesis.core.failures import (
     AcceptedNegativeData,
+    AcceptServerError,
     ContentTypeServerError,
     CustomFailure,
     Failure,
@@ -57,6 +58,7 @@ FAILURE_CLASSES: tuple[type[Failure], ...] = (
     MalformedGrpcMessage,
     UndeclaredGrpcFields,
     UndecodableGrpcRequest,
+    AcceptServerError,
     AcceptedNegativeData,
     RejectedPositiveData,
     MissingHeaderNotRejected,

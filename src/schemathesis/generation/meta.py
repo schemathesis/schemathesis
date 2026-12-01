@@ -107,11 +107,18 @@ class CoverageScenario(StrEnum):
     UNSPECIFIED_HTTP_METHOD = "unspecified_http_method"
     MALFORMED_CONTENT_TYPE = "malformed_content_type"
     UNSUPPORTED_CONTENT_TYPE = "unsupported_content_type"
+    MALFORMED_ACCEPT = "malformed_accept"
 
 
-CONTENT_TYPE_PROBES = frozenset({CoverageScenario.MALFORMED_CONTENT_TYPE, CoverageScenario.UNSUPPORTED_CONTENT_TYPE})
+MEDIA_TYPE_PROBES = frozenset(
+    {
+        CoverageScenario.MALFORMED_CONTENT_TYPE,
+        CoverageScenario.UNSUPPORTED_CONTENT_TYPE,
+        CoverageScenario.MALFORMED_ACCEPT,
+    }
+)
 # Requests malformed on purpose: only a server error in response to them is a finding.
-REQUEST_SHAPE_PROBES = frozenset({CoverageScenario.UNSPECIFIED_HTTP_METHOD, *CONTENT_TYPE_PROBES})
+REQUEST_SHAPE_PROBES = frozenset({CoverageScenario.UNSPECIFIED_HTTP_METHOD, *MEDIA_TYPE_PROBES})
 
 
 @dataclass
@@ -559,7 +566,7 @@ def order_for_lifo_execution(cases: Iterable[Case]) -> list[Case]:
     ordered = list(cases)
     # The coverage phase generates the unmodified valid request first, unless positive cases are disabled.
     valid = ordered[:1] if ordered and _is_positive_coverage_case(ordered[0]) else []
-    rest = sorted(ordered[len(valid) :], key=lambda case: coverage_scenario(case) not in CONTENT_TYPE_PROBES)
+    rest = sorted(ordered[len(valid) :], key=lambda case: coverage_scenario(case) not in MEDIA_TYPE_PROBES)
     return [*rest, *valid]
 
 

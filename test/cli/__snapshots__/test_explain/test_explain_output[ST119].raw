@@ -13,4 +13,4 @@ Declare the constraint, or validate in the handler and answer
 others, the same failure is ST101.
 
 `--exclude-checks not_a_server_error` turns it off, along with ST101, ST102,
-ST113.
+ST113, ST121.

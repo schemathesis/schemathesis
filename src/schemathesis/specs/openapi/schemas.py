@@ -47,7 +47,7 @@ from schemathesis.engine.link_calibration import LinkCalibrationState
 from schemathesis.generation.case import Case
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.meta import (
-    CONTENT_TYPE_PROBES,
+    MEDIA_TYPE_PROBES,
     CaseMetadata,
     ComponentInfo,
     CoverageScenario,
@@ -335,7 +335,7 @@ class OpenApiSchema(BaseSchema):
                 value = {declared[name.lower()]: item for name, item in value.items() if name.lower() in declared}
             validation_value = _validation_value(meta, location, value, current_hash)
             is_valid: bool | None
-            if location == ParameterLocation.HEADER and coverage_scenario(case) in CONTENT_TYPE_PROBES:
+            if location == ParameterLocation.HEADER and coverage_scenario(case) in MEDIA_TYPE_PROBES:
                 # Headers cannot judge a Content-Type probe, which is negative through its media type.
                 is_valid = None
             else:
