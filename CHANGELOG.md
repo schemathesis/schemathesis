@@ -4,6 +4,7 @@
 
 ### :rocket: Added
 
+- Coverage phase probes for server errors on an `Accept` header naming a media type the operation does not produce.
 - Configuration in `pyproject.toml` under `[tool.schemathesis]`.
 
 ### :wrench: Changed

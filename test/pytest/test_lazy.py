@@ -135,7 +135,7 @@ def test_(request, case, another):
     result = testdir.runpytest("-v")
     result.assert_outcomes(passed=1)
     result.stdout.re_match_lines([r"test_with_fixtures.py::test_ PASSED", r".*1 passed"])
-    result.stdout.re_match_lines([r"Hypothesis calls: 12$"])
+    result.stdout.re_match_lines([r"Hypothesis calls: 13$"])
 
 
 def test_with_parametrize_filters(testdir):

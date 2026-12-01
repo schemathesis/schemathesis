@@ -477,7 +477,11 @@ def _check_media_type_probe(
     ctx: CheckContext, case: Case, scenario: CoverageScenario, status_code: int, expected_statuses: list[str]
 ) -> None:
     """Report a server error only when the probe's `Content-Type` or `Accept` causes it."""
-    header = "Accept" if scenario == CoverageScenario.MALFORMED_ACCEPT else "Content-Type"
+    header = (
+        "Accept"
+        if scenario in (CoverageScenario.MALFORMED_ACCEPT, CoverageScenario.UNSATISFIABLE_ACCEPT)
+        else "Content-Type"
+    )
     headers = case.headers.copy()
     headers.pop(header, None)
     # Same request without the probed header; if it fails too, ordinary requests report the error instead.
@@ -494,6 +498,15 @@ def _check_media_type_probe(
                 f"Malformed `Accept: {value}` returned {status_code}, "
                 "expected a non-5xx response such as 406 Not Acceptable\n\n"
                 "Ignore an unparsable `Accept` or reject it with 400 or 406"
+            ),
+        )
+    if scenario == CoverageScenario.UNSATISFIABLE_ACCEPT:
+        raise AcceptServerError(
+            operation=case.operation.label,
+            status_code=status_code,
+            message=(
+                f"`Accept: {value}` returned {status_code}, expected 406 Not Acceptable\n\n"
+                "Answer `Accept` values the operation cannot satisfy with 406, or ignore them"
             ),
         )
     if scenario == CoverageScenario.MALFORMED_CONTENT_TYPE:

@@ -144,10 +144,14 @@ EXPLANATIONS: dict[str, Explanation] = {
         """,
     ),
     "ST121": Explanation(
-        summary="5xx for a request with an unparsable `Accept` header, while the same request without it succeeds.",
+        summary=(
+            "5xx for a request with an unparsable `Accept` header or one naming a media type the operation does "
+            "not produce, while the same request without it succeeds."
+        ),
         notes="""
-            Schemathesis sends `Accept: ;`. Frameworks often parse `Accept` before any handler runs, so the error
-            can affect every operation. Ignore an unparsable `Accept` or reject it with `400` or `406`.
+            Schemathesis sends `Accept: ;` and an `Accept` with an undeclared media type. Frameworks often parse
+            `Accept` before any handler runs, so the error can affect every operation. Ignore an `Accept` you cannot
+            parse or satisfy, or reject it with `400` or `406`.
         """,
     ),
     "ST201": Explanation(

@@ -75,7 +75,7 @@ Failure codes: [ST101](failures.md#st101), [ST102](failures.md#st102), [ST113](f
 
 Catches server-side errors: 5xx status codes, GraphQL `errors` arrays from failed resolvers, and gRPC requests the server's gRPC library failed to decode.
 
-During negative coverage, this is the only response check applied to malformed or undeclared request `Content-Type` probes.
+During negative coverage, this is the only response check applied to malformed or undeclared request `Content-Type` probes and to malformed or unsatisfiable `Accept` probes.
 
 ```text
 - ST101 Server error
