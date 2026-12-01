@@ -36,6 +36,7 @@
 ### :racing_car: Performance
 
 - Up to 30% more stateful scenarios within the same `--max-time`.
+- Up to 5% faster test runs on schemas with optional object properties.
 
 ## [4.34.4](https://github.com/schemathesis/schemathesis/compare/v4.34.3...v4.34.4) - 2026-11-27
 
