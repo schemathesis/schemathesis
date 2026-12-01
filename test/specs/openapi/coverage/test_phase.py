@@ -3374,6 +3374,17 @@ def test_content_type_probes(ctx):
             {},
             "application/json",
         ),
+        (
+            CoverageScenario.UNSATISFIABLE_ACCEPT,
+            "Unsatisfiable Accept: application/xml",
+            "/",
+            "Accept",
+            ParameterLocation.HEADER,
+            {"X-Key": "k", "Accept": "application/xml"},
+            {ParameterLocation.HEADER: {"X-Key": "k", "Accept": "application/xml"}},
+            {},
+            "application/json",
+        ),
     ]
 
 
@@ -3530,6 +3541,24 @@ def test_unsupported_content_type_uses_xml_when_text_is_declared(ctx):
     ] == [{"Content-Type": "application/xml"}]
 
 
+@pytest.mark.parametrize(
+    ("produces", "accept"),
+    [("application/json", "application/xml"), ("application/xml", "text/csv")],
+    ids=["json", "xml"],
+)
+def test_unsatisfiable_accept_names_a_type_the_operation_does_not_produce(ctx, produces, accept):
+    operation = ctx.openapi.load_operation(
+        "GET /items", {"responses": {"200": {"description": "OK", "content": {produces: {"schema": {}}}}}}
+    )
+
+    assert [
+        (case.meta.phase.data.description, dict(case.headers))
+        for case in scenario_cases(
+            collect_cases(operation, GenerationMode.NEGATIVE), CoverageScenario.UNSATISFIABLE_ACCEPT
+        )
+    ] == [(f"Unsatisfiable Accept: {accept}", {"Accept": accept})]
+
+
 def test_malformed_multipart_probe_does_not_serialize_a_boundary(ctx):
     operation = body_operation(ctx, {"type": "object"}, media_type="multipart/form-data")
     (case,) = [
@@ -3618,8 +3647,16 @@ def test_content_type_probe_does_not_hide_plain_server_error(ctx, cli):
             "Malformed `Accept: ;` returned 500, expected a non-5xx response such as 406 Not Acceptable\n\n"
             "Ignore an unparsable `Accept` or reject it with 400 or 406",
         ),
+        (
+            CoverageScenario.UNSATISFIABLE_ACCEPT,
+            "Accept",
+            "application/xml",
+            AcceptServerError,
+            "`Accept: application/xml` returned 500, expected 406 Not Acceptable\n\n"
+            "Answer `Accept` values the operation cannot satisfy with 406, or ignore them",
+        ),
     ],
-    ids=["malformed-multipart", "malformed", "unsupported", "malformed-accept"],
+    ids=["malformed-multipart", "malformed", "unsupported", "malformed-accept", "unsatisfiable-accept"],
 )
 def test_media_type_probe_server_error_via_wsgi(ctx, scenario, header, value, failure, message):
     app = ctx.openapi.make_flask_app(
@@ -10778,7 +10815,7 @@ def test_negative_bodies_for_formats_with_narrow_violations(ctx, body, expected)
 def test_no_invalid_format_query_value_when_its_pattern_has_no_python_spelling(ctx):
     parameter = ctx.openapi.parameter("query", "q", {"type": "string", "format": "date", "pattern": "\\p{Tibetan}"})
     operation = build_operation(ctx, parameters=[parameter], method="get", version="3.1.0")
-    assert [case.query for case in collect_cases(operation, GenerationMode.NEGATIVE)] == [{}] * 11
+    assert [case.query for case in collect_cases(operation, GenerationMode.NEGATIVE)] == [{}] * 12
 
 
 def targeted_values(operation, mode, container, name):
@@ -11034,6 +11071,7 @@ def test_custom_encoded_multipart_body_in_optional_request_body(ctx):
     assert [
         (case.headers, case.body) for case in collect_cases(operation, GenerationMode.NEGATIVE) if case.headers
     ] == [
+        ({"Accept": "application/xml"}, {"file": b"\x89PNG"}),
         ({"Accept": ";"}, {"file": b"\x89PNG"}),
         ({"Content-Type": "text/plain"}, {"file": b"\x89PNG"}),
         ({"Content-Type": ";"}, {"file": b"\x89PNG"}),

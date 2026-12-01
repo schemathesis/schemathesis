@@ -599,7 +599,7 @@ def test_(request, case):
     )
     result = testdir.runpytest("-v")
     result.assert_outcomes(passed=1)
-    result.stdout.re_match_lines([r"Hypothesis calls: 20$"])
+    result.stdout.re_match_lines([r"Hypothesis calls: 21$"])
 
 
 @pytest.mark.parametrize("location", ["header", "cookie", "query"])
@@ -659,7 +659,7 @@ def test_(request, case):
     # The path parameter `key` stays positive while the others are negated.
     result = testdir.runpytest("-v", "-s")
     result.assert_outcomes(passed=1)
-    result.stdout.re_match_lines([r"Hypothesis calls: 24$"])
+    result.stdout.re_match_lines([r"Hypothesis calls: 25$"])
 
 
 def test_output_trimmed_only_for_schemathesis_tests(testdir, ctx):

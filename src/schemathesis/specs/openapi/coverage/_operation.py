@@ -50,6 +50,7 @@ from schemathesis.generation.meta import (
     PhaseInfo,
 )
 from schemathesis.specs.openapi._hypothesis import _build_custom_formats, _dictionary_pairs
+from schemathesis.specs.openapi.adapter.content_types import produces_v2
 from schemathesis.specs.openapi.adapter.parameters import (
     OpenApiParameterSet,
     filter_schema_valid_examples,
@@ -1365,6 +1366,34 @@ def _content_type_probes(run: CoverageRun) -> Generator[Case, None, None]:
         kwargs={**data.kwargs, "headers": {**_without_header(data.kwargs.get("headers", {}), "accept"), "Accept": ";"}},
         raw={**data.raw, "headers": {**_without_header(data.raw.get("headers", {}), "accept"), "Accept": ";"}},
     )
+    accept = (
+        "text/csv" if any(media_types.is_xml(media_type) for media_type in _produced(operation)) else "application/xml"
+    )
+    yield emitter.build(
+        data,
+        mode=GenerationMode.NEGATIVE,
+        elapsed=Instant().elapsed,
+        scenario=CoverageScenario.UNSATISFIABLE_ACCEPT,
+        description=f"Unsatisfiable Accept: {accept}",
+        location="/",
+        parameter="Accept",
+        parameter_location=ParameterLocation.HEADER,
+        kwargs={
+            **data.kwargs,
+            "headers": {**_without_header(data.kwargs.get("headers", {}), "accept"), "Accept": accept},
+        },
+        raw={**data.raw, "headers": {**_without_header(data.raw.get("headers", {}), "accept"), "Accept": accept}},
+    )
+
+
+def _produced(operation: APIOperation) -> list[str]:
+    """Media types the operation's responses declare."""
+    declared = [
+        media_type
+        for _, response in operation.responses.items()
+        for media_type in response.definition.get("content", {})
+    ]
+    return [*declared, *produces_v2(operation)]
 
 
 def _duplicate_query(run: CoverageRun, generate_duplicate_query_parameters: bool) -> Generator[Case, None, None]:
