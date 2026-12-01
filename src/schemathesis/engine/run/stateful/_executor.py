@@ -95,8 +95,8 @@ def _get_hypothesis_settings_kwargs_override(settings: hypothesis.settings) -> d
     """Settings to override so they match the API state machine defaults."""
     kwargs: dict[str, Any] = {}
     hypothesis_default = hypothesis.settings.get_profile("default")
-    if settings.phases == hypothesis_default.phases:
-        kwargs["phases"] = DEFAULT_STATE_MACHINE_SETTINGS.phases
+    # Replaying saved scenarios re-sends requests whose answers have since changed
+    kwargs["phases"] = [phase for phase in settings.phases if phase is not hypothesis.Phase.reuse]
     if settings.deadline == hypothesis_default.deadline:
         kwargs["deadline"] = DEFAULT_STATE_MACHINE_SETTINGS.deadline
     # Suppressing a subset must not re-enable the rest, hence the union rather than a swap

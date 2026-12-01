@@ -29,6 +29,10 @@
 - `--generation-deterministic` with `--max-time` sending the same fuzzing inputs on every pass.
 - `before_generate_*` hooks receiving internal wrapper objects in negative mode or with `generation.dictionaries`.
 
+### :racing_car: Performance
+
+- Up to 30% more stateful scenarios within the same `--max-time`.
+
 ## [4.34.4](https://github.com/schemathesis/schemathesis/compare/v4.34.3...v4.34.4) - 2026-11-27
 
 ### :bug: Fixed
