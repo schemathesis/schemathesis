@@ -1228,6 +1228,28 @@ def test_record_request_captures_path_value_only_for_bound_operations(ctx):
     assert [instance.data for instance in data_source.repository.iter_instances("Item")] == [{"id": "from-request"}]
 
 
+def test_record_request_captures_path_value_as_the_server_reads_it(ctx):
+    schema = ctx.openapi.load_schema(
+        {
+            "/items": _ITEMS_PATHS["/items"],
+            "/items/{itemId}": {
+                "get": {
+                    "operationId": "getItem",
+                    "parameters": [
+                        {"name": "itemId", "in": "path", "required": True, "schema": {"enum": ["6\U00016e08 x"]}}
+                    ],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+        }
+    )
+    data_source = schema.create_extra_data_source()
+    read = schema["/items/{itemId}"]["GET"]
+    (case,) = generate_many(read.as_strategy(), 1)
+    data_source.record_request(operation=read, case=case, status_code=200)
+    assert [instance.data for instance in data_source.repository.iter_instances("Item")] == [{"id": "6\U00016e08 x"}]
+
+
 BOOK = {"type": "object", "properties": {"book_title": {"type": "string"}, "owner": {"type": "string"}}}
 MESSAGE_RESPONSE = {
     "200": {
