@@ -321,12 +321,12 @@ CHECKS = Registry[CheckFunction | CheckClass]()
 
 def _instantiate_check(cls: CheckClass, config_kwargs: dict[str, Any]) -> CheckInstance:
     if not config_kwargs:
-        return cast(CheckInstance, cls())
+        return cls()
     sig = inspect.signature(cls)
     params = sig.parameters
     has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
     if has_var_kw:
-        return cast(CheckInstance, cls(**config_kwargs))
+        return cls(**config_kwargs)
     known = set(params)
     unknown = set(config_kwargs) - known
     if unknown:
@@ -336,7 +336,7 @@ def _instantiate_check(cls: CheckClass, config_kwargs: dict[str, Any]) -> CheckI
         else:
             hint = f"{cls.__name__!r} defines no configurable __init__ parameters."
         raise ConfigError(f"Check {cls.__name__!r} does not accept config key(s): {', '.join(sorted(unknown))}. {hint}")
-    return cast(CheckInstance, cls(**config_kwargs))
+    return cls(**config_kwargs)
 
 
 @dataclass(slots=True)

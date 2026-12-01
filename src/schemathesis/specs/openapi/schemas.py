@@ -571,21 +571,21 @@ class OpenApiSchema(BaseSchema):
         return cast(Mapping[str, Any], paths)
 
     @override
-    def _get_operation_map(self, path: str) -> APIOperationMap:
+    def _get_operation_map(self, key: str) -> APIOperationMap:
         paths = self._get_paths()
         if paths is None:
-            raise KeyError(path)
-        path_item = paths[path]
+            raise KeyError(key)
+        path_item = paths[key]
         try:
             path_resolver, path_item = resolve_path_item(self.root_resolver, path_item)
         except InvalidSchema:
             # A reference to a non-object node declares no operations.
             path_resolver, path_item = self.root_resolver, {}
         scope = path_resolver.base_uri
-        dispatch_before_process_path(self, HookContext(), path, path_item)
+        dispatch_before_process_path(self, HookContext(), key, path_item)
         raw_path_item = path_item if isinstance(path_item, dict) else {}
         return APIOperationMap(
-            self, MethodMap(self, path_resolver, scope, path, CaseInsensitiveDict(path_item), raw_path_item)
+            self, MethodMap(self, path_resolver, scope, key, CaseInsensitiveDict(path_item), raw_path_item)
         )
 
     @override
@@ -847,7 +847,7 @@ class MethodMap(Mapping):
             loader._raise_invalid_schema(exc, path, method)
         return loader.make_operation(
             path,
-            cast("HttpMethodSchema", method),
+            method,
             parameters,
             operation,
             self._scope,

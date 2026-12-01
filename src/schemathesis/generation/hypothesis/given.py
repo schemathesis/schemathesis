@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from inspect import getfullargspec
+from types import EllipsisType
 from typing import TYPE_CHECKING, Any, NoReturn, Union
 
 from schemathesis.core.errors import IncorrectUsage
@@ -25,8 +26,7 @@ __all__ = [
     "format_given_and_schema_examples_error",
 ]
 
-EllipsisType = type(...)
-GivenInput = Union["SearchStrategy", EllipsisType]  # type: ignore[valid-type]
+GivenInput = Union["SearchStrategy", EllipsisType]
 
 GivenArgsMark = Mark[tuple](attr_name="given_args", default=())
 GivenKwargsMark = Mark[dict[str, Any]](attr_name="given_kwargs", default=dict)

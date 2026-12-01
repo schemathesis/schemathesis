@@ -483,7 +483,7 @@ def _with_value_channel(
             target_path, schema_pointer, _value, keyword, schema_at_path = draw(st.sampled_from(targets))
             # Breaking happens in place, and positive draws can share objects across draws (e.g. `enum` members).
             broken, original_value, new_value = apply_value_channel(
-                cast(JsonValue, deepclone(positive)), target_path, keyword, schema_at_path
+                deepclone(positive), target_path, keyword, schema_at_path
             )
             # A permissive schema may accept the broken value; fall back to schema mutation to avoid a false positive.
             # Binary values validate as "", so structure-level keywords still apply.

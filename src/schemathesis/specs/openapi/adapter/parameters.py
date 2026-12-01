@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from itertools import chain
@@ -2573,7 +2573,7 @@ class OpenApiParameterSet(ParameterSet):
             result.update(item.name_to_uri)
         return result
 
-    def get_schema_with_exclusions(self, exclude: Iterable[str]) -> dict[str, Any]:
+    def get_schema_with_exclusions(self, exclude: Collection[str]) -> dict[str, Any]:
         exclude_key = _EMPTY_EXCLUDE_KEY if not exclude else frozenset(exclude)
 
         if exclude_key in self._schema_cache:
@@ -2616,7 +2616,7 @@ class OpenApiParameterSet(ParameterSet):
         operation: OpenApiOperation,
         generation_config: GenerationConfig,
         generation_mode: GenerationMode,
-        exclude: Iterable[str] = (),
+        exclude: Collection[str] = (),
         feedback: FeedbackSources = NO_FEEDBACK,
         mix_examples: bool = True,
         paired: PairedEntries | None = None,
@@ -2828,7 +2828,7 @@ class OpenApiParameterSet(ParameterSet):
         self,
         operation: APIOperation,
         generation_config: GenerationConfig,
-        exclude: Iterable[str],
+        exclude: Collection[str],
         *,
         feedback: FeedbackSources,
         mix_examples: bool = True,

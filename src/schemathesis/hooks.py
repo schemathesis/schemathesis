@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum, unique
 from functools import lru_cache, partial
-from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 
 import jsonschema_rs
 
@@ -142,7 +142,7 @@ def to_filterable_hook(dispatcher: HookDispatcher) -> Callable:
         if isinstance(hook, str):
 
             def decorator(func: Callable) -> Callable:
-                hook_name = cast(str, hook)
+                hook_name = hook
                 if filter_used:
                     with _reset_on_error():
                         validate_filterable_hook(hook, decorator_filter_set)

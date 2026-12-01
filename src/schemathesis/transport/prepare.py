@@ -4,7 +4,7 @@ import hashlib
 import re
 from collections.abc import Mapping
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, quote_plus, urlsplit, urlunsplit
 
 from schemathesis.config import SanitizationConfig
@@ -153,7 +153,7 @@ def normalize_base_url(base_url: str | None, host: str = "localhost") -> str | N
         return None
     parts = urlsplit(base_url)
     if not parts.hostname:
-        path = cast(str, parts.path or "")
+        path = parts.path or ""
         return urlunsplit(("http", host, path or "", "", ""))
     return base_url
 

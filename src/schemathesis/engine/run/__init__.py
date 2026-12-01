@@ -5,7 +5,7 @@ import queue
 import signal
 import threading
 import warnings
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeVar
@@ -157,7 +157,7 @@ def _record_interrupt(signum: int, frame: FrameType | None) -> None:
 
 
 @contextmanager
-def deferred_interrupt() -> Iterator[threading.Event]:
+def deferred_interrupt() -> Generator[threading.Event]:
     """Record Ctrl-C instead of raising it in whatever lock or event-handling code the main thread is running."""
     global _pending_interrupt
     is_main_thread = threading.current_thread() is threading.main_thread()
