@@ -244,6 +244,20 @@ def test_symlinked_third_party_package_is_not_user_code(tmp_path, monkeypatch):
     assert orchestrator._is_likely_user_package("vendored_pkg") is False
 
 
+def test_package_linked_from_package_cache_is_not_user_code(tmp_path, monkeypatch):
+    # Installers can symlink files from a package cache, so `spec.origin` resolves outside site-packages.
+    cached_source = tmp_path / "cache" / "cached_pkg" / "__init__.py"
+    cached_source.parent.mkdir(parents=True)
+    cached_source.touch()
+    root = tmp_path / "site-packages"
+    (root / "cached_pkg").mkdir(parents=True)
+    (root / "cached_pkg" / "__init__.py").symlink_to(cached_source)
+
+    monkeypatch.syspath_prepend(str(root))
+    monkeypatch.setattr(orchestrator, "_THIRD_PARTY_ROOTS", (str(root),))
+    assert orchestrator._is_likely_user_package("cached_pkg") is False
+
+
 def test_module_object_source_is_harvested():
     registry = SourceRegistry()
 

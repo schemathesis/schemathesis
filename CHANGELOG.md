@@ -22,6 +22,7 @@
 - False positive `positive_data_acceptance` for array parameters whose items contain the style delimiter.
 - False positive `positive_data_acceptance` for nullable fields in form bodies, sent as the text `null`.
 - `Schema Error` in negative mode for objects requiring 32 or more string properties.
+- Constants from installed dependencies used as application constants when packages are symlinked from a cache.
 - Internal error with `--max-time` after a stateful pass in which no check ran.
 - False positive `positive_data_acceptance` for nullable path parameters, sent as the text `null`.
 - `--seed` runs sending different requests once a previous run saved a failure. [#2504](https://github.com/schemathesis/schemathesis/issues/2504)
