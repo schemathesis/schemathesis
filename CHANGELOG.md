@@ -15,6 +15,7 @@
 ### :bug: Fixed
 
 - False positive `positive_data_acceptance` and `negative_data_rejection` for non-object `multipart/form-data` bodies.
+- Path values from earlier requests reused percent-encoded in later request bodies, e.g. `6%F0%96%B8%88`.
 - Invalid positive arrays in the coverage phase for `allOf` splitting `contains` from `minContains` or `maxContains`.
 - False positive `positive_data_acceptance` for nullable fields in form bodies, sent as the text `null`.
 - `Schema Error` in negative mode for objects requiring 32 or more string properties.

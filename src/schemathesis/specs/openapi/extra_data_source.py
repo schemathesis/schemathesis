@@ -5,6 +5,7 @@ import re
 import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypeAlias
+from urllib.parse import unquote
 
 import jsonschema_rs
 
@@ -309,7 +310,12 @@ def _path_parameters_as_read(operation: APIOperation, case: Case) -> dict[str, A
 
     Coverage sends them as text, e.g. `"2"`, which would never pair with a schema declaring an integer.
     """
-    return read_from_wire(operation, ParameterLocation.PATH, case.path_parameters or {})
+    # Generated values are stored percent-encoded; the server reads them decoded
+    decoded = {
+        name: unquote(value) if isinstance(value, str) else value
+        for name, value in (case.path_parameters or {}).items()
+    }
+    return read_from_wire(operation, ParameterLocation.PATH, decoded)
 
 
 @dataclass(slots=True)
