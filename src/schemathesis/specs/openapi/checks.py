@@ -416,8 +416,7 @@ def _has_array_misread_by_splitting(case: Case) -> bool:
     from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
 
     for parameter in case.operation.iter_parameters():
-        if not isinstance(parameter, OpenApiParameter):
-            continue
+        assert isinstance(parameter, OpenApiParameter)
         separator = _array_separator(parameter)
         container = case.get_container(parameter.location)
         if separator is None or not isinstance(container, Mapping):
