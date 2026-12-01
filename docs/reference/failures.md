@@ -231,13 +231,13 @@ Schemathesis sends requests that match the schema, so the server's message type 
 
 `--exclude-checks not_a_server_error` turns it off, along with ST101, ST102, ST113, ST121.
 
-### ST121 Server error on malformed Accept header {#st121}
+### ST121 Server error on Accept header {#st121}
 
 Reported by [`not_a_server_error`](checks.md#not_a_server_error).
 
-5xx for a request with an unparsable `Accept` header, while the same request without it succeeds.
+5xx for a request with an unparsable `Accept` header or one naming a media type the operation does not produce, while the same request without it succeeds.
 
-Schemathesis sends `Accept: ;`. Frameworks often parse `Accept` before any handler runs, so the error can affect every operation. Ignore an unparsable `Accept` or reject it with `400` or `406`.
+Schemathesis sends `Accept: ;` and an `Accept` with an undeclared media type. Frameworks often parse `Accept` before any handler runs, so the error can affect every operation. Ignore an `Accept` you cannot parse or satisfy, or reject it with `400` or `406`.
 
 `--exclude-checks not_a_server_error` turns it off, along with ST101, ST102, ST113, ST119.
 

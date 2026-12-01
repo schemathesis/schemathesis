@@ -42,7 +42,7 @@ Reproduce with:
 _______________________________ GET /negotiated ________________________________
 1. Test Case ID: <PLACEHOLDER>
 
-- ST121 Server error on malformed Accept header
+- ST121 Server error on Accept header
 
     Malformed `Accept: ;` returned 500, expected a non-5xx response such as 406 Not Acceptable
 
@@ -71,7 +71,7 @@ Test Phases:
   ⏭  Stateful (disabled)
 
 Failures:
-  ❌ ST121 Server error on malformed Accept header: 1
+  ❌ ST121 Server error on Accept header: 1
   ❌ ST102 Server error on undeclared request Content-Type: 1
 
 For more information, run `st explain <code>` for ST102, ST121.

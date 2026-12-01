@@ -633,7 +633,7 @@ def serve_numbered_responses(ctx, schema, make_response):
     return app
 
 
-MALFORMED_REQUESTS = {"unspecified_http_method", "malformed_content_type", "malformed_accept"}
+MALFORMED_REQUESTS = {"unspecified_http_method", "malformed_content_type", "malformed_accept", "unsatisfiable_accept"}
 SEEN_EVERY_TIME = {"distinct": 1, "singletons": 0, "doubletons": 0, "discovering": 0, "discoveries": [1]}
 
 

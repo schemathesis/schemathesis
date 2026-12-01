@@ -339,11 +339,11 @@ class ContentTypeServerError(ServerError):
 
 
 class AcceptServerError(ServerError):
-    """Server failed on a request whose `Accept` header is malformed."""
+    """Server failed on a request whose `Accept` header is malformed or names a type the operation does not produce."""
 
     code = "ST121"
     checks = ("not_a_server_error",)
-    kind_title = "Server error on malformed Accept header"
+    kind_title = "Server error on Accept header"
 
     __slots__ = ()
 
