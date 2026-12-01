@@ -1973,6 +1973,34 @@ def test_max_time_cycles_keep_exploring_an_operation_that_failed(ctx, app_runner
     assert cycles[1] - cycles[0], f"cycle 2 sent nothing new: {cycles[1]}"
 
 
+def test_explicit_seed_repeats_requests_after_a_failure(ctx, app_runner, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    app = _keyed_items_app(ctx)
+    runs: list[list[str]] = [[], []]
+
+    @app.route("/items/<key>")
+    def items(key):
+        runs[int(flask.request.headers["X-Run"])].append(key)
+        return "", 500 if len(key) > 1 else 200
+
+    url = app_runner.openapi_url(app)
+    for index in range(2):
+        schema = schemathesis.openapi.from_url(url)
+        runner = EventStream(
+            schema,
+            max_examples=20,
+            seed=1,
+            deterministic=False,
+            phases=[PhaseName.FUZZING],
+            headers={"X-Run": str(index)},
+        )
+        # The default example database, as in a plain run
+        schema.config.generation.database = None
+        runner.execute()
+
+    assert runs[0] == runs[1]
+
+
 def test_max_time_cycles_keep_the_stored_failure_for_the_next_run(ctx, app_runner, tmp_path):
     # Later cycles move past a known failure; replaying it there without failing would delete it from the database.
     app = _keyed_items_app(ctx)
