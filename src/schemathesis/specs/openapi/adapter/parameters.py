@@ -180,13 +180,13 @@ def build_semantic_overlay(
             body = base
         if not isinstance(body, dict):
             return base
-        # One decision per body: valid bodies often need several fields taken from responses together.
-        if draw(uniform_randoms()).random() >= SEMANTIC_OVERLAY_PROBABILITY:
-            return base
+        random = draw(uniform_randoms())
         # The inner strategy may return a shared example dict; copy only when a substitution fires
         copied = False
         new_draws: list[SemanticDraw] | None = None
         for descriptor, validator in paired:
+            if random.random() >= SEMANTIC_OVERLAY_PROBABILITY:
+                continue
             candidates = semantic_index.lookup(
                 type_token=descriptor.type,
                 format_token=descriptor.format,

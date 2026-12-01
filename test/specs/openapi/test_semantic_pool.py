@@ -1583,42 +1583,6 @@ def test_overlay_emits_no_semantic_draws_when_index_is_empty():
             assert value == {"email": "seed@seed.io"}
 
 
-def test_overlay_substitutes_all_fields_of_a_body_or_none():
-    index = SemanticValueIndex()
-    descriptors = []
-    for name in ("name", "flavor"):
-        index.add(
-            type_token="string",
-            format_token=None,
-            pattern_hash=None,
-            normalized_name=name,
-            value=f"seen-{name}",
-            source_operation="GET /producer",
-        )
-        descriptors.append(
-            LeafDescriptor(
-                path=(name,),
-                type="string",
-                format=None,
-                pattern_hash=None,
-                normalized_name=name,
-                schema={"type": "string"},
-            )
-        )
-    overlay = build_semantic_overlay(
-        st.fixed_dictionaries({"name": st.just(""), "flavor": st.just("")}),
-        descriptors,
-        index,
-        jsonschema_rs.Draft202012Validator,
-    )
-
-    bodies = [value.value if isinstance(value, GeneratedValue) else value for value in generate_many(overlay, 50)]
-
-    assert {"name": "seen-name", "flavor": "seen-flavor"} in bodies
-    assert {"name": "", "flavor": ""} in bodies
-    assert all(body in ({"name": "", "flavor": ""}, {"name": "seen-name", "flavor": "seen-flavor"}) for body in bodies)
-
-
 def test_add_is_noop_when_no_key_is_provided():
     index = SemanticValueIndex()
     index.add(
