@@ -387,12 +387,19 @@ def _body_negation_becomes_valid_after_serialization(response: Response, case: C
 
 
 _QUERY_ARRAY_SEPARATORS = {"form": ",", "pipeDelimited": "|", "spaceDelimited": " "}
+_SPLIT_LOCATIONS = (ParameterLocation.QUERY, ParameterLocation.PATH, ParameterLocation.HEADER)
 
 
 def _array_separator(parameter: OpenApiParameter) -> str | None:
     """The text joining items of an array parameter sent as one value, if any."""
     definition = parameter.definition
     location = parameter.location
+    if "type" in definition:
+        # Swagger 2.0 joins items with `collectionFormat`; nested arrays are split twice.
+        items = definition.get("items")
+        if location in _SPLIT_LOCATIONS and not (isinstance(items, dict) and items.get("type") == "array"):
+            return COLLECTION_FORMAT_DELIMITERS.get(definition.get("collectionFormat", "csv"))
+        return None
     if location == ParameterLocation.HEADER:
         return ","
     if location == ParameterLocation.PATH and definition.get("style", "simple") == "simple":
