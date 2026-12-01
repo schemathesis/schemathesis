@@ -316,6 +316,9 @@ class ExecutionPlan:
         only: frozenset[str] | None = None,
         held_back: Mapping[str, list[Case]] | None = None,
     ) -> EventGenerator:
+        # A pass in which no check ran says nothing about the next one
+        if phase.skip_reason is PhaseSkipReason.NO_CHECKS_RAN:
+            phase.skip_reason = None
         try:
             payload = self._adapt_execution(engine, phase)
         except HookExecutionError as exc:
