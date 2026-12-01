@@ -33,6 +33,7 @@ from schemathesis.generation.hypothesis.marks import (
     UnserializablePayloadMark,
 )
 from schemathesis.generation.meta import order_for_lifo_execution
+from schemathesis.generation.modes import GenerationMode
 from schemathesis.generation.overrides import Override
 from schemathesis.hooks import HookDispatcher, HookDispatcherMark
 from schemathesis.schemas import APIOperation
@@ -61,6 +62,8 @@ class HypothesisTestConfig:
     repeat_seed: int | None = None
     override: Override = field(default_factory=Override)
     feedback: FeedbackSources = field(default_factory=FeedbackSources)
+    # Generation modes that replace the configured ones for this test.
+    generation_modes: list[GenerationMode] | None = None
     given_args: tuple[GivenInput, ...] = ()
     given_kwargs: dict[str, GivenInput] = field(default_factory=dict)
 
@@ -69,12 +72,11 @@ def _fuzzing_strategy(
     operation: APIOperation, config: HypothesisTestConfig, strategy_kwargs: dict[str, Any]
 ) -> st.SearchStrategy[Case]:
     """Draw a case in any of the configured generation modes."""
-    generation = config.project.generation_for(operation=operation, phase=HypothesisTestMode.FUZZING.value)
+    modes = config.generation_modes
+    if modes is None:
+        modes = config.project.generation_for(operation=operation, phase=HypothesisTestMode.FUZZING.value).modes
     return st.one_of(
-        [
-            operation.as_strategy(generation_mode=mode, feedback=config.feedback, **strategy_kwargs)
-            for mode in generation.modes
-        ]
+        [operation.as_strategy(generation_mode=mode, feedback=config.feedback, **strategy_kwargs) for mode in modes]
     )
 
 
