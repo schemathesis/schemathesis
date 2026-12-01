@@ -1762,14 +1762,20 @@ def test_negative_integer_produces_fractional_numbers(ctx, location):
     else:
         operation_schema = {"parameters": [ctx.openapi.parameter("query", "n", {"type": "integer"})]}
     operation = ctx.openapi.load_operation("POST /items", operation_schema)
+    strategy = operation.as_strategy(generation_mode=GenerationMode.NEGATIVE)
     values = []
 
-    # High count: a fraction needs a type change to `number` among many other mutation kinds.
-    @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=300, seed=1)
-    def test(case):
-        container = case.body if location == "body" else case.query
-        if isinstance(container, dict) and "n" in container:
-            values.append(container["n"])
+    # Many runs never change the type to `number`, and which ones depends on the platform; try several seeds.
+    for seed in range(20):
+
+        @run_given(case=strategy, max_examples=100, seed=seed)
+        def test(case):
+            container = case.body if location == "body" else case.query
+            if isinstance(container, dict) and "n" in container:
+                values.append(container["n"])
+
+        if any(_is_fractional(value) for value in values):
+            break
 
     assert any(_is_fractional(value) for value in values)
 
