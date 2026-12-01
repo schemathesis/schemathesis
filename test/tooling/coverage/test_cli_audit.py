@@ -60,7 +60,7 @@ def test_delta_cell_renders_absolute_and_percent(bucket, prior, expected_fragmen
 def test_is_complete_treats_error_only_schema_as_complete(ctx):
     raw = ctx.openapi.build_schema(
         {
-            "/items": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/items": {"get": {}},
             "/broken": {
                 "post": {
                     "parameters": [
@@ -71,7 +71,6 @@ def test_is_complete_treats_error_only_schema_as_complete(ctx):
                             "schema": {"$ref": "#/components/schemas/Missing"},
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }

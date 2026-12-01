@@ -47,7 +47,7 @@ def test_wsgi_server_exception_keeps_its_own_notes(ctx):
         error.add_note("Raised by the app")
         raise error
 
-    schema = ctx.openapi.load_schema({"/api/crash": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/api/crash": {"get": {}}})
     with pytest.raises(ValueError, match="something broke") as exc_info:
         schema["/api/crash"]["GET"].Case().call(app=app)
     assert exc_info.value.__notes__ == [

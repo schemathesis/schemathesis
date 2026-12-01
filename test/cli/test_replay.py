@@ -89,7 +89,7 @@ def _open_writer(tmp_path: Path, schema_url: str) -> CrashWriter:
 
 def _users_app(ctx, app_runner):
     # A healthy GET /users endpoint used as the replay target for crashes recorded against it.
-    app = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/users": {"get": {}}})
 
     @app.route("/users")
     def users():
@@ -198,7 +198,7 @@ def test_replay_attempt_count(cli, app_runner, ctx, crash_factory, tmp_path, sta
 
 def test_replay_response_schema_conformance_fixed(cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli):
     # An unconstrained 200 response schema always passes on replay, so the crash is reported fixed.
-    app = ctx.openapi.make_flask_app({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/data": {"get": {}}})
 
     @app.route("/data")
     def data():
@@ -240,7 +240,7 @@ def test_replay_base_url_override(cli, app_runner, ctx, crash_factory, tmp_path,
 def test_replay_uses_recorded_base_url_without_override(cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli):
     # Without --url, a crash from a file-based schema (no servers) must replay against the manifest's base URL.
     received = []
-    app = ctx.openapi.make_flask_app({"/boom": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/boom": {"get": {}}})
 
     @app.route("/boom")
     def boom():
@@ -249,9 +249,7 @@ def test_replay_uses_recorded_base_url_without_override(cli, app_runner, ctx, cr
 
     base = app_runner.openapi_url(app).rsplit("/", 1)[0]
     schema_file = tmp_path / "openapi.json"
-    schema_file.write_text(
-        json.dumps(ctx.openapi.build_schema({"/boom": {"get": {"responses": {"200": {"description": "OK"}}}}}))
-    )
+    schema_file.write_text(json.dumps(ctx.openapi.build_schema({"/boom": {"get": {}}})))
     crash_dir = crash_cache_dir(tmp_path)
     crash_dir.mkdir(parents=True, exist_ok=True)
     _write_crash(
@@ -305,7 +303,7 @@ def test_replay_removed_method_is_resent_via_sibling_operation(
     cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli
 ):
     # The recorded method is no longer declared, but another operation on the same path still is.
-    app = ctx.openapi.make_flask_app({"/users": {"post": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/users": {"post": {}}})
 
     @app.route("/users", methods=["GET", "POST"])
     def users():
@@ -389,7 +387,6 @@ def test_replay_unsupported_method_crash(cli, ctx, tmp_path):
             "/api/thing/{id}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -471,7 +468,7 @@ def test_replay_by_case_id_without_aliases(cli, app_runner, ctx, crash_factory, 
 
 def _passing_failure_route(ctx, app_runner):
     # Another API with the same `GET /api/failure` label, where the operation passes.
-    app = ctx.openapi.make_flask_app({"/api/failure": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/failure": {"get": {}}})
 
     @app.route("/api/failure")
     def failure():
@@ -576,7 +573,7 @@ def test_replay_applies_terminal_step_link(cli, app_runner, ctx, tmp_path, crash
     received = []
     app = ctx.openapi.make_flask_app(
         {
-            "/tokens": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/tokens": {"get": {}},
             "/resource/{id}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
@@ -627,7 +624,7 @@ def test_replay_applies_non_path_link_parameter(cli, app_runner, ctx, tmp_path, 
     received = []
     app = ctx.openapi.make_flask_app(
         {
-            "/tokens": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/tokens": {"get": {}},
             "/resource": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "token", {"type": "string"})],
@@ -706,7 +703,7 @@ def test_replay_request_body_link(
     received = []
     app = ctx.openapi.make_flask_app(
         {
-            "/source": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/source": {"get": {}},
             "/target": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({"type": "object"}),
@@ -894,7 +891,6 @@ def test_openapi_crash_url_template_keeps_path_placeholders(cli, app_runner, ctx
             "/api/items/{id}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer", "enum": [7]})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -1020,11 +1016,9 @@ def test_replay_links_resolve_against_recorded_parent_not_previous_step(cli, app
             "/items/{item_id}": {
                 "delete": {
                     "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 },
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         }
@@ -1088,10 +1082,10 @@ def _items_app(ctx, app_runner):
         {
             "/items": {"post": {"responses": {"201": {"description": "Created"}}}},
             "/items/{item_id}": {
-                "delete": {"parameters": [item_id], "responses": {"200": {"description": "OK"}}},
-                "get": {"parameters": [item_id], "responses": {"200": {"description": "OK"}}},
+                "delete": {"parameters": [item_id]},
+                "get": {"parameters": [item_id]},
             },
-            "/items/latest": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/items/latest": {"get": {}},
         }
     )
     ids = itertools.count(100)
@@ -1687,7 +1681,7 @@ def test_replay_query_link_param_falls_back_to_recorded_when_unresolvable(
     status = {"code": 500}
     app = ctx.openapi.make_flask_app(
         {
-            "/first": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/first": {"get": {}},
             "/second": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "token", {"type": "string"})],
@@ -1921,7 +1915,7 @@ def test_replay_invalid_link_location_is_errored(cli, app_runner, ctx, tmp_path,
     # Foreign file the writer never emits: a link parameter with an unrecognized location.
     app = ctx.openapi.make_flask_app(
         {
-            "/source": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/source": {"get": {}},
             "/target": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "id", {"type": "string"})],
@@ -1990,7 +1984,7 @@ def test_replay_invalid_link_location_is_errored(cli, app_runner, ctx, tmp_path,
 def test_replay_multi_step_terminal_without_link(cli, app_runner, ctx, tmp_path, snapshot_cli, crash_factory):
     app = ctx.openapi.make_flask_app(
         {
-            "/first": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/first": {"get": {}},
             "/second": {"get": {"responses": {"500": {"description": "Error"}}}},
         }
     )
@@ -2416,7 +2410,6 @@ def test_replay_unrestorable_masked_value_is_errored(
             "/users/{id}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -2447,7 +2440,7 @@ def test_replay_unrestorable_masked_value_is_errored(
 def test_replay_ignores_link_with_out_of_range_parent_index(cli, app_runner, ctx, tmp_path):
     app = ctx.openapi.make_flask_app(
         {
-            "/source": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/source": {"get": {}},
             "/target": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "id", {"type": "string"})],
@@ -2525,7 +2518,6 @@ def test_replay_keeps_recorded_alternative_credentials(cli, app_runner, ctx, cra
             "/items": {
                 "get": {
                     "security": [{"ApiKey": []}, {"Bearer": []}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -2648,7 +2640,7 @@ def test_replay_masked_credentials(cli, ctx, tmp_path, snapshot_cli):
 def test_replay_rejected_credentials_with_failing_check_keeps_every_file(
     cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli
 ):
-    app = ctx.openapi.make_flask_app({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/data": {"get": {}}})
 
     @app.route("/data")
     def data():
@@ -2775,7 +2767,7 @@ def test_replay_attempts_rejected_for_credentials_do_not_count_as_passes(
     cli, app_runner, ctx, crash_factory, tmp_path, statuses, exit_code, verdict
 ):
     # Each replay attempt gets the next status, as when a token is revoked or refreshed between attempts.
-    app = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/users": {"get": {}}})
     pending = list(statuses)
 
     @app.route("/users")
@@ -2801,7 +2793,7 @@ def test_replay_attempts_rejected_for_credentials_do_not_count_as_passes(
 
 
 def test_replay_failure_of_in_process_app(ctx, cli, snapshot_cli):
-    schema = ctx.openapi.build_schema({"/api/crash": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.build_schema({"/api/crash": {"get": {}}})
     module = ctx.write_pymodule(
         f"""
 from flask import Flask, jsonify
@@ -2827,7 +2819,7 @@ def crash():
 
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_replay_lets_the_check_send_its_extra_request_again(cli, ctx, tmp_path, snapshot_cli):
-    app = ctx.openapi.make_flask_app({"/value": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/value": {"get": {}}})
 
     @app.route("/value")
     def old_value():

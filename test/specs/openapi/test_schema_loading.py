@@ -67,7 +67,6 @@ def test_resolving_multiple_files(ctx):
                             "required": True,
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -227,13 +226,7 @@ def test_no_paths_on_openapi_3_2(ctx):
 
 def test_openapi_3_2_smoke(ctx):
     schema = ctx.openapi.load_schema(
-        {
-            "/users": {
-                "get": {
-                    "responses": {"200": {"description": "OK"}},
-                }
-            }
-        },
+        {"/users": {"get": {}}},
         version="3.2.0",
     )
     operations = list(schema.get_all_operations())
@@ -431,7 +424,6 @@ def test_openapi_3_2_querystring_parameter_constraints(ctx, parameters):
             "/search": {
                 "get": {
                     "parameters": parameters,
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -721,7 +713,7 @@ def test_ssl_error(ctx):
 @pytest.mark.parametrize("charset", ["bogus-xyz", "undefined"])
 def test_from_url_survives_bad_charset(ctx, app_runner, charset):
     # A server lying about its charset over a valid UTF-8 JSON body must still load.
-    schema_dict = ctx.openapi.build_schema({"/foo": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema_dict = ctx.openapi.build_schema({"/foo": {"get": {}}})
     app = Flask(__name__)
 
     @app.route("/openapi.json")
@@ -787,7 +779,7 @@ def test_openapi_wsgi_loader(ctx):
 
 
 def test_openapi_wsgi_loader_plain_application(ctx):
-    spec = json.dumps(ctx.openapi.build_schema({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}}))
+    spec = json.dumps(ctx.openapi.build_schema({"/users": {"get": {}}}))
 
     def app(environ, start_response):
         start_response("200 OK", [("Content-Type", "application/json")])
@@ -827,7 +819,6 @@ def test_number_deserializing(ctx, testdir):
                 "get": {
                     "summary": "Test",
                     "parameters": [ctx.openapi.parameter("query", "key", {"type": "number", "multipleOf": 0.00001})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -973,7 +964,7 @@ def test_unknown_content_type_retry_yaml(app_runner):
 
 
 def test_malformed_content_type_falls_back_to_parsing(ctx, app_runner):
-    raw_schema = ctx.openapi.build_schema({"/x": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    raw_schema = ctx.openapi.build_schema({"/x": {"get": {}}})
     app = Flask("test_app")
 
     @app.route("/openapi.json")

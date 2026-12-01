@@ -55,7 +55,7 @@ def test_check_selection_leaves_max_response_time_to_its_limit(
 
 
 def test_run_checks_reports_kept_failures_and_custom_assertions(ctx, response_factory):
-    schema = ctx.openapi.load_schema({"/foo": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/foo": {"get": {}}})
 
     @schema.hooks.hook
     def filter_failure(context, failure, case, response):

@@ -66,7 +66,6 @@ def make_openapi_2_schema(ctx):
                         "parameters": parameters,
                         "consumes": consumes,
                         "produces": ["application/json"],
-                        "responses": {"200": {"description": "OK"}},
                     }
                 }
             },
@@ -371,7 +370,7 @@ QUERY = {"name": "a", "in": "query", "schema": {"type": "string"}}
 )
 def test_query_and_querystring_are_mutually_exclusive(ctx, parameters):
     schema = ctx.openapi.load_schema(
-        {"/users": {"get": {"parameters": parameters, "responses": {"200": {"description": "OK"}}}}},
+        {"/users": {"get": {"parameters": parameters}}},
         version="3.2.0",
     )
     with pytest.raises(InvalidSchema):
@@ -511,7 +510,6 @@ def test_required_content_parameter_with_broken_schema_reference(ctx, ref, match
                             "content": {"application/json": {"schema": {"$ref": ref}}},
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },

@@ -7,7 +7,7 @@ from schemathesis.core.rate_limit import RATE_LIMIT_AUTO_MAX_RETRIES
 
 
 def _users_app(ctx, handler):
-    app = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/users": {"get": {}}})
     app.add_url_rule("/users", "users", handler, methods=["GET"])
     return app
 

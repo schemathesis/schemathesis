@@ -313,6 +313,10 @@ class EventStream:
 
     def assert_no_failures(self):
         assert self.failures_count == 0
+        # A run that checked nothing has no failures either; only a registered check runs.
+        assert any(
+            nodes for event in self.find_all(events.ScenarioFinished) for nodes in event.recorder.checks.values()
+        ), "No check ran"
 
     @property
     def finished(self) -> EngineFinished | None:

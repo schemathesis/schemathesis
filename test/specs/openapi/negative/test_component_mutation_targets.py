@@ -17,7 +17,6 @@ def test_mutation_targets_cache_across_calls(ctx):
                             "properties": {"x": {"type": "string", "pattern": "^a$"}},
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -38,7 +37,6 @@ def test_error_feedback_adjustment_grows_descriptor_set(ctx):
                             "properties": {"x": {"type": "string"}},
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }

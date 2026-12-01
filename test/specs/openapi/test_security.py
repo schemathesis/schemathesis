@@ -60,7 +60,7 @@ def test_ref_resolving_nested():
 )
 def test_security_scheme_ref_chain(ctx, tmp_path, components, files):
     raw_schema = ctx.openapi.build_schema(
-        {"/items": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/items": {"get": {}}},
         components=components,
         security=[{"ApiKey": []}],
     )
@@ -126,7 +126,7 @@ def test_name_clash(ctx, kwargs, expected):
 @pytest.mark.parametrize("with_security_parameters", [True, False])
 def test_without_security_parameters(ctx, with_security_parameters):
     schema = ctx.openapi.load_schema(
-        {"/test": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/test": {"get": {}}},
         version="3.0.0",
         servers=[{"url": "http://localhost/api"}],
         components={
@@ -202,7 +202,7 @@ CREDENTIAL_HEADERS = {"Authorization", "X-API-Key"}
 
 def _schema_with_security(ctx, version, security):
     return ctx.openapi.load_schema(
-        {"/test": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/test": {"get": {}}},
         version=version,
         security=security,
         **SECURITY_DEFINITIONS[version],
@@ -344,56 +344,48 @@ def create_auth_test_app(ctx):
                 "get": {
                     "operationId": "api_key_header",
                     "security": [{"ApiKeyHeader": []}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/api-key-query": {
                 "get": {
                     "operationId": "api_key_query",
                     "security": [{"ApiKeyQuery": []}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/api-key-cookie": {
                 "get": {
                     "operationId": "api_key_cookie",
                     "security": [{"ApiKeyCookie": []}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/basic-auth": {
                 "get": {
                     "operationId": "basic_auth",
                     "security": [{"BasicAuth": []}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/bearer-auth": {
                 "get": {
                     "operationId": "bearer_auth",
                     "security": [{"BearerAuth": []}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/multiple-auth-and": {
                 "get": {
                     "operationId": "multiple_auth_and",
                     "security": [{"ApiKeyHeader": [], "BearerAuth": []}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/multiple-auth-or": {
                 "get": {
                     "operationId": "multiple_auth_or",
                     "security": [{"ApiKeyHeader": []}, {"BearerAuth": []}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/optional-auth": {
                 "get": {
                     "operationId": "optional_auth",
                     "security": [{"ApiKeyHeader": []}, {}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         },
@@ -557,14 +549,12 @@ def test_openapi_v2_swagger(ctx, cli, app_runner, snapshot_cli):
                 "get": {
                     "operationId": "api_key",
                     "security": [{"ApiKeyAuth": []}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/basic": {
                 "get": {
                     "operationId": "basic",
                     "security": [{"BasicAuth": []}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         },
@@ -681,7 +671,7 @@ def test_operation_security_uses_configured_scheme(
     ctx, cli, snapshot_cli, operation_security, schemes, extra, accepted, auth
 ):
     app = ctx.openapi.make_flask_app(
-        {"/items": {"get": {"security": operation_security, "responses": {"200": {"description": "OK"}}}}},
+        {"/items": {"get": {"security": operation_security}}},
         components={"securitySchemes": schemes},
         **extra,
     )
@@ -774,7 +764,6 @@ def test_auth_with_invalid_scheme_in_schema(ctx, cli, snapshot_cli):
             "/protected": {
                 "get": {
                     "operationId": "protected",
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         },
@@ -818,7 +807,6 @@ def test_auth_hook_header_keeps_positive_cases_positive(ctx, cli, snapshot_cli):
             "/items": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("header", "authorization", {"type": "string"}, required=None)],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }

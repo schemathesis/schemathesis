@@ -107,7 +107,6 @@ def test_failure_report_uses_detected_shell(ctx, cli, tmp_path, monkeypatch):
                         "required": True,
                         "content": {"text/plain": {"schema": {"type": "string"}, "example": "line1\nline2"}},
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -145,7 +144,7 @@ def test_failure_reported_once_is_one_test_case(ctx, cli, tmp_path):
 
 def test_undeclared_method_fault_belongs_to_declared_operation(ctx, cli, tmp_path):
     # WFC requires every fault to name an operation listed in `endpointIds`.
-    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
 
     @app.route("/items", methods=["GET", "TRACE"])
     def items():
@@ -212,8 +211,8 @@ def test_same_failure_on_two_operations_is_two_faults(ctx, cli, tmp_path):
     # WFC identifies a fault by code and context, so the context has to name the operation.
     app = ctx.openapi.make_flask_app(
         {
-            "/first": {"get": {"responses": {"200": {"description": "OK"}}}},
-            "/second": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/first": {"get": {}},
+            "/second": {"get": {}},
         }
     )
 
@@ -277,7 +276,7 @@ def test_endpoint_ids_list_open_api_3_2_methods(ctx, cli, tmp_path, operation, m
 
 
 def test_one_case_can_carry_several_faults(ctx, cli, tmp_path):
-    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
 
     @app.route("/items")
     def items():
@@ -390,7 +389,7 @@ class AfterRunFails:
 
 
 def test_path_extensions_are_not_endpoints(ctx, cli, tmp_path):
-    raw = ctx.openapi.build_schema({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    raw = ctx.openapi.build_schema({"/items": {"get": {}}})
     raw["paths"]["x-internal"] = "Not an operation"
     schema = tmp_path / "schema.json"
     schema.write_text(json.dumps(raw), encoding="utf-8")

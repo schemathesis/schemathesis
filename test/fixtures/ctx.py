@@ -11,6 +11,7 @@ import yaml
 from flask import Flask
 
 import schemathesis
+from schemathesis.core.transport import HTTP_METHODS_SCHEMA
 from test.apps import builders
 from test.apps.catalog.graphql import bookstore as graphql_bookstore
 from test.apps.catalog.openapi import basic as openapi_basic
@@ -349,6 +350,25 @@ class GrpcContext:
         return GrpcApps(parent=self.parent)
 
 
+def _with_default_responses(paths: dict[str, Any] | None) -> dict[str, Any] | None:
+    # An operation without `responses` gets a single 200, so a test spells out only the responses it is about.
+    if paths is None:
+        return None
+    return {
+        path: {
+            key: (
+                {**value, "responses": {"200": {"description": "OK"}}}
+                if key in HTTP_METHODS_SCHEMA and isinstance(value, dict) and "responses" not in value
+                else value
+            )
+            for key, value in item.items()
+        }
+        if isinstance(item, dict)
+        else item
+        for path, item in paths.items()
+    }
+
+
 @dataclass
 class OpenApiContext:
     parent: Context
@@ -362,10 +382,13 @@ class OpenApiContext:
             app = OpenAPIApp(spec=app.config["spec"], server=app)
         return _start(self.parent, app)
 
+    def load_app_schema(self, app: OpenAPIApp | Flask, *, config: SchemathesisConfig | None = None) -> OpenApiSchema:
+        return schemathesis.openapi.from_url(self.serve(app).schema_url, config=config)
+
     def build_schema(
         self, paths: dict[str, Any] | None, *, version: str = "3.0.2", **kwargs: dict[str, Any]
     ) -> dict[str, Any]:
-        return builders.build_schema(paths, version=version, **kwargs)
+        return builders.build_schema(_with_default_responses(paths), version=version, **kwargs)
 
     def load_schema(
         self,
@@ -388,10 +411,7 @@ class OpenApiContext:
         **kwargs: dict[str, Any],
     ) -> APIOperation:
         method, path = label.split(" ", 1)
-        definition = definition or {}
-        if "responses" not in definition:
-            definition = {**definition, "responses": {"200": {"description": "OK"}}}
-        schema = self.load_schema({path: {method.lower(): definition}}, version=version, config=config, **kwargs)
+        schema = self.load_schema({path: {method.lower(): definition or {}}}, version=version, config=config, **kwargs)
         return schema[path][method]
 
     def request_body(
@@ -412,7 +432,8 @@ class OpenApiContext:
     def from_full_schema(self, raw_schema: dict[str, Any]) -> OpenApiSchema:
         version = raw_schema.get("openapi") or raw_schema["swagger"]
         kwargs = {key: value for key, value in raw_schema.items() if key not in ("openapi", "swagger", "paths")}
-        return self.load_schema(raw_schema["paths"], version=version, **kwargs)
+        # A complete schema is loaded as written, without default `responses`
+        return schemathesis.openapi.from_dict(builders.build_schema(raw_schema["paths"], version=version, **kwargs))
 
     def write_schema(
         self,
@@ -427,7 +448,7 @@ class OpenApiContext:
         return self.parent.makefile(schema, format=format, filename=filename)
 
     def make_flask_app(self, paths: dict[str, Any], *, version: str = "3.0.2", **kwargs: dict[str, Any]) -> Flask:
-        return builders.make_flask_app(paths, version=version, **kwargs)
+        return builders.make_flask_app(_with_default_responses(paths), version=version, **kwargs)
 
     def make_flask_app_from_schema(self, schema: dict[str, Any]) -> Flask:
         return builders.make_flask_app_from_schema(schema)

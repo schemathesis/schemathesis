@@ -5,7 +5,7 @@ from flask import jsonify
 
 import schemathesis
 from schemathesis.core.warnings import SchemathesisWarning
-from schemathesis.engine import Status, events, from_schema
+from schemathesis.engine import Status, events
 from schemathesis.engine.run import PhaseName
 from schemathesis.engine.supervisor import (
     METHOD_NOT_ALLOWED_THRESHOLD,
@@ -156,16 +156,19 @@ def unimplemented_schema(ctx):
 )
 def test_unserved_operation_skipped_in_later_phases(ctx, load_schema, missing, served, warning, status):
     schema = load_schema(ctx)
-    schema.config.checks.update(included_check_names=["not_a_server_error"])
-    schema.config.phases.update(phases=["examples", "coverage", "fuzzing"])
-    schema.config.generation.update(modes=[GenerationMode.POSITIVE], max_examples=10)
+    stream = EventStream(
+        schema,
+        phases=[PhaseName.EXAMPLES, PhaseName.COVERAGE, PhaseName.FUZZING],
+        modes=[GenerationMode.POSITIVE],
+        max_examples=10,
+    ).execute()
 
     fuzzing_missing_skipped = 0
     fuzzing_missing_ran = 0
     fuzzing_served_ran = 0
     missing_outcomes = []
     skip_reasons: dict[str, str | None] = {}
-    for event in from_schema(schema).execute():
+    for event in stream.events:
         if not isinstance(event, events.ScenarioFinished):
             continue
         if event.label == missing and event.recorder.has_responses():
@@ -194,11 +197,9 @@ def test_baked_cases_short_circuit_after_supervisor_fires(ctx):
     api = ctx.openapi.apps.unimplemented_method()
     store = api.wsgi_app.config["store"]
     schema = schemathesis.openapi.from_url(api.schema_url)
-    schema.config.checks.update(included_check_names=["not_a_server_error"])
-    schema.config.phases.update(phases=["coverage", "fuzzing"])
-    schema.config.generation.update(modes=[GenerationMode.POSITIVE], max_examples=50)
-
-    list(from_schema(schema).execute())
+    EventStream(
+        schema, phases=[PhaseName.COVERAGE, PhaseName.FUZZING], modes=[GenerationMode.POSITIVE], max_examples=50
+    ).execute()
 
     assert store.hits["missing"] >= METHOD_NOT_ALLOWED_THRESHOLD, (
         f"streak threshold should have been reached; got {store.hits['missing']} hits"
@@ -215,13 +216,16 @@ def test_stateful_skips_supervisor_blocked_operations(ctx):
     api = ctx.openapi.serve(supervisor.linked_with_unimplemented_method())
     store = api.wsgi_app.config["store"]
     schema = schemathesis.openapi.from_url(api.schema_url)
-    schema.config.checks.update(included_check_names=["not_a_server_error"])
-    schema.config.phases.update(phases=["coverage", "stateful"])
-    schema.config.generation.update(modes=[GenerationMode.POSITIVE], max_examples=20)
+    stream = EventStream(
+        schema,
+        phases=[PhaseName.COVERAGE, PhaseName.STATEFUL_TESTING],
+        modes=[GenerationMode.POSITIVE],
+        max_examples=20,
+    ).execute()
 
     missing_hits_pre_stateful = 0
     saw_stateful_finish = False
-    for event in from_schema(schema).execute():
+    for event in stream.events:
         if isinstance(event, events.PhaseStarted) and event.phase.name == PhaseName.STATEFUL_TESTING:
             missing_hits_pre_stateful = store.hits["missing"]
         if isinstance(event, events.PhaseFinished) and event.phase.name == PhaseName.STATEFUL_TESTING:
@@ -238,7 +242,7 @@ def test_stateful_skips_supervisor_blocked_operations(ctx):
     assert store.hits["items_id"] > 0, "Stateful did not chain GET /items/{itemId} from the link"
 
 
-def test_stateful_only_run_stops_calling_persistently_405_operations(ctx, app_runner):
+def test_stateful_only_run_stops_calling_persistently_405_operations(ctx):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -285,17 +289,13 @@ def test_stateful_only_run_stops_calling_persistently_405_operations(ctx, app_ru
         hits["delete"] += 1
         return jsonify({"error": "Method Not Allowed"}), 405
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
-    schema.config.checks.update(included_check_names=["not_a_server_error"])
-    schema.config.phases.update(phases=["stateful"])
-    schema.config.generation.update(modes=[GenerationMode.POSITIVE], max_examples=50)
-
-    list(from_schema(schema).execute())
+    schema = ctx.openapi.load_app_schema(app)
+    EventStream(schema, phases=[PhaseName.STATEFUL_TESTING], modes=[GenerationMode.POSITIVE], max_examples=50).execute()
 
     assert hits["delete"] == METHOD_NOT_ALLOWED_THRESHOLD
 
 
-def test_operation_showing_nothing_new_is_held_back_once_it_was_accepted(ctx, app_runner):
+def test_operation_showing_nothing_new_is_held_back_once_it_was_accepted(ctx):
     operation = {"get": {"responses": {"200": {"description": "OK"}, "400": {"description": "Refused"}}}}
     app = ctx.openapi.make_flask_app({"/accepted": operation, "/refused": operation})
 
@@ -309,7 +309,7 @@ def test_operation_showing_nothing_new_is_held_back_once_it_was_accepted(ctx, ap
 
     # The time limit makes fuzzing pass over the operations again and again.
     stream = EventStream(
-        schemathesis.openapi.from_url(app_runner.openapi_url(app)),
+        ctx.openapi.load_app_schema(app),
         phases=[PhaseName.FUZZING],
         max_examples=2,
         max_time=2,

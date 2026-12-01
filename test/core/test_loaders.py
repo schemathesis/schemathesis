@@ -171,7 +171,7 @@ def test_redirect_loop_reported_as_loader_error(app_runner):
 
 def test_wait_for_schema_retries_on_read_timeout(ctx, app_runner):
     # A read timeout is retried within the wait budget, like connection refused or HTTP 503.
-    schema = ctx.openapi.build_schema({"/x": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.build_schema({"/x": {"get": {}}})
     call_count = [0]
     retried = threading.Event()
     app = Flask(__name__)

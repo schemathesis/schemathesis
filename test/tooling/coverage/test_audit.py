@@ -72,7 +72,7 @@ def test_audit_schema_records_load_failure_on_invalid_schema():
 
 
 def test_audit_schema_records_unsatisfiable_modes_for_no_input_operation(ctx):
-    raw = ctx.openapi.build_schema({"/healthcheck": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    raw = ctx.openapi.build_schema({"/healthcheck": {"get": {}}})
     outcome = audit_schema(raw, api="t", corpus="external", phase=PhaseName.FUZZING, fuzzing_max_examples=2)
     assert outcome.result.errors == []
     assert outcome.result.cases_generated >= 1
@@ -106,7 +106,6 @@ def test_audit_schema_records_cookie_parameter_coverage(ctx):
                             ctx.openapi.parameter("cookie", "sid", {"type": "string", "minLength": 2}),
                             ctx.openapi.parameter("query", "q", {"type": "string", "minLength": 2}),
                         ],
-                        "responses": {"200": {"description": "OK"}},
                     }
                 }
             }
@@ -132,7 +131,6 @@ def test_audit_schema_records_required_invalid_for_form_urlencoded_body(ctx):
                         },
                         media_type="application/x-www-form-urlencoded",
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         }
@@ -159,7 +157,6 @@ def test_audit_schema_records_required_invalid_for_multipart_body(ctx):
                         },
                         media_type="multipart/form-data",
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         }
@@ -187,7 +184,6 @@ def test_audit_schema_skips_unserializable_media_types_without_aborting_operatio
                             "application/x-www-form-urlencoded": {"schema": {"type": "object"}},
                         },
                     },
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         }
@@ -204,7 +200,6 @@ def test_audit_schema_preserves_error_message_for_malformed_media_type(ctx):
             "/x": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({"type": "object"}, media_type="form-data"),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -256,7 +251,6 @@ def test_strip_known_unsupported_openapi3_content(ctx, content_types, expected_k
             "/x": {
                 "post": {
                     "requestBody": {"content": {mt: {"schema": {"type": "string"}} for mt in content_types}},
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -274,7 +268,6 @@ def test_strip_known_unsupported_drops_empty_request_body(ctx):
                     "requestBody": ctx.openapi.request_body(
                         {"type": "object"}, media_type="application/x-msgpack", required=None
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -300,7 +293,7 @@ def test_strip_known_unsupported_swagger2_per_op_consumes(ctx, consumes, expecte
     schema = ctx.openapi.build_schema(
         {
             "/x": {
-                "post": {"consumes": consumes, "responses": {"200": {"description": "OK"}}},
+                "post": {"consumes": consumes},
             }
         },
         version="2.0",
@@ -322,7 +315,6 @@ def test_known_unsupported_explicit_entry_is_stripped(ctx, media_type):
                             media_type: {"schema": {"type": "string"}},
                         }
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -345,7 +337,6 @@ def test_known_unsupported_prefix_is_stripped(ctx, prefix):
                             sample: {"schema": {"type": "string", "format": "binary"}},
                         }
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -357,7 +348,7 @@ def test_known_unsupported_prefix_is_stripped(ctx, prefix):
 
 def test_strip_known_unsupported_swagger2_global_consumes(ctx):
     schema = ctx.openapi.build_schema(
-        {"/x": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/x": {"get": {}}},
         version="2.0",
         consumes=["application/json", "application/x-msgpack", "application/x-custom"],
     )
@@ -370,7 +361,7 @@ def test_audit_schema_filters_uncovered_keywords_under_errored_operations(ctx):
     raw = ctx.openapi.build_schema(
         {
             "/items": {
-                "get": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
             },
             "/broken": {
                 "post": {
@@ -382,7 +373,6 @@ def test_audit_schema_filters_uncovered_keywords_under_errored_operations(ctx):
                             "schema": {"$ref": "#/components/schemas/Missing"},
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -446,7 +436,6 @@ def test_audit_schema_records_unknown_unsupported(ctx):
                             "application/x-msgpack": {"schema": {"type": "object"}},
                         }
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -461,7 +450,6 @@ def test_audit_schema_strips_unsupported_media_types_behind_request_body_ref(ctx
             "/x": {
                 "post": {
                     "requestBody": {"$ref": "#/components/requestBodies/Upload"},
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -515,7 +503,6 @@ def test_audit_schema_counts_invalid_examples_behind_refs(ctx, example, expected
             "/rides": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/RideStatus"}, required=None),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -554,7 +541,7 @@ def test_audit_schema_counts_invalid_examples_behind_refs(ctx, example, expected
 )
 def test_audit_schema_keeps_counting_examples_for_unresolvable_and_recursive_refs(ctx, definition, expected):
     raw = ctx.openapi.build_schema(
-        {"/health": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/health": {"get": {}}},
         components={"schemas": {"Node": definition}},
     )
     outcome = audit_schema(raw, api="t", corpus="external", phase=PhaseName.COVERAGE)

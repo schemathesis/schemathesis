@@ -341,7 +341,6 @@ def test_date_deserializing(ctx):
                             },
                         )
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -388,7 +387,6 @@ def test_null_body(ctx):
             "/api/payload": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({"type": "boolean", "nullable": True}),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -404,8 +402,7 @@ def test_null_body(ctx):
 
 
 def test_read_only(ctx):
-    api = ctx.openapi.serve(basic.read_only())
-    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema = ctx.openapi.load_app_schema(basic.read_only())
 
     @run_given(case=schema["/api/read_only"]["GET"].as_strategy(), max_examples=1)
     def test(case):
@@ -416,8 +413,7 @@ def test_read_only(ctx):
 
 
 def test_write_only(ctx):
-    api = ctx.openapi.serve(basic.write_only())
-    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema = ctx.openapi.load_app_schema(basic.write_only())
 
     @run_given(case=schema["/api/write_only"]["POST"].as_strategy(), max_examples=1)
     def test(case):
@@ -888,7 +884,6 @@ def test_header_declared_twice_in_different_case_is_one_header(ctx, operation_re
                         {"name": "X-Trace", **header},
                         {"name": "x-token", "required": operation_required, **header},
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 },
             }
         }
@@ -1291,7 +1286,7 @@ def test_operation_parameter_overrides_path_item_parameter(ctx, version, path_it
         {
             "/foo": {
                 "parameters": [path_item_parameter],
-                "get": {"parameters": [operation_parameter], "responses": {"200": {"description": "OK"}}},
+                "get": {"parameters": [operation_parameter]},
             }
         },
         version=version,
@@ -1327,7 +1322,7 @@ def test_operation_parameter_override_relaxes_required(ctx, version, path_item_p
         {
             "/foo": {
                 "parameters": [path_item_parameter],
-                "get": {"parameters": [operation_parameter], "responses": {"200": {"description": "OK"}}},
+                "get": {"parameters": [operation_parameter]},
             }
         },
         version=version,
@@ -1346,7 +1341,6 @@ def schema_with_referenced_body(ctx):
             "/items": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Item"}),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1606,7 +1600,7 @@ def test_request_bodies_share_converted_schemas_across_other_bundled_parameters(
     schema = ctx.openapi.load_schema(
         {
             "/a": {"post": item_body()},
-            "/b": {"get": {"parameters": [filter_parameter], "responses": {"200": {"description": "OK"}}}},
+            "/b": {"get": {"parameters": [filter_parameter]}},
             "/c": {"post": item_body()},
         },
         components={
@@ -1650,7 +1644,7 @@ def test_swagger_body_parameters_share_converted_schemas_across_other_bundled_pa
     schema = ctx.openapi.load_schema(
         {
             "/a": {"post": body_operation()},
-            "/b": {"put": {"parameters": [filter_parameter], "responses": {"200": {"description": "OK"}}}},
+            "/b": {"put": {"parameters": [filter_parameter]}},
             "/c": {"post": body_operation()},
         },
         version="2.0",

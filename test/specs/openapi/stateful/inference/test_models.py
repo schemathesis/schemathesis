@@ -163,13 +163,12 @@ def test_inject_links_suffixes_name_past_existing_collisions(ctx):
                         }
                     },
                 },
-                "get": {"operationId": "listUsers", "responses": {"200": {"description": "OK"}}},
+                "get": {"operationId": "listUsers"},
             },
             "/users/{id}": {
                 "get": {
                     "operationId": "getUser",
                     "parameters": _path_param("id"),
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -293,7 +292,6 @@ def test_inject_links_keeps_links_off_operations_sharing_a_response(
             "/brokers/{broker_id}/configs/{name}": {
                 "get": {
                     "parameters": _path_param("broker_id") + _path_param("name"),
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         },
@@ -335,11 +333,10 @@ def test_inject_links_copies_path_parameters_every_operation_sharing_a_response_
         {
             "/brokers/{broker_id}/configs": list_configs,
             "/brokers/{broker_id}/archived-configs": list_configs,
-            "/brokers/-/configs": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/brokers/-/configs": {"get": {}},
             "/brokers/{broker_id}/configs/{name}": {
                 "get": {
                     "parameters": _path_param("broker_id") + _path_param("name"),
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         },

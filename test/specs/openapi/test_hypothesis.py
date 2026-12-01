@@ -103,7 +103,6 @@ def deeply_nested_schema(ctx):
                             },
                         )
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -293,7 +292,6 @@ def _tags_body_schema(ctx, body):
             "/tags": {
                 "post": {
                     "requestBody": ctx.openapi.request_body(body),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -589,10 +587,9 @@ def test_as_strategy_applies_configured_parameters_and_operation_headers(ctx, pa
                         ctx.openapi.parameter("cookie", "session", {"type": "string", "enum": ["a", "b"]}),
                         OPTIONAL_OPERATION_HEADER,
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
-            "/other": {"get": {"parameters": [OPTIONAL_OPERATION_HEADER], "responses": {"200": {"description": "OK"}}}},
+            "/other": {"get": {"parameters": [OPTIONAL_OPERATION_HEADER]}},
         },
         config=SchemathesisConfig.from_str(CONFIGURED_OVERRIDES),
     )
@@ -944,7 +941,7 @@ FORM_BODY = {
     ],
     ids=["json-and-text", "urlencoded", "multipart"],
 )
-def test_declared_content_type_header_matches_the_sent_body(ctx, app_runner, content):
+def test_declared_content_type_header_matches_the_sent_body(ctx, content):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -953,7 +950,6 @@ def test_declared_content_type_header_matches_the_sent_body(ctx, app_runner, con
                         {"name": "Content-Type", "in": "header", "required": True, "schema": {"type": "string"}}
                     ],
                     "requestBody": {"required": True, "content": content},
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -963,7 +959,7 @@ def test_declared_content_type_header_matches_the_sent_body(ctx, app_runner, con
     def items():
         return jsonify({"mimetype": request.mimetype, "form": request.form.to_dict()})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
 
     @run_given(case=schema["/items"]["POST"].as_strategy(generation_mode=GenerationMode.POSITIVE), max_examples=10)
     def test(case):
@@ -1449,7 +1445,6 @@ def test_path_string_sanitized_when_decoder_strict(ctx):
             "/products/{productName}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "productName", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -1779,7 +1774,6 @@ def test_fuzzing_phase_uses_its_generation_config(ctx):
             "/data": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({"type": "integer"}),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -2059,7 +2053,6 @@ def test_string_body_respects_alphabet(ctx, codec, allow_x00, body_schema):
             "/data": {
                 "post": {
                     "requestBody": ctx.openapi.request_body(body_schema),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -2088,7 +2081,6 @@ def test_string_body_without_codec_has_no_lone_surrogates(ctx, body_schema):
             "/data": {
                 "post": {
                     "requestBody": ctx.openapi.request_body(body_schema),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -2648,7 +2640,6 @@ def test_optional_form_data(ctx):
                         media_type="multipart/form-data",
                         required=None,
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -2710,7 +2701,6 @@ def test_positive_path_parameters_are_never_null(ctx, version, schema):
         "GET /items/{a}",
         {
             "parameters": [ctx.openapi.parameter("path", "a", schema)],
-            "responses": {"200": {"description": "OK"}},
         },
         version=version,
         components={"schemas": {"Nullable": {"anyOf": [{"type": "integer"}, {"type": "null"}]}}},
@@ -2722,7 +2712,7 @@ def test_positive_path_parameters_are_never_null(ctx, version, schema):
 def test_path_parameter_space_encoded_in_url(ctx):
     # GH-4252: a space in a path segment must reach the wire as "%20", never "+"
     schema = ctx.openapi.load_schema(
-        {"/forecast/{level}": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/forecast/{level}": {"get": {}}},
         version="3.1.0",
     )
     operation = schema["/forecast/{level}"]["GET"]
@@ -2733,7 +2723,7 @@ def test_path_parameter_space_encoded_in_url(ctx):
 def test_percent_encoded_base_url_reserved_char_preserved(ctx):
     # A percent-encoded `?` in the base path must stay `%3F`; decoding it turns a path segment into a query.
     schema = ctx.openapi.load_schema(
-        {"/current-Movie-Data.csv&imdb_id={IMDBid}": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/current-Movie-Data.csv&imdb_id={IMDBid}": {"get": {}}},
         version="2.0",
     )
     operation = schema["/current-Movie-Data.csv&imdb_id={IMDBid}"]["GET"]
@@ -2823,7 +2813,6 @@ def test_large_minimum_array_size(ctx, cli, snapshot_cli, min_items):
                     "requestBody": ctx.openapi.request_body(
                         {"type": "array", "items": {"type": "integer"}, "minItems": min_items}
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         }
@@ -3148,7 +3137,6 @@ def test_header_pattern_needing_only_excluded_characters_is_unsatisfiable(ctx):
             "/data": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("header", "X-Token", {"type": "string", "pattern": "^\\w$"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }

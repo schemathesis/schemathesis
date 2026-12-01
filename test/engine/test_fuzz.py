@@ -34,13 +34,7 @@ from test.utils import run_given
 def _make_flaky_repro_schema(ctx):
     app = ctx.openapi.make_flask_app(
         {
-            "/failure": {
-                "get": {
-                    "responses": {
-                        "200": {"description": "OK"},
-                    }
-                }
-            },
+            "/failure": {"get": {}},
             "/csv": {
                 "post": {
                     "requestBody": ctx.openapi.request_body(
@@ -58,9 +52,6 @@ def _make_flaky_repro_schema(ctx):
                         },
                         media_type="application/x-csv",
                     ),
-                    "responses": {
-                        "200": {"description": "OK"},
-                    },
                 }
             },
         }
@@ -147,9 +138,9 @@ def test_fuzz_signs_up_in_setup_before_fuzzing(ctx):
 
 
 # Only waits at or above the reporting threshold are announced, so the test sleeps that long once.
-def test_fuzz_emits_rate_limit_retry(ctx, app_runner):
+def test_fuzz_emits_rate_limit_retry(ctx):
     calls = []
-    app = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/users": {"get": {}}})
 
     @app.route("/users")
     def users():
@@ -158,7 +149,7 @@ def test_fuzz_emits_rate_limit_retry(ctx, app_runner):
             return "", 429, {"Retry-After": str(RATE_LIMIT_AUTO_REPORT_THRESHOLD)}
         return {"ok": True}
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     schema.config.update(rate_limit="auto")
     assert [
         (event.operation, event.delay, event.retries_left)
@@ -180,7 +171,6 @@ def test_fuzz_skips_operation_with_unresolvable_required_body(ctx):
             "/items": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Missing"}),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -239,13 +229,12 @@ def test_fuzz_preflight_excludes_non_generatable_operation_before_hypothesis(ctx
     assert any(event.status == Status.FAILURE for event in finished)
 
 
-def test_fuzz_reports_once_when_generation_fails_after_preflight(ctx, app_runner):
+def test_fuzz_reports_once_when_generation_fails_after_preflight(ctx):
     app = ctx.openapi.make_flask_app(
         {
             "/search": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "q", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -255,7 +244,7 @@ def test_fuzz_reports_once_when_generation_fails_after_preflight(ctx, app_runner
     def search():
         return {}
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     schema.config.seed = 1
 
     # The minimal empty string passes the preflight draw; later non-ASCII values break the hook.
@@ -305,8 +294,7 @@ def _fail_generation(case):
     ids=["unsatisfiable", "generation-error"],
 )
 def test_fuzz_preflight_excludes_all_operations(ctx, factory, transform, expected):
-    api = ctx.openapi.serve(factory())
-    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema = ctx.openapi.load_app_schema(factory())
 
     @schema.hook
     def before_generate_case(context, strategy):
@@ -399,7 +387,6 @@ def test_fuzz_operation_weights_producer_higher_than_consumer(ctx):
                 "get": {
                     "operationId": "getUser",
                     "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -462,7 +449,7 @@ def test_fuzz_parameter_overrides_apply_to_linked_steps(ctx):
 
 
 @pytest.mark.parametrize("workers", [1, 3], ids=["single-worker", "multiple-workers"])
-def test_fuzz_unique_inputs_sends_each_input_once(ctx, app_runner, workers):
+def test_fuzz_unique_inputs_sends_each_input_once(ctx, workers):
     # Following a link or not is a separate choice in every step, so scenarios vastly outnumber the two inputs.
     paths = linked_users()
     paths["/users/{userId}"]["get"]["parameters"][0]["schema"]["enum"] = [1]
@@ -473,7 +460,7 @@ def test_fuzz_unique_inputs_sends_each_input_once(ctx, app_runner, workers):
     def get_user(user_id):
         return {}, 500
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     schema.config.update(workers=workers)
     schema.config.continue_on_failure = True
     schema.config.checks.update(included_check_names=["not_a_server_error"])
@@ -802,14 +789,12 @@ def test_collect_link_candidates_from_most_specific_response(ctx, case_factory, 
                 "get": {
                     "operationId": "getItem",
                     "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/audit/{code}": {
                 "get": {
                     "operationId": "getAudit",
                     "parameters": [ctx.openapi.parameter("path", "code", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -865,14 +850,12 @@ def test_iter_link_candidates_edge_links(ctx, case_factory, response_factory, li
                 "get": {
                     "operationId": "getProduct",
                     "parameters": [ctx.openapi.parameter("path", "productId", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/items": {
                 "post": {
                     "operationId": "createItem",
                     "requestBody": ctx.openapi.request_body({"type": "object"}, required=None),
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -980,7 +963,7 @@ def test_link_candidate_body_merging(ctx, case_factory, response_factory, link_v
     assert [body for body in bodies if body != expected] == []
 
 
-def test_fuzz_follows_wildcard_link_with_one_listed_identifier(ctx, app_runner):
+def test_fuzz_follows_wildcard_link_with_one_listed_identifier(ctx):
     app = ctx.openapi.make_flask_app(
         {
             "/users": {
@@ -1014,7 +997,7 @@ def test_fuzz_follows_wildcard_link_with_one_listed_identifier(ctx, app_runner):
         deleted.append(user_id)
         return "", 204 if user_id in ("1", "2") else 404
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     schema.config.seed = 1
     collected = _collect_until_finished(schema, count=20, config=FuzzConfig())
     assert not _non_fatal_errors(collected)
@@ -1062,7 +1045,7 @@ def test_relay_events_drains_event_put_right_before_worker_exit():
     assert list(relay_events(event_queue, [exited], timeout=0.01)) == [late_event]
 
 
-def test_fuzz_keeps_running_when_server_state_changes_which_links_apply(ctx, app_runner):
+def test_fuzz_keeps_running_when_server_state_changes_which_links_apply(ctx):
     # The same generated scenario gets a link to follow on one run and none on the next.
     app = ctx.openapi.make_flask_app(
         {
@@ -1083,7 +1066,6 @@ def test_fuzz_keeps_running_when_server_state_changes_which_links_apply(ctx, app
                 "get": {
                     "operationId": "getItem",
                     "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -1101,7 +1083,7 @@ def test_fuzz_keeps_running_when_server_state_changes_which_links_apply(ctx, app
     def get_item(item_id):
         return {}
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     schema.config.seed = 1
     schema.config.checks.update(included_check_names=["not_a_server_error"])
     collected = _fuzz_events(schema, FuzzConfig(max_time=3))

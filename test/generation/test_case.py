@@ -42,15 +42,12 @@ def schema_with_payload(ctx):
             "/data": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({"type": "string"}, media_type="text/plain"),
-                    "responses": {"200": {"description": "OK"}},
                 },
                 "put": {
                     "requestBody": {"$ref": "#/components/requestBodies/Sample"},
-                    "responses": {"200": {"description": "OK"}},
                 },
                 "patch": {
                     "requestBody": {"$ref": "#/components/requestBodies/Ref"},
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         },
@@ -90,7 +87,6 @@ def test_make_case_missing_media_type(ctx):
                             "application/json": {"schema": {"type": "array"}},
                         },
                     },
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         }
@@ -423,9 +419,7 @@ def test_asgi_call_with_and_without_explicit_base_url():
     ids=["no-servers", "declared-server"],
 )
 def test_call_without_base_url_error_message(ctx, method, servers, suggestion, path):
-    schema = ctx.openapi.load_schema(
-        {"/users": {"get": {"responses": {"200": {"description": "OK"}}}}}, servers=servers
-    )
+    schema = ctx.openapi.load_schema({"/users": {"get": {}}}, servers=servers)
     with pytest.raises(IncorrectUsage) as exc_info:
         getattr(schema["/users"]["GET"].Case(), method)()
     assert str(exc_info.value) == (
@@ -656,7 +650,7 @@ def test_validate_response_schema_path(
 
 
 def test_response_from_requests(ctx, app_runner):
-    app = ctx.openapi.make_flask_app({"/cookies": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/cookies": {"get": {}}})
 
     @app.route("/api/cookies")
     def set_cookies():
@@ -703,7 +697,7 @@ def test_method_suggestion_lists_additional_operations(ctx, method):
     schema = ctx.openapi.load_schema(
         {
             "/files": {
-                "get": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
                 "additionalOperations": {"COPY": {"responses": {"201": {"description": "Copied"}}}},
             }
         },
@@ -750,7 +744,6 @@ def test_disabled_security_parameters_are_not_serialized_into_query(ctx):
                             "explode": False,
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         },
@@ -860,7 +853,7 @@ def test_operation_and_case_never_equal_foreign_objects(ctx):
 
 def test_hypothesis_reports_omit_schema_and_parameter_sets(ctx):
     # Falsifying-example reports would otherwise dump whole schemas into the output.
-    schema = ctx.openapi.load_schema({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/data": {"get": {}}})
     assert (pretty(schema), pretty(schema["/data"]["GET"].query)) == ("", "")
 
 
@@ -871,7 +864,7 @@ def test_operation_survives_deepcopy_as_the_same_object(ctx):
 
 @pytest.fixture
 def echo_app(ctx):
-    app = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/users": {"get": {}}})
 
     @app.route("/users")
     def users():
@@ -912,13 +905,12 @@ def test_call_percent_encodes_non_latin1_cookies(app_runner, echo_app, transport
     ids=["object-explode", "object", "array"],
 )
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])
-def test_call_serializes_container_cookie_values(ctx, app_runner, transport, schema, explode, value, expected):
+def test_call_serializes_container_cookie_values(ctx, transport, schema, explode, value, expected):
     app = ctx.openapi.make_flask_app(
         {
             "/cookies": {
                 "get": {
                     "parameters": [{"name": "p", "in": "cookie", "schema": schema, "explode": explode}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -929,7 +921,7 @@ def test_call_serializes_container_cookie_values(ctx, app_runner, transport, sch
         return flask.jsonify(flask.request.cookies)
 
     if transport == "requests":
-        loaded = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+        loaded = ctx.openapi.load_app_schema(app)
     else:
         loaded = schemathesis.openapi.from_wsgi("/openapi.json", app)
     case = loaded["/cookies"]["GET"].Case(cookies={"p": value, "plain": "kept"})
@@ -972,12 +964,12 @@ def test_call_uses_configured_tls_verify(app_runner, echo_app):
     ],
     ids=["configured", "configured-header", "configured-header-lowercase", "caller-header", "generated"],
 )
-def test_call_prefers_configured_auth_over_netrc(ctx, app_runner, monkeypatch, tmp_path, config, headers, expected):
+def test_call_prefers_configured_auth_over_netrc(ctx, monkeypatch, tmp_path, config, headers, expected):
     netrc = tmp_path / "netrc"
     netrc.write_text("machine 127.0.0.1 login netrc password secret\n")
     monkeypatch.setenv("NETRC", str(netrc))
     app = ctx.openapi.make_flask_app(
-        {"/users": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        {"/users": {"get": {}}},
         components={"securitySchemes": {"basic": {"type": "http", "scheme": "basic"}}},
         security=[{"basic": []}],
     )
@@ -986,7 +978,7 @@ def test_call_prefers_configured_auth_over_netrc(ctx, app_runner, monkeypatch, t
     def users():
         return flask.jsonify(flask.request.headers.get("Authorization"))
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     schema.config.update(**config)
     case = generate_many(schema["/users"]["GET"].as_strategy(), 1)[0]
     assert case.call(headers=headers).json() == expected

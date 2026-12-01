@@ -119,7 +119,6 @@ def test_explicit_example_with_custom_media_type(ctx, cli, snapshot_cli):
                         },
                         "required": True,
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -452,7 +451,6 @@ def _pdf_upload_coverage_cases(ctx, content, parameters, modes):
                 "post": {
                     "parameters": parameters,
                     "requestBody": {"content": content, "required": True},
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }

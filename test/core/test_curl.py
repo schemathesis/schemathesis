@@ -529,7 +529,7 @@ BODY_BOUNDARY = re.compile(r"-d \$'--([^\\]+)\\r")
 
 
 @pytest.fixture
-def multipart_schema(ctx, app_runner):
+def multipart_schema(ctx):
     app = ctx.openapi.make_flask_app(MULTIPART_PATHS)
 
     @app.route("/upload", methods=["POST"])
@@ -540,7 +540,7 @@ def multipart_schema(ctx, app_runner):
     def raw():
         return jsonify({"success": True})
 
-    return schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    return ctx.openapi.load_app_schema(app)
 
 
 @pytest.mark.parametrize(

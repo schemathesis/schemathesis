@@ -197,7 +197,6 @@ def test_query_serialization_default_style_explode_via_ref(ctx, schema, expected
             "/teapot": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "color", {"$ref": "#/components/schemas/Color"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -278,7 +277,6 @@ def test_cookie_style_exploded_object_reaches_wire(ctx, case_factory, app_runner
                             },
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -368,7 +366,6 @@ def test_path_serialization_styles_openapi3(ctx, schema, style, explode, expecte
                             "explode": explode,
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -525,7 +522,6 @@ def test_query_serialization_nested_swagger2(ctx, outer_format, inner_format, ex
                             "enum": [[[30000142, 30000144], [50000001, 50000002]]],
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1356,7 +1352,6 @@ def test_security_definition_parameter(ctx, testdir):
                             },
                         },
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },

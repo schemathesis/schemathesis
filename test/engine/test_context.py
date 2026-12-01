@@ -14,7 +14,7 @@ from schemathesis.engine.health import TIGHTENED_TIMEOUT_SECONDS
 
 
 def _build_schema_and_operation(ctx):
-    schema = ctx.openapi.load_schema({"/a": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/a": {"get": {}}})
     operation = next(result.ok() for result in schema.get_all_operations() if isinstance(result, Ok))
     return schema, operation
 
@@ -70,10 +70,10 @@ def test_get_transport_kwargs_override_never_exceeds_configured_timeout(ctx):
     assert engine.get_transport_kwargs(operation=operation)["timeout"] == 5.0
 
 
-def test_managed_session_does_not_leak_response_cookies(ctx, app_runner):
+def test_managed_session_does_not_leak_response_cookies(ctx):
     received_cookies = []
 
-    app = ctx.openapi.make_flask_app({"/cookie": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/cookie": {"get": {}}})
 
     @app.route("/cookie")
     def cookie():
@@ -82,7 +82,7 @@ def test_managed_session_does_not_leak_response_cookies(ctx, app_runner):
         response.set_cookie("session", "leaked")
         return response
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     operation = next(result.ok() for result in schema.get_all_operations() if isinstance(result, Ok))
     engine = EngineContext(schema=schema, stop_event=threading.Event())
     kwargs = engine.get_transport_kwargs(operation=operation)
@@ -95,7 +95,7 @@ def test_managed_session_does_not_leak_response_cookies(ctx, app_runner):
 
 
 def _simple_schema(ctx):
-    return ctx.openapi.load_schema({"/a": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    return ctx.openapi.load_schema({"/a": {"get": {}}})
 
 
 def _reauth_state():

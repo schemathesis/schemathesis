@@ -288,8 +288,7 @@ PAIRS = {("1", "c11"), ("1", "c12"), ("2", "c21"), ("2", "c22")}
 
 
 def _generate(ctx, config, path, method, generation_mode=GenerationMode.POSITIVE):
-    api = ctx.openapi.serve(nested.parents_with_children())
-    schema = schemathesis.openapi.from_url(api.schema_url, config=SchemathesisConfig.from_dict(config))
+    schema = ctx.openapi.load_app_schema(nested.parents_with_children(), config=SchemathesisConfig.from_dict(config))
     _run_setup(schema)
     return schema, generate_many(schema[path][method].as_strategy(generation_mode=generation_mode), 30)
 

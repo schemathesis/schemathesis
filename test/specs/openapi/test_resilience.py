@@ -398,7 +398,6 @@ def test_body_parameter_with_unresolvable_ref_v2(ctx, required):
             "/things": {
                 "get": {
                     "parameters": [body, {"name": "page", "in": "query", "type": "integer"}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -421,7 +420,6 @@ def test_parameter_ref_that_names_no_file_v3(ctx, reference):
             "/things": {
                 "get": {
                     "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"$ref": reference}}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -441,7 +439,6 @@ def test_query_parameter_with_unresolvable_ref_v3(ctx, required):
             "/things": {
                 "get": {
                     "parameters": [parameter, {"name": "page", "in": "query", "schema": {"type": "integer"}}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -468,7 +465,6 @@ def test_request_body_with_unresolvable_ref_v3(ctx, required):
                             "application/xml": {"schema": {"type": "object"}},
                         },
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -498,7 +494,6 @@ def test_nested_unresolvable_ref_in_optional_parameter_v3(ctx):
                             },
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -516,7 +511,6 @@ def test_referenced_parameter_with_unresolvable_ref_v3(ctx, required):
             "/things": {
                 "get": {
                     "parameters": [{"$ref": "#/components/parameters/Filter"}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },

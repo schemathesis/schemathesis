@@ -921,7 +921,7 @@ def test_openapi_31_prefix_items_query_param_negative_generation(ctx):
                         required=None,
                     )
                 ],
-                "get": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
             },
         },
         version="3.1.0",
@@ -1035,7 +1035,6 @@ def test_allow_empty_value_is_not_generated_as_negative(ctx, parameter_schema):
                             "schema": parameter_schema,
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -1331,7 +1330,6 @@ def test_negative_body_respects_allow_extra_parameter_toggle(ctx):
                             "additionalProperties": False,
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -1439,7 +1437,6 @@ def test_non_default_styles(ctx, location, schema, style, explode):
                             "schema": schema,
                         },
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -1459,7 +1456,6 @@ def test_bundled_references(ctx, cli, snapshot_cli):
                     "requestBody": ctx.openapi.request_body(
                         {"$ref": "#/components/schemas/Object"}, media_type="multipart/form-data"
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1726,7 +1722,6 @@ def test_negative_boolean_query_not_mutated_to_object(ctx):
                     "parameters": [
                         ctx.openapi.parameter("query", "active", {"type": "boolean"}, required=False),
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -1921,7 +1916,6 @@ def test_negative_data_rejection_enum_path_params_non_validating_server(ctx, cli
                         ctx.openapi.parameter("path", "kind", {"$ref": "#/components/schemas/ItemKind"}),
                         ctx.openapi.parameter("path", "id", {"$ref": "#/components/schemas/ItemId"}),
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1966,7 +1960,6 @@ def test_query_param_invalid_ecma262_pattern_no_runtime_error(ctx, cli, app_runn
                             "schema": {"type": "string", "pattern": "[A-Z]{,3}"},
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -2414,7 +2407,6 @@ def test_negative_body_stays_invalid_when_a_sibling_carries_a_format(ctx):
                             },
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }

@@ -191,7 +191,7 @@ def test_no_crash_file_when_cache_disabled(cli, ctx, tmp_path, snapshot_cli):
 
 
 def test_no_crash_file_on_success(cli, ctx, tmp_path):
-    app = ctx.openapi.make_flask_app({"/ok": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/ok": {"get": {}}})
 
     @app.route("/ok")
     def ok():

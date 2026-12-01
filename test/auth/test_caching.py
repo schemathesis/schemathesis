@@ -110,8 +110,8 @@ def _login_provider(clock):
     )
 
 
-def test_fetch_breaker_retries_once_the_endpoint_recovers(ctx, app_runner):
-    app = ctx.openapi.make_flask_app({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
+def test_fetch_breaker_retries_once_the_endpoint_recovers(ctx):
+    app = ctx.openapi.make_flask_app({"/data": {"get": {}}})
     attempts = {"n": 0}
     clock = {"value": 0.0}
 
@@ -122,7 +122,7 @@ def test_fetch_breaker_retries_once_the_endpoint_recovers(ctx, app_runner):
             return jsonify({"error": "starting up"}), 503
         return jsonify({"access_token": "test-token"})
 
-    operation = schemathesis.openapi.from_url(app_runner.openapi_url(app))["/data"]["GET"]
+    operation = ctx.openapi.load_app_schema(app)["/data"]["GET"]
     provider = _login_provider(clock)
     context = AuthContext(operation=operation, app=None)
     case = operation.Case()
@@ -136,8 +136,8 @@ def test_fetch_breaker_retries_once_the_endpoint_recovers(ctx, app_runner):
     assert provider.get(case, context) == "test-token"
 
 
-def test_fetch_breaker_probes_at_most_once_per_cooldown(ctx, app_runner):
-    app = ctx.openapi.make_flask_app({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
+def test_fetch_breaker_probes_at_most_once_per_cooldown(ctx):
+    app = ctx.openapi.make_flask_app({"/data": {"get": {}}})
     attempts = {"n": 0}
     clock = {"value": 0.0}
 
@@ -146,7 +146,7 @@ def test_fetch_breaker_probes_at_most_once_per_cooldown(ctx, app_runner):
         attempts["n"] += 1
         return jsonify({"error": "down"}), 503
 
-    operation = schemathesis.openapi.from_url(app_runner.openapi_url(app))["/data"]["GET"]
+    operation = ctx.openapi.load_app_schema(app)["/data"]["GET"]
     provider = _login_provider(clock)
     context = AuthContext(operation=operation, app=None)
     case = operation.Case()
@@ -162,8 +162,8 @@ def test_fetch_breaker_probes_at_most_once_per_cooldown(ctx, app_runner):
 
 
 # A test that changes the login password does not end the session the API already issued.
-def test_failed_scheduled_refresh_keeps_last_credentials(ctx, app_runner):
-    app = ctx.openapi.make_flask_app({"/data": {"get": {"responses": {"200": {"description": "OK"}}}}})
+def test_failed_scheduled_refresh_keeps_last_credentials(ctx):
+    app = ctx.openapi.make_flask_app({"/data": {"get": {}}})
     logins = {"n": 0}
     clock = {"value": 0.0}
 
@@ -180,7 +180,7 @@ def test_failed_scheduled_refresh_keeps_last_credentials(ctx, app_runner):
             return jsonify({"result": "ok"})
         return jsonify({"error": "unauthorized"}), 401
 
-    operation = schemathesis.openapi.from_url(app_runner.openapi_url(app))["/data"]["GET"]
+    operation = ctx.openapi.load_app_schema(app)["/data"]["GET"]
     provider = _login_provider(clock)
     context = AuthContext(operation=operation, app=None)
     provider.get(operation.Case(), context)

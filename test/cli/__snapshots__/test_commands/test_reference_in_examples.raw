@@ -26,7 +26,7 @@ __________________________________ POST /test __________________________________
 - ST103 Undocumented status code
 
     Received: 404
-    Documented:
+    Documented: 200
 
 [404] Not Found:
 

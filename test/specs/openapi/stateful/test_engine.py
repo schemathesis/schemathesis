@@ -549,17 +549,15 @@ def test_operation_without_generatable_data_is_reported_by_name(
                 "get": {
                     "operationId": "getUser",
                     "parameters": _by_id("userId"),
-                    "responses": {"200": {"description": "OK"}},
                 },
                 "put": {
                     "operationId": "updateUser",
                     "parameters": _by_id("userId"),
                     **update_user,
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
             "/items": {"post": {**create_item, "responses": _created({})}},
-            "/items/{itemId}": {"get": {"parameters": _by_id("itemId"), "responses": {"200": {"description": "OK"}}}},
+            "/items/{itemId}": {"get": {"parameters": _by_id("itemId")}},
         }
     )
 
@@ -998,7 +996,6 @@ def test_transition_count_follows_chained_response_references(ctx):
                 "get": {
                     "operationId": "getUser",
                     "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         },
@@ -1265,7 +1262,6 @@ def test_reproduce_chain_renders_each_step_with_its_own_headers(ctx, app_runner,
                         },
                         media_type="multipart/form-data",
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -1320,9 +1316,7 @@ def test_reproduce_chain_renders_each_step_with_its_own_headers(ctx, app_runner,
     ],
     ids=["no-creation-evidence", "location-header", "created-status"],
 )
-def test_ensure_resource_availability_after_own_path_post(
-    ctx, app_runner, stop_event, status_code, with_location, expected
-):
+def test_ensure_resource_availability_after_own_path_post(ctx, stop_event, status_code, with_location, expected):
     app = ctx.openapi.make_flask_app(
         {
             "/users/{userId}": {
@@ -1363,7 +1357,7 @@ def test_ensure_resource_availability_after_own_path_post(
             "generation": {"mode": "positive", "max-examples": 40, "database": "none"},
         }
     )
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app), config=config)
+    schema = ctx.openapi.load_app_schema(app, config=config)
     result = collect_result(
         stateful.execute(
             engine=EngineContext(schema=schema, stop_event=stop_event),
@@ -1375,7 +1369,7 @@ def test_ensure_resource_availability_after_own_path_post(
 
 
 # A resource removed by a POST is as gone as one removed by DELETE; the follow-up 404 explains itself.
-def test_removal_by_non_delete_verb_suppresses_resource_availability(ctx, app_runner, stop_event):
+def test_removal_by_non_delete_verb_suppresses_resource_availability(ctx, stop_event):
     app = ctx.openapi.make_flask_app(
         {
             "/users": {
@@ -1441,7 +1435,7 @@ def test_removal_by_non_delete_verb_suppresses_resource_availability(ctx, app_ru
             "generation": {"mode": "positive", "max-examples": 40, "database": "none"},
         }
     )
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app), config=config)
+    schema = ctx.openapi.load_app_schema(app, config=config)
     result = collect_result(
         stateful.execute(
             engine=EngineContext(schema=schema, stop_event=stop_event),
@@ -1478,7 +1472,7 @@ CHILD_IDS_WITH_REASON_BODY = {
     ],
     ids=["generated-body", "generated-array-body", "partially-linked-body", "linked-body"],
 )
-def test_ensure_resource_availability_with_request_body(ctx, app_runner, stop_event, body_schema, link_body, expected):
+def test_ensure_resource_availability_with_request_body(ctx, stop_event, body_schema, link_body, expected):
     link = {"operationId": "deleteChildren", "parameters": {"parentId": "$response.body#/id"}}
     if link_body is not None:
         link["requestBody"] = link_body
@@ -1531,7 +1525,7 @@ def test_ensure_resource_availability_with_request_body(ctx, app_runner, stop_ev
             "phases": {"stateful": {"inference": {"algorithms": []}}},
         }
     )
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app), config=config)
+    schema = ctx.openapi.load_app_schema(app, config=config)
     result = collect_result(
         stateful.execute(
             engine=EngineContext(schema=schema, stop_event=stop_event),
@@ -1543,7 +1537,7 @@ def test_ensure_resource_availability_with_request_body(ctx, app_runner, stop_ev
 
 
 @pytest.mark.parametrize("media_type", ["application/json", "application/x-www-form-urlencoded"])
-def test_inferred_body_link_sends_a_listed_value(ctx, app_runner, stop_event, media_type):
+def test_inferred_body_link_sends_a_listed_value(ctx, stop_event, media_type):
     language = {
         "type": "object",
         "properties": {"name": {"type": "string"}, "code": {"type": "string"}},
@@ -1556,7 +1550,6 @@ def test_inferred_body_link_sends_a_listed_value(ctx, app_runner, stop_event, me
             "/check": {
                 "post": {
                     "requestBody": ctx.openapi.request_body(check, media_type=media_type),
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -1576,7 +1569,7 @@ def test_inferred_body_link_sends_a_listed_value(ctx, app_runner, stop_event, me
     config = schemathesis.Config.from_dict(
         {"checks": {"enabled": False}, "generation": {"mode": "positive", "max-examples": 10, "database": "none"}}
     )
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app), config=config)
+    schema = ctx.openapi.load_app_schema(app, config=config)
     collect_result(
         stateful.execute(
             engine=EngineContext(schema=schema, stop_event=stop_event),
@@ -1587,7 +1580,7 @@ def test_inferred_body_link_sends_a_listed_value(ctx, app_runner, stop_event, me
     assert "planted-code" in sent
 
 
-def test_inferred_form_body_link_sends_credentials_from_unique_producer(ctx, app_runner, stop_event):
+def test_inferred_form_body_link_sends_credentials_from_unique_producer(ctx, stop_event):
     application = {
         "type": "object",
         "properties": {
@@ -1627,7 +1620,6 @@ def test_inferred_form_body_link_sends_credentials_from_unique_producer(ctx, app
                         {"$ref": "#/components/schemas/OAuth2TokenRequest"},
                         media_type="application/x-www-form-urlencoded",
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         },
@@ -1654,7 +1646,7 @@ def test_inferred_form_body_link_sends_credentials_from_unique_producer(ctx, app
     config = schemathesis.Config.from_dict(
         {"checks": {"enabled": False}, "generation": {"mode": "positive", "max-examples": 10, "database": "none"}}
     )
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app), config=config)
+    schema = ctx.openapi.load_app_schema(app, config=config)
     collect_result(
         stateful.execute(
             engine=EngineContext(schema=schema, stop_event=stop_event),
@@ -1697,7 +1689,6 @@ def test_suites_start_from_different_roots(ctx, app_runner, stop_event):
                 "get": {
                     "operationId": "getItem",
                     "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }

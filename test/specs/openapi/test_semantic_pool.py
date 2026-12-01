@@ -1035,7 +1035,6 @@ def test_overlay_substitution_into_header_filtered_before_transport(ctx, cli):
             "/api/target": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("header", "X-Tag", {"type": "string", "minLength": 1})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -1485,7 +1484,6 @@ def test_strategy_caching_disabled_for_captured_variant_consumer(ctx):
             "/users/{id}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }

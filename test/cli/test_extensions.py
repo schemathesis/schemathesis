@@ -280,7 +280,6 @@ def _code_app(ctx, seen):
             "/check": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "code", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -343,7 +342,6 @@ def test_suggested_value_exposes_a_failure(ctx, cli, snapshot_cli):
             "/check": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "code", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }

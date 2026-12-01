@@ -42,10 +42,6 @@ from test.utils import EventStream
 IS_PYPY = platform.python_implementation() == "PyPy"
 
 
-def execute(schema, **options) -> EventStream:
-    return EventStream(schema, **options).execute()
-
-
 def _api_requests(api):
     return [request for request in api.requests if request.path.startswith("/api/")]
 
@@ -162,7 +158,7 @@ def test_asgi_interactions():
 
 
 def test_wsgi_interactions(ctx):
-    app = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/users": {"get": {}}})
     received = []
 
     @app.route("/users")
@@ -179,8 +175,7 @@ def test_wsgi_interactions(ctx):
 
 
 def test_empty_response_interaction(ctx):
-    api = ctx.openapi.serve(basic.empty())
-    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema = ctx.openapi.load_app_schema(basic.empty())
     # The endpoint answers 204 with no content.
     stream = EventStream(schema).execute()
     interactions = _scenario_interactions(stream)
@@ -192,7 +187,7 @@ def test_empty_response_interaction(ctx):
 LARGE_RESPONSE_BODY = json.dumps({"padding": "x" * 2000, "marker": "tail"}).encode()
 
 
-def _large_response_schema(ctx, app_runner):
+def _large_response_schema(ctx):
     app = ctx.openapi.make_flask_app(
         {
             "/api/large": {
@@ -215,11 +210,11 @@ def _large_response_schema(ctx, app_runner):
     def large():
         return flask.Response(LARGE_RESPONSE_BODY, content_type="application/json")
 
-    return schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    return ctx.openapi.load_app_schema(app)
 
 
-def test_checks_see_full_body_when_recorded_copy_is_truncated(ctx, app_runner):
-    schema = _large_response_schema(ctx, app_runner)
+def test_checks_see_full_body_when_recorded_copy_is_truncated(ctx):
+    schema = _large_response_schema(ctx)
     schema.config.output.truncation.max_recorded_payload_size = 64
     stream = EventStream(
         schema, checks=[response_schema_conformance], phases=[PhaseName.FUZZING], max_examples=1
@@ -232,8 +227,8 @@ def test_checks_see_full_body_when_recorded_copy_is_truncated(ctx, app_runner):
     assert (response.content, response.body_size) == (LARGE_RESPONSE_BODY[:64], len(LARGE_RESPONSE_BODY))
 
 
-def test_response_under_recorded_payload_limit_is_kept_intact(ctx, app_runner):
-    schema = _large_response_schema(ctx, app_runner)
+def test_response_under_recorded_payload_limit_is_kept_intact(ctx):
+    schema = _large_response_schema(ctx)
     schema.config.output.truncation.max_recorded_payload_size = len(LARGE_RESPONSE_BODY) + 1
     stream = EventStream(
         schema, checks=[response_schema_conformance], phases=[PhaseName.FUZZING], max_examples=1
@@ -244,8 +239,7 @@ def test_response_under_recorded_payload_limit_is_kept_intact(ctx, app_runner):
 
 
 def test_empty_string_response_interaction(ctx):
-    api = ctx.openapi.serve(basic.empty_string())
-    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema = ctx.openapi.load_app_schema(basic.empty_string())
     stream = EventStream(schema).execute()
     interactions = _scenario_interactions(stream)
     for interaction in interactions:
@@ -256,7 +250,7 @@ def test_empty_string_response_interaction(ctx):
 def test_auth(ctx):
     api = ctx.openapi.apps.success_and_failure()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    execute(schema, auth=("test", "test"))
+    EventStream(schema, auth=("test", "test")).execute()
 
     api_calls = _api_requests(api)
     assert sorted({r.path for r in api_calls}) == ["/api/failure", "/api/success"]
@@ -270,7 +264,7 @@ def test_base_url(ctx, converter):
     base_url = converter(api.base_url)
     schema = schemathesis.openapi.from_url(api.schema_url)
     schema.config.update(base_url=base_url)
-    execute(schema)
+    EventStream(schema).execute()
 
     api_calls = _api_requests(api)
     assert sorted({r.path for r in api_calls}) == ["/api/failure", "/api/success"]
@@ -286,12 +280,13 @@ def test_root_url():
     def empty():
         return {}
 
+    @schemathesis.check
     def check(ctx, response, case):
         assert case.as_transport_kwargs()["url"] == "/"
         assert response.status_code == 200
 
     schema = schemathesis.openapi.from_asgi("/openapi.json", app=app)
-    stream = execute(schema, checks=(check,))
+    stream = EventStream(schema, checks=(check,)).execute()
     stream.assert_no_failures()
 
 
@@ -299,7 +294,7 @@ def test_execute_with_headers(ctx):
     api = ctx.openapi.apps.success_and_failure()
     schema = schemathesis.openapi.from_url(api.schema_url)
     headers = {"Authorization": "Bearer 123"}
-    execute(schema, headers=headers)
+    EventStream(schema, headers=headers).execute()
 
     api_calls = _api_requests(api)
     assert sorted({r.path for r in api_calls}) == ["/api/failure", "/api/success"]
@@ -310,7 +305,7 @@ def test_execute_with_headers(ctx):
 def test_execute_filter_endpoint(ctx):
     api = ctx.openapi.apps.success_and_failure()
     schema = schemathesis.openapi.from_url(api.schema_url).include(path_regex="success")
-    execute(schema)
+    EventStream(schema).execute()
 
     api_calls = _api_requests(api)
     assert [(r.method, r.path) for r in api_calls] == [("GET", "/api/success")]
@@ -320,7 +315,7 @@ def test_execute_filter_method(ctx):
     api = ctx.openapi.apps.success_and_failure()
     schema = schemathesis.openapi.from_url(api.schema_url).include(method="POST")
     # The app defines no POST operations.
-    execute(schema)
+    EventStream(schema).execute()
     assert _api_requests(api) == []
 
 
@@ -328,16 +323,20 @@ def test_form_data(ctx):
     api = ctx.openapi.apps.multipart()
     schema = schemathesis.openapi.from_url(api.schema_url)
 
+    @schemathesis.check
     def is_ok(ctx, response, case):
         assert response.status_code == 200
 
+    @schemathesis.check
     def check_content(ctx, response, case):
         data = response.json()
         assert isinstance(data["key"], str)
         assert data["value"].lstrip("-").isdigit()
 
     # `formData` parameters must not get a 415 Unsupported Media Type.
-    stream = execute(schema, checks=(is_ok, check_content), max_examples=3)
+    stream = EventStream(
+        schema, checks=(is_ok, check_content), max_examples=3, modes=[GenerationMode.POSITIVE]
+    ).execute()
     stream.assert_no_errors()
     stream.assert_no_failures()
     multipart_requests = api.calls_to("/api/multipart", method="POST")
@@ -349,6 +348,7 @@ def test_headers_override(ctx):
     api = ctx.openapi.apps.headers()
     schema = schemathesis.openapi.from_url(api.schema_url)
 
+    @schemathesis.check
     def check_headers(ctx, response, case):
         data = response.json()
         assert data["X-Token"] == "test"
@@ -398,17 +398,16 @@ def test_unknown_content_type(ctx):
 
 def test_known_content_type(ctx):
     api = ctx.openapi.apps.success()
-    stream = execute(
+    stream = EventStream(
         schemathesis.openapi.from_url(api.schema_url),
         checks=(content_type_conformance,),
         max_examples=1,
-    )
+    ).execute()
     stream.assert_no_failures()
 
 
 def test_response_conformance_invalid(ctx):
-    api = ctx.openapi.serve(basic.invalid_response())
-    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema = ctx.openapi.load_app_schema(basic.invalid_response())
     stream = EventStream(
         schema, checks=(response_schema_conformance,), max_examples=1, phases=[PhaseName.FUZZING]
     ).execute()
@@ -454,21 +453,20 @@ Value:
 
 def test_response_conformance_valid(ctx):
     api = ctx.openapi.apps.success()
-    stream = execute(
+    stream = EventStream(
         schemathesis.openapi.from_url(api.schema_url), checks=(response_schema_conformance,), max_examples=1
-    )
+    ).execute()
     stream.assert_no_failures()
     stream.assert_no_errors()
 
 
 def test_response_conformance_recursive_valid(ctx):
-    api = ctx.openapi.serve(basic.recursive())
-    schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(
+    schema = ctx.openapi.load_app_schema(basic.recursive())
+    stream = EventStream(
         schema,
         checks=(response_schema_conformance,),
         max_examples=1,
-    )
+    ).execute()
     stream.assert_no_failures()
     stream.assert_no_errors()
 
@@ -476,11 +474,11 @@ def test_response_conformance_recursive_valid(ctx):
 def test_response_conformance_text(ctx):
     api = ctx.openapi.apps.text()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(
+    stream = EventStream(
         schema,
         checks=(response_schema_conformance,),
         max_examples=1,
-    )
+    ).execute()
     # The check skips responses that are not `application/json`.
     stream.assert_no_failures()
     stream.assert_no_errors()
@@ -525,23 +523,22 @@ def test_path_parameters_encoding(ctx):
     api = ctx.openapi.apps.path_variable()
     schema = schemathesis.openapi.from_url(api.schema_url)
     # WSGI and ASGI apps decode %2F as / and return 404.
-    stream = execute(
+    stream = EventStream(
         schema,
         checks=(status_code_conformance,),
         deterministic=True,
-    )
+    ).execute()
     # Every path parameter is sent quoted.
     stream.assert_no_errors()
     stream.assert_no_failures()
 
 
-def test_path_enum_value_with_slash_is_sent_encoded(ctx, app_runner):
+def test_path_enum_value_with_slash_is_sent_encoded(ctx):
     app = ctx.openapi.make_flask_app(
         {
             "/items/{item}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "item", {"type": "string", "enum": ["a/b"]})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -552,8 +549,8 @@ def test_path_enum_value_with_slash_is_sent_encoded(ctx, app_runner):
     def capture():
         raw_paths.append(flask.request.environ["RAW_URI"])
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
-    stream = execute(schema, phases=[PhaseName.FUZZING], max_examples=1, modes=[GenerationMode.POSITIVE])
+    schema = ctx.openapi.load_app_schema(app)
+    stream = EventStream(schema, phases=[PhaseName.FUZZING], max_examples=1, modes=[GenerationMode.POSITIVE]).execute()
     stream.assert_no_errors()
     assert {path for path in raw_paths if path.startswith("/items/")} == {"/items/a%2Fb"}
 
@@ -562,7 +559,7 @@ def test_exceptions(ctx):
     api = ctx.openapi.apps.slow()
     schema = schemathesis.openapi.from_url(api.schema_url)
     schema.config.update(base_url="http://127.0.0.1:1/")
-    stream = execute(schema)
+    stream = EventStream(schema).execute()
     assert any(event.status == Status.ERROR for event in stream.find_all(events.ScenarioFinished))
 
 
@@ -576,7 +573,7 @@ def test_internal_exceptions(ctx):
     def before_call(context, case, kwargs):
         raise ValueError
 
-    stream = execute(schema, max_examples=3)
+    stream = EventStream(schema, max_examples=3).execute()
     stream.assert_errors()
     assert [(type(error.value), type(error.value.__cause__)) for error in stream.find_all(events.NonFatalError)] == [
         (HookExecutionError, ValueError)
@@ -592,13 +589,13 @@ def test_behavior_source_added_again_on_the_next_run(ctx):
         context.add_behavior_source("branch", limit=8, features=lambda case, response: ["seen"])
 
     for _ in range(2):
-        stream = execute(schema, max_examples=1)
+        stream = EventStream(schema, max_examples=1).execute()
         stream.assert_no_errors()
         summary = stream.find(events.EngineFinished).payload
         assert summary.behaviors["GET /api/success"].sources["hooks:branch"].distinct == 1
 
 
-def test_positive_data_acceptance_multipart_binary(ctx, app_runner):
+def test_positive_data_acceptance_multipart_binary(ctx):
     # `format: binary` fields hold raw bytes the JSON Schema validator cannot accept.
     app = ctx.openapi.make_flask_app(
         {
@@ -632,7 +629,7 @@ def test_positive_data_acceptance_multipart_binary(ctx, app_runner):
             return flask.jsonify({"error": "Unexpected fields"}), 422
         return flask.jsonify({"ok": True}), 200
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     stream = EventStream(
         schema,
         checks=[positive_data_acceptance],
@@ -678,7 +675,7 @@ def test_fuzzing_phase_failure_requires_a_surfaced_failure(ctx):
 def test_payload_explicit_example(ctx):
     api = ctx.openapi.apps.payload()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(schema)
+    stream = EventStream(schema).execute()
     stream.assert_no_errors()
     stream.assert_no_failures()
 
@@ -723,11 +720,11 @@ def test_explicit_examples_from_response(ctx):
 def test_explicit_example_disable(ctx):
     api = ctx.openapi.apps.payload()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(
+    stream = EventStream(
         schema,
         max_examples=1,
         phases=[PhaseName.FUZZING],
-    )
+    ).execute()
     stream.assert_no_errors()
     stream.assert_no_failures()
     payload_requests = api.calls_to("/api/payload", method="POST")
@@ -741,20 +738,20 @@ def test_plain_text_body(ctx):
     schema = schemathesis.openapi.from_url(api.schema_url)
 
     # A text/plain body is sent verbatim.
+    @schemathesis.check
     def check_content(ctx, response, case):
         data = response.content
         assert case.body.encode("utf8") == data
 
-    stream = execute(schema, checks=(check_content,), max_examples=3)
+    stream = EventStream(schema, checks=(check_content,), max_examples=3, modes=[GenerationMode.POSITIVE]).execute()
     stream.assert_no_errors()
     stream.assert_no_failures()
 
 
 def test_invalid_path_parameter(ctx):
-    api = ctx.openapi.serve(basic.invalid_path_parameter())
     # The schema marks a path parameter as optional; Schemathesis treats it as required.
-    schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(schema, max_examples=3)
+    schema = ctx.openapi.load_app_schema(basic.invalid_path_parameter())
+    stream = EventStream(schema, max_examples=3).execute()
     stream.assert_no_errors()
 
 
@@ -791,7 +788,6 @@ def test_identical_schema_errors_across_generation_modes_reported_once(ctx):
             "/items": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "q", {"type": "integer", "maximum": "x"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -813,7 +809,7 @@ def test_identical_schema_errors_across_generation_modes_reported_once(ctx):
 def test_max_failures(ctx):
     api = ctx.openapi.apps.failure_multiple_failures_unsatisfiable()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(schema, max_failures=2, phases=[PhaseName.FUZZING])
+    stream = EventStream(schema, max_failures=2, phases=[PhaseName.FUZZING]).execute()
     assert stream.failures_count <= 2
     errors = stream.find_all(events.NonFatalError)
     assert stream.failures_count + len(errors) == 2
@@ -824,7 +820,7 @@ def test_max_time(ctx):
     # A path parameter keeps generation from exhausting early, so the clock ends the phase.
     api = ctx.openapi.apps.path_variable()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(schema, max_time=1, max_examples=2000, phases=[PhaseName.FUZZING])
+    stream = EventStream(schema, max_time=1, max_examples=2000, phases=[PhaseName.FUZZING]).execute()
     assert stream.finished.stop_reason == StopReason.MAX_TIME
 
 
@@ -838,7 +834,7 @@ def test_max_time_ends_once_unique_inputs_run_out(ctx, unique_inputs, stop_reaso
     api = ctx.openapi.apps.success()
     schema = schemathesis.openapi.from_url(api.schema_url)
     schema.config.generation.update(unique_inputs=unique_inputs)
-    stream = execute(schema, max_time=2, max_examples=10, phases=[PhaseName.FUZZING])
+    stream = EventStream(schema, max_time=2, max_examples=10, phases=[PhaseName.FUZZING]).execute()
 
     assert stream.finished.stop_reason == stop_reason
 
@@ -850,9 +846,11 @@ def test_max_time_reaches_every_operation(ctx, workers):
     schema = schemathesis.openapi.from_url(api.schema_url)
     # Work before an operation's first case cannot be interrupted, so scale the budget to the runner's speed.
     started = time.monotonic()
-    execute(schema, max_examples=1, workers=workers, phases=[PhaseName.FUZZING])
+    EventStream(schema, max_examples=1, workers=workers, phases=[PhaseName.FUZZING]).execute()
     max_time = max(3, math.ceil(3 * (time.monotonic() - started)))
-    stream = execute(schema, max_time=max_time, max_examples=2000, workers=workers, phases=[PhaseName.FUZZING])
+    stream = EventStream(
+        schema, max_time=max_time, max_examples=2000, workers=workers, phases=[PhaseName.FUZZING]
+    ).execute()
     tested = {event.label for event in stream.find_all(events.ScenarioFinished)}
     assert tested == {"POST /users/", "GET /users/{user_id}", "PATCH /users/{user_id}"}
 
@@ -873,13 +871,12 @@ def test_max_time_repeats_stateful_phase_where_no_checks_ran(ctx):
     assert started == [None, None]
 
 
-def _authorization_header_schema(ctx, app_runner):
+def _authorization_header_schema(ctx):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
                     "parameters": [ctx.openapi.parameter("header", "authorization", {"type": "string"}, required=None)],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -889,13 +886,13 @@ def _authorization_header_schema(ctx, app_runner):
     def items():
         return flask.jsonify({})
 
-    return schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    return ctx.openapi.load_app_schema(app)
 
 
 def _fuzzing_cycles(schema, **options):
-    stream = execute(
+    stream = EventStream(
         schema, max_examples=10, max_time=2, modes=[GenerationMode.POSITIVE], phases=[PhaseName.FUZZING], **options
-    )
+    ).execute()
     # A cycle that holds the operation back sends nothing by design.
     cycles = [
         len(event.recorder.interactions)
@@ -908,9 +905,9 @@ def _fuzzing_cycles(schema, **options):
 
 
 @pytest.mark.parametrize("auth_kind", ["basic", "hook"])
-def test_header_set_by_auth_is_not_generated_in_later_cycles(ctx, app_runner, auth_kind):
+def test_header_set_by_auth_is_not_generated_in_later_cycles(ctx, auth_kind):
     # Configured auth replaces the generated value, so drawing it repeats one request until max examples.
-    schema = _authorization_header_schema(ctx, app_runner)
+    schema = _authorization_header_schema(ctx)
     if auth_kind == "hook":
 
         @schema.auth()
@@ -925,8 +922,8 @@ def test_header_set_by_auth_is_not_generated_in_later_cycles(ctx, app_runner, au
     assert set(_fuzzing_cycles(schema, auth=("user", "pass") if auth_kind == "basic" else None)) == {1}
 
 
-def test_header_auth_sets_only_sometimes_is_still_generated(ctx, app_runner):
-    schema = _authorization_header_schema(ctx, app_runner)
+def test_header_auth_sets_only_sometimes_is_still_generated(ctx):
+    schema = _authorization_header_schema(ctx)
 
     @schema.auth()
     class FallbackAuth:
@@ -944,7 +941,7 @@ def test_max_time_in_unit_phase_is_not_an_interrupt(ctx):
     # Hitting the time limit is not the user pressing Ctrl-C.
     api = ctx.openapi.apps.users_crud()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(schema, max_time=1, max_examples=2000, phases=[PhaseName.FUZZING])
+    stream = EventStream(schema, max_time=1, max_examples=2000, phases=[PhaseName.FUZZING]).execute()
     assert stream.finished.stop_reason == StopReason.MAX_TIME
     assert stream.find_all(events.Interrupted) == []
     fuzzing = stream.find(events.PhaseFinished, phase=lambda phase: phase.name == PhaseName.FUZZING)
@@ -955,7 +952,7 @@ def test_max_time_in_stateful_phase_is_not_an_interrupt(ctx):
     # Reaching the limit is a planned stop; reporting it as Ctrl-C would misattribute it to the user.
     api = ctx.openapi.apps.users_crud()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(schema, max_time=1, max_examples=2000, phases=[PhaseName.STATEFUL_TESTING])
+    stream = EventStream(schema, max_time=1, max_examples=2000, phases=[PhaseName.STATEFUL_TESTING]).execute()
     assert stream.finished.stop_reason == StopReason.MAX_TIME
     assert stream.find_all(events.Interrupted) == []
     stateful = stream.find(events.PhaseFinished, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING)
@@ -967,9 +964,9 @@ def test_stateful_cycles_release_their_state_machines(ctx):
     api = ctx.openapi.apps.users_crud()
     schema = schemathesis.openapi.from_url(api.schema_url)
     cycles = [
-        execute(schema, max_examples=1, phases=[PhaseName.STATEFUL_TESTING]).find(
-            events.PhaseFinished, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING
-        )
+        EventStream(schema, max_examples=1, phases=[PhaseName.STATEFUL_TESTING])
+        .execute()
+        .find(events.PhaseFinished, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING)
         for _ in range(2)
     ]
     gc.collect()
@@ -991,7 +988,7 @@ def test_max_time_keeps_operation_errors_visible(ctx):
     api = ctx.openapi.apps.users_crud()
     schema = schemathesis.openapi.from_url(api.schema_url)
     # More examples than fit in the time limit, so the clock ends the run.
-    stream = execute(schema, checks=[boom], max_time=1, max_examples=2000, phases=[PhaseName.FUZZING])
+    stream = EventStream(schema, checks=[boom], max_time=1, max_examples=2000, phases=[PhaseName.FUZZING]).execute()
     errored = {event.label for event in stream.find_all(events.NonFatalError)}
     passed = {event.label for event in stream.find_all(events.ScenarioFinished) if event.status == Status.SUCCESS}
     assert not errored & passed, errored & passed
@@ -1032,7 +1029,6 @@ def test_unsatisfiable_example(ctx, phases, expected, total_errors):
                         },
                         required=None,
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -1073,7 +1069,6 @@ def test_non_serializable_example(ctx, phases, expected):
                     "requestBody": ctx.openapi.request_body(
                         {"format": "base64", "type": "string"}, media_type="video/mp4", required=None
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -1100,7 +1095,6 @@ def test_invalid_header_in_example(ctx):
                             "example": "test\ntest",
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -1117,7 +1111,7 @@ def test_invalid_header_in_example(ctx):
 
 
 def test_connection_error(ctx):
-    schema = ctx.openapi.load_schema({"/success": {"post": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({"/success": {"post": {}}})
     schema.config.update(base_url="http://127.0.0.1:1")
     stream = EventStream(schema, max_examples=1).execute()
     stream.assert_errors()
@@ -1128,7 +1122,7 @@ def test_connection_error(ctx):
 
 
 @pytest.mark.parametrize("phase", [PhaseName.FUZZING, PhaseName.STATEFUL_TESTING], ids=["fuzzing", "stateful"])
-def test_notes_present_before_the_run_are_not_deleted(ctx, app_runner, phase):
+def test_notes_present_before_the_run_are_not_deleted(ctx, phase):
     note = {
         "type": "object",
         "properties": {"id": {"type": "integer"}, "text": {"type": "string"}},
@@ -1206,7 +1200,7 @@ def test_notes_present_before_the_run_are_not_deleted(ctx, app_runner, phase):
 
     # Small ids are reached by guessing only after a few dozen cases.
     EventStream(
-        schemathesis.openapi.from_url(app_runner.openapi_url(app)),
+        ctx.openapi.load_app_schema(app),
         phases=[phase],
         modes=[GenerationMode.POSITIVE],
         max_examples=60,
@@ -1218,14 +1212,14 @@ def test_notes_present_before_the_run_are_not_deleted(ctx, app_runner, phase):
 
 def test_reserved_characters_in_operation_name(ctx):
     # See GH-992
-    api = ctx.openapi.serve(basic.reserved())
-    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema = ctx.openapi.load_app_schema(basic.reserved())
 
+    @schemathesis.check
     def check(ctx, response, case):
         assert response.status_code == 200
 
     # The operation path contains `:`.
-    stream = execute(schema, checks=(check,))
+    stream = EventStream(schema, checks=(check,)).execute()
     stream.assert_no_errors()
     stream.assert_no_failures()
 
@@ -1253,7 +1247,6 @@ def test_hypothesis_errors_propagation(ctx):
                             },
                         },
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -1287,7 +1280,6 @@ def test_encoding_octet_stream(ctx):
                         },
                         media_type="application/octet-stream",
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -1387,7 +1379,7 @@ def test_run_from_a_background_thread(ctx):
     schema = schemathesis.openapi.from_url(api.schema_url)
     finished = []
     thread = threading.Thread(
-        target=lambda: finished.append(execute(schema, max_examples=1).find(events.EngineFinished))
+        target=lambda: finished.append(EventStream(schema, max_examples=1).execute().find(events.EngineFinished))
     )
     thread.start()
     thread.join(timeout=30)
@@ -1501,7 +1493,7 @@ def test_abandoned_event_stream_absorbs_interrupt_during_shutdown(ctx):
     ],
 )
 def test_malformed_path_template(ctx, path, expected):
-    schema = ctx.openapi.load_schema({path: {"get": {"responses": {"200": {"description": "OK"}}}}})
+    schema = ctx.openapi.load_schema({path: {"get": {}}})
     stream = EventStream(schema).execute()
     stream.assert_after_execution_status(Status.ERROR)
     assert str(stream.find(events.NonFatalError).value) == expected
@@ -1807,7 +1799,7 @@ def test_max_time_repeats_coverage_once_feedback_is_learned(ctx):
     # The pass itself teaches the parsers, so the operations it taught are worth generating again.
     api = ctx.openapi.apps.planted_bug()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(schema, max_time=5, max_examples=100_000, phases=[PhaseName.COVERAGE])
+    stream = EventStream(schema, max_time=5, max_examples=100_000, phases=[PhaseName.COVERAGE]).execute()
 
     assert _coverage_passes(stream) == 2
 
@@ -1816,16 +1808,15 @@ def test_max_time_keeps_coverage_single_pass_without_feedback(ctx):
     # Nothing was learned, so the pass is not repeated within the cycle.
     api = ctx.openapi.apps.users_crud()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(schema, max_time=5, max_examples=100_000, phases=[PhaseName.COVERAGE])
+    stream = EventStream(schema, max_time=5, max_examples=100_000, phases=[PhaseName.COVERAGE]).execute()
 
     assert _coverage_passes(stream) == 1
 
 
 def test_max_time_coverage_rerun_is_scoped_to_taught_operations(ctx):
     # An operation that taught nothing would regenerate identical cases, so the repeat skips it.
-    api = ctx.openapi.serve(error_feedback.planted_bug_with_quiet_operation())
-    schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(schema, max_time=5, max_examples=100_000, phases=[PhaseName.COVERAGE])
+    schema = ctx.openapi.load_app_schema(error_feedback.planted_bug_with_quiet_operation())
+    stream = EventStream(schema, max_time=5, max_examples=100_000, phases=[PhaseName.COVERAGE]).execute()
     passes: list[list[str]] = []
     for event in stream.events:
         if isinstance(event, events.PhaseStarted):
@@ -1844,14 +1835,14 @@ def test_max_time_coverage_rerun_reaches_what_feedback_unlocked(ctx):
     # The planted 500 sits behind a required-fields gate that only the parsed 400 bodies open.
     api = ctx.openapi.apps.planted_bug()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(
+    stream = EventStream(
         schema,
         max_time=5,
         # More examples than fit in the time limit, so the clock ends the run.
         max_examples=100_000,
         checks=(not_a_server_error,),
         phases=[PhaseName.COVERAGE],
-    )
+    ).execute()
 
     assert stream.find(events.ScenarioFinished, status=Status.FAILURE) is not None
 
@@ -1871,7 +1862,9 @@ def test_max_time_runs_coverage_cases_generated_before_the_slice_ran_out(ctx):
         return case
 
     schema.hook("map_case")(map_case)
-    stream = execute(schema, max_time=6, max_examples=100_000, phases=[PhaseName.COVERAGE, PhaseName.FUZZING])
+    stream = EventStream(
+        schema, max_time=6, max_examples=100_000, phases=[PhaseName.COVERAGE, PhaseName.FUZZING]
+    ).execute()
     finished = stream.find(events.ScenarioFinished, phase=PhaseName.COVERAGE)
 
     # On a slow machine the share runs out before the slow case, so compare against what was generated.
@@ -1882,30 +1875,28 @@ def test_max_time_skips_coverage_rerun_for_feedback_that_cannot_change_generatio
     # Learning that an operation needs auth teaches generation nothing, so no scoped repeat follows.
     api = ctx.openapi.apps.under_declared_security()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(schema, max_time=5, max_examples=100_000, phases=[PhaseName.COVERAGE])
+    stream = EventStream(schema, max_time=5, max_examples=100_000, phases=[PhaseName.COVERAGE]).execute()
 
     assert _coverage_passes(stream) == 1
 
 
 def test_max_time_skips_coverage_rerun_when_feedback_predates_the_pass(ctx):
     # The examples phase already taught the parsers, so no scoped repeat follows the two full passes.
-    api = ctx.openapi.serve(error_feedback.planted_bug_taught_by_examples())
-    schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(
+    schema = ctx.openapi.load_app_schema(error_feedback.planted_bug_taught_by_examples())
+    stream = EventStream(
         schema,
         max_time=5,
         max_examples=100_000,
         phases=[PhaseName.EXAMPLES, PhaseName.COVERAGE],
-    )
+    ).execute()
 
     assert _coverage_passes(stream) == 1
 
 
 def test_max_time_repeats_coverage_until_feedback_stops_arriving(ctx):
     # Satisfying the first constraint reveals a second one, which only another pass can act on.
-    api = ctx.openapi.serve(error_feedback.two_stage_planted_bug())
-    schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(schema, max_time=5, max_examples=100_000, phases=[PhaseName.COVERAGE])
+    schema = ctx.openapi.load_app_schema(error_feedback.two_stage_planted_bug())
+    stream = EventStream(schema, max_time=5, max_examples=100_000, phases=[PhaseName.COVERAGE]).execute()
 
     assert _coverage_passes(stream) >= 3
 
@@ -1926,7 +1917,9 @@ def _fuzzing_cycle_cases(stream) -> list[set[str]]:
 
 def _cases_per_fuzzing_cycle(api, seed):
     schema = schemathesis.openapi.from_url(api.schema_url)
-    return _fuzzing_cycle_cases(execute(schema, max_time=2, max_examples=20, seed=seed, phases=[PhaseName.FUZZING]))
+    return _fuzzing_cycle_cases(
+        EventStream(schema, max_time=2, max_examples=20, seed=seed, phases=[PhaseName.FUZZING]).execute()
+    )
 
 
 def test_max_time_cycles_do_not_repeat_the_same_cases(ctx):
@@ -1948,7 +1941,6 @@ def _keyed_items_app(ctx):
             "/items/{key}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "key", {"type": "string", "minLength": 1})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -1974,7 +1966,9 @@ def test_max_time_cycles_keep_exploring_an_operation_that_failed(ctx, app_runner
     schema.config.generation.update(
         database=str(tmp_path) if database else "none", deterministic=False, unique_inputs=unique_inputs
     )
-    cycles = _fuzzing_cycle_cases(execute(schema, max_time=2, max_examples=20, seed=1, phases=[PhaseName.FUZZING]))
+    cycles = _fuzzing_cycle_cases(
+        EventStream(schema, max_time=2, max_examples=20, seed=1, phases=[PhaseName.FUZZING]).execute()
+    )
 
     assert cycles[1] - cycles[0], f"cycle 2 sent nothing new: {cycles[1]}"
 
@@ -1995,14 +1989,14 @@ def test_max_time_cycles_keep_the_stored_failure_for_the_next_run(ctx, app_runne
         schema = schemathesis.openapi.from_url(url)
         # A derandomized run, as under the CI profile, ignores the database.
         schema.config.generation.update(database=str(tmp_path), deterministic=False)
-        execute(
+        EventStream(
             schema,
             max_time=2,
             max_examples=20,
             seed=1,
             phases=[PhaseName.FUZZING],
             headers={"X-Run": str(index)},
-        )
+        ).execute()
 
     # Run 1 stores its failure shrunk to the minimal failing key.
     assert runs[1][0] == "00"
@@ -2012,7 +2006,7 @@ def test_max_time_stops_cycling_when_a_cycle_runs_nothing(ctx):
     # Repeating a cycle that executes no scenario burns the budget emitting skips.
     api = ctx.openapi.apps.users_crud()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(schema, max_time=2, max_examples=5, phases=[PhaseName.EXAMPLES])
+    stream = EventStream(schema, max_time=2, max_examples=5, phases=[PhaseName.EXAMPLES]).execute()
     starts = stream.find_all(events.PhaseStarted, phase=lambda phase: phase.name == PhaseName.COVERAGE)
 
     assert len(starts) <= 1, len(starts)
@@ -2022,7 +2016,9 @@ def test_max_time_stops_reserving_for_a_phase_that_only_skips(ctx):
     # Holding budget back for a phase that never runs halves what fuzzing gets on every cycle.
     api = ctx.openapi.apps.success()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(schema, max_time=2, max_examples=100_000, phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING])
+    stream = EventStream(
+        schema, max_time=2, max_examples=100_000, phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING]
+    ).execute()
     stateful = [
         event for event in stream.find_all(events.PhaseFinished) if event.phase.name == PhaseName.STATEFUL_TESTING
     ]
@@ -2030,12 +2026,12 @@ def test_max_time_stops_reserving_for_a_phase_that_only_skips(ctx):
     assert [event.status for event in stateful].count(Status.SKIP) <= 1, len(stateful)
 
 
-def test_max_time_keeps_results_that_landed_as_the_budget_ran_out(ctx, app_runner):
+def test_max_time_keeps_results_that_landed_as_the_budget_ran_out(ctx):
     # Workers finish moments apart; the one that lands after the deadline is still work that happened.
     app = ctx.openapi.make_flask_app(
         {
-            "/first": {"get": {"responses": {"200": {"description": "OK"}}}},
-            "/second": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/first": {"get": {}},
+            "/second": {"get": {}},
         }
     )
 
@@ -2052,8 +2048,10 @@ def test_max_time_keeps_results_that_landed_as_the_budget_ran_out(ctx, app_runne
         time.sleep(2.6 if response.status_code == 500 else 2.2)
         assert response.status_code < 500
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
-    stream = execute(schema, checks=(slow_check,), max_time=2, max_examples=1, workers=2, phases=[PhaseName.FUZZING])
+    schema = ctx.openapi.load_app_schema(app)
+    stream = EventStream(
+        schema, checks=(slow_check,), max_time=2, max_examples=1, workers=2, phases=[PhaseName.FUZZING]
+    ).execute()
 
     assert {(event.label, event.status) for event in stream.find_all(events.ScenarioFinished)} == {
         ("GET /first", Status.SUCCESS),
@@ -2061,7 +2059,7 @@ def test_max_time_keeps_results_that_landed_as_the_budget_ran_out(ctx, app_runne
     }
 
 
-def test_max_time_stops_generating_once_the_budget_is_gone(ctx, app_runner):
+def test_max_time_stops_generating_once_the_budget_is_gone(ctx):
     # Enumerating an operation the run can no longer test costs the same time as testing it.
     app = ctx.openapi.make_flask_app(
         {
@@ -2070,7 +2068,6 @@ def test_max_time_stops_generating_once_the_budget_is_gone(ctx, app_runner):
                     "parameters": [
                         ctx.openapi.parameter("query", "kind", {"enum": [f"v{index}" for index in range(12000)]})
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -2080,18 +2077,17 @@ def test_max_time_stops_generating_once_the_budget_is_gone(ctx, app_runner):
     def wide():
         return "", 200
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     started = time.monotonic()
-    execute(schema, max_time=1, max_examples=1, phases=[PhaseName.COVERAGE])
+    EventStream(schema, max_time=1, max_examples=1, phases=[PhaseName.COVERAGE]).execute()
 
     assert time.monotonic() - started < 5.0
 
 
 def test_max_time_bounds_coverage_repeats_when_feedback_never_settles(ctx):
     # An API that never stops teaching would otherwise spend the whole budget on coverage.
-    api = ctx.openapi.serve(error_feedback.endlessly_novel_feedback())
-    schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(schema, max_time=1, max_examples=100_000, phases=[PhaseName.COVERAGE])
+    schema = ctx.openapi.load_app_schema(error_feedback.endlessly_novel_feedback())
+    stream = EventStream(schema, max_time=1, max_examples=100_000, phases=[PhaseName.COVERAGE]).execute()
 
     assert _coverage_passes(stream) <= 4
 
@@ -2100,7 +2096,7 @@ def test_max_failures_counts_a_repeated_failure_once(ctx):
     # Every cycle re-finds the same failure; only new ones may spend the limit.
     api = ctx.openapi.apps.failure()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(schema, max_time=2, max_examples=5, max_failures=3, phases=[PhaseName.FUZZING])
+    stream = EventStream(schema, max_time=2, max_examples=5, max_failures=3, phases=[PhaseName.FUZZING]).execute()
 
     assert stream.finished.stop_reason == StopReason.MAX_TIME
 
@@ -2114,13 +2110,13 @@ def test_user_interrupt_after_the_deadline_is_not_a_clean_finish(ctx):
 
     api = ctx.openapi.apps.success()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(
+    stream = EventStream(
         schema,
         checks=[interrupt_after_the_deadline],
         max_time=1,
         max_examples=5,
         phases=[PhaseName.FUZZING],
-    )
+    ).execute()
 
     assert stream.finished.stop_reason == StopReason.INTERRUPTED
 
@@ -2150,7 +2146,7 @@ INFERRABLE_LINK_PATHS = {
 }
 
 
-def test_max_time_reserves_for_stateful_when_links_are_only_inferred(ctx, app_runner):
+def test_max_time_reserves_for_stateful_when_links_are_only_inferred(ctx):
     # Inference runs when the phase starts, too late for the phases ahead of it to hold time back.
     app = ctx.openapi.make_flask_app(INFERRABLE_LINK_PATHS)
 
@@ -2162,14 +2158,14 @@ def test_max_time_reserves_for_stateful_when_links_are_only_inferred(ctx, app_ru
     def get_user(user_id):
         return flask.jsonify({"id": user_id})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
-    stream = execute(
+    schema = ctx.openapi.load_app_schema(app)
+    stream = EventStream(
         schema,
         max_time=3,
         max_examples=100_000,
         modes=[GenerationMode.POSITIVE],
         phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
-    )
+    ).execute()
 
     assert [event for event in stream.find_all(events.ScenarioFinished) if event.phase == PhaseName.STATEFUL_TESTING]
 
@@ -2179,7 +2175,7 @@ def test_max_time_reserves_for_stateful_when_links_are_only_inferred(ctx, app_ru
     [(["location-headers", "dependency-analysis"], 1), (["location-headers"], 1), (["dependency-analysis"], 0)],
     ids=["default", "location-headers", "dependency-analysis"],
 )
-def test_links_inferred_from_location_headers(ctx, app_runner, algorithms, expected):
+def test_links_inferred_from_location_headers(ctx, algorithms, expected):
     # The `Location` header of a created resource is the only hint that these two operations chain.
     app = ctx.openapi.make_flask_app(
         {
@@ -2187,7 +2183,6 @@ def test_links_inferred_from_location_headers(ctx, app_runner, algorithms, expec
             "/users/{userId}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -2202,19 +2197,19 @@ def test_links_inferred_from_location_headers(ctx, app_runner, algorithms, expec
         return flask.jsonify({"id": user_id})
 
     config = SchemathesisConfig.from_dict({"phases": {"stateful": {"inference": {"algorithms": algorithms}}}})
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app), config=config)
-    stream = execute(
+    schema = ctx.openapi.load_app_schema(app, config=config)
+    stream = EventStream(
         schema,
         max_examples=5,
         modes=[GenerationMode.POSITIVE],
         phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
-    )
+    ).execute()
     started = stream.find(events.PhaseStarted, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING)
 
     assert started.payload.inferred_transitions == expected
 
 
-def test_stateful_learns_links_from_its_own_location_headers(ctx, app_runner):
+def test_stateful_learns_links_from_its_own_location_headers(ctx):
     # Only a stateful step reaches an existing user, so only stateful responses carry the child `Location`.
     app = ctx.openapi.make_flask_app(
         {
@@ -2269,7 +2264,7 @@ def test_stateful_learns_links_from_its_own_location_headers(ctx, app_runner):
         served.append(child_ref)
         return flask.jsonify({})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     # Links appear only in a later pass; a generous budget fits slow runners and the run stops once they are used.
     stream = EventStream(
         schema, max_time=60, max_examples=10, modes=[GenerationMode.POSITIVE], phases=[PhaseName.STATEFUL_TESTING]
@@ -2310,7 +2305,7 @@ TEAM_ID = 982451653
         "malformed-content-type",
     ],
 )
-def test_links_inferred_from_urls_in_response_bodies(ctx, app_runner, body, status_code, content_type, expected):
+def test_links_inferred_from_urls_in_response_bodies(ctx, body, status_code, content_type, expected):
     # Hyperlinked APIs (e.g. DRF) expose identifiers only inside URLs in the body.
     app = ctx.openapi.make_flask_app(
         {
@@ -2318,7 +2313,6 @@ def test_links_inferred_from_urls_in_response_bodies(ctx, app_runner, body, stat
             "/teams/{pk}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "pk", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -2335,13 +2329,13 @@ def test_links_inferred_from_urls_in_response_bodies(ctx, app_runner, body, stat
         fetched.append(pk)
         return flask.jsonify({})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
-    stream = execute(
+    schema = ctx.openapi.load_app_schema(app)
+    stream = EventStream(
         schema,
         max_examples=5,
         modes=[GenerationMode.POSITIVE],
         phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
-    )
+    ).execute()
     started = stream.find(events.PhaseStarted, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING)
 
     assert (started.payload.inferred_transitions > 0, TEAM_ID in fetched, stream.find_all(events.NonFatalError)) == (
@@ -2351,19 +2345,17 @@ def test_links_inferred_from_urls_in_response_bodies(ctx, app_runner, body, stat
     )
 
 
-def test_links_inferred_from_urls_in_response_bodies_after_empty_pages(ctx, app_runner):
+def test_links_inferred_from_urls_in_response_bodies_after_empty_pages(ctx):
     app = ctx.openapi.make_flask_app(
         {
             "/teams": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "page", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/teams/{pk}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "pk", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -2383,14 +2375,14 @@ def test_links_inferred_from_urls_in_response_bodies_after_empty_pages(ctx, app_
         fetched.append(pk)
         return flask.jsonify({})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     # More than 10 examples because the operation must answer more than 20 times.
-    stream = execute(
+    stream = EventStream(
         schema,
         max_examples=25,
         modes=[GenerationMode.POSITIVE],
         phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
-    )
+    ).execute()
     started = stream.find(events.PhaseStarted, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING)
 
     assert (started.payload.inferred_transitions > 0, TEAM_ID in fetched) == (True, True)
@@ -2404,14 +2396,13 @@ def test_links_inferred_from_urls_in_response_bodies_after_empty_pages(ctx, app_
     ],
     ids=["location-header", "body-url"],
 )
-def test_links_inferred_for_path_parameters_with_non_identifier_names(ctx, app_runner, headers, body):
+def test_links_inferred_for_path_parameters_with_non_identifier_names(ctx, headers, body):
     app = ctx.openapi.make_flask_app(
         {
             "/teams": {"post": {"responses": {"201": {"description": "Created"}}}},
             "/teams/{team-id}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "team-id", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -2427,13 +2418,13 @@ def test_links_inferred_for_path_parameters_with_non_identifier_names(ctx, app_r
         fetched.append(team_id)
         return flask.jsonify({})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
-    stream = execute(
+    schema = ctx.openapi.load_app_schema(app)
+    stream = EventStream(
         schema,
         max_examples=5,
         modes=[GenerationMode.POSITIVE],
         phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
-    )
+    ).execute()
     started = stream.find(events.PhaseStarted, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING)
 
     assert (started.payload.inferred_transitions > 0, TEAM_ID in fetched, stream.find_all(events.FatalError)) == (
@@ -2443,7 +2434,7 @@ def test_links_inferred_for_path_parameters_with_non_identifier_names(ctx, app_r
     )
 
 
-def test_max_time_reserves_for_stateful_while_links_may_still_appear(ctx, app_runner):
+def test_max_time_reserves_for_stateful_while_links_may_still_appear(ctx):
     # Runtime-inferred links only show up once fuzzing has run, so the share has to be held before that.
     app = ctx.openapi.make_flask_app(
         {
@@ -2454,7 +2445,6 @@ def test_max_time_reserves_for_stateful_while_links_may_still_appear(ctx, app_ru
                         ctx.openapi.parameter("path", "userId", {"type": "integer"}),
                         ctx.openapi.parameter("query", "q", {"type": "string"}),
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -2468,19 +2458,19 @@ def test_max_time_reserves_for_stateful_while_links_may_still_appear(ctx, app_ru
     def get_user(user_id):
         return flask.jsonify({"id": user_id})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
-    stream = execute(
+    schema = ctx.openapi.load_app_schema(app)
+    stream = EventStream(
         schema,
         max_time=3,
         max_examples=100_000,
         modes=[GenerationMode.POSITIVE],
         phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
-    )
+    ).execute()
 
     assert [event for event in stream.find_all(events.ScenarioFinished) if event.phase == PhaseName.STATEFUL_TESTING]
 
 
-def test_max_time_stops_reserving_once_stateful_proves_idle(ctx, app_runner):
+def test_max_time_stops_reserving_once_stateful_proves_idle(ctx):
     # No link ever surfaces, so after one pass the share held for stateful is dead weight.
     app = ctx.openapi.make_flask_app(
         {
@@ -2491,7 +2481,6 @@ def test_max_time_stops_reserving_once_stateful_proves_idle(ctx, app_runner):
                         ctx.openapi.parameter("path", "userId", {"type": "integer"}),
                         ctx.openapi.parameter("query", "q", {"type": "string"}),
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -2505,21 +2494,21 @@ def test_max_time_stops_reserving_once_stateful_proves_idle(ctx, app_runner):
     def get_user(user_id):
         return flask.jsonify({"id": user_id})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
-    stream = execute(
+    schema = ctx.openapi.load_app_schema(app)
+    stream = EventStream(
         schema,
         max_time=3,
         # More examples than fit in the time limit, so the clock ends the run.
         max_examples=100_000,
         modes=[GenerationMode.POSITIVE],
         phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
-    )
+    ).execute()
     stateful = stream.find_all(events.PhaseStarted, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING)
 
     assert len(stateful) == 1, len(stateful)
 
 
-def test_max_time_stateful_suite_with_no_time_left_is_not_a_pass(ctx, app_runner):
+def test_max_time_stateful_suite_with_no_time_left_is_not_a_pass(ctx):
     # A retry that starts with the budget already gone issues no request, so it vouches for nothing.
     app = ctx.openapi.make_flask_app(linked_users())
     handlers.register_linked_users_create(app)
@@ -2535,15 +2524,15 @@ def test_max_time_stateful_suite_with_no_time_left_is_not_a_pass(ctx, app_runner
             time.sleep(2.5)
             raise AssertionError("Server error")
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
-    stream = execute(
+    schema = ctx.openapi.load_app_schema(app)
+    stream = EventStream(
         schema,
         checks=(slow_check,),
         max_time=2,
         max_examples=100_000,
         modes=[GenerationMode.POSITIVE],
         phases=[PhaseName.STATEFUL_TESTING],
-    )
+    ).execute()
 
     assert [event.status for event in stream.find_all(events.SuiteFinished)] == [Status.FAILURE, Status.SKIP]
 
@@ -2559,9 +2548,8 @@ def test_max_time_stateful_suite_with_no_time_left_is_not_a_pass(ctx, app_runner
     ids=["id-only-the-listing-carries", "undocumented-collection", "vocabulary-path-parameter"],
 )
 def test_planted_bug_behind_a_value_only_the_listing_carries(ctx, factory):
-    api = ctx.openapi.serve(factory())
-    schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = execute(
+    schema = ctx.openapi.load_app_schema(factory())
+    stream = EventStream(
         schema,
         max_time=6,
         # More examples than fit in the time limit, so only the planted failure or the clock ends the run.
@@ -2569,12 +2557,12 @@ def test_planted_bug_behind_a_value_only_the_listing_carries(ctx, factory):
         max_failures=1,
         checks=(not_a_server_error,),
         phases=[PhaseName.FUZZING],
-    )
+    ).execute()
 
     assert stream.find(events.ScenarioFinished, status=Status.FAILURE) is not None
 
 
-def test_operation_that_hung_in_earlier_phases_gets_a_shorter_timeout(ctx, app_runner):
+def test_operation_that_hung_in_earlier_phases_gets_a_shorter_timeout(ctx):
     app = ctx.openapi.make_flask_app(
         {
             "/hang": {
@@ -2582,7 +2570,6 @@ def test_operation_that_hung_in_earlier_phases_gets_a_shorter_timeout(ctx, app_r
                     "parameters": [
                         {"name": "q", "in": "query", "required": True, "schema": {"type": "integer"}, "example": 1}
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -2593,7 +2580,7 @@ def test_operation_that_hung_in_earlier_phases_gets_a_shorter_timeout(ctx, app_r
         time.sleep(2)
         return flask.jsonify({})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     stream = EventStream(
         schema,
         max_examples=1,
@@ -2627,7 +2614,6 @@ def test_fuzzing_does_not_copy_values_between_fields(ctx):
                             "additionalProperties": False,
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -2657,7 +2643,6 @@ def serve_items(ctx):
             "/items": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "key", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -2720,7 +2705,6 @@ def test_fuzzing_sends_values_suggested_after_responses_started_to_repeat(ctx):
             "/items": {
                 "get": {
                     "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "integer"}}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -2732,8 +2716,7 @@ def test_fuzzing_sends_values_suggested_after_responses_started_to_repeat(ctx):
             return flask.jsonify({"detail": "planted"}), 500
         return flask.jsonify({})
 
-    api = ctx.openapi.serve(app)
-    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema = ctx.openapi.load_app_schema(app)
     calls = []
 
     # Like an application reporting what it compared the input with, just before responses count as repeating.

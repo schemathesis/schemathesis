@@ -69,9 +69,7 @@ def test_(request, case):
 )
 def test_without_required(ctx, testdir, version, param):
     if version == "2.0":
-        schema = ctx.openapi.build_schema(
-            {"/users": {"post": {"parameters": [param], "responses": {"200": {"description": "OK"}}}}}, version="2.0"
-        )
+        schema = ctx.openapi.build_schema({"/users": {"post": {"parameters": [param]}}}, version="2.0")
         location = param["in"]
     else:
         path = {"responses": {"200": {"description": "OK"}}}

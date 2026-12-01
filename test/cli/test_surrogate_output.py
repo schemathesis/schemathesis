@@ -17,7 +17,7 @@ from schemathesis.cli.output import DEFAULT_INTERNAL_ERROR_MESSAGE
 )
 def test_lone_surrogate_in_check_message(cli, ctx, exception, prefix):
     # `response.json()` decodes the `\uXXXX` escape into a lone surrogate; the output must show it escaped, not crash.
-    app = ctx.openapi.make_flask_app({"/echo": {"post": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/echo": {"post": {}}})
 
     @app.route("/echo", methods=["POST"])
     def echo():

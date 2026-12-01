@@ -53,7 +53,7 @@ def test_after_run_failure_rendering(ctx, cli, snapshot_cli, ensure_reachability
 
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_extra_request_to_candidate_api(ctx, cli, app_runner, snapshot_cli):
-    app = ctx.openapi.make_flask_app({"/value": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/value": {"get": {}}})
 
     @app.route("/value")
     def old_value():

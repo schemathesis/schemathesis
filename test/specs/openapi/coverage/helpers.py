@@ -50,12 +50,12 @@ def build_schema(
     return ctx.openapi.build_schema({path: {method: operation}}, version=version, **kwargs)
 
 
-def load_schema(ctx, *args, **kwargs):
-    return schemathesis.openapi.from_dict(build_schema(ctx, *args, **kwargs))
+def build_operation(ctx, *args, path="/foo", method="post", **kwargs):
+    return schemathesis.openapi.from_dict(build_schema(ctx, *args, path=path, method=method, **kwargs))[path][method]
 
 
 def body_operation(ctx, body, *, path="/foo", method="post", **kwargs):
-    return load_schema(ctx, body=body, path=path, method=method, **kwargs)[path][method]
+    return build_operation(ctx, body=body, path=path, method=method, **kwargs)
 
 
 def run_test(operation, test, modes=ALL_MODES, generate_duplicate_query_parameters=None, unexpected_methods=None):

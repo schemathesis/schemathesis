@@ -29,7 +29,6 @@ def test_bad_charset_on_successful_response_does_not_crash(ctx, cli, snapshot_cl
                 "get": {
                     "operationId": "getItem",
                     "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }

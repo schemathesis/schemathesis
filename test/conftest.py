@@ -105,12 +105,9 @@ def open_api_3_schema_with_recoverable_errors(ctx):
         {
             "/foo": {"$ref": "#/components/UnknownMethods"},
             "/bar": {
-                "get": {
-                    "responses": {"200": {"description": "OK"}},
-                },
+                "get": {},
                 "post": {
                     "parameters": [{"$ref": "#/components/UnknownParameter"}],
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         }
@@ -124,7 +121,6 @@ def openapi_3_schema_with_invalid_security(ctx):
             "/data": {
                 "post": {
                     "requestBody": ctx.openapi.request_body({"type": "integer"}),
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
         },

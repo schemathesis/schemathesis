@@ -145,7 +145,6 @@ def test_unreachable_api_does_not_narrow_generation(ctx, unreachable_url):
             "/items/{name}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "name", {"type": "string", "enum": ["a\\b"]})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -221,7 +220,7 @@ def test_detect_unsafe_path_decoder_success(engine_ctx, null_byte_strict_url):
 
 # Ctrl-C lands while a probe waits for the base URL to respond.
 def test_ctrl_c(ctx, cli, snapshot_cli):
-    app = ctx.openapi.make_flask_app({"/api/success": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/api/success": {"get": {}}})
 
     @app.route("/")
     def root():

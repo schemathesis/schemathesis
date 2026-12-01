@@ -924,7 +924,7 @@ def test_endless_sse_stream_over_http(ctx, app_runner, timeout):
     _assert_cut_at_deadline(case, lambda: case.call(timeout=timeout))
 
 
-def test_silent_sse_stream_over_http(ctx, app_runner):
+def test_silent_sse_stream_over_http(ctx):
     app = ctx.openapi.make_flask_app(ENDLESS_STREAM_PATHS, version="3.2.0")
 
     @app.route("/sse")
@@ -936,7 +936,7 @@ def test_silent_sse_stream_over_http(ctx, app_runner):
 
         return Response(stream(), mimetype="text/event-stream")
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     case = schema["/sse"]["GET"].Case()
     _assert_cut_at_deadline(case, lambda: case.call(timeout=HTTP_STREAM_TIMEOUT))
 
@@ -971,10 +971,10 @@ def _dropped_sse_stream():
     ],
     ids=["dropped-connection", "undecodable-body"],
 )
-def test_broken_sse_stream_over_http(ctx, app_runner, respond, error):
+def test_broken_sse_stream_over_http(ctx, respond, error):
     app = ctx.openapi.make_flask_app(_sse_paths(SSE_VALUE_ITEM_SCHEMA), version="3.2.0")
     app.add_url_rule("/sse", "sse", respond)
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     with pytest.raises(error):
         schema["/sse"]["GET"].Case().call(timeout=5)
 

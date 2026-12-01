@@ -253,7 +253,7 @@ def test_second(case):
 def test_allure_report_written_via_xdist(testdir, tmp_path, ctx):
     api = ctx.openapi.apps.success()
     schema_dict = ctx.openapi.build_schema(
-        {"/users": {"get": {"tags": ["users", "readonly"], "responses": {"200": {"description": "OK"}}}}},
+        {"/users": {"get": {"tags": ["users", "readonly"]}}},
     )
     _make_allure_xdist_test(
         testdir,

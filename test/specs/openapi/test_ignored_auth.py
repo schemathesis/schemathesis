@@ -87,7 +87,7 @@ def _https_api_stalling_without_auth(ctx, app_runner):
     # Untrusted certificate: only unverified clients connect. Requests without auth stall, so only the
     # check's unauthenticated retries are slow.
     app = ctx.openapi.make_flask_app(
-        {"/api/ignored_auth": {"get": {"security": [{"basicAuth": []}], "responses": {"200": {"description": "OK"}}}}},
+        {"/api/ignored_auth": {"get": {"security": [{"basicAuth": []}]}}},
         components={"securitySchemes": {"basicAuth": {"type": "http", "scheme": "basic"}}},
     )
     received = []
@@ -469,7 +469,7 @@ def test_forbidden_response_counts_as_enforced_auth():
 @pytest.mark.hypothesis_nested
 def test_login_redirect_counts_as_enforced_auth(ctx):
     app = ctx.openapi.make_flask_app(
-        {"/me": {"get": {"security": [{"session": []}], "responses": {"200": {"description": "OK"}}}}},
+        {"/me": {"get": {"security": [{"session": []}]}}},
         components={"securitySchemes": {"session": {"type": "apiKey", "in": "cookie", "name": "session"}}},
     )
 
@@ -495,7 +495,7 @@ def test_login_redirect_counts_as_enforced_auth(ctx):
 
 
 @pytest.mark.hypothesis_nested
-def test_enforced_auth_is_probed_once_per_operation(ctx, app_runner):
+def test_enforced_auth_is_probed_once_per_operation(ctx):
     app = ctx.openapi.make_flask_app(
         {
             "/secured": {
@@ -518,7 +518,7 @@ def test_enforced_auth_is_probed_once_per_operation(ctx, app_runner):
             return jsonify({"detail": "Unauthorized"}), 401
         return jsonify({})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     queries = set()
 
     @run_given(case=schema["/secured"]["GET"].as_strategy(), max_examples=10)
@@ -558,7 +558,7 @@ OPENID_CONNECT_SCHEME = {
         ),
     ],
 )
-def test_configured_bearer_token_for_token_schemes(ctx, app_runner, scheme, security, enforces_auth, expected):
+def test_configured_bearer_token_for_token_schemes(ctx, scheme, security, enforces_auth, expected):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -579,7 +579,7 @@ def test_configured_bearer_token_for_token_schemes(ctx, app_runner, scheme, secu
             return jsonify({"detail": "Unauthorized"}), 401
         return jsonify([])
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     schema.config.auth = AuthConfig.from_dict({"openapi": {"token": {"bearer": "good-token"}}})
     failures = []
 
@@ -745,14 +745,12 @@ def test_stateful_in_cli_no_error(ctx, cli, with_error, snapshot_cli):
                 "get": {
                     "operationId": "valid",
                     "security": [{"basicAuth": []}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/ignored_auth": {
                 "get": {
                     "operationId": "ignored",
                     "security": [{"heisenAuth": []}],
-                    "responses": {"200": {"description": "OK"}},
                 },
             },
             "/users/": {

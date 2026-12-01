@@ -82,7 +82,6 @@ def test_stateful_failure_replays_the_chain(ctx, cli, tmp_path, pytester):
                 "get": {
                     "operationId": "getItem",
                     "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -129,7 +128,6 @@ def test_binary_body_round_trips(ctx, cli, tmp_path, pytester):
                     "requestBody": ctx.openapi.request_body(
                         {"type": "string", "format": "binary"}, media_type="application/octet-stream"
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -454,7 +452,7 @@ def test_fuzz_failure_becomes_passing_test(ctx, cli, tmp_path, pytester):
     ids=["nul-in-body", "non-ascii-path", "cr-in-path", "lf-in-path"],
 )
 def test_hostile_text_keeps_the_module_importable(ctx, cli, tmp_path, pytester, route, body):
-    app = ctx.openapi.make_flask_app({route: {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({route: {"get": {}}})
 
     @app.before_request
     def fail():
@@ -524,7 +522,7 @@ def test_transport_settings_are_replayed(ctx, cli, tmp_path, pytester, args, exp
 
 
 def test_network_error_is_not_rendered(ctx, cli, tmp_path):
-    app = ctx.openapi.make_flask_app({"/slow": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/slow": {"get": {}}})
 
     @app.route("/slow")
     def slow():

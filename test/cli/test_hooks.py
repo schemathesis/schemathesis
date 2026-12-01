@@ -78,7 +78,6 @@ def test_max_examples_option_wins_over_profile_from_hooks(ctx, cli, app_runner, 
             "/items": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "q", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -125,7 +124,6 @@ def test_hooks_module_literals_stay_out_of_generated_data(ctx, cli, app_runner):
                             "additionalProperties": False,
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         }
@@ -469,7 +467,7 @@ def teardown(context, schema):
 
 
 def _lifecycle_app(ctx, calls, *, interrupt=False):
-    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
 
     @app.route("/items")
     def items():

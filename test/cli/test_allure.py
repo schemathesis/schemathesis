@@ -57,7 +57,7 @@ def test_coverage_unspecified_method_in_reports(ctx, cli, tmp_path):
     # See GH-3699
     allure_dir = tmp_path / "allure-results"
     xml_path = tmp_path / "junit.xml"
-    app = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app = ctx.openapi.make_flask_app({"/users": {"get": {}}})
 
     @app.route("/users", methods=["GET", "DELETE", "POST", "PUT", "PATCH", "HEAD"])
     def users():

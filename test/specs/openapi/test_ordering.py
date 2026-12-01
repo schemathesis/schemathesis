@@ -17,16 +17,14 @@ def test_restful_heuristic_ordering(ctx):
         {
             "/users": {
                 "post": {"responses": {"201": {"description": "Created"}}},
-                "get": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
             },
             "/users/{id}": {
                 "get": {
                     "parameters": [_path_param()],
-                    "responses": {"200": {"description": "OK"}},
                 },
                 "patch": {
                     "parameters": [_path_param()],
-                    "responses": {"200": {"description": "OK"}},
                 },
                 "delete": {
                     "parameters": [_path_param()],
@@ -89,7 +87,6 @@ def test_dependency_layers_restful_order_within_layer(ctx):
             "/users/{userId}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "userId", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 },
                 "delete": {
                     "parameters": [ctx.openapi.parameter("path", "userId", {"type": "string"})],
@@ -99,7 +96,6 @@ def test_dependency_layers_restful_order_within_layer(ctx):
             "/items/{itemId}": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
@@ -140,7 +136,6 @@ def test_dependency_layers_with_links(ctx):
                 "get": {
                     "operationId": "getUser",
                     "parameters": [_path_param()],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
         }
