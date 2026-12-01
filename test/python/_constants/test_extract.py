@@ -22,6 +22,20 @@ def test_symlinked_third_party_module_is_not_local(tmp_path, monkeypatch):
     assert extract._is_local_module("thirdparty", str(symlinked_source)) is False
 
 
+def test_third_party_module_linked_from_package_cache_is_not_local(tmp_path, monkeypatch):
+    # Installers can symlink files from a package cache, so the link target lies outside site-packages.
+    cached_source = tmp_path / "cache" / "thirdparty" / "__init__.py"
+    cached_source.parent.mkdir(parents=True)
+    cached_source.touch()
+    root = tmp_path / "site-packages"
+    (root / "thirdparty").mkdir(parents=True)
+    installed_source = root / "thirdparty" / "__init__.py"
+    installed_source.symlink_to(cached_source)
+
+    monkeypatch.setattr(extract, "_THIRD_PARTY_ROOTS", (str(root),))
+    assert extract._is_local_module("thirdparty", str(installed_source)) is False
+
+
 def test_real_local_module_stays_local(tmp_path, monkeypatch):
     root = tmp_path / "site-packages"
     root.mkdir()

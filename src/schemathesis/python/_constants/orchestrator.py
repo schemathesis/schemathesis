@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
-import os
 import sys
 from collections.abc import Iterable
 from types import ModuleType
 from typing import TYPE_CHECKING
 
-from schemathesis.python._constants.extract import _THIRD_PARTY_ROOTS, extract_from_module, local_imports_of
+from schemathesis.python._constants.extract import (
+    _THIRD_PARTY_ROOTS,
+    _is_installed,
+    extract_from_module,
+    local_imports_of,
+)
 from schemathesis.python._constants.filter import is_kept
 from schemathesis.python._constants.pool import ConstantsPool, Origin
 from schemathesis.python._constants.registry import Source, SourceRegistry, default_registry
@@ -161,14 +165,8 @@ def _is_likely_user_package(name: str) -> bool:
         return False
     if spec is None:
         return False
-    origin = spec.origin or ""
-    if origin:
-        normalized = os.path.realpath(origin)
-        for root in _THIRD_PARTY_ROOTS:
-            if normalized.startswith(root + os.sep):
-                return False
     # No origin (namespace package): accept; the walker discovers its submodules.
-    return True
+    return not (spec.origin and _is_installed(spec.origin, _THIRD_PARTY_ROOTS))
 
 
 def _expand_with_local_imports(module_names: set[str]) -> set[str]:

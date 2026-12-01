@@ -29,10 +29,10 @@ def _third_party_roots() -> tuple[str, ...]:
     unique: list[str] = []
     seen: set[str] = set()
     for path in candidates:
-        normalized = os.path.realpath(path)
-        if normalized and normalized not in seen:
-            seen.add(normalized)
-            unique.append(normalized)
+        for normalized in (os.path.abspath(path), os.path.realpath(path)):
+            if normalized not in seen:
+                seen.add(normalized)
+                unique.append(normalized)
     return tuple(unique)
 
 
@@ -50,11 +50,18 @@ def _is_local_module(module_name: str, path: str) -> bool:
         # Built-in / C-extension: rely on name-based stdlib detection.
         top_level = module_name.partition(".")[0]
         return top_level not in sys.stdlib_module_names
-    normalized = os.path.realpath(path)
-    for root in _THIRD_PARTY_ROOTS:
-        if normalized.startswith(root + os.sep):
-            return False
-    return not (_STDLIB_PATH and normalized.startswith(_STDLIB_PATH + os.sep))
+    if _is_installed(path, _THIRD_PARTY_ROOTS):
+        return False
+    return not (_STDLIB_PATH and os.path.realpath(path).startswith(_STDLIB_PATH + os.sep))
+
+
+def _is_installed(path: str, roots: tuple[str, ...]) -> bool:
+    # An installer may link files from a package cache, so the location counts as well as the link target.
+    return any(
+        candidate.startswith(root + os.sep)
+        for candidate in (os.path.abspath(path), os.path.realpath(path))
+        for root in roots
+    )
 
 
 def local_imports_of(module_name: str) -> set[str]:
