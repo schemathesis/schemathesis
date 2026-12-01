@@ -108,6 +108,7 @@ class CoverageScenario(StrEnum):
     MALFORMED_CONTENT_TYPE = "malformed_content_type"
     UNSUPPORTED_CONTENT_TYPE = "unsupported_content_type"
     MALFORMED_ACCEPT = "malformed_accept"
+    UNSATISFIABLE_ACCEPT = "unsatisfiable_accept"
 
 
 MEDIA_TYPE_PROBES = frozenset(
@@ -115,6 +116,7 @@ MEDIA_TYPE_PROBES = frozenset(
         CoverageScenario.MALFORMED_CONTENT_TYPE,
         CoverageScenario.UNSUPPORTED_CONTENT_TYPE,
         CoverageScenario.MALFORMED_ACCEPT,
+        CoverageScenario.UNSATISFIABLE_ACCEPT,
     }
 )
 # Requests malformed on purpose: only a server error in response to them is a finding.

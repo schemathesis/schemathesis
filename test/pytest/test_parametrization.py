@@ -416,7 +416,7 @@ def test_b(request, case):
     result = testdir.runpytest("-v", "-s", "-k", "pets")
     result.assert_outcomes(passed=2)
     # The first test function's "/users" case is deselected.
-    result.stdout.re_match_lines([".* 1 deselected / 2 selected", r".*\[POST /pets\]", r"Hypothesis calls: 24"])
+    result.stdout.re_match_lines([".* 1 deselected / 2 selected", r".*\[POST /pets\]", r"Hypothesis calls: 26"])
 
 
 @pytest.mark.parametrize(
@@ -448,7 +448,7 @@ def test_(request, case):
     )
     result = testdir.runpytest("-s")
     result.assert_outcomes(passed=1)
-    result.stdout.re_match_lines([r"Hypothesis calls: 12"])
+    result.stdout.re_match_lines([r"Hypothesis calls: 13"])
 
 
 def test_invalid_schema(testdir):
@@ -489,7 +489,7 @@ def test_(request, case):
     )
     result = testdir.runpytest()
     result.assert_outcomes(passed=1)
-    result.stdout.re_match_lines([r"Hypothesis calls: 26$"])
+    result.stdout.re_match_lines([r"Hypothesis calls: 27$"])
 
 
 def test_exception_during_test(testdir):
