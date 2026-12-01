@@ -11,7 +11,6 @@ import yaml
 from flask import Flask
 
 import schemathesis
-from schemathesis.core.transport import HTTP_METHODS_SCHEMA
 from test.apps import builders
 from test.apps.catalog.graphql import bookstore as graphql_bookstore
 from test.apps.catalog.openapi import basic as openapi_basic
@@ -350,25 +349,6 @@ class GrpcContext:
         return GrpcApps(parent=self.parent)
 
 
-def _with_default_responses(paths: dict[str, Any] | None) -> dict[str, Any] | None:
-    # An operation without `responses` gets a single 200, so a test spells out only the responses it is about.
-    if paths is None:
-        return None
-    return {
-        path: {
-            key: (
-                {**value, "responses": {"200": {"description": "OK"}}}
-                if key in HTTP_METHODS_SCHEMA and isinstance(value, dict) and "responses" not in value
-                else value
-            )
-            for key, value in item.items()
-        }
-        if isinstance(item, dict)
-        else item
-        for path, item in paths.items()
-    }
-
-
 @dataclass
 class OpenApiContext:
     parent: Context
@@ -388,7 +368,7 @@ class OpenApiContext:
     def build_schema(
         self, paths: dict[str, Any] | None, *, version: str = "3.0.2", **kwargs: dict[str, Any]
     ) -> dict[str, Any]:
-        return builders.build_schema(_with_default_responses(paths), version=version, **kwargs)
+        return builders.build_schema(builders.with_default_responses(paths), version=version, **kwargs)
 
     def load_schema(
         self,
@@ -448,7 +428,7 @@ class OpenApiContext:
         return self.parent.makefile(schema, format=format, filename=filename)
 
     def make_flask_app(self, paths: dict[str, Any], *, version: str = "3.0.2", **kwargs: dict[str, Any]) -> Flask:
-        return builders.make_flask_app(_with_default_responses(paths), version=version, **kwargs)
+        return builders.make_flask_app(builders.with_default_responses(paths), version=version, **kwargs)
 
     def make_flask_app_from_schema(self, schema: dict[str, Any]) -> Flask:
         return builders.make_flask_app_from_schema(schema)

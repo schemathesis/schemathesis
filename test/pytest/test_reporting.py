@@ -165,7 +165,7 @@ schema.config.reports.update(vcr_path=r"{cassette_path}")
 def test_api(case):
     case.operation.Case().call()
 """,
-        paths={"/success": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        paths={"/success": {"get": {}}},
     )
     testdir.runpytest().assert_outcomes(passed=1)
 
@@ -644,8 +644,8 @@ def test_without_report(case):
     raise AssertionError("not reported")
 """,
         paths={
-            "/success": {"get": {"responses": {"200": {"description": "OK"}}}},
-            "/users": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/success": {"get": {}},
+            "/users": {"get": {}},
         },
     )
     args = ("-n", "1") if xdist else ()

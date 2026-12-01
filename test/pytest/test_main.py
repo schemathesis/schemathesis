@@ -183,8 +183,8 @@ def teardown_module(module):
     """,
         paths={
             "/users": {
-                "get": {"responses": {"200": {"description": "OK"}}},
-                "post": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
+                "post": {},
             }
         },
     )
@@ -226,7 +226,6 @@ def test(case, data):
                             "example": "header0",
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -263,10 +262,9 @@ def test_dangling_example_reference_fails_only_its_operation(testdir, test_sourc
                             "examples": {"a": {"$ref": "#/components/examples/Nope"}},
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
-            "/health": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/health": {"get": {}},
         },
         schema_name="simple_openapi.yaml",
     )
@@ -462,7 +460,7 @@ def test(case):
     response = case.call()
     case.validate_response(response, excluded_checks=(status_code_conformance, not_a_server_error, positive_data_acceptance))
 """,
-        paths={"/failure": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        paths={"/failure": {"get": {}}},
     )
     result = testdir.runpytest()
     result.assert_outcomes(passed=1)
@@ -567,7 +565,6 @@ def test_(case):
             "/pets": {
                 "post": {
                     "requestBody": {"content": content, "required": True},
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -595,7 +592,6 @@ def test_(request, case):
                 "post": {
                     "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "integer"}}],
                     "requestBody": ctx.openapi.request_body({}),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -625,7 +621,6 @@ def test_(request, case):
                         {"name": "key", "in": "path", "required": True, "schema": {}},
                         {"name": "foo", "in": location, "required": True, "schema": {"type": "integer"}},
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -656,7 +651,6 @@ def test_(request, case):
                         {"name": "value", "in": "path", "required": True, "schema": {"type": "integer"}},
                         {"name": "foo", "in": "query", "required": True, "schema": {"type": "integer"}},
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -746,15 +740,7 @@ def state_machine(api_schema):
 def test_statefully(state_machine):
     state_machine.run()
 """,
-        paths={
-            "/users": {
-                "get": {
-                    "responses": {
-                        "200": {"description": "OK"},
-                    }
-                }
-            }
-        },
+        paths={"/users": {"get": {}}},
         schema_name="simple_openapi.yaml",
     )
     result = testdir.runpytest("-k", "test_statefully")
@@ -790,7 +776,7 @@ schema.config.update(base_url="{base_url}")
 def test(case):
     case.call_and_validate(headers={{'Authorization': '{auth}'}})
 """,
-        paths={"/failure": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        paths={"/failure": {"get": {}}},
         sanitize_output=value,
     )
     result = testdir.runpytest()
@@ -826,7 +812,7 @@ def test(case):
     if coverage_scenario(case) in CONTENT_TYPE_PROBES:
         case.call_and_validate(auth=("test", "test"), checks=[not_a_server_error])
 """,
-        paths={"/items": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        paths={"/items": {"get": {}}},
     )
     testdir.runpytest().assert_outcomes(passed=1)
 
@@ -854,7 +840,7 @@ def test(case):
     if coverage_scenario(case) in CONTENT_TYPE_PROBES:
         case.call_and_validate(checks=[not_a_server_error])
 """,
-        paths={"/items": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        paths={"/items": {"get": {}}},
     )
     testdir.runpytest().assert_outcomes(passed=1)
 
@@ -1007,7 +993,6 @@ def test(case):
                         },
                         required=None,
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1054,7 +1039,6 @@ def test(case):
                             "type": "object",
                         }
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1092,7 +1076,6 @@ def test(case):
                             "example": "test\ntest",
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1125,7 +1108,6 @@ def test(case):
                     "requestBody": ctx.openapi.request_body(
                         {"format": "base64", "type": "string"}, media_type="image/jpeg", required=None
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1201,7 +1183,6 @@ def test(case):
                     "requestBody": ctx.openapi.request_body(
                         {"format": "base64", "type": "string"}, media_type="video/mp4", required=None
                     ),
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1584,9 +1565,9 @@ def test(case):
 """,
         paths={
             "/users": {
-                "get": {"responses": {"200": {"description": "OK"}}},
-                "post": {"responses": {"200": {"description": "OK"}}},
-                "put": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
+                "post": {},
+                "put": {},
             }
         },
     )
@@ -1757,7 +1738,7 @@ schema2 = schemathesis.openapi.from_dict(raw_schema)
 test_a = schema.parametrize()(_test_body)
 test_b = schema2.parametrize()(_test_body)
 """,
-        paths={"/users": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        paths={"/users": {"get": {}}},
     )
     result = testdir.runpytest("-v")
     result.assert_outcomes(passed=2)
@@ -1870,7 +1851,6 @@ def test(case):
             "/items": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "key", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1926,7 +1906,6 @@ def test_api(case):
                             "maximum": 1_000_000,
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1966,7 +1945,6 @@ def test_api(case):
                         "required": True,
                         "content": {"text/csv": {"schema": {"type": "array"}, "example": [{"a": 1}]}},
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -1999,7 +1977,6 @@ def test_api(case):
                             "example": "a\nb",
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -2033,7 +2010,6 @@ def test_api(case):
                     "parameters": [
                         {"name": "key", "in": "query", "required": True, "schema": {"type": "string"}, "example": "a"}
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -2055,7 +2031,7 @@ def test_undeclared_path_parameter(testdir):
 def test_api(case):
     pass
 """,
-        paths={"/items/{item_id}": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        paths={"/items/{item_id}": {"get": {}}},
         schema_name="simple_openapi.yaml",
     )
     result = testdir.runpytest()

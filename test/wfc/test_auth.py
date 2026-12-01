@@ -418,9 +418,9 @@ def _redirect_login_app(ctx) -> Flask:
     return app
 
 
-def test_wfc_http_login_redirect_yields_cookies(ctx, app_runner):
+def test_wfc_http_login_redirect_yields_cookies(ctx):
     # Form-login servers answer a successful sign-in with a redirect carrying the session cookie.
-    operation = schemathesis.openapi.from_url(app_runner.openapi_url(_redirect_login_app(ctx)))["/api/protected"]["GET"]
+    operation = ctx.openapi.load_app_schema(_redirect_login_app(ctx))["/api/protected"]["GET"]
     provider = _provider_for(_login(expectCookies=True))
     context = AuthContext(operation=operation, app=None)
     case = operation.Case()
@@ -520,8 +520,8 @@ def _bouncing_login_app(ctx) -> Flask:
     return app
 
 
-def test_wfc_http_login_redirect_back_to_login_is_rejected(ctx, app_runner):
-    operation = schemathesis.openapi.from_url(app_runner.openapi_url(_bouncing_login_app(ctx)))["/api/protected"]["GET"]
+def test_wfc_http_login_redirect_back_to_login_is_rejected(ctx):
+    operation = ctx.openapi.load_app_schema(_bouncing_login_app(ctx))["/api/protected"]["GET"]
     provider = _provider_for(_login(expectCookies=True))
     context = AuthContext(operation=operation, app=None)
     with pytest.raises(WFCLoginError, match="redirected back to the login endpoint"):

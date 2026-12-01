@@ -5,8 +5,28 @@ from typing import Any
 
 from flask import Flask, jsonify, request
 
+from schemathesis.core.transport import HTTP_METHODS_SCHEMA
 from schemathesis.engine.run.probes import HEADER_NAME
 from test.apps.runtime import CapturedRequest, OpenAPIApp
+
+
+def with_default_responses(paths: dict[str, Any] | None) -> dict[str, Any] | None:
+    # An operation without `responses` gets a single 200, so a test spells out only the responses it is about.
+    if paths is None:
+        return None
+    return {
+        path: {
+            key: (
+                {**value, "responses": {"200": {"description": "OK"}}}
+                if key in HTTP_METHODS_SCHEMA and isinstance(value, dict) and "responses" not in value
+                else value
+            )
+            for key, value in item.items()
+        }
+        if isinstance(item, dict)
+        else item
+        for path, item in paths.items()
+    }
 
 
 def build_schema(paths: dict[str, Any] | None, *, version: str = "3.0.2", **kwargs: Any) -> dict[str, Any]:

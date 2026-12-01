@@ -29,7 +29,6 @@ def test_(request, case):
                             "schema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "integer"}}},
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },

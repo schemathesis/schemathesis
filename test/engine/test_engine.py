@@ -1953,7 +1953,7 @@ def _keyed_items_app(ctx):
     [(False, False), (True, False), (False, True)],
     ids=["database-off", "database-on", "unique-inputs"],
 )
-def test_max_time_cycles_keep_exploring_an_operation_that_failed(ctx, app_runner, tmp_path, database, unique_inputs):
+def test_max_time_cycles_keep_exploring_an_operation_that_failed(ctx, tmp_path, database, unique_inputs):
     # Each cycle restarts generation, which begins with the input that already failed.
     app = _keyed_items_app(ctx)
 
@@ -1961,7 +1961,7 @@ def test_max_time_cycles_keep_exploring_an_operation_that_failed(ctx, app_runner
     def items(key):
         return "", 500
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     # A derandomized run, as under the CI profile, ignores the database.
     schema.config.generation.update(
         database=str(tmp_path) if database else "none", deterministic=False, unique_inputs=unique_inputs

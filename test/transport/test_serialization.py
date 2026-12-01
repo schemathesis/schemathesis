@@ -251,7 +251,7 @@ def test_custom_serializer_for_multipart_part_receives_the_case(ctx, case_factor
             },
         },
     )
-    case = case_factory(operation=operation, method="POST", body={"meta": {"a": 1}}, media_type="multipart/form-data")
+    case = case_factory(operation=operation, body={"meta": {"a": 1}}, media_type="multipart/form-data")
     REQUESTS_TRANSPORT.serialize_case(case)
     assert received == [("multipart/form-data", {"a": 1})]
 
@@ -589,18 +589,18 @@ def test_wsgi_multipart_form_fields_reach_the_app(ctx):
     ],
     ids=["true", "false", "null", "float", "object", "list-with-object"],
 )
-def test_multipart_plain_fields_use_json_spellings(ctx, app_runner, transport, value, expected):
+def test_multipart_plain_fields_use_json_spellings(ctx, transport, value, expected):
     app = multipart_echo_app(ctx)
     if transport == "wsgi":
         schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
     else:
-        schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+        schema = ctx.openapi.load_app_schema(app)
     case = schema["/upload"]["POST"].Case(body={"key": value}, media_type="multipart/form-data")
     assert case.call().json()["fields"] == {"key": expected}
 
 
-def test_explicit_multipart_content_type_header_carries_the_boundary(ctx, app_runner):
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(multipart_echo_app(ctx)))
+def test_explicit_multipart_content_type_header_carries_the_boundary(ctx):
+    schema = ctx.openapi.load_app_schema(multipart_echo_app(ctx))
     case = schema["/upload"]["POST"].Case(body={"key": "value"}, media_type="multipart/form-data")
     received = case.call(headers={"Content-Type": "multipart/form-data"}).json()
     assert (received["mimetype"], received["has_boundary"], received["form"]) == (
@@ -1253,7 +1253,6 @@ def test_multipart_nested_object_serializes_as_json(ctx, case_factory):
     )
     case = case_factory(
         operation=operation,
-        method="POST",
         body={"formData": {"slot": {"value": "x"}}},
         media_type="multipart/form-data",
     )
@@ -1340,9 +1339,9 @@ def test_wsgi_non_form_multipart_body_arrives_intact(ctx, media_type):
 
 
 @pytest.mark.parametrize("media_type", ["multipart/mixed", "multipart/related"], ids=["mixed", "related"])
-def test_requests_non_form_multipart_body_arrives_intact(ctx, app_runner, media_type):
+def test_requests_non_form_multipart_body_arrives_intact(ctx, media_type):
     app = _multipart_upload_app(ctx, {"note": {"type": "string"}}, media_type)
-    operation = schemathesis.openapi.from_url(app_runner.openapi_url(app))["/upload"]["POST"]
+    operation = ctx.openapi.load_app_schema(app)["/upload"]["POST"]
     received = operation.Case(body={"note": "hello"}, media_type=media_type).call().json()
     sent_media_type, _, boundary = received["content_type"].partition("; boundary=")
     assert (sent_media_type, received["raw"]) == (
@@ -1374,7 +1373,6 @@ def test_multipart_ref_to_object_serializes_as_json(ctx, case_factory):
     )
     case = case_factory(
         operation=operation,
-        method="POST",
         body={"part": {"value": "x"}},
         media_type="multipart/form-data",
     )
@@ -1400,7 +1398,6 @@ def test_multipart_ref_to_scalar_is_not_json_encoded(ctx, case_factory):
     )
     case = case_factory(
         operation=operation,
-        method="POST",
         body={"part": "raw"},
         media_type="multipart/form-data",
     )
@@ -1549,7 +1546,6 @@ def test_multipart_nullable_object_property_serializes_as_json(ctx, case_factory
     )
     case = case_factory(
         operation=operation,
-        method="POST",
         body={"part": {"value": "x"}},
         media_type="multipart/form-data",
     )
@@ -1573,7 +1569,6 @@ def test_multipart_property_without_type_but_with_properties_serializes_as_json(
     )
     case = case_factory(
         operation=operation,
-        method="POST",
         body={"part": {"value": "x"}},
         media_type="multipart/form-data",
     )
@@ -1596,7 +1591,6 @@ def test_multipart_boolean_property_schema_is_left_alone(ctx, case_factory):
     )
     case = case_factory(
         operation=operation,
-        method="POST",
         body={"part": "raw"},
         media_type="multipart/form-data",
     )
@@ -1614,7 +1608,6 @@ def test_multipart_boolean_schema_does_not_crash(ctx, case_factory):
     )
     case = case_factory(
         operation=operation,
-        method="POST",
         body={"part": "value"},
         media_type="multipart/form-data",
     )
@@ -1802,7 +1795,7 @@ def test_multipart_structured_part_defaults_to_json(ctx, case_factory, part, exp
         },
         version="3.1.0",
     )
-    case = case_factory(operation=operation, method="POST", body={"part": "x"}, media_type="multipart/form-data")
+    case = case_factory(operation=operation, body={"part": "x"}, media_type="multipart/form-data")
     assert _multipart_content_type(REQUESTS_TRANSPORT.serialize_case(case), "part") == expected
 
 
@@ -1823,7 +1816,6 @@ def test_multipart_part_serialized_with_selected_content_type(ctx, case_factory)
     )
     case = case_factory(
         operation=operation,
-        method="POST",
         body={"meta": {"a": 1}},
         media_type="multipart/form-data",
         multipart_content_types={"meta": "application/json"},
@@ -1916,7 +1908,6 @@ def test_multipart_array_parts_follow_items_type(ctx, case_factory, items, encod
     )
     case = case_factory(
         operation=operation,
-        method="POST",
         body={"tags": tags, "n": 0},
         media_type="multipart/form-data",
     )
@@ -1975,7 +1966,7 @@ def test_multipart_optional_structured_parts_are_json(ctx, case_factory, meta, v
         version="3.1.0",
         components={"schemas": {"Meta": META}},
     )
-    case = case_factory(operation=operation, method="POST", body={"meta": value}, media_type="multipart/form-data")
+    case = case_factory(operation=operation, body={"meta": value}, media_type="multipart/form-data")
     assert REQUESTS_TRANSPORT.serialize_case(case)["files"] == expected
 
 

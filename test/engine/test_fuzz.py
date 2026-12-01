@@ -215,9 +215,9 @@ def test_fuzz_finds_failure_without_continue_on_failure(ctx):
     _assert_engine_started_and_finished(collected)
 
 
-def test_fuzz_preflight_excludes_non_generatable_operation_before_hypothesis(ctx, app_runner):
+def test_fuzz_preflight_excludes_non_generatable_operation_before_hypothesis(ctx):
     app = _make_flaky_repro_schema(ctx)
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     schema.config.seed = 1
 
     collected = _fuzz_events(schema, FuzzConfig())
@@ -571,9 +571,9 @@ def test_fuzz_preflight_excludes_hook_broken_operation_but_keeps_survivors(ctx):
     assert _finished_scenarios(collected)
 
 
-def test_fuzz_preflight_reports_exclusion_once_across_workers(ctx, app_runner):
+def test_fuzz_preflight_reports_exclusion_once_across_workers(ctx):
     app = _make_flaky_repro_schema(ctx)
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     schema.config.seed = 1
     schema.config.update(workers=2)
 

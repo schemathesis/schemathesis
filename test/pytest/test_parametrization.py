@@ -92,8 +92,8 @@ def test_pytest_parametrize(testdir, source, node_prefix):
         source,
         paths={
             "/users": {
-                "get": {"responses": {"200": {"description": "OK"}}},
-                "post": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
+                "post": {},
             }
         },
         generation_modes=[GenerationMode.POSITIVE],
@@ -153,7 +153,6 @@ def test_(request, case):
                             "required": True,
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -186,7 +185,6 @@ def test(request, case):
                             "required": True,
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -387,7 +385,6 @@ def test(request, case):
                             "example": 2,
                         },
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -412,8 +409,8 @@ def test_b(request, case):
     request.config.HYPOTHESIS_CASES += 1
     """,
         paths={
-            "/pets": {"post": {"responses": {"200": {"description": "OK"}}}},
-            "/users": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/pets": {"post": {}},
+            "/users": {"get": {}},
         },
     )
     result = testdir.runpytest("-v", "-s", "-k", "pets")
@@ -561,7 +558,6 @@ def test_(case):
                             "application/json": {"schema": {"type": "object"}},
                         },
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },

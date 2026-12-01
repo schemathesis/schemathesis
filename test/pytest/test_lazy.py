@@ -61,16 +61,14 @@ def test_(request, case):
             "/valid": {
                 "get": {
                     "parameters": [{"type": "integer", "name": "id", "in": "query", "required": True}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
             "/invalid": {
                 "get": {
                     "parameters": [{"type": "int", "name": "id", "in": "query", "required": True}],
-                    "responses": {"200": {"description": "OK"}},
                 }
             },
-            "/users": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/users": {"get": {}},
         },
         generation_modes=[GenerationMode.POSITIVE],
     )
@@ -110,7 +108,6 @@ def test_(case):
                             "application/json": {"schema": {"type": "object"}},
                         },
                     },
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -170,14 +167,14 @@ def test_d(request, case):
 """,
         paths={
             "/first": {
-                "post": {"tags": ["bar"], "responses": {"200": {"description": "OK"}}},
-                "get": {"tags": ["baz"], "responses": {"200": {"description": "OK"}}},
+                "post": {"tags": ["bar"]},
+                "get": {"tags": ["baz"]},
             },
             "/second": {
-                "post": {"responses": {"200": {"description": "OK"}}},
-                "get": {"tags": ["foo"], "responses": {"200": {"description": "OK"}}},
+                "post": {},
+                "get": {"tags": ["foo"]},
             },
-            "/third": {"put": {"operationId": "updateThird", "responses": {"200": {"description": "OK"}}}},
+            "/third": {"put": {"operationId": "updateThird"}},
         },
         tags=[{"name": "foo"}, {"name": "bar"}],
         generation_modes=[GenerationMode.POSITIVE],
@@ -208,8 +205,8 @@ def test_a(request, case):
     assert case.method == "POST"
 """,
         paths={
-            "/pets": {"post": {"responses": {"200": {"description": "OK"}}}},
-            "/users": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/pets": {"post": {}},
+            "/users": {"get": {}},
         },
         generation_modes=[GenerationMode.POSITIVE],
     )
@@ -264,8 +261,8 @@ def teardown_module(module):
     """,
         paths={
             "/users": {
-                "get": {"responses": {"200": {"description": "OK"}}},
-                "post": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
+                "post": {},
             }
         },
     )
@@ -297,7 +294,6 @@ def test_user_id(case, user_id):
                             "type": "integer",
                         }
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -371,7 +367,6 @@ def test_(case):
             "/users": {
                 "get": {
                     "parameters": [{"name": "key", "in": "query", "required": True, "type": "integer"}],
-                    "responses": {"200": {"description": "OK"}},
                 },
             }
         },
@@ -425,7 +420,6 @@ def test_(case):
                     "parameters": [
                         {"name": "key", "in": "query", "required": True, "type": "integer", "x-example": 42}
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 },
             }
         },

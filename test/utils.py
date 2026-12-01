@@ -31,6 +31,7 @@ from schemathesis.engine.recorder import Interaction
 from schemathesis.engine.run import PhaseName
 from schemathesis.generation.stateful.state_machine import DEFAULT_STATE_MACHINE_SETTINGS, APIStateMachine
 from schemathesis.schemas import APIOperation, BaseSchema
+from test.apps.builders import with_default_responses
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -122,6 +123,7 @@ def make_schema(schema_name: str = "simple_swagger.yaml", **kwargs: Any) -> dict
     schema = deepclone(load_schema(schema_name))
     if "paths" in kwargs:
         del schema["paths"]
+        kwargs["paths"] = with_default_responses(kwargs["paths"])
     return merge_recursively(kwargs, schema)
 
 
