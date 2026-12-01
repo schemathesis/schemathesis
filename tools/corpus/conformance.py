@@ -15,7 +15,7 @@ from schemathesis.core.jsonschema.types import JsonSchemaObject
 from schemathesis.core.parameters import ParameterLocation, plain_str_values
 from schemathesis.core.transforms import to_wire_string
 from schemathesis.generation import GenerationMode
-from schemathesis.generation.meta import CONTENT_TYPE_PROBES, FuzzingPhaseData, coverage_scenario
+from schemathesis.generation.meta import MEDIA_TYPE_PROBES, FuzzingPhaseData, coverage_scenario
 from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter, OpenApiParameterSet
 from schemathesis.specs.openapi.schemas import OpenApiSchema
 from schemathesis.specs.openapi.utils import coerce_wire_string, parameter_types, sent_text_is_valid
@@ -89,7 +89,7 @@ def check_conformance(case: Case) -> ConformanceViolation | None:
     in_fuzzing = isinstance(phase_data, FuzzingPhaseData)
     negated_location = phase_data.parameter_location if in_fuzzing and phase_data.mutations else None
     # Content-Type probes negate the declared request media types, not the header parameter schema.
-    is_content_type_probe = coverage_scenario(case) in CONTENT_TYPE_PROBES
+    is_content_type_probe = coverage_scenario(case) in MEDIA_TYPE_PROBES
     for location in _CHECKED_LOCATIONS:
         component = meta.components.get(location)
         if component is None:

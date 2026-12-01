@@ -8,7 +8,7 @@ Schemathesis dev
 
      Base URL:         http://127.0.0.1/
      Specification:    Open API 3.0.2
-     Operations:       1 selected / 1 total
+     Operations:       2 selected / 2 total
 
  ✅  API capabilities:
 
@@ -17,7 +17,7 @@ Schemathesis dev
 
  ❌  Coverage (in 0.00s)
 
-     ❌ 1 failed
+     ❌ 2 failed
 
 =================================== FAILURES ===================================
 __________________________________ GET /items __________________________________
@@ -39,11 +39,30 @@ Reproduce with:
 
     st replay <PLACEHOLDER>
 
+_______________________________ GET /negotiated ________________________________
+1. Test Case ID: <PLACEHOLDER>
+
+- ST121 Server error on malformed Accept header
+
+    Malformed `Accept: ;` returned 500, expected a non-5xx response such as 406 Not Acceptable
+
+    Ignore an unparsable `Accept` or reject it with 400 or 406
+
+[500] Internal Server Error:
+
+    <EMPTY>
+
+Reproduce with:
+
+    <PLACEHOLDER>
+
+    st replay <PLACEHOLDER>
+
 =================================== SUMMARY ====================================
 
 API Operations:
-  Selected: 1/1
-  Tested: 1
+  Selected: 2/2
+  Tested: 2
 
 Test Phases:
   ⏭  Examples (disabled)
@@ -52,13 +71,14 @@ Test Phases:
   ⏭  Stateful (disabled)
 
 Failures:
+  ❌ ST121 Server error on malformed Accept header: 1
   ❌ ST102 Server error on undeclared request Content-Type: 1
 
-For more information, run `st explain ST102`.
+For more information, run `st explain <code>` for ST102, ST121.
 
 Test cases:
   N generated, N found N unique failures
 
 Seed: 42
 
-============================== 1 failure in 1.00s ==============================
+============================= 2 failures in 1.00s ==============================

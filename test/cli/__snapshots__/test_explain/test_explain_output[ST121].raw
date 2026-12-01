@@ -1,0 +1,15 @@
+Exit code: 0
+---
+Stdout:
+ST121  Server error on malformed Accept header
+checks not_a_server_error
+
+5xx for a request with an unparsable `Accept` header, while the same request
+without it succeeds.
+
+Schemathesis sends `Accept: ;`. Frameworks often parse `Accept` before any
+handler runs, so the error can affect every operation. Ignore an unparsable
+`Accept` or reject it with `400` or `406`.
+
+`--exclude-checks not_a_server_error` turns it off, along with ST101, ST102,
+ST113, ST119.

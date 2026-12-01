@@ -12,6 +12,7 @@ from schemathesis.config import ChecksConfig, ConfigError
 from schemathesis.core import NOT_SET, NotSet
 from schemathesis.core.errors import IncorrectUsage
 from schemathesis.core.failures import (
+    AcceptServerError,
     ContentTypeServerError,
     CustomFailure,
     Failure,
@@ -21,7 +22,7 @@ from schemathesis.core.failures import (
 from schemathesis.core.registries import Registry
 from schemathesis.core.transport import CallOutcome, Response
 from schemathesis.engine import Status
-from schemathesis.generation.meta import CONTENT_TYPE_PROBES, CoverageScenario, coverage_scenario
+from schemathesis.generation.meta import MEDIA_TYPE_PROBES, CoverageScenario, coverage_scenario
 from schemathesis.generation.overrides import Override
 from schemathesis.hooks import HookContext, dispatch_after_validate, schema_hook_dispatchers, should_keep_failure
 
@@ -472,26 +473,41 @@ def check(func: CheckT) -> CheckT:
     return func
 
 
-def _check_content_type_probe(
+def _check_media_type_probe(
     ctx: CheckContext, case: Case, scenario: CoverageScenario, status_code: int, expected_statuses: list[str]
 ) -> None:
-    """Report a server error only when the probe's `Content-Type` causes it."""
+    """Report a server error only when the probe's `Content-Type` or `Accept` causes it."""
+    header = "Accept" if scenario == CoverageScenario.MALFORMED_ACCEPT else "Content-Type"
     headers = case.headers.copy()
-    headers.pop("Content-Type", None)
-    # Same request with the operation's own media type; if it fails too, ordinary requests report the error instead.
+    headers.pop(header, None)
+    # Same request without the probed header; if it fails too, ordinary requests report the error instead.
     control = case.derive(headers=headers, keep_auth=True)
     control_response = ctx.internals.send_probe(case, control, dict(ctx.internals.transport_kwargs or {}))
     if not case.operation.schema.is_response_status_expected(control_response, expected_statuses):
         return
+    value = case.headers[header]
+    if scenario == CoverageScenario.MALFORMED_ACCEPT:
+        raise AcceptServerError(
+            operation=case.operation.label,
+            status_code=status_code,
+            message=(
+                f"Malformed `Accept: {value}` returned {status_code}, "
+                "expected a non-5xx response such as 406 Not Acceptable\n\n"
+                "Ignore an unparsable `Accept` or reject it with 400 or 406"
+            ),
+        )
     if scenario == CoverageScenario.MALFORMED_CONTENT_TYPE:
+        if value == "multipart/form-data":
+            problem = f"`Content-Type: multipart/form-data` without a boundary returned {status_code}"
+        else:
+            problem = f"Malformed `Content-Type: {value}` returned {status_code}"
         message = (
-            f"`Content-Type: multipart/form-data` without a boundary returned {status_code}, "
-            "expected 400 Bad Request or 415 Unsupported Media Type\n\n"
+            f"{problem}, expected 400 Bad Request or 415 Unsupported Media Type\n\n"
             "Reject a malformed `Content-Type` before parsing the request body"
         )
     else:
         message = (
-            f"Undeclared `Content-Type: {case.headers['Content-Type']}` returned {status_code}, "
+            f"Undeclared `Content-Type: {value}` returned {status_code}, "
             "expected 415 Unsupported Media Type\n\n"
             "Reject media types the operation does not accept with 415"
         )
@@ -506,8 +522,8 @@ def not_a_server_error(ctx: CheckContext, response: Response, case: Case) -> boo
     status_code = response.status_code
     if not case.operation.schema.is_response_status_expected(response, expected_statuses):
         scenario = coverage_scenario(case)
-        if scenario in CONTENT_TYPE_PROBES:
-            _check_content_type_probe(ctx, case, scenario, status_code, expected_statuses)
+        if scenario in MEDIA_TYPE_PROBES:
+            _check_media_type_probe(ctx, case, scenario, status_code, expected_statuses)
             return None
         # A server that does not serve the operation at all has not failed on the data it was sent.
         if case.operation.schema.classify_call_outcome(case, response) is CallOutcome.NOT_SERVED:

@@ -40,7 +40,7 @@ include-name = "POST /orders"
 checks.not_a_server_error.expected-statuses = ["2xx", "3xx", "4xx", "503"]
 ```
 
-`--exclude-checks not_a_server_error` turns it off, along with ST102, ST113, ST119.
+`--exclude-checks not_a_server_error` turns it off, along with ST102, ST113, ST119, ST121.
 
 ### ST102 Server error on undeclared request Content-Type {#st102}
 
@@ -48,9 +48,9 @@ Reported by [`not_a_server_error`](checks.md#not_a_server_error).
 
 5xx for a request sent with an undeclared `Content-Type`, while the same request with a declared one succeeds.
 
-Schemathesis sends media types the operation doesn't declare, and multipart without a boundary. Reject them with `415` or `400` before the body parser runs.
+Schemathesis sends media types the operation doesn't declare, multipart without a boundary and `;`. Reject them with `415` or `400` before the body parser runs.
 
-`--exclude-checks not_a_server_error` turns it off, along with ST101, ST113, ST119.
+`--exclude-checks not_a_server_error` turns it off, along with ST101, ST113, ST119, ST121.
 
 ### ST103 Undocumented status code {#st103}
 
@@ -173,7 +173,7 @@ GraphQL `errors` entry reporting a field that failed on the server.
 
 An `errors` entry that isn't a query validation error counts as a resolver failure. Return an expected outcome, such as a missing record, in `data`.
 
-`--exclude-checks not_a_server_error` turns it off, along with ST101, ST102, ST119.
+`--exclude-checks not_a_server_error` turns it off, along with ST101, ST102, ST119, ST121.
 
 ### ST114 Null in non-nullable GraphQL field {#st114}
 
@@ -229,7 +229,17 @@ gRPC request the server's gRPC library failed to decode before any handler ran.
 
 Schemathesis sends requests that match the schema, so the server's message type is stricter than its descriptor, e.g. a custom `bytes` type with a fixed length. Declare the constraint, or validate in the handler and answer `INVALID_ARGUMENT`. Recognized on Go, Node and synchronous Python servers; on others, the same failure is ST101.
 
-`--exclude-checks not_a_server_error` turns it off, along with ST101, ST102, ST113.
+`--exclude-checks not_a_server_error` turns it off, along with ST101, ST102, ST113, ST121.
+
+### ST121 Server error on malformed Accept header {#st121}
+
+Reported by [`not_a_server_error`](checks.md#not_a_server_error).
+
+5xx for a request with an unparsable `Accept` header, while the same request without it succeeds.
+
+Schemathesis sends `Accept: ;`. Frameworks often parse `Accept` before any handler runs, so the error can affect every operation. Ignore an unparsable `Accept` or reject it with `400` or `406`.
+
+`--exclude-checks not_a_server_error` turns it off, along with ST101, ST102, ST113, ST119.
 
 ## Input handling (ST2xx)
 

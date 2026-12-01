@@ -24,7 +24,7 @@ from schemathesis.engine.run.outcomes import is_positive_case
 from schemathesis.engine.supervisor import SchedulingDirective
 from schemathesis.generation import metrics
 from schemathesis.generation.case import Case
-from schemathesis.generation.meta import CONTENT_TYPE_PROBES, TestPhase, coverage_scenario
+from schemathesis.generation.meta import MEDIA_TYPE_PROBES, TestPhase, coverage_scenario
 from schemathesis.resources import record_delete_attempt, record_interaction
 from schemathesis.wfc.escalation import record_auth_outcome
 
@@ -40,7 +40,7 @@ def _is_ordinary_request(case: Case) -> bool:
 
     Requests malformed on purpose (an undeclared method, a malformed `Content-Type`) show only how servers reject them.
     """
-    return case.method.lower() == case.operation.method.lower() and coverage_scenario(case) not in CONTENT_TYPE_PROBES
+    return case.method.lower() == case.operation.method.lower() and coverage_scenario(case) not in MEDIA_TYPE_PROBES
 
 
 class ServerWentAway(KeyboardInterrupt):

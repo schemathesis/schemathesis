@@ -9,7 +9,7 @@ from schemathesis.core.parameters import ParameterLocation
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.meta import (
-    CONTENT_TYPE_PROBES,
+    MEDIA_TYPE_PROBES,
     CaseMetadata,
     ComponentInfo,
     ExamplesPhaseData,
@@ -563,8 +563,8 @@ def test_content_type_probe_stays_negative_when_a_hook_adds_a_header(json_body_o
     cases = schema.iter_coverage_cases(
         json_body_operation, generation_modes=[GenerationMode.NEGATIVE], generation_config=schema.config.generation
     )
-    probes = [case for case in cases if coverage_scenario(case) in CONTENT_TYPE_PROBES]
-    assert {coverage_scenario(case) for case in probes} == CONTENT_TYPE_PROBES
+    probes = [case for case in cases if coverage_scenario(case) in MEDIA_TYPE_PROBES]
+    assert {coverage_scenario(case) for case in probes} == MEDIA_TYPE_PROBES
     for case in probes:
         case.headers["X-Test-Mode"] = "true"
         assert case.meta.generation.mode == GenerationMode.NEGATIVE
