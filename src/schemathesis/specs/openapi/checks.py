@@ -4,7 +4,7 @@ import enum
 import http.client
 import json
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from email.parser import BytesParser
 from email.policy import HTTP
@@ -386,6 +386,58 @@ def _body_negation_becomes_valid_after_serialization(response: Response, case: C
     return not _has_other_negated_location(case, ParameterLocation.BODY)
 
 
+_QUERY_ARRAY_SEPARATORS = {"form": ",", "pipeDelimited": "|", "spaceDelimited": " "}
+
+
+def _array_separator(parameter: OpenApiParameter) -> str | None:
+    """The text joining items of an array parameter sent as one value, if any."""
+    definition = parameter.definition
+    location = parameter.location
+    if location == ParameterLocation.HEADER:
+        return ","
+    if location == ParameterLocation.PATH and definition.get("style", "simple") == "simple":
+        return ","
+    if location == ParameterLocation.QUERY:
+        style = definition.get("style", "form")
+        if not definition.get("explode", style == "form"):
+            return _QUERY_ARRAY_SEPARATORS.get(style)
+    return None
+
+
+def _has_array_misread_by_splitting(case: Case) -> bool:
+    """Whether an array sent as one value, split on its separator as servers read it, violates the schema."""
+    from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
+
+    for parameter in case.operation.iter_parameters():
+        if not isinstance(parameter, OpenApiParameter):
+            continue
+        separator = _array_separator(parameter)
+        container = case.get_container(parameter.location)
+        if separator is None or not isinstance(container, Mapping):
+            continue
+        value = container.get(parameter.name)
+        schema = as_object_schema(parameter.validation_schema)
+        if not isinstance(value, str) or "array" not in get_type(schema):
+            continue
+        try:
+            validator = parameter.get_validator()
+        except Exception:
+            continue
+        if not _wire_items_are_valid(str(value).split(separator), validator.is_valid, schema):
+            return True
+    return False
+
+
+def _wire_items_are_valid(items: list[str], is_valid: Callable[[object], bool], schema: JsonSchema) -> bool:
+    if is_valid(items):
+        return True
+    # Items arrive as text, so `18` is the wire form of `[18]` for an integer array.
+    item_types = get_type(as_object_schema(schema).get("items", {}))
+    coerced = [coerce_wire_string(item, item_types) for item in items]
+    numbers = [value for value in coerced if value is not None]
+    return len(numbers) == len(coerced) and numeric_wire_value_is_valid(numbers, is_valid)
+
+
 def _is_unnamed_form_body(case: Case) -> bool:
     """Whether a form body has no named fields to send, e.g. a top-level array."""
     # Bytes go out verbatim and may already be a complete form.
@@ -730,14 +782,7 @@ def _path_array_becomes_valid_after_serialization(case: Case) -> bool:
         except Exception:
             return True
         # `unquote` and splitting an empty string keep `str` subclasses, which the validator rejects.
-        items = unquote(str(value)).split(",")
-        if validator.is_valid(items):
-            return True
-        # Items arrive as text, so `18` is the wire form of `[18]` for an integer array.
-        item_types = get_type(schema.get("items", {}))
-        coerced = [coerce_wire_string(item, item_types) for item in items]
-        numbers = [value for value in coerced if value is not None]
-        if len(numbers) == len(coerced) and numeric_wire_value_is_valid(numbers, validator.is_valid):
+        if _wire_items_are_valid(unquote(str(value)).split(","), validator.is_valid, schema):
             return True
 
     return False
@@ -1148,6 +1193,8 @@ def _openapi_positive_data_acceptance(ctx: CheckContext, response: Response, cas
             return None
         # The generated value never reaches the server, which reads an empty form instead.
         if _is_unnamed_form_body(case):
+            return None
+        if _has_array_misread_by_splitting(case):
             return None
         message = f"Valid data should have been accepted\nExpected: {', '.join(config.expected_statuses)}"
         hint = _additional_properties_hint(case, response)

@@ -6226,6 +6226,46 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
         assert positive_data_acceptance(check_context(), response, case) is None
 
 
+@pytest.mark.parametrize(
+    ("definition", "value", "reported"),
+    [
+        ({"in": "query", "explode": False}, "a,b,c", False),
+        ({"in": "query", "style": "pipeDelimited", "explode": False}, "a|b|c", False),
+        ({"in": "query", "style": "spaceDelimited", "explode": False}, "a b c", False),
+        ({"in": "path", "required": True}, "a,b,c", False),
+        ({"in": "header"}, "a,b,c", False),
+        ({"in": "query", "explode": False}, "a,c", True),
+        ({"in": "query"}, "a,b,c", True),
+        ({"in": "query", "style": "pipeDelimited", "explode": False}, "a,b,c", True),
+    ],
+    ids=[
+        "query-form",
+        "query-pipe",
+        "query-space",
+        "path-simple",
+        "header",
+        "query-form-fits",
+        "query-exploded",
+        "query-pipe-commas-in-item",
+    ],
+)
+def test_positive_data_acceptance_skips_array_misread_by_splitting(ctx, response_factory, definition, value, reported):
+    # A server reads `["a,b", "c"]`, sent as `a,b,c`, as three items.
+    path = "/items/{ids}" if definition["in"] == "path" else "/items"
+    schema = {"type": "array", "items": {"type": "string"}, "maxItems": 2}
+    operation = ctx.openapi.load_operation(
+        f"GET {path}", {"parameters": [{"name": "ids", "schema": schema, **definition}]}
+    )
+    container = {"query": "query", "path": "path_parameters", "header": "headers"}[definition["in"]]
+    case = operation.Case(**{container: {"ids": value}}, _meta=build_metadata())
+    response = _opaque_rejection(response_factory)
+    if reported:
+        with pytest.raises(RejectedPositiveData):
+            positive_data_acceptance(check_context(), response, case)
+    else:
+        assert positive_data_acceptance(check_context(), response, case) is None
+
+
 # An implicit flow has no token endpoint, so no operation is a credential grant.
 def test_positive_data_acceptance_reports_rejection_on_implicit_oauth_flow_operation(ctx, response_factory):
     operation = ctx.openapi.load_operation(
