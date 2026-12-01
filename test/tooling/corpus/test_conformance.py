@@ -100,7 +100,7 @@ QUERY_OPERATION = {
 @pytest.mark.parametrize(("version", "is_violation"), [("3.0.2", False), ("3.1.0", True)])
 def test_body_judged_by_the_schema_production_validates_with(ctx, case_factory, version, is_violation):
     operation = ctx.openapi.load_operation("POST /data", BODY_OPERATION, version=version)
-    case = case_factory(operation=operation, method="POST", body={"kind": "big"}, _meta=_meta(ParameterLocation.BODY))
+    case = case_factory(operation=operation, body={"kind": "big"}, _meta=_meta(ParameterLocation.BODY))
 
     violation = check_conformance(case)
     assert (violation is not None) is is_violation
@@ -176,7 +176,7 @@ def test_content_type_probe_header_is_not_judged(ctx, case_factory, scenario, co
         phase=PhaseInfo.coverage(scenario=scenario, description=""),
     )
     meta.raw_containers[ParameterLocation.HEADER] = {"Content-Type": content_type}
-    case = case_factory(operation=operation, method="POST", headers={"Content-Type": content_type}, body={}, _meta=meta)
+    case = case_factory(operation=operation, headers={"Content-Type": content_type}, body={}, _meta=meta)
 
     assert check_conformance(case) is None
 

@@ -72,7 +72,7 @@ def before_call(context, case, kwargs):
 
 
 @pytest.mark.parametrize("max_examples", [3, 30])
-def test_max_examples_option_wins_over_profile_from_hooks(ctx, cli, app_runner, max_examples):
+def test_max_examples_option_wins_over_profile_from_hooks(ctx, cli, max_examples):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -95,8 +95,8 @@ hypothesis.settings.register_profile("large", max_examples=150)
 hypothesis.settings.load_profile("large")
 """
     )
-    result = cli.run(
-        app_runner.openapi_url(app),
+    result = cli.run_openapi_app(
+        app,
         "--phases=fuzzing",
         "--mode=positive",
         f"--max-examples={max_examples}",
@@ -109,7 +109,7 @@ ACCOUNT_ID = 937418265
 
 
 # Hypothesis draws literals from local modules, such as hooks files; no other literal it favors fits this range.
-def test_hooks_module_literals_stay_out_of_generated_data(ctx, cli, app_runner):
+def test_hooks_module_literals_stay_out_of_generated_data(ctx, cli):
     fields = [f"field_{index}" for index in range(20)]
     integer = {"type": "integer", "minimum": 900000000, "maximum": 999999990}
     app = ctx.openapi.make_flask_app(
@@ -136,8 +136,8 @@ def test_hooks_module_literals_stay_out_of_generated_data(ctx, cli, app_runner):
         return jsonify({})
 
     module = ctx.write_pymodule(f"ACCOUNT_ID = {ACCOUNT_ID}", filename="account_hooks")
-    cli.run(
-        app_runner.openapi_url(app),
+    cli.run_openapi_app(
+        app,
         "--phases=fuzzing",
         "--mode=positive",
         "--max-examples=10",
@@ -485,17 +485,18 @@ def _lifecycle_app(ctx, calls, *, interrupt=False):
 
 
 @pytest.mark.parametrize("args", [("run", "--max-examples=1"), ("fuzz", "--max-time=1")], ids=["run", "fuzz"])
-def test_setup_and_teardown_hooks_wrap_testing(ctx, cli, app_runner, args):
+def test_setup_and_teardown_hooks_wrap_testing(ctx, cli, args):
     calls = []
-    url = app_runner.openapi_url(_lifecycle_app(ctx, calls))
+    url = ctx.openapi.serve(_lifecycle_app(ctx, calls)).schema_url
     cli.main(args[0], url, args[1], hooks=ctx.write_pymodule(LIFECYCLE_HOOKS))
     assert [call for call, _ in groupby(calls)] == ["setup", "test", "teardown"]
 
 
-def test_teardown_hook_runs_after_interrupt(ctx, cli, app_runner):
+def test_teardown_hook_runs_after_interrupt(ctx, cli):
     calls = []
-    url = app_runner.openapi_url(_lifecycle_app(ctx, calls, interrupt=True))
-    result = cli.run(url, "--max-examples=1", hooks=ctx.write_pymodule(LIFECYCLE_HOOKS))
+    result = cli.run_openapi_app(
+        _lifecycle_app(ctx, calls, interrupt=True), "--max-examples=1", hooks=ctx.write_pymodule(LIFECYCLE_HOOKS)
+    )
     assert (result.exit_code, [call for call, _ in groupby(calls)]) == (130, ["setup", "test", "teardown"])
 
 
@@ -517,7 +518,7 @@ def teardown(context, schema):
     assert cli.main(args[0], api.schema_url, args[1], hooks=module) == snapshot_cli
 
 
-def test_setup_hook_skipped_when_probing_spends_time_budget(ctx, cli, app_runner):
+def test_setup_hook_skipped_when_probing_spends_time_budget(ctx, cli):
     calls = []
     app = _lifecycle_app(ctx, calls)
 
@@ -526,7 +527,7 @@ def test_setup_hook_skipped_when_probing_spends_time_budget(ctx, cli, app_runner
         time.sleep(1)
         return ""
 
-    cli.run(app_runner.openapi_url(app), "--max-time=1", hooks=ctx.write_pymodule(LIFECYCLE_HOOKS))
+    cli.run_openapi_app(app, "--max-time=1", hooks=ctx.write_pymodule(LIFECYCLE_HOOKS))
     assert calls == ["teardown"]
 
 
@@ -542,9 +543,9 @@ def teardown(context, schema):
     assert cli.run(api.schema_url, "--max-examples=1", hooks=module) == snapshot_cli
 
 
-def test_teardown_hooks_run_last_registered_first_past_failures(ctx, cli, app_runner):
+def test_teardown_hooks_run_last_registered_first_past_failures(ctx, cli):
     calls = []
-    url = app_runner.openapi_url(_lifecycle_app(ctx, calls))
+    app = _lifecycle_app(ctx, calls)
     module = ctx.write_pymodule(
         """
 import requests
@@ -559,7 +560,7 @@ def second(context, schema):
     raise ValueError("second failed")
 """
     )
-    result = cli.run(url, "--max-examples=1", hooks=module)
+    result = cli.run_openapi_app(app, "--max-examples=1", hooks=module)
     assert (result.exit_code, calls[-2:]) == (ExitCode.TESTS_FAILED, ["second", "first"])
 
 

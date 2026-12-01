@@ -442,7 +442,7 @@ def test_jackson_numeric_overflow_long(ctx, case_factory):
 )
 def test_jackson_field_attribution(ctx, case_factory, response_message, request_body, expected_path):
     operation = ctx.openapi.load_operation("POST /api/records")
-    case = case_factory(operation=operation, body=request_body, method="POST")
+    case = case_factory(operation=operation, body=request_body)
     body = {"message": response_message}
     observations = JacksonParser().parse(operation=operation, body=body, case=case)
     if expected_path is None:

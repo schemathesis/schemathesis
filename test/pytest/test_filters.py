@@ -13,12 +13,12 @@ def test_(request, case):
 """,
         paths={
             "/foo": {
-                "post": {"parameters": [], "responses": {"200": {"description": "OK"}}},
-                "get": {"parameters": [], "responses": {"200": {"description": "OK"}}},
+                "post": {"parameters": []},
+                "get": {"parameters": []},
             },
             "/bar": {
-                "post": {"parameters": [], "responses": {"200": {"description": "OK"}}},
-                "get": {"parameters": [], "responses": {"200": {"description": "OK"}}},
+                "post": {"parameters": []},
+                "get": {"parameters": []},
             },
         },
         generation_modes=[GenerationMode.POSITIVE],

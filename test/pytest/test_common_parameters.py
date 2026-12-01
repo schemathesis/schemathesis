@@ -20,11 +20,9 @@ def test_(request, case):
                 "parameters": [integer(name="common_id", required=True)],
                 "get": {
                     "parameters": [integer(name="not_common_id", required=True)],
-                    "responses": {"200": {"description": "OK"}},
                 },
                 "post": {
                     "parameters": [integer(name="not_common_id", required=True)],
-                    "responses": {"200": {"description": "OK"}},
                 },
             }
         },
@@ -66,11 +64,9 @@ def test_b(request, case):
                 ],
                 "put": {
                     "parameters": [integer(name="not_common_id", required=True)],
-                    "responses": {"200": {"description": "OK"}},
                 },
                 "post": {
                     "parameters": [integer(name="not_common_id", required=True)],
-                    "responses": {"200": {"description": "OK"}},
                 },
             }
         },
@@ -149,8 +145,8 @@ def test_b(request, case):
         paths={
             "/users": {
                 "parameters": [integer(name="common_id", required=True)],
-                "get": {"responses": {"200": {"description": "OK"}}},
-                "post": {"responses": {"200": {"description": "OK"}}},
+                "get": {},
+                "post": {},
             }
         },
         generation_modes=[GenerationMode.POSITIVE],

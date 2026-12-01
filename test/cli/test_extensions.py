@@ -369,11 +369,10 @@ def test_suggested_value_exposes_a_failure(ctx, cli, snapshot_cli):
     )
 
 
-def test_report_names_the_extension_that_suggested_a_value(ctx, cli, app_runner, tmp_path):
+def test_report_names_the_extension_that_suggested_a_value(ctx, cli, tmp_path):
     report = tmp_path / "report.ndjson"
-    url = app_runner.openapi_url(_code_app(ctx, []))
-    cli.run(
-        url,
+    cli.run_openapi_app(
+        _code_app(ctx, []),
         "--max-examples=30",
         "--phases=fuzzing",
         f"--report-ndjson-path={report}",

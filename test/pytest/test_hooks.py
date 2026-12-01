@@ -223,7 +223,6 @@ def test_api(case):
             "/users": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -260,7 +259,6 @@ def test_coverage_cases_generated():
             "/users": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -288,7 +286,7 @@ def test_api(case):
     case.call_and_validate(checks=[schemathesis.checks.not_a_server_error])
     assert validated == [("not_a_server_error", "SUCCESS")]
 """,
-        paths={"/success": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        paths={"/success": {"get": {}}},
         schema_name="simple_openapi.yaml",
     )
     result = testdir.runpytest()

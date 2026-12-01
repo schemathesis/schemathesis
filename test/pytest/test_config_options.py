@@ -90,7 +90,7 @@ def test_timeout(case):
     with pytest.raises(requests.exceptions.Timeout):
         case.call()
 """,
-        paths={"/slow": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        paths={"/slow": {"get": {}}},
     )
     result = testdir.runpytest("-q")
     result.assert_outcomes(passed=1)
@@ -135,7 +135,6 @@ def test_max_examples(request, case):
                     "parameters": [
                         ctx.openapi.parameter("query", "id", {"type": "integer", "minimum": 0, "maximum": 1000})
                     ],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -161,7 +160,6 @@ def test_fill_missing(request, case):
             "/test": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },
@@ -195,7 +193,6 @@ def test_fill_missing(case):
             "/test": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("query", "code", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}},
                 }
             }
         },

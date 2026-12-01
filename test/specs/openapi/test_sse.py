@@ -918,8 +918,8 @@ def _assert_cut_at_deadline(case, call):
 
 
 @pytest.mark.parametrize("timeout", [HTTP_STREAM_TIMEOUT, (5, HTTP_STREAM_TIMEOUT)], ids=["total", "connect-and-read"])
-def test_endless_sse_stream_over_http(ctx, app_runner, timeout):
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(_endless_flask_app(ctx)))
+def test_endless_sse_stream_over_http(ctx, timeout):
+    schema = ctx.openapi.load_app_schema(_endless_flask_app(ctx))
     case = schema["/sse"]["GET"].Case()
     _assert_cut_at_deadline(case, lambda: case.call(timeout=timeout))
 
