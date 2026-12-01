@@ -113,7 +113,6 @@ def _read(name):
     }
 
 
-@pytest.mark.snapshot(replace_reproduce_with=True)
 @pytest.mark.parametrize(
     ("mode", "version", "body", "expected"),
     [
