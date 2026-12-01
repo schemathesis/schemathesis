@@ -322,7 +322,7 @@ def _send_step(
             engine.extra_data_source.record_origin(operation=case.operation, response=response, case=case)
         machine.validate_response(response, case)
 
-    kwargs = machine.get_call_kwargs(case)
+    kwargs = engine.get_transport_kwargs(operation=case.operation)
     rate_limited, response = send_tracked(
         engine,
         case,
@@ -613,7 +613,7 @@ def instrument(
             event_queue.put(scenario_started)
 
         def get_call_kwargs(self, case: Case) -> dict[str, Any]:
-            return engine.get_transport_kwargs(operation=case.operation)
+            return dict(engine.get_transport_kwargs(operation=case.operation))
 
         def _repr_step(self, rule: Rule, data: dict, result: StepOutput) -> str:
             return ""

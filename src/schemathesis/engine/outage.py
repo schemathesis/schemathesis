@@ -10,7 +10,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from schemathesis.engine import events
@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     import requests
 
     from schemathesis.core.transport import Response
+    from schemathesis.engine.context import TransportKwargs
     from schemathesis.engine.run import PhaseName
     from schemathesis.generation.case import Case
 
@@ -70,7 +71,7 @@ def _scheme(url: str) -> _Scheme:
 @dataclass(slots=True)
 class SentRequest:
     case: Case
-    transport_kwargs: dict[str, Any]
+    transport_kwargs: TransportKwargs
     address: Address
     request: requests.PreparedRequest | requests.Request | None = None
     # `None` while in flight, `False` once the request failed without ever reaching the server.
@@ -113,7 +114,7 @@ class ServerMonitor:
         self._culprit_error: requests.RequestException | None = None
         self._clock = 0
 
-    def track(self, case: Case, send: Callable[[], Response], *, transport_kwargs: dict[str, Any]) -> Response:
+    def track(self, case: Case, send: Callable[[], Response], *, transport_kwargs: TransportKwargs) -> Response:
         """Send a request, remembering it for as long as it could explain an outage."""
         import requests
 
@@ -133,7 +134,7 @@ class ServerMonitor:
         )
         return response
 
-    def _start(self, case: Case, *, transport_kwargs: dict[str, Any]) -> SentRequest | None:
+    def _start(self, case: Case, *, transport_kwargs: TransportKwargs) -> SentRequest | None:
         """Remember a request before it goes out, so the one that never comes back is remembered too."""
         base_url = case.operation.base_url
         address = _address(base_url) if base_url is not None else None

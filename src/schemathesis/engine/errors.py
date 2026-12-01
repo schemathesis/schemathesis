@@ -11,7 +11,7 @@ import re
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, TypeGuard
+from typing import TYPE_CHECKING, TypeGuard
 from urllib.parse import urlsplit
 
 from schemathesis import errors
@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 
     from schemathesis.config import SanitizationConfig
     from schemathesis.engine._rate_limit_retry import TransportError
+    from schemathesis.engine.context import TransportKwargs
     from schemathesis.generation.case import Case
 
 __all__ = ["EngineErrorInfo", "DeadlineExceeded", "UnexpectedError"]
@@ -547,14 +548,14 @@ class UnresponsiveOperationError(Exception):
 
 
 def build_code_sample(
-    case: Case, request: requests.PreparedRequest | requests.Request | None, transport_kwargs: dict[str, Any]
+    case: Case, request: requests.PreparedRequest | requests.Request | None, transport_kwargs: TransportKwargs
 ) -> str:
     """Curl command for a sent request; errors raised while reading the body carry no request."""
     if request is not None:
         headers = dict(request.headers)
     else:
         headers = {**dict(case.headers or {}), **transport_kwargs.get("headers", {})}
-    return case.as_reproduction_command(headers=headers, verify=transport_kwargs.get("verify", True))
+    return case.as_reproduction_command(headers=headers, verify=bool(transport_kwargs.get("verify", True)))
 
 
 class ServerUnavailable(Exception):
