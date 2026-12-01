@@ -15,6 +15,7 @@ from schemathesis.core.errors import (
     InvalidSchema,
     format_app_exception,
 )
+from schemathesis.core.result import Ok
 from schemathesis.engine import Status, StopReason, events, run
 from schemathesis.engine._check_context import run_after_run_checks
 from schemathesis.engine.context import EngineContext
@@ -22,6 +23,7 @@ from schemathesis.engine.events import EventGenerator, StatefulPhasePayload
 from schemathesis.engine.observations import Observations
 from schemathesis.engine.run import ELASTIC_PHASES, TESTING_PHASES, Phase, PhaseName, PhaseSkipReason
 from schemathesis.engine.run.outcomes import OperationRequests
+from schemathesis.generation.modes import GenerationMode
 from schemathesis.hooks import defines_teardown
 from schemathesis.python.application import application_roots
 
@@ -255,6 +257,8 @@ class ExecutionPlan:
     def _run_cycle(self, engine: EngineContext) -> Generator[events.EngineEvent, None, bool]:
         """Give each elastic phase one turn; whether any of them sent a request."""
         before = self.requests.total(ELASTIC_PHASES)
+        if engine.cycle_index > 0:
+            yield from self._retry_unaccepted(engine)
         idle = []
         for phase in self.elastic:
             if engine.is_interrupted:
@@ -277,6 +281,27 @@ class ExecutionPlan:
             yield from self._coverage_catchup(engine)
             yield from self._send_held_back(engine)
         return idle
+
+    def _retry_unaccepted(self, engine: EngineContext) -> EventGenerator:
+        """Fuzz the operations that have not accepted a request yet with valid requests only."""
+        fuzzing = next((item for item in self.elastic if item.name == PhaseName.FUZZING), None)
+        if fuzzing is None or engine.has_to_stop:
+            return
+        unaccepted = frozenset(
+            result.ok().label
+            for result in engine.schema.get_all_operations()
+            if isinstance(result, Ok)
+            and not engine.behaviors.was_accepted(result.ok().label)
+            and GenerationMode.POSITIVE
+            in engine.config.generation_for(operation=result.ok(), phase=PhaseName.FUZZING.value).modes
+        )
+        if not unaccepted:
+            return
+        engine.valid_only = True
+        try:
+            yield from self._run_phase(engine, fuzzing, only=unaccepted)
+        finally:
+            engine.valid_only = False
 
     def _coverage_catchup(self, engine: EngineContext) -> EventGenerator:
         """Regenerate coverage for operations that have started explaining their rejections."""

@@ -38,6 +38,7 @@ from schemathesis.generation.drivers import CaseGenerator, build_coverage_genera
 from schemathesis.generation.feedback import FeedbackSources
 from schemathesis.generation.hypothesis.builder import HypothesisTestConfig, HypothesisTestMode
 from schemathesis.generation.hypothesis.reporting import ignore_hypothesis_output
+from schemathesis.generation.modes import GenerationMode
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -395,6 +396,7 @@ def _run_hypothesis_test(
                 project=ctx.config,
                 override=override,
                 feedback=feedback,
+                generation_modes=[GenerationMode.POSITIVE] if ctx.valid_only else None,
             ),
         )
     except (InvalidSchema, InvalidArgument, AuthenticationError, ValidationError) as exc:

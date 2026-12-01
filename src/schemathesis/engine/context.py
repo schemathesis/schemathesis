@@ -116,6 +116,7 @@ class EngineContext:
         "known_behaviors",
         "stale_passes",
         "held_back_stale",
+        "valid_only",
         "auth_header_log",
         "reauth",
     )
@@ -173,6 +174,8 @@ class EngineContext:
         self.stale_passes: dict[str, int] = {}
         # Whether the current cycle held an operation back for showing nothing new.
         self.held_back_stale = False
+        # Whether fuzzing sends only valid requests, to reach operations that have not accepted one yet.
+        self.valid_only = False
         self.auth_header_log = AuthHeaderLog()
 
     def _repr_pretty_(self, *args: Any, **kwargs: Any) -> None: ...

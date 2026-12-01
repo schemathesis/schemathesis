@@ -321,3 +321,37 @@ def test_operation_showing_nothing_new_is_held_back_once_it_was_accepted(ctx):
         if event.skip_reason == "No new behavior in recent passes"
     }
     assert held_back == {"GET /accepted"}
+
+
+def test_operation_never_accepted_gets_valid_only_fuzzing_turns(ctx):
+    operation = {
+        "get": {
+            "parameters": [{"name": "limit", "in": "query", "required": True, "schema": {"type": "integer"}}],
+            "responses": {"200": {"description": "OK"}, "400": {"description": "Refused"}},
+        }
+    }
+    app = ctx.openapi.make_flask_app({"/accepted": operation, "/refused": operation})
+
+    @app.route("/accepted")
+    def accepted():
+        return jsonify({"state": "ready"})
+
+    @app.route("/refused")
+    def refused():
+        return jsonify({"error": "Bad request"}), 400
+
+    # The time limit makes fuzzing pass over the operations again and again.
+    stream = EventStream(
+        ctx.openapi.load_app_schema(app),
+        phases=[PhaseName.FUZZING],
+        max_examples=20,
+        max_time=3,
+    ).execute()
+
+    valid_only = {
+        event.recorder.label
+        for event in stream.find_all(events.ScenarioFinished)
+        if len(event.recorder.cases) >= 10
+        and all(node.value.meta.generation.mode == GenerationMode.POSITIVE for node in event.recorder.cases.values())
+    }
+    assert valid_only == {"GET /refused"}
