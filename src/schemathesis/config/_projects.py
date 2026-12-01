@@ -579,6 +579,9 @@ class ProjectConfig(DiffBase):
         if config.no_shrink:
             phases.discard(hypothesis.Phase.shrink)
         database = config.database
+        # Examples saved by earlier runs would make the same seed send different requests
+        if database is None and self.has_explicit_seed:
+            database = "none"
         if database is not None:
             if database.lower() == "none":
                 kwargs["database"] = None

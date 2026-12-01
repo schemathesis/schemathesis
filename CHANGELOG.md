@@ -20,6 +20,7 @@
 - `Schema Error` in negative mode for objects requiring 32 or more string properties.
 - Internal error with `--max-time` after a stateful pass in which no check ran.
 - False positive `positive_data_acceptance` for nullable path parameters, sent as the text `null`.
+- `--seed` runs sending different requests once a previous run saved a failure. [#2504](https://github.com/schemathesis/schemathesis/issues/2504)
 - `generation.dictionaries` substituting values far more often than their configured `probability`.
 - False positive `positive_data_acceptance` and `negative_data_rejection` for non-object `application/x-www-form-urlencoded` bodies.
 - `--generation-deterministic` with `--max-time` sending the same fuzzing inputs on every pass.
