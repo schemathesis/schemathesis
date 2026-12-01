@@ -1182,16 +1182,18 @@ def _keyed_object(
     # A coin per optional key lands on half of them, which compounds at every nesting level. Built
     # here rather than per draw, where it would be one strategy per generated value.
     picker = st.sets(st.sampled_from(keys), min_size=low, max_size=high) if keys else None
+    # One strategy per chosen key set, reused across draws: building it per value redoes Hypothesis' validation.
+    object_for = lru_cache(maxsize=64)(partial(_fixed_object, required, optional))
     if extra is not None and minimum == 0 and max_properties is None:
         # Nothing here moves with the drawn key count, so the free keys are one strategy built once
         # instead of a lookup and a fresh draw on every value. This is the common shape by far.
-        return st.tuples(_named_object(required, optional, picker), _collect(extra, 0, _EXTRA_KEYS)).map(
+        return st.tuples(_named_object(object_for, picker), _collect(extra, 0, _EXTRA_KEYS)).map(
             lambda parts: {**parts[1], **parts[0]}
         )
     # Past a floor or under a ceiling the bounds do move with it, so the draws are memoized per
     # object rather than rebuilt every value. Bound to this strategy, so nothing outlives it.
     collect = None if extra is None else lru_cache(maxsize=8)(partial(_collect, extra))
-    return _drawn_object(required, optional, picker, collect, minimum, max_properties)
+    return _drawn_object(object_for, picker, collect, minimum, max_properties)
 
 
 @lru_cache
@@ -1418,23 +1420,29 @@ def _pattern_values(
         return patterns[matched[0]].values.filter(lambda value: all(is_valid(value) for is_valid in others))
 
 
+def _fixed_object(
+    required: dict[str, SearchStrategy[JsonValue]],
+    optional: dict[str, SearchStrategy[JsonValue]],
+    chosen: tuple[str, ...],
+) -> SearchStrategy[dict[str, JsonValue]]:
+    return st.fixed_dictionaries({**required, **{key: optional[key] for key in chosen}})
+
+
 @st.composite
 def _named_object(
     draw: st.DrawFn,
-    required: dict[str, SearchStrategy[JsonValue]],
-    optional: dict[str, SearchStrategy[JsonValue]],
+    object_for: Callable[[tuple[str, ...]], SearchStrategy[dict[str, JsonValue]]],
     picker: SearchStrategy[set[str]] | None,
 ) -> dict[str, JsonValue]:
     """Every required key, plus a size-biased pick of the optional ones."""
     chosen = draw(picker) if picker is not None else ()
-    return draw(st.fixed_dictionaries({**required, **{key: optional[key] for key in sorted(chosen)}}))
+    return draw(object_for(tuple(sorted(chosen))))
 
 
 @st.composite
 def _drawn_object(
     draw: st.DrawFn,
-    required: dict[str, SearchStrategy[JsonValue]],
-    optional: dict[str, SearchStrategy[JsonValue]],
+    object_for: Callable[[tuple[str, ...]], SearchStrategy[dict[str, JsonValue]]],
     picker: SearchStrategy[set[str]] | None,
     collect: Callable[[int, int], SearchStrategy[dict[str, JsonValue]]] | None,
     minimum: int,
@@ -1442,7 +1450,7 @@ def _drawn_object(
 ) -> dict[str, JsonValue]:
     """Every required key, a pick of the optional ones, and free keys where the floor asks for more."""
     chosen = draw(picker) if picker is not None else ()
-    result = draw(st.fixed_dictionaries({**required, **{key: optional[key] for key in sorted(chosen)}}))
+    result = draw(object_for(tuple(sorted(chosen))))
     if collect is None:
         return result
     # The cap bounds the distance past the floor: a capped total would pin any object whose floor reaches it there.
