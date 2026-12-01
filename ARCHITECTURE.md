@@ -22,20 +22,35 @@ pytest's own lifecycle. It has no phases and emits no engine events.
 
 | Phase | Generates |
 |---|---|
-| `probing` | Requests that detect server capabilities |
-| `schema_analysis` | No cases; raises schema-level warnings for the run |
-| `auth_bootstrap` | Sign-up and login requests that obtain credentials when the user supplied none |
+| `setup` | No cases; probes server capabilities, raises schema-level warnings, signs up for credentials when the user supplied none (`[auth] auto-signup`), and loads dictionaries |
 | `examples` | Cases from schema-supplied values |
 | `coverage` | Cases that walk every constraint in the schema |
 | `fuzzing` | Random, Hypothesis-driven cases |
 | `stateful` | Multi-step scenarios driven as a state machine |
+| `continuous_fuzzing` | Cases for `st fuzz`, which runs setup, this phase, and teardown |
+| `teardown` | No cases; runs `teardown` hooks, when any exist, once testing ends, however the run stopped |
 
-Probing, schema analysis, and auth bootstrap run first and are internal: they
-have no phase configuration and are left out of the JSON report. Auth bootstrap
-follows `[auth] auto-signup`. Examples, coverage, fuzzing, and stateful each
-turn off with `[phases.<name>] enabled = false`. The engine skips any phase the
-specification does not support, and skips stateful when the schema has no
-transitions between operations (e.g., OpenAPI links).
+Setup and teardown are internal: they have no phase configuration. Examples,
+coverage, fuzzing, and stateful each turn off with
+`[phases.<name>] enabled = false`. The engine skips any phase the specification
+does not support, and skips stateful when the schema has no transitions between
+operations (e.g., OpenAPI links).
+
+## Fuzzing under `--max-time`
+
+With `--max-time`, fuzzing and stateful run in cycles (`engine/core.py`). Each
+cycle gives both phases another turn, until the budget runs out or a cycle sends
+no request. To decide which operations get those turns, the engine counts the
+distinct *behaviors* of each operation: status codes, response structure,
+failure messages, and the query parameters sent (`core/behaviors.py`). Each
+source of behaviors keeps its own count; extensions add sources through
+`context.add_behavior_source`. In the fuzzing phase:
+
+- An operation's turn ends after 30 responses in a row with no new behavior
+  (`engine/run/unit/_case.py`).
+- An operation whose last two turns showed no new behavior sits out later
+  cycles, returning every 2nd, then 4th, then 8th cycle, until a turn shows a
+  new behavior (`engine/run/unit/__init__.py`).
 
 ## Transports
 
@@ -56,15 +71,13 @@ format serializers in `reporting/`. Adding a report needs no engine change.
 
 Spec-specific logic lives in `specs/`. The engine, case generation, and hook
 machinery reach it through `BaseSchema`, the abstract interface in `schemas.py`,
-and stay spec-agnostic.
-The coverage phase's JSON Schema constraint walker also lives in `specs/`
-(`specs/openapi/coverage/`); the
-engine calls it through methods on that interface.
+and stay spec-agnostic. The coverage phase's JSON Schema constraint walker also
+lives in `specs/` (`specs/openapi/coverage/`); the engine calls it through
+methods on that interface.
 
 Outside `specs/`, these import it at runtime: the public `openapi/`, `graphql/`,
 and `grpc/` packages, `cli/`, and `checks.py`, which imports the OpenAPI checks
 so their `@schemathesis.check` decorators register them.
-`generation/` has two type-only imports of `specs.openapi`.
 
 | Module | Responsibility |
 |---|---|
@@ -79,7 +92,7 @@ so their `@schemathesis.check` decorators register them.
 | `filters.py` | Operation filters (`include`/`exclude`) |
 | `engine/` | The test runner described above. `core.py` builds the phase plan and skips unsupported phases; `run/` executes the phases |
 | `transport/` | Sends a case over HTTP with `requests`, over gRPC with `grpcio`, or into a WSGI or ASGI app through the clients in `python/` |
-| `cli/` | The `st` command line (`run`, `fuzz`, `replay`) and the event handlers that write reports; JSON and WFC reports live in `cli/json_report.py` and `cli/wfc_report.py` |
+| `cli/` | The `st` command line (`run`, `fuzz`, `replay`) and the event handlers that write reports; JSON and Web Fuzzing Commons (WFC) reports live in `cli/json_report.py` and `cli/wfc_report.py` |
 | `reporting/` | Serializers for HAR, VCR, JUnit, Allure, NDJSON, and HTML reports; crash files for `st replay` |
 | `pytest/` | The pytest plugin |
 | `config/` | Parses `schemathesis.toml`; `ReportFormat` lists the report formats |
