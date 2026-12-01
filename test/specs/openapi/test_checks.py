@@ -6227,16 +6227,23 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
 
 
 @pytest.mark.parametrize(
-    ("definition", "value", "reported"),
+    ("version", "definition", "value", "reported"),
     [
-        ({"in": "query", "explode": False}, "a,b,c", False),
-        ({"in": "query", "style": "pipeDelimited", "explode": False}, "a|b|c", False),
-        ({"in": "query", "style": "spaceDelimited", "explode": False}, "a b c", False),
-        ({"in": "path", "required": True}, "a,b,c", False),
-        ({"in": "header"}, "a,b,c", False),
-        ({"in": "query", "explode": False}, "a,c", True),
-        ({"in": "query"}, "a,b,c", True),
-        ({"in": "query", "style": "pipeDelimited", "explode": False}, "a,b,c", True),
+        ("3.0.2", {"in": "query", "explode": False}, "a,b,c", False),
+        ("3.0.2", {"in": "query", "style": "pipeDelimited", "explode": False}, "a|b|c", False),
+        ("3.0.2", {"in": "query", "style": "spaceDelimited", "explode": False}, "a b c", False),
+        ("3.0.2", {"in": "path", "required": True}, "a,b,c", False),
+        ("3.0.2", {"in": "header"}, "a,b,c", False),
+        ("3.0.2", {"in": "query", "explode": False}, "a,c", True),
+        ("3.0.2", {"in": "query"}, "a,b,c", True),
+        ("3.0.2", {"in": "query", "style": "pipeDelimited", "explode": False}, "a,b,c", True),
+        ("2.0", {"in": "query"}, "a,b,c", False),
+        ("2.0", {"in": "query", "collectionFormat": "ssv"}, "a b c", False),
+        ("2.0", {"in": "path", "required": True, "collectionFormat": "pipes"}, "a|b|c", False),
+        ("2.0", {"in": "header", "collectionFormat": "tsv"}, "a\tb\tc", False),
+        ("2.0", {"in": "header", "collectionFormat": "pipes"}, "a,b,c", True),
+        ("2.0", {"in": "query", "collectionFormat": "multi"}, "a,b,c", True),
+        ("2.0", {"in": "query", "collectionFormat": "pipes", "items": {"type": "array"}}, "a,b,c", True),
     ],
     ids=[
         "query-form",
@@ -6247,15 +6254,23 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
         "query-form-fits",
         "query-exploded",
         "query-pipe-commas-in-item",
+        "swagger-query-csv",
+        "swagger-query-ssv",
+        "swagger-path-pipes",
+        "swagger-header-tsv",
+        "swagger-header-pipes-commas-in-item",
+        "swagger-query-multi",
+        "swagger-query-nested",
     ],
 )
-def test_positive_data_acceptance_skips_array_misread_by_splitting(ctx, response_factory, definition, value, reported):
+def test_positive_data_acceptance_skips_array_misread_by_splitting(
+    ctx, response_factory, version, definition, value, reported
+):
     # A server reads `["a,b", "c"]`, sent as `a,b,c`, as three items.
     path = "/items/{ids}" if definition["in"] == "path" else "/items"
     schema = {"type": "array", "items": {"type": "string"}, "maxItems": 2}
-    operation = ctx.openapi.load_operation(
-        f"GET {path}", {"parameters": [{"name": "ids", "schema": schema, **definition}]}
-    )
+    parameter = {"name": "ids", **(schema if version == "2.0" else {"schema": schema}), **definition}
+    operation = ctx.openapi.load_operation(f"GET {path}", {"parameters": [parameter]}, version=version)
     container = {"query": "query", "path": "path_parameters", "header": "headers"}[definition["in"]]
     case = operation.Case(**{container: {"ids": value}}, _meta=build_metadata())
     response = _opaque_rejection(response_factory)
