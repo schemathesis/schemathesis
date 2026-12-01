@@ -24,7 +24,7 @@ from schemathesis.generation.jsonschema.context import Alphabet, FormatLengths, 
 from schemathesis.generation.jsonschema.strategy import _displayed, from_schema
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
     from hypothesis.strategies import SearchStrategy
 
@@ -143,7 +143,7 @@ def _build(
 
 
 @contextmanager
-def _reported() -> Iterator[None]:
+def _reported() -> Generator[None]:
     """Canonicalization failures, as the errors reported against the operation."""
     try:
         yield

@@ -239,7 +239,7 @@ def _with_pool_values(operation: OpenApiOperation, combo: dict[str, Any], pool_c
     pool_body = pool_combo.get("body")
     if isinstance(pool_body, dict):
         example_body = result.get("body")
-        body: dict[str, Any] = cast("dict[str, Any]", deepclone(example_body)) if isinstance(example_body, dict) else {}
+        body: dict[str, Any] = deepclone(example_body) if isinstance(example_body, dict) else {}
         _deep_merge_overlay(body, pool_body)
         if example_is_valid(body, _make_example_validator(_body_schema(operation, pool_combo["media_type"]))):
             pool_combo = {**pool_combo, "body": body}
@@ -599,7 +599,7 @@ def _merge_all_of(
         merge_ref_siblings=merge_ref_siblings,
     )
     # Clone so merging leaves the original schema intact
-    merged: dict[str, Any] = cast("dict[str, Any]", deepclone(first)) if isinstance(first, dict) else {}
+    merged: dict[str, Any] = deepclone(first) if isinstance(first, dict) else {}
 
     for sub in schema["allOf"][1:]:
         if isinstance(sub, dict):

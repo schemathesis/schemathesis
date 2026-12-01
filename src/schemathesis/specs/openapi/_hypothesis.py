@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Container, Iterable
+from collections.abc import Collection, Container
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -1061,7 +1061,7 @@ def get_parameters_strategy(
     generation_mode: GenerationMode,
     location: ParameterLocation,
     generation_config: GenerationConfig,
-    exclude: Iterable[str] = (),
+    exclude: Collection[str] = (),
     feedback: FeedbackSources = NO_FEEDBACK,
     mix_examples: bool = True,
     paired: PairedEntries | None = None,
