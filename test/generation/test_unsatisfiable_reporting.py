@@ -140,7 +140,7 @@ def test_message_follows_the_keywords_that_pass_the_emptiness_on(ctx, schema, co
         {"type": "object", "properties": {"name": DEAD_STRING}},
         {"type": "object", "additionalProperties": False},
         {"type": "array", "items": False},
-        {"type": "string", "pattern": "^[A-Z]{5,}$", "maxLength": 2},
+        {"type": "string", "pattern": "^(?=[A-Z]{5})", "maxLength": 2},
     ],
     ids=["an optional dead property", "a closed object", "an array that takes no element", "an undecided pattern"],
 )
@@ -348,7 +348,7 @@ def test_keyword_is_named_with_its_value_when_it_reads(schema, keyword, expected
 
 def test_message_keeps_the_generic_causes_when_nothing_is_proven_empty(ctx):
     # The pattern and the length bound do collide, but the canonical form does not decide it.
-    assert body_message(ctx, {"type": "string", "pattern": "^[A-Z]{5,}$", "maxLength": 2}).endswith(
+    assert body_message(ctx, {"type": "string", "pattern": "^(?=[A-Z]{5})", "maxLength": 2}).endswith(
         """This usually means:
   - Type mismatch (e.g., enum with strings but type: integer)
   - Contradictory constraints (e.g., minimum > maximum)
