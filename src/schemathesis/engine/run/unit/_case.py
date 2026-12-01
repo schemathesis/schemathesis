@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, NoReturn
 
 from schemathesis.core.error_feedback.collector import parse_observations
 from schemathesis.core.errors import InvalidSchema, MalformedMediaType
@@ -30,7 +30,7 @@ from schemathesis.wfc.escalation import record_auth_outcome
 
 if TYPE_CHECKING:
     from schemathesis.core.transport import Response
-    from schemathesis.engine.context import EngineContext
+    from schemathesis.engine.context import EngineContext, TransportKwargs
     from schemathesis.engine.run.unit._scenario import Scenario
     from schemathesis.schemas import APIOperation
 
@@ -201,7 +201,7 @@ def _raise_case_error(
 
 
 def _as_unrecoverable_network_error(
-    exc: Exception, case: Case, transport_kwargs: dict[str, Any]
+    exc: Exception, case: Case, transport_kwargs: TransportKwargs
 ) -> UnrecoverableNetworkError | None:
     if is_unrecoverable_transport_error(exc):
         code_sample = build_code_sample(case, exc.request, transport_kwargs)
@@ -240,7 +240,7 @@ def _call_with_reauth(
     case: Case,
     ctx: EngineContext,
     recorder: ScenarioRecorder,
-    transport_kwargs: dict[str, Any],
+    transport_kwargs: TransportKwargs,
     pending_events: list[events.EngineEvent],
 ) -> tuple[list[Response], Response]:
     """Call the server, retrying on rate limits and replaying once after expired auth."""
@@ -261,7 +261,7 @@ def _record_response_signals(
     ctx: EngineContext,
     recorder: ScenarioRecorder,
     response: Response,
-    transport_kwargs: dict[str, Any],
+    transport_kwargs: TransportKwargs,
 ) -> None:
     """Feed the response to error feedback, the supervisor, auth escalation, behavior counts and DELETE decay."""
     if ctx.error_feedback is not None:

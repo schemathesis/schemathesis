@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, TypeAlias, TypeGuard
+from typing import TYPE_CHECKING, TypeAlias, TypeGuard
 
 import requests
 from requests.exceptions import ChunkedEncodingError
@@ -23,7 +23,7 @@ from schemathesis.engine.errors import is_unrecoverable_network_error
 if TYPE_CHECKING:
     from schemathesis.checks import CheckContext
     from schemathesis.core.transport import Response
-    from schemathesis.engine.context import EngineContext
+    from schemathesis.engine.context import EngineContext, TransportKwargs
     from schemathesis.engine.recorder import ScenarioRecorder
     from schemathesis.generation.case import Case
 
@@ -74,7 +74,7 @@ def _call_with_retry(
     return rate_limited, response
 
 
-def _within_time_budget(ctx: EngineContext, transport_kwargs: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+def _within_time_budget(ctx: EngineContext, transport_kwargs: TransportKwargs) -> tuple[TransportKwargs, bool]:
     """Shorten the request timeout to the time the run has left; also tells whether it was shortened."""
     remaining = ctx.control.remaining_time
     # A budget spent before the first request still lets it through, under the usual timeout.
@@ -90,9 +90,9 @@ def send_tracked(
     ctx: EngineContext,
     case: Case,
     *,
-    transport_kwargs: dict[str, Any],
+    transport_kwargs: TransportKwargs,
     emit: Callable[[events.EngineEvent], None],
-    send: Callable[[dict[str, Any]], Response] | None = None,
+    send: Callable[[TransportKwargs], Response] | None = None,
     after_response: Callable[[Response], None] | None = None,
 ) -> tuple[list[Response], Response]:
     """Send a request the outage tracker remembers, waiting out rate limits when configured.

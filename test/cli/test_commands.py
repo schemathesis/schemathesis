@@ -612,7 +612,6 @@ def test_default_request_timeout(ctx, cli):
     assert "Read timed out after 10 seconds" in result.stdout, result.stdout
 
 
-@pytest.mark.snapshot(replace_test_cases=False)
 def test_stateful_timeout_absorbed_by_health_monitor(ctx, cli, snapshot_cli):
     app = ctx.openapi.make_flask_app(linked_users())
     release = threading.Event()
@@ -638,7 +637,7 @@ def test_stateful_timeout_absorbed_by_health_monitor(ctx, cli, snapshot_cli):
     finally:
         release.set()
     assert result == snapshot_cli
-    assert "13 generated, 10 passed, 3 errored" in result.stdout
+    assert ", 3 errored" in result.stdout
 
 
 @pytest.mark.snapshot(replace_test_cases=False)

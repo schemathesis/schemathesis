@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from requests.structures import CaseInsensitiveDict
 
@@ -11,7 +11,7 @@ from schemathesis.generation.overrides import Override
 
 if TYPE_CHECKING:
     from schemathesis.core.failures import Failure
-    from schemathesis.engine.context import EngineContext
+    from schemathesis.engine.context import EngineContext, TransportKwargs
     from schemathesis.engine.recorder import ScenarioRecorder
     from schemathesis.engine.run import PhaseName
     from schemathesis.schemas import APIOperation
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 def run_after_run_checks(ctx: EngineContext, *, completed: bool) -> tuple[list[Failure], list[str]]:
     """Failures from class-based checks' `after_run`, and the names of checks it skipped on a partial run."""
     if completed:
-        return collect_after_run_failures(ctx.config, ctx.checks, ctx.get_transport_kwargs()), []
+        return collect_after_run_failures(ctx.config, ctx.checks, dict(ctx.get_transport_kwargs())), []
     return [], [name for name, _ in ctx.checks.for_run()]
 
 
@@ -32,7 +32,7 @@ class CheckContextData:
     auth: tuple[str, str] | None
     headers: CaseInsensitiveDict | None
     config: ChecksConfig
-    transport_kwargs: dict[str, Any]
+    transport_kwargs: TransportKwargs
 
     def to_check_context(
         self, ctx: EngineContext, *, recorder: ScenarioRecorder, phase: PhaseName | None
@@ -42,7 +42,7 @@ class CheckContextData:
             auth=self.auth,
             headers=self.headers,
             config=self.config,
-            transport_kwargs=self.transport_kwargs,
+            transport_kwargs=dict(self.transport_kwargs),
             recorder=recorder,
             response_checks=ctx.checks.for_responses(),
             phase=phase,

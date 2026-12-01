@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from schemathesis.auths import ReauthState
 from schemathesis.checks import RunChecks
@@ -61,6 +61,18 @@ class _SliceBudget:
             self._remaining_operations -= 1
         now = time.monotonic()
         return now + max(deadline - now, 0.0) / remaining_operations
+
+
+class TransportKwargs(TypedDict, total=False):
+    """Request settings the engine passes to the transport for every call."""
+
+    headers: dict[str, str]
+    max_redirects: int | None
+    verify: bool | str | None
+    cert: str | tuple[str, str] | None
+    timeout: float | int
+    proxies: dict[str, str]
+    session: requests.Session
 
 
 @dataclass(slots=True)
@@ -149,7 +161,7 @@ class EngineContext:
         self._reserved_time = 0.0
         self.cycle_index = 0
         self._stateful_suites = 0
-        self._transport_kwargs_cache: dict[str | None, dict[str, Any]] = {}
+        self._transport_kwargs_cache: dict[str | None, TransportKwargs] = {}
         self._extra_data_source = LazyInit.UNSET
         self._extra_data_source_lock = threading.Lock()
         self._error_feedback = LazyInit.UNSET
@@ -230,7 +242,7 @@ class EngineContext:
         response: Response,
         recorder: ScenarioRecorder,
         observations: tuple[Observation, ...],
-        transport_kwargs: dict[str, Any],
+        transport_kwargs: TransportKwargs,
     ) -> None:
         """Route one response into the error-feedback store: field-level, then schema-level observations."""
         assert self.error_feedback is not None
@@ -246,7 +258,7 @@ class EngineContext:
             recorder=recorder,
             case=case,
             response=response,
-            transport_kwargs=transport_kwargs,
+            transport_kwargs=dict(transport_kwargs),
             cache_writer=self.cache.writer,
         )
 
@@ -362,18 +374,18 @@ class EngineContext:
         deadline = getattr(self._thread_local, "slice_deadline", None)
         return deadline is not None and time.monotonic() >= deadline
 
-    def get_transport_kwargs(self, operation: APIOperation | None = None) -> dict[str, Any]:
+    def get_transport_kwargs(self, operation: APIOperation | None = None) -> TransportKwargs:
         key = operation.label if operation is not None else None
         cached = self._transport_kwargs_cache.get(key)
         if cached is None:
             config = self.config
             settings = config.request_settings_for(operation=operation)
-            cached = {
-                "headers": config.headers_for(operation=operation),
-                "max_redirects": config.max_redirects_for(operation=operation),
-                "verify": settings.verify,
-                "cert": settings.cert,
-            }
+            cached = TransportKwargs(
+                headers=config.headers_for(operation=operation),
+                max_redirects=config.max_redirects_for(operation=operation),
+                verify=settings.verify,
+                cert=settings.cert,
+            )
             # An explicit `None` would override the transport's default timeout and let a request hang forever.
             if settings.timeout is not None:
                 cached["timeout"] = settings.timeout

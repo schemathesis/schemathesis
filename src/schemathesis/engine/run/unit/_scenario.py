@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from schemathesis.core.timing import Instant
 from schemathesis.core.warnings import SchemathesisWarning
@@ -18,7 +18,7 @@ from schemathesis.engine.supervisor import SchedulingDirective
 if TYPE_CHECKING:
     from schemathesis.checks import CheckContext
     from schemathesis.config import GenerationConfig
-    from schemathesis.engine.context import EngineContext
+    from schemathesis.engine.context import EngineContext, TransportKwargs
     from schemathesis.schemas import APIOperation
 
 
@@ -35,7 +35,7 @@ class Scenario:
     state: TestingState
     check_ctx: CheckContext
     generation: GenerationConfig
-    transport_kwargs: dict[str, Any]
+    transport_kwargs: TransportKwargs
     continue_on_failure: bool
     # The operation's fuzzing already failed in an earlier cycle of this run.
     failed_before: bool
