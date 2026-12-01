@@ -18,7 +18,7 @@ from fastapi import FastAPI, Header
 
 import schemathesis
 from schemathesis.checks import not_a_server_error
-from schemathesis.config import SchemathesisConfig, SchemathesisWarning
+from schemathesis.config import ChecksConfig, SchemathesisConfig, SchemathesisWarning
 from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER
 from schemathesis.core.errors import HookExecutionError
 from schemathesis.core.transport import USER_AGENT
@@ -855,6 +855,22 @@ def test_max_time_reaches_every_operation(ctx, workers):
     stream = execute(schema, max_time=max_time, max_examples=2000, workers=workers, phases=[PhaseName.FUZZING])
     tested = {event.label for event in stream.find_all(events.ScenarioFinished)}
     assert tested == {"POST /users/", "GET /users/{user_id}", "PATCH /users/{user_id}"}
+
+
+def test_max_time_repeats_stateful_phase_where_no_checks_ran(ctx):
+    api = ctx.openapi.apps.users_crud()
+    schema = schemathesis.openapi.from_url(api.schema_url)
+    runner = EventStream(schema, max_time=60, max_examples=5, phases=[PhaseName.STATEFUL_TESTING])
+    schema.config.checks = ChecksConfig.from_dict({"enabled": False})
+    stream = runner.schema.execute()
+    started = []
+    for event in stream:
+        if isinstance(event, events.PhaseStarted) and event.phase.name == PhaseName.STATEFUL_TESTING:
+            started.append(event.phase.skip_reason)
+            if len(started) == 2:
+                stream.stop()
+                break
+    assert started == [None, None]
 
 
 def _authorization_header_schema(ctx, app_runner):
