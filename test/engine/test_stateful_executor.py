@@ -31,6 +31,26 @@ def test_narrow_suppress_health_check_keeps_stateful_suppression():
     ) == set(DEFAULT_STATE_MACHINE_SETTINGS.suppress_health_check)
 
 
+# Replaying saved scenarios re-sends requests a live API already answered differently.
+@pytest.mark.parametrize(
+    ("generation", "expected"),
+    [
+        ({}, {hypothesis.Phase.explicit, hypothesis.Phase.generate, hypothesis.Phase.target, hypothesis.Phase.shrink}),
+        ({"no-shrink": True}, {hypothesis.Phase.explicit, hypothesis.Phase.generate, hypothesis.Phase.target}),
+        (
+            {"database": "none"},
+            {hypothesis.Phase.explicit, hypothesis.Phase.generate, hypothesis.Phase.target, hypothesis.Phase.shrink},
+        ),
+    ],
+    ids=["default", "no-shrink", "no-database"],
+)
+def test_stateful_skips_replaying_saved_scenarios(generation, expected):
+    config = SchemathesisConfig.from_dict({"generation": generation})
+    settings = config.projects.default.get_hypothesis_settings(phase="stateful")
+
+    assert set(hypothesis.settings(settings, **_get_hypothesis_settings_kwargs_override(settings)).phases) == expected
+
+
 def test_user_interrupt_after_the_deadline_is_not_a_clean_finish(ctx):
     # Ctrl-C and a spent budget both stop the suite; only the budget means "keep what you have".
     api = ctx.openapi.apps.users_crud()
