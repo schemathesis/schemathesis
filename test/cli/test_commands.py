@@ -1005,6 +1005,7 @@ def test_connection_error(ctx, cli, tmp_path, workers, snapshot_cli):
 
 
 # A listener with a full accept queue drops new connection attempts, so they time out instead of being refused.
+@pytest.mark.skipif(platform.system() == "Darwin", reason="A full accept queue still takes new connections on macOS")
 def test_server_that_times_out_connections(ctx, cli):
     app = ctx.openapi.make_flask_app(
         {

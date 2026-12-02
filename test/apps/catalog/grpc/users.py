@@ -87,20 +87,25 @@ class GrpcServer:
     ca_path: Path | None = None
     client_cert_path: Path | None = None
     client_key_path: Path | None = None
-    # Bound without listening once the server stops, so connections are refused and no other server takes the port.
+    # Connected from the port once the server stops, so connections are refused and no other server takes the port.
     held_port: socket.socket | None = None
+    # A socket that is only bound gets no answer on macOS instead of a refusal, so the held port connects here.
+    held_port_peer: socket.socket | None = None
 
     def stop(self) -> None:
         self.server.stop(None).wait()
+        self.held_port_peer = socket.create_server(("127.0.0.1", 0))
         self.held_port = socket.socket()
         # Connections the server closed a moment ago may still occupy the port.
         self.held_port.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.held_port.bind(("127.0.0.1", urlsplit(self.target).port))
+        self.held_port.connect(self.held_port_peer.getsockname())
 
     def close(self) -> None:
         self.server.stop(None)
-        if self.held_port is not None:
-            self.held_port.close()
+        for held in (self.held_port, self.held_port_peer):
+            if held is not None:
+                held.close()
 
 
 @dataclass(slots=True)
