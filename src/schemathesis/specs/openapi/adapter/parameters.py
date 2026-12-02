@@ -622,7 +622,7 @@ def _captured_variants(
     if isinstance(schema, dict):
         schema = resolve_bundled_root(schema)
     variants = extra_data_source.get_captured_variants(operation=operation, location=location, schema=schema)
-    if not variants:
+    if variants is None:
         return None
     return variants, extra_data_source.usage_tracker
 
@@ -922,20 +922,19 @@ def build_hybrid_strategy(
 
     variant_keys = [jsonschema_rs.canonical.json.to_string(v.overlay) for v in captured_variants]
 
-    def select_variant(random: Random) -> int:
-        return usage_tracker.weighted_select(variant_keys, random) if len(variant_keys) > 1 else 0
-
     @st.composite
     def hybrid(draw: st.DrawFn) -> Any:
-        random = draw(st.randoms())
+        # One seed per case, so the size of the pool never changes what Hypothesis records
+        random = draw(uniform_randoms())
 
         idx: int | None = None
         if decay_reuse:
-            idx = select_variant(random)
+            idx = usage_tracker.weighted_select(variant_keys, random)
+            weight = usage_tracker.get_weight(variant_keys[idx]) if idx is not None else 0.0
             # A value used recently counts less, so a small pool does not replace most generated values.
-            use_captured = random.random() < CAPTURED_VALUES_PROBABILITY * usage_tracker.get_weight(variant_keys[idx])
+            use_captured = random.random() < CAPTURED_VALUES_PROBABILITY * weight
         else:
-            # Selecting a variant shuffles the whole pool, so draws that do not reuse one skip it.
+            # Selecting a variant weighs the whole pool, so draws that do not reuse one skip it.
             use_captured = random.random() < CAPTURED_VALUES_PROBABILITY
 
         drawn = draw(original_strategy)
@@ -961,8 +960,11 @@ def build_hybrid_strategy(
         if not isinstance(base, (dict, list)):
             return base
 
+        if not decay_reuse:
+            idx = usage_tracker.weighted_select(variant_keys, random)
         if idx is None:
-            idx = select_variant(random)
+            # No captured value is left, e.g. every one was deleted
+            return drawn
         chosen = captured_variants[idx]
         overlay = chosen.overlay
         pool_draws = chosen.draws
@@ -2666,7 +2668,7 @@ class OpenApiParameterSet(ParameterSet):
 
     def _fit_for_path(
         self, variants: list[CapturedVariant], usage_tracker: VariantUsageTracker
-    ) -> tuple[list[CapturedVariant], VariantUsageTracker] | None:
+    ) -> tuple[list[CapturedVariant], VariantUsageTracker]:
         """Drop captured values that a path segment can't carry, e.g. ids holding a `/`."""
         from schemathesis.openapi.generation.filters import is_valid_path
 
@@ -2678,7 +2680,7 @@ class OpenApiParameterSet(ParameterSet):
                 _quote_path_safe(cast("dict[str, Any]", variant.overlay), quote_all), allow_encoded_slash_for=allowed
             )
         ]
-        return (fitting, usage_tracker) if fitting else None
+        return fitting, usage_tracker
 
     def _build_strategy(
         self,

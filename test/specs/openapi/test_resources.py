@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import subprocess
@@ -7,6 +8,7 @@ import sys
 import threading
 
 import pytest
+from flask import jsonify, request
 from hypothesis import strategies as st
 from hypothesis.vendor.pretty import pretty
 
@@ -3062,6 +3064,67 @@ def test_multiple_captured_resources_are_reused(ctx):
     fuzzing_cases = _fuzzing_cases(stream)
     assert len(fuzzing_cases) == 10
     assert sum(bool(case.meta.pool_draws) for case in fuzzing_cases) >= len(fuzzing_cases) / 2
+
+
+# At most three items exist at once, so deleting them shrinks the pool to nothing between test cases.
+def test_deleting_captured_resources_does_not_end_fuzzing_early(ctx):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "post": {
+                    "operationId": "createItem",
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"slot": {"type": "integer", "minimum": 0, "maximum": 2}},
+                            "required": ["slot"],
+                            "additionalProperties": False,
+                        }
+                    ),
+                    "responses": {
+                        "201": ctx.openapi.response(
+                            {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
+                        ),
+                        "409": {"description": "Slot taken"},
+                    },
+                }
+            },
+            "/items/{id}": {
+                "delete": {
+                    "operationId": "deleteItem",
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
+                    "responses": {"204": {"description": "Deleted"}, "404": {"description": "Not found"}},
+                }
+            },
+        }
+    )
+    slots: dict[int, int] = {}
+    next_id = itertools.count(100)
+
+    @app.route("/items", methods=["POST"])
+    def create_item():
+        slot = request.json["slot"]
+        if slot in slots.values():
+            return jsonify({"detail": "Slot taken"}), 409
+        item_id = next(next_id)
+        slots[item_id] = slot
+        return jsonify({"id": item_id}), 201
+
+    @app.route("/items/<int:item_id>", methods=["DELETE"])
+    def delete_item(item_id):
+        if slots.pop(item_id, None) is None:
+            return jsonify({"detail": "Not found"}), 404
+        return "", 204
+
+    api = ctx.openapi.serve(app)
+    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema.config.generation.update(modes=[GenerationMode.POSITIVE])
+
+    stream = EventStream(schema, phases=[PhaseName.FUZZING], seed=1, max_examples=25, checks=()).execute()
+
+    stream.assert_no_errors()
+    deletes = [case for case in _fuzzing_cases(stream) if case.operation.label == "DELETE /items/{id}"]
+    assert len(deletes) == 25
 
 
 # A valid id with an invalid body reaches the update logic instead of stopping at 404.
