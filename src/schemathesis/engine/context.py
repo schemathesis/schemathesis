@@ -11,6 +11,7 @@ from schemathesis.config import CoveragePhaseConfig, ExamplesPhaseConfig, Fuzzin
 from schemathesis.core.behaviors import BehaviorCensus, Exchange
 from schemathesis.core.error_feedback import ErrorFeedbackStore
 from schemathesis.core.error_feedback.collector import record_observations
+from schemathesis.core.failures import Failure
 from schemathesis.core.statistic import StatefulInference
 from schemathesis.engine._lazy import LazyInit
 from schemathesis.engine.control import ExecutionControl
@@ -125,6 +126,7 @@ class EngineContext:
         "coverage_session",
         "held_back_cases",
         "failed_operations",
+        "stateful_failures",
         "known_behaviors",
         "stale_passes",
         "held_back_stale",
@@ -181,6 +183,8 @@ class EngineContext:
         self.held_back_cases: dict[str, list[Case]] = {}
         # Operations whose fuzzing already failed in this run.
         self.failed_operations: set[str] = set()
+        # Failures stateful testing reported, kept across its turns so later turns skip them.
+        self.stateful_failures: set[Failure] = set()
         # Distinct behaviors each operation had shown by its last fuzzing pass, and its passes in a row without a new one.
         self.known_behaviors: dict[str, int] = {}
         self.stale_passes: dict[str, int] = {}

@@ -712,7 +712,10 @@ def execute_state_machine_loop(
     hypothesis_settings = hypothesis.settings(configured_hypothesis_settings, **kwargs)
     generation = engine.config.generation_for(phase="stateful")
 
-    ctx = StatefulContext(metric_collector=MetricCollector(metrics=generation.maximize))
+    # Suites converge through failures new to the run, not ones earlier stateful turns reported.
+    ctx = StatefulContext(
+        metric_collector=MetricCollector(metrics=generation.maximize), seen_in_run=engine.stateful_failures
+    )
     state = TestingState()
 
     # Recorders of the current suite; the pool stays frozen for shrinking and takes their writes before the next suite.
