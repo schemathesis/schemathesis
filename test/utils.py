@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import struct
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -364,10 +363,8 @@ def make_case(ctx, schema: BaseSchema, definition: dict[str, Any]) -> Case:
 
 @contextmanager
 def refusing_url() -> Iterator[str]:
-    # A bound socket that never listens refuses every connection, and no other server can take its port meanwhile.
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        yield f"http://127.0.0.1:{sock.getsockname()[1]}"
+    # No test server can take a privileged port; a bound socket that never listens times out on macOS instead.
+    yield "http://127.0.0.1:1"
 
 
 def allure_results(allure_dir: str | os.PathLike) -> list[Any]:

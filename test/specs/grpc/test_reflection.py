@@ -15,6 +15,7 @@ from google.protobuf import any_pb2
 import schemathesis
 from schemathesis.core.errors import IncorrectUsage, LoaderError, LoaderErrorKind
 from schemathesis.grpc.checks import UndeclaredGrpcFields
+from test.utils import refusing_url
 
 pytest.importorskip("grpc", reason="grpcio has no free-threaded build")
 
@@ -125,13 +126,11 @@ def test_from_url_requests_missing_imports(ctx, version):
 
 
 @pytest.mark.parametrize("wait_for_schema", [None, 0.2], ids=["no-wait", "wait"])
-def test_from_url_unreachable(ctx, wait_for_schema):
-    server = ctx.grpc.apps.users()
-    server.stop()
-    with pytest.raises(LoaderError) as exc_info:
-        schemathesis.grpc.from_url(server.target, wait_for_schema=wait_for_schema)
+def test_from_url_unreachable(wait_for_schema):
+    with refusing_url() as url, pytest.raises(LoaderError) as exc_info:
+        schemathesis.grpc.from_url(url.replace("http://", "grpc://"), wait_for_schema=wait_for_schema)
     assert exc_info.value.kind == LoaderErrorKind.CONNECTION_OTHER
-    assert exc_info.value.message.startswith(f"Failed to connect to {server.target.removeprefix('grpc://')}: ")
+    assert exc_info.value.message.startswith("Failed to connect to 127.0.0.1:1: ")
 
 
 def test_from_url_tls_untrusted_certificate(ctx, tmp_path):

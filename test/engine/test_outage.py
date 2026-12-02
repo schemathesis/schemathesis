@@ -217,8 +217,7 @@ def test_refusal_from_another_address_is_not_an_outage(operation):
     case = operation.Case()
     monitor.track(case, lambda: answer(case), transport_kwargs={})
 
-    with refusing_url() as other:
-        assert not monitor.is_down(refusal(other))
+    assert not monitor.is_down(refusal("http://127.0.0.1:2"))
     assert monitor.take_report(PhaseName.FUZZING) is None
 
 

@@ -6,7 +6,7 @@ Schemathesis dev
 
  ✅  Loaded specification from api.binpb (in 0.00s)
 
-     Base URL:         grpc://127.0.0.1
+     Base URL:         grpc://127.0.0.1:1
      Specification:    gRPC
      Operations:       1 selected / 4 total
 
@@ -24,9 +24,9 @@ Network Error
 
 Connection failed
 
-    Failed to connect to grpc://127.0.0.1: failed to connect to all addresses; last error: UNKNOWN: ipv4:127.0.0.1: Failed to connect to remote host: Connection refused
+    Failed to connect to grpc://127.0.0.1:1: failed to connect to all addresses; last error: UNKNOWN: ipv4:127.0.0.1:1: Failed to connect to remote host: Connection refused
 
-Tip: Check that the API is running and reachable at `grpc://127.0.0.1`.
+Tip: Check that the API is running and reachable at `grpc://127.0.0.1:1`.
 
 Need more help?
     Join our Discord server: https://discord.gg/R9ASRAmHnA
