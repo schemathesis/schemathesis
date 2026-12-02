@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ipaddress
 import operator
-import platform
 import re
 import string
 import uuid
@@ -24,15 +23,9 @@ if TYPE_CHECKING:
     from hypothesis import strategies as st
 
 
-IS_PYPY = platform.python_implementation() == "PyPy"
 STRING_FORMATS: dict[str, st.SearchStrategy] = {}
-# PyPy cannot send header values with codepoints above 128
-if IS_PYPY:
-    MAX_HEADER_CODEPOINT = 128
-    DEFAULT_HEADER_EXCLUDE_CHARACTERS = "\n\r\x1f\x1e\x1d\x1c"
-else:
-    MAX_HEADER_CODEPOINT = 255
-    DEFAULT_HEADER_EXCLUDE_CHARACTERS = "\n\r"
+MAX_HEADER_CODEPOINT = 255
+DEFAULT_HEADER_EXCLUDE_CHARACTERS = "\n\r"
 
 # RFC 9110 Section 5.5 forbids 0x00-0x08, 0x0A-0x1F and 0x7F in field values; HTAB (0x09) is valid
 INVALID_HEADER_CHARS = "".join(chr(i) for i in range(9)) + "".join(chr(i) for i in range(10, 32)) + "\x7f"

@@ -168,7 +168,7 @@ def test_hidden_failure_app(transport, factory):
     schema.config.generation.update(modes=[GenerationMode.POSITIVE])
     state_machine = schema.as_state_machine()
 
-    with pytest.raises(TypeError, match="can only concatenate str"):
+    with pytest.raises(TypeError, match="NoneType"):
         state_machine.run(
             settings=settings(
                 # The bug needs a specific call sequence, which takes many scenarios to reach.

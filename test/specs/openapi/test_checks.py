@@ -3932,7 +3932,7 @@ def test_response_schema_conformance_skips_empty_head_body(ctx, response_factory
 def test_response_schema_conformance_rejects_empty_get_body(ctx, response_factory, version):
     case = _operation_with_json_response(ctx, "get", version).Case()
     response = Response.from_requests(response_factory.requests(content=b"", method="GET"), True)
-    with pytest.raises(MalformedJson, match="Expecting value"):
+    with pytest.raises(MalformedJson, match=r"line 1 column 1 \(char 0\)"):
         response_schema_conformance(check_context(), response, case)
 
 
