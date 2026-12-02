@@ -4,7 +4,7 @@ Stdout:
 Schemathesis dev
 ━━━━━━━━━━━━━━━━
 
- ❌  Failed to load specification from http://127.0.0.1/openapi.json after 0.00s
+ ❌  Failed to load specification from http://127.0.0.1:1/openapi.json after 0.00s
 
  Schema Loading Error
 
