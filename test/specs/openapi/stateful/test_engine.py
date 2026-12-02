@@ -418,7 +418,7 @@ def test_flaky(engine_factory, kwargs):
     assert failures[0].failure_info.failure.message == "Flaky"
 
 
-def test_flaky_suite_retries_only_after_new_failure(ctx, stop_event):
+def test_flaky_suites_rerun_until_the_scenario_budget_is_spent(ctx, stop_event):
     config = schemathesis.Config.from_dict(
         {
             "seed": 6,
@@ -436,7 +436,7 @@ def test_flaky_suite_retries_only_after_new_failure(ctx, stop_event):
         )
     )
 
-    assert len([event for event in result.events if isinstance(event, events.SuiteStarted)]) == 2
+    assert len([event for event in result.events if isinstance(event, events.ScenarioFinished)]) >= 25
 
 
 def test_unsatisfiable(engine_factory):
