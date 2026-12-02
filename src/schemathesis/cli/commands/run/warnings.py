@@ -262,6 +262,8 @@ class WarningCollector:
     valid_rate_warnings: dict[str, WarningsConfig]
     # Positive responses per operation and phase, to judge rejections once the run is over.
     phase_responses: dict[tuple[str, PhaseName], PhaseResponses]
+    # Schema of an operation that lacked test data, to read its links once the run is over.
+    schema: BaseSchema | None
 
     def __init__(self, config: ProjectConfig) -> None:
         self.config = config
@@ -273,12 +275,16 @@ class WarningCollector:
         self.fails_on_missing_test_data = set()
         self.valid_rate_warnings = {}
         self.phase_responses = {}
+        self.schema = None
 
     def fails_the_run(self) -> bool:
         """Whether a warning configured with `fail-on` still stands."""
         return self.fails or bool(self.fails_on_auth) or bool(self.fails_on_missing_test_data)
 
     def on_engine_finished(self) -> None:
+        # Read only now, since the stateful phase adds inferred links when it starts.
+        if self.schema is not None:
+            self.data.linked_operations = self.schema.operations_with_incoming_links()
         # One scenario that served positive data clears the rejections of the phase's other scenarios.
         for (label, _), responses in self.phase_responses.items():
             if responses.all_positive_are_rejected:
@@ -440,8 +446,7 @@ class WarningCollector:
         if label in self.served:
             return
         if operation is not None:
-            if self.data.linked_operations is None:
-                self.data.linked_operations = operation.schema.operations_with_incoming_links()
+            self.schema = operation.schema
             if self.data.resource_producers is None:
                 self.data.resource_producers = operation.schema.resource_producers()
             if not takes_input(operation):

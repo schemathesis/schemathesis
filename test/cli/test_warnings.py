@@ -605,6 +605,52 @@ def test_missing_test_data_advice_from_dependency_graph(ctx, cli, snapshot_cli):
     )
 
 
+def test_missing_test_data_advice_counts_inferred_links(ctx, cli, snapshot_cli):
+    item = {"type": "object", "properties": {"id": {"type": "string"}}}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/categories": {
+                "get": {
+                    "responses": {
+                        "200": ctx.openapi.response(
+                            {"type": "object", "properties": {"data": {"type": "array", "items": item}}},
+                            description="OK",
+                        )
+                    }
+                }
+            },
+            "/categories/{id}": {
+                "get": {
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
+                    "responses": {
+                        "200": ctx.openapi.response(item, description="OK"),
+                        "404": {"description": "Not found"},
+                    },
+                }
+            },
+        }
+    )
+
+    @app.route("/categories", methods=["GET"])
+    def list_categories():
+        return jsonify({"data": [{"id": "1"}, {"id": "2"}]})
+
+    @app.route("/categories/<category_id>", methods=["GET"])
+    def get_category(category_id):
+        return jsonify({"message": "Not found"}), 404
+
+    assert (
+        cli.run_openapi_app(
+            app,
+            "-c not_a_server_error",
+            "--phases=fuzzing,stateful",
+            "--mode=positive",
+            "-n 10",
+        )
+        == snapshot_cli
+    )
+
+
 def test_missing_test_data_advice_grouped_by_cause(ctx, cli, snapshot_cli):
     api = ctx.openapi.apps.users_crud()
     assert (

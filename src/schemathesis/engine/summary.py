@@ -77,7 +77,7 @@ class WarningData:
     valid_rates: dict[str, dict[str, ValidRate]] = field(default_factory=dict)
     # Operations the stateful phase sent a request for.
     stateful_exercised: set[str] = field(default_factory=set)
-    # Operations some other operation links to; `None` until an operation warns.
+    # Operations some other operation links to; `None` until the run is over and an operation warned.
     linked_operations: set[str] | None = None
     # Operations that appear to supply what each consuming one needs; `None` until an operation warns.
     resource_producers: dict[str, set[str]] | None = None
