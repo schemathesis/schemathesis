@@ -99,7 +99,9 @@ class WorkerPool:
     def stop(self) -> None:
         """Wait for every worker to finish."""
         for worker in self.workers:
-            worker.join()
+            # A dropped stream may be closed on one of its own workers
+            if worker is not threading.current_thread():
+                worker.join()
 
     def __enter__(self) -> Self:
         self.start()

@@ -1486,6 +1486,46 @@ def test_abandoned_event_stream_absorbs_interrupt_during_shutdown(ctx):
 
 
 @pytest.mark.parametrize(
+    ("start", "scenario_started"),
+    [
+        (lambda engine: engine.execute(), events.ScenarioStarted),
+        (lambda engine: engine.fuzz(), events.FuzzScenarioStarted),
+    ],
+    ids=["fuzzing-phase", "continuous-fuzzing"],
+)
+def test_event_stream_closed_on_its_own_worker(ctx, start, scenario_started):
+    # A dropped stream may be finalized on one of its worker threads, which cannot wait for itself to exit.
+    abandoned = threading.Event()
+    closed = threading.Event()
+    errors = []
+
+    @schemathesis.check
+    def close_stream(ctx, response, case):
+        if closed.is_set():
+            return
+        abandoned.wait(timeout=30)
+        try:
+            stream.generator.close()
+        except Exception as exc:
+            errors.append(exc)
+        closed.set()
+
+    api = ctx.openapi.apps.success()
+    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema.config.phases.update(phases=["fuzzing"])
+    schema.config.checks.update(included_check_names=["close_stream"])
+    stream = start(from_schema(schema))
+    for event in stream:
+        if isinstance(event, scenario_started):
+            break
+    abandoned.set()
+
+    assert closed.wait(timeout=30)
+    assert errors == []
+    assert stream.stop_event.is_set()
+
+
+@pytest.mark.parametrize(
     ("path", "expected"),
     [
         ("/foo}/", "Malformed path template: `/foo}/`"),

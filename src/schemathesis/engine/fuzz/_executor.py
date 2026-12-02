@@ -275,7 +275,9 @@ def _run_forever(
     finally:
         # Stopped workers finish their in-flight call and exit; join them, as a Python API caller's process lives on.
         for thread in threads:
-            thread.join()
+            # A dropped stream may be closed on one of its own workers
+            if thread is not threading.current_thread():
+                thread.join()
     outage = ctx.server.take_report(None)
     if outage is not None:
         yield outage
