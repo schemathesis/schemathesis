@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 from typing import TYPE_CHECKING
 
 from schemathesis.engine import Status, events
@@ -15,9 +16,10 @@ def execute(ctx: EngineContext, phase: Phase) -> EventGenerator:
     from schemathesis.engine.fuzz._executor import run_forever
 
     progress = PhaseProgress()
-    for event in run_forever(ctx):
-        _fold_event(event, progress)
-        yield event
+    with closing(run_forever(ctx)) as fuzz_events:
+        for event in fuzz_events:
+            _fold_event(event, progress)
+            yield event
     yield events.PhaseFinished(phase=phase, status=progress.final_status(phase), payload=None)
 
 

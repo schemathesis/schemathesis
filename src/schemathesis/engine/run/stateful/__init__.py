@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import queue
 import threading
+from contextlib import closing
 from typing import TYPE_CHECKING
 
 from schemathesis.engine import Status, events
@@ -56,10 +57,11 @@ def execute(engine: EngineContext, phase: Phase) -> events.EventGenerator:
 
     thread.start()
     try:
-        for event in relay_events(event_queue, [thread], timeout=EVENT_QUEUE_TIMEOUT):
-            progress.is_executed = True
-            _fold_event(engine, event, progress)
-            yield event
+        with closing(relay_events(event_queue, [thread], timeout=EVENT_QUEUE_TIMEOUT)) as worker_events:
+            for event in worker_events:
+                progress.is_executed = True
+                _fold_event(engine, event, progress)
+                yield event
     except KeyboardInterrupt:
         # Tell the engine thread to stop before `finally` joins it
         engine.stop()

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 import warnings
+from contextlib import closing
 from functools import partial
 from queue import Queue
 from typing import TYPE_CHECKING
@@ -166,21 +167,22 @@ def _consume_worker_events(
 ) -> events.EventGenerator:
     """Forward worker events until every worker finishes, the run stops, or the failure limit is reached."""
     finished = 0
-    for event in relay_events(pool.events_queue, pool.workers, timeout=WORKER_TIMEOUT):
-        if event is WORKER_FINISHED:
-            finished += 1
-            if finished == len(pool.workers):
+    with closing(relay_events(pool.events_queue, pool.workers, timeout=WORKER_TIMEOUT)) as worker_events:
+        for event in worker_events:
+            if event is WORKER_FINISHED:
+                finished += 1
+                if finished == len(pool.workers):
+                    break
+                continue
+            progress.is_executed = True
+            if engine.is_interrupted:
+                raise KeyboardInterrupt
+            yield event
+            _fold_event(engine, phase, event, progress)
+            # A reached failure limit stops at N by design. A spent budget has no cap to
+            # keep, so let the workers wind down and hand over what they already produced.
+            if engine.has_reached_the_failure_limit:
                 break
-            continue
-        progress.is_executed = True
-        if engine.is_interrupted:
-            raise KeyboardInterrupt
-        yield event
-        _fold_event(engine, phase, event, progress)
-        # A reached failure limit stops at N by design. A spent budget has no cap to
-        # keep, so let the workers wind down and hand over what they already produced.
-        if engine.has_reached_the_failure_limit:
-            break
 
 
 def _fold_event(engine: EngineContext, phase: PhaseName, event: events.EngineEvent, progress: PhaseProgress) -> None:
