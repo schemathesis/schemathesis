@@ -179,7 +179,8 @@ def openapi_cases(
     # Negative cases draw pairs too, for the locations they keep valid.
     paired = PairedEntries(entries) if entries else None
     # Drawn in this order: path, headers, cookies, query.
-    path_parameters_, headers_, cookies_, query_ = (
+    # A list, not a generator: PyPy replaces a `TypeError` raised while unpacking a generator with its own message.
+    path_parameters_, headers_, cookies_, query_ = [
         generate_parameter(
             location,
             explicit,
@@ -203,7 +204,7 @@ def openapi_cases(
             (ParameterLocation.COOKIE, cookies),
             (ParameterLocation.QUERY, query),
         )
-    )
+    ]
 
     if body is not NOT_SET:
         _ensure_explicit_body_is_serializable(operation, body, media_type)
