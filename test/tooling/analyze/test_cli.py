@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from click.testing import CliRunner
 
 from scripts.analyze.__main__ import cli
@@ -18,6 +19,16 @@ def test_cli_writes_metrics_json_and_report_md(analyzer_ndjson, tmp_path):
     metrics = json.loads((out / "metrics.json").read_text())
     assert {"buckets", "operations", "phases", "failures", "mutations", "rates", "reachability"} <= set(metrics)
     assert "# Schemathesis run report" in (out / "report.md").read_text()
+
+
+def test_cli_reads_zstd_compressed_reports(analyzer_ndjson, tmp_path):
+    zstd = pytest.importorskip("compression.zstd")
+    compressed = tmp_path / "events.ndjson.zst"
+    compressed.write_bytes(zstd.compress(analyzer_ndjson.read_bytes()))
+    assert _invoke(str(analyzer_ndjson), "-o", str(tmp_path / "plain")).exit_code == 0
+    result = _invoke(str(compressed), "-o", str(tmp_path / "compressed"))
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "compressed" / "metrics.json").read_text() == (tmp_path / "plain" / "metrics.json").read_text()
 
 
 def test_cli_missing_file_exits_2(tmp_path):
