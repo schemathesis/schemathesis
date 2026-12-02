@@ -868,6 +868,7 @@ def test_max_time_repeats_stateful_phase_where_no_checks_ran(ctx):
             if len(started) == 2:
                 stream.stop()
                 break
+    stream.generator.close()
     assert started == [None, None]
 
 
