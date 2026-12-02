@@ -36,6 +36,7 @@
 - `--generation-deterministic` with `--max-time` sending the same fuzzing inputs on every pass.
 - `before_generate_*` hooks receiving internal wrapper objects in negative mode or with `generation.dictionaries`.
 - Stateful testing that kept sending requests after reporting `API stopped responding`.
+- Worker threads that kept sending requests on PyPy after a run was interrupted or closed.
 
 ### :racing_car: Performance
 

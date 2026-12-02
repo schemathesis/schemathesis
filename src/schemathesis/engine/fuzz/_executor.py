@@ -7,6 +7,7 @@ import time
 import unittest
 import uuid
 import warnings
+from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from warnings import catch_warnings
@@ -216,10 +217,11 @@ def _relay_events(
     ctx: EngineContext, *, event_queue: queue.Queue[events.EngineEvent], threads: list[threading.Thread]
 ) -> EventGenerator:
     """Yield worker events, counting failed scenarios, until every worker has exited."""
-    for event in relay_events(event_queue, threads, timeout=EVENT_QUEUE_TIMEOUT):
-        if isinstance(event, events.FuzzScenarioFinished) and event.status in (Status.FAILURE, Status.ERROR):
-            ctx.control.count_failure(event.id)
-        yield event
+    with closing(relay_events(event_queue, threads, timeout=EVENT_QUEUE_TIMEOUT)) as worker_events:
+        for event in worker_events:
+            if isinstance(event, events.FuzzScenarioFinished) and event.status in (Status.FAILURE, Status.ERROR):
+                ctx.control.count_failure(event.id)
+            yield event
 
 
 def _run_forever(

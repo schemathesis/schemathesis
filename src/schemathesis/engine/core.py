@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import threading
+from contextlib import closing
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -274,9 +275,10 @@ class ExecutionPlan:
     def _take_turn(self, engine: EngineContext, phase: Phase) -> Generator[events.EngineEvent, None, bool]:
         """Run an elastic phase, then catch coverage up; whether the phase proved idle."""
         idle = False
-        for event in self._run_phase(engine, phase):
-            idle = idle or _is_idle(phase, event)
-            yield event
+        with closing(self._run_phase(engine, phase)) as phase_events:
+            for event in phase_events:
+                idle = idle or _is_idle(phase, event)
+                yield event
         if not engine.is_interrupted:
             yield from self._coverage_catchup(engine)
             yield from self._send_held_back(engine)
@@ -355,19 +357,20 @@ class ExecutionPlan:
         yield started
         engine.reserve_time(self._time_to_reserve_after(phase, engine))
         if phase.should_execute(engine):
-            # Never bind this generator to a local: an error thrown at the yield must close it and stop its workers
-            for event in run.execute(engine, phase, only=only, held_back=held_back):
-                if isinstance(event, events.NonFatalError):
-                    key = (event.info.title, event.info.message)
-                    if event.related_to_operation:
-                        self.operation_errors.add(key)
-                    # Skip run-level errors already shown on an operation.
-                    elif key in self.operation_errors:
-                        continue
-                self.requests.fold(event)
-                if isinstance(event, events.PhaseFinished):
-                    self.unfinished = None
-                yield event
+            # Without reference counting, an abandoned generator closes only when collected and its workers keep running
+            with closing(run.execute(engine, phase, only=only, held_back=held_back)) as phase_events:
+                for event in phase_events:
+                    if isinstance(event, events.NonFatalError):
+                        key = (event.info.title, event.info.message)
+                        if event.related_to_operation:
+                            self.operation_errors.add(key)
+                        # Skip run-level errors already shown on an operation.
+                        elif key in self.operation_errors:
+                            continue
+                    self.requests.fold(event)
+                    if isinstance(event, events.PhaseFinished):
+                        self.unfinished = None
+                    yield event
         else:
             if engine.has_reached_the_failure_limit:
                 phase.skip_reason = PhaseSkipReason.FAILURE_LIMIT_REACHED
