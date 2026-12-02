@@ -2566,6 +2566,30 @@ def test_max_time_stateful_suite_with_no_time_left_is_not_a_pass(ctx):
     assert [event.status for event in stream.find_all(events.SuiteFinished)] == [Status.FAILURE, Status.SKIP]
 
 
+def test_stateful_does_not_restart_suites_on_failures_from_earlier_turns(ctx):
+    app = ctx.openapi.make_flask_app(linked_users())
+    handlers.register_linked_users_create(app)
+
+    @app.route("/users/<int:user_id>")
+    def get_user(user_id):
+        return "", 500
+
+    schema = ctx.openapi.load_app_schema(app)
+    stream = EventStream(
+        schema,
+        checks=(not_a_server_error,),
+        max_time=2,
+        max_examples=10,
+        modes=[GenerationMode.POSITIVE],
+        phases=[PhaseName.STATEFUL_TESTING],
+    ).execute()
+    statuses = [event.status for event in stream.find_all(events.SuiteFinished, phase=PhaseName.STATEFUL_TESTING)]
+
+    assert statuses[0] == Status.FAILURE
+    assert len(statuses) > 2, statuses
+    assert Status.FAILURE not in statuses[1:], statuses
+
+
 # Each planted 500 sits behind a value only a listing response carries, so generation cannot invent it.
 @pytest.mark.parametrize(
     "factory",
