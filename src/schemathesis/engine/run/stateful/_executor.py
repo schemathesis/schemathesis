@@ -366,16 +366,17 @@ def _record_network_error(
     ctx: StatefulContext,
     state: TestingState,
     event_queue: queue.Queue,
-) -> None:
+) -> UnrecoverableNetworkError | None:
     """Keep a connection-level failure for the suite report; a timeout the health monitor absorbs skips the step."""
     # A timeout is per-request: a slow operation shouldn't abort the phase. Connection-level failures
     # (reset, chunked-encoding break) usually mean the server crashed; surface those on the first occurrence.
     if not is_unrecoverable_transport_error(exc):
-        return
+        return None
     network_error = _unrecoverable_network_error(exc, case=case, engine=engine)
     if network_error is None:
         _absorb_transport_failure(exc, case=case, engine=engine, ctx=ctx, event_queue=event_queue)
     state.store_unrecoverable_network_error(network_error)
+    return network_error
 
 
 def _parse_step_observations(engine: EngineContext, case: Case, response: Response) -> tuple[Observation, ...]:
@@ -556,9 +557,12 @@ def _run_step(
         outage = detect_outage(exc, case, engine, machine.recorder)
         if isinstance(exc, TRANSPORT_ERRORS):
             machine.recorder.record_network_error(case_id=case.id, error=exc)
-        _record_network_error(exc, case=case, engine=engine, ctx=ctx, state=state, event_queue=event_queue)
+        network_error = _record_network_error(
+            exc, case=case, engine=engine, ctx=ctx, state=state, event_queue=event_queue
+        )
         ctx.current_step_status = Status.ERROR
-        if outage:
+        # Replaying the scenario against an API that stopped answering would only wait out more timeouts.
+        if outage or (network_error is not None and network_error.reason is not None):
             raise ServerWentAway from None
         raise
     except KeyboardInterrupt as exc:

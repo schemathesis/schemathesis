@@ -32,6 +32,7 @@
 - False positive `positive_data_acceptance` and `negative_data_rejection` for non-object `application/x-www-form-urlencoded` bodies.
 - `--generation-deterministic` with `--max-time` sending the same fuzzing inputs on every pass.
 - `before_generate_*` hooks receiving internal wrapper objects in negative mode or with `generation.dictionaries`.
+- Stateful testing that kept sending requests after reporting `API stopped responding`.
 
 ### :racing_car: Performance
 
