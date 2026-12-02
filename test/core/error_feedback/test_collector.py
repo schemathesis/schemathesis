@@ -29,21 +29,16 @@ def _positive_meta() -> CaseMetadata:
     )
 
 
-def test_parse_observations_returns_empty_for_unparsable_4xx_body(response_factory, case_factory):
+@pytest.mark.parametrize(
+    ("content", "content_type"),
+    [(b"not a parseable error body", "text/plain"), (b"{}", "a")],
+    ids=["unparsable-body", "malformed-content-type"],
+)
+def test_parse_observations_returns_empty_for_unreadable_4xx_response(
+    response_factory, case_factory, content, content_type
+):
     case = case_factory(_meta=_positive_meta())
-    response = Response.from_any(
-        response_factory.requests(
-            status_code=400,
-            content=b"not a parseable error body",
-            content_type="text/plain",
-        )
-    )
-    assert parse_observations(case.operation, case, response) == ()
-
-
-def test_parse_observations_returns_empty_for_malformed_content_type(response_factory, case_factory):
-    case = case_factory(_meta=_positive_meta())
-    response = Response.from_any(response_factory.requests(status_code=400, content=b"{}", content_type="a"))
+    response = Response.from_any(response_factory.requests(status_code=400, content=content, content_type=content_type))
     assert parse_observations(case.operation, case, response) == ()
 
 

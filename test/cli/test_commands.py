@@ -2194,31 +2194,21 @@ def test_max_response_time_valid(ctx, cli):
     cli.run_and_assert(api.schema_url, "--max-response-time=200")
 
 
-def test_timeouts_given_in_milliseconds_warning(ctx, cli, snapshot_cli):
+@pytest.mark.parametrize(
+    ("request_timeout", "max_response_time"),
+    [("2000", 30000), ("1e6", 2.5e6)],
+    ids=["thousands", "large-values"],
+)
+def test_timeouts_given_in_milliseconds_warning(ctx, cli, snapshot_cli, request_timeout, max_response_time):
     api = ctx.openapi.apps.success()
 
     assert (
         cli.run(
             api.schema_url,
-            "--request-timeout=2000",
+            f"--request-timeout={request_timeout}",
             "--phases=fuzzing",
             "--max-examples=1",
-            config={"checks": {"max_response_time": 30000}},
-        )
-        == snapshot_cli
-    )
-
-
-def test_timeouts_given_in_milliseconds_warning_large_values(ctx, cli, snapshot_cli):
-    api = ctx.openapi.apps.success()
-
-    assert (
-        cli.run(
-            api.schema_url,
-            "--request-timeout=1e6",
-            "--phases=fuzzing",
-            "--max-examples=1",
-            config={"checks": {"max_response_time": 2.5e6}},
+            config={"checks": {"max_response_time": max_response_time}},
         )
         == snapshot_cli
     )
