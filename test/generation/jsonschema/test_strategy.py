@@ -2637,7 +2637,9 @@ def assert_generation_is_sound(
             assume(False)
         try:
             value = data.draw(built)
-            is_valid = validator_cls(schema, validate_formats=True, pattern_options=FANCY_REGEX_OPTIONS).is_valid
+            is_valid = validator_cls(
+                schema, validate_formats=True, pattern_options=FANCY_REGEX_OPTIONS, offline=True
+            ).is_valid
         except InvalidArgument:
             # Hypothesis refuses a collection floor past its own buffer, whatever builds the strategy.
             if not allow_unbuildable:
