@@ -43,6 +43,7 @@ dependencies = [
   "PyYAML>=5.1,<7.0",
   "requests>=2.22,<3",
   "rich>=13.9.4",
+  "tomli>=2.4.0; python_version < '3.15'",
   "typing-extensions>=4.12.2",
   "werkzeug>=0.16.0,<4",
 ]

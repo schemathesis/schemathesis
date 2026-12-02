@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import os
-import tomllib
 from dataclasses import dataclass
 from os import PathLike
 from pathlib import Path
 from random import Random
 from typing import ClassVar
 
+from schemathesis._compat import loads
 from schemathesis.config._analysis import AnalysisConfig, ConstantsConfig
 from schemathesis.config._auth import (
     ApiKeyAuthConfig,
@@ -223,7 +223,7 @@ class SchemathesisConfig(DiffBase):
     @classmethod
     def from_str(cls, data: str, *, base_dir: str | None = None) -> SchemathesisConfig:
         """Parse configuration from a string."""
-        parsed = tomllib.loads(data)
+        parsed = loads(data)
         return cls.from_dict(parsed, base_dir=base_dir)
 
     @classmethod
