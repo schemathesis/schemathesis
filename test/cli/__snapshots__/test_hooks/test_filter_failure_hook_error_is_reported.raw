@@ -33,8 +33,6 @@ Hook Error
 
 Error in `filter_failure` hook: AttributeError: test hook error
 
-    schemathesis.core.failures.ServerError: Server error
-    During handling of the above exception, another exception occurred:
     Traceback (most recent call last):
       File "/package-root/hooks.py", line XXX, in should_keep_failure
         if not hook(context, failure, case, response):
