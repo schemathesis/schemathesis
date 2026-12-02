@@ -9,6 +9,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import IO
 
 
 class CallBucket(enum.Enum):
@@ -931,6 +932,15 @@ def _iter_failures(payload: dict) -> list[FailureRef]:
     return out
 
 
+def _open_report(path: Path) -> IO[str]:
+    if path.suffix == ".zst":
+        # `compression.zstd` exists from Python 3.14 on, which reading compressed reports needs.
+        from compression import zstd  # type: ignore[import-not-found]  # mypy checks against Python 3.10
+
+        return zstd.open(path, "rt", encoding="utf-8")
+    return open(path, encoding="utf-8")
+
+
 def analyze(path: Path) -> RunMetrics:
     run = RunMetrics(schemathesis_version="", seed=None, command="", duration_seconds=0.0)
     engine_started_at: float | None = None
@@ -947,7 +957,7 @@ def analyze(path: Path) -> RunMetrics:
     covered_operations: set[str] = set()
     twoxx_total = 0
     engine_error_buckets: dict[tuple[str, str | None, str | None], EngineError] = {}
-    with open(path, encoding="utf-8") as fd:
+    with _open_report(path) as fd:
         for lineno, line in enumerate(fd, start=1):
             line = line.strip()
             if not line:
