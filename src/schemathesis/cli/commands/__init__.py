@@ -3,11 +3,11 @@ from __future__ import annotations
 import os
 import sys
 from dataclasses import dataclass
-from tomllib import TOMLDecodeError
 from typing import Any
 
 import click
 
+from schemathesis._compat import TOMLDecodeError
 from schemathesis.cli.commands.explain import explain as explain_command
 from schemathesis.cli.commands.fuzz import fuzz as fuzz_command
 from schemathesis.cli.commands.replay import replay as replay_command

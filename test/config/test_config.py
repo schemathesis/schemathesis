@@ -544,6 +544,12 @@ CONFIGS = {
         [generation.dictionaries]
         integer = { dictionary = "mixed", probability = 0.5 }
     """,
+    "toml-1.1-multiline-inline-table": """
+        headers = {
+            X-Token = "foo",
+            X-Trace = "bar",
+        }
+    """,
 }
 WARNING_NAMES = [warning.value for warning in SchemathesisWarning]
 
