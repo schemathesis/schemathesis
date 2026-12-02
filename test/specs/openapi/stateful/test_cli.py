@@ -1,5 +1,6 @@
 import json
 import platform
+import re
 import uuid
 from xml.etree import ElementTree
 
@@ -223,8 +224,9 @@ def test_operations_that_keep_hanging_are_dropped_while_others_respond(ctx, cli)
     assert len(hanging_requests) < 100, len(hanging_requests)
 
 
-# Nothing answers, so the phase aborts once the API stays silent for a whole window.
-def test_phase_aborts_when_all_ops_fail_transport(ctx, cli):
+# Nothing answers, so the phase aborts once the API stays silent for a whole window, shrunk to keep the test short.
+def test_phase_aborts_when_all_ops_fail_transport(ctx, cli, monkeypatch):
+    monkeypatch.setattr("schemathesis.engine.health.PHASE_FATAL_WINDOW_SECONDS", 3.0)
     api = ctx.openapi.apps.stateful_users(Slowdown(seconds=2.0))
     result = cli.run(
         api.schema_url,
@@ -234,9 +236,11 @@ def test_phase_aborts_when_all_ops_fail_transport(ctx, cli):
         "-c",
         "not_a_server_error",
     )
-    assert "API stopped responding" in result.stdout
     assert "/users (" in result.stdout
     assert result.exit_code != 0
+    failed = int(re.search(r"API stopped responding: .*, (\d+) requests failed", result.stdout).group(1))
+    # Only the earliest timeouts age out of the window; no request follows the abort.
+    assert len(api.requests) - failed <= 2, (len(api.requests), failed)
 
 
 def test_stateful_only_without_links(ctx, cli, snapshot_cli):
