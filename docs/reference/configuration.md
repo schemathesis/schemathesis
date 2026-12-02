@@ -149,6 +149,8 @@ values = ["test@example.com", "admin@example.com"]
 
 Body keys support dotted names for object properties, `[*]` for "every array element", and `body.[*]` when the body itself is a top-level array. Recursive descent (`body..x`), positional indices (`body.x[3]`), filters, and slices are not supported.
 
+Query, header and cookie keys take `[*]` after the parameter name to fill every item of an array parameter, e.g. `"query.site_ids[*]" = { dictionary = "sites" }`.
+
 Rules:
 
 - `values`, `from-file` and `from-operation` are mutually exclusive; `values` accepts strings, integers, and finite numbers.

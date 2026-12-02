@@ -202,6 +202,17 @@ def test_invalid_body_binding_key_rejected(expr, message):
     assert str(exc.value) == message
 
 
+@pytest.mark.parametrize("key", ["path.ids[*]", "query.ids[*].name", "query.ids[*][*]", "ids[*]"])
+def test_parameter_items_binding_key_outside_query_header_or_cookie_rejected(key):
+    with pytest.raises(ConfigError) as exc:
+        SchemathesisConfig.from_dict(
+            {"dictionaries": {"d": {"values": ["a"]}}, "parameters": {key: {"dictionary": "d"}}}
+        )
+    assert str(exc.value) == (
+        f"Parameter `{key}` cannot target array items: use `query.<name>[*]`, `header.<name>[*]` or `cookie.<name>[*]`"
+    )
+
+
 @pytest.mark.parametrize(
     "values,ty",
     [

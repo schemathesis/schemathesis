@@ -4,6 +4,8 @@ from typing import Any, Literal
 
 from schemathesis.config._dictionaries import (
     BODY_PREFIX,
+    ITEMS_LOCATIONS,
+    ITEMS_SUFFIX,
     SUPPORTED_LOCATION_PREFIXES,
     DictionaryDefinition,
     ParameterDictionaryBinding,
@@ -46,6 +48,18 @@ def validate_binding_key(key: str) -> None:
         parse_body_path(key)
     elif is_graphql_binding_key(key):
         parse_graphql_path(key)
+    elif ITEMS_SUFFIX in key:
+        _validate_items_key(key)
+
+
+def _validate_items_key(key: str) -> None:
+    location, _, name = key.partition(".")
+    name = name.removesuffix(ITEMS_SUFFIX)
+    if location not in ITEMS_LOCATIONS or not key.endswith(ITEMS_SUFFIX) or not name or ITEMS_SUFFIX in name:
+        raise ConfigError(
+            f"Parameter `{key}` cannot target array items: use `query.<name>[*]`, `header.<name>[*]` or "
+            "`cookie.<name>[*]`"
+        )
 
 
 def _validate_dictionary_location_prefix(key: str) -> None:

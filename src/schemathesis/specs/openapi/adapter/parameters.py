@@ -738,25 +738,43 @@ def _with_dictionary_values(
     generation_mode: GenerationMode,
     paired: PairedEntries | None,
 ) -> st.SearchStrategy:
-    from schemathesis.generation.dictionaries import build_dictionary_overlay_strategy, resolve_parameter_bindings
+    from schemathesis.generation.dictionaries import (
+        build_body_dictionary_overlay_strategy,
+        build_dictionary_overlay_strategy,
+        resolve_item_bindings,
+        resolve_parameter_bindings,
+    )
 
     properties = property_schemas(schema)
+    validator_cls = operation.schema.adapter.jsonschema_validator_cls
+    schema_values = _schema_values(operation, location, generation_config)
     bindings = resolve_parameter_bindings(
         operation=operation, location=location, properties=properties, generation_config=generation_config
     )
-    if not bindings:
-        return strategy
-    return build_dictionary_overlay_strategy(
-        strategy,
-        bindings=bindings,
-        operation_label=operation.label,
-        parameter_location=location,
-        schema_properties=properties,
-        validator_cls=operation.schema.adapter.jsonschema_validator_cls,
-        generation_mode=generation_mode,
-        schema_values=_schema_values(operation, location, generation_config),
-        paired=paired,
-    )
+    if bindings:
+        strategy = build_dictionary_overlay_strategy(
+            strategy,
+            bindings=bindings,
+            operation_label=operation.label,
+            parameter_location=location,
+            schema_properties=properties,
+            validator_cls=validator_cls,
+            generation_mode=generation_mode,
+            schema_values=schema_values,
+            paired=paired,
+        )
+    item_bindings = resolve_item_bindings(operation=operation, location=location, schema=schema)
+    if item_bindings:
+        strategy = build_body_dictionary_overlay_strategy(
+            strategy,
+            bindings=item_bindings,
+            operation_label=operation.label,
+            container_schema=schema,
+            validator_cls=validator_cls,
+            generation_mode=generation_mode,
+            schema_values=schema_values,
+        )
+    return strategy
 
 
 def _schema_values(
