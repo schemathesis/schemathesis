@@ -20,6 +20,7 @@
 
 ### :bug: Fixed
 
+- Check failure and internal frames in tracebacks of errors raised by `filter_failure` hooks.
 - False positive `positive_data_acceptance` and `negative_data_rejection` for non-object `multipart/form-data` bodies.
 - Path values from earlier requests reused percent-encoded in later request bodies, e.g. `6%F0%96%B8%88`.
 - Invalid positive arrays in the coverage phase for `allOf` splitting `contains` from `minContains` or `maxContains`.

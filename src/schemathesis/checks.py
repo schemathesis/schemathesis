@@ -589,19 +589,7 @@ def run_checks(
         try:
             skip_check = check(ctx, response, case)
         except (Failure, AssertionError, FailureGroup) as exc:
-            kept = False
-            for failure in _failures_from_exception(
-                name, case.operation.label, exc, checked_case_id=case.id, sent_case_ids=ctx.internals.sent_case_ids
-            ):
-                if not should_keep_failure(failure, case, response):
-                    if ctx.internals.recorder is not None:
-                        ctx.internals.recorder.record_filtered_failure(case_id=case.id)
-                    continue
-                kept = True
-                on_failure(name, collected, failure)
-            # Every failure was dropped, so the check ran and raised nothing the run cares about.
-            if not kept and on_success:
-                on_success(name, case)
+            raised = exc
         except Exception as exc:
             import requests
 
@@ -611,6 +599,21 @@ def run_checks(
         else:
             if not skip_check and on_success:
                 on_success(name, case)
+            continue
+        # Filtering outside the `except` block keeps the check's failure out of a hook error's traceback.
+        kept = False
+        for failure in _failures_from_exception(
+            name, case.operation.label, raised, checked_case_id=case.id, sent_case_ids=ctx.internals.sent_case_ids
+        ):
+            if not should_keep_failure(failure, case, response):
+                if ctx.internals.recorder is not None:
+                    ctx.internals.recorder.record_filtered_failure(case_id=case.id)
+                continue
+            kept = True
+            on_failure(name, collected, failure)
+        # Every failure was dropped, so the check ran and raised nothing the run cares about.
+        if not kept and on_success:
+            on_success(name, case)
 
     return collected
 
