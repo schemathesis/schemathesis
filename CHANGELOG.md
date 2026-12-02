@@ -26,6 +26,7 @@
 - `Schema Error` in negative mode for objects requiring 32 or more string properties.
 - Constants from installed dependencies used as application constants when packages are symlinked from a cache.
 - Internal error with `--max-time` after a stateful pass in which no check ran.
+- Stateful phase ending after a fraction of its scenarios when earlier scenarios change server responses.
 - False positive `positive_data_acceptance` for nullable path parameters, sent as the text `null`.
 - `--seed` runs sending different requests once a previous run saved a failure. [#2504](https://github.com/schemathesis/schemathesis/issues/2504)
 - `generation.dictionaries` substituting values far more often than their configured `probability`.

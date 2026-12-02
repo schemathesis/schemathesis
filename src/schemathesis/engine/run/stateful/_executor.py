@@ -142,7 +142,9 @@ def _classify_failure_group(
     return Status.FAILURE, True, network_events
 
 
-def _classify_flaky(*, ctx: StatefulContext, engine: EngineContext, state: TestingState) -> SuiteOutcome:
+def _classify_flaky(
+    *, ctx: StatefulContext, engine: EngineContext, state: TestingState, settings: hypothesis.settings
+) -> SuiteOutcome:
     # A replay that cannot reproduce the failure does not unreport it: the suite already showed it.
     found = Status.FAILURE if ctx.has_new_failures_in_suite else Status.SUCCESS
     if engine.has_reached_the_failure_limit:
@@ -151,7 +153,8 @@ def _classify_flaky(*, ctx: StatefulContext, engine: EngineContext, state: Testi
     network_outcome = _network_error_outcome(state)
     if network_outcome is not None:
         return network_outcome
-    retry = bool(ctx.seen_in_suite - ctx.seen_in_run)
+    # Replaying a scenario after the server state changed ends the suite early; a fresh one spends the rest of the budget.
+    retry = bool(ctx.seen_in_suite - ctx.seen_in_run) or ctx.completed_scenarios < settings.max_examples
     # A re-run must not rediscover this suite's failures
     ctx.seen_in_run.update(ctx.seen_in_suite)
     return found, retry, []
@@ -189,7 +192,7 @@ def _classify_suite_error(
         if auth_errors is not None:
             return Status.ERROR, False, [_stateful_error(error) for error in _distinct_errors(auth_errors)]
     if isinstance(exc, Flaky) or is_inconsistent_replay(exc):
-        return _classify_flaky(ctx=ctx, engine=engine, state=state)
+        return _classify_flaky(ctx=ctx, engine=engine, state=state, settings=settings)
     if isinstance(exc, InvalidDefinition) and ctx.unbuildable_operations:
         # No rule can run once operations without generatable data are left out; each one is reported on its own
         return Status.ERROR, False, []
