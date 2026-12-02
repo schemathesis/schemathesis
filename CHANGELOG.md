@@ -35,6 +35,7 @@
 - Stateful phase ending after a fraction of its scenarios when earlier scenarios change server responses.
 - Fewer coverage phase test cases on PyPy for schemas reusing a definition.
 - False positive `positive_data_acceptance` for nullable path parameters, sent as the text `null`.
+- Wrong schema locations in coverage phase reports on PyPy.
 - `--seed` runs sending different requests once a previous run saved a failure. [#2504](https://github.com/schemathesis/schemathesis/issues/2504)
 - `generation.dictionaries` substituting values far more often than their configured `probability`.
 - False positive `positive_data_acceptance` and `negative_data_rejection` for non-object `application/x-www-form-urlencoded` bodies.

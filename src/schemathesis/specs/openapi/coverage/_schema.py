@@ -368,7 +368,13 @@ class GeneratedValue:
 
     @classmethod
     def with_negative(
-        cls, value: Any, *, scenario: CoverageScenario, description: str, location: str, parameter: str | None = None
+        cls,
+        value: Any,
+        *,
+        scenario: CoverageScenario,
+        description: str,
+        location: str | None,
+        parameter: str | None = None,
     ) -> GeneratedValue:
         return cls(
             value=value,
@@ -498,7 +504,7 @@ class CoverageContext:
     location: ParameterLocation
     media_type: tuple[str, str] | None
     is_required: bool
-    path: list[str | int]
+    current_path: str
     custom_formats: dict[str, st.SearchStrategy]
     validator_cls: type[jsonschema_rs.Validator]
     update_pattern: Callable[[str, int | None, int | None], str] | None
@@ -514,8 +520,7 @@ class CoverageContext:
         "media_type",
         "generation_modes",
         "is_required",
-        "path",
-        "_path_str_cache_cell",
+        "current_path",
         "custom_formats",
         "validator_cls",
         "update_pattern",
@@ -538,13 +543,11 @@ class CoverageContext:
         media_type: tuple[str, str] | None,
         generation_modes: list[GenerationMode] | None = None,
         is_required: bool,
-        path: list[str | int] | None = None,
         custom_formats: dict[str, st.SearchStrategy],
         validator_cls: type[jsonschema_rs.Validator],
         update_pattern: Callable[[str, int | None, int | None], str] | None = None,
         alphabet: Alphabet | None = None,
         _resolver: Resolver | None = None,
-        _path_str_cache_cell: list[str | None] | None = None,
         _root_token_cell: list[object] | None = None,
         _leaf_reference_cache: dict[str, bool] | None = None,
         allow_extra_parameters: bool = True,
@@ -557,17 +560,13 @@ class CoverageContext:
         self.media_type = media_type
         self.generation_modes = generation_modes if generation_modes is not None else list(GenerationMode)
         self.is_required = is_required
-        self.path = path or []
-        # Joined path string, shared with derived contexts so a path change invalidates it for all of them.
-        self._path_str_cache_cell: list[str | None] = (
-            _path_str_cache_cell if _path_str_cache_cell is not None else [None]
-        )
+        self.current_path = "/"
         self.custom_formats = custom_formats
         self.validator_cls = validator_cls
         self.update_pattern = update_pattern
         self.alphabet = alphabet if alphabet is not None else Alphabet()
         self._resolver = _resolver
-        # Shared like the path cell: every context over this document answers with the same token.
+        # Shared with derived contexts: every context over this document answers with the same token.
         self._root_token_cell: list[object] = _root_token_cell if _root_token_cell is not None else [None]
         # Also shared: which references name a schema that points nowhere, answered once per document.
         self._leaf_reference_cache: dict[str, bool] = _leaf_reference_cache if _leaf_reference_cache is not None else {}
@@ -669,67 +668,39 @@ class CoverageContext:
             self._leaf_reference_cache[reference] = cached
         return cached
 
-    @contextmanager
-    def at(self, key: str | int) -> Generator[None, None, None]:
-        self.path.append(key)
-        self._path_str_cache_cell[0] = None
-        try:
-            yield
-        finally:
-            self.path.pop()
-            self._path_str_cache_cell[0] = None
-
-    @property
-    def current_path(self) -> str:
-        cached = self._path_str_cache_cell[0]
-        if cached is None:
-            cached = "/" + "/".join(str(key) for key in self.path)
-            self._path_str_cache_cell[0] = cached
-        return cached
+    def at(self, key: str | int) -> CoverageContext:
+        """A context one key deeper into the schema, leaving this one as it is."""
+        parent = "" if self.current_path == "/" else self.current_path
+        return self._derived(self.generation_modes, f"{parent}/{key}")
 
     def with_positive(self) -> CoverageContext:
-        return CoverageContext(
-            root_schema=self.root_schema,
-            location=self.location,
-            media_type=self.media_type,
-            generation_modes=[GenerationMode.POSITIVE],
-            is_required=self.is_required,
-            path=self.path,
-            custom_formats=self.custom_formats,
-            validator_cls=self.validator_cls,
-            update_pattern=self.update_pattern,
-            alphabet=self.alphabet,
-            _resolver=self._resolver,
-            _path_str_cache_cell=self._path_str_cache_cell,
-            _root_token_cell=self._root_token_cell,
-            _leaf_reference_cache=self._leaf_reference_cache,
-            allow_extra_parameters=self.allow_extra_parameters,
-            expanding=self.expanding,
-            generating=self.generating,
-            session=self.session,
-        )
+        return self._derived([GenerationMode.POSITIVE], self.current_path)
 
     def with_negative(self) -> CoverageContext:
-        return CoverageContext(
-            root_schema=self.root_schema,
-            location=self.location,
-            media_type=self.media_type,
-            generation_modes=[GenerationMode.NEGATIVE],
-            is_required=self.is_required,
-            path=self.path,
-            custom_formats=self.custom_formats,
-            validator_cls=self.validator_cls,
-            update_pattern=self.update_pattern,
-            alphabet=self.alphabet,
-            _resolver=self._resolver,
-            _path_str_cache_cell=self._path_str_cache_cell,
-            _root_token_cell=self._root_token_cell,
-            _leaf_reference_cache=self._leaf_reference_cache,
-            allow_extra_parameters=self.allow_extra_parameters,
-            expanding=self.expanding,
-            generating=self.generating,
-            session=self.session,
-        )
+        return self._derived([GenerationMode.NEGATIVE], self.current_path)
+
+    def _derived(self, generation_modes: list[GenerationMode], current_path: str) -> CoverageContext:
+        # Every schema keyword gets its own context, so this skips `__init__` and copies the fields directly.
+        child = object.__new__(CoverageContext)
+        child.root_schema = self.root_schema
+        child.location = self.location
+        child.media_type = self.media_type
+        child.generation_modes = generation_modes
+        child.is_required = self.is_required
+        child.current_path = current_path
+        child.custom_formats = self.custom_formats
+        child.validator_cls = self.validator_cls
+        child.update_pattern = self.update_pattern
+        child.alphabet = self.alphabet
+        child._resolver = self._resolver
+        child._root_token_cell = self._root_token_cell
+        child._leaf_reference_cache = self._leaf_reference_cache
+        child.session = self.session
+        child.wire = self.wire
+        child.allow_extra_parameters = self.allow_extra_parameters
+        child.expanding = self.expanding
+        child.generating = self.generating
+        return child
 
     def generate_from(self, strategy: st.SearchStrategy) -> Any:
         return cached_draw(self.session, strategy)
@@ -2579,16 +2550,14 @@ def _negative_all_of(
 ) -> Generator[GeneratedValue, None, None]:
     nctx = ctx.with_negative()
     if len(value) == 1:
-        with nctx.at(0):
-            yield from cover_schema_iter(nctx, value[0], seen)
+        yield from cover_schema_iter(nctx.at(0), value[0], seen)
     else:
         with _ignore_unfixable():
             folded = _merge_all_of(schema)
             # An unfoldable `allOf` would loop if recursed on whole, so walk its branches.
             if folded is None:
                 for idx, sub in enumerate(value):
-                    with nctx.at(idx):
-                        yield from cover_schema_iter(nctx, sub, seen)
+                    yield from cover_schema_iter(nctx.at(idx), sub, seen)
             else:
                 yield from cover_schema_iter(nctx, folded, seen)
 
@@ -2614,18 +2583,17 @@ def _negative_any_of(
         return any(branch.is_valid(instance) for judge in validators for branch in judge)
 
     for idx, sub_schema in _branches_to_negate(value):
-        with nctx.at(idx):
-            for generated in cover_schema_iter(nctx, sub_schema, seen):
-                # A negative for this branch may be a positive for another.
-                if not contains_binary(generated.value) and any(
-                    is_valid_for_others(ctx, generated.value, idx, judge, resolved_schemas, stringify_body_fields)
-                    for judge in validators
-                ):
-                    continue
-                # A parameter value is judged as the server reads its text, e.g. `null` as null or `0.5` as a string.
-                if _sent_as_valid(ctx, generated.value, is_valid, types):
-                    continue
-                yield generated
+        for generated in cover_schema_iter(nctx.at(idx), sub_schema, seen):
+            # A negative for this branch may be a positive for another.
+            if not contains_binary(generated.value) and any(
+                is_valid_for_others(ctx, generated.value, idx, judge, resolved_schemas, stringify_body_fields)
+                for judge in validators
+            ):
+                continue
+            # A parameter value is judged as the server reads its text, e.g. `null` as null or `0.5` as a string.
+            if _sent_as_valid(ctx, generated.value, is_valid, types):
+                continue
+            yield generated
 
 
 def _negative_one_of(
@@ -2640,16 +2608,15 @@ def _negative_one_of(
         return any(sum(branch.is_valid(instance) for branch in judge) == 1 for judge in validators)
 
     for idx, sub_schema in _branches_to_negate(value):
-        with nctx.at(idx):
-            for generated in cover_schema_iter(nctx, sub_schema, seen):
-                # Binary values cannot be validated, so they count as matching no other branch.
-                if contains_binary(generated.value) or all(
-                    is_invalid_for_oneOf(generated.value, idx, judge) for judge in validators
-                ):
-                    # A parameter value is judged as the server reads its text, e.g. `0` as a string.
-                    if _sent_as_valid(ctx, generated.value, is_valid, types):
-                        continue
-                    yield generated
+        for generated in cover_schema_iter(nctx.at(idx), sub_schema, seen):
+            # Binary values cannot be validated, so they count as matching no other branch.
+            if contains_binary(generated.value) or all(
+                is_invalid_for_oneOf(generated.value, idx, judge) for judge in validators
+            ):
+                # A parameter value is judged as the server reads its text, e.g. `0` as a string.
+                if _sent_as_valid(ctx, generated.value, is_valid, types):
+                    continue
+                yield generated
 
 
 def _negative_not(
@@ -2767,9 +2734,11 @@ def cover_schema_iter(
         baseline_emitted = False
         if not ctx.wire.can_be_negated(schema):
             return
+        schema_context = ctx
         # Snapshot: a key landing here mid-walk is not one this pass was meant to cover.
         for key, value in list(schema.items()):
-            with _ignore_unfixable(), ctx.at(key):
+            ctx = schema_context.at(key)
+            with _ignore_unfixable():
                 if _negation_ignored_by_dialect(ctx, key):
                     continue
                 handler = _NEGATIVE_HANDLERS.get(key)
@@ -2821,15 +2790,13 @@ def cover_schema_iter(
                         additional_key = _pick_property_name(schema, existing_keys, ctx)
                         if additional_key is None:
                             continue
-                        nctx = ctx.with_negative()
-                        with nctx.at(additional_key):
-                            for invalid in cover_schema_iter(nctx, value):
-                                yield NegativeValue(
-                                    {**template, additional_key: invalid.value},
-                                    scenario=invalid.scenario,
-                                    description=f"Object with invalid additional property: {invalid.description}",
-                                    location=nctx.current_path,
-                                )
+                        for invalid in cover_schema_iter(ctx.with_negative().at(additional_key), value):
+                            yield NegativeValue(
+                                {**template, additional_key: invalid.value},
+                                scenario=invalid.scenario,
+                                description=f"Object with invalid additional property: {invalid.description}",
+                                location=invalid.location,
+                            )
                 elif key == "maxProperties" and isinstance(value, int) and 0 <= value < INTERNAL_BUFFER_SIZE:
                     additional_properties = schema.get("additionalProperties", True)
                     # More properties would also break `additionalProperties: false`.
@@ -3969,13 +3936,8 @@ def _negative_properties(
     bundle = ctx.root_schema.get(BUNDLE_STORAGE_KEY) if isinstance(ctx.root_schema, dict) else None
     for key, sub_schema in properties.items():
         validator: jsonschema_rs.Validator | None = None
-        # Draft 4 ignores `$ref` siblings, so negatives aimed at them may pass validation; filtered below.
-        sub_has_ref = (
-            isinstance(sub_schema, dict)
-            and "$ref" in sub_schema
-            and any(key != "$ref" and key not in ANNOTATION_KEYWORDS for key in sub_schema)
-        )
-        if isinstance(sub_schema, dict):
+        # Form and XML bodies change how values travel; only they need the property's validator.
+        if isinstance(sub_schema, dict) and (is_form or is_xml):
             # Cache by identity: the same schema and bundle recur across operations.
             def _builder(s: dict = sub_schema, b: dict | None = bundle) -> JsonSchema:
                 return s if b is None else {**s, BUNDLE_STORAGE_KEY: b}
@@ -3990,31 +3952,27 @@ def _negative_properties(
                 )
             except Exception:
                 pass
-        with nctx.at(key):
-            for value in cover_schema_iter(nctx, sub_schema):
-                if validator is not None:
-                    v = value.value
-                    if is_form and _sent_like_valid_form_field(validator, v):
-                        continue
-                    # XML text content stringifies primitives; objects/arrays keep structure.
-                    if is_xml and isinstance(v, (bool, int, float)) and validator.is_valid(str(v)):
-                        continue
-                    # Empty dict/None both serialize to empty string in XML
-                    if is_xml and (v == {} or v is None) and validator.is_valid(""):
-                        continue
-                    # Draft 4 reads only the `$ref` target, so drop mutations of ignored siblings that it accepts.
-                    if sub_has_ref and not is_form and not is_xml and validator.is_valid(v):
-                        continue
-                inner = value.description or ""
-                # Build path notation: "a -> b: leaf" for nested, "a: leaf" for direct
-                description = f"{key} -> {inner}" if ": " in inner else f"{key}: {inner}"
-                yield NegativeValue(
-                    {**template, key: value.value},
-                    scenario=value.scenario,
-                    description=description,
-                    location=nctx.current_path,
-                    parameter=key,
-                )
+        for value in cover_schema_iter(nctx.at(key), sub_schema):
+            if validator is not None:
+                v = value.value
+                if is_form and _sent_like_valid_form_field(validator, v):
+                    continue
+                # XML text content stringifies primitives; objects/arrays keep structure.
+                if is_xml and isinstance(v, (bool, int, float)) and validator.is_valid(str(v)):
+                    continue
+                # Empty dict/None both serialize to empty string in XML
+                if is_xml and (v == {} or v is None) and validator.is_valid(""):
+                    continue
+            inner = value.description or ""
+            # Build path notation: "a -> b: leaf" for nested, "a: leaf" for direct
+            description = f"{key} -> {inner}" if ": " in inner else f"{key}: {inner}"
+            yield NegativeValue(
+                {**template, key: value.value},
+                scenario=value.scenario,
+                description=description,
+                location=value.location,
+                parameter=key,
+            )
 
 
 def _negative_property_names(
@@ -4032,7 +3990,7 @@ def _negative_property_names(
             candidate,
             scenario=CoverageScenario.OBJECT_INVALID_PROPERTY_NAME,
             description=f"Object with property name violating propertyNames: {value.description}",
-            location=nctx.current_path,
+            location=value.location,
         )
 
 
@@ -4045,14 +4003,13 @@ def _negative_pattern_properties(
         if compiled is None:
             continue
         key = ctx.generate_from(st.from_regex(compiled).filter(matches_pattern(pattern)))
-        with nctx.at(pattern):
-            for value in cover_schema_iter(nctx, sub_schema):
-                yield NegativeValue(
-                    {**template, key: value.value},
-                    scenario=value.scenario,
-                    description=f"Object with invalid pattern key '{key}' ('{pattern}') value: {value.description}",
-                    location=nctx.current_path,
-                )
+        for value in cover_schema_iter(nctx.at(pattern), sub_schema):
+            yield NegativeValue(
+                {**template, key: value.value},
+                scenario=value.scenario,
+                description=f"Object with invalid pattern key '{key}' ('{pattern}') value: {value.description}",
+                location=value.location,
+            )
 
 
 def _negative_array_for_conflicting_type(
@@ -4121,7 +4078,7 @@ def _negative_array_items(
                 items,
                 scenario=value.scenario,
                 description=f"Array with invalid items: {value.description}",
-                location=nctx.current_path,
+                location=value.location,
             )
 
 
@@ -4140,17 +4097,16 @@ def _negative_prefix_items(
             return
     nctx = ctx.with_negative()
     for idx, item_schema in enumerate(item_schemas):
-        with nctx.at(idx):
-            for neg_value in cover_schema_iter(nctx, item_schema):
-                items = valid_items.copy()
-                items[idx] = neg_value.value
-                if ctx.wire.leads_to_negative_test_case(items):
-                    yield NegativeValue(
-                        items,
-                        scenario=neg_value.scenario,
-                        description=f"Array with invalid item at index {idx}: {neg_value.description}",
-                        location=nctx.current_path,
-                    )
+        for neg_value in cover_schema_iter(nctx.at(idx), item_schema):
+            items = valid_items.copy()
+            items[idx] = neg_value.value
+            if ctx.wire.leads_to_negative_test_case(items):
+                yield NegativeValue(
+                    items,
+                    scenario=neg_value.scenario,
+                    description=f"Array with invalid item at index {idx}: {neg_value.description}",
+                    location=neg_value.location,
+                )
 
 
 def _not_matching_pattern(value: str, pattern: re.Pattern) -> bool:
@@ -4506,7 +4462,7 @@ def _negative_type(
         "string" in types
         and ctx.location == ParameterLocation.BODY
         and schema.get("format") in ("binary", "byte")
-        and ctx.path == ["type"]
+        and ctx.current_path == "/type"
         and ctx.media_type is not None
         and ctx.media_type[1] != "json"
     ):
@@ -4651,7 +4607,7 @@ def _negative_type(
     # Spring reads a blank numeric parameter as null; a path segment stays non-empty with a single space.
     if (
         ctx.wire.url_part()
-        and ctx.path == ["type"]
+        and ctx.current_path == "/type"
         and {"integer", "number"} & set(types)
         and {"string", "null"} <= strategies.keys()
     ):
