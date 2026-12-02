@@ -1533,7 +1533,9 @@ def test_skip_non_negated_headers(ctx):
         {
             "/test": {
                 "get": {
-                    "parameters": [{"name": "If-Modified-Since", "in": "header", "schema": {"type": "string"}}],
+                    "parameters": [
+                        ctx.openapi.parameter("header", "If-Modified-Since", {"type": "string"}, required=None)
+                    ],
                     "responses": {"200": {"description": ""}},
                 }
             }
@@ -1644,11 +1646,10 @@ def test_generation_config_in_explicit_examples(ctx):
                             # An empty value would satisfy any character set.
                             "minLength": 1,
                         },
-                        {
-                            "name": "body",
-                            "in": "body",
-                            "required": True,
-                            "schema": {
+                        ctx.openapi.parameter(
+                            "body",
+                            "body",
+                            {
                                 "properties": {
                                     "type": {
                                         "example": "email",
@@ -1657,7 +1658,7 @@ def test_generation_config_in_explicit_examples(ctx):
                                 },
                                 "type": "object",
                             },
-                        },
+                        ),
                     ],
                     "responses": {"200": {"description": "Ok"}},
                 }
@@ -2732,7 +2733,7 @@ def test_fuzzing_sends_values_suggested_after_responses_started_to_repeat(ctx):
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "key", {"type": "integer"})],
                 }
             }
         }

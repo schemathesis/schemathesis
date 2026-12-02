@@ -250,17 +250,16 @@ def test_examples_phase_uses_x_example(ctx):
                     "consumes": ["application/json"],
                     "produces": ["application/json"],
                     "parameters": [
-                        {
-                            "name": "body",
-                            "in": "body",
-                            "required": True,
-                            "schema": {
+                        ctx.openapi.parameter(
+                            "body",
+                            "body",
+                            {
                                 "type": "object",
                                 "properties": {"name": {"type": "string"}},
                                 "required": ["name"],
                                 "x-example": {"name": "from-x-example"},
                             },
-                        }
+                        )
                     ],
                     "responses": {
                         "200": {
@@ -415,7 +414,7 @@ def test_all_parameter_locations_resolve(ctx):
                         {"name": "path_param", "in": "path", "type": "string", "required": True},
                         {"name": "query_param", "in": "query", "type": "integer", "required": True},
                         {"name": "X-Header-Param", "in": "header", "type": "string", "required": True, "minLength": 1},
-                        {"name": "body", "in": "body", "required": True, "schema": {"$ref": "#/definitions/Payload"}},
+                        ctx.openapi.parameter("body", "body", {"$ref": "#/definitions/Payload"}),
                     ],
                     "responses": OK_RESPONSE,
                 }

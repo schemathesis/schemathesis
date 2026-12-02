@@ -365,14 +365,7 @@ def test_audit_schema_filters_uncovered_keywords_under_errored_operations(ctx):
             },
             "/broken": {
                 "post": {
-                    "parameters": [
-                        {
-                            "name": "filter",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"$ref": "#/components/schemas/Missing"},
-                        }
-                    ],
+                    "parameters": [ctx.openapi.parameter("query", "filter", {"$ref": "#/components/schemas/Missing"})],
                 }
             },
         }

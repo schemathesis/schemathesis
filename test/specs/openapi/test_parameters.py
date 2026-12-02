@@ -675,12 +675,7 @@ def test_read_only_property_under_malformed_required_is_reported_as_schema_error
         "POST /items",
         {
             "parameters": [
-                {
-                    "name": "body",
-                    "in": "body",
-                    "required": True,
-                    "schema": {"$ref": "#/definitions/Resource"} if behind_ref else resource,
-                }
+                ctx.openapi.parameter("body", "body", {"$ref": "#/definitions/Resource"} if behind_ref else resource)
             ],
         },
         version="2.0",
@@ -950,18 +945,8 @@ def test_parameter_with_boolean_true_schema(ctx, cli, snapshot_cli):
         "/success": {
             "get": {
                 "parameters": [
-                    {
-                        "name": "h",
-                        "in": "header",
-                        "schema": True,
-                        "required": True,
-                    },
-                    {
-                        "name": "q",
-                        "in": "query",
-                        "schema": True,
-                        "required": True,
-                    },
+                    ctx.openapi.parameter("header", "h", True),
+                    ctx.openapi.parameter("query", "q", True),
                 ],
                 "responses": {"200": {"description": "OK"}},
             }
@@ -1147,7 +1132,7 @@ def test_non_string_parameter_name(ctx):
     operation = ctx.openapi.load_operation(
         "GET /foo",
         {
-            "parameters": [{"name": True, "in": "query", "required": True, "schema": {"type": "string"}}],
+            "parameters": [ctx.openapi.parameter("query", True, {"type": "string"})],
         },
     )
 
@@ -1167,7 +1152,7 @@ def test_non_string_property_name(ctx, location, mode):
         "additionalProperties": False,
     }
     if location == "query":
-        definition = {"parameters": [{"name": "key", "in": "query", "required": True, "schema": object_schema}]}
+        definition = {"parameters": [ctx.openapi.parameter("query", "key", object_schema)]}
     else:
         definition = {
             "requestBody": ctx.openapi.request_body(object_schema),
@@ -1214,9 +1199,7 @@ def test_non_string_path_parameter_name_recovered_from_template(ctx):
     operation = ctx.openapi.load_operation(
         "GET /foo/{on}",
         {
-            "parameters": [
-                {"name": True, "in": "path", "required": True, "schema": {"type": "string", "enum": ["ALPHA"]}}
-            ],
+            "parameters": [ctx.openapi.parameter("path", True, {"type": "string", "enum": ["ALPHA"]})],
         },
     )
 
@@ -1231,7 +1214,7 @@ def test_path_parameter_name_with_format_syntax_characters(ctx, name):
     operation = ctx.openapi.load_operation(
         f"GET /p/{{{name}}}",
         {
-            "parameters": [{"name": name, "in": "path", "required": True, "schema": {"type": "string", "enum": ["v"]}}],
+            "parameters": [ctx.openapi.parameter("path", name, {"type": "string", "enum": ["v"]})],
         },
     )
 
@@ -1256,9 +1239,7 @@ def test_non_string_path_parameter_name_kept_when_placeholders_are_ambiguous(ctx
     operation = ctx.openapi.load_operation(
         "GET /foo/{on}/{off}",
         {
-            "parameters": [
-                {"name": True, "in": "path", "required": True, "schema": {"type": "string", "enum": ["ALPHA"]}}
-            ],
+            "parameters": [ctx.openapi.parameter("path", True, {"type": "string", "enum": ["ALPHA"]})],
         },
     )
     assert sorted(parameter.name for parameter in operation.path_parameters) == ["off", "on", "true"]
@@ -1636,11 +1617,11 @@ def test_swagger_body_parameters_share_converted_schemas_across_other_bundled_pa
     def body_operation():
         return {
             "consumes": ["application/json"],
-            "parameters": [{"name": "body", "in": "body", "required": True, "schema": {"$ref": "#/definitions/Item"}}],
+            "parameters": [ctx.openapi.parameter("body", "body", {"$ref": "#/definitions/Item"})],
             "responses": {"200": {"description": "OK"}},
         }
 
-    filter_parameter = {"name": "filter", "in": "body", "schema": {"$ref": "#/definitions/Filter"}}
+    filter_parameter = ctx.openapi.parameter("body", "filter", {"$ref": "#/definitions/Filter"}, required=None)
     schema = ctx.openapi.load_schema(
         {
             "/a": {"post": body_operation()},

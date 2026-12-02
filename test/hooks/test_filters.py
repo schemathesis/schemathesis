@@ -283,10 +283,7 @@ def test_component_hook_filtered_by_generation_mode(ctx):
         {
             "/test": {
                 "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {"application/json": {"schema": {"type": "object"}}},
-                    },
+                    "requestBody": ctx.openapi.request_body({"type": "object"}),
                     "responses": {"200": {"description": "OK"}},
                 }
             }

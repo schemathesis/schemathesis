@@ -793,7 +793,7 @@ def test_fk_consumer_with_producer_stays_root(ctx):
             },
             "/photos/{photoId}": {
                 "get": {
-                    "parameters": [{"name": "photoId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "photoId", {"type": "integer"})],
                     "responses": {"200": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
@@ -837,7 +837,7 @@ def test_unsatisfiable_fk_consumer_not_classified_as_root(ctx):
             },
             "/photos/{photoId}": {
                 "get": {
-                    "parameters": [{"name": "photoId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "photoId", {"type": "integer"})],
                     "responses": {"200": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
@@ -941,7 +941,7 @@ def test_omittable_input_keeps_operation_as_root(ctx, list_parameters, create, i
             },
             "/users/{userId}": {
                 "get": {
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                     "responses": {"200": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
@@ -976,13 +976,13 @@ def test_path_foreign_key_without_required_flag_demotes_root(ctx):
             },
             "/teams/{teamId}/users": {
                 "post": {
-                    "parameters": [{"name": "teamId", "in": "path", "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "teamId", {"type": "integer"}, required=None)],
                     "responses": {"201": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
             "/users/{userId}": {
                 "get": {
-                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                     "responses": {"200": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
@@ -1021,7 +1021,7 @@ def test_self_referential_fk_creator_remains_root(ctx):
             },
             "/person/{id}": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {"200": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
@@ -1047,7 +1047,7 @@ def test_transitions_with_colliding_normalized_names_keep_separate_rules(ctx):
             "/users/{id}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {"200": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },

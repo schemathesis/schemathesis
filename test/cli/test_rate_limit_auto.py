@@ -89,7 +89,7 @@ def _stateful_429_app(ctx, get_handler):
                 }
             },
             "/users/{userId}": {
-                "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})],
                 "get": {
                     "operationId": "getUser",
                     "responses": {

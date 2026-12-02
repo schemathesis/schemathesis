@@ -1235,9 +1235,7 @@ def test_record_request_captures_path_value_as_the_server_reads_it(ctx):
             "/items/{itemId}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [
-                        {"name": "itemId", "in": "path", "required": True, "schema": {"enum": ["6\U00016e08 x"]}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"enum": ["6\U00016e08 x"]})],
                     "responses": {"200": {"description": "OK"}},
                 }
             },

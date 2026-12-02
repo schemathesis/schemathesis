@@ -93,7 +93,7 @@ def test_location_includes_base_path_and_keeps_path_template(ctx, cli, tmp_path)
         {
             "/items/{id}": {
                 "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -514,7 +514,7 @@ def test_description_stops_at_gitlab_limit(ctx, cli, tmp_path):
         {
             "/items": {
                 "get": {
-                    "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"type": "integer"})],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

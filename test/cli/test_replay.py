@@ -1077,7 +1077,7 @@ def test_replay_links_resolve_against_recorded_parent_not_previous_step(cli, app
 
 def _items_app(ctx, app_runner):
     # Every POST mints a new id, so ids recorded in a crash file never exist on a later replay.
-    item_id = {"name": "item_id", "in": "path", "required": True, "schema": {"type": "integer"}}
+    item_id = ctx.openapi.parameter("path", "item_id", {"type": "integer"})
     app = ctx.openapi.make_flask_app(
         {
             "/items": {"post": {"responses": {"201": {"description": "Created"}}}},
