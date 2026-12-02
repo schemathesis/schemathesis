@@ -764,13 +764,16 @@ def _validate_extension_method(cls: type, attribute: str) -> None:
     qualname = f"{cls.__qualname__}.{attribute}"
     if spec is None or HookScope.GLOBAL not in spec.scopes:
         raise TypeError(f"`{qualname}` is not a hook; extension methods must be hooks or `handle_event`")
-    signature = _signature(getattr(cls, attribute))
+    method = getattr(cls, attribute)
+    signature = _signature(method)
     if signature is None:
         return
     defined = len(signature.parameters) - 1
     expected = len(spec.signature.parameters)
-    if defined != expected:
-        raise TypeError(f"`{qualname}` takes {defined} arguments, but the `{attribute}` hook passes {expected}")
+    # `before_call` passes its last argument as keywords to methods that take `**kwargs`
+    positional = expected - 1 if attribute == "before_call" and has_var_keyword(method) else expected
+    message = f"`{qualname}` takes {defined} arguments, but the `{attribute}` hook passes {expected}"
+    _validate_arguments(method, positional + 1, message)
 
 
 def _extension_name(hook: Callable) -> str | None:
