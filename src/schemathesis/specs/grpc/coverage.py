@@ -332,6 +332,9 @@ class _Values:
             source = cast("JsonSchemaObject", item)
             minimum, maximum = _limits(source, *keywords)
             for boundary, value in _boundary_values(minimum, maximum):
+                # Base64 text comes in groups of four characters; generation would search the other lengths in vain.
+                if field.type == FieldDescriptor.TYPE_BYTES and value % 4:
+                    continue
                 exact = {keywords[0]: value, keywords[1]: value}
                 try:
                     generated = generate_one(
