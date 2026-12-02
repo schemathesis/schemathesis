@@ -81,6 +81,7 @@ def _collect_until_finished(schema, *, count=1, config=None):
         if isinstance(event, events.FuzzScenarioFinished) and len(_finished_scenarios(collected)) >= count:
             stream.stop()
             break
+    stream.generator.close()
     return collected
 
 
@@ -423,6 +424,7 @@ def test_fuzz_generation_parameter_overrides_are_applied(ctx):
             if len(query_values) >= 3:
                 stream.stop()
                 break
+    stream.generator.close()
     assert query_values == [{"id": -1}] * len(query_values)
 
 
@@ -445,6 +447,7 @@ def test_fuzz_parameter_overrides_apply_to_linked_steps(ctx):
             if len(linked_codes) >= 3:
                 stream.stop()
                 break
+    stream.generator.close()
     assert set(linked_codes) == {7}
 
 
@@ -489,6 +492,7 @@ def test_fuzz_multiple_workers_emit_distinct_worker_ids(ctx):
             if worker_ids == {0, 1}:
                 stream.stop()
                 break
+    stream.generator.close()
     assert worker_ids == {0, 1}
 
 
@@ -538,7 +542,9 @@ def test_fuzz_clears_global_auth_when_config_auth_is_defined(ctx):
 
     assert schemathesis.auths.GLOBAL_AUTH_STORAGE.is_defined
     schema.config.auth.update(basic=("user", "pass"))
-    next(iter(from_schema(schema).fuzz(FuzzConfig())))
+    stream = from_schema(schema).fuzz(FuzzConfig())
+    next(stream)
+    stream.generator.close()
     assert not schemathesis.auths.GLOBAL_AUTH_STORAGE.is_defined
 
 
