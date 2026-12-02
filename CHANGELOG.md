@@ -38,6 +38,7 @@
 - Wrong schema locations in coverage phase reports on PyPy.
 - `--seed` runs sending different requests once a previous run saved a failure. [#2504](https://github.com/schemathesis/schemathesis/issues/2504)
 - `generation.dictionaries` substituting values far more often than their configured `probability`.
+- Fuzzing ending after a few test cases for `DELETE` operations on resources the run created.
 - False positive `positive_data_acceptance` and `negative_data_rejection` for non-object `application/x-www-form-urlencoded` bodies.
 - `--generation-deterministic` with `--max-time` sending the same fuzzing inputs on every pass.
 - `Runtime Error: cannot unpack non-iterable generator object` on PyPy hiding data generation errors.

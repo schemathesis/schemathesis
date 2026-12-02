@@ -66,32 +66,27 @@ class VariantUsageTracker:
         self._maxlen = maxlen
         self._lock = threading.Lock()
 
-    def weighted_select(self, variant_keys: list[str], random: Random) -> int:
-        """Pick a variant index by weight, shuffling first so Hypothesis' bias toward small values favors no index."""
+    def weighted_select(self, variant_keys: list[str], random: Random) -> int | None:
+        """Pick a variant index by weight, or `None` without variants."""
         n = len(variant_keys)
+        if n == 0:
+            return None
         with self._lock:
             weights = [self._get_weight_unlocked(k) for k in variant_keys]
 
-        indices = list(range(n))
-        random.shuffle(indices)
-
-        shuffled_weights = [weights[i] for i in indices]
-        total = sum(shuffled_weights)
-        # Drawn unconditionally: the number of draws must not depend on weights, which Hypothesis cannot see.
-        point = random.random()
-
+        total = sum(weights)
         if total == 0:
             # Every variant was just drawn
-            return indices[0]
+            return random.randrange(n)
 
-        r = point * total
+        r = random.random() * total
         cumulative = 0.0
-        for i, w in enumerate(shuffled_weights):
+        for i, w in enumerate(weights):
             cumulative += w
             if r < cumulative:
-                return indices[i]
+                return i
 
-        return indices[-1]
+        return n - 1
 
     def get_weight(self, variant_key: str) -> float:
         """Return the current selection weight for a variant."""
@@ -356,6 +351,8 @@ class OpenApiExtraDataSource(ExtraDataSource):
         )
         # Values that have been successfully DELETEd; pool draws skip them.
         self._tombstoned: set[tuple[str, Any]] = set()
+        # Operation locations that were offered captured values at least once.
+        self._offered: set[tuple[str, ParameterLocation]] = set()
         # Body fields below the top level, e.g. `data/0/groupId`, by operation label.
         self._nested_body_requirements: dict[str, list[tuple[tuple[str, ...], ParameterRequirement]]] = {}
         for (label, location, name), requirement in requirements.items():
@@ -452,7 +449,12 @@ class OpenApiExtraDataSource(ExtraDataSource):
             slot.lookup_key: _build_property_validator(slot.leaf_schema, schema, validator_cls) for slot in slots
         }
         variants = [v for v in variants if _variant_satisfies_paths(v.overlay, slots, validators)]
-        return variants or None
+        key = (operation.label, location)
+        if variants:
+            self._offered.add(key)
+            return variants
+        # Once offered, an empty list keeps the same draws for Hypothesis after every captured value is deleted.
+        return [] if key in self._offered else None
 
     def _collect_object_variants(self, slots: list[_VariantSlot], location: ParameterLocation) -> list[CapturedVariant]:
         """Collect complete value sets that preserve relationships between properties."""

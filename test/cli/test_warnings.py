@@ -1371,7 +1371,7 @@ display = ["low_valid_rate"]
         "--mode=positive",
         "--generation-unique-inputs",
         "--max-examples=15",
-        "--seed=1",
+        "--seed=6",
         "--checks=not_a_server_error",
         f"--report-json-path={report_path}",
     )

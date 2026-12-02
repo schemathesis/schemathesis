@@ -135,7 +135,7 @@ def test_weighted_select_respects_weights():
     assert counts[0] < counts[2], "Recently used should be selected less than never used"
 
 
-def test_weighted_select_picks_first_shuffled_index_when_every_weight_is_zero():
+def test_weighted_select_picks_a_variant_when_every_weight_is_zero():
     tracker = VariantUsageTracker()
     tracker.record_draw("recent")
 
