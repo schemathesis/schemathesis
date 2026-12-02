@@ -4773,6 +4773,26 @@ def test_closing_reference_generator_after_module_globals_are_cleared(ctx_factor
     generator.close()
 
 
+@pytest.mark.parametrize(
+    "schema",
+    [{"$ref": "#/definitions/Node"}, {"oneOf": [{"$ref": "#/definitions/Node"}, {"type": "null"}]}],
+    ids=["reference", "one-of-branch"],
+)
+def test_suspended_walk_leaves_other_walks_unchanged(ctx_factory, schema):
+    # Interpreters without reference counting leave an abandoned walk suspended until garbage collection.
+    ctx = ctx_factory(
+        generation_modes=[GenerationMode.POSITIVE],
+        root_schema={
+            "definitions": {"Node": {"type": "object", "properties": {"child": {"$ref": "#/definitions/Node"}}}}
+        },
+    )
+    expected = cover_schema(ctx, schema)
+    suspended = cover_schema_iter(ctx, schema)
+    next(suspended)
+
+    assert cover_schema(ctx, schema) == expected
+
+
 def test_boundary_length_string_at_the_drawable_limit(pctx):
     # An off-by-one in the guard drops the maximum-length case for the whole band.
     schema = {"type": "string", "pattern": "^[a-z]+$", "maxLength": MAX_GENERATED_PATTERN_LENGTH}
