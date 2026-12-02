@@ -1,5 +1,6 @@
 import json
 import os
+import platform
 import subprocess
 import sys
 
@@ -41,7 +42,13 @@ def test_lone_surrogate_in_check_message(cli, ctx, exception, prefix):
         {"PYTHONIOENCODING": "cp1252"},
         # The state of a piped stdout on Windows
         {"PYTHONIOENCODING": "cp1252:surrogateescape"},
-        {"LC_ALL": "C", "PYTHONCOERCECLOCALE": "0"},
+        pytest.param(
+            {"LC_ALL": "C", "PYTHONCOERCECLOCALE": "0"},
+            marks=pytest.mark.skipif(
+                platform.python_implementation() == "PyPy",
+                reason="PyPy writes UTF-8 to piped stdout under the C locale",
+            ),
+        ),
     ],
     ids=["encoding", "encoding-and-errors", "legacy-locale"],
 )

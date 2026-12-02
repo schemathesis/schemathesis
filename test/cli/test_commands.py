@@ -141,6 +141,10 @@ def test_workers_out_of_range_lists_compact_choices(cli, snapshot_cli):
     assert cli.run("http://127.0.0.1:1/schema.yaml", "--workers=999") == snapshot_cli
 
 
+@pytest.mark.skipif(
+    platform.python_implementation() == "PyPy",
+    reason="PyPy's JSON decoder reports empty input as an unexpected NUL character",
+)
 @pytest.mark.snapshot_suffix(platform.python_implementation().lower())
 def test_empty_schema_file(testdir, cli, snapshot_cli):
     filename = testdir.makefile(".json", schema="")
@@ -2552,7 +2556,6 @@ def test_response_schema_conformance_deduplication(ctx, cli, snapshot_cli):
     assert cli.run(api.schema_url, "--checks=response_schema_conformance") == snapshot_cli
 
 
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_malformed_json_deduplication(ctx, cli, snapshot_cli):
     # See GH-1518
@@ -3732,7 +3735,8 @@ def test_malformed_schema(testdir, cli, snapshot_cli, ctx):
         ".json",
         schema="""
 {
-   "swagger": "2.0",
+   "swagger": "2.0"
+}
 }
     """,
     )
@@ -4241,7 +4245,6 @@ ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 @pytest.mark.parametrize(
     "mode",
     ["refuse", "reset", "flap", "proxy"],
@@ -4263,7 +4266,6 @@ def test_server_stops_accepting_connections(subprocess_runner, cli, snapshot_cli
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 @pytest.mark.snapshot(replace_phase_statistic=True)
 @pytest.mark.parametrize("phase", ["fuzzing", "stateful"])
 def test_server_stops_accepting_connections_in_generated_phases(subprocess_runner, cli, snapshot_cli, phase):
@@ -4284,7 +4286,6 @@ def test_server_stops_accepting_connections_in_generated_phases(subprocess_runne
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 @pytest.mark.snapshot(replace_phase_statistic=True)
 def test_crash_found_before_the_outage_is_still_reported_per_operation(subprocess_runner, cli, snapshot_cli):
     # The reset that killed the server is this operation's finding; the refusals that follow are the run's.
@@ -4301,7 +4302,6 @@ def test_crash_found_before_the_outage_is_still_reported_per_operation(subproces
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 @pytest.mark.parametrize(
     ("mode", "crasher_position", "errors", "cases"),
     [
@@ -4374,7 +4374,6 @@ threading.Event().wait()
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 def test_fuzz_reports_failure_answered_right_before_the_server_went_away(subprocess_runner, cli):
     port = subprocess_runner.run_app(ERROR_THEN_GONE_SERVER)
     result = cli.main(
@@ -4441,7 +4440,6 @@ threading.Event().wait()
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_answered_case_survives_a_refused_check_request(subprocess_runner, cli, snapshot_cli):
     # `ignored_auth` sends its own request after the case is answered; a refusal there must not drop the operation.
@@ -4511,7 +4509,6 @@ ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 def test_operation_refused_on_its_first_request_is_skipped(subprocess_runner, cli, snapshot_cli):
     port = subprocess_runner.run_app(DIES_AFTER_FIRST_OPERATION_SERVER)
     assert (
@@ -4613,7 +4610,6 @@ threading.Event().wait()
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 @pytest.mark.parametrize(
     ("phase", "extra"),
     [("fuzzing", ("--mode=positive", "--max-examples=5")), ("coverage", ())],
@@ -4636,7 +4632,6 @@ def test_workers_share_one_outage_verdict(subprocess_runner, cli, snapshot_cli, 
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 def test_workers_reset_after_the_outage_report_no_error_of_their_own(subprocess_runner, cli, snapshot_cli):
     port = subprocess_runner.run_app(SLOW_AND_DYING_SERVER, env={"PROXY": "1"})
     assert (
@@ -4752,7 +4747,6 @@ def run_resetting_server(subprocess_runner, mode, **env):
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 @pytest.mark.parametrize("mode", ["alive", "busy"], ids=["still-answering", "still-holding-connections"])
 def test_reset_by_a_live_server_is_not_an_outage(subprocess_runner, cli, snapshot_cli, mode):
     port = run_resetting_server(subprocess_runner, mode)
@@ -4760,7 +4754,6 @@ def test_reset_by_a_live_server_is_not_an_outage(subprocess_runner, cli, snapsho
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 def test_reset_by_a_tls_server_dropping_plaintext_is_not_an_outage(subprocess_runner, cli, snapshot_cli, tmp_path):
     cert_path = tmp_path / "server.pem"
     trustme.CA().issue_cert("127.0.0.1").private_key_and_cert_chain_pem.write_to_path(str(cert_path))
@@ -4772,7 +4765,6 @@ def test_reset_by_a_tls_server_dropping_plaintext_is_not_an_outage(subprocess_ru
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 def test_reset_by_a_configured_proxy_is_not_an_outage(ctx, subprocess_runner, cli, snapshot_cli):
     # The API is reachable only through the proxy, so a direct probe cannot tell anything about it.
     port = run_resetting_server(subprocess_runner, "proxy")
@@ -4791,7 +4783,6 @@ def test_reset_by_a_configured_proxy_is_not_an_outage(ctx, subprocess_runner, cl
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 def test_app_never_started_behind_a_port_proxy_is_not_an_outage(ctx, subprocess_runner, cli, snapshot_cli):
     port = run_resetting_server(subprocess_runner, "never-started")
     schema_path = ctx.openapi.write_schema(
@@ -4801,7 +4792,6 @@ def test_app_never_started_behind_a_port_proxy_is_not_an_outage(ctx, subprocess_
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 def test_server_killed_by_its_first_request_is_an_outage(subprocess_runner, cli, snapshot_cli):
     port = run_resetting_server(subprocess_runner, "kill")
     result = cli.run(f"http://127.0.0.1:{port}/openapi.json", "--phases=examples,fuzzing")
@@ -4810,7 +4800,6 @@ def test_server_killed_by_its_first_request_is_an_outage(subprocess_runner, cli,
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 @pytest.mark.snapshot(replace_reproduce_with=False, replace_traceback=True)
 def test_operation_keeps_its_own_error_when_the_server_goes_away(ctx, subprocess_runner, cli, snapshot_cli):
     port = subprocess_runner.run_app(ONE_SHOT_SERVER)
@@ -4837,7 +4826,6 @@ def boom(ctx, response, case):
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_app_crash(subprocess_runner, cli, snapshot_cli):
     app = """
@@ -4871,7 +4859,6 @@ if __name__ == "__main__":
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_partial_response(subprocess_runner, cli, snapshot_cli):
     app = """
@@ -4914,7 +4901,6 @@ if __name__ == "__main__":
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
 @pytest.mark.snapshot(replace_reproduce_with=False, replace_phase_statistic=True)
-@pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="PyPy behaves differently")
 def test_stateful_crash(subprocess_runner, cli, snapshot_cli):
     app = """
 import os

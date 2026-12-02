@@ -280,7 +280,7 @@ def register_teapot(app: Flask) -> None:
 def register_malformed_json(app: Flask) -> None:
     @app.route("/api/malformed_json", methods=["GET"])
     def malformed_json_endpoint() -> Any:
-        return Response("{malformed}", content_type="application/json")
+        return Response('{"malformed', content_type="application/json")
 
 
 def register_invalid(app: Flask) -> None:

@@ -219,7 +219,7 @@ def test_internal_error(ctx, cli, tmp_path, monkeypatch):
         (
             "{malformed}",
             "API schema does not appear syntactically valid\n\n"
-            "    Expecting property name enclosed in double quotes: line 1 column 31 (char 30)",
+            "    Unterminated string starting at: line 1 column 30 (char 29)",
         ),
         (
             "{base_url}/missing.json",
@@ -232,7 +232,7 @@ def test_internal_error(ctx, cli, tmp_path, monkeypatch):
 def test_schema_loading_error(ctx, cli, tmp_path, command, location, error):
     api = ctx.openapi.apps.success()
     malformed = tmp_path / "broken.json"
-    malformed.write_text('{"openapi": "3.0.0", "info": {', encoding="utf-8")
+    malformed.write_text('{"openapi": "3.0.0", "info": "', encoding="utf-8")
     xml_path = tmp_path / "junit.xml"
     location = location.format(malformed=malformed, base_url=api.base_url)
     cli.main(command, location, f"--report-junit-path={xml_path}")

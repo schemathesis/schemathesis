@@ -270,7 +270,7 @@ def test_missing_baseline_directory_is_created(ctx, cli, tmp_path, flags, config
 @pytest.mark.parametrize(
     "content",
     [
-        b"{",
+        b'{"',
         b"\xff",
         b"[]",
         b'{"format_version": 99, "entries": []}',
@@ -333,7 +333,7 @@ def test_baseline_in_read_only_directory_is_reported(ctx, cli, tmp_path, snapsho
 
 
 def test_unusable_baseline_is_a_usage_error_in_fuzz(ctx, cli, tmp_path, snapshot_cli):
-    (tmp_path / BASELINE).write_text("{", encoding="utf-8")
+    (tmp_path / BASELINE).write_text('{"', encoding="utf-8")
 
     assert cli.main("fuzz", ctx.openapi.apps.failure().schema_url, "--max-time=1", config=WITH_BASELINE) == snapshot_cli
 
