@@ -274,6 +274,35 @@ class Native:
     assert cli.run(api.schema_url, "--max-examples=1", hooks=module) == snapshot_cli
 
 
+@pytest.mark.parametrize(
+    "parameters",
+    ["self, *args", "self, context, case, **kwargs"],
+    ids=["positional", "keywords"],
+)
+def test_extension_methods_with_variable_arguments(ctx, cli, parameters):
+    api = ctx.openapi.apps.success()
+    module = ctx.write_pymodule(
+        f"""
+from schemathesis.engine import events
+
+
+@schemathesis.extension("variadic")
+class Variadic:
+    def __init__(self, settings):
+        self.called = False
+
+    def before_call({parameters}):
+        self.called = True
+
+    def handle_event(self, ctx, event):
+        if isinstance(event, events.EngineFinished):
+            ctx.add_summary_line(f"before_call ran: {{self.called}}")
+"""
+    )
+    result = cli.run(api.schema_url, "--max-examples=1", hooks=module)
+    assert "before_call ran: True" in result.stdout, result.stdout
+
+
 def _code_app(ctx, seen):
     app = ctx.openapi.make_flask_app(
         {

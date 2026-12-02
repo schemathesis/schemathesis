@@ -11,7 +11,9 @@ Traceback (most recent call last):
   File "/package-root/hooks.py", line XXX, in register
     _validate_extension_method(cls, attribute)
   File "/package-root/hooks.py", line XXX, in _validate_extension_method
-    raise TypeError(f"`{qualname}` takes {defined} arguments, but the `{attribute}` hook passes {expected}")
+    _validate_arguments(method, positional + 1, message)
+  File "/package-root/hooks.py", line XXX, in _validate_arguments
+    raise TypeError(message) from None
 TypeError: `Taint.after_call` takes 2 arguments, but the `after_call` hook passes 3
 
 For more information on how to work with hooks, visit https://schemathesis.readthedocs.io/en/stable/guides/extending/
