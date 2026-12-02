@@ -612,9 +612,6 @@ def instrument(
             self._scenario_id = scenario_started.id
             event_queue.put(scenario_started)
 
-        def get_call_kwargs(self, case: Case) -> dict[str, Any]:
-            return dict(engine.get_transport_kwargs(operation=case.operation))
-
         def _repr_step(self, rule: Rule, data: dict, result: StepOutput) -> str:
             return ""
 
