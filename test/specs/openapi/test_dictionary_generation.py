@@ -743,6 +743,55 @@ def test_body_binding_top_level_array(ctx):
     assert elements_seen > 0 and elements_with_alpha == elements_seen
 
 
+@pytest.mark.parametrize(
+    ("location", "name", "attribute"),
+    [("query", "site_ids[]", "query"), ("header", "X-Site-Ids", "headers"), ("cookie", "site_ids", "cookies")],
+    ids=["query", "header", "cookie"],
+)
+def test_parameter_items_binding_fills_every_item(ctx, location, name, attribute):
+    schema = _load_schema_with_dictionaries(
+        ctx,
+        {"dictionaries": {"sites": {"values": [7]}}, "parameters": {f"{location}.{name}[*]": {"dictionary": "sites"}}},
+        {
+            "/sites": {
+                "get": {
+                    "parameters": [
+                        ctx.openapi.parameter(
+                            location, name, {"type": "array", "minItems": 1, "items": {"type": "integer"}}
+                        )
+                    ]
+                }
+            }
+        },
+    )
+    cases = generate_many(schema["/sites"]["GET"].as_strategy(), 10)
+    assert {number for case in cases for number in re.findall(r"-?\d+", str(getattr(case, attribute)[name]))} == {"7"}
+    assert {draw for case in cases for draw in case._meta.dictionary_draws} == {
+        DictionaryDraw(
+            dictionary="sites",
+            source_kind="values",
+            source_path=None,
+            entry_index=0,
+            operation_label="GET /sites",
+            parameter_location=location,
+            parameter_name=name,
+            value=7,
+            matches_schema=True,
+            body_path=f"/{name}/*",
+        )
+    }
+
+
+def test_parameter_items_binding_skips_non_array_parameter(ctx):
+    schema = _load_schema_with_dictionaries(
+        ctx,
+        {"dictionaries": {"sites": {"values": [7]}}, "parameters": {"query.site_ids[*]": {"dictionary": "sites"}}},
+        {"/sites": {"get": {"parameters": [ctx.openapi.parameter("query", "site_ids", {"type": "integer"})]}}},
+    )
+    cases = generate_many(schema["/sites"]["GET"].as_strategy(), 10)
+    assert [draw for case in cases for draw in case._meta.dictionary_draws] == []
+
+
 _UNIQUE_STRINGS = {"type": "array", "minItems": 3, "uniqueItems": True, "items": {"type": "string"}}
 
 

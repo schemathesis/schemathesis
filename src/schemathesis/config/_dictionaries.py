@@ -23,6 +23,9 @@ BODY_PREFIX = "body."
 
 # Matches any type, field or list element in a binding key.
 WILDCARD = "*"
+# Ends a key that binds a dictionary to the items of an array parameter, e.g. `query.ids[*]`.
+ITEMS_SUFFIX = "[*]"
+ITEMS_LOCATIONS = ("query", "header", "cookie")
 _GRAPHQL_NAME = re.compile(r"[_A-Za-z][_0-9A-Za-z]*")
 
 

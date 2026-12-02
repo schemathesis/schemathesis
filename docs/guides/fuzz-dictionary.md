@@ -157,6 +157,20 @@ values = ["sale", "featured", "archived"]
 
 For a body that's itself a top-level array, use `body.[*]`. Recursive descent (`body..x`), positional indices (`body.x[3]`), filters, and slices are not supported.
 
+## Target Array Parameters
+
+Put `[*]` after a query, header or cookie parameter name to fill every item of that array:
+
+```toml
+[dictionaries.sites]
+values = [1, 2, 3]
+
+[parameters]
+"query.site_ids[*]" = { dictionary = "sites" }
+```
+
+Write the name as the schema declares it: a parameter named `site_ids[]` takes `"query.site_ids[][*]"`.
+
 ## Target GraphQL Arguments
 
 Address an argument by the type that declares its field:

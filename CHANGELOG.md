@@ -9,6 +9,7 @@
 - GitLab security report via `--report gitlab`, `--report-gitlab-path` or `[reports.gitlab]`.
 - `ctx.send` for custom checks sending extra requests, shown in reports and reproduction steps.
 - Coverage phase probes for server errors on a malformed `Accept` or `Content-Type` header.
+- Dictionary bindings for array items of query, header and cookie parameters, e.g. `"query.ids[*]"`.
 
 ### :wrench: Changed
 
