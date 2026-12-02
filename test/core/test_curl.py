@@ -152,15 +152,24 @@ def test_as_curl_command_sanitizes_string_query_params(curl):
     curl.assert_valid(command)
 
 
-def test_as_curl_command_sanitizes_raw_query_with_empty_segments(ctx):
+@pytest.mark.parametrize(
+    ("name", "raw_query", "expected"),
+    [
+        ("token", "token=se=cret&&flag", "token=%5BFiltered%5D&flag"),
+        ("token", "token=secret&page=2", "token=%5BFiltered%5D&page=2"),
+        ("api key", "api%20key=secret&page=2", "api%20key=%5BFiltered%5D&page=2"),
+    ],
+    ids=["empty-segments", "non-sensitive-pairs", "encoded-sensitive-key"],
+)
+def test_as_curl_command_sanitizes_raw_query(ctx, name, raw_query, expected):
     operation = ctx.openapi.load_operation(
         "GET /q",
         {
-            "parameters": [ctx.openapi.parameter("query", "token", {"type": "string"}, required=None)],
+            "parameters": [ctx.openapi.parameter("query", name, {"type": "string"}, required=None)],
         },
     )
-    case = operation.Case(query={RAW_QUERY_STRING_KEY: RawQueryString("token=se=cret&&flag")})
-    assert case.as_curl_command() == "curl -X GET 'http://localhost/q?token=%5BFiltered%5D&flag'"
+    case = operation.Case(query={RAW_QUERY_STRING_KEY: RawQueryString(raw_query)})
+    assert case.as_curl_command() == f"curl -X GET 'http://localhost/q?{expected}'"
 
 
 @pytest.mark.parametrize(
@@ -183,17 +192,6 @@ def test_as_curl_command_sanitizes_json_body(ctx, body, expected):
         f"curl -X POST -H 'Content-Type: application/json' -d '{expected}' http://localhost/sign-in"
     )
     assert case.body == body
-
-
-def test_as_curl_command_keeps_non_sensitive_raw_query_pairs(ctx):
-    operation = ctx.openapi.load_operation(
-        "GET /q",
-        {
-            "parameters": [ctx.openapi.parameter("query", "token", {"type": "string"}, required=None)],
-        },
-    )
-    case = operation.Case(query={RAW_QUERY_STRING_KEY: RawQueryString("token=secret&page=2")})
-    assert case.as_curl_command() == "curl -X GET 'http://localhost/q?token=%5BFiltered%5D&page=2'"
 
 
 @pytest.mark.parametrize(
@@ -572,14 +570,3 @@ def test_empty_multipart_curl_body_keeps_closing_delimiter(multipart_schema, mon
     command = case.as_curl_command()
     boundary = HEADER_BOUNDARY.search(command)[1]
     assert f"-d $'--{boundary}--\\r\\n'" in command, command
-
-
-def test_as_curl_command_keeps_encoded_sensitive_raw_query_key(ctx):
-    operation = ctx.openapi.load_operation(
-        "GET /q",
-        {
-            "parameters": [ctx.openapi.parameter("query", "api key", {"type": "string"}, required=None)],
-        },
-    )
-    case = operation.Case(query={RAW_QUERY_STRING_KEY: RawQueryString("api%20key=secret&page=2")})
-    assert case.as_curl_command() == "curl -X GET 'http://localhost/q?api%20key=%5BFiltered%5D&page=2'"

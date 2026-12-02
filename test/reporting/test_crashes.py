@@ -163,29 +163,18 @@ def test_remove_by_operation_matches_exact_operation(tmp_path, case_factory):
     assert remaining == ["GET /users/{id}"]
 
 
-def test_remove_by_operation_skips_malformed_file(tmp_path):
+@pytest.mark.parametrize("content", ["{not valid json", "[]"], ids=["malformed", "non-object"])
+def test_remove_by_operation_skips_unreadable_file(tmp_path, content):
     # A malformed crash file in the directory must not block healing of a valid one.
     writer = CrashWriter(directory=tmp_path)
     writer.open(schema_location="x", base_url="x")
     writer.write(_crash(operation="GET /users", fingerprint="aaaaaaaa"))
-    (tmp_path / "broken.json").write_text("{not valid json")
+    (tmp_path / "foreign.json").write_text(content)
 
     writer.remove_by_operation("GET /users")
 
     remaining = {f.name for f in tmp_path.glob("*.json") if f.name != MANIFEST_FILENAME}
-    assert remaining == {"broken.json"}
-
-
-def test_remove_by_operation_skips_non_object_file(tmp_path):
-    writer = CrashWriter(directory=tmp_path)
-    writer.open(schema_location="x", base_url="x")
-    writer.write(_crash(operation="GET /users", fingerprint="aaaaaaaa"))
-    (tmp_path / "list.json").write_text("[]")
-
-    writer.remove_by_operation("GET /users")
-
-    remaining = {f.name for f in tmp_path.glob("*.json") if f.name != MANIFEST_FILENAME}
-    assert remaining == {"list.json"}
+    assert remaining == {"foreign.json"}
 
 
 @requires_posix_permissions

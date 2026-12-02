@@ -210,7 +210,8 @@ def test_multipart_without_custom_encoding_uses_default(ctx):
         assert isinstance(case.body["name"], str)
 
 
-def test_multipart_encoding_without_registered_strategy_falls_back(ctx):
+@pytest.mark.parametrize("content_type", ["application/unknown", 123], ids=["unregistered", "non-string"])
+def test_multipart_encoding_without_usable_content_type_falls_back(ctx, content_type):
     operation = make_operation(
         ctx,
         {
@@ -221,7 +222,7 @@ def test_multipart_encoding_without_registered_strategy_falls_back(ctx):
                     "file": {"type": "string", "format": "binary"},
                 },
             },
-            "encoding": {"file": {"contentType": "application/unknown"}},
+            "encoding": {"file": {"contentType": content_type}},
         },
     )
 
@@ -414,26 +415,6 @@ def test_multipart_exact_match_preferred_over_wildcard(ctx):
     @run_given(case=operation.as_strategy(), max_examples=100)
     def test(case):
         assert case.body["icon"] == b"EXACT"
-
-
-def test_multipart_defensive_non_string_content_type(ctx):
-    operation = make_operation(
-        ctx,
-        {
-            "schema": {
-                "type": "object",
-                "required": ["data"],
-                "properties": {
-                    "data": {"type": "string", "format": "binary"},
-                },
-            },
-            "encoding": {"data": {"contentType": 123}},
-        },
-    )
-
-    @run_given(case=operation.as_strategy(), max_examples=100)
-    def test(case):
-        assert isinstance(case.body["data"], ((bytes, Binary)))
 
 
 def test_nested_object_with_encoding(ctx):

@@ -986,7 +986,8 @@ def test_location_link_inferred_for_referenced_media_type(ctx, version, content,
     assert (inference.inferred, inference.total) == (1, 1)
 
 
-def test_inject_links_location_normalization_returns_none(ctx):
+@pytest.mark.parametrize("location", ["", "/orders/123"], ids=["empty", "no-matching-operation"])
+def test_inject_links_skips_unusable_location(ctx, location):
     schema = ctx.openapi.load_schema(
         {
             "/users": {
@@ -1003,33 +1004,7 @@ def test_inject_links_location_normalization_returns_none(ctx):
     inferencer = LinkInferencer.from_schema(schema)
     operation = schema["/users"]["post"]
 
-    # An empty Location normalizes to None
-    entries = [LocationHeaderEntry(value="", status_code=201)]
-
-    assert inferencer.inject_links(operation, entries) == 0
-    response = operation.responses.find_by_status_code("201")
-    assert "links" not in response.definition
-
-
-def test_inject_links_no_matches(ctx):
-    schema = ctx.openapi.load_schema(
-        {
-            "/users": {
-                "post": {
-                    "operationId": "createUser",
-                    "responses": {
-                        "201": {},
-                    },
-                }
-            }
-        },
-        version="3.1.0",
-    )
-    inferencer = LinkInferencer.from_schema(schema)
-    operation = schema["/users"]["post"]
-
-    # Location that doesn't match any endpoint
-    entries = [LocationHeaderEntry(value="/orders/123", status_code=201)]
+    entries = [LocationHeaderEntry(value=location, status_code=201)]
 
     assert inferencer.inject_links(operation, entries) == 0
     response = operation.responses.find_by_status_code("201")

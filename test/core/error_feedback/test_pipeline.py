@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from schemathesis.core.error_feedback.parsers.spring import SpringParser
 from schemathesis.core.error_feedback.pipeline import FeedbackPipeline
 from schemathesis.core.transport import Response
@@ -38,31 +40,17 @@ def test_pipeline_reads_plain_text_spring_validation_errors(case_factory, respon
     assert [o.parameter_path for o in obs] == [("username",), ("email",)]
 
 
-def test_pipeline_skips_responses_with_no_known_deserializer(case_factory, response_factory):
+@pytest.mark.parametrize(
+    ("content", "content_type"),
+    [(b"\x00\x01\x02", "application/octet-stream"), (b'{"random": "shape"}', "application/json")],
+    ids=["no-known-deserializer", "no-matching-parser"],
+)
+def test_pipeline_returns_empty_for_unrecognized_response(case_factory, response_factory, content, content_type):
     case = case_factory()
     response = Response.from_any(
         response_factory.requests(
-            content=b"\x00\x01\x02",
-            content_type="application/octet-stream",
-            status_code=400,
-        )
-    )
-    assert (
-        FeedbackPipeline.from_registry().parse(
-            operation=case.operation,
-            case=case,
-            response=response,
-        )
-        == ()
-    )
-
-
-def test_pipeline_returns_empty_when_no_parser_matches(case_factory, response_factory):
-    case = case_factory()
-    response = Response.from_any(
-        response_factory.requests(
-            content=b'{"random": "shape"}',
-            content_type="application/json",
+            content=content,
+            content_type=content_type,
             status_code=400,
         )
     )

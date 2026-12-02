@@ -790,34 +790,19 @@ def test(case):
     assert "Undocumented status code" in result.stdout.str()
 
 
-def test_content_type_probe_control_request_keeps_call_auth(testdir, ctx, app_runner):
+@pytest.mark.parametrize(
+    ("schema_auth", "call"),
+    [
+        ("", 'case.call_and_validate(auth=("test", "test"), checks=[not_a_server_error])'),
+        (
+            'schema.auth.set_from_requests(HTTPBasicAuth("test", "test"))',
+            "case.call_and_validate(checks=[not_a_server_error])",
+        ),
+    ],
+    ids=["call-auth", "requests-auth"],
+)
+def test_content_type_probe_control_request_keeps_auth(testdir, ctx, app_runner, schema_auth, call):
     # A server that fails every authenticated request fails the probe for reasons other than its Content-Type.
-    app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
-
-    @app.route("/items")
-    def items():
-        if "Authorization" not in request.headers:
-            return "", 401
-        return "", 500
-
-    testdir.make_test(
-        f"""
-from schemathesis.checks import not_a_server_error
-from schemathesis.generation.meta import MEDIA_TYPE_PROBES, coverage_scenario
-
-schema.config.update(base_url="{app_runner.openapi_url(app, path="")}")
-
-@schema.parametrize()
-def test(case):
-    if coverage_scenario(case) in MEDIA_TYPE_PROBES:
-        case.call_and_validate(auth=("test", "test"), checks=[not_a_server_error])
-""",
-        paths={"/items": {"get": {}}},
-    )
-    testdir.runpytest().assert_outcomes(passed=1)
-
-
-def test_content_type_probe_control_request_keeps_requests_auth(testdir, ctx, app_runner):
     app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
 
     @app.route("/items")
@@ -833,12 +818,12 @@ from schemathesis.checks import not_a_server_error
 from schemathesis.generation.meta import MEDIA_TYPE_PROBES, coverage_scenario
 
 schema.config.update(base_url="{app_runner.openapi_url(app, path="")}")
-schema.auth.set_from_requests(HTTPBasicAuth("test", "test"))
+{schema_auth}
 
 @schema.parametrize()
 def test(case):
     if coverage_scenario(case) in MEDIA_TYPE_PROBES:
-        case.call_and_validate(checks=[not_a_server_error])
+        {call}
 """,
         paths={"/items": {"get": {}}},
     )
