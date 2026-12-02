@@ -113,6 +113,9 @@ class SemanticValueIndex:
             elif normalized_name:
                 self.by_name.setdefault((type_token, normalized_name), BoundedValues()).add(value, source_operation)
 
+    def is_empty(self) -> bool:
+        return not (self.by_format or self.by_pattern or self.by_name)
+
     def lookup(
         self,
         *,
