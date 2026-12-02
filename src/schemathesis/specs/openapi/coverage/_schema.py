@@ -630,6 +630,22 @@ class CoverageContext:
             else:
                 del counters[reference]
 
+    def draw_inside(
+        self, references: tuple[str, ...], values: Iterator[GeneratedValue]
+    ) -> Generator[GeneratedValue, None, None]:
+        """`values`, with `references` open only while each one is drawn.
+
+        A walk paused at a value, or left early and not yet garbage collected, then keeps no reference open.
+        """
+        while True:
+            with ExitStack() as stack:
+                for reference in references:
+                    stack.enter_context(self.expand(reference))
+                value = next(values, None)
+            if value is None:
+                return
+            yield value
+
     def is_exhausted(self, reference: str, *, counters: dict[str, int] | None = None) -> bool:
         """Whether to stop at this open reference: once any cycle is on its second pass, open references stop.
 
@@ -1987,39 +2003,34 @@ def _positive_for_leaves(
     any_yielded = False
     any_shared = False
     for leaf in leaves:
-        with ExitStack() as stack:
-            for reference in leaf.references:
-                stack.enter_context(ctx.expand(reference))
-            flat = (
-                leaf.schema if leaf.schema is not None else _merge_all_of(leaf.conjunction, judge_inherited_names=True)
+        flat = leaf.schema if leaf.schema is not None else _merge_all_of(leaf.conjunction, judge_inherited_names=True)
+        if flat is not None and flat != {"not": {}}:
+            values = cover_schema_iter(ctx, flat)
+        else:
+            # No single flat spelling (two `pattern`s, two `format`s): one conforming value rather than none.
+            values = _drawn_positive(ctx, leaf.conjunction)
+        fallback = None
+        yielded = False
+        for value in ctx.draw_inside(leaf.references, values):
+            if (
+                exclusivity is not None
+                and leaf.one_of is not None
+                and _matches_another_branch(value.value, leaf.one_of, exclusivity)
+            ):
+                any_shared = True
+                if fallback is None:
+                    fallback = value
+                continue
+            yielded = True
+            any_yielded = True
+            yield value
+        if not yielded and fallback is not None and allow_negative_fallback:
+            # Every value here also satisfies a sibling and breaks `oneOf`; one negative still exercises the branch.
+            yield replace(
+                fallback,
+                generation_mode=GenerationMode.NEGATIVE,
+                description=f"{fallback.description} (ambiguous with a sibling `oneOf` branch)",
             )
-            if flat is not None and flat != {"not": {}}:
-                values = cover_schema_iter(ctx, flat)
-            else:
-                # No single flat spelling (two `pattern`s, two `format`s): one conforming value rather than none.
-                values = _drawn_positive(ctx, leaf.conjunction)
-            fallback = None
-            yielded = False
-            for value in values:
-                if (
-                    exclusivity is not None
-                    and leaf.one_of is not None
-                    and _matches_another_branch(value.value, leaf.one_of, exclusivity)
-                ):
-                    any_shared = True
-                    if fallback is None:
-                        fallback = value
-                    continue
-                yielded = True
-                any_yielded = True
-                yield value
-            if not yielded and fallback is not None and allow_negative_fallback:
-                # Every value here also satisfies a sibling and breaks `oneOf`; one negative still exercises the branch.
-                yield replace(
-                    fallback,
-                    generation_mode=GenerationMode.NEGATIVE,
-                    description=f"{fallback.description} (ambiguous with a sibling `oneOf` branch)",
-                )
     if any_shared and not any_yielded:
         # Overlapping branches (`integer` beside `number`) can leave every swept value shared by two of them.
         yield from _exclusive_positive(ctx, schema)
@@ -2700,19 +2711,17 @@ def cover_schema_iter(
                         )
                     except Exception:
                         pass
-                with ctx.expand(reference):
-                    for generated in cover_schema_iter(ctx, merged, seen):
-                        if (
-                            unmerged_validator is not None
-                            and generated.generation_mode == GenerationMode.NEGATIVE
-                            and not contains_binary(generated.value)
-                            and unmerged_validator.is_valid(generated.value)
-                        ):
-                            continue
-                        yield generated
+                for generated in ctx.draw_inside((reference,), cover_schema_iter(ctx, merged, seen)):
+                    if (
+                        unmerged_validator is not None
+                        and generated.generation_mode == GenerationMode.NEGATIVE
+                        and not contains_binary(generated.value)
+                        and unmerged_validator.is_valid(generated.value)
+                    ):
+                        continue
+                    yield generated
             else:
-                with ctx.expand(reference):
-                    yield from cover_schema_iter(ctx, resolved, seen)
+                yield from ctx.draw_inside((reference,), cover_schema_iter(ctx, resolved, seen))
             return
         except GeneratorExit:
             # At interpreter shutdown, module globals vanish before suspended generators close; skip the clause below.
