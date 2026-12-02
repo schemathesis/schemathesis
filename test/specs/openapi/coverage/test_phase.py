@@ -3410,6 +3410,51 @@ def test_coverage_cases_name_what_they_target(ctx, body, body_targets, missing_b
     ]
 
 
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            {
+                "type": "array",
+                "maxItems": 16,
+                "items": {
+                    "type": "object",
+                    "properties": {"b": {"type": "string"}, "d": {"type": "integer"}},
+                    "required": ["b"],
+                },
+            },
+            {
+                None,
+                "/type",
+                "/maxItems",
+                "/items/type",
+                "/items/properties/b/type",
+                "/items/properties/d/type",
+                "/items/required",
+            },
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {
+                    "a": {
+                        "type": "array",
+                        "maxItems": 16,
+                        "items": {"oneOf": [{"type": "integer"}, {"type": "number"}]},
+                    }
+                },
+            },
+            {None, "/type", "/properties/a/type", "/properties/a/maxItems", "/properties/a/items/oneOf/0/type"},
+        ),
+    ],
+    ids=["items-drawn-for-max-items", "one-of-searched-for-an-exclusive-value"],
+)
+def test_negative_locations_after_a_walk_stops_early(ctx, body, expected):
+    # Without reference counting, a walk stopped after a few values stays open until garbage collection.
+    operation = body_operation(ctx, body)
+    assert {case.meta.phase.data.location for case in iter_cases(operation, GenerationMode.NEGATIVE)} == expected
+
+
 def test_negative_seeds_mark_their_location_negative_in_every_case(ctx):
     # Negative-only runs seed the template with negative values, which every case built from it carries.
     parameters = [
