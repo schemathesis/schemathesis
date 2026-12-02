@@ -17,6 +17,7 @@ import urllib3
 import yaml
 from hypothesis import HealthCheck, given, settings
 from hypothesis.database import InMemoryExampleDatabase
+from hypothesis.errors import NoSuchExample
 from hypothesis.strategies import SearchStrategy
 
 from schemathesis import Case
@@ -75,13 +76,31 @@ def run_given(
 T = TypeVar("T")
 
 
+# Not an `Exception`, so Hypothesis stops at the first match instead of replaying and reporting it as a failure.
+class Found(BaseException):
+    pass
+
+
 def find_first(strategy: SearchStrategy[T], condition: Callable[[T], object], *, max_examples: int) -> T:
     """Return the first drawn value satisfying `condition`; unlike `hypothesis.find`, skip shrinking it."""
-    return hypothesis.find(
-        strategy,
-        condition,
-        settings=settings(max_examples=max_examples, phases=[hypothesis.Phase.generate], database=None, deadline=None),
+
+    @settings(
+        max_examples=max_examples,
+        phases=[hypothesis.Phase.generate],
+        database=None,
+        deadline=None,
+        suppress_health_check=list(HealthCheck),
     )
+    @given(strategy)
+    def search(value: T) -> None:
+        if condition(value):
+            raise Found(value)
+
+    try:
+        search()
+    except Found as found:
+        return found.args[0]
+    raise NoSuchExample(repr(condition))
 
 
 def objects_at(value: Any, path: Sequence[str]) -> list[Any]:
