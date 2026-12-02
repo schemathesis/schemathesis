@@ -1508,11 +1508,9 @@ def test_multipart_swagger2_body_parameter_behind_ref(ctx, declared):
         {
             "consumes": ["multipart/form-data"],
             "parameters": [
-                {
-                    "name": "body",
-                    "in": "body",
-                    "schema": upload if declared == "inline" else {"$ref": "#/definitions/Upload"},
-                }
+                ctx.openapi.parameter(
+                    "body", "body", upload if declared == "inline" else {"$ref": "#/definitions/Upload"}, required=None
+                )
             ],
         },
         version="2.0",
@@ -2307,11 +2305,10 @@ def test_unknown_multipart_fields_openapi2(ctx):
         "POST /test",
         {
             "parameters": [
-                {
-                    "name": "body",
-                    "in": "body",
-                    "required": True,
-                    "schema": {
+                ctx.openapi.parameter(
+                    "body",
+                    "body",
+                    {
                         "type": "object",
                         "additionalProperties": False,
                         "properties": {
@@ -2320,7 +2317,7 @@ def test_unknown_multipart_fields_openapi2(ctx):
                         },
                         "required": ["data", "note"],
                     },
-                }
+                )
             ],
         },
         version="2.0",
@@ -2413,11 +2410,7 @@ def test_multipart_with_references(ctx):
         {"Test": {"post": {"requestBody": {"$ref": "#/components/requestBodies/Test"}}}},
         components={
             "requestBodies": {
-                "Test": {
-                    "content": {
-                        "multipart/form-data": {"schema": {"type": "object"}},
-                    },
-                },
+                "Test": ctx.openapi.request_body({"type": "object"}, media_type="multipart/form-data", required=None),
             },
         },
         filename="paths",
@@ -3432,7 +3425,7 @@ def test_serialize_xml_body(ctx, schema, components, version, body, expected):
             "POST /test",
             {
                 "consumes": ["application/xml"],
-                "parameters": [{"name": "body", "in": "body", "required": True, "schema": schema}],
+                "parameters": [ctx.openapi.parameter("body", "body", schema)],
             },
             definitions=components,
             version=version,

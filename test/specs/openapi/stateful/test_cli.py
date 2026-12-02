@@ -289,7 +289,7 @@ def test_dangling_link_with_inferred_links(ctx, cli, snapshot_cli, link):
             "/u/{id}": {
                 "get": {
                     "operationId": "get",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                 }
             },
         }
@@ -321,7 +321,7 @@ def test_links_from_operation_with_unusable_body(ctx, cli, snapshot_cli):
             "/users/{id}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
                 }
             },
         }
@@ -853,9 +853,7 @@ def test_nested_path_shared_parameter_propagation(cli, ctx, snapshot_cli, phase)
                 },
             },
             "/users/{userId}/posts": {
-                "parameters": [
-                    {"name": "userId", "in": "path", "required": True, "schema": {"type": "string", "format": "uuid"}}
-                ],
+                "parameters": [ctx.openapi.parameter("path", "userId", {"type": "string", "format": "uuid"})],
                 "post": {
                     "operationId": "createPost",
                     "requestBody": ctx.openapi.request_body(
@@ -874,8 +872,8 @@ def test_nested_path_shared_parameter_propagation(cli, ctx, snapshot_cli, phase)
             },
             "/users/{userId}/posts/{postId}": {
                 "parameters": [
-                    {"name": "userId", "in": "path", "required": True, "schema": {"type": "string", "format": "uuid"}},
-                    {"name": "postId", "in": "path", "required": True, "schema": {"type": "string", "format": "uuid"}},
+                    ctx.openapi.parameter("path", "userId", {"type": "string", "format": "uuid"}),
+                    ctx.openapi.parameter("path", "postId", {"type": "string", "format": "uuid"}),
                 ],
                 "get": {
                     "operationId": "getPost",

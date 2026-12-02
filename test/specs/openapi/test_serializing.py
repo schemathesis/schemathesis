@@ -1343,14 +1343,15 @@ def test_security_definition_parameter(ctx, testdir):
             "/test": {
                 "post": {
                     "parameters": [
-                        {
-                            "name": "body",
-                            "in": "body",
-                            "schema": {
+                        ctx.openapi.parameter(
+                            "body",
+                            "body",
+                            {
                                 "type": "object",
                                 "example": {"foo": "bar"},
                             },
-                        },
+                            required=None,
+                        ),
                     ],
                 }
             }

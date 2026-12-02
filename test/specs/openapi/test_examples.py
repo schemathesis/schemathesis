@@ -619,12 +619,7 @@ def test_shared_examples_openapi_2(ctx):
         {
             "/test": {
                 "parameters": [
-                    {
-                        "name": "any",
-                        "in": "body",
-                        "required": True,
-                        "schema": {},
-                    },
+                    ctx.openapi.parameter("body", "any", {}),
                 ],
                 "post": {
                     "parameters": [
@@ -919,7 +914,7 @@ def test_examples_container_in_body_subschema(ctx, version, container, expected)
         ]
     }
     if version == "2.0":
-        definition = {"parameters": [{"name": "body", "in": "body", "schema": body_schema}]}
+        definition = {"parameters": [ctx.openapi.parameter("body", "body", body_schema, required=None)]}
     else:
         definition = {"requestBody": ctx.openapi.request_body(body_schema, required=None)}
     operation = ctx.openapi.load_operation(
@@ -3153,17 +3148,18 @@ def test_allof_not_referencing_root_schema(ctx):
             "/second": {
                 "get": {
                     "parameters": [
-                        {
-                            "schema": {
+                        ctx.openapi.parameter(
+                            "query",
+                            "key",
+                            {
                                 "allOf": [
                                     {
                                         "$ref": "#/components/schemas/Bar",
                                     }
                                 ]
                             },
-                            "name": "key",
-                            "in": "query",
-                        }
+                            required=None,
+                        )
                     ]
                 }
             },
@@ -3194,7 +3190,9 @@ def test_allof_with_nested_refs_to_same_target(ctx):
         "paths": {
             "/test": {
                 "post": {
-                    "parameters": [{"name": "body", "in": "body", "schema": {"$ref": "#/definitions/Item"}}],
+                    "parameters": [
+                        ctx.openapi.parameter("body", "body", {"$ref": "#/definitions/Item"}, required=None)
+                    ],
                     "responses": {"200": {"description": "OK"}},
                 }
             }

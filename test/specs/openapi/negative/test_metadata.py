@@ -208,7 +208,7 @@ def _load_pets(ctx, version, variant):
     responses = {"200": {"description": "OK"}}
     if version == "2.0":
         definition = {
-            "parameters": [{"name": "body", "in": "body", "required": True, "schema": {"$ref": f"{prefix}Pet"}}],
+            "parameters": [ctx.openapi.parameter("body", "body", {"$ref": f"{prefix}Pet"})],
             "responses": responses,
         }
         components = {"definitions": {"Pet": pet, "Owner": OWNER, "Tag": TAG}}
@@ -222,7 +222,7 @@ def _load_pets(ctx, version, variant):
             content = {"application/json": body}
         definition = {
             "parameters": [
-                {"name": name, "in": location, "required": True, "schema": {"$ref": f"{prefix}Limit"}}
+                ctx.openapi.parameter(location, name, {"$ref": f"{prefix}Limit"})
                 for location, name in (("query", "limit"), ("header", "X-Limit"), ("path", "id"))
             ],
             "requestBody": {"required": True, "content": content},

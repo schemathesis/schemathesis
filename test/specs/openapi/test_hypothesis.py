@@ -140,14 +140,7 @@ def test_required_array_parameter_is_non_empty(ctx, location):
     operation = ctx.openapi.load_operation(
         "GET /data",
         {
-            "parameters": [
-                {
-                    "name": "ids",
-                    "in": location,
-                    "required": True,
-                    "schema": {"type": "array", "items": {"type": "integer"}},
-                }
-            ],
+            "parameters": [ctx.openapi.parameter(location, "ids", {"type": "array", "items": {"type": "integer"}})],
         },
     )
     container = {"query": "query", "header": "headers"}[location]
@@ -189,7 +182,7 @@ def test_optional_null_query_parameter_is_omitted(ctx, parameter_schema):
     operation = ctx.openapi.load_operation(
         "GET /data",
         {
-            "parameters": [{"name": "limit", "in": "query", "required": False, "schema": parameter_schema}],
+            "parameters": [ctx.openapi.parameter("query", "limit", parameter_schema, required=False)],
         },
         version="3.1.0",
     )
@@ -203,7 +196,7 @@ def test_required_null_query_parameter_is_sent(ctx):
     operation = ctx.openapi.load_operation(
         "GET /data",
         {
-            "parameters": [{"name": "limit", "in": "query", "required": True, "schema": {"type": "null"}}],
+            "parameters": [ctx.openapi.parameter("query", "limit", {"type": "null"})],
         },
         version="3.1.0",
     )
@@ -247,7 +240,7 @@ def test_null_path_parameter_is_sent(ctx):
     operation = ctx.openapi.load_operation(
         "GET /data/{key}",
         {
-            "parameters": [{"name": "key", "in": "path", "required": True, "schema": {"type": "null"}}],
+            "parameters": [ctx.openapi.parameter("path", "key", {"type": "null"})],
         },
         version="3.1.0",
     )
@@ -946,9 +939,7 @@ def test_declared_content_type_header_matches_the_sent_body(ctx, content):
         {
             "/items": {
                 "post": {
-                    "parameters": [
-                        {"name": "Content-Type", "in": "header", "required": True, "schema": {"type": "string"}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("header", "Content-Type", {"type": "string"})],
                     "requestBody": {"required": True, "content": content},
                 }
             }
@@ -979,7 +970,7 @@ def test_declared_content_type_header_keeps_values_its_schema_admits(ctx, header
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
-            "parameters": [{"name": "Content-Type", "in": "header", "required": True, "schema": header_schema}],
+            "parameters": [ctx.openapi.parameter("header", "Content-Type", header_schema)],
             "requestBody": {
                 "required": True,
                 "content": {
@@ -1713,23 +1704,17 @@ def test_unsatisfiable_parameter_is_the_one_the_engine_cannot_draw(ctx):
         "GET /data",
         {
             "parameters": [
-                {
-                    "name": "choice",
-                    "in": "query",
-                    "required": True,
-                    "schema": {
+                ctx.openapi.parameter(
+                    "query",
+                    "choice",
+                    {
                         "oneOf": [
                             {"type": "object", "properties": {"a": {"type": "string"}}},
                             {"type": "object", "properties": {"b": {"type": "string"}}},
                         ]
                     },
-                },
-                {
-                    "name": "impossible",
-                    "in": "query",
-                    "required": True,
-                    "schema": {"type": "string", "minLength": 5, "maxLength": 2},
-                },
+                ),
+                ctx.openapi.parameter("query", "impossible", {"type": "string", "minLength": 5, "maxLength": 2}),
             ],
         },
     )
@@ -1917,7 +1902,7 @@ def test_positive_bodies_ignore_keywords_next_to_root_ref(ctx, version):
         {
             "/data": {
                 "post": {
-                    "parameters": [{"name": "body", "in": "body", "required": True, "schema": body}],
+                    "parameters": [ctx.openapi.parameter("body", "body", body)],
                     "responses": {"200": {"description": "OK"}},
                 }
             }
@@ -2000,10 +1985,7 @@ def test_empty_enum_body_is_omitted(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
-            "requestBody": {
-                "required": False,
-                "content": {"application/json": {"schema": {"enum": []}}},
-            },
+            "requestBody": ctx.openapi.request_body({"enum": []}, required=False),
         },
     )
 
@@ -2482,17 +2464,16 @@ def test_string_with_allof_of_formats_and_patterns(ctx):
         "POST /probe",
         {
             "parameters": [
-                {
-                    "name": "host",
-                    "in": "query",
-                    "required": True,
-                    "schema": {
+                ctx.openapi.parameter(
+                    "query",
+                    "host",
+                    {
                         "allOf": [
                             {"type": "string", "format": "hostname"},
                             {"type": "string", "format": "ipv4"},
                         ]
                     },
-                }
+                )
             ],
             "requestBody": ctx.openapi.request_body(
                 {"type": "string", "allOf": [{"pattern": "^[a-z]+$"}, {"pattern": "a"}]}
@@ -2530,9 +2511,7 @@ def test_default_strategies_bytes(ctx):
         "POST /users",
         {
             "consumes": ["text/plain"],
-            "parameters": [
-                {"name": "byte", "in": "body", "required": True, "schema": {"type": "string", "format": "byte"}}
-            ],
+            "parameters": [ctx.openapi.parameter("body", "byte", {"type": "string", "format": "byte"})],
         },
         version="2.0",
     )
@@ -2761,7 +2740,9 @@ def test_parameters_jsonified(ctx, expected, locations):
 def test_optional_payload(ctx, version):
     paths = {"/users": {"post": {"responses": {"200": {"description": "OK"}}}}}
     if version == "2.0":
-        paths["/users"]["post"]["parameters"] = [{"name": "body", "in": "body", "schema": {"type": "string"}}]
+        paths["/users"]["post"]["parameters"] = [
+            ctx.openapi.parameter("body", "body", {"type": "string"}, required=None)
+        ]
     else:
         paths["/users"]["post"]["requestBody"] = ctx.openapi.request_body({"type": "string"}, required=None)
     schema = ctx.openapi.load_schema(paths, version=version)

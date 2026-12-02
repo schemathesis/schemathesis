@@ -486,14 +486,7 @@ def test_detect_unsupported_regex(ctx, pattern, expected):
     operation = ctx.openapi.load_operation(
         "GET /users",
         {
-            "parameters": [
-                {
-                    "name": "filter",
-                    "in": "query",
-                    "required": True,
-                    "schema": {"type": "string", "pattern": pattern},
-                }
-            ],
+            "parameters": [ctx.openapi.parameter("query", "filter", {"type": "string", "pattern": pattern})],
             "responses": {"200": {"description": "Success"}},
         },
     )

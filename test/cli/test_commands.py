@@ -858,21 +858,22 @@ def test_schema_errors(cli, ctx, snapshot_cli, version):
             "/invalid-type": {
                 "post": {
                     "parameters": [
-                        {
-                            "name": "h",
-                            "in": "header",
-                            "schema": {
+                        ctx.openapi.parameter(
+                            "header",
+                            "h",
+                            {
                                 "$ref": "#/components/schemas/S",
                                 "type": "invalid",
                             },
-                        },
+                            required=None,
+                        ),
                     ],
                     "responses": {"default": {"description": "Ok"}},
                 }
             },
             "/ref-to-non-schema": {
                 "get": {
-                    "parameters": [{"name": "q", "in": "query", "schema": {"$ref": "#/info/title"}}],
+                    "parameters": [ctx.openapi.parameter("query", "q", {"$ref": "#/info/title"}, required=None)],
                     "responses": {"default": {"description": "Ok"}},
                 }
             },
@@ -2997,12 +2998,9 @@ def test_optional_parameter_with_unresolvable_reference(ctx, cli, snapshot_cli):
             "/things": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "filter",
-                            "in": "query",
-                            "required": False,
-                            "schema": {"$ref": "#/components/schemas/Missing"},
-                        }
+                        ctx.openapi.parameter(
+                            "query", "filter", {"$ref": "#/components/schemas/Missing"}, required=False
+                        )
                     ],
                 }
             }
@@ -3086,7 +3084,7 @@ def test_array_form_items_tuple_in_request_body(ctx, cli, version):
     body_schema = {"$ref": f"{prefix}/Update"}
     if version == "2.0":
         route = "/api/update"
-        operation = {"parameters": [{"name": "body", "in": "body", "required": True, "schema": body_schema}]}
+        operation = {"parameters": [ctx.openapi.parameter("body", "body", body_schema)]}
         extra = {"definitions": definitions}
     else:
         route = "/update"
@@ -3762,14 +3760,15 @@ def test_nullable_reference(ctx, cli, app_runner, snapshot_cli):
         "/test": {
             "get": {
                 "parameters": [
-                    {
-                        "name": "q",
-                        "in": "query",
-                        "schema": {
+                    ctx.openapi.parameter(
+                        "query",
+                        "q",
+                        {
                             "$ref": "#/components/schemas/MessageStatus",
                             "nullable": True,
                         },
-                    }
+                        required=None,
+                    )
                 ],
                 "responses": {"default": {"description": "Ok"}},
             }
@@ -3933,14 +3932,14 @@ def test_operation_ordering(ctx, cli, ordering_mode, expected):
             "/users/{id}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {
                         "200": ctx.openapi.response({"type": "object", "properties": {"id": {"type": "integer"}}})
                     },
                 },
                 "delete": {
                     "operationId": "deleteUser",
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
                     "responses": {"204": {"description": "No Content"}},
                 },
             },

@@ -346,7 +346,7 @@ def test_payload_open_api_3(media_types, expected, make_openapi_3_schema):
 
 
 def test_parameter_set_get(ctx, make_openapi_3_schema):
-    header = {"name": "id", "in": "header", "required": True, "schema": {}}
+    header = ctx.openapi.parameter("header", "id", {})
     raw_schema = make_openapi_3_schema(parameters=[header])
     schema = ctx.openapi.load_schema(raw_schema["paths"])
     headers = schema["/users"]["POST"].headers

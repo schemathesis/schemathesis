@@ -186,12 +186,7 @@ def test_references_to_self_uri_resolve_in_document(ctx, response_factory):
                 }
             },
             "parameters": {"Limit": ctx.openapi.parameter("query", "limit", {"enum": [5]})},
-            "requestBodies": {
-                "Item": {
-                    "required": True,
-                    "content": {"application/json": {"schema": {"$ref": f"{SELF_URI}#/components/schemas/Item"}}},
-                }
-            },
+            "requestBodies": {"Item": ctx.openapi.request_body({"$ref": f"{SELF_URI}#/components/schemas/Item"})},
             "responses": {
                 "Created": {
                     "description": "Created",
@@ -513,7 +508,7 @@ def _body_operation(ctx, schema, definitions=None):
     return ctx.openapi.load_operation(
         "POST /users",
         {
-            "parameters": [{"schema": schema, "name": "object", "in": "body", "required": True}],
+            "parameters": [ctx.openapi.parameter("body", "object", schema)],
         },
         version="2.0",
         definitions=definitions or {},
@@ -582,11 +577,7 @@ def test_path_item_reference_is_resolved(ctx):
             # custom extension `x-paths` to be compliant with the spec, otherwise there is no handy place
             # to put the referenced object
             "x-paths": {
-                "UsersPath": {
-                    "post": {
-                        "parameters": [{"schema": {"type": "string"}, "name": "object", "in": "body", "required": True}]
-                    }
-                }
+                "UsersPath": {"post": {"parameters": [ctx.openapi.parameter("body", "object", {"type": "string"})]}}
             }
         },
     )
@@ -634,12 +625,7 @@ def test_nullable_parameters(ctx, version, extra):
     if version == "2.0":
         parameter = {"name": "id", "in": "query", "type": "string", "x-nullable": True, "required": True, **extra}
     else:
-        parameter = {
-            "name": "id",
-            "in": "query",
-            "schema": {"type": "string", "nullable": True, **extra},
-            "required": True,
-        }
+        parameter = ctx.openapi.parameter("query", "id", {"type": "string", "nullable": True, **extra})
     operation = ctx.openapi.load_operation("GET /users", {"parameters": [parameter]}, version=version)
     assert any(case.query["id"] == "null" for case in generate_many(operation.as_strategy(), 10))
 
@@ -1389,12 +1375,7 @@ def test_nested_external_refs_in_request_body(ctx):
 
     # requests/body.json - references ../types.json
     ctx.makefile(
-        {
-            "CreateItem": {
-                "required": True,
-                "content": {"application/json": {"schema": {"$ref": "../types.json#/Item"}}},
-            }
-        },
+        {"CreateItem": ctx.openapi.request_body({"$ref": "../types.json#/Item"})},
         filename="body",
         parent="requests",
     )

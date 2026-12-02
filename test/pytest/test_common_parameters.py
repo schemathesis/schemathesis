@@ -86,7 +86,7 @@ def test_common_parameters_with_references_stateful(ctx):
             "/foo": {
                 "parameters": [
                     {"$ref": "#/parameters/Param"},
-                    {"schema": {"$ref": "#/definitions/SimpleIntRef"}, "name": "id", "in": "body", "required": True},
+                    ctx.openapi.parameter("body", "id", {"$ref": "#/definitions/SimpleIntRef"}),
                 ],
                 "put": {"parameters": [integer(name="not_common_id", required=True)], **responses},
                 "post": {

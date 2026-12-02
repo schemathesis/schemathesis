@@ -590,7 +590,7 @@ def test_(request, case):
         paths={
             "/pets": {
                 "post": {
-                    "parameters": [{"name": "key", "in": "query", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [ctx.openapi.parameter("query", "key", {"type": "integer"})],
                     "requestBody": ctx.openapi.request_body({}),
                 }
             }
@@ -1500,12 +1500,7 @@ def test_csv_validation(case):
             "/success": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "format",
-                            "in": "query",
-                            "schema": {"type": "string", "enum": ["json", "csv"]},
-                            "required": True,
-                        }
+                        ctx.openapi.parameter("query", "format", {"type": "string", "enum": ["json", "csv"]})
                     ],
                     "responses": {"default": ctx.openapi.response({"type": "object"}, description="Data response")},
                 }

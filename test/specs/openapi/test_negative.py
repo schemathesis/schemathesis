@@ -1953,12 +1953,7 @@ def test_query_param_invalid_ecma262_pattern_no_runtime_error(ctx, cli, app_runn
             "/items": {
                 "get": {
                     "parameters": [
-                        {
-                            "name": "filter",
-                            "in": "query",
-                            "required": True,
-                            "schema": {"type": "string", "pattern": "[A-Z]{,3}"},
-                        }
+                        ctx.openapi.parameter("query", "filter", {"type": "string", "pattern": "[A-Z]{,3}"})
                     ],
                 }
             }

@@ -335,7 +335,7 @@ def test_missing_test_data_advice_for_unusable_linked_data(ctx, cli, snapshot_cl
             "/items/{item_id}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },
@@ -383,7 +383,7 @@ def test_withdrawn_missing_test_data_warning_does_not_fail_the_run(ctx, cli):
             "/items/{item_id}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "item_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },
@@ -563,13 +563,13 @@ def test_missing_test_data_advice_from_dependency_graph(ctx, cli, snapshot_cli):
             },
             "/orders/{orderId}/receipt": {
                 "get": {
-                    "parameters": [{"name": "orderId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "orderId", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },
             "/invoices/{invoiceId}": {
                 "get": {
-                    "parameters": [{"name": "invoiceId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "parameters": [ctx.openapi.parameter("path", "invoiceId", {"type": "string"})],
                     "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },

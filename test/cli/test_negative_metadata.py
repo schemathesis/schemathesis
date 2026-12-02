@@ -85,9 +85,7 @@ def test_text_plain_with_query_negative_still_fails(ctx, cli, snapshot_cli):
         {
             "/endpoint": {
                 "put": {
-                    "parameters": [
-                        {"name": "age", "in": "query", "required": True, "schema": {"type": "integer", "minimum": 0}}
-                    ],
+                    "parameters": [ctx.openapi.parameter("query", "age", {"type": "integer", "minimum": 0})],
                     "requestBody": ctx.openapi.request_body({"type": "string"}, media_type="text/plain"),
                 }
             }

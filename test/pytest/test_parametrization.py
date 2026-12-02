@@ -650,10 +650,9 @@ def test_multipart_behind_a_reference(ctx):
         },
         components={
             "requestBodies": {
-                "MultipartBody": {
-                    "content": {"multipart/form-data": {"schema": {"properties": {"foo": {"type": "string"}}}}},
-                    "required": True,
-                }
+                "MultipartBody": ctx.openapi.request_body(
+                    {"properties": {"foo": {"type": "string"}}}, media_type="multipart/form-data"
+                )
             }
         },
     )

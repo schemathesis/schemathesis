@@ -4869,7 +4869,7 @@ def test_create_links_item_operations_through_identifier_next_to_wrapped_resourc
     paths = {
         "/booking": {
             "post": {
-                "parameters": [{"name": "body", "in": "body", "required": True, "schema": booking}],
+                "parameters": [ctx.openapi.parameter("body", "body", booking)],
                 "responses": {
                     "200": {"description": "OK", "schema": {"type": "object", "$ref": "#/definitions/BookingResponse"}}
                 },
@@ -4878,7 +4878,7 @@ def test_create_links_item_operations_through_identifier_next_to_wrapped_resourc
         f"/booking/{{{parameter}}}": {
             "get": {"parameters": item_parameters, "responses": item_response},
             "put": {
-                "parameters": [*item_parameters, {"name": "body", "in": "body", "required": True, "schema": booking}],
+                "parameters": [*item_parameters, ctx.openapi.parameter("body", "body", booking)],
                 "responses": item_response,
             },
             "delete": {"parameters": item_parameters, "responses": {"201": {"description": "Created"}}},
@@ -11489,7 +11489,7 @@ def test_stateful_discovers_bug_with_custom_deserializer(cli, snapshot_cli, ctx)
                 }
             },
             "/users/{user_id}": {
-                "parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
                 "get": {
                     "operationId": "getUser",
                     "responses": {

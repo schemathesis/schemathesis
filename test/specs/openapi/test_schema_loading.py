@@ -60,12 +60,7 @@ def test_resolving_multiple_files(ctx):
             "/teapot": {
                 "post": {
                     "parameters": [
-                        {
-                            "schema": {"$ref": "test/data/petstore_v2.yaml#/definitions/User"},
-                            "name": "user",
-                            "in": "body",
-                            "required": True,
-                        }
+                        ctx.openapi.parameter("body", "user", {"$ref": "test/data/petstore_v2.yaml#/definitions/User"})
                     ],
                 }
             }
