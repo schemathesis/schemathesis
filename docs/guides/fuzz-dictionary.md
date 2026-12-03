@@ -6,7 +6,7 @@ Entries are plain values in TOML or a text file, so a list exported from your da
 
 Dictionary entries are filtered by the active generation mode: positive mode samples only schema-valid entries, negative mode samples only schema-violating ones. If a binding has no eligible entries for the active mode, that parameter falls back to normal schema-derived generation.
 
-Dictionaries apply in the **fuzzing** and **stateful** phases. The examples and coverage phases send their own values and ignore dictionary bindings; to force one value in every phase, use a [parameter override](../reference/configuration.md#parameter-overrides) (`"path.user_id" = 42`).
+Dictionaries apply in the **fuzzing** and **stateful** phases. In the **coverage** phase, a dictionary bound to a specific parameter or body field under `[parameters]` supplies its first valid entry. The examples phase sends schema examples only. To force one value in every phase, use a [parameter override](../reference/configuration.md#parameter-overrides) (`"path.user_id" = 42`).
 
 ## Probe a Wordlist Against Every String Parameter
 
@@ -303,4 +303,4 @@ Scalar parameter overrides (`parameters.api_version = "v2"`) still force the exa
 
 **`Dictionary file ... not found`.** `from-file` paths resolve relative to the directory of `schemathesis.toml`, not the current working directory.
 
-**Entries never show up in requests.** Check the phase and mode: dictionaries apply only in the fuzzing and stateful phases, and only entries valid for the active mode are sampled. For GraphQL, the argument must be present in the generated query.
+**Entries never show up in requests.** Check the phase and mode: dictionaries apply in the fuzzing and stateful phases, the coverage phase takes only the first valid entry of a `[parameters]` binding, and only entries valid for the active mode are sampled. For GraphQL, the argument must be present in the generated query.

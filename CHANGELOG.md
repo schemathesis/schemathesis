@@ -15,6 +15,7 @@
 ### :wrench: Changed
 
 - `--max-time` fuzzing to retry operations without a 2xx response using valid requests only.
+- Coverage phase sending values from `[parameters]` dictionary bindings in valid requests.
 - Fuzzing of an operation ending after 30 responses in a row with nothing new.
 - `--max-time` fuzzing to spend fewer requests on operations that show nothing new.
 

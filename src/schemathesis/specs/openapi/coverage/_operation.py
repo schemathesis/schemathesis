@@ -29,12 +29,18 @@ from schemathesis.core.media_types import (
     FORM_MEDIA_TYPES,
     iter_matching_media_type_strategies,
 )
-from schemathesis.core.parameters import CONTAINER_TO_LOCATION, LOCATION_TO_CONTAINER, ParameterLocation
+from schemathesis.core.parameters import (
+    CONCRETE_LOCATIONS,
+    CONTAINER_TO_LOCATION,
+    LOCATION_TO_CONTAINER,
+    ParameterLocation,
+)
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE, deepclone, is_array_index, resolve_path, split_body_key
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.case import Case
 from schemathesis.generation.coverage import GenerationSession
+from schemathesis.generation.dictionaries import leading_dictionary_values
 from schemathesis.generation.hypothesis import examples
 from schemathesis.generation.hypothesis._response_matching import find_matching_in_responses
 from schemathesis.generation.jsonschema.context import Alphabet
@@ -45,7 +51,7 @@ from schemathesis.generation.meta import (
     GenerationInfo,
     PhaseInfo,
 )
-from schemathesis.specs.openapi._hypothesis import _build_custom_formats
+from schemathesis.specs.openapi._hypothesis import _build_custom_formats, _dictionary_pairs
 from schemathesis.specs.openapi.adapter.parameters import (
     OpenApiParameterSet,
     filter_schema_valid_examples,
@@ -1677,6 +1683,19 @@ def iter_coverage_cases(
         correlated_draws = ()
         correlated_misses = ()
 
+    dictionary_values = {}
+    if operation.schema.config.dictionaries:
+        dictionary_values = leading_dictionary_values(
+            operation,
+            parameter_properties={
+                location: cast(OpenApiParameterSet, operation.get_parameter_set(location)).schema["properties"]
+                for location in CONCRETE_LOCATIONS
+            },
+            body_schemas=(cast("OpenApiBody", item).optimized_schema for item in operation.body.items),
+            pairs=_dictionary_pairs(operation, generation_config),
+            generation_config=generation_config,
+            validator_cls=validator_cls,
+        )
     emitter = CaseEmitter(
         operation=operation,
         correlated=correlated,
@@ -1701,7 +1720,8 @@ def iter_coverage_cases(
         session=session,
         error_feedback=error_feedback,
         responses=responses,
-        correlated=correlated,
+        # A value the user bound to a parameter leads over one the API returned.
+        correlated={**correlated, **dictionary_values},
     )
     for parameter_set in (operation.path_parameters, operation.headers, operation.cookies, operation.query):
         if parameter_set:
