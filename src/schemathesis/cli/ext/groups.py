@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import sys
 import textwrap
 from collections.abc import Callable
@@ -11,6 +12,7 @@ import click
 from schemathesis.cli.constants import ExitCode
 
 GROUPS: dict[str, OptionGroup] = {}
+SUBCOMMAND_ARGUMENTS_KEY = "schemathesis.subcommand_arguments"
 
 
 def should_use_color(ctx: click.Context) -> bool:
@@ -120,12 +122,38 @@ class CommandWithGroupedOptions(click.Command):
 
 
 class StyledGroup(click.Group):
+    def resolve_command(
+        self, ctx: click.Context, args: list[str]
+    ) -> tuple[str | None, click.Command | None, list[str]]:
+        ctx.meta[SUBCOMMAND_ARGUMENTS_KEY] = list(args)
+        return super().resolve_command(ctx, args)
+
     def invoke(self, ctx: click.Context) -> Any:
         try:
             return super().invoke(ctx)
         except KeyboardInterrupt:
             # Ctrl-C outside a test run, e.g. while loading hooks or configuration.
             ctx.exit(ExitCode.INTERRUPTED)
+        except click.NoSuchOption as exc:
+            option = self._find_own_option(exc.option_name)
+            if option is None or exc.ctx is None or exc.ctx.parent is not ctx:
+                raise
+            corrected = _move_option_before_command(
+                ctx.command_path,
+                ctx.meta[SUBCOMMAND_ARGUMENTS_KEY],
+                exc.option_name,
+                value_placeholder=None if option.is_flag else option.metavar or "VALUE",
+            )
+            raise click.UsageError(
+                f"Option '{exc.option_name}' goes before the '{exc.ctx.info_name}' command:\n\n    {corrected}",
+                ctx=exc.ctx,
+            ) from None
+
+    def _find_own_option(self, name: str) -> click.Option | None:
+        for param in self.params:
+            if isinstance(param, click.Option) and name in (*param.opts, *param.secondary_opts):
+                return param
+        return None
 
     def format_options(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
         use_color = should_use_color(ctx)
@@ -169,6 +197,29 @@ class StyledGroup(click.Group):
         if commands:
             with formatter.section(style("Commands", fg=SECTION_COLOR, bold=True)):
                 formatter.write_dl(commands)
+
+
+def _move_option_before_command(program: str, arguments: list[str], name: str, *, value_placeholder: str | None) -> str:
+    command, *rest = arguments
+    moved: list[str] = []
+    remaining: list[str] = []
+    index = 0
+    while index < len(rest):
+        token = rest[index]
+        if not moved and token == name:
+            moved.append(token)
+            if value_placeholder is not None:
+                if index + 1 < len(rest) and not rest[index + 1].startswith("-"):
+                    index += 1
+                    moved.append(rest[index])
+                else:
+                    moved.append(value_placeholder)
+        elif not moved and token.startswith(f"{name}="):
+            moved.append(token)
+        else:
+            remaining.append(token)
+        index += 1
+    return f"{program} {shlex.join([*moved, command, *remaining])}"
 
 
 class GroupedOption(click.Option):

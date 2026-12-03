@@ -1,0 +1,9 @@
+Exit code: 2
+---
+Stdout:
+Usage: schemathesis run [OPTIONS] LOCATION
+Try 'schemathesis run --help' for help.
+
+Error: Option '--version' goes before the 'run' command:
+
+    schemathesis --version run --generation-database=none

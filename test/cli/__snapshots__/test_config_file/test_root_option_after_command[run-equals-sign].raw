@@ -1,0 +1,9 @@
+Exit code: 2
+---
+Stdout:
+Usage: schemathesis run [OPTIONS] LOCATION
+Try 'schemathesis run --help' for help.
+
+Error: Option '--config-file' goes before the 'run' command:
+
+    schemathesis --config-file=config.toml run http://127.0.0.1 --generation-database=none

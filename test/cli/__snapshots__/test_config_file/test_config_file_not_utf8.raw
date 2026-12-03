@@ -1,0 +1,11 @@
+Exit code: 2
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+❌  Failed to load configuration file from config.toml
+
+The configuration file is not valid UTF-8
+
+'utf-8' codec can't decode byte 0xff in position 15: invalid start byte

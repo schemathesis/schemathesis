@@ -1,0 +1,9 @@
+Exit code: 2
+---
+Stdout:
+Usage: schemathesis fuzz [OPTIONS] LOCATION
+Try 'schemathesis fuzz --help' for help.
+
+Error: Option '--config-file' goes before the 'fuzz' command:
+
+    schemathesis --config-file config.toml fuzz http://127.0.0.1 --generation-database=none

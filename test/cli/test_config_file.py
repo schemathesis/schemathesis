@@ -221,6 +221,35 @@ def test_permission_denied(cli, tmp_path, snapshot_cli):
         os.chmod(config_file, 0o644)
 
 
+@pytest.mark.skipif(platform.system() == "Windows", reason="Opening a directory raises a permission error on Windows")
+def test_config_file_is_directory(cli, tmp_path, snapshot_cli):
+    directory = tmp_path / "config.toml"
+    directory.mkdir()
+    assert cli.main(f"--config-file={directory}", "run", "http://127.0.0.1") == snapshot_cli
+
+
+def test_config_file_not_utf8(cli, tmp_path, snapshot_cli):
+    config_file = tmp_path / "config.toml"
+    config_file.write_bytes(b"color = true\n# \xff\n")
+    assert cli.main(f"--config-file={config_file}", "run", "http://127.0.0.1") == snapshot_cli
+
+
+@pytest.mark.parametrize(
+    ("args", "prog_name"),
+    [
+        (("run", "--config-file", "config.toml", "http://127.0.0.1", "--max-examples=1"), "schemathesis"),
+        (("run", "http://127.0.0.1", "--config-file=config.toml"), "schemathesis"),
+        (("fuzz", "http://127.0.0.1", "--config-file", "config.toml"), "schemathesis"),
+        (("run", "http://127.0.0.1", "--config-file"), "schemathesis"),
+        (("run", "--version"), "schemathesis"),
+        (("run", "--config-file", "config.toml", "http://127.0.0.1"), "python -m schemathesis.cli"),
+    ],
+    ids=["run", "run-equals-sign", "fuzz", "no-value", "flag", "python-module"],
+)
+def test_root_option_after_command(cli, snapshot_cli, args, prog_name):
+    assert cli.main(*args, prog_name=prog_name) == snapshot_cli
+
+
 @pytest.mark.parametrize("selection", ["response_schema_conformance", "all"])
 def test_cli_check_selection_re_enables_check_disabled_in_config(
     ctx, cli, app_runner, tmp_path, monkeypatch, selection

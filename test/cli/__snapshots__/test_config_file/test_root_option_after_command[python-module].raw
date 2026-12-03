@@ -1,0 +1,9 @@
+Exit code: 2
+---
+Stdout:
+Usage: python -m schemathesis.cli run [OPTIONS] LOCATION
+Try 'python -m schemathesis.cli run --help' for help.
+
+Error: Option '--config-file' goes before the 'run' command:
+
+    python -m schemathesis.cli --config-file config.toml run http://127.0.0.1 --generation-database=none
