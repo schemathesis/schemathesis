@@ -86,13 +86,24 @@ def _is_not_a_refusal(status_class: StatusClass, call_outcome: CallOutcome) -> b
 
 
 def aggregate_status_codes(
-    recorder: RecordedScenario, classify_status: Callable[[int], StatusClass], *, positive_only: bool = False
+    recorder: RecordedScenario,
+    classify_status: Callable[[int], StatusClass],
+    *,
+    positive_only: bool = False,
+    keep_auth_and_rate_limits: bool = False,
 ) -> dict[int, int]:
     """Count the status codes the operation answered with, skipping requests with an undeclared method.
 
-    Those reach another operation or none. With `positive_only`, responses to cases meant to be rejected are left out.
+    Those reach another operation or none. With `positive_only`, responses to cases meant to be rejected are left out,
+    and so are client errors that leave the data unjudged; `keep_auth_and_rate_limits` keeps auth and 429 answers.
     """
     counts: dict[int, int] = {}
+
+    def is_skipped(status: int, call_outcome: CallOutcome) -> bool:
+        status_class = classify_status(status)
+        if keep_auth_and_rate_limits and (status_class.is_auth_failure or status_class is StatusClass.RATE_LIMITED):
+            return False
+        return _is_not_a_refusal(status_class, call_outcome)
 
     for case_id, interaction in recorder.interactions.items():
         case = recorder.cases.get(case_id)
@@ -102,11 +113,7 @@ def aggregate_status_codes(
             continue
         if interaction.response is not None:
             status = interaction.response.status_code
-            if (
-                positive_only
-                and interaction.call_outcome is not None
-                and _is_not_a_refusal(classify_status(status), interaction.call_outcome)
-            ):
+            if positive_only and interaction.call_outcome is not None and is_skipped(status, interaction.call_outcome):
                 continue
             counts[status] = counts.get(status, 0) + 1
 
@@ -114,7 +121,7 @@ def aggregate_status_codes(
         if positive_only and not cached.is_positive:
             continue
         status = cached.status_code
-        if positive_only and _is_not_a_refusal(classify_status(status), cached.call_outcome):
+        if positive_only and is_skipped(status, cached.call_outcome):
             continue
         counts[status] = counts.get(status, 0) + 1
 

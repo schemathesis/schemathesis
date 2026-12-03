@@ -72,8 +72,8 @@ class WarningsConfig(DiffBase):
         low_valid_rate = LowValidRateConfig.from_dict(value.get("low_valid_rate") or {})
 
         if not enabled:
-            display = []
-        elif display_list is not None:
+            return cls(display=[], fail_on=[], low_valid_rate=low_valid_rate)
+        if display_list is not None:
             display = [SchemathesisWarning.from_str(resolve(w)) for w in display_list]
         else:
             display = list(DEFAULT_DISPLAYED_WARNINGS)
@@ -84,6 +84,8 @@ class WarningsConfig(DiffBase):
             fail_on_list = display.copy()
         else:
             fail_on_list = [SchemathesisWarning.from_str(resolve(w)) for w in fail_on]
+            # A kind that fails the run is shown, so it never fails it unseen.
+            display.extend(warning for warning in fail_on_list if warning not in display)
 
         return cls(display=display, fail_on=fail_on_list, low_valid_rate=low_valid_rate)
 

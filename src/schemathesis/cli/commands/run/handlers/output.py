@@ -312,7 +312,7 @@ def _missing_auth_block(ctx: ExecutionContext) -> WarningBlock:
     statuses = f"{_short_status(ctx, unauthenticated)}/{_short_status(ctx, forbidden)}"
     return WarningBlock(
         title="Authentication failed",
-        count=sum(len(labels) for labels in missing_auth.values()),
+        count=len({label for labels in missing_auth.values() for label in labels}),
         entity="operation",
         suffix=f" returned only {statuses} responses",
         short_suffix=f"returned only {statuses} responses",

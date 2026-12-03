@@ -6,6 +6,7 @@ Warnings appear in your CLI output and don't stop test execution but indicate ar
 
 !!! note ""
     Percentages are computed for each individual operation after all scenarios finish, so warnings fire per-endpoint when its error rate crosses the threshold
+    An operation that never accepted a valid request gets the warning for its most common rejection, even below the threshold
 
 | Warning | Signals | Quick fix |
 | --- | --- | --- |

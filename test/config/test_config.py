@@ -850,8 +850,11 @@ def test_max_examples_loads_for_bounded_generation():
     ) == (5, 5)
 
 
-def test_warnings_disabled_in_table_form_hide_and_never_fail():
-    warnings = SchemathesisConfig.from_str("[warnings]\nenabled = false\nfail-on = true\n").projects.default.warnings
+@pytest.mark.parametrize("fail_on", ["true", '["missing_auth"]'], ids=["all", "list"])
+def test_warnings_disabled_in_table_form_hide_and_never_fail(fail_on):
+    warnings = SchemathesisConfig.from_str(
+        f"[warnings]\nenabled = false\nfail-on = {fail_on}\n"
+    ).projects.default.warnings
 
     assert (warnings.display, warnings.fail_on) == ([], [])
 
