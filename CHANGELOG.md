@@ -24,6 +24,7 @@
 - Only the last pattern applied when an `--include-*-regex` or `--exclude-*-regex` option is repeated.
 - False positive `positive_data_acceptance` and `negative_data_rejection` for non-object `multipart/form-data` bodies.
 - Path values from earlier requests reused percent-encoded in later request bodies, e.g. `6%F0%96%B8%88`.
+- Hooks files loaded by path failing on `@dataclass` with `from __future__ import annotations`.
 - `Missing test data` warning advising to add links that Schemathesis already infers.
 - Invalid positive arrays in the coverage phase for `allOf` splitting `contains` from `minContains` or `maxContains`.
 - False positive `positive_data_acceptance` for array parameters whose items contain the style delimiter.

@@ -33,9 +33,13 @@ def _load_from_file(path: str) -> None:
     resolved = os.path.realpath(path)
     if resolved in _LOADED_FILES:
         return
-    spec = importlib.util.spec_from_file_location("_schemathesis_hooks", path)
+    # A private name, so a hooks file never replaces an importable module of the same file name.
+    name = "_schemathesis_hooks"
+    spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise ImportError(f"Cannot load hooks from: {path}")
     module = importlib.util.module_from_spec(spec)
+    # Code run at import time, e.g. `@dataclass`, looks the module up by name.
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     _LOADED_FILES.add(resolved)

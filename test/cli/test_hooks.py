@@ -197,13 +197,20 @@ def before_generate_case(context, strategy):
 
 def test_hooks_file_path(ctx, cli, tmp_path):
     api = ctx.openapi.apps.success()
-    # When SCHEMATHESIS_HOOKS points to an absolute file path
-    hooks_file = tmp_path / "my_hooks.py"
+    # When SCHEMATHESIS_HOOKS points to an absolute file path named like a standard library module it imports
+    hooks_file = tmp_path / "dataclasses.py"
     hooks_file.write_text("""
+from __future__ import annotations
+from dataclasses import dataclass
 import schemathesis
+
+@dataclass
+class Divisor:
+    value: int
+
 @schemathesis.hook
 def before_call(context, case, **kwargs):
-    1 / 0
+    1 / Divisor(0).value
 """)
     result = cli.run(api.schema_url, env={"SCHEMATHESIS_HOOKS": str(hooks_file)})
     assert result.exit_code == ExitCode.TESTS_FAILED, result.stdout
