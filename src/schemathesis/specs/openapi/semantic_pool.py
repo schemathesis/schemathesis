@@ -20,8 +20,10 @@ _INTERNAL_FORMATS: frozenset[str] = frozenset({HEADER_FORMAT, *KNOWN_HEADER_FORM
 
 MAX_VALUES_PER_KEY = 100
 
-# Per-leaf substitution probability; high enough that bodies needing several values seen in responses get them all.
-SEMANTIC_OVERLAY_PROBABILITY = 0.7
+# Share of bodies that take any values seen in responses; the rest keep the generated values.
+SEMANTIC_OVERLAY_BODY_PROBABILITY = 0.9
+# Per-leaf substitution probability within such a body; high enough that bodies needing several values get them all.
+SEMANTIC_OVERLAY_PROBABILITY = 0.78
 
 # Pool-eligible `(type, format)` pairs; identity formats (`uuid`, tokens) stay out so ids never cross resources.
 ALLOWED_FORMATS: dict[str, frozenset[str]] = {
