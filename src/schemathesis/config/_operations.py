@@ -4,6 +4,7 @@ import re
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import product
 from typing import TYPE_CHECKING, Any, Literal
 
 from schemathesis.config._auth import AuthConfig
@@ -61,11 +62,11 @@ def _build_filter_set(
     paths: tuple[str, ...],
     tags: tuple[str, ...],
     operation_ids: tuple[str, ...],
-    name_regex: str | None,
-    method_regex: str | None,
-    path_regex: str | None,
-    tag_regex: str | None,
-    operation_id_regex: str | None,
+    name_regex: tuple[str, ...],
+    method_regex: tuple[str, ...],
+    path_regex: tuple[str, ...],
+    tag_regex: tuple[str, ...],
+    operation_id_regex: tuple[str, ...],
 ) -> FilterSet:
     filter_set = FilterSet()
     if by:
@@ -81,13 +82,21 @@ def _build_filter_set(
     for operation_id in operation_ids:
         filter_set.include(operation_id=operation_id)
     if name_regex or method_regex or path_regex or tag_regex or operation_id_regex:
-        filter_set.include(
-            name_regex=name_regex,
-            method_regex=method_regex,
-            path_regex=path_regex,
-            tag_regex=tag_regex,
-            operation_id_regex=operation_id_regex,
-        )
+        # Patterns of one attribute match any of them, while different attributes must all match.
+        for name_pattern, method_pattern, path_pattern, tag_pattern, operation_id_pattern in product(
+            name_regex or (None,),
+            method_regex or (None,),
+            path_regex or (None,),
+            tag_regex or (None,),
+            operation_id_regex or (None,),
+        ):
+            filter_set.include(
+                name_regex=name_pattern,
+                method_regex=method_pattern,
+                path_regex=path_pattern,
+                tag_regex=tag_pattern,
+                operation_id_regex=operation_id_pattern,
+            )
     return filter_set
 
 
@@ -141,21 +150,21 @@ class OperationsConfig(DiffBase):
         include_name: tuple[str, ...],
         include_tag: tuple[str, ...],
         include_operation_id: tuple[str, ...],
-        include_path_regex: str | None,
-        include_method_regex: str | None,
-        include_name_regex: str | None,
-        include_tag_regex: str | None,
-        include_operation_id_regex: str | None,
+        include_path_regex: tuple[str, ...],
+        include_method_regex: tuple[str, ...],
+        include_name_regex: tuple[str, ...],
+        include_tag_regex: tuple[str, ...],
+        include_operation_id_regex: tuple[str, ...],
         exclude_path: tuple[str, ...],
         exclude_method: tuple[str, ...],
         exclude_name: tuple[str, ...],
         exclude_tag: tuple[str, ...],
         exclude_operation_id: tuple[str, ...],
-        exclude_path_regex: str | None,
-        exclude_method_regex: str | None,
-        exclude_name_regex: str | None,
-        exclude_tag_regex: str | None,
-        exclude_operation_id_regex: str | None,
+        exclude_path_regex: tuple[str, ...],
+        exclude_method_regex: tuple[str, ...],
+        exclude_name_regex: tuple[str, ...],
+        exclude_tag_regex: tuple[str, ...],
+        exclude_operation_id_regex: tuple[str, ...],
         include_by: Callable | None,
         exclude_by: Callable | None,
         exclude_deprecated: bool,
