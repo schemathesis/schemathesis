@@ -23,9 +23,10 @@ from schemathesis.core.errors import (
     UnsupportedRegexPattern,
     UnsupportedSchema,
 )
-from schemathesis.core.failures import FailureGroup
+from schemathesis.core.failures import Failure, FailureGroup
 
 __all__ = [
+    "Failure",
     "FailureGroup",
     "HookError",
     "HookExecutionError",
