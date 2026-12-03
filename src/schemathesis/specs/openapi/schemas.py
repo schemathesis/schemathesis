@@ -170,7 +170,7 @@ class OpenApiSchema(BaseSchema):
         # Dictionaries whose values belong together, per operation label; built from dictionaries already loaded.
         self.dictionary_pairs: dict[str, list[PairedDictionaries]] = {}
         # Credentials from automatic sign-up, keyed by security scheme.
-        self.bootstrapped_auth: dict[str, HttpBearerAuthConfig | ApiKeyAuthConfig] = {}
+        self.bootstrapped_auth: dict[str, DynamicTokenAuthConfig] = {}
         # Credentials of the signed-up account, keyed by the login operation label.
         self.bootstrapped_credentials: dict[str, dict[str, JsonValue]] = {}
 

@@ -37,6 +37,7 @@
 - False positive `allow_header_conformance` on `OPTIONS` answered with `405`, as in FastAPI apps.
 - Constants from installed dependencies used as application constants when packages are symlinked from a cache.
 - Stateful phase re-finding its own failures on every `--max-time` pass.
+- Automatic sign-up losing authentication after a test logs out or deletes the account.
 - Internal error with `--max-time` after a stateful pass in which no check ran.
 - Stateful phase ending after a fraction of its scenarios when earlier scenarios change server responses.
 - Fewer coverage phase test cases on PyPy for schemas reusing a definition.

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from schemathesis.config._diff_base import DiffBase
 from schemathesis.config._env import resolve
 from schemathesis.config._error import ConfigError
 from schemathesis.core.validation import is_latin_1_encodable
+
+if TYPE_CHECKING:
+    from schemathesis.core.jsonschema.types import JsonValue
 
 DEFAULT_RETRY_ON = (401,)
 
@@ -47,7 +50,7 @@ class DynamicTokenAuthConfig(DiffBase):
 
     path: str
     method: str
-    payload: dict[str, str] | None
+    payload: dict[str, JsonValue] | None
     payload_content_type: str
     extract_from: str
     extract_selector: str
@@ -58,7 +61,7 @@ class DynamicTokenAuthConfig(DiffBase):
         *,
         path: str = "",
         method: str = "post",
-        payload: dict[str, str] | None = None,
+        payload: dict[str, JsonValue] | None = None,
         payload_content_type: str = "application/json",
         extract_from: str = "body",
         extract_selector: str = "",

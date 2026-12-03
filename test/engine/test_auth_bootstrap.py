@@ -122,3 +122,25 @@ def test_unreachable_sign_up_is_a_register_failure(ctx, app_runner):
     schema.config.update(base_url=f"http://127.0.0.1:{app_runner.run_resetting_server()}")
     payload = _bootstrap(_run(schema))
     assert (payload.status, payload.failure_stage, payload.status_code) == (Status.ERROR, "register", None)
+
+
+@pytest.mark.parametrize("behavior", ["logout", "delete-account"])
+def test_signed_up_session_recovers_after_a_test_ends_it(ctx, behavior):
+    api = ctx.openapi.apps.sign_up_and_login(behavior)
+    stream = _run(schemathesis.openapi.from_url(api.schema_url), modes=[GenerationMode.POSITIVE])
+    summary = stream.find(events.EngineFinished).payload
+    assert {
+        "reauth": (summary.reauth_count > 0, summary.reauth_broke),
+        "orders": set(_statuses(stream, "GET /orders")),
+    } == {"reauth": (True, False), "orders": {200}}
+
+
+def test_signed_up_session_needs_no_login_beyond_setup(ctx):
+    api = ctx.openapi.apps.sign_up_and_login()
+    _run(schemathesis.openapi.from_url(api.schema_url))
+    # Token refreshes are sent without the User-Agent that test cases carry.
+    assert [
+        request.headers.get("User-Agent")
+        for request in api.requests
+        if request.path == "/auth/login" and not request.headers.get("User-Agent", "").startswith("schemathesis")
+    ] == []

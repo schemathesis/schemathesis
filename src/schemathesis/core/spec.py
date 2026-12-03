@@ -102,7 +102,9 @@ class AuthFlow(Protocol):
 
     def sign_up_body(self, operation: APIOperation) -> tuple[dict[str, JsonValue], str] | None: ...  # pragma: no cover
 
-    def authenticate(self, credentials: dict[str, JsonValue], token: str) -> None: ...  # pragma: no cover
+    def authenticate(
+        self, sign_up_body: dict[str, JsonValue], sign_up_media_type: str, credentials: dict[str, JsonValue], token: str
+    ) -> None: ...  # pragma: no cover
 
 
 class ApiSchema(SchemaMetadata, Protocol):

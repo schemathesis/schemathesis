@@ -6,7 +6,7 @@ import string
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-from schemathesis.config import ApiKeyAuthConfig, HttpBearerAuthConfig
+from schemathesis.config import DynamicTokenAuthConfig
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.jsonschema import make_validator
 from schemathesis.core.media_types import is_json
@@ -14,6 +14,7 @@ from schemathesis.core.parameters import ParameterLocation
 from schemathesis.specs.openapi.auth_flow.detection import has_supplied_auth
 from schemathesis.specs.openapi.auth_flow.models import AuthFlowSpec
 from schemathesis.specs.openapi.auth_flow.vocabulary import is_email, is_secret, privileged_value
+from schemathesis.specs.openapi.auths import SignUpRequest
 
 if TYPE_CHECKING:
     from schemathesis.core.jsonschema.types import JsonSchemaObject, JsonValue
@@ -88,16 +89,28 @@ class OpenApiAuthFlow:
         validator = make_validator(schema, operation.schema.adapter.jsonschema_validator_cls)
         return (minted if validator.is_valid(minted) else value), body.media_type
 
-    def authenticate(self, credentials: dict[str, JsonValue], token: str) -> None:
+    def authenticate(
+        self, sign_up_body: dict[str, JsonValue], sign_up_media_type: str, credentials: dict[str, JsonValue], token: str
+    ) -> None:
         spec = self.spec
-        definition = self.schema.security.security_definitions[spec.target_scheme]
-        self.schema.bootstrapped_credentials = {spec.login_operation: credentials}
-        # Flows only target bearer and API key schemes.
-        self.schema.bootstrapped_auth = {
-            spec.target_scheme: HttpBearerAuthConfig(bearer=token)
-            if definition.get("type") == "http"
-            else ApiKeyAuthConfig(api_key=token)
-        }
+        schema = self.schema
+        register = schema.find_operation_by_label(spec.register_operation)
+        assert register is not None
+        schema.bootstrapped_credentials = {spec.login_operation: credentials}
+        config = DynamicTokenAuthConfig(
+            path=spec.login_path, payload_content_type=spec.login_media_type, extract_selector=spec.token_pointer
+        )
+        # Generated credentials are literal values, not `${NAME}` placeholders.
+        config.payload = credentials
+        schema.bootstrapped_auth = {spec.target_scheme: config}
+        schema.security.use_signed_up_account(
+            spec.target_scheme,
+            config,
+            SignUpRequest(path=register.path, payload=sign_up_body, payload_content_type=sign_up_media_type),
+            token,
+        )
+        # Statuses that trigger a new login were computed before the sign-up.
+        schema.__dict__.pop("reauth_retry_statuses", None)
 
 
 def _mint(name: str) -> str:

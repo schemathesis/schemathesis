@@ -17,6 +17,7 @@ from schemathesis.specs.openapi.auths import (
     DynamicTokenAuthProvider,
     HttpBasicAuthProvider,
     HttpBearerAuthProvider,
+    SignUpRequest,
 )
 
 if TYPE_CHECKING:
@@ -121,6 +122,17 @@ class OpenApiSecurity:
             definition = self.security_definitions[scheme]
             self._auth_provider_cache[scheme] = build_auth_provider(config, definition)
         return self._auth_provider_cache[scheme]
+
+    def use_signed_up_account(
+        self, scheme: str, config: DynamicTokenAuthConfig, sign_up: SignUpRequest, token: str
+    ) -> None:
+        """Log in to `scheme` through `config`, starting from the `token` the sign-up already obtained."""
+        from schemathesis.auths import CacheEntry, CachingAuthProvider
+
+        provider = build_auth_provider(config, self.security_definitions[scheme], sign_up=sign_up)
+        assert isinstance(provider, CachingAuthProvider)
+        provider.cache_entry = CacheEntry(data=token, expires=provider.timer() + provider.refresh_interval)
+        self._auth_provider_cache[scheme] = provider
 
     def is_security_param_negated(self, case: Case) -> bool:
         """Whether the case negates one of the schema's security parameters."""
@@ -353,6 +365,8 @@ def extract_security_definitions_v3(schema: Mapping[str, Any], resolver: Resolve
 def build_auth_provider(
     config: ApiKeyAuthConfig | HttpBasicAuthConfig | HttpBearerAuthConfig | DynamicTokenAuthConfig,
     scheme: Mapping[str, Any],
+    *,
+    sign_up: SignUpRequest | None = None,
 ) -> AuthProvider:
     if isinstance(config, ApiKeyAuthConfig):
         return ApiKeyAuthProvider(value=config.api_key, name=scheme["name"], location=scheme["in"])
@@ -392,6 +406,7 @@ def build_auth_provider(
                 extract_from=config.extract_from,
                 extract_selector=config.extract_selector,
                 _applier=applier,
+                sign_up=sign_up,
             ),
             retry_on=list(config.retry_on),
         )
