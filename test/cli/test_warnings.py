@@ -1119,6 +1119,72 @@ def test_rate_limited_operation_warning(ctx, cli, snapshot_cli):
     assert cli.run_openapi_app(app, "--max-examples=10", "-c not_a_server_error") == snapshot_cli
 
 
+def _never_accepted_app(ctx, rejections):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/items/{item_id}": {
+                "get": {
+                    "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "integer"})],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+        }
+    )
+    statuses = itertools.cycle(rejections)
+
+    @app.route("/items", methods=["GET"])
+    def list_items():
+        return jsonify([])
+
+    @app.route("/items/<item_id>", methods=["GET"])
+    def get_item(item_id):
+        return jsonify({"detail": "Rejected"}), next(statuses)
+
+    return app
+
+
+# Below the share each warning needs on its own, yet the operation never accepted a valid request.
+@pytest.mark.parametrize(
+    "rejections",
+    [[401, 429], [429, 401, 403], [429, 429, 401], [404, 404, 300], [400, 400, 300]],
+    ids=["auth", "auth-split-across-codes", "rate-limited", "not-found", "rejected"],
+)
+def test_operation_never_accepting_valid_requests_warns_by_most_common_status(ctx, cli, snapshot_cli, rejections):
+    app = _never_accepted_app(ctx, rejections)
+
+    assert (
+        cli.run_openapi_app(
+            app,
+            "--max-examples=10",
+            "--phases=fuzzing",
+            "--mode=positive",
+            "--seed=1",
+            "-c not_a_server_error",
+            config={
+                "warnings": {"fail-on": ["missing_auth", "rate_limited", "missing_test_data", "validation_mismatch"]}
+            },
+        )
+        == snapshot_cli
+    )
+
+
+def test_fail_on_list_displays_the_warnings_it_names(ctx, cli, snapshot_cli):
+    app = _orders_app(ctx, accept_every=10)
+
+    assert (
+        cli.run_openapi_app(
+            app,
+            "--max-examples=10",
+            "--phases=fuzzing",
+            "--mode=positive",
+            "--checks=not_a_server_error",
+            config={"warnings": {"fail-on": ["low_valid_rate"]}},
+        )
+        == snapshot_cli
+    )
+
+
 @pytest.mark.parametrize("extra", [[], ["--checks=not_a_server_error"]], ids=["all-checks", "passing-checks"])
 def test_method_not_allowed_warning_in_cli_output(cli, ctx, snapshot_cli, extra):
     api = ctx.openapi.apps.unimplemented_method()

@@ -17,6 +17,7 @@
 - `--max-time` fuzzing to retry operations without a 2xx response using valid requests only.
 - Fuzzing of an operation ending after 30 responses in a row with nothing new.
 - `--max-time` fuzzing to spend fewer requests on operations that show nothing new.
+- Warnings for operations that never accepted a valid request, below the usual thresholds.
 
 ### :bug: Fixed
 
@@ -35,6 +36,7 @@
 - Stateful phase ending after a fraction of its scenarios when earlier scenarios change server responses.
 - Fewer coverage phase test cases on PyPy for schemas reusing a definition.
 - False positive `positive_data_acceptance` for nullable path parameters, sent as the text `null`.
+- `warnings.fail-on` kinds missing from `warnings.display` neither shown nor failing the run.
 - Wrong schema locations in coverage phase reports on PyPy.
 - `--seed` runs sending different requests once a previous run saved a failure. [#2504](https://github.com/schemathesis/schemathesis/issues/2504)
 - `generation.dictionaries` substituting values far more often than their configured `probability`.
