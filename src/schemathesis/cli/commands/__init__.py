@@ -90,6 +90,15 @@ def schemathesis(ctx: click.Context, config_file: str | None) -> None:
         )
         click.echo("\nThe configuration file does not exist")
         ctx.exit(ExitCode.ERROR)
+    except IsADirectoryError:
+        display_header(SCHEMATHESIS_VERSION)
+        click.secho(
+            f"❌  Failed to load configuration file from {config_file}",
+            fg="red",
+            bold=True,
+        )
+        click.echo("\nThe path is a directory, not a file")
+        ctx.exit(ExitCode.ERROR)
     except PermissionError:
         display_header(SCHEMATHESIS_VERSION)
         click.secho(
@@ -98,6 +107,15 @@ def schemathesis(ctx: click.Context, config_file: str | None) -> None:
             bold=True,
         )
         click.echo("\nPermission denied")
+        ctx.exit(ExitCode.ERROR)
+    except UnicodeDecodeError as exc:
+        display_header(SCHEMATHESIS_VERSION)
+        click.secho(
+            f"❌  Failed to load configuration file{f' from {config_file}' if config_file else ''}",
+            fg="red",
+            bold=True,
+        )
+        click.echo(f"\nThe configuration file is not valid UTF-8\n\n{exc}")
         ctx.exit(ExitCode.ERROR)
     except (TOMLDecodeError, ConfigError) as exc:
         display_header(SCHEMATHESIS_VERSION)

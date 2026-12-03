@@ -27,6 +27,8 @@
 - Invalid positive arrays in the coverage phase for `allOf` splitting `contains` from `minContains` or `maxContains`.
 - False positive `positive_data_acceptance` for array parameters whose items contain the style delimiter.
 - Extension hook methods declared with `*args` rejected as taking the wrong number of arguments.
+- Misleading error for `--config-file` placed after the command.
+- Tracebacks for config files that are directories or not valid UTF-8.
 - False positive `positive_data_acceptance` for nullable fields in form bodies, sent as the text `null`.
 - `Schema Error` in negative mode for objects requiring 32 or more string properties.
 - Constants from installed dependencies used as application constants when packages are symlinked from a cache.
