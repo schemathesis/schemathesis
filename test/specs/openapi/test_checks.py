@@ -5789,6 +5789,27 @@ def test_allow_header_conformance(ctx, response_factory, headers, method, expect
 @pytest.mark.parametrize(
     ("allow", "expected"),
     [
+        ("GET", None),
+        ("GET, DELETE", "`Allow: GET, DELETE` does not match the schema. Undocumented methods advertised: DELETE\n"),
+    ],
+    ids=["missing-method", "undocumented-method"],
+)
+def test_allow_header_conformance_options_not_allowed(ctx, response_factory, allow, expected):
+    # Routers that refuse `OPTIONS` list only the methods of the first route matching the path.
+    case = ctx.openapi.load_schema(ALLOW_SCHEMA_PATHS)["/items"]["GET"].Case()
+    response = Response.from_requests(
+        response_factory.requests(headers={"Allow": allow}, method="OPTIONS", status_code=405), verify=True
+    )
+    if expected is None:
+        assert allow_header_conformance(check_context(), response, case) is None
+    else:
+        with pytest.raises(AllowHeaderMismatch, match=re.escape(expected)):
+            allow_header_conformance(check_context(), response, case)
+
+
+@pytest.mark.parametrize(
+    ("allow", "expected"),
+    [
         ("GET, COPY", None),
         ("GET, COPY, PURGE", None),
         ("GET", "`Allow: GET` does not match the schema. Missing documented methods: COPY"),
