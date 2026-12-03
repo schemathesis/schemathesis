@@ -3,14 +3,16 @@ import re
 import pytest
 from flask import jsonify, request
 
+from schemathesis.config import SchemathesisConfig
 from schemathesis.core.parameters import ParameterLocation
+from schemathesis.engine.run import PhaseName
 from schemathesis.generation import GenerationMode
 from schemathesis.resources import PoolDraw
 from schemathesis.specs.openapi.coverage._schema import OVERSIZED_STRING_LENGTH
 from test.apps.fragments.handlers import null_name_lookup
 from test.apps.fragments.schemas import null_name_responses
-from test.specs.openapi.coverage.helpers import iter_cases
-from test.utils import objects_at
+from test.specs.openapi.coverage.helpers import ALL_MODES, iter_cases
+from test.utils import EventStream, always_suggest, objects_at
 
 OVERSIZED = "a" * OVERSIZED_STRING_LENGTH
 
@@ -897,7 +899,7 @@ def test_coverage_pool_draws_survive_numeric_id_serialization(ctx):
     )
 
 
-def _album_schema(ctx, parameter_schema):
+def _album_schema(ctx, parameter_schema, config=None):
     return ctx.openapi.load_schema(
         {
             "/albums": {
@@ -921,7 +923,8 @@ def _album_schema(ctx, parameter_schema):
                     "parameters": [_path_parameter("albumId", parameter_schema)],
                 }
             },
-        }
+        },
+        config=None if config is None else SchemathesisConfig.from_dict(config),
     )
 
 
@@ -954,6 +957,204 @@ def test_coverage_uses_captured_value_only_when_schema_allows_it(ctx, captured, 
     cases = iter_cases(schema["/albums/{albumId}"]["GET"], GenerationMode.POSITIVE, extra_data_source=data_source)
 
     assert [case.path_parameters["albumId"] for case in cases] == expected
+
+
+ALBUM_IDS = {"albums": {"values": ["not-listed", "b"]}}
+
+
+@pytest.mark.parametrize(
+    ("config", "captured", "expected"),
+    [
+        ({"dictionaries": ALBUM_IDS, "parameters": {"path.albumId": {"dictionary": "albums"}}}, None, ["b", "a", "c"]),
+        (
+            {"dictionaries": ALBUM_IDS, "parameters": {"path.albumId": {"dictionary": "albums", "probability": 0.3}}},
+            "c",
+            ["b", "a", "c"],
+        ),
+        (
+            {
+                "dictionaries": ALBUM_IDS,
+                "operations": [
+                    {"include-name": "GET /albums/{albumId}", "parameters": {"albumId": {"dictionary": "albums"}}}
+                ],
+            },
+            None,
+            ["b", "a", "c"],
+        ),
+        (
+            {
+                "dictionaries": ALBUM_IDS,
+                "generation": {"dictionaries": {"string": {"dictionary": "albums", "probability": 1.0}}},
+            },
+            None,
+            ["a", "b", "c"],
+        ),
+    ],
+    ids=["first-valid-entry", "wins-over-captured", "operation-binding", "type-wide"],
+)
+def test_coverage_leads_with_dictionary_value(ctx, config, captured, expected):
+    schema = _album_schema(ctx, {"type": "string", "enum": ["a", "b", "c"]}, config)
+    data_source = schema.create_extra_data_source()
+    if captured is not None:
+        data_source.repository.record_response(operation="POST /albums", status_code=201, payload={"id": captured})
+
+    cases = iter_cases(schema["/albums/{albumId}"]["GET"], GenerationMode.POSITIVE, extra_data_source=data_source)
+
+    assert [case.path_parameters["albumId"] for case in cases] == expected
+
+
+def test_coverage_ignores_suggested_values(ctx):
+    schema = _album_schema(ctx, {"type": "string", "enum": ["a", "b", "c"]}, {"dictionaries": ALBUM_IDS})
+    operation = schema["/albums/{albumId}"]["GET"]
+    always_suggest(operation, {"const": "b"}, parameter="path.albumId")
+
+    assert [case.path_parameters["albumId"] for case in iter_cases(operation, GenerationMode.POSITIVE)] == [
+        "a",
+        "b",
+        "c",
+    ]
+
+
+def _order_operation(ctx, config=None):
+    return ctx.openapi.load_operation(
+        "POST /users/{userId}/orders",
+        {
+            "parameters": [
+                _path_parameter("userId", {"type": "integer", "minimum": 1}),
+                {"name": "limit", "in": "query", "required": True, "schema": {"type": "integer", "minimum": 1}},
+            ],
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "required": ["owner"],
+                    "properties": {
+                        "owner": {
+                            "type": "object",
+                            "required": ["id"],
+                            "properties": {"id": {"type": "string", "minLength": 3}},
+                        }
+                    },
+                }
+            ),
+        },
+        config=None if config is None else SchemathesisConfig.from_dict(config),
+    )
+
+
+ORDER_BINDINGS = {
+    "dictionaries": {"user_ids": {"values": [0, 42]}, "owners": {"values": ["x", "owner-7"]}},
+    "parameters": {"path.userId": {"dictionary": "user_ids"}, "body.owner.id": {"dictionary": "owners"}},
+}
+
+
+def test_coverage_baseline_carries_dictionary_values(ctx):
+    cases = iter_cases(_order_operation(ctx, ORDER_BINDINGS), GenerationMode.POSITIVE)
+
+    assert (cases[0].path_parameters, cases[0].body) == ({"userId": "42"}, {"owner": {"id": "owner-7"}})
+
+
+def _tagged_item_operation(ctx, config=None):
+    return ctx.openapi.load_operation(
+        "POST /items",
+        {
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "required": ["name", "tags"],
+                    "properties": {
+                        "name": {"type": "string", "minLength": 3},
+                        "tags": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 3}},
+                    },
+                }
+            )
+        },
+        config=None if config is None else SchemathesisConfig.from_dict(config),
+    )
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"dictionaries": {"tags": {"values": ["tag-1"]}}, "parameters": {"body.tags[*]": {"dictionary": "tags"}}},
+        {"dictionaries": {"names": {"values": ["x"]}}, "parameters": {"body.name": {"dictionary": "names"}}},
+    ],
+    ids=["array-items", "no-valid-entry"],
+)
+def test_coverage_baseline_keeps_schema_values_for_unusable_body_bindings(ctx, config):
+    baseline = iter_cases(_tagged_item_operation(ctx), GenerationMode.POSITIVE)
+    cases = iter_cases(_tagged_item_operation(ctx, config), GenerationMode.POSITIVE)
+
+    assert cases[0].body == baseline[0].body
+
+
+def _negative_values(cases):
+    return [
+        case.path_parameters["userId"]
+        for case in cases
+        if case.meta.generation.mode == GenerationMode.NEGATIVE
+        and case.meta.phase.data.parameter_location == ParameterLocation.PATH
+    ]
+
+
+# Malformed IDs still come from the schema, while cases that break another parameter reach the handler.
+def test_coverage_negatives_keep_schema_values_with_dictionary_bindings(ctx):
+    baseline = iter_cases(_order_operation(ctx), *ALL_MODES)
+    cases = iter_cases(_order_operation(ctx, ORDER_BINDINGS), *ALL_MODES)
+
+    assert _negative_values(cases) == _negative_values(baseline) != []
+    limit_cases = [
+        case
+        for case in cases
+        if case.meta.generation.mode == GenerationMode.NEGATIVE and case.meta.phase.data.parameter == "limit"
+    ]
+    assert limit_cases
+    assert {case.path_parameters["userId"] for case in limit_cases} == {"42"}
+
+
+# The lowest parent has no children, so taking each binding's first entry would pair a child with the wrong parent.
+def test_coverage_pairs_parent_and_child_dictionary_values(ctx):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/parents": {"get": {"responses": {"200": {"description": "OK"}}}},
+            "/parents/{parentId}/children": {
+                "get": {"parameters": [_path_parameter("parentId")], "responses": {"200": {"description": "OK"}}}
+            },
+            "/parents/{parentId}/children/{childId}": {
+                "get": {
+                    "parameters": [_path_parameter("parentId"), _path_parameter("childId")],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+        }
+    )
+    children = {"p1": [], "p2": ["c2"]}
+
+    @app.route("/parents", methods=["GET"])
+    def list_parents():
+        return jsonify({"data": [{"id": parent} for parent in children]})
+
+    @app.route("/parents/<parent_id>/children", methods=["GET"])
+    def list_children(parent_id):
+        return jsonify({"data": [{"id": child} for child in children[parent_id]]})
+
+    config = {
+        "dictionaries": {
+            "parents": {"from-operation": "GET /parents", "pointer": "/data/*/id"},
+            "children": {
+                "from-operation": "GET /parents/{parentId}/children",
+                "pointer": "/data/*/id",
+                "parameters": {"path.parentId": {"dictionary": "parents"}},
+            },
+        },
+        "parameters": {"path.parentId": {"dictionary": "parents"}, "path.childId": {"dictionary": "children"}},
+    }
+    schema = ctx.openapi.load_app_schema(app, config=SchemathesisConfig.from_dict(config))
+    # The schema has no examples, so only setup sends requests.
+    EventStream(schema, phases=[PhaseName.EXAMPLES]).execute()
+
+    cases = iter_cases(schema["/parents/{parentId}/children/{childId}"]["GET"], GenerationMode.POSITIVE)
+
+    assert cases[0].path_parameters == {"parentId": "p2", "childId": "c2"}
 
 
 def _album_with_response_example(ctx):

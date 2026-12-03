@@ -17,6 +17,7 @@
 
 - `negative_data_rejection` failures to name the config for type conversion or ignored properties in a `Hint:` line.
 - `--max-time` fuzzing to retry operations without a 2xx response using valid requests only.
+- Coverage phase sending values from `[parameters]` dictionary bindings in valid requests.
 - Fuzzing of an operation ending after 30 responses in a row with nothing new.
 - `--max-time` fuzzing to spend fewer requests on operations that show nothing new.
 - Warnings for operations that never accepted a valid request, below the usual thresholds.

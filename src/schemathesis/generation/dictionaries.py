@@ -45,6 +45,7 @@ from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis import uniform_randoms
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
 from schemathesis.generation.jsonschema.strategy import json_identity
+from schemathesis.generation.suggestions import SOURCE_KIND
 from schemathesis.generation.value import GeneratedValue, prune_overwritten_constants
 from schemathesis.resources import PoolDraw, SemanticDraw
 from schemathesis.transport.serialization import contains_binary
@@ -374,6 +375,58 @@ def pair_operation_dictionaries(
         else:
             bound[dictionary.name] = (dictionary, probability, fits)
     return pair_dictionaries(bound)
+
+
+def leading_dictionary_values(
+    operation: APIOperation,
+    *,
+    parameter_properties: Mapping[ParameterLocation, dict[str, JsonSchema]],
+    body_schemas: Iterable[JsonSchema],
+    pairs: Sequence[PairedDictionaries],
+    generation_config: GenerationConfig,
+    validator_cls: type,
+) -> dict[tuple[ParameterLocation, str], EntryValue]:
+    """The first valid entry of each binding the user set for one parameter or body field, keyed by its place.
+
+    Body fields are keyed by their path without the leading `/`; paired dictionaries take their first pair.
+    """
+    config: ProjectConfig = operation.schema.config
+    paired = {name: index for pair in pairs for name, index in zip(pair.names, pair.choices[0], strict=True)}
+
+    def first_valid(
+        dictionary: DictionaryDefinition,
+        entries: tuple[tuple[int, EntryValue | EntrySchema], ...],
+        schema: JsonSchema | None,
+    ) -> EntryValue | None:
+        # Suggested values feed fuzzing only; the user's own bindings lead coverage.
+        if dictionary.source_kind == SOURCE_KIND:
+            return None
+        eligible = _classify_entries(entries, _schema_check(schema, validator_cls), GenerationMode.POSITIVE)
+        paired_index = paired.get(dictionary.name)
+        for entry_index, entry_value, _ in eligible:
+            if entry_index == paired_index:
+                return entry_value
+        return eligible[0][1] if eligible else None
+
+    values: dict[tuple[ParameterLocation, str], EntryValue] = {}
+    for location, properties in parameter_properties.items():
+        bindings = resolve_parameter_bindings(
+            operation=operation, location=location, properties=properties, generation_config=generation_config
+        )
+        for name, binding in bindings.items():
+            if binding.is_parameter_specific:
+                value = first_valid(binding.dictionary, binding.entries, properties.get(name))
+                if value is not None:
+                    values[(location, name)] = _as_sent(value, location)
+    if any(_bindings_under(operation, config, BODY_PREFIX)):
+        for schema in body_schemas:
+            for body_binding in resolve_body_bindings(
+                operation=operation, body_schema=schema, generation_config=generation_config
+            ):
+                value = first_valid(body_binding.dictionary, body_binding.entries, body_binding.leaf_schema)
+                if value is not None:
+                    values[(ParameterLocation.BODY, body_binding.pointer[1:])] = value
+    return values
 
 
 # A parameter location with a parameter name, or `body` with a JSON Pointer into the body.

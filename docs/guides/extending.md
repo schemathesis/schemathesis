@@ -37,7 +37,7 @@ To pin a value in every phase without code, use a parameter override in `schemat
 "path.user_id" = 42
 ```
 
-To mix known IDs with generated ones instead, bind a [fuzz dictionary](fuzz-dictionary.md#force-a-known-real-value-into-a-path-parameter) to the parameter. Dictionary bindings apply in the fuzzing and stateful phases.
+To mix known IDs with generated ones instead, bind a [fuzz dictionary](fuzz-dictionary.md#force-a-known-real-value-into-a-path-parameter) to the parameter. Dictionary bindings apply in the fuzzing and stateful phases, and the coverage phase sends the first valid entry.
 
 ## Hook Types and Naming
 
