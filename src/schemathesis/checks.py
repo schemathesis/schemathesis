@@ -706,12 +706,13 @@ def collect_after_run_failures(
     return failures
 
 
-def __getattr__(name: str) -> Any:
+def __getattr__(name: str) -> CheckFunction:
     # Import machinery probes dunders like `__path__` while this module is still initializing
     if not name.startswith("__"):
         load_all_checks()
     try:
-        return CHECKS.get_one(name)
+        # Built-in checks are all functions
+        return cast("CheckFunction", CHECKS.get_one(name))
     except KeyError:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}") from None
 

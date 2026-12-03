@@ -157,7 +157,7 @@ def test_passing():
         expected = {
             "runTest": (
                 "failed",
-                "schemathesis.core.failures.FailureGroup: Schemathesis found 1 distinct failure",
+                "schemathesis.errors.FailureGroup: Schemathesis found 1 distinct failure",
             ),
             "test_passing": ("passed", ""),
         }
@@ -177,7 +177,7 @@ def test_api(case):
             expected = {
                 "test_api[GET /api/failure]": (
                     "failed",
-                    "schemathesis.core.failures.FailureGroup: Schemathesis found 1 distinct failure",
+                    "schemathesis.errors.FailureGroup: Schemathesis found 1 distinct failure",
                 ),
                 "test_api[GET /api/success]": ("passed", ""),
             }
@@ -202,7 +202,7 @@ def test_passing():
             expected = {
                 "test_api": (
                     "failed",
-                    "schemathesis.core.failures.FailureGroup: Schemathesis found 1 distinct failure",
+                    "schemathesis.errors.FailureGroup: Schemathesis found 1 distinct failure",
                 ),
                 "test_passing": ("passed", ""),
             }

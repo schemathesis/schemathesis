@@ -4,6 +4,7 @@ import re
 import socket
 import threading
 import time
+import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
 from unittest.mock import ANY
@@ -451,6 +452,18 @@ def test_validate_response(ctx, response_factory):
     case = operation.Case()
     with pytest.raises(FailureGroup):
         case.validate_response(response_factory.requests(status_code=418))
+
+
+def test_failure_group_shown_with_public_types(ctx, response_factory):
+    operation = ctx.openapi.load_operation("GET /users")
+    with pytest.raises(schemathesis.errors.FailureGroup) as exc:
+        operation.Case().validate_response(response_factory.requests(status_code=500))
+
+    assert all(isinstance(failure, schemathesis.errors.Failure) for failure in exc.value.exceptions)
+    assert (
+        traceback.format_exception_only(exc.value)[0].splitlines()[0]
+        == "schemathesis.errors.FailureGroup: Schemathesis found 2 distinct failures"
+    )
 
 
 def test_validate_response_no_errors(ctx, response_factory):

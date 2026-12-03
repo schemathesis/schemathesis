@@ -145,7 +145,7 @@ def test_api(case):
 `response.elapsed` is the response time in seconds. Run `pytest test_api.py`; the test fails with the server error once a body with more than ten zeros is generated:
 
 ```
-  | schemathesis.core.failures.FailureGroup: Schemathesis found 2 distinct failures
+  | schemathesis.errors.FailureGroup: Schemathesis found 2 distinct failures
   | - ST101 Server error
 ...
 FAILED test_api.py::test_api[POST /performance] - ...

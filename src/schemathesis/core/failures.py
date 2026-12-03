@@ -445,6 +445,8 @@ class _ReportedFailureGroup(FailureGroup, AssertionError):
     """FailureGroup that test runners and Hypothesis treat as a failed test, not as an interrupt."""
 
 
+# Shown under the path users import it from
+FailureGroup.__module__ = _ReportedFailureGroup.__module__ = "schemathesis.errors"
 _ReportedFailureGroup.__name__ = _ReportedFailureGroup.__qualname__ = "FailureGroup"
 
 
