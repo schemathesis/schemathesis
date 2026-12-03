@@ -20,6 +20,7 @@ from schemathesis.schemas import get_full_path
 if TYPE_CHECKING:
     from schemathesis.auths import AuthContext, AuthEndpointResponse
     from schemathesis.config import OutputConfig
+    from schemathesis.core.jsonschema.types import JsonValue
     from schemathesis.generation.case import Case
 
 
@@ -81,29 +82,51 @@ class HttpBearerAuthProvider:
 
 
 @dataclass(slots=True)
+class SignUpRequest:
+    """Request that creates the account a login uses."""
+
+    path: str
+    payload: dict[str, JsonValue]
+    payload_content_type: str
+
+
+@dataclass(slots=True)
 class DynamicTokenAuthProvider:
     """Auth provider that fetches a token from an endpoint at test time."""
 
     path: str
     method: str
-    payload: dict[str, str] | None
+    payload: dict[str, JsonValue] | None
     extract_from: str
     extract_selector: str
     _applier: HttpBearerAuthProvider | ApiKeyAuthProvider
     payload_content_type: str = "application/json"
+    # Sent once when the login fails with a client error, to recreate an account a test deleted.
+    sign_up: SignUpRequest | None = None
 
     def get(self, case: Case, ctx: AuthContext) -> str:
-        config = ctx.operation.schema.config
-        body, headers = self._build_body()
+        response = self._send(ctx, self.method, self.path, self.payload, self.payload_content_type)
+        # A rate-limited login says nothing about the account.
+        if self.sign_up is not None and 400 <= response.status_code < 500 and response.status_code != 429:
+            sign_up = self.sign_up
+            self._send(ctx, "post", sign_up.path, sign_up.payload, sign_up.payload_content_type)
+            response = self._send(ctx, self.method, self.path, self.payload, self.payload_content_type)
+        return self._extract_token(response, ctx.operation.schema.config.output)
+
+    def _send(
+        self, ctx: AuthContext, method: str, path: str, payload: dict[str, JsonValue] | None, payload_content_type: str
+    ) -> AuthEndpointResponse:
+        schema = ctx.operation.schema
+        body, headers = self._build_body(payload, payload_content_type)
         try:
-            response = send_auth_request(
+            return send_auth_request(
                 ctx.app,
-                method=self.method.upper(),
-                url=get_full_path(ctx.operation.schema.get_base_url() + "/", self.path),
-                path=self.path,
+                method=method.upper(),
+                url=get_full_path(schema.get_base_url() + "/", path),
+                path=path,
                 body=body,
                 headers=headers,
-                settings=config.request_settings_for(operation=ctx.operation),
+                settings=schema.config.request_settings_for(operation=ctx.operation),
                 allow_redirects=True,
             )
         except InProcessAuthRequestError as exc:
@@ -119,33 +142,34 @@ class DynamicTokenAuthProvider:
                 "get",
                 f"Connection to auth endpoint failed: {exc}",
             ) from exc
-        return self._extract_token(response, config.output)
 
-    def _build_body(self) -> tuple[bytes | None, dict[str, str]]:
-        if self.payload is None:
+    def _build_body(
+        self, payload: dict[str, JsonValue] | None, payload_content_type: str
+    ) -> tuple[bytes | None, dict[str, str]]:
+        if payload is None:
             return None, {}
         try:
-            form = is_form_urlencoded(self.payload_content_type)
-            json_like = is_json(self.payload_content_type)
+            form = is_form_urlencoded(payload_content_type)
+            json_like = is_json(payload_content_type)
         except MalformedMediaType as exc:
             raise AuthenticationError(
                 "DynamicTokenAuthProvider",
                 "get",
-                f"Malformed payload_content_type {self.payload_content_type!r}: {exc}",
+                f"Malformed payload_content_type {payload_content_type!r}: {exc}",
             ) from exc
         if form:
-            body = urlencode(self.payload).encode("utf-8")
+            body = urlencode(payload).encode("utf-8")
         elif json_like:
-            body = json.dumps(self.payload).encode("utf-8")
+            body = json.dumps(payload).encode("utf-8")
         else:
             raise AuthenticationError(
                 "DynamicTokenAuthProvider",
                 "get",
-                f"Unsupported payload_content_type {self.payload_content_type!r}. "
+                f"Unsupported payload_content_type {payload_content_type!r}. "
                 "Supported: 'application/json' (and any '+json' variant) "
                 "and 'application/x-www-form-urlencoded'.",
             )
-        return body, {"Content-Type": self.payload_content_type}
+        return body, {"Content-Type": payload_content_type}
 
     def _extract_token(self, response: AuthEndpointResponse, output_config: OutputConfig) -> str:
         status_code = response.status_code

@@ -810,12 +810,16 @@ def _retry_on_statuses_in(storage: AuthStorage, schema: BaseSchema) -> set[int]:
 
 
 def compute_retry_on_statuses(schema: BaseSchema) -> frozenset[int]:
-    """Union of `retry_on` across configured dynamic schemes and registered `@auth` providers; empty means off."""
+    """Union of `retry_on` across configured dynamic schemes, `@auth` providers and logins the run set up; empty means off."""
     statuses: set[int] = set()
     for scheme in schema.config.auth.dynamic.schemes.values():
         statuses.update(scheme.retry_on)
     statuses.update(_retry_on_statuses_in(schema.auth, schema))
     statuses.update(_retry_on_statuses_in(GLOBAL_AUTH_STORAGE, schema))
+    # Credentials the run obtained itself, e.g. by signing up.
+    for provider in schema.security_auth_providers():
+        if isinstance(provider, CachingAuthProvider) and provider.retry_on is not None:
+            statuses.update(provider.retry_on)
     return frozenset(statuses)
 
 

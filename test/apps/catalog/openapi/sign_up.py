@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 import flask
 from flask import jsonify
@@ -17,6 +17,8 @@ SignUpBehavior = Literal[
     "unsatisfiable-password",
     "admin-only",
     "ordinary-role",
+    "logout",
+    "delete-account",
 ]
 
 
@@ -86,6 +88,7 @@ def sign_up_and_login(behavior: SignUpBehavior = "ok") -> OpenAPIApp:
                     },
                 }
             },
+            **_session_ending_operations(behavior),
             "/orders": {
                 "get": {
                     # Servers often enforce auth on operations whose schema declares none.
@@ -122,9 +125,25 @@ def sign_up_and_login(behavior: SignUpBehavior = "ok") -> OpenAPIApp:
         tokens[token] = user[1]
         return jsonify({"response": {"accessToken": token}})
 
+    def bearer() -> str:
+        return flask.request.headers.get("Authorization", "").removeprefix("Bearer ")
+
+    @app.post("/auth/logout")
+    def logout():
+        tokens.pop(bearer(), None)
+        return "", 204
+
+    @app.delete("/auth/account")
+    def delete_account():
+        if tokens.pop(bearer(), None) is None:
+            return jsonify({"error": "unauthorized"}), 401
+        users.clear()
+        tokens.clear()
+        return "", 204
+
     @app.get("/orders")
     def orders():
-        token = flask.request.headers.get("Authorization", "").removeprefix("Bearer ")
+        token = bearer()
         if tokens.get(token) is None:
             return jsonify({"error": "unauthorized"}), 401
         if behavior == "admin-only" and tokens[token] != "ADMIN":
@@ -132,3 +151,12 @@ def sign_up_and_login(behavior: SignUpBehavior = "ok") -> OpenAPIApp:
         return jsonify([])
 
     return OpenAPIApp(spec=spec, server=app, kind="flask")
+
+
+def _session_ending_operations(behavior: SignUpBehavior) -> dict[str, Any]:
+    secured = {"security": [{"bearerAuth": []}], "responses": {"204": {"description": "No Content"}}}
+    if behavior == "logout":
+        return {"/auth/logout": {"post": secured}}
+    if behavior == "delete-account":
+        return {"/auth/account": {"delete": secured}}
+    return {}
