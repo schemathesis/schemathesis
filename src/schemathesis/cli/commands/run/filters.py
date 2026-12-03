@@ -19,19 +19,16 @@ def _with_filter(*, by: str, mode: Literal["include", "exclude"], modifier: Lite
         "operation-id": "ID",
         "name": "Operation name",
     }.get(by, by.capitalize())
-    callback = None
     if modifier:
         param += f"-{modifier}"
         prop += " pattern"
-    else:
-        callback = partial(validate_filter, arg_name=param)
     help_text = f"{prop} to {action} testing."
     return grouped_option(
         param,
         help=help_text,
         type=str,
-        multiple=modifier is None,
-        callback=callback,
+        multiple=True,
+        callback=partial(validate_filter, arg_name=param),
         hidden=True,
     )
 

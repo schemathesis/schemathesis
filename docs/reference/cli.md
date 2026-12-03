@@ -315,7 +315,7 @@ Schemathesis provides various ways to filter which operations are tested. `TYPE`
 
 !!! note ""
 
-    **Type**: `String (regex pattern)`  
+    **Type**: `String (regex pattern, multiple allowed)`  
 
     Include or exclude operations matching a regular expression pattern on path, method, name, tag, or operation-id.
 
