@@ -28,7 +28,8 @@ Options:
   --suppress-health-check        A comma-separated list of Schemathesis health
                                  checks to disable [possible values:
                                  data_too_large, filter_too_much, too_slow,
-                                 large_base_example, all]
+                                 large_base_example, function_scoped_fixture,
+                                 differing_executors, nested_given, all]
   --wait-for-schema FLOAT RANGE  Maximum duration, in seconds, to wait for the
                                  API schema to become available. Disabled by
                                  default  [x>=1.0]

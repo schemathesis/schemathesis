@@ -13,6 +13,9 @@ class HealthCheck(StrEnum):
     filter_too_much = "filter_too_much"
     too_slow = "too_slow"
     large_base_example = "large_base_example"
+    function_scoped_fixture = "function_scoped_fixture"
+    differing_executors = "differing_executors"
+    nested_given = "nested_given"
     all = "all"
 
     def as_hypothesis(self) -> list[hypothesis.HealthCheck]:

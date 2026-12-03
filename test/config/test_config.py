@@ -1,4 +1,5 @@
 import pytest
+from hypothesis import HealthCheck
 
 import schemathesis
 from schemathesis.config import (
@@ -779,6 +780,13 @@ def test_every_warning_name_is_usable_in_config(name, template, select):
     config = SchemathesisConfig.from_str(template.format(name=name))
 
     assert select(config.projects.default.warnings_for(operation=None)) == [SchemathesisWarning.from_str(name)]
+
+
+@pytest.mark.parametrize("name", [check.name for check in HealthCheck])
+def test_every_hypothesis_health_check_can_be_suppressed(name):
+    config = SchemathesisConfig.from_str(f'suppress-health-check = ["{name}"]')
+
+    assert config.projects.default.get_hypothesis_settings().suppress_health_check == (HealthCheck[name],)
 
 
 def test_warning_names_match_config_schema():

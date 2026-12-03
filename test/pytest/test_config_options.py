@@ -200,6 +200,25 @@ def test_fill_missing(case):
     testdir.runpytest("-q").assert_outcomes(passed=1)
 
 
+def test_suppress_function_scoped_fixture_health_check_from_config_file(testdir):
+    testdir.makefile(".toml", schemathesis='suppress-health-check = ["function_scoped_fixture"]')
+    testdir.make_test(
+        """
+config = SchemathesisConfig.from_path("schemathesis.toml")
+schema = schemathesis.openapi.from_dict(raw_schema, config=config)
+
+@pytest.fixture
+def token():
+    return "secret"
+
+@schema.parametrize()
+def test_api(case, token):
+    pass
+"""
+    )
+    testdir.runpytest("-q").assert_outcomes(passed=1)
+
+
 @pytest.mark.skipif(
     platform.system() == "Windows", reason="conn.close() on Windows does not raise ConnectionError on the client side"
 )

@@ -25,6 +25,7 @@
 - Path values from earlier requests reused percent-encoded in later request bodies, e.g. `6%F0%96%B8%88`.
 - `Missing test data` warning advising to add links that Schemathesis already infers.
 - Invalid positive arrays in the coverage phase for `allOf` splitting `contains` from `minContains` or `maxContains`.
+- Configuration error for `function_scoped_fixture` and other Hypothesis health checks in `suppress-health-check`.
 - False positive `positive_data_acceptance` for array parameters whose items contain the style delimiter.
 - Extension hook methods declared with `*args` rejected as taking the wrong number of arguments.
 - False positive `positive_data_acceptance` for nullable fields in form bodies, sent as the text `null`.

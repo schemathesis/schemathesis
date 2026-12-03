@@ -113,7 +113,7 @@ $ st run [OPTIONS] LOCATION
 
     **Type**: `Comma-separated list`  
     **Default**: `[]`  
-    **Possible values**: `data_too_large`, `filter_too_much`, `too_slow`, `large_base_example`, `all`  
+    **Possible values**: `data_too_large`, `filter_too_much`, `too_slow`, `large_base_example`, `function_scoped_fixture`, `differing_executors`, `nested_given`, `all`  
 
     Disables specified health checks during test execution. Health checks identify potential problems with test generation or performance and may stop tests early with an error to prevent Schemathesis from hanging (e.g., when processing extremely complex schemas).
 

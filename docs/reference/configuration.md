@@ -184,7 +184,7 @@ Rules:
     **Type**: `Array[String]`  
     **Default**: `[]`  
 
-    Specifies a list of health checks to disable during test execution. Possible values include: `data_too_large`, `filter_too_much`, `too_slow`, `large_base_example`, and `all`.
+    Specifies a list of health checks to disable during test execution. Possible values include: `data_too_large`, `filter_too_much`, `too_slow`, `large_base_example`, `function_scoped_fixture`, `differing_executors`, `nested_given`, and `all`.
 
     ```toml
     suppress-health-check = ["too_slow", "data_too_large"]
