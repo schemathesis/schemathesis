@@ -147,7 +147,10 @@ def build_semantic_overlay(
     """Replace generated leaf values with semantic-pool draws; a draw that breaks ``container_schema`` is reverted."""
     from hypothesis import strategies as st
 
-    from schemathesis.specs.openapi.semantic_pool import SEMANTIC_OVERLAY_PROBABILITY
+    from schemathesis.specs.openapi.semantic_pool import (
+        SEMANTIC_OVERLAY_BODY_PROBABILITY,
+        SEMANTIC_OVERLAY_PROBABILITY,
+    )
 
     paired: list[tuple[LeafDescriptor, jsonschema_rs.Validator | None]] = []
     for descriptor in leaf_descriptors:
@@ -181,6 +184,8 @@ def build_semantic_overlay(
         if not isinstance(body, dict):
             return base
         random = draw(uniform_randoms())
+        if random.random() >= SEMANTIC_OVERLAY_BODY_PROBABILITY:
+            return base
         # The inner strategy may return a shared example dict; copy only when a substitution fires
         copied = False
         new_draws: list[SemanticDraw] | None = None
