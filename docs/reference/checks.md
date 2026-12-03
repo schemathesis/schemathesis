@@ -309,6 +309,7 @@ List exactly the methods this resource supports in `Allow`
 !!! note "Coverage phase"
     Uses the `OPTIONS` request the coverage phase already sends, so it costs no extra calls.
     It is skipped if `OPTIONS` is removed from [`phases.coverage.unexpected-methods`](configuration.md#phasescoverageunexpected-methods) or if the response carries no `Allow` header.
+    When `OPTIONS` is answered with `405`, only undocumented methods in `Allow` are reported.
 
 ---
 

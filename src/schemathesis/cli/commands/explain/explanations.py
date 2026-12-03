@@ -179,19 +179,26 @@ EXPLANATIONS: dict[str, Explanation] = {
     "ST204": Explanation(
         summary="Undeclared method answered with a status other than 405, or with 405 and no `Allow` header.",
         notes="""
-            To stop probing methods the API answers differently on purpose, such as `501` for `QUERY`, narrow
-            the list of methods Schemathesis sends:
+            Servers and routers may answer before the app sees the request: Jetty sends `501` for `PATCH`,
+            Express sends `404`. To stop probing such methods on a path, narrow the list of methods
+            Schemathesis sends there, or set `phases.coverage.unexpected-methods` for the whole API:
         """,
         block="""
-            [phases.coverage]
-            unexpected-methods = ["get", "put", "post", "delete", "options", "patch"]
+            [[operations]]
+            include-path = "/items"
+            phases.coverage.unexpected-methods = ["put", "delete", "options"]
         """,
     ),
     "ST205": Explanation(
         summary="`Allow` in the `OPTIONS` response lists different methods than the schema declares for the path.",
         notes="""
-            CORS middleware or a gateway that sends one `Allow` for every path causes this: fix it there, or
-            remove `options` from `phases.coverage.unexpected-methods`.
+            CORS middleware or a gateway that sends one `Allow` for every path causes this, and so does a
+            router that adds methods of other routes: fix it there, or turn the check off for that path:
+        """,
+        block="""
+            [[operations]]
+            include-path = "/items"
+            checks.allow_header_conformance.enabled = false
         """,
     ),
     "ST206": Explanation(

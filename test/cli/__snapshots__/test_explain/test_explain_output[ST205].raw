@@ -7,7 +7,13 @@ checks allow_header_conformance
 `Allow` in the `OPTIONS` response lists different methods than the schema
 declares for the path.
 
-CORS middleware or a gateway that sends one `Allow` for every path causes this:
-fix it there, or remove `options` from `phases.coverage.unexpected-methods`.
+CORS middleware or a gateway that sends one `Allow` for every path causes this,
+and so does a router that adds methods of other routes: fix it there, or turn
+the check off for that path:
+
+  # schemathesis.toml
+  [[operations]]
+  include-path = "/items"
+  checks.allow_header_conformance.enabled = false
 
 `--exclude-checks allow_header_conformance` turns it off.

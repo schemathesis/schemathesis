@@ -33,6 +33,7 @@
 - Tracebacks for config files that are directories or not valid UTF-8.
 - False positive `positive_data_acceptance` for nullable fields in form bodies, sent as the text `null`.
 - `Schema Error` in negative mode for objects requiring 32 or more string properties.
+- False positive `allow_header_conformance` on `OPTIONS` answered with `405`, as in FastAPI apps.
 - Constants from installed dependencies used as application constants when packages are symlinked from a cache.
 - Stateful phase re-finding its own failures on every `--max-time` pass.
 - Internal error with `--max-time` after a stateful pass in which no check ran.

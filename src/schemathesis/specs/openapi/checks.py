@@ -1326,7 +1326,8 @@ def allow_header_conformance(ctx: CheckContext, response: Response, case: Case) 
     declared = {method.lower() for method in case.operation.schema[case.operation.path]}
     # Templated paths matching the same URL may add methods, but a router that prefers the exact path need not list them.
     routed = declared | declared_methods(case.operation, case.formatted_path)
-    missing = sorted(declared - advertised - IMPLICIT_METHODS)
+    # A 405 means `OPTIONS` itself is unsupported, and routers then list only the methods of the first matching route.
+    missing = [] if response.status_code == 405 else sorted(declared - advertised - IMPLICIT_METHODS)
     undocumented = sorted(advertised - routed - IMPLICIT_METHODS)
     if not missing and not undocumented:
         return None
