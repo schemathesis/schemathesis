@@ -204,6 +204,13 @@ class BaseSchema(Mapping):
         # Generated credentials that only some of the accepted security requirements need.
         return []
 
+    def unused_credentials(
+        self, operation: APIOperation, headers: Mapping[str, Any], cookies: Mapping[str, Any]
+    ) -> list[tuple[ParameterLocation, str]]:
+        # Alternative credentials that explicit `headers` and `cookies` make unnecessary.
+        # Only reached for schemas that generate credentials, which override it.
+        raise NotImplementedError
+
     def security_auth_providers(self) -> Iterator[AuthProvider]:
         # Auth providers bound to declared security schemes. Only OpenAPI has them.
         return iter(())

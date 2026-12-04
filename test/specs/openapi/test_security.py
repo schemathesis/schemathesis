@@ -1,6 +1,7 @@
 import json
 
 import pytest
+import requests
 from flask import jsonify, request
 
 import schemathesis
@@ -841,12 +842,12 @@ class TokenAuth:
     )
 
 
-def _api_key_or_bearer_app(ctx):
+def _api_key_or_bearer_app(ctx, security=({"ApiKey": []}, {"Bearer": []})):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
-                    "security": [{"ApiKey": []}, {"Bearer": []}],
+                    "security": list(security),
                     "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
                 }
             }
@@ -855,8 +856,10 @@ def _api_key_or_bearer_app(ctx):
             "securitySchemes": {
                 "ApiKey": {"type": "apiKey", "name": "X-Api-Key", "in": "header"},
                 "Bearer": {"type": "http", "scheme": "bearer"},
+                "MutualTls": {"type": "mutualTLS"},
             }
         },
+        version="3.1.0",
     )
     api_keys = []
 
@@ -868,6 +871,35 @@ def _api_key_or_bearer_app(ctx):
         return jsonify([])
 
     return app, api_keys
+
+
+def _cookie_or_bearer_app(ctx):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "security": [{"Bearer": []}, {"Session": []}],
+                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
+                }
+            }
+        },
+        components={
+            "securitySchemes": {
+                "Bearer": {"type": "http", "scheme": "bearer"},
+                "Session": {"type": "apiKey", "name": "session", "in": "cookie"},
+            }
+        },
+    )
+    authorization_headers = []
+
+    @app.route("/items")
+    def items():
+        authorization_headers.append(request.headers.get("Authorization"))
+        if "Authorization" in request.headers or request.cookies.get("session") != "valid":
+            return jsonify({"error": "unauthorized"}), 401
+        return jsonify([])
+
+    return app, authorization_headers
 
 
 def test_no_alternative_credentials_with_auth_hook(ctx, cli):
@@ -908,6 +940,93 @@ def test_no_alternative_credentials_with_openapi_auth_config(ctx, cli):
     )
     assert api_keys
     assert set(api_keys) == {None}
+
+
+@pytest.mark.parametrize(
+    ("make_app", "args", "config"),
+    [
+        (_api_key_or_bearer_app, ["-H", "Authorization: Bearer valid-token"], None),
+        (_api_key_or_bearer_app, [], {"headers": {"Authorization": "Bearer valid-token"}}),
+        (_cookie_or_bearer_app, ["-H", "Cookie: session=valid"], None),
+        (_cookie_or_bearer_app, [], {"headers": {"Cookie": "session=valid"}}),
+    ],
+    ids=["cli-header", "config-headers", "cli-cookie-header", "config-cookie-header"],
+)
+def test_no_alternative_credentials_with_configured_headers(ctx, cli, make_app, args, config):
+    app, alternative_credentials = make_app(ctx)
+    cli.run_openapi_app(
+        app,
+        "--phases=coverage,fuzzing",
+        "--mode=positive",
+        "--max-examples=10",
+        "--exclude-checks=ignored_auth",
+        *args,
+        config=config,
+    )
+    assert alternative_credentials
+    assert set(alternative_credentials) == {None}
+
+
+@pytest.mark.parametrize("source", ["call", "session", "config"])
+def test_no_alternative_credentials_with_call_headers(ctx, app_runner, source):
+    app, api_keys = _api_key_or_bearer_app(ctx)
+    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    headers = {"Authorization": "Bearer valid-token"}
+    session = requests.Session()
+    session.headers.update(headers)
+    if source == "config":
+        schema.config.update(headers=headers)
+
+    @run_given(case=schema["/items"]["GET"].as_strategy(generation_mode=GenerationMode.POSITIVE), max_examples=10)
+    def test(case):
+        if source == "call":
+            case.call(headers=headers)
+        elif source == "session":
+            case.call(session=session)
+        else:
+            case.call()
+
+    assert api_keys
+    assert set(api_keys) == {None}
+
+
+@pytest.mark.parametrize(
+    ("security", "headers", "expected"),
+    [
+        ([{"ApiKey": []}, {"Bearer": []}], {"X-Request-Id": "1"}, True),
+        ([1, {"ApiKey": []}, {"Bearer": []}], {"Authorization": "Bearer valid-token"}, False),
+        ([{"MutualTls": []}, {"ApiKey": []}, {"Bearer": []}], {"Authorization": "Bearer valid-token"}, False),
+    ],
+    ids=["unrelated-header", "malformed-requirement", "mutual-tls-alternative"],
+)
+def test_alternative_credentials_kept_unless_call_headers_meet_a_requirement(
+    ctx, app_runner, security, headers, expected
+):
+    app, api_keys = _api_key_or_bearer_app(ctx, security)
+    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+
+    @run_given(
+        case=schema["/items"]["GET"].as_strategy(generation_mode=GenerationMode.POSITIVE),
+        max_examples=10,
+        derandomize=True,
+    )
+    def test(case):
+        case.call(headers=headers)
+
+    assert api_keys
+    assert (set(api_keys) != {None}) is expected
+
+
+def test_no_alternative_credentials_with_call_cookies(ctx, app_runner):
+    app, authorization_headers = _cookie_or_bearer_app(ctx)
+    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+
+    @run_given(case=schema["/items"]["GET"].as_strategy(generation_mode=GenerationMode.POSITIVE), max_examples=10)
+    def test(case):
+        case.call(cookies={"session": "valid"})
+
+    assert authorization_headers
+    assert set(authorization_headers) == {None}
 
 
 def test_alternative_credentials_generated_without_auth(ctx, cli):

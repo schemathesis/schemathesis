@@ -40,6 +40,7 @@
 - Automatic sign-up losing authentication after a test logs out or deletes the account.
 - Internal error with `--max-time` after a stateful pass in which no check ran.
 - Stateful phase ending after a fraction of its scenarios when earlier scenarios change server responses.
+- False `ignored_auth` failures and generated credentials sent alongside `-H` credentials for alternative security schemes.
 - Fewer coverage phase test cases on PyPy for schemas reusing a definition.
 - False positive `positive_data_acceptance` for nullable path parameters, sent as the text `null`.
 - Wrong schema locations in coverage phase reports on PyPy.

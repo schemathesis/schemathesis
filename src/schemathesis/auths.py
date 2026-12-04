@@ -639,10 +639,33 @@ def set_on_generated_case(
     set_on_case(case, context, auth_storage)
     # Configured auth satisfies one security requirement; random credentials for the others can only get it rejected.
     if case._has_explicit_auth:
-        for location, name, value in generated:
-            container = case.get_container(location)
-            if isinstance(container, MutableMapping) and container.get(name) is value:
-                del container[name]
+        _drop_generated_credentials(case, generated)
+        return
+    case._generated_credentials = generated
+
+
+def drop_credentials_unused_with(case: Case, *, headers: Mapping[str, Any], cookies: Mapping[str, Any]) -> None:
+    """Drop generated credentials of security requirements other than the one explicit headers and cookies meet.
+
+    Explicit ones are configured headers, plus the `headers` and `cookies` passed to this call.
+    """
+    schema = case.operation.schema
+    if not case._generated_credentials or schema.is_security_param_negated(case):
+        return
+    headers = {**schema.config.headers_for(operation=case.operation), **headers}
+    if not (headers or cookies):
+        return
+    unused = schema.unused_credentials(case.operation, headers, cookies)
+    _drop_generated_credentials(
+        case, [credential for credential in case._generated_credentials if credential[:2] in unused]
+    )
+
+
+def _drop_generated_credentials(case: Case, generated: list[tuple[ParameterLocation, str, Any]]) -> None:
+    for location, name, value in generated:
+        container = case.get_container(location)
+        if isinstance(container, MutableMapping) and container.get(name) is value:
+            del container[name]
 
 
 def set_on_case(case: Case, context: AuthContext, auth_storage: AuthStorage | None) -> None:

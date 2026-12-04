@@ -262,6 +262,12 @@ def test_validate_response_probes_the_server_that_answered(ctx, app_runner, enfo
             [api_key("B", "cookie")],
             None,
         ),
+        (
+            check_context(headers={"Cookie": "B=v"}),
+            {"url": "https://example.com", "headers": {"A": "V"}, "cookies": {"B": "v"}},
+            [api_key("A", "header"), api_key("B", "cookie")],
+            AuthKind.EXPLICIT,
+        ),
         # A generated value containing `; $` makes the outgoing `Cookie` header unparsable by the stdlib parser.
         (
             check_context(headers={}),
