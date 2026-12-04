@@ -9994,10 +9994,11 @@ def test_stateful_discovers_invalid_resource_id_bug(cli, snapshot_cli, ctx):
         return jsonify({"id": "order-1", "customer_id": customer_id, "total": 0}), 201
 
     app = _customer_order_app(ctx, {"id": "customer-1"}, create_order)
+    # Only an occasional fresh `customer_id` hits the bug, so the run needs many scenarios to find it.
     assert (
         cli.run_openapi_app(
             app,
-            "--max-examples=50",
+            "--max-examples=100",
             "-c response_schema_conformance",
             "--phases=stateful",
         )

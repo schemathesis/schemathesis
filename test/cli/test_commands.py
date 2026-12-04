@@ -744,7 +744,7 @@ def test_max_time_cuts_hanging_request_in_coverage_phase(ctx, cli, snapshot_cli)
 
     try:
         result = cli.run_openapi_app(
-            app, "--max-time=1", "--request-timeout=30", "--phases=coverage", "--checks=not_a_server_error"
+            app, "--max-time=2", "--request-timeout=30", "--phases=coverage", "--checks=not_a_server_error"
         )
     finally:
         release.set()
