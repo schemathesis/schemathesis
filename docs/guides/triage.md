@@ -37,6 +37,30 @@ unexpected-methods = ["OPTIONS", "TRACE"]
 
 In CI against a shared environment, make this a precondition of the job rather than a convention.
 
+## Skip Operations That Must Never Run
+
+Some operations break the run when called: a server restart, or deleting the account the tests run as. Turn them off:
+
+```toml
+# Restarts the server
+[[operations]]
+include-path-regex = "^/system/restart$"
+enabled = false
+
+# Deletes the account the tests run as
+[[operations]]
+include-name = "DELETE /users/me"
+enabled = false
+```
+
+If your schema marks such operations with a vendor extension, select them by it:
+
+```toml
+[[operations]]
+include-by = "/x-destructive == true"
+enabled = false
+```
+
 ## Narrow the First Run
 
 Four settings account for most of the volume. Each one silences a whole class of finding everywhere, including instances you have not seen yet - reach for them when you do not want that class at all. To accept a specific set of failures while keeping the check live, use a [baseline](baseline.md) instead.
