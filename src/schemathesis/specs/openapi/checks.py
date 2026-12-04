@@ -36,6 +36,7 @@ from schemathesis.core.parameters import (
     ParameterLocation,
     plain_str_values,
 )
+from schemathesis.core.transforms import resolve_path
 from schemathesis.core.transport import (
     AUTH_REJECTION_STATUSES,
     SAFE_METHODS,
@@ -92,7 +93,7 @@ if TYPE_CHECKING:
 
     from schemathesis.engine.recorder import RecordedScenario
     from schemathesis.schemas import APIOperation
-    from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter, OpenApiParameterSet
+    from schemathesis.specs.openapi.adapter.parameters import OpenApiBody, OpenApiParameter, OpenApiParameterSet
     from schemathesis.specs.openapi.adapter.security import SecurityParameter
     from schemathesis.specs.openapi.schemas import OpenApiSchema
 
@@ -1026,6 +1027,7 @@ def _openapi_negative_data_rejection(ctx: CheckContext, response: Response, case
                     description = phase.data.description[0].lower() + phase.data.description[1:]
                     parts.append(f"- {description}" if parts else description)
                     extra_info = "\nInvalid component: " + " ".join(parts)
+        extra_info += _accepted_negative_data_hint(case) or ""
         raise AcceptedNegativeData(
             operation=case.operation.label,
             message=f"Invalid data should have been rejected\nExpected: {', '.join(config.expected_statuses)}{extra_info}",
@@ -1088,20 +1090,36 @@ def _contains_nul(value: object) -> bool:
     return False
 
 
+def _declared_body_properties(alternative: OpenApiBody) -> tuple[set[str], bool] | None:
+    """Top-level property names the body schema declares, plus whether extras are already forbidden."""
+    raw = alternative.raw_schema
+    if not isinstance(raw, dict):
+        return None
+    return _collect_declared_properties(raw, raw.get(BUNDLE_STORAGE_KEY) or {}, set())
+
+
+def _body_is_valid(case: Case, alternative: OpenApiBody, body: dict[str, Any]) -> bool:
+    """Whether `body` matches the request body schema; `False` when that is unknown."""
+    # `format: binary` fields hold raw bytes the JSON Schema validator cannot accept.
+    if contains_binary(body):
+        return False
+    validator_cls = _get_openapi_schema(case).adapter.jsonschema_validator_cls
+    validator = try_make_validator(alternative.optimized_schema, validator_cls)
+    return validator is not None and validator.is_valid(body)
+
+
 def _additional_properties_hint(case: Case, response: Response) -> str | None:
     """Return a hint if extra body properties are the likely cause of server rejection."""
     if not isinstance(case.body, dict):
         return None
 
-    validator_cls = _get_openapi_schema(case).adapter.jsonschema_validator_cls
-
     alternative = case.operation.get_body_for_media_type(case.media_type)
     if alternative is None:
         return None
-    raw = alternative.raw_schema
-    if not isinstance(raw, dict):
+    collected = _declared_body_properties(alternative)
+    if collected is None:
         return None
-    declared, forbids_extras = _collect_declared_properties(raw, raw.get(BUNDLE_STORAGE_KEY) or {}, set())
+    declared, forbids_extras = collected
     if forbids_extras:
         return None
 
@@ -1112,13 +1130,8 @@ def _additional_properties_hint(case: Case, response: Response) -> str | None:
     if _contains_nul(case.body):
         return None
 
-    stripped = {k: v for k, v in case.body.items() if k not in extra}
-    # `format: binary` fields hold raw bytes the JSON Schema validator cannot accept.
-    if contains_binary(stripped):
-        return None
-    validator = try_make_validator(alternative.optimized_schema, validator_cls)
     # Without a readable schema there is no telling whether the declared properties alone are valid.
-    if validator is None or not validator.is_valid(stripped):
+    if not _body_is_valid(case, alternative, {k: v for k, v in case.body.items() if k not in extra}):
         return None
 
     # The server named a declared field and none of the extras, so the extras did not cause the rejection.
@@ -1136,6 +1149,107 @@ def _additional_properties_hint(case: Case, response: Response) -> str | None:
         f"({examples}). The server appears to reject properties the schema allows. "
         "Declare `additionalProperties: false` if extras are not accepted, or make the server ignore unknown fields."
     )
+
+
+# Strings that lax parsers read as a number of the declared type.
+NUMERIC_STRING_PATTERNS = {"integer": re.compile(r"-?[0-9]+"), "number": re.compile(r"-?[0-9]+(\.[0-9]+)?")}
+
+
+def _converts_to_declared_type(value: object, declared_types: set[str]) -> bool:
+    """Whether a type-converting parser reads `value` as one of the declared numeric types."""
+    if isinstance(value, bool):
+        return bool(declared_types & {"integer", "number"})
+    if isinstance(value, str):
+        return any(
+            type_name in declared_types and NUMERIC_STRING_PATTERNS[type_name].fullmatch(value)
+            for type_name in ("integer", "number")
+        )
+    return False
+
+
+def _declared_type_at(alternative: OpenApiBody, location: str) -> tuple[list[str], str] | None:
+    """Body path and declared `type` for a schema location made of nested `properties`, e.g. `/properties/price/type`."""
+    segments = location.split("/")[1:]
+    if len(segments) < 3 or segments[-1] != "type" or any(segment != "properties" for segment in segments[:-1:2]):
+        return None
+    schema: object = alternative.raw_schema
+    bundle = schema.get(BUNDLE_STORAGE_KEY) if isinstance(schema, dict) else None
+    path = segments[1:-1:2]
+    for name in path:
+        properties = resolve_bundled_ref(schema, bundle).get("properties") if isinstance(schema, dict) else None
+        schema = properties.get(name) if isinstance(properties, dict) else None
+    declared = resolve_bundled_ref(schema, bundle).get("type") if isinstance(schema, dict) else None
+    if isinstance(declared, list):
+        declared = " | ".join(map(str, declared))
+    return (path, declared) if isinstance(declared, str) else None
+
+
+def _ignored_extra_properties_hint(case: Case, alternative: OpenApiBody, body: dict[str, Any]) -> str | None:
+    collected = _declared_body_properties(alternative)
+    extra = set(body) - collected[0] if collected else set()
+    if not extra or not _body_is_valid(case, alternative, {k: v for k, v in body.items() if k not in extra}):
+        return None
+    return (
+        "\nHint: The server accepted properties the schema forbids. "
+        "If it ignores unknown properties on purpose, stop sending them:\n"
+        "    [generation]\n"
+        "    allow-extra-parameters = false"
+    )
+
+
+def _type_conversion_hint(case: Case, value: object, declared: str) -> str:
+    return (
+        f"\nHint: The server accepted `{json.dumps(value)}` "
+        f"where the schema declares `{declared}`, "
+        "so it appears to convert types instead of rejecting them. "
+        "Turn off lax type conversion in the server, or allow it for this operation:\n"
+        "    [[operations]]\n"
+        f"    include-name = {json.dumps(case.operation.label)}\n"
+        "    checks.negative_data_rejection.enabled = false"
+    )
+
+
+def _accepted_negative_data_hint(case: Case) -> str | None:
+    """Return a hint naming the config remedy when the accepted body looks like lenient parsing."""
+    meta = case.meta
+    assert meta is not None
+    body = case.body
+    if not isinstance(body, dict) or _has_other_negated_location(case, ParameterLocation.BODY):
+        return None
+    alternative = case.operation.get_body_for_media_type(case.media_type)
+    if alternative is None:
+        return None
+    data = meta.phase.data
+    if isinstance(data, CoveragePhaseData):
+        if data.scenario == CoverageScenario.OBJECT_UNEXPECTED_PROPERTIES:
+            return _ignored_extra_properties_hint(case, alternative, body)
+        declared = _declared_type_at(alternative, data.location or "")
+        if data.scenario != CoverageScenario.INCORRECT_TYPE or declared is None:
+            return None
+        path, declared_type = declared
+        value = resolve_path(body, path)
+        if not _converts_to_declared_type(value, set(declared_type.split(" | "))):
+            return None
+        return _type_conversion_hint(case, value, declared_type)
+    mutations = data.mutations
+    if not mutations or any(mutation.parameter_location != ParameterLocation.BODY for mutation in mutations):
+        return None
+    if all(
+        mutation.operator == OperatorKind.NEGATE_CONSTRAINTS and "additionalProperties" in mutation.keywords
+        for mutation in mutations
+    ):
+        return _ignored_extra_properties_hint(case, alternative, body)
+    for mutation in mutations:
+        if (
+            mutation.operator != OperatorKind.CHANGE_TYPE
+            or not isinstance(mutation.original_value, str)
+            or not _converts_to_declared_type(
+                resolve_path(body, mutation.path), set(mutation.original_value.split(" | "))
+            )
+        ):
+            return None
+    first = mutations[0]
+    return _type_conversion_hint(case, resolve_path(body, first.path), str(first.original_value))
 
 
 # Statuses a credential-granting operation may answer to a well-formed request carrying credentials that do not exist.

@@ -105,6 +105,7 @@ Coverage probes are attributed to their documented operation, so in a JUnit repo
 | Undocumented `400` | The framework rejected a malformed body before your handler ran |
 | Undocumented `404` | A generated path parameter matching no row; the schema documents only the happy path |
 | `Undocumented Content-Type` | A streaming or file response whose media type is missing from the schema |
+| `Schema-violating request accepted` with a `Hint:` line | The framework converts types or ignores unknown properties; see [Python troubleshooting](python-apps.md#troubleshooting) |
 
 These are gaps between what your application does and what its schema says it does — usually a one-line annotation to fix.
 

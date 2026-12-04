@@ -733,6 +733,95 @@ def test_negative_data_rejection_reports_scalar_query_mutation_beside_array_para
         negative_data_rejection(check_context(), response_factory.requests(), case)
 
 
+@pytest.mark.parametrize(
+    ("declared_type", "value", "hinted"),
+    [
+        ("integer", "42", True),
+        ("integer", "-7", True),
+        ("number", "1.5", True),
+        ("integer", "1.5", False),
+        ("integer", "abc", False),
+        ("integer", "٣", False),
+        ("string", True, False),
+    ],
+    ids=[
+        "integer-string",
+        "negative-string",
+        "decimal-string",
+        "decimal-for-integer",
+        "word",
+        "non-ascii-digit",
+        "bool-for-string",
+    ],
+)
+def test_negative_data_rejection_type_conversion_hint(ctx, response_factory, declared_type, value, hinted):
+    operation = ctx.openapi.load_operation(
+        "POST /items",
+        {
+            "requestBody": ctx.openapi.request_body(
+                {"type": "object", "properties": {"price": {"type": declared_type}}, "required": ["price"]}
+            )
+        },
+    )
+    mutation = Mutation(
+        path=("price",),
+        parameter_location=ParameterLocation.BODY,
+        schema_pointer="/properties/price",
+        channel=MutationChannel.SCHEMA,
+        operator=OperatorKind.CHANGE_TYPE,
+        keywords=("type",),
+        parameter="price",
+        original_value=declared_type,
+        new_value="boolean" if isinstance(value, bool) else "string",
+    )
+    case = operation.Case(
+        _meta=build_metadata(
+            body=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE], mutations=(mutation,)
+        ),
+        body={"price": value},
+        media_type="application/json",
+    )
+    with pytest.raises(AcceptedNegativeData) as exc:
+        negative_data_rejection(check_context(), response_factory.requests(), case)
+    assert ("Hint: The server accepted" in exc.value.message) is hinted
+
+
+@pytest.mark.parametrize(
+    ("declared_type", "value", "hint"),
+    [
+        ("integer", False, "accepted `false` where the schema declares `integer`"),
+        (["integer", "null"], False, "accepted `false` where the schema declares `integer | null`"),
+        ("integer", "AAA", None),
+    ],
+    ids=["bool-for-integer", "bool-for-nullable-integer", "word"],
+)
+def test_negative_data_rejection_type_conversion_hint_in_coverage_phase(
+    ctx, response_factory, declared_type, value, hint
+):
+    operation = ctx.openapi.load_operation(
+        "POST /items",
+        {
+            "requestBody": ctx.openapi.request_body(
+                {"type": "object", "properties": {"price": {"type": declared_type}}, "required": ["price"]}
+            )
+        },
+        version="3.1.0",
+    )
+    case = next(
+        case
+        for case in operation.schema.iter_coverage_cases(
+            operation, generation_modes=[GenerationMode.NEGATIVE], generation_config=operation.schema.config.generation
+        )
+        if case.body == {"price": value} and type(case.body["price"]) is type(value)
+    )
+    with pytest.raises(AcceptedNegativeData) as exc:
+        negative_data_rejection(check_context(), response_factory.requests(), case)
+    if hint is None:
+        assert "Hint:" not in exc.value.message
+    else:
+        assert hint in exc.value.message
+
+
 def _opaque_rejection(response_factory):
     # A rejection with nothing to attribute, so the hint falls back to its schema-side reasoning.
     return Response.from_requests(response_factory.requests(status_code=400), verify=True)

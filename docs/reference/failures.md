@@ -249,7 +249,7 @@ Reported by [`negative_data_rejection`](checks.md#negative_data_rejection).
 
 Schema-violating request accepted.
 
-`Invalid component:` in the failure names the broken constraint. For GraphQL, an invalid query must get an `errors` entry, whatever the status. A rejection with a status outside the list, such as `410` or `413`, can be allowed for the operation:
+`Invalid component:` in the failure names the broken constraint. A `Hint:` line gives the config for a server that ignores unknown properties or converts types, such as `"1"` to `1`. For GraphQL, an invalid query must get an `errors` entry, whatever the status. A rejection with a status outside the list, such as `410` or `413`, can be allowed for the operation:
 
 ```toml
 # schemathesis.toml
