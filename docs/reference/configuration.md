@@ -1057,7 +1057,7 @@ The negative coverage phase also sends `Content-Type: multipart/form-data` witho
     |-------|---------|-------------|
     | `path` | required | Path on the API host, must start with `/` |
     | `method` | `"post"` | HTTP method for the token fetch request |
-    | `payload` | `{}` | Body sent with the fetch request; supports `${ENV_VAR}` substitution |
+    | `payload` | none (no body) | Body sent with the fetch request; supports `${ENV_VAR}` substitution |
     | `payload_content_type` | `"application/json"` | Media type for the payload. Accepts `application/json` (and any `+json` variant, optionally with parameters such as `; charset=utf-8`) or `application/x-www-form-urlencoded` |
     | `extract_from` | `"body"` | Source of the token: `"body"`, `"header"` or `"cookie"` |
     | `extract_selector` | required | [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) when `extract_from = "body"`, header name when `extract_from = "header"`, or cookie name when `extract_from = "cookie"` |

@@ -105,7 +105,7 @@ This helps catch authentication bypass vulnerabilities where APIs accept request
 
 ## How do I authenticate when my API issues tokens from a login endpoint?
 
-Declare the login endpoint in `schemathesis.toml`; see [Declarative Dynamic Authentication](guides/auth.md#declarative-dynamic-authentication). For tokens that expire mid-run, see [Dynamic Token Authentication](guides/auth.md#dynamic-token-authentication).
+Declare the login endpoint in `schemathesis.toml`; see [Declarative Dynamic Authentication](guides/auth.md#declarative-dynamic-authentication). A token that expires mid-run is fetched again on `401`; for logins that need more than one request, see [Custom Login Flows](guides/auth.md#custom-login-flows).
 
 ## Can I use Schemathesis with Allure?
 
