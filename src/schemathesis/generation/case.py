@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 import jsonschema_rs
 from jsonschema_rs import Validator
 
-from schemathesis.auths import apply_configured_auth, reauth_and_replay, reauth_state_for
+from schemathesis.auths import apply_configured_auth, drop_credentials_unused_with, reauth_and_replay, reauth_state_for
 from schemathesis.checks import (
     CheckContext,
     CheckFunction,
@@ -108,6 +108,8 @@ class Case(Generic[OperationT]):
     _auth_identity: str | None
     # Base URL the latest `call` sent this case to; `None` means the operation's own.
     _base_url: str | None
+    # Credentials generated for security requirements that explicit ones may make unused.
+    _generated_credentials: list[tuple[ParameterLocation, str, Any]]
     _components: dict
     _freeze_metadata: bool
 
@@ -129,6 +131,7 @@ class Case(Generic[OperationT]):
         "_auth_storage",
         "_auth_identity",
         "_base_url",
+        "_generated_credentials",
         "_components",
         "_freeze_metadata",
     )
@@ -169,6 +172,7 @@ class Case(Generic[OperationT]):
         object.__setattr__(self, "_auth_storage", None)
         object.__setattr__(self, "_auth_identity", None)
         object.__setattr__(self, "_base_url", None)
+        object.__setattr__(self, "_generated_credentials", [])
         object.__setattr__(self, "_components", store_components(self))
         object.__setattr__(self, "_freeze_metadata", False)
 
@@ -481,6 +485,9 @@ class Case(Generic[OperationT]):
 
         """
         hook_context = HookContext(operation=self.operation)
+        drop_credentials_unused_with(
+            self, headers={**(session.headers if session is not None else {}), **(headers or {})}, cookies=cookies or {}
+        )
         # Revalidation reacts only to edits a `before_call` hook makes, not to auth/overrides applied earlier in place.
         self._sync_validated_hashes()
         dispatch_before_call(GLOBAL_HOOK_DISPATCHER, context=hook_context, case=self, kwargs=kwargs)

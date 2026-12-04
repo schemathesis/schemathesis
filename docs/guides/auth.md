@@ -132,6 +132,7 @@ Authentication sources have this precedence:
 - Any configured authentication (`[auth.*]`, `--auth`, or [`--auth-wfc`](#web-fuzzing-commons)) disables auth classes registered with `@schemathesis.auth()` in hooks. Those classes apply only when nothing else configures authentication.
 - `--auth` and `--auth-wfc` on the command line override the matching settings in `schemathesis.toml`.
 - Headers from `-H` or `[headers]` are not authentication settings: they are sent with every request and do not disable auth classes.
+- For a token the schema does not declare, such as `-H "Authorization: Bearer ..."` on an operation secured by a cookie, set `generation.with-security-parameters = false`.
 
 !!! note
     A config file can use only one of these authentication methods: `[auth.basic]`, OpenAPI-aware authentication (`[auth.openapi.*]` and `[auth.dynamic.openapi.*]`, which can be combined), or `[auth.wfc]`. Configuring two of them is a configuration error.

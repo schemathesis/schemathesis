@@ -791,6 +791,38 @@ BEARER_SCHEME = {"type": "http", "scheme": "bearer"}
 
 
 @pytest.mark.snapshot(replace_test_cases=False)
+def test_ignored_auth_with_configured_cookie_for_alternative_security_scheme(ctx, cli, snapshot_cli):
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"security": [{"bearer": []}, {"session": []}]}}},
+        components={
+            "securitySchemes": {
+                "bearer": BEARER_SCHEME,
+                "session": {"type": "apiKey", "in": "cookie", "name": "session"},
+            }
+        },
+    )
+
+    @app.route("/items", methods=["GET"])
+    def items():
+        if request.cookies.get("session") != "valid":
+            return jsonify({"detail": "unauthorized"}), 401
+        return jsonify([])
+
+    assert (
+        cli.run_openapi_app(
+            app,
+            "-c ignored_auth",
+            "--phases=fuzzing",
+            "--max-examples=10",
+            "--no-shrink",
+            "-H",
+            "Cookie: session=valid",
+        )
+        == snapshot_cli
+    )
+
+
+@pytest.mark.snapshot(replace_test_cases=False)
 @pytest.mark.parametrize(
     ["scheme", "enforced", "args"],
     [

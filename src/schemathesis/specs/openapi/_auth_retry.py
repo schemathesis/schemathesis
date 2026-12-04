@@ -73,13 +73,21 @@ def remove_auth_from_container(
                 container.pop(parameter.name, None)
 
 
+def parse_cookie_header(value: str) -> SimpleCookie | None:
+    """Cookies in a `Cookie` header value, or `None` if the header is unparsable."""
+    parsed: SimpleCookie = SimpleCookie()
+    try:
+        parsed.load(value)
+    except CookieError:
+        return None
+    return parsed
+
+
 def remove_auth_from_cookie_header(headers: MutableMapping[str, str], name: str) -> None:
     """Strip a cookie from the `Cookie` header in-place, whatever the header name's case."""
     for key in [key for key in headers if key.lower() == "cookie"]:
-        parsed: SimpleCookie = SimpleCookie()
-        try:
-            parsed.load(headers[key])
-        except CookieError:
+        parsed = parse_cookie_header(headers[key])
+        if parsed is None:
             # Unparsable header: drop it entirely rather than risk keeping the auth cookie.
             del headers[key]
             continue

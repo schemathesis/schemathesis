@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from email.parser import BytesParser
 from email.policy import HTTP
 from functools import wraps
-from http.cookies import CookieError, SimpleCookie
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 from urllib.parse import ParseResult, parse_qs, unquote, urlparse
 
@@ -71,6 +70,7 @@ from schemathesis.openapi.checks import (
 )
 from schemathesis.specs.openapi._auth_retry import (
     get_security_parameters,
+    parse_cookie_header,
     remove_auth,
     send_probe,
     set_auth_for_case,
@@ -1784,14 +1784,9 @@ def _contains_auth(
     parsed = urlparse(request.url)
     query = parse_qs(parsed.query)  # type: ignore[type-var]
     # Load the `Cookie` header separately, because it is possible that `request._cookies` and the header are out of sync
-    header_cookies: SimpleCookie = SimpleCookie()
     raw_cookie = request.headers.get("Cookie")
-    if raw_cookie is not None:
-        try:
-            header_cookies.load(raw_cookie)
-        except CookieError:
-            # Generated values may render a header the stdlib parser rejects; fall back to the cookie jar.
-            header_cookies = SimpleCookie()
+    # Generated values may render a header the stdlib parser rejects; fall back to the cookie jar.
+    header_cookies = parse_cookie_header(raw_cookie) if raw_cookie is not None else None
 
     def has_header(p: SecurityParameter) -> bool:
         return p.location == ParameterLocation.HEADER and p.name in request.headers
@@ -1801,47 +1796,53 @@ def _contains_auth(
 
     def has_cookie(p: SecurityParameter) -> bool:
         cookies = cast(RequestsCookieJar, request._cookies)  # type: ignore[attr-defined]
-        return p.location == ParameterLocation.COOKIE and (p.name in cookies or p.name in header_cookies)
+        return p.location == ParameterLocation.COOKIE and (
+            p.name in cookies or (header_cookies is not None and p.name in header_cookies)
+        )
 
+    def is_explicit_cookie(name: str) -> bool:
+        for headers in [
+            internals.headers,
+            (internals.override.headers if internals.override else None),
+            (response._override.headers if response._override else None),
+        ]:
+            if headers is not None and "Cookie" in headers:
+                parsed = parse_cookie_header(headers["Cookie"])
+                if parsed is not None and name in parsed:
+                    return True
+        return bool(
+            (internals.override and name in internals.override.cookies)
+            or (response._override and name in response._override.cookies)
+        )
+
+    # One explicit credential is enough: the others may belong to an alternative security requirement.
+    found = None
     for parameter in security_parameters:
         name = parameter.name
         if has_header(parameter):
-            if (
+            is_explicit = bool(
                 # Explicit CLI headers
                 (internals.headers is not None and name in internals.headers)
                 # Other kinds of overrides
                 or (internals.override and _has_header(internals.override.headers, name))
                 or (response._override and _has_header(response._override.headers, name))
-            ):
-                return AuthKind.EXPLICIT
-            return AuthKind.GENERATED
-        if has_cookie(parameter):
-            for headers in [
-                internals.headers,
-                (internals.override.headers if internals.override else None),
-                (response._override.headers if response._override else None),
-            ]:
-                if headers is not None and "Cookie" in headers:
-                    jar = cast(RequestsCookieJar, headers["Cookie"])
-                    if name in jar:
-                        return AuthKind.EXPLICIT
-
-            if (internals.override and name in internals.override.cookies) or (
-                response._override and name in response._override.cookies
-            ):
-                return AuthKind.EXPLICIT
-            return AuthKind.GENERATED
-        if has_query(parameter):
+            )
+        elif has_cookie(parameter):
+            is_explicit = is_explicit_cookie(name)
+        elif has_query(parameter):
             transport_params = internals.transport_kwargs.get("params") if internals.transport_kwargs else None
-            if (
+            is_explicit = bool(
                 (internals.override and name in internals.override.query)
                 or (response._override and name in response._override.query)
                 or (isinstance(transport_params, dict) and name in transport_params)
-            ):
-                return AuthKind.EXPLICIT
-            return AuthKind.GENERATED
+            )
+        else:
+            continue
+        if is_explicit:
+            return AuthKind.EXPLICIT
+        found = AuthKind.GENERATED
 
-    return None
+    return found
 
 
 @dataclass

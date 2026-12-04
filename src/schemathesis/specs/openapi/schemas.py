@@ -248,6 +248,12 @@ class OpenApiSchema(BaseSchema):
         ]
 
     @override
+    def unused_credentials(
+        self, operation: APIOperation, headers: Mapping[str, Any], cookies: Mapping[str, Any]
+    ) -> list[tuple[ParameterLocation, str]]:
+        return self.security.unused_credentials(operation, headers, cookies, self.alternative_credentials(operation))
+
+    @override
     def security_auth_providers(self) -> Iterator[AuthProvider]:
         return iter(self.security._auth_provider_cache.values())
 
