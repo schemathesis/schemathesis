@@ -37,6 +37,8 @@ Response validation (ST1xx)
                                                               reflects it, does not declare.
   ST119  Server could not decode the request                  gRPC request the server's gRPC library failed to decode
                                                               before any handler ran.
+  ST120  Invalid Location                                     `Location` header of a `201` or `202` response that leads
+                                                              to `404 Not Found`.
   ST121  Server error on malformed Accept header              5xx for a request with an unparsable `Accept` header,
                                                               while the same request without it succeeds.
 
