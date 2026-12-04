@@ -1,5 +1,6 @@
 from dataclasses import fields
 
+import jsonschema_rs
 import pytest
 
 import schemathesis
@@ -658,6 +659,141 @@ def test_negative_bodies_never_reuse_schema_examples(ctx):
     )
     bodies = [case.body for case in generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 50)]
     assert {"name": "picked"} not in bodies
+
+
+# Servers often reject unknown values before reading the rest, so a broken field needs valid neighbours to be read.
+def test_negative_bodies_keep_example_values_beside_the_mutated_field(ctx):
+    operation = ctx.openapi.load_operation(
+        "PUT /records",
+        {
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {"location": {"type": "string"}, "ttl": {"type": "integer"}},
+                            "required": ["location", "ttl"],
+                        },
+                        "example": {"location": "global", "ttl": 60},
+                    }
+                },
+            },
+        },
+    )
+    bodies = [case.body for case in generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 100)]
+    assert any(
+        isinstance(body, dict) and body.get("location") == "global" and not isinstance(body.get("ttl"), int)
+        for body in bodies
+    )
+
+
+def test_negative_bodies_keep_example_values_beside_a_removed_required_property(ctx):
+    operation = ctx.openapi.load_operation(
+        "PUT /records",
+        {
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {"location": {"type": "string"}, "ttl": {"type": "integer"}},
+                            "required": ["location", "ttl"],
+                        },
+                        "example": {"location": "global", "ttl": 60},
+                    }
+                },
+            },
+        },
+    )
+    bodies = [case.body for case in generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 200)]
+    assert {"location": "global"} in bodies
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        (
+            {
+                "type": "object",
+                "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
+                "required": ["a", "b"],
+            },
+            {"a": 1, "b": 2},
+        ),
+        (
+            {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
+                    "required": ["a", "b"],
+                },
+                "minItems": 1,
+            },
+            [{"a": 1, "b": 2}],
+        ),
+        ({"type": "array", "items": {"type": "string", "minLength": 2}, "minItems": 1}, ["ab"]),
+    ],
+    ids=["object", "array-of-objects", "array-of-strings"],
+)
+def test_negative_bodies_keep_example_values_beside_a_nested_mutation(ctx, field, value):
+    schema = {
+        "type": "object",
+        "properties": {"location": {"type": "string"}, "nested": field},
+        "required": ["location", "nested"],
+    }
+    operation = ctx.openapi.load_operation(
+        "PUT /records",
+        {
+            "requestBody": {
+                "required": True,
+                "content": {"application/json": {"schema": schema, "example": {"location": "global", "nested": value}}},
+            },
+        },
+    )
+    bodies = [case.body for case in generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 200)]
+    assert any(
+        isinstance(body, dict) and body.get("location") == "global" and body.get("nested") != value for body in bodies
+    )
+
+
+@pytest.mark.parametrize(
+    ("schema", "example"),
+    [
+        (
+            {
+                "type": "object",
+                "properties": {"kind": {"enum": ["strict", "loose"]}, "ttl": {"type": "integer"}},
+                "required": ["kind", "ttl"],
+                "if": {"properties": {"kind": {"const": "strict"}}},
+                "then": {"properties": {"ttl": {"minimum": 10}}},
+            },
+            {"kind": "loose", "ttl": 1},
+        ),
+        (
+            {"type": "object", "properties": {"location": {"type": "string"}}, "additionalProperties": False},
+            {"location": "global"},
+        ),
+    ],
+    ids=["sibling-condition", "root-mutation"],
+)
+def test_negative_bodies_stay_invalid_beside_example_values(ctx, schema, example):
+    operation = ctx.openapi.load_operation(
+        "PUT /records",
+        {
+            "requestBody": {
+                "required": True,
+                "content": {"application/json": {"schema": schema, "example": example}},
+            },
+        },
+        version="3.1.0",
+    )
+    validator = jsonschema_rs.validator_for(schema)
+    bodies = [case.body for case in generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 200)]
+    valid = [body for body in bodies if not isinstance(body, bytes) and validator.is_valid(body)]
+    assert valid == []
 
 
 def _form_media_types(operation):

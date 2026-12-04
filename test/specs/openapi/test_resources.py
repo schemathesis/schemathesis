@@ -1905,6 +1905,68 @@ def test_negative_aware_strategy_with_captured_values(ctx):
     assert [r for r in results if not isinstance(r, GeneratedValue) or not isinstance(r.value, dict)] == []
 
 
+def test_negative_body_keeps_captured_values_beside_the_mutated_field(ctx):
+    schema = ctx.openapi.load_schema(
+        {
+            "/projects": {
+                "post": {
+                    "responses": {
+                        "201": {
+                            "description": "Created",
+                            "content": {
+                                "application/json": {
+                                    "schema": {"type": "object", "properties": {"id": {"type": "string"}}}
+                                }
+                            },
+                        }
+                    },
+                }
+            },
+            "/records": {
+                "put": {
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {"project_id": {"type": "string"}, "ttl": {"type": "integer"}},
+                                    "required": ["project_id", "ttl"],
+                                }
+                            }
+                        },
+                    },
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+        }
+    )
+    data_source = schema.create_extra_data_source()
+    projects = {f"project-{i}" for i in range(3)}
+    for project in projects:
+        data_source.repository.record_response(operation="POST /projects", status_code=201, payload={"id": project})
+    operation = schema["/records"]["PUT"]
+
+    strategy = operation.body[0].get_strategy(
+        operation, GenerationConfig(), GenerationMode.NEGATIVE, feedback=FeedbackSources(extra_data_source=data_source)
+    )
+
+    values = [value for value in generate_many(strategy, 200) if isinstance(value, GeneratedValue)]
+    assert any(
+        isinstance(value.value, dict)
+        and value.value.get("project_id") in projects
+        and not isinstance(value.value.get("ttl"), int)
+        for value in values
+    )
+    # A draw reports a captured value only while the body still sends it.
+    stale = [
+        value.value
+        for value in values
+        if value.pool_draws and not (isinstance(value.value, dict) and value.value.get("project_id") in projects)
+    ]
+    assert stale == []
+
+
 @pytest.mark.parametrize("mode", [GenerationMode.POSITIVE, GenerationMode.NEGATIVE], ids=["positive", "negative"])
 def test_consumer_strategies_use_values_captured_after_previous_builds(ctx, mode):
     schema = ctx.openapi.load_schema(
@@ -1937,8 +1999,9 @@ def test_consumer_strategies_use_values_captured_after_previous_builds(ctx, mode
                     "requestBody": ctx.openapi.request_body(
                         {
                             "type": "object",
-                            "properties": {"itemId": {"type": "string"}},
-                            "required": ["itemId"],
+                            # A negative body keeps a captured `itemId` only beside another field to break.
+                            "properties": {"itemId": {"type": "string"}, "count": {"type": "integer", "minimum": 0}},
+                            "required": ["count", "itemId"],
                             "additionalProperties": False,
                         }
                     ),
@@ -1952,7 +2015,7 @@ def test_consumer_strategies_use_values_captured_after_previous_builds(ctx, mode
     config = GenerationConfig()
 
     def draw(strategy: st.SearchStrategy) -> list[object]:
-        return [value.value if isinstance(value, GeneratedValue) else value for value in generate_many(strategy, 30)]
+        return [value.value if isinstance(value, GeneratedValue) else value for value in generate_many(strategy, 100)]
 
     def draw_values() -> tuple[list[object], list[object]]:
         path = draw(
@@ -1970,12 +2033,12 @@ def test_consumer_strategies_use_values_captured_after_previous_builds(ctx, mode
     data_source.repository.record_response(operation="POST /items", status_code=201, payload={"id": "first-item"})
     path, bodies = draw_values()
     assert {"id": "first-item"} in path
-    assert {"itemId": "first-item"} in bodies
+    assert "first-item" in [body.get("itemId") for body in bodies if isinstance(body, dict)]
 
     data_source.repository.record_response(operation="POST /items", status_code=201, payload={"id": "second-item"})
     path, bodies = draw_values()
     assert {"id": "second-item"} in path
-    assert {"itemId": "second-item"} in bodies
+    assert "second-item" in [body.get("itemId") for body in bodies if isinstance(body, dict)]
 
 
 def test_pool_overlay_keeps_required_fields_for_body_without_type_object(ctx):
@@ -2622,8 +2685,7 @@ def test_correlated_and_per_slot_share_rotation_state(ctx, user_schema_builder):
     assert next_pick != drawn_id
 
 
-@pytest.mark.parametrize("mode", [GenerationMode.POSITIVE, GenerationMode.NEGATIVE], ids=["positive", "negative"])
-def test_pool_overlay_respects_max_properties(ctx, mode):
+def test_pool_overlay_respects_max_properties(ctx):
     # Injecting a captured value adds a key, and the body it lands in may already be at capacity.
     schema = ctx.openapi.load_schema(
         {
@@ -2677,7 +2739,7 @@ def test_pool_overlay_respects_max_properties(ctx, mode):
     operation = schema["/posts"]["POST"]
     config = GenerationConfig()
     strategy = operation.body[0].get_strategy(
-        operation, config, mode, feedback=FeedbackSources(extra_data_source=data_source)
+        operation, config, GenerationMode.POSITIVE, feedback=FeedbackSources(extra_data_source=data_source)
     )
 
     pool_hits = 0
@@ -2688,9 +2750,6 @@ def test_pool_overlay_respects_max_properties(ctx, mode):
     def collect(value):
         nonlocal pool_hits
         if isinstance(value, GeneratedValue):
-            # A mutated draw is a negative case, where exceeding `maxProperties` is allowed.
-            if value.meta is not None:
-                return
             value = value.value
         if not isinstance(value, dict):
             return
