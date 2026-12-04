@@ -147,7 +147,7 @@ path = "/auth/token"
 extract_selector = "/access_token"
 ```
 
-Schemathesis POSTs to `/auth/token`, extracts the token using a [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901), and applies it to every request requiring `BearerAuth`. The token is cached and fetched again every 300 seconds.
+Schemathesis POSTs to `/auth/token`, extracts the token using a [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901), and applies it to every request requiring `BearerAuth`. The token is cached for 300 seconds, and a `401` response fetches a new one and resends the request once.
 
 To send credentials with the request:
 
@@ -198,8 +198,20 @@ Works the same way for `apiKey` schemes — Schemathesis reads the parameter nam
 | `payload_content_type` | `"application/json"` | Media type for the payload; accepts `application/json` (and any `+json` variant) or `application/x-www-form-urlencoded` |
 | `extract_from` | `"body"` | Where to find the token: `"body"`, `"header"` or `"cookie"` |
 | `extract_selector` | required | JSON Pointer (body), header name, or cookie name |
+| `retry_on` | `[401]` | Status codes that fetch a new token and resend the request once; `[]` turns this off |
 
-For a different refresh schedule or scope-based caching, use a [Python auth class](#dynamic-token-authentication) instead.
+### Tokens That Expire
+
+Expired tokens need no extra configuration: Schemathesis logs in again on `401`, and the summary reports `Re-authenticated N times`. If the API answers an expired token with another status, add it to `retry_on`. If a `401` can also mean something your checks need to see, turn the retry off:
+
+```toml
+[auth.dynamic.openapi.BearerAuth]
+path = "/auth/token"
+extract_selector = "/access_token"
+retry_on = []
+```
+
+For a login that takes more than one request, or tokens cached per scope, use a [Python auth class](#custom-login-flows).
 
 ## Web Fuzzing Commons
 
@@ -280,9 +292,9 @@ The `[auth.wfc]` keys in `schemathesis.toml` do support `${VAR}`, so `path = "${
 
 If the document lists several users and `user` is unset, Schemathesis chooses an identity per operation. It starts with the first user, and each time the operation answers `401` or `403` it moves on: next to sending no credentials, then to the remaining users in document order. Once the operation answers with a `2xx` or `3xx` status, it keeps that identity for the rest of the run. Set `user` to send one identity with every request.
 
-## Dynamic Token Authentication
+## Custom Login Flows
 
-Static options can't handle tokens that expire, so write a Python auth class and load it with Schemathesis.
+For logins that [declarative configuration](#declarative-dynamic-authentication) can't express, such as a separate refresh-token call, write a Python auth class and load it with Schemathesis.
 
 1. Create `auth.py` next to where you run Schemathesis:
 
@@ -318,9 +330,9 @@ Static options can't handle tokens that expire, so write a Python auth class and
 
 The protected operations no longer appear under `Authentication failed` in the warnings. Schemathesis caches the token for 300 seconds by default.
 
-## Token Refresh Management
+### Refresh Tokens
 
-To refresh tokens on a different schedule, pass `refresh_interval`:
+To log in once and then call a refresh endpoint, keep the refresh token on the class. `refresh_interval` sets how often `get` runs:
 
 ```python
 # auth.py
@@ -365,7 +377,7 @@ class RefreshableAuth:
 
 A case keeps the token it was generated with. To send a case later, see [Sending Stored Cases](#sending-stored-cases).
 
-## Cache Key Management
+### Cache Key Management
 
 Cache different tokens based on specific criteria like OAuth scopes:
 
@@ -496,7 +508,7 @@ Headers from a matching `[[operations]]` block are merged with the global `heade
 
 ## Third-Party Authentication
 
-For protocols such as NTLM, reuse an existing `requests.auth` implementation. Install its package in the same environment as Schemathesis (`uvx --with requests-ntlm schemathesis ...`) and load this module through `SCHEMATHESIS_HOOKS` as shown [above](#dynamic-token-authentication):
+For protocols such as NTLM, reuse an existing `requests.auth` implementation. Install its package in the same environment as Schemathesis (`uvx --with requests-ntlm schemathesis ...`) and load this module through `SCHEMATHESIS_HOOKS` as shown [above](#custom-login-flows):
 
 ```python
 # auth.py
