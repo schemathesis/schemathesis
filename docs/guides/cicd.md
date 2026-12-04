@@ -126,6 +126,17 @@ uvx schemathesis run http://localhost:8080/openapi.json
 
 The CLI does not apply the `ci` settings profile that Hypothesis loads when the `CI` environment variable is set, so a command behaves the same locally and in CI; use `--generation-deterministic` or `--seed` for identical runs. Tests run through the pytest plugin follow Hypothesis settings profiles, including the `ci` one.
 
+### Fail when requests never got through
+
+A run whose requests mostly got `401`, `403`, `429`, `404` or other `4xx` answers still passes its checks. To fail it instead, list the matching [warnings](../reference/warnings.md) in `fail-on`:
+
+```toml
+[warnings]
+fail-on = ["missing_auth", "rate_limited", "missing_test_data", "validation_mismatch"]
+```
+
+When one of these warnings fires, the run exits with code `1`.
+
 ## Exit Codes
 
 Fail the CI job on a non-zero exit code:
@@ -133,7 +144,7 @@ Fail the CI job on a non-zero exit code:
 | Exit code | Meaning |
 |-----------|---------|
 | `0` | All checks passed |
-| `1` | At least one check failed or bug reported |
+| `1` | A check failed, a bug was reported, or a warning listed in `fail-on` fired |
 | `2` | Schemathesis could not run: config, schema or internal error, or nothing tested |
 | `130` | Run interrupted (Ctrl+C) before it finished |
 
