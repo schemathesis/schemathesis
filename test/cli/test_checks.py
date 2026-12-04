@@ -406,6 +406,86 @@ def test_negative_data_rejection_number_body_field_accepts_integer_no_false_posi
     )
 
 
+def test_negative_data_rejection_hint_for_ignored_extra_properties(ctx, cli, snapshot_cli):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "post": {
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}},
+                            "required": ["name"],
+                            "additionalProperties": False,
+                        }
+                    ),
+                    "responses": {"201": {"description": "Created"}, "400": {"description": "Bad"}},
+                }
+            }
+        }
+    )
+
+    @app.route("/items", methods=["POST"])
+    def items():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or not isinstance(body.get("name"), str):
+            return jsonify({"error": "invalid"}), 400
+        return jsonify({}), 201
+
+    assert (
+        cli.run_openapi_app(
+            app,
+            "--checks=negative_data_rejection",
+            "--mode=negative",
+            "--max-examples=10",
+            "--seed=1",
+        )
+        == snapshot_cli
+    )
+
+
+def test_negative_data_rejection_hint_for_type_conversion(ctx, cli, snapshot_cli):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "post": {
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"price": {"type": "integer"}},
+                            "required": ["price"],
+                            "additionalProperties": False,
+                        }
+                    ),
+                    "responses": {"201": {"description": "Created"}, "400": {"description": "Bad"}},
+                }
+            }
+        }
+    )
+
+    @app.route("/items", methods=["POST"])
+    def items():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) != {"price"}:
+            return jsonify({"error": "invalid"}), 400
+        price = body["price"]
+        # Lax parsers read booleans as integers.
+        if isinstance(price, (bool, int)):
+            return jsonify({}), 201
+        return jsonify({"error": "invalid"}), 400
+
+    assert (
+        cli.run_openapi_app(
+            app,
+            "--checks=negative_data_rejection",
+            "--mode=negative",
+            "--max-examples=10",
+            "--seed=1",
+        )
+        == snapshot_cli
+    )
+
+
 def test_negative_data_rejection_body_override_restoring_mutated_field(ctx, cli):
     # Only `/rename` is buggy (ignores the type of `name`); `/confirm` validates its body.
     body_schema = {

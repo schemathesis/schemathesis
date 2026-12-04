@@ -342,4 +342,8 @@ class AppAuth:
 
 **Every request returns 400 under Django.** Add `localhost` (WSGI) or `testserver` (ASGI) to `ALLOWED_HOSTS`.
 
+**`negative_data_rejection` fails for `true` or `"1"` in an `int` field.** Pydantic converts types by default. Use `StrictInt` or `ConfigDict(strict=True)`, or disable the check for that operation with the snippet from the failure's `Hint:` line.
+
+**`negative_data_rejection` fails for unexpected properties.** Pydantic ignores unknown fields by default. Set `model_config = ConfigDict(extra="forbid")`, or set `generation.allow-extra-parameters = false` if ignoring them is intended.
+
 **Slow handlers never time out and redirects come back as `3xx` under WSGI.** A WSGI app runs in-process, so `request-timeout` does not interrupt a handler and `max-redirects` is ignored. Test a running server over the network, or an ASGI app, when timeouts or redirects matter.

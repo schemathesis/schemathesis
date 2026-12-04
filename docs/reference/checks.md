@@ -219,7 +219,7 @@ Expected: 400, 401, 403, 404, 405, 406, 409, 415, 422, 428, 429, 5xx
 Invalid component: Missing `Accept-Language` at header
 ```
 
-The failure message includes the specific invalid component, helping you identify which validation logic is incorrect.
+The failure message includes the specific invalid component, helping you identify which validation logic is incorrect. A `Hint:` line names a config setting when the accepted input looks like type conversion or ignored properties.
 
 For GraphQL APIs, an invalid query must get an `errors` entry; the status code does not matter.
 
