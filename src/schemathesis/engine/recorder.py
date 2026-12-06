@@ -153,13 +153,18 @@ class ScenarioRecorder:
         request = Request.from_prepared_request(response.request)
         node = self.cases.get(case_id)
         # Judged here, while the run can still report a failing `classify_call_outcome` hook as a case error.
-        call_outcome = (
-            node.value.operation.schema.classify_call_outcome(node.value, response) if node is not None else None
-        )
+        call_outcome = None
+        status_code = response.status_code
+        if node is not None:
+            schema = node.value.operation.schema
+            call_outcome = schema.classify_call_outcome(node.value, response)
+            status_code = schema.response_status_code(response)
         limit = self.max_recorded_payload_size
         if limit and response.content and len(response.content) > limit:
             response = response.truncated(limit)
-        self.interactions[case_id] = Interaction(request=request, response=response, call_outcome=call_outcome)
+        self.interactions[case_id] = Interaction(
+            request=request, response=response, call_outcome=call_outcome, status_code=status_code
+        )
 
     def record_request(self, *, case_id: str, request: requests.PreparedRequest) -> None:
         """Record a request that got no response."""
@@ -501,12 +506,21 @@ class Interaction:
     response: Response | None
     # What the API did with the request, when the response belongs to a recorded case.
     call_outcome: CallOutcome | None
+    # The status the response stands for, which differs from the received one when the body reports a failure.
+    status_code: int | None
     timestamp: float
 
-    def __init__(self, request: Request, response: Response | None, call_outcome: CallOutcome | None = None) -> None:
+    def __init__(
+        self,
+        request: Request,
+        response: Response | None,
+        call_outcome: CallOutcome | None = None,
+        status_code: int | None = None,
+    ) -> None:
         self.request = request
         self.response = response
         self.call_outcome = call_outcome
+        self.status_code = status_code if status_code is not None or response is None else response.status_code
         self.timestamp = time.time()
 
 

@@ -243,6 +243,8 @@ class ApiSchema(SchemaMetadata, Protocol):
 
     def status_code_for(self, status_class: StatusClass) -> int: ...  # pragma: no cover
 
+    def response_status_code(self, response: Response) -> int: ...  # pragma: no cover
+
     def is_response_status_expected(
         self, response: Response, expected_statuses: list[str]
     ) -> bool: ...  # pragma: no cover

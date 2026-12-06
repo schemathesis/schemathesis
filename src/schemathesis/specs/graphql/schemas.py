@@ -68,7 +68,7 @@ from .substitution import (
     substitute_constants,
     substitute_pool_values,
 )
-from .validation import is_client_error, parse_payload, validate_data, validate_graphql_response
+from .validation import auth_rejection, is_client_error, parse_payload, validate_data, validate_graphql_response
 
 if TYPE_CHECKING:
     from random import Random
@@ -437,11 +437,26 @@ class GraphQLSchema(BaseSchema):
             return CallOutcome.UNINFORMATIVE
         if not isinstance(payload, dict):
             return CallOutcome.UNINFORMATIVE
-        if payload.get("errors"):
-            return CallOutcome.REJECTED
+        errors = payload.get("errors")
+        if errors:
+            return CallOutcome.UNINFORMATIVE if auth_rejection(errors) is not None else CallOutcome.REJECTED
         # `data` is absent when the request was refused before execution, and `null` when execution
         # began but nothing survived it.
         return CallOutcome.ACCEPTED if payload.get("data") is not None else CallOutcome.REJECTED
+
+    @override
+    def response_status_code(self, response: Response) -> int:
+        if not 200 <= response.status_code < 300:
+            return response.status_code
+        try:
+            payload = parse_payload(response)
+        except ValueError:
+            return response.status_code
+        if isinstance(payload, dict) and payload.get("errors"):
+            status_class = auth_rejection(payload["errors"])
+            if status_class is not None:
+                return self.status_code_for(status_class)
+        return response.status_code
 
     @override
     def evaluate_server_error(self, case: Case, response: Response) -> None:

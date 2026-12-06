@@ -111,8 +111,8 @@ def aggregate_status_codes(
             continue
         if positive_only and (case is None or not is_positive(case)):
             continue
-        if interaction.response is not None:
-            status = interaction.response.status_code
+        if interaction.status_code is not None:
+            status = interaction.status_code
             if positive_only and interaction.call_outcome is not None and is_skipped(status, interaction.call_outcome):
                 continue
             counts[status] = counts.get(status, 0) + 1

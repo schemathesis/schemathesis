@@ -359,9 +359,8 @@ class WarningCollector:
             self._mark_authenticated(event.recorder.label)
             self._mark_served(event.recorder.label)
 
-        self._record_missing_auth(
-            event.recorder.label, auth_error_codes(statistic, event.recorder), operation, warnings
-        )
+        auth_codes = auth_error_codes(statistic, event.recorder)
+        self._record_missing_auth(event.recorder.label, auth_codes, operation, warnings)
 
         if statistic.ratio_for(StatusClass.RATE_LIMITED) >= RATE_LIMITED_THRESHOLD and warnings.should_display(
             SchemathesisWarning.RATE_LIMITED
@@ -414,8 +413,10 @@ class WarningCollector:
                     warnings,
                 )
             # When served and refused requests share a status, only the response bodies tell them apart.
-            if operation is not None and not operation.schema.specification.supports_feature(
-                SpecificationFeature.STATUS_CODE_ANALYSIS
+            if (
+                operation is not None
+                and not auth_codes
+                and not operation.schema.specification.supports_feature(SpecificationFeature.STATUS_CODE_ANALYSIS)
             ):
                 self._handle_warning(
                     SchemathesisWarning.MISSING_TEST_DATA,
