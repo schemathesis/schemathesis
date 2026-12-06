@@ -800,6 +800,10 @@ class BaseSchema(Mapping):
         """The status code the protocol answers with for a status class only one code stands for."""
         return HTTP_STATUS_CODES_BY_CLASS[status_class]
 
+    def response_status_code(self, response: Response) -> int:
+        """The status code describing what a response says, for specs that report failures in a successful response."""
+        return response.status_code
+
     def is_response_status_expected(self, response: Response, expected_statuses: list[str]) -> bool:
         """Whether the response has a status described by one of the specification's configured status entries."""
         invalid = _invalid_status_values(tuple(expected_statuses))

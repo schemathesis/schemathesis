@@ -909,6 +909,17 @@ def test_missing_test_data_for_graphql(ctx, cli, snapshot_cli):
     )
 
 
+@pytest.mark.parametrize("code", ["UNAUTHENTICATED", "FORBIDDEN"])
+def test_missing_auth_for_graphql(ctx, cli, snapshot_cli, code):
+    # GraphQL servers report a missing login in `errors` of a 200 response.
+    sdl = ctx.graphql.write_sdl(GRAPHQL_SDL)
+    api = ctx.graphql.apps.canned_response(
+        {"data": None, "errors": [{"message": "Not authenticated", "path": ["getBook"], "extensions": {"code": code}}]}
+    )
+
+    assert cli.run(str(sdl), f"--url={api.schema_url}", "--max-examples=5", "--phases=fuzzing") == snapshot_cli
+
+
 GRAPHQL_SDL_WITH_MUTATION = f"""{GRAPHQL_SDL}
 type Mutation {{
   addBook(title: String!): Book!

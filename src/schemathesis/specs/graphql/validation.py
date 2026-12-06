@@ -10,7 +10,7 @@ from graphql.execution.values import get_directive_values
 
 from schemathesis.core.jsonschema.types import to_json_type_name
 from schemathesis.core.output import pluralize
-from schemathesis.core.transport import Response, load_json_lossy
+from schemathesis.core.transport import Response, StatusClass, load_json_lossy
 from schemathesis.generation.case import Case
 from schemathesis.graphql.checks import (
     GraphQLClientError,
@@ -70,6 +70,21 @@ def _error_markers(errors: list[GraphQLFormattedError]) -> list[str]:
         for marker in (error["extensions"].get("code"), error["extensions"].get("classification"))
         if isinstance(marker, str)
     ]
+
+
+# `code` values for a request refused over its credentials, as servers that keep HTTP 200 for every answer send them.
+AUTH_ERROR_MARKERS = {"UNAUTHENTICATED": StatusClass.UNAUTHENTICATED, "FORBIDDEN": StatusClass.FORBIDDEN}
+
+
+def auth_rejection(errors: list[GraphQLFormattedError]) -> StatusClass | None:
+    """The auth failure the errors report when every one of them is an auth failure."""
+    found = set()
+    for error in errors:
+        statuses = {AUTH_ERROR_MARKERS[marker] for marker in _error_markers([error]) if marker in AUTH_ERROR_MARKERS}
+        if not statuses:
+            return None
+        found |= statuses
+    return StatusClass.UNAUTHENTICATED if StatusClass.UNAUTHENTICATED in found else StatusClass.FORBIDDEN
 
 
 def is_client_error(payload: dict) -> bool:
@@ -143,7 +158,8 @@ def validate_graphql_response(case: Case, payload: object) -> None:
 
     errors = cast("list[GraphQLFormattedError]", payload.get("errors"))
     if errors is not None and len(errors) > 0:
-        if is_policy_rejection(errors):
+        # Like an HTTP 401 or 403, an auth failure says nothing about the server's health.
+        if is_policy_rejection(errors) or auth_rejection(errors) is not None:
             return
         if is_client_error(payload):
             raise GraphQLClientError(operation=case.operation.label, message=errors[0]["message"], errors=errors)

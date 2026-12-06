@@ -133,9 +133,9 @@ def _is_skipped_by_supervisor(case: Case, ctx: EngineContext) -> bool:
 
 def _response_outcome(case: Case, recorder: ScenarioRecorder) -> ResponseOutcome | None:
     interaction = recorder.interactions.get(case.id)
-    if interaction is None or interaction.response is None or interaction.call_outcome is None:
+    if interaction is None or interaction.status_code is None or interaction.call_outcome is None:
         return None
-    return ResponseOutcome(status_code=interaction.response.status_code, call_outcome=interaction.call_outcome)
+    return ResponseOutcome(status_code=interaction.status_code, call_outcome=interaction.call_outcome)
 
 
 def _deletes_existing_data(case: Case, ctx: EngineContext) -> bool:
