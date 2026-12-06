@@ -141,6 +141,26 @@ def test_no_dictionary_mismatch_warning_when_most_entries_match(ctx, cli):
     assert "Dictionary mismatch" not in result.stdout
 
 
+def test_parameter_dictionary_string_entry_fills_integer_parameter(ctx, cli):
+    app = _items_app(ctx)
+
+    result = cli.run_openapi_app(
+        app,
+        "--phases=fuzzing",
+        "--mode=positive",
+        "--max-examples=5",
+        config={
+            "dictionaries": {"ids": {"values": ["424242"]}},
+            "parameters": {"path.item_id": {"dictionary": "ids", "probability": 1.0}},
+        },
+    )
+
+    assert "Dictionary mismatch" not in result.stdout
+    assert {request.path for request in app.config["captured_requests"] if request.path.startswith("/items/")} == {
+        "/items/424242"
+    }
+
+
 def _id_app(ctx, types):
     app = ctx.openapi.make_flask_app(
         {

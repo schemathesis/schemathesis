@@ -365,6 +365,21 @@ def coerce_entries_for_type(entries: tuple[DictionaryEntry, ...], ty: str) -> tu
     return tuple(coerced)
 
 
+def parse_numeric_strings(
+    entries: tuple[DictionaryEntry, ...], ty: str | None
+) -> tuple[tuple[int, EntryValue | EntrySchema], ...]:
+    """Entries written as strings that parse as `ty` when it is numeric; every other entry as written."""
+    parsed: list[tuple[int, EntryValue | EntrySchema]] = []
+    for entry in entries:
+        value = entry.value
+        if ty in ("integer", "number") and isinstance(value, str):
+            number = _coerce_one(value, ty)
+            if number is not None:
+                value = number
+        parsed.append((entry.index, value))
+    return tuple(parsed)
+
+
 def _coerce_one(value: EntryValue, ty: str) -> EntryValue | None:
     if ty == "string":
         return value if isinstance(value, str) else str(value)

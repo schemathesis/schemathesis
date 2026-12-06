@@ -27,6 +27,7 @@ from schemathesis.config._dictionaries import (
     lookup_parameter,
     pair_groups,
     parse_body_path,
+    parse_numeric_strings,
 )
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.jsonschema import (
@@ -230,7 +231,8 @@ def resolve_parameter_bindings(
             if ty is not None:
                 entries = coerce_entries_for_type(dictionary.entries, ty)
             else:
-                entries = tuple((entry.index, entry.value) for entry in dictionary.entries)
+                # Values like `"424242"` or a `${VAR}` placeholder fill integer and number parameters.
+                entries = parse_numeric_strings(dictionary.entries, _infer_ty(parameter_schema))
         else:
             assert ty is not None
             entries = coerce_entries_for_type(dictionary.entries, ty)

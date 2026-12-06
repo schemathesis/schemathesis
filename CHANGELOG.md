@@ -4,6 +4,7 @@
 
 ### :bug: Fixed
 
+- `[dictionaries]` string values like `"42"` never sent to integer or number `[parameters]` bindings.
 - `${VAR}` placeholders left unsubstituted in `[dictionaries]` `values` and `from-file` paths.
 
 ## [4.35.0](https://github.com/schemathesis/schemathesis/compare/v4.34.4...v4.35.0) - 2026-12-04
