@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -94,8 +94,22 @@ def for_operation(config: ProjectConfig, *, operation: APIOperation) -> Override
                 value = _get_override_value(param, config.parameters)
             if value is not None:
                 container[param.name] = value
+    for location, container in output.items():
+        _serialize_structured(container, operation.get_parameter_serializer(location.value))
 
     return output
+
+
+def _serialize_structured(container: dict[str, Any], serialize: Callable | None) -> None:
+    # Objects and arrays take the wire form of the parameter's `style`, as generated values do.
+    if serialize is None:
+        return
+    for name, value in container.items():
+        if isinstance(value, (dict, list)):
+            serialized = serialize({name: value})
+            # Exploded query and cookie objects spread over one key per property, which a name-keyed override can't hold.
+            if serialized.keys() == {name}:
+                container[name] = serialized[name]
 
 
 def _get_override_value(param: OperationParameter, parameters: dict[str, Any]) -> Any:

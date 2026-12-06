@@ -3537,6 +3537,47 @@ def test_header_parameter_override_with_configured_headers(ctx, cli):
 
 
 @pytest.mark.parametrize(
+    ["location", "sent", "expected"],
+    [
+        ("path", lambda request: request.path, "/api/users/role,admin"),
+        ("query", lambda request: request.query.get("filter"), "role,admin"),
+        ("header", lambda request: request.headers.get("Filter"), "role,admin"),
+    ],
+    ids=["path", "query", "header"],
+)
+def test_object_parameter_override_serialized_by_style(ctx, cli, location, sent, expected):
+    path = "/api/users/{filter}" if location == "path" else "/api/users"
+    filter_schema = {"type": "object", "properties": {"role": {"type": "string"}}}
+    app = ctx.openapi.make_flask_app(
+        {
+            path: {
+                "get": {
+                    "parameters": [
+                        {"name": "filter", "in": location, "required": True, "explode": False, "schema": filter_schema}
+                    ],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        }
+    )
+
+    @app.route("/api/users", defaults={"value": None})
+    @app.route("/api/users/<value>")
+    def users(value):
+        return jsonify({})
+
+    api = ctx.openapi.serve(app)
+    cli.run(
+        api.schema_url,
+        "--phases=fuzzing",
+        "--mode=positive",
+        "--max-examples=10",
+        config={"parameters": {f"{location}.filter": {"role": "admin"}}},
+    )
+    assert {sent(request) for request in api.requests if request.path.startswith("/api/")} == {expected}
+
+
+@pytest.mark.parametrize(
     ["args", "config"],
     (
         (
