@@ -457,6 +457,20 @@ CONFIGS = {
         [parameters]
         user_id = { dictionary = "missing" }
     """,
+    "dictionaries.error_parameter_misspelled_dictionary_key": """
+        [dictionaries.users]
+        values = [1]
+
+        [parameters]
+        "path.userId" = { dictionry = "users" }
+    """,
+    "dictionaries.error_parameter_probability_without_dictionary": """
+        [dictionaries.users]
+        values = [1]
+
+        [parameters]
+        "path.userId" = { from = "users", probability = 0.5 }
+    """,
     "dictionaries.error_parameter_unknown_location_prefix": """
         [dictionaries.ids]
         values = [1]

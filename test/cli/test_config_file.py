@@ -146,6 +146,9 @@ from flask import jsonify, request
         pytest.param("base-url = 1979-05-27", id="base_url_date"),
         pytest.param("[auth.openapi.ApiKeyAuth]\napi_key = 1979-05-27", id="auth_openapi_date"),
         pytest.param("[parameters]\nid = 1979-05-27", id="parameters_date"),
+        pytest.param(
+            '[parameters]\n"path.userId" = { dictionry = "users" }', id="parameters_misspelled_dictionary_key"
+        ),
     ],
 )
 def test_incorrect_config(cli, snapshot_cli, tmp_path, config_content):
