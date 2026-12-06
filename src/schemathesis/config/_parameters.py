@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 from typing import Any, Literal
 
 from schemathesis.config._dictionaries import (
@@ -34,11 +35,29 @@ def load_parameters(
             parameters[key] = ParameterDictionaryBinding(
                 dictionary=name, probability=float(value.get("probability", 1.0))
             )
+        elif isinstance(value, dict):
+            _reject_malformed_binding(key, value)
+            parameters[key] = value
         elif isinstance(value, str):
             parameters[key] = resolve(value)
         else:
             parameters[key] = value
     return parameters
+
+
+def _reject_malformed_binding(key: str, value: dict[str, Any]) -> None:
+    # Tables are also literal values for object parameters, so only reject ones that are almost certainly bindings
+    if "probability" in value:
+        problem = "sets `probability` without `dictionary`"
+    elif len(value) == 1:
+        [(name, entry)] = value.items()
+        # A cutoff of 0.9 accepts a single-character typo of `dictionary`
+        if not isinstance(entry, str) or not difflib.get_close_matches(name, ["dictionary"], n=1, cutoff=0.9):
+            return
+        problem = f"uses `{name}` instead of `dictionary`"
+    else:
+        return
+    raise ConfigError(f'Parameter `{key}` {problem}; a dictionary binding is written as `{{ dictionary = "<name>" }}`')
 
 
 def validate_binding_key(key: str) -> None:

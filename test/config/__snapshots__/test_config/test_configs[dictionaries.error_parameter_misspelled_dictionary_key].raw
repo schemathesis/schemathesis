@@ -1,0 +1,1 @@
+Parameter `path.userId` uses `dictionry` instead of `dictionary`; a dictionary binding is written as `{ dictionary = "<name>" }`

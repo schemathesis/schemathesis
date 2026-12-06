@@ -14,6 +14,8 @@ extend-ignore-re = [
     "[Uu]esrs",
     # Deliberate typo, used to show that an invalid warning name suggests the one it nearly names
     "mising_auth",
+    # Deliberate typo, used to show that a misspelled dictionary binding is rejected
+    "dictionry",
     # Luracast Restler's UUID validation message
     "IDentifier",
 ]
