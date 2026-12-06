@@ -2,6 +2,10 @@
 
 ## [Unreleased](https://github.com/schemathesis/schemathesis/compare/v4.35.0...HEAD) - TBD
 
+### :bug: Fixed
+
+- `${VAR}` placeholders left unsubstituted in `[dictionaries]` `values` and `from-file` paths.
+
 ## [4.35.0](https://github.com/schemathesis/schemathesis/compare/v4.34.4...v4.35.0) - 2026-12-04
 
 ### :rocket: Added

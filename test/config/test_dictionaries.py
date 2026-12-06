@@ -97,6 +97,16 @@ def test_absolute_dictionary_file_path(tmp_path):
     assert config.dictionaries["x"].source_path == str(dict_file)
 
 
+def test_dictionary_file_path_substitutes_environment_variables(tmp_path, monkeypatch):
+    monkeypatch.setenv("DICTIONARY_FILE", "words.dict")
+    (tmp_path / "words.dict").write_text('"ok"\n', encoding="utf-8")
+    (tmp_path / "schemathesis.toml").write_text(
+        '[dictionaries.x]\nfrom-file = "${DICTIONARY_FILE}"\n', encoding="utf-8"
+    )
+    config = SchemathesisConfig.from_path(tmp_path / "schemathesis.toml")
+    assert [entry.value for entry in config.dictionaries["x"].entries] == ["ok"]
+
+
 def test_missing_dictionary_file_reports_error(tmp_path):
     (tmp_path / "schemathesis.toml").write_text('[dictionaries.x]\nfrom-file = "missing.dict"\n', encoding="utf-8")
     with pytest.raises(ConfigError, match="Dictionary file `missing.dict` not found"):
