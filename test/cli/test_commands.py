@@ -3577,6 +3577,35 @@ def test_object_parameter_override_serialized_by_style(ctx, cli, location, sent,
     assert {sent(request) for request in api.requests if request.path.startswith("/api/")} == {expected}
 
 
+def test_exploded_object_query_parameter_override_replaces_parameter(ctx, cli):
+    filter_schema = {"type": "object", "properties": {"role": {"type": "string"}, "active": {"type": "string"}}}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/api/users": {
+                "get": {
+                    "parameters": [{"name": "filter", "in": "query", "required": True, "schema": filter_schema}],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        }
+    )
+
+    @app.route("/api/users")
+    def users():
+        return jsonify({})
+
+    api = ctx.openapi.serve(app)
+    cli.run(
+        api.schema_url,
+        "--phases=coverage,fuzzing",
+        "--max-examples=10",
+        config={"parameters": {"query.filter": {"role": "admin", "active": "true"}}},
+    )
+    assert {
+        tuple(sorted(request.raw_query.split("&"))) for request in api.requests if request.path.startswith("/api/")
+    } == {("active=true", "role=admin")}
+
+
 @pytest.mark.parametrize(
     ["args", "config"],
     (

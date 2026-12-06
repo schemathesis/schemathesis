@@ -23,7 +23,7 @@ from schemathesis.core.file_samples import MEDIA_TYPE_FILE_SAMPLES
 from schemathesis.core.jsonschema import get_type, resolve_with_root_bundle
 from schemathesis.core.jsonschema.types import JsonSchemaObject
 from schemathesis.core.output.sanitization import sanitize_url
-from schemathesis.core.parameters import RAW_QUERY_STRING_KEY, RawQueryString, split_delimited_query
+from schemathesis.core.parameters import RAW_QUERY_STRING_KEY, ParameterLocation, RawQueryString, split_delimited_query
 from schemathesis.core.rate_limit import ratelimit
 from schemathesis.core.transforms import merge_at, to_wire_text
 from schemathesis.core.transport import (
@@ -39,6 +39,7 @@ from schemathesis.transport.prepare import (
     prepare_headers,
     prepare_url,
     replaces_body,
+    serialize_containers,
     serialize_cookies,
 )
 from schemathesis.transport.serialization import (
@@ -105,7 +106,7 @@ def prepare_query(case: Case) -> dict[str, Any] | str | None:
     params: dict[str, Any] | str | None = case.query
     raw_query = None
     if isinstance(params, Mapping):
-        params = dict(params)
+        params = serialize_containers(case, dict(params), ParameterLocation.QUERY)
         marker_value = params.get(RAW_QUERY_STRING_KEY)
         if isinstance(marker_value, RawQueryString):
             raw_query = str(params.pop(RAW_QUERY_STRING_KEY))
