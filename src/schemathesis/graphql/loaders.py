@@ -215,7 +215,7 @@ def from_file(file: IO[str] | str, *, config: SchemathesisConfig | None = None) 
     except Exception as exc:
         try:
             schema = json.loads(data)
-            if not isinstance(schema, dict) or "__schema" not in schema:
+            if not is_introspection_result(schema):
                 _on_invalid_schema(exc)
         except json.JSONDecodeError:
             _on_invalid_schema(exc, extras=[entry for entry in str(exc).splitlines() if entry])
@@ -257,6 +257,13 @@ def from_dict(schema: dict[str, Any], *, config: SchemathesisConfig | None = Non
 
     """
     return _from_dict(schema, config=config)
+
+
+def is_introspection_result(document: object) -> bool:
+    """Whether `document` is a GraphQL introspection result, bare or wrapped in `data`."""
+    if isinstance(document, dict) and isinstance(document.get("data"), dict):
+        document = document["data"]
+    return isinstance(document, dict) and "__schema" in document
 
 
 def _from_dict(schema: dict[str, Any], *, config: SchemathesisConfig | None, app: Any = None) -> GraphQLSchema:

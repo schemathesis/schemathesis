@@ -652,6 +652,14 @@ def test_schema_error(ctx, cli, snapshot_cli, schema, extension):
     assert cli.run(str(schema_file), f"--url={api.schema_url}") == snapshot_cli
 
 
+@pytest.mark.parametrize("wrap", [lambda data: data, lambda data: {"data": data}], ids=["bare", "data"])
+def test_introspection_json_file(ctx, cli, snapshot_cli, tmp_path, wrap):
+    api = ctx.graphql.apps.books()
+    path = tmp_path / "introspection.json"
+    path.write_text(json.dumps(wrap(_books_schema(ctx).raw_schema)))
+    assert cli.run(str(path), f"--url={api.schema_url}", "--max-examples=1", "--phases=fuzzing") == snapshot_cli
+
+
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_disallow_null(ctx, cli, snapshot_cli):
     schema = """type Query {
