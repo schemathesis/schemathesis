@@ -21,6 +21,24 @@ def test_parameter_dictionary_wins_over_values_captured_from_responses(ctx, cli)
     assert {request.path for request in api.requests if request.method == "DELETE"} == {"/languages/fr"}
 
 
+def test_dictionary_values_substitute_environment_variables(ctx, cli, monkeypatch):
+    monkeypatch.setenv("LANGUAGE_CODE", "fr")
+    api = ctx.openapi.serve(nested.languages_with_codes())
+
+    cli.run(
+        api.schema_url,
+        "--phases=fuzzing",
+        "--mode=positive",
+        "--max-examples=10",
+        config={
+            "dictionaries": {"spare": {"values": ["${LANGUAGE_CODE}"]}},
+            "parameters": {"path.code": {"dictionary": "spare"}},
+        },
+    )
+
+    assert {request.path for request in api.requests if request.method == "DELETE"} == {"/languages/fr"}
+
+
 ITEMS = {
     "/items/{item_id}": {
         "get": {
