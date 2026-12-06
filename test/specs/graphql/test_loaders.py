@@ -86,11 +86,12 @@ def test_graphql_path_loader(ctx):
     assert_schema(schema)
 
 
-def test_from_json_file(tmp_path):
+@pytest.mark.parametrize("wrap", [lambda data: data, lambda data: {"data": data}], ids=["bare", "data"])
+def test_from_json_file(tmp_path, wrap):
     document = graphql.build_schema(RAW_SCHEMA)
     result = graphql.execute(document, loaders.get_introspection_query_ast())
     path = tmp_path / "schema.json"
-    path.write_text(json.dumps(result.data))
+    path.write_text(json.dumps(wrap(result.data)))
     schema = loaders.from_path(str(path))
     assert_schema(schema)
 

@@ -503,6 +503,12 @@ def test_schema_without_required_paths(ctx, cli, snapshot_cli, version):
     assert cli.run_openapi_app(app) == snapshot_cli
 
 
+def test_yaml_schema_file_without_version(cli, snapshot_cli, tmp_path):
+    schema_path = tmp_path / "schema.yaml"
+    schema_path.write_text("paths: {}\n")
+    assert cli.run(str(schema_path), "--url=http://127.0.0.1:1") == snapshot_cli
+
+
 def test_workers_beyond_operations_start_no_extra_threads(ctx, cli, tmp_path):
     # Every started thread costs memory, so a huge `workers` value with a small API must not start them all.
     schema_path = tmp_path / "schema.json"

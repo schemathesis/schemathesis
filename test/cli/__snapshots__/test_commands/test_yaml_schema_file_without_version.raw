@@ -1,0 +1,13 @@
+Exit code: 2
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ❌  Failed to load specification from /tmp/schema.yaml after 0.00s
+
+ Schema Loading Error
+
+ Unable to determine the Open API version as it's not specified in the document.
+
+Tip: Include the version in the schema.
