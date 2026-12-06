@@ -4,7 +4,7 @@
 
 ### :bug: Fixed
 
-- `${VAR}` placeholders left unsubstituted in `[dictionaries]` `values` and `from-file` paths.
+- `${VAR}` placeholders left unsubstituted in `[dictionaries]` `values`, `from-file` paths and `[parameters]` tables or arrays.
 - Internal error when loading a GraphQL schema from a server with introspection disabled.
 - Misspelled `[parameters]` dictionary bindings, e.g. `{ dictionry = "users" }`, sent as literal values.
 - False `ST113` GraphQL server errors for `UNAUTHENTICATED` and `FORBIDDEN` errors, hiding the authentication warning.
