@@ -74,20 +74,26 @@ def _is_latin1(value: str) -> bool:
     return True
 
 
+def serialize_containers(case: Case, values: dict[str, Any], location: ParameterLocation) -> dict[str, Any]:
+    """`values` with object and array values in the wire form the schema declares for them at `location`."""
+    containers = {name: value for name, value in values.items() if isinstance(value, (dict, list))}
+    if not containers:
+        return values
+    serializer = case.operation.get_parameter_serializer(location)
+    if serializer is None:
+        return values
+    return {
+        **{name: value for name, value in values.items() if name not in containers},
+        **serializer(containers),
+    }
+
+
 def serialize_cookies(case: Case) -> dict[str, Any] | None:
     """Cookies of `case`, with object and array values in the wire form the schema declares for them."""
     cookies = case.cookies
     if not cookies:
         return cookies
-    containers = {name: value for name, value in cookies.items() if isinstance(value, (dict, list))}
-    if not containers:
-        return cookies
-    serializer = case.operation.get_parameter_serializer(ParameterLocation.COOKIE)
-    if serializer is not None:
-        cookies = {
-            **{name: value for name, value in cookies.items() if name not in containers},
-            **serializer(containers),
-        }
+    cookies = serialize_containers(case, cookies, ParameterLocation.COOKIE)
     # Containers the schema has no style for, such as undeclared cookies, go as percent-encoded JSON text
     return {
         name: quote(to_wire_text(value), safe=_COOKIE_SAFE_CHARACTERS) if isinstance(value, (dict, list)) else value
