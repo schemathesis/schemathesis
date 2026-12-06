@@ -2598,6 +2598,16 @@ def test_graphql_url(ctx, cli, endpoint, args, snapshot_cli):
     assert cli.run(api.schema_url, "--max-examples=5", "--mode=positive", *args) == snapshot_cli
 
 
+def test_graphql_introspection_disabled(cli, app_runner, snapshot_cli):
+    app = Flask(__name__)
+
+    @app.route("/graphql", methods=["POST"])
+    def graphql_endpoint():
+        return jsonify(errors=[{"message": "GraphQL introspection is not allowed"}], data=None)
+
+    assert cli.run(app_runner.openapi_url(app, path="/graphql")) == snapshot_cli
+
+
 def test_graphql_auth_wfc(ctx, cli, tmp_path):
     api = ctx.graphql.apps.books()
     headers = []

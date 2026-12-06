@@ -1,0 +1,11 @@
+Exit code: 2
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ❌  Failed to load specification from http://127.0.0.1/graphql after 0.00s
+
+ Schema Loading Error
+
+ GraphQL introspection failed: GraphQL introspection is not allowed. If the server has introspection disabled, save the schema as an SDL file and run `schemathesis run schema.graphql --url http://127.0.0.1/graphql`
