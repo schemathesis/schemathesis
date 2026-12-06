@@ -15,7 +15,7 @@ from schemathesis.config._dictionaries import (
     parse_graphql_path,
     require_known_dictionary,
 )
-from schemathesis.config._env import resolve
+from schemathesis.config._env import resolve_nested
 from schemathesis.config._error import ConfigError
 
 # OpenAPI parameter locations
@@ -37,11 +37,9 @@ def load_parameters(
             )
         elif isinstance(value, dict):
             _reject_malformed_binding(key, value)
-            parameters[key] = value
-        elif isinstance(value, str):
-            parameters[key] = resolve(value)
+            parameters[key] = resolve_nested(value)
         else:
-            parameters[key] = value
+            parameters[key] = resolve_nested(value)
     return parameters
 
 

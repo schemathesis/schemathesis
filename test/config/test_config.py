@@ -601,6 +601,21 @@ def test_env_substitution_only_replaces_braced_placeholders(monkeypatch, value, 
     assert config.projects.default.parameters == {"body.password": expected}
 
 
+def test_env_substitution_in_structured_parameter_values(monkeypatch):
+    monkeypatch.setenv("TEST_STRING_1", "admin")
+    config = SchemathesisConfig.from_str(
+        """
+[parameters]
+"query.filter" = { role = "${TEST_STRING_1}", tags = ["${TEST_STRING_1}", 1] }
+"query.ids" = ["${TEST_STRING_1}", 2]
+"""
+    )
+    assert config.projects.default.parameters == {
+        "query.filter": {"role": "admin", "tags": ["admin", 1]},
+        "query.ids": ["admin", 2],
+    }
+
+
 def test_escaped_placeholder_is_resolved_once(monkeypatch):
     monkeypatch.delenv("TEST_STRING_1", raising=False)
     config = SchemathesisConfig.from_str("[auth.wfc]\npath = '$${TEST_STRING_1}.yaml'")
