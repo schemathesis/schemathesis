@@ -623,6 +623,12 @@ def test_escaped_placeholder_is_resolved_once(monkeypatch):
     assert repr(config.projects.default.auth.wfc) == "WFCAuthConfig(path='${TEST_STRING_1}.yaml')"
 
 
+def test_env_substitution_in_wfc_peers(monkeypatch):
+    monkeypatch.setenv("TEST_STRING_1", "alice")
+    config = SchemathesisConfig.from_str("[auth.wfc]\npath = 'auth.yaml'\npeers = ['${TEST_STRING_1}', 'bob']")
+    assert config.projects.default.auth.wfc.peers == ["alice", "bob"]
+
+
 def test_wfc_path_override_preserves_configured_values():
     config = SchemathesisConfig.from_dict(
         {

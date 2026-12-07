@@ -2,6 +2,10 @@
 
 ## [Unreleased](https://github.com/schemathesis/schemathesis/compare/v4.35.2...HEAD) - TBD
 
+### :bug: Fixed
+
+- `${VAR}` placeholders left unsubstituted in `[auth.wfc]` `peers`.
+
 ## [4.35.2](https://github.com/schemathesis/schemathesis/compare/v4.35.1...v4.35.2) - 2026-12-07
 
 ### :bug: Fixed
