@@ -169,8 +169,16 @@ def test_registered_media_type_sends_array_items_as_file_parts(ctx, phase, versi
     ids=["fuzzing", "coverage"],
 )
 @pytest.mark.parametrize("media_type", ["multipart/form-data", "application/x-www-form-urlencoded"])
-def test_registered_media_type_draws_array_items_within_bounds(ctx, phase, expected, media_type):
-    operation = load_upload(ctx, {**FILES, "minItems": 2, "maxItems": 3}, media_type=media_type)
+@pytest.mark.parametrize(
+    ("version", "files"),
+    [
+        ("3.0.2", {**FILES, "minItems": 2, "maxItems": 3}),
+        ("3.1.0", {"anyOf": [{**FILES, "minItems": 2, "maxItems": 3}, {"type": "null"}]}),
+    ],
+    ids=["array", "any-of-null"],
+)
+def test_registered_media_type_draws_array_items_within_bounds(ctx, phase, expected, media_type, version, files):
+    operation = load_upload(ctx, files, version=version, media_type=media_type)
 
     assert {tuple(case.body["files"]) for case in generate_cases(operation, phase)} == expected
 

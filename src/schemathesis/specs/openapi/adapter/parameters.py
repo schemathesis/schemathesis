@@ -1797,10 +1797,24 @@ class OpenApiBody(OpenApiComponent):
         """Array form properties mapped to the fewest items sent for them: `minItems`, but at least one."""
         counts: dict[str, int] = {}
         for name, property_schema in self.form_properties.items():
-            # An untyped property admits arrays too, but nothing marks its values as items.
-            if isinstance(property_schema, dict) and "type" in property_schema and "array" in get_type(property_schema):
-                min_items = property_schema.get("minItems")
-                counts[name] = min_items if isinstance(min_items, int) and min_items > 1 else 1
+            if not isinstance(property_schema, dict):
+                continue
+            candidates = [property_schema]
+            # Optional arrays declare the array alone in an `anyOf` or `oneOf` branch next to `null`.
+            for keyword in ("anyOf", "oneOf"):
+                branches = property_schema.get(keyword)
+                if isinstance(branches, list):
+                    alternatives = [
+                        branch for branch in branches if isinstance(branch, dict) and branch.get("type") != "null"
+                    ]
+                    if len(alternatives) == 1:
+                        candidates.append(alternatives[0])
+            for candidate in candidates:
+                # An untyped property admits arrays too, but nothing marks its values as items.
+                if "type" in candidate and "array" in get_type(candidate):
+                    min_items = candidate.get("minItems")
+                    counts[name] = min_items if isinstance(min_items, int) and min_items > 1 else 1
+                    break
         return counts
 
     @property
