@@ -96,46 +96,50 @@ POSITIVE_CASES = [
 ]
 NEGATIVE_CASES = [
     # Missing required body
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}},
-    {"query": {"q1": "0.5"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "0.5", "q2": ["0", "0"]}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": ["0.5", "0.5"], "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "0.5", "q2": "00"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "4", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": ["null", "null"], "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "AAA", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "null", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "true", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "0000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "null,null"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "null"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "6", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "{}", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "null,null", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "AAA", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "null", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "true", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": [None, None]},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": True},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": 0.5},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": 0},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": {}}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": [None, None]}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": "AAA"}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": None}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": False}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": {"j-prop": AnyNumber()}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": [None, None]},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": "AAA"},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": False},
-    {"query": {"q1": "0.5", "q2": "0"}, "headers": {"h1": "0.5", "h2": "true"}, "body": 0},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}},
+    {"query": {"q1": "5"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": ["000", "000"]}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": ["5", "5"], "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "00"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "0"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "4", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": ["null", "null"], "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "AAA", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "null", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "true", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "0.5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "0000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "null,null"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "null"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "true"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "6", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "{}", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "null,null", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "AAA", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "null", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "true", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "0.5", "h2": "000"}, "body": {"j-prop": 0}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": [None, None]},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": True},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": 0.5},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": 0},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": {}}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": [None, None]}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": "AAA"}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": None}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": False}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": AnyNumber()}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": [None, None]},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": "AAA"},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": False},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": 0},
 ]
 MIXED_CASES = [
     {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
@@ -1512,9 +1516,6 @@ def test_mixed_type_keyword(ctx):
                 "query": {"key": [["null", "null"]]},
             },
             {
-                "query": {"key": ["0"]},
-            },
-            {
                 "query": {"key": "AAA"},
             },
             {
@@ -1525,6 +1526,9 @@ def test_mixed_type_keyword(ctx):
             },
             {
                 "query": {"key": "0.5"},
+            },
+            {
+                "query": {"key": "0"},
             },
         ],
     )
@@ -1864,6 +1868,24 @@ def test_invalid_format_header_avoids_excluded_characters_after_body(ctx):
     assert "0" not in headers[0], headers
 
 
+@pytest.mark.parametrize("location", ["header", "query", "path"])
+def test_negative_mode_keeps_other_parameters_valid(ctx, location):
+    operation = ctx.openapi.load_operation(
+        "POST /items/{key}" if location == "path" else "POST /items",
+        {
+            "parameters": [ctx.openapi.parameter(location, "key", {"enum": ["alpha", "beta"]})],
+            "requestBody": ctx.openapi.request_body({"type": "integer"}),
+            "responses": DEFAULT_RESPONSES,
+        },
+    )
+    container = {"header": "headers", "query": "query", "path": "path_parameters"}[location]
+    assert {
+        getattr(case, container)["key"]
+        for case in iter_cases(operation, GenerationMode.NEGATIVE)
+        if case.meta.phase.data.parameter_location == ParameterLocation.BODY
+    } == {"alpha"}
+
+
 @pytest.mark.parametrize(
     ("schema", "excluded", "kept"),
     [({"enum": ["a,b", "c"]}, ",", "c"), ({"type": "integer", "enum": [0, 7]}, "0", "7")],
@@ -1949,29 +1971,24 @@ def test_array_in_header_path_query(ctx):
     assert_negative_coverage(
         schema,
         [
-            {"headers": {"X-API-Key-1": "true"}, "path_parameters": {"bar": "true"}},
-            {"path_parameters": {"bar": "true"}, "query": {"key": "true"}},
-            {
-                "headers": {"X-API-Key-1": "true"},
-                "path_parameters": {"bar": "true"},
-                "query": {"key": ["true", "true"]},
-            },
-            {"headers": {"X-API-Key-1": "true"}, "path_parameters": {"bar": "true"}, "query": {"key": ""}},
-            {
-                "headers": {"X-API-Key-1": "true"},
-                "path_parameters": {"bar": "true"},
-                "query": {"key": ["null", "null"]},
-            },
-            {"headers": {"X-API-Key-1": "true"}, "path_parameters": {"bar": "true"}, "query": {"key": "AAA"}},
-            {"headers": {"X-API-Key-1": "true"}, "path_parameters": {"bar": "true"}, "query": {"key": "null"}},
-            {"headers": {"X-API-Key-1": "{}"}, "path_parameters": {"bar": "true"}, "query": {"key": "true"}},
-            {"headers": {"X-API-Key-1": "null,null"}, "path_parameters": {"bar": "true"}, "query": {"key": "true"}},
-            {"headers": {"X-API-Key-1": "AAA"}, "path_parameters": {"bar": "true"}, "query": {"key": "true"}},
-            {"headers": {"X-API-Key-1": "null"}, "path_parameters": {"bar": "true"}, "query": {"key": "true"}},
-            {"headers": {"X-API-Key-1": "true"}, "path_parameters": {"bar": "%20"}, "query": {"key": "true"}},
-            {"headers": {"X-API-Key-1": "true"}, "path_parameters": {"bar": "null%2Cnull"}, "query": {"key": "true"}},
-            {"headers": {"X-API-Key-1": "true"}, "path_parameters": {"bar": "AAA"}, "query": {"key": "true"}},
-            {"headers": {"X-API-Key-1": "true"}, "path_parameters": {"bar": "null"}, "query": {"key": "true"}},
+            {"path_parameters": {"bar": "0"}, "headers": {"X-API-Key-1": "0"}},
+            {"path_parameters": {"bar": "0"}, "query": {"key": "0"}},
+            {"path_parameters": {"bar": "0"}, "query": {"key": ["0", "0"]}, "headers": {"X-API-Key-1": "0"}},
+            {"path_parameters": {"bar": "0"}, "query": {"key": ""}, "headers": {"X-API-Key-1": "0"}},
+            {"path_parameters": {"bar": "0"}, "query": {"key": ["null", "null"]}, "headers": {"X-API-Key-1": "0"}},
+            {"path_parameters": {"bar": "0"}, "query": {"key": "AAA"}, "headers": {"X-API-Key-1": "0"}},
+            {"path_parameters": {"bar": "0"}, "query": {"key": "null"}, "headers": {"X-API-Key-1": "0"}},
+            {"path_parameters": {"bar": "0"}, "query": {"key": "true"}, "headers": {"X-API-Key-1": "0"}},
+            {"path_parameters": {"bar": "0"}, "query": {"key": "0"}, "headers": {"X-API-Key-1": "{}"}},
+            {"path_parameters": {"bar": "0"}, "query": {"key": "0"}, "headers": {"X-API-Key-1": "null,null"}},
+            {"path_parameters": {"bar": "0"}, "query": {"key": "0"}, "headers": {"X-API-Key-1": "AAA"}},
+            {"path_parameters": {"bar": "0"}, "query": {"key": "0"}, "headers": {"X-API-Key-1": "null"}},
+            {"path_parameters": {"bar": "0"}, "query": {"key": "0"}, "headers": {"X-API-Key-1": "true"}},
+            {"path_parameters": {"bar": "%20"}, "query": {"key": "0"}, "headers": {"X-API-Key-1": "0"}},
+            {"path_parameters": {"bar": "null%2Cnull"}, "query": {"key": "0"}, "headers": {"X-API-Key-1": "0"}},
+            {"path_parameters": {"bar": "AAA"}, "query": {"key": "0"}, "headers": {"X-API-Key-1": "0"}},
+            {"path_parameters": {"bar": "null"}, "query": {"key": "0"}, "headers": {"X-API-Key-1": "0"}},
+            {"path_parameters": {"bar": "true"}, "query": {"key": "0"}, "headers": {"X-API-Key-1": "0"}},
         ],
         path=("/foo/{bar}", "post"),
     )
@@ -2106,51 +2123,18 @@ def test_path_parameter_dots(ctx):
     )
     assert_negative_coverage(
         schema,
-        (
-            [
-                {"path_parameters": {"name": "%2E"}},
-                {"path_parameters": {"name": "null%2Cnull"}},
-                {"path_parameters": {"name": ANY}},
-                {"path_parameters": {"name": "null"}},
-            ],
-            [
-                {"path_parameters": {"name": "null%2Cnull"}},
-                {"path_parameters": {"name": "%2E"}},
-                {"path_parameters": {"name": ANY}},
-            ],
-            [
-                {"path_parameters": {"name": "null%2Cnull"}},
-                {"path_parameters": {"name": ANY}},
-                {"path_parameters": {"name": "null"}},
-            ],
-            [
-                {"path_parameters": {"name": "%20"}},
-                {"path_parameters": {"name": "null%2Cnull"}},
-                {"path_parameters": {"name": ANY}},
-                {"path_parameters": {"name": "null"}},
-            ],
-            [
-                {"path_parameters": {"name": "%2E%2E"}},
-                {"path_parameters": {"name": "null%2Cnull"}},
-                {"path_parameters": {"name": ANY}},
-                {"path_parameters": {"name": "null"}},
-            ],
-            [
-                {"path_parameters": {"name": "%2E"}},
-                {"path_parameters": {"name": "null%2Cnull"}},
-                {"path_parameters": {"name": ANY}},
-            ],
-            [
-                {"path_parameters": {"name": "null%2Cnull"}},
-                {"path_parameters": {"name": "null"}},
-            ],
-        ),
+        [
+            {"path_parameters": {"name": "%20"}},
+            {"path_parameters": {"name": "null%2Cnull"}},
+            {"path_parameters": {"name": "AAA"}},
+            {"path_parameters": {"name": "null"}},
+            {"path_parameters": {"name": "true"}},
+        ],
     )
 
 
 def test_parameters_only_negative_value_reaches_the_operations_own_method(ctx):
-    # The template takes the first negative value and is only ever sent under some other method,
-    # so a parameter with exactly one of them would otherwise go untested under its own.
+    # A parameter with exactly one negative value still gets a case of its own under the operation's method.
     schema = build_schema(
         ctx,
         [
@@ -2176,18 +2160,12 @@ def test_required_header(ctx):
     assert_negative_coverage(
         schema,
         [
-            {
-                "headers": {"X-API-Key-1": "null,null"},
-            },
-            {
-                "headers": {"X-API-Key-2": "null,null"},
-            },
-            {
-                "headers": {"X-API-Key-1": "null,null", "X-API-Key-2": "000000"},
-            },
-            {
-                "headers": {"X-API-Key-1": "000000", "X-API-Key-2": "null,null"},
-            },
+            {"headers": {"X-API-Key-1": "00000"}},
+            {"headers": {"X-API-Key-2": "00000"}},
+            {"headers": {"X-API-Key-1": "00000", "X-API-Key-2": "000000"}},
+            {"headers": {"X-API-Key-1": "00000", "X-API-Key-2": "null,null"}},
+            {"headers": {"X-API-Key-1": "000000", "X-API-Key-2": "00000"}},
+            {"headers": {"X-API-Key-1": "null,null", "X-API-Key-2": "00000"}},
         ],
     )
 
@@ -2207,7 +2185,7 @@ def test_required_and_optional_headers_only_type(ctx):
             {
                 "headers": {"X-API-Key-1": "", "x-schemathesis-unknown-property": "42"},
             },
-            {},
+            {"headers": {"X-API-Key-2": ""}},
         ],
     )
 
@@ -2231,19 +2209,21 @@ def test_required_and_optional_headers(ctx):
             {"headers": {"X-API-Key-1": "true"}},
             {"headers": {"X-API-Key-1": "0.5"}},
             {"headers": {"X-API-Key-1": "0"}},
-            {"headers": {"X-API-Key-2": "0"}},
-            {"headers": {"X-API-Key-1": "0", "X-API-Key-2": ""}},
-            {"headers": {"X-API-Key-1": "0", "X-API-Key-2": "{}"}},
-            {"headers": {"X-API-Key-1": "0", "X-API-Key-2": "null,null"}},
-            {"headers": {"X-API-Key-1": "0", "X-API-Key-2": "null"}},
-            {"headers": {"X-API-Key-1": "0", "X-API-Key-2": "true"}},
-            {"headers": {"X-API-Key-1": "0", "X-API-Key-2": "0.5"}},
-            {"headers": {"X-API-Key-1": "", "X-API-Key-2": "0"}},
-            {"headers": {"X-API-Key-1": "{}", "X-API-Key-2": "0"}},
-            {"headers": {"X-API-Key-1": "null,null", "X-API-Key-2": "0"}},
-            {"headers": {"X-API-Key-1": "null", "X-API-Key-2": "0"}},
-            {"headers": {"X-API-Key-1": "true", "X-API-Key-2": "0"}},
-            {"headers": {"X-API-Key-1": "0.5", "X-API-Key-2": "0"}},
+            {"headers": {"X-API-Key-2": "00000"}},
+            {"headers": {"X-API-Key-1": "00000", "X-API-Key-2": ""}},
+            {"headers": {"X-API-Key-1": "00000", "X-API-Key-2": "{}"}},
+            {"headers": {"X-API-Key-1": "00000", "X-API-Key-2": "null,null"}},
+            {"headers": {"X-API-Key-1": "00000", "X-API-Key-2": "null"}},
+            {"headers": {"X-API-Key-1": "00000", "X-API-Key-2": "true"}},
+            {"headers": {"X-API-Key-1": "00000", "X-API-Key-2": "0.5"}},
+            {"headers": {"X-API-Key-1": "00000", "X-API-Key-2": "0"}},
+            {"headers": {"X-API-Key-1": "", "X-API-Key-2": "00000"}},
+            {"headers": {"X-API-Key-1": "{}", "X-API-Key-2": "00000"}},
+            {"headers": {"X-API-Key-1": "null,null", "X-API-Key-2": "00000"}},
+            {"headers": {"X-API-Key-1": "null", "X-API-Key-2": "00000"}},
+            {"headers": {"X-API-Key-1": "true", "X-API-Key-2": "00000"}},
+            {"headers": {"X-API-Key-1": "0.5", "X-API-Key-2": "00000"}},
+            {"headers": {"X-API-Key-1": "0", "X-API-Key-2": "00000"}},
         ],
     )
 
@@ -2306,11 +2286,8 @@ def test_path_parameter(ctx):
     assert_negative_coverage(
         schema,
         [
-            {
-                "path_parameters": {
-                    "id": "000000",
-                },
-            },
+            {"path_parameters": {"id": "000000"}},
+            {"path_parameters": {"id": "null%2Cnull"}},
         ],
         path=("/foo/{id}", "post"),
     )
@@ -2433,12 +2410,7 @@ def test_optional_parameter_without_type(ctx):
         schema,
         [
             # Can't really negate a parameter that can be anything, except for make it missing and injecting an unknown one
-            {
-                "query": {
-                    "query": "",
-                    "x-schemathesis-unknown-property": "42",
-                },
-            },
+            {"query": {"query": "", "x-schemathesis-unknown-property": "42"}},
             {},
             {"query": {"query": ["", ""]}},
         ],
@@ -2462,6 +2434,7 @@ def test_incorrect_headers_with_enum(ctx):
             {"headers": {"X-API-Key-1": "true"}},
             {"headers": {"X-API-Key-1": "0.5"}},
             {"headers": {"X-API-Key-1": "0"}},
+            {"headers": {"X-API-Key-1": "AAA"}},
         ],
     )
 
@@ -2485,6 +2458,7 @@ def test_incorrect_type_is_not_spelled_as_enum_value_on_the_wire(ctx, location):
             {container: {"X-Flag": "AAA"}},
             {container: {"X-Flag": "{}"}},
             {container: {"X-Flag": "0.5"}},
+            {container: {"X-Flag": "0"}},
         ],
     )
 
@@ -2509,6 +2483,7 @@ def test_generate_empty_headers_too(ctx):
         [
             {},
             {"headers": {"X-API-Key-1": ""}},
+            {"headers": {"X-API-Key-1": "00000000000000000000000000000000000000000"}},
         ],
     )
 
@@ -2821,16 +2796,17 @@ def foo_id(value):
                 foo_id("AAA"),
                 foo_id("null"),
                 foo_id("true"),
+                foo_id("0.5"),
             ],
         ),
         (
             {"type": "string", "format": "date-time"},
             [
-                foo_id("0"),
                 foo_id("null%2Cnull"),
                 foo_id("null"),
                 foo_id("true"),
                 foo_id("0.5"),
+                foo_id("0"),
             ],
         ),
     ],
@@ -2893,12 +2869,13 @@ def test_query_without_constraints_negative(ctx):
             },
             False,
             [
-                "http://127.0.0.1/foo?q=0&q=0",
+                "http://127.0.0.1/foo?q=foo&q=foo",
                 "http://127.0.0.1/foo?q=AAA",
                 "http://127.0.0.1/foo?q=null&q=null",
                 "http://127.0.0.1/foo?q=null",
                 "http://127.0.0.1/foo?q=true",
                 "http://127.0.0.1/foo?q=0.5",
+                "http://127.0.0.1/foo?q=0",
             ],
         ],
         [
@@ -2909,6 +2886,7 @@ def test_query_without_constraints_negative(ctx):
                 "http://127.0.0.1/foo?q=null",
                 "http://127.0.0.1/foo?q=true",
                 "http://127.0.0.1/foo?q=0.5",
+                "http://127.0.0.1/foo?q=0",
             ],
         ],
         [
@@ -2917,11 +2895,11 @@ def test_query_without_constraints_negative(ctx):
             [
                 "http://127.0.0.1/foo?q=",
                 "http://127.0.0.1/foo?q=null&q=null",
-                "http://127.0.0.1/foo?q=0",
                 "http://127.0.0.1/foo?q=AAA",
                 "http://127.0.0.1/foo?q=null",
                 "http://127.0.0.1/foo?q=true",
                 "http://127.0.0.1/foo?q=0.5",
+                "http://127.0.0.1/foo?q=0",
             ],
         ],
         [
@@ -2931,11 +2909,11 @@ def test_query_without_constraints_negative(ctx):
                 "http://127.0.0.1/foo",
                 "http://127.0.0.1/foo?q=",
                 "http://127.0.0.1/foo?q=null&q=null",
-                "http://127.0.0.1/foo?q=0",
                 "http://127.0.0.1/foo?q=AAA",
                 "http://127.0.0.1/foo?q=null",
                 "http://127.0.0.1/foo?q=true",
                 "http://127.0.0.1/foo?q=0.5",
+                "http://127.0.0.1/foo?q=0",
             ],
         ],
     ],
@@ -3008,6 +2986,7 @@ def test_negative_null_query_parameter_is_sent(ctx):
         version="3.1.0",
     )
     assert [case.query for case in iter_cases(operation, GenerationMode.NEGATIVE)] == [
+        {"limit": "0.5"},
         {"limit": "true"},
         {"limit": "null"},
         {"limit": "AAA"},
@@ -3101,6 +3080,7 @@ def test_json_content_parameter_keeps_nested_types(ctx, location, media_type):
         if getattr(case, container)
     ]
     assert negatives == [
+        0,
         False,
         None,
         "AAA",
@@ -3492,8 +3472,8 @@ def test_negative_locations_after_a_walk_stops_early(ctx, body, expected):
     assert {case.meta.phase.data.location for case in iter_cases(operation, GenerationMode.NEGATIVE)} == expected
 
 
-def test_negative_seeds_mark_their_location_negative_in_every_case(ctx):
-    # Negative-only runs seed the template with negative values, which every case built from it carries.
+def test_negative_only_cases_keep_other_locations_valid(ctx):
+    # Negative-only runs seed the template with valid values, so only the targeted location is negative.
     parameters = [
         ctx.openapi.parameter("query", "q", {"type": "integer", "enum": [1]}),
         ctx.openapi.parameter("header", "X-Key", {"type": "string", "enum": ["k"]}),
@@ -3508,31 +3488,31 @@ def test_negative_seeds_mark_their_location_negative_in_every_case(ctx):
     ] == [
         (
             "Missing `X-Key` at header",
-            {"q": "0.5"},
+            {"q": "1"},
             {},
             {
                 ParameterLocation.HEADER: ComponentInfo(mode=negative),
-                ParameterLocation.QUERY: ComponentInfo(mode=negative),
+                ParameterLocation.QUERY: ComponentInfo(mode=positive),
                 ParameterLocation.BODY: ComponentInfo(mode=positive),
             },
         ),
         (
             "Missing `q` at query",
             {},
-            {"X-Key": "0"},
+            {"X-Key": "k"},
             {
-                ParameterLocation.HEADER: ComponentInfo(mode=negative),
+                ParameterLocation.HEADER: ComponentInfo(mode=positive),
                 ParameterLocation.QUERY: ComponentInfo(mode=negative),
                 ParameterLocation.BODY: ComponentInfo(mode=positive),
             },
         ),
         (
             "Missing request body",
-            {"q": "0.5"},
-            {"X-Key": "0"},
+            {"q": "1"},
+            {"X-Key": "k"},
             {
-                ParameterLocation.HEADER: ComponentInfo(mode=negative),
-                ParameterLocation.QUERY: ComponentInfo(mode=negative),
+                ParameterLocation.HEADER: ComponentInfo(mode=positive),
+                ParameterLocation.QUERY: ComponentInfo(mode=positive),
                 ParameterLocation.BODY: ComponentInfo(mode=negative),
             },
         ),
@@ -4114,7 +4094,7 @@ def test_nested_parameters(ctx):
         method="get",
     )
 
-    assert {case.query["range"] for case in _unspecified_method_cases(operation)} == {"0"}
+    assert {case.query["range"] for case in _unspecified_method_cases(operation)} == {"null"}
 
 
 @pytest.mark.parametrize(
@@ -5144,7 +5124,7 @@ def test_format_negative_with_binary_keyword_values(ctx, app_runner):
     cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.NEGATIVE)
     assert [
         (case.query, case.body) for case in cases if case.meta.phase.data.scenario == CoverageScenario.INVALID_FORMAT
-    ] == [({"q": "0", "r": ""}, {"a": b"x"})]
+    ] == [({"q": b"zz", "r": ""}, {"a": b"x"})]
 
 
 def test_positive_string_example_not_repeated_as_near_boundary_length(ctx, app_runner):
@@ -9681,9 +9661,9 @@ def test_string_parameter_with_items_has_no_array_negatives_valid_as_text(ctx, l
 @pytest.mark.parametrize(
     ("schema", "allow_empty_value", "expected"),
     [
-        ({"type": "integer", "nullable": True}, False, ["AAA", "true"]),
-        ({"type": "boolean", "nullable": True}, False, ["AAA", "0.5"]),
-        ({"type": "boolean"}, True, ["-58800", ["null", "null"], "AAA", "null", "0.5"]),
+        ({"type": "integer", "nullable": True}, False, ["AAA", "true", "0.5"]),
+        ({"type": "boolean", "nullable": True}, False, ["AAA", "0.5", "2"]),
+        ({"type": "boolean"}, True, ["-58800", ["null", "null"], "AAA", "null", "0.5", "2"]),
     ],
     ids=["nullable-integer", "nullable-boolean", "allow-empty-value-boolean"],
 )
@@ -9709,6 +9689,7 @@ def test_query_parameter_beside_another_branch_has_no_negatives_read_as_valid(ct
                 (CoverageScenario.INVALID_PATTERN, "%C2%84"),
                 (CoverageScenario.INCORRECT_TYPE, "null%2Cnull"),
                 (CoverageScenario.INCORRECT_TYPE, "AAA"),
+                (CoverageScenario.INCORRECT_TYPE, "0.5"),
             ],
         ),
         (
@@ -9718,6 +9699,7 @@ def test_query_parameter_beside_another_branch_has_no_negatives_read_as_valid(ct
                 (CoverageScenario.MISSING_PARAMETER, None),
                 (CoverageScenario.INVALID_PATTERN, ""),
                 (CoverageScenario.INCORRECT_TYPE, "AAA"),
+                (CoverageScenario.INCORRECT_TYPE, "0.5"),
             ],
         ),
     ],
@@ -10797,11 +10779,11 @@ def targeted_values(operation, mode, container, name):
     [
         (
             {"type": "string", "format": "email", "minLength": 6},
-            [None, "0@0.a", "000000", ["null", "null"], "null", "true", "0.5"],
+            [None, "0@0.a", "000000", ["null", "null"], "null", "true", "0.5", "0"],
         ),
         (
             {"type": "string", "minLength": 1, "pattern": "a\\Z"},
-            [None, "0", "", ["null", "null"], "null", "true", "0.5"],
+            [None, "", ["null", "null"], "null", "true", "0.5", "0"],
         ),
         ({"type": "string"}, [None]),
     ],
@@ -11006,7 +10988,7 @@ def test_negative_query_array_with_items_the_validator_cannot_load(ctx):
     # A value JSON cannot hold, such as YAML `!!binary`, keeps the validator from loading, so every negative ships.
     schema = {"type": "array", "items": {"type": "string", "x-raw": b"\x00"}}
     operation = build_operation(ctx, parameters=[ctx.openapi.parameter("query", "ids", schema)], method="get")
-    assert targeted_values(operation, GenerationMode.NEGATIVE, "query", "ids") == [[], "AAA", "null", "false"]
+    assert targeted_values(operation, GenerationMode.NEGATIVE, "query", "ids") == [[], "AAA", "null", "false", "0"]
 
 
 def test_content_type_header_parameter_pinned_to_the_body_media_type_when_its_schema_cannot_judge(ctx):
@@ -11529,11 +11511,11 @@ def test_no_empty_object_item_negative_for_an_optional_query_array(ctx, version,
     )
     assert targeted_values(operation, GenerationMode.NEGATIVE, "query", "q") == [
         [["null", "null"]],
-        ["0"],
         "AAA",
         "null",
         "true",
         "0.5",
+        "0",
     ]
 
 
@@ -11551,6 +11533,7 @@ def test_negative_query_value_for_a_type_union(ctx):
         ["null", "null"],
         "AAA",
         "null",
+        "0.5",
     ]
 
 
@@ -11636,6 +11619,7 @@ def test_positive_query_values_for_a_parameter_accepting_anything(ctx):
         "AAA",
         "null",
         "true",
+        "0.5",
     ]
 
 
