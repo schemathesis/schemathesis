@@ -1868,6 +1868,29 @@ def test_invalid_format_header_avoids_excluded_characters_after_body(ctx):
 
 
 @pytest.mark.parametrize(
+    ("schema", "excluded", "kept"),
+    [({"enum": ["a,b", "c"]}, ",", "c"), ({"type": "integer", "enum": [0, 7]}, "0", "7")],
+    ids=["separator", "digit"],
+)
+@pytest.mark.parametrize("required", [True, False], ids=["required", "optional"])
+def test_header_values_avoid_excluded_characters(ctx, schema, excluded, kept, required):
+    operation = ctx.openapi.load_operation(
+        "POST /foo",
+        {
+            "parameters": [ctx.openapi.parameter("header", "X-Tag", schema, required=required)],
+            "requestBody": ctx.openapi.request_body({"type": "integer"}),
+            "responses": DEFAULT_RESPONSES,
+        },
+        config=SchemathesisConfig.from_dict({"generation": {"exclude-header-characters": excluded}}),
+    )
+    headers = [
+        case.headers["X-Tag"] for case in iter_cases(operation, *GenerationMode) if "X-Tag" in (case.headers or {})
+    ]
+    assert kept in headers
+    assert [value for value in headers if excluded in value] == []
+
+
+@pytest.mark.parametrize(
     "modes",
     [[GenerationMode.NEGATIVE], [GenerationMode.POSITIVE, GenerationMode.NEGATIVE]],
     ids=["negative", "mixed"],

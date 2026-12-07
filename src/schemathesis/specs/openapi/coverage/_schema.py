@@ -571,7 +571,12 @@ class CoverageContext:
         # Also shared: which references name a schema that points nowhere, answered once per document.
         self._leaf_reference_cache: dict[str, bool] = _leaf_reference_cache if _leaf_reference_cache is not None else {}
         self.allow_extra_parameters = allow_extra_parameters
-        self.wire = WireSemantics(location=location, media_type=media_type, is_required=is_required)
+        self.wire = WireSemantics(
+            location=location,
+            media_type=media_type,
+            is_required=is_required,
+            excluded_characters=self.alphabet.exclude_characters if location == ParameterLocation.HEADER else "",
+        )
         self.session = session if session is not None else DEFAULT_GENERATION_SESSION
         # How deep the walk is inside each reference, shared with every context derived from this one.
         self.expanding = expanding if expanding is not None else {}

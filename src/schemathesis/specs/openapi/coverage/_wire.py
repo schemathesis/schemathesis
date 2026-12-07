@@ -73,6 +73,8 @@ class WireSemantics:
     location: ParameterLocation
     media_type: tuple[str, str] | None
     is_required: bool
+    # Characters the user excluded from header values.
+    excluded_characters: str = ""
 
     def representable(self, value: Any, *, declared: bool = False) -> bool:
         """Whether this location can carry the value.
@@ -81,12 +83,22 @@ class WireSemantics:
         """
         if self.location in HEADER_LOCATIONS:
             if isinstance(value, str):
-                return not value or (is_latin_1_encodable(value) and not has_invalid_characters("A", value))
-            # Containers travel as joined keys and items, so each must fit a header.
+                return not value or (
+                    is_latin_1_encodable(value)
+                    and not has_invalid_characters("A", value)
+                    and not any(character in value for character in self.excluded_characters)
+                )
+            if value is None or isinstance(value, (bool, int, float)):
+                return self.representable(to_wire_string(value))
+            # Containers travel as keys and items joined by commas, so each piece and the comma must fit a header.
             if isinstance(value, list):
-                return all(self.representable(item) for item in value)
+                return (len(value) < 2 or "," not in self.excluded_characters) and all(
+                    self.representable(item) for item in value
+                )
             if isinstance(value, dict):
-                return all(self.representable(key) and self.representable(item) for key, item in value.items())
+                return (not value or "," not in self.excluded_characters) and all(
+                    self.representable(key) and self.representable(item) for key, item in value.items()
+                )
             return True
         elif self.location == "path":
             if declared and isinstance(value, str):
