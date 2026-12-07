@@ -833,7 +833,16 @@ def _first_positive_value(
     context = _coverage_context(
         run, schema, location, [GenerationMode.POSITIVE], is_required=is_required, media_type=media_type
     )
-    return next(cover_schema_iter(context, schema), None)
+    return next(_carried_values(context, cover_schema_iter(context, schema)), None)
+
+
+def _carried_values(
+    context: CoverageContext, values: Generator[GeneratedValue, None, None]
+) -> Generator[GeneratedValue, None, None]:
+    """Header values without characters the user excluded; other locations as they are."""
+    if context.location != ParameterLocation.HEADER:
+        return values
+    return (value for value in values if context.wire.representable(value.value))
 
 
 def _reject_malformed_definition(
@@ -911,17 +920,15 @@ def _seed_parameters(run: CoverageRun) -> None:
         pool_value = correlated.get((location, name))
         if pool_value is not None:
             schema = _with_captured_value_first(schema, pool_value, validator_cls)
-        gen = cover_schema_iter(
-            _coverage_context(
-                run,
-                schema,
-                location,
-                generation_modes,
-                is_required=parameter.is_required,
-                media_type=_json_media_type(parameter),
-            ),
+        context = _coverage_context(
+            run,
             schema,
+            location,
+            generation_modes,
+            is_required=parameter.is_required,
+            media_type=_json_media_type(parameter),
         )
+        gen = _carried_values(context, cover_schema_iter(context, schema))
         if parameter.wire_bounds:
             gen = _drop_negatives_the_schema_admits(gen, parameter.without_wire_bounds(schema), validator_cls)
         value = next(gen, NOT_SET)
