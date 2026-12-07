@@ -1605,6 +1605,9 @@ def _merge_all_of(schema: JsonSchemaObject, *, judge_inherited_names: bool = Fal
     ):
         # Beside `prefixItems`, `items` skips the prefix positions, which a branch with another prefix still judges.
         return None
+    if any(key in branch for branch in folded_branches[1:] for key in ("unevaluatedProperties", "unevaluatedItems")):
+        # Inside a branch, these see only what that branch evaluates, not the names or items its siblings declare.
+        return None
     contains_bounds = {
         (branch.get("minContains", 1), branch.get("maxContains")) for branch in folded_branches if "contains" in branch
     }

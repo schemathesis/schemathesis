@@ -208,3 +208,31 @@ def test_generated_body_values_match_their_mode_from_metaschema(validator_cls, m
         reject()
     clear_all()
     assert_sound(schema, data.draw(st.sampled_from(list(GenerationMode))), validator_cls)
+
+
+@pytest.mark.parametrize(
+    ("validator_cls", "schema"),
+    [
+        (
+            DRAFT2020,
+            {"allOf": [{"type": "object", "properties": {"a": {"type": "integer"}}}, {"unevaluatedProperties": False}]},
+        ),
+        (
+            DRAFT2020,
+            {"type": "object", "properties": {"a": {"type": "integer"}}, "allOf": [{"unevaluatedProperties": False}]},
+        ),
+        (
+            DRAFT2020,
+            {"allOf": [{"type": "array", "items": {"type": "integer"}, "minItems": 1}, {"unevaluatedItems": False}]},
+        ),
+    ],
+    ids=[
+        "unevaluated-properties-in-branch",
+        "unevaluated-properties-beside-outer-properties",
+        "unevaluated-items-in-branch",
+    ],
+)
+@pytest.mark.parametrize("mode", list(GenerationMode), ids=[mode.value for mode in GenerationMode])
+def test_all_of_with_keywords_judged_per_branch(validator_cls, schema, mode):
+    clear_all()
+    assert_sound(schema, mode, validator_cls)
