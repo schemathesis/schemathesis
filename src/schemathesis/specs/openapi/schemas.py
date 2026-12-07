@@ -755,6 +755,38 @@ class OpenApiSchema(BaseSchema):
         return operation.definition.raw.get("tags")
 
     @override
+    def get_filter_tags(self, operation: APIOperation) -> list[str] | None:
+        tags = self.get_tags(operation)
+        if not tags or not self.tag_ancestors:
+            return tags
+        expanded = dict.fromkeys(tags)
+        for tag in tags:
+            expanded.update(dict.fromkeys(self.tag_ancestors.get(tag, ())))
+        return list(expanded)
+
+    @cached_property
+    def tag_ancestors(self) -> dict[str, list[str]]:
+        """Open API 3.2 tag hierarchy: each tag with a `parent` -> its ancestors, nearest first."""
+        tags = self.raw_schema.get("tags")
+        if parse_spec_version(self._spec_version) < _V3_2 or not isinstance(tags, list):
+            return {}
+        parents = {
+            tag["name"]: tag["parent"]
+            for tag in tags
+            if isinstance(tag, dict) and isinstance(tag.get("name"), str) and isinstance(tag.get("parent"), str)
+        }
+        ancestors: dict[str, list[str]] = {}
+        for name in parents:
+            chain: list[str] = []
+            parent = parents.get(name)
+            # `parent` chains may form a cycle despite the spec forbidding it.
+            while parent is not None and parent != name and parent not in chain:
+                chain.append(parent)
+                parent = parents.get(parent)
+            ancestors[name] = chain
+        return ancestors
+
+    @override
     def get_operation_id(self, operation: APIOperation) -> str | None:
         return operation.definition.raw.get("operationId")
 

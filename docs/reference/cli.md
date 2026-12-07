@@ -304,7 +304,7 @@ Schemathesis provides various ways to filter which operations are tested. `TYPE`
 
     **Type**: `String (multiple allowed)`  
 
-    Include or exclude operations by exact match on path, method, name, tag, or operation-id.
+    Include or exclude operations by exact match on path, method, name, tag, or operation-id. A tag also matches its descendant tags declared with the Open API 3.2 `parent` field.
 
     ```console
     $ st run openapi.yaml --include-tag users
