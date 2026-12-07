@@ -4344,7 +4344,17 @@ def _negative_format(
     # Draws can be slow, so cache by shape; the same shape recurs across operations.
     try:
         shape = {k: v for k, v in without_format.items() if k not in _UNDRAWN_KEYWORDS and not k.startswith("x-")}
-        cache_key = ("negative_format", ctx.schema_key(shape), format, validator_cls)
+        cache_key = (
+            "negative_format",
+            ctx.schema_key(shape),
+            format,
+            validator_cls,
+            ctx.session.token_for(ctx.custom_formats),
+            ctx.session.token_for(ctx.update_pattern),
+            ctx.alphabet,
+            ctx.location,
+            ctx.media_type,
+        )
     except (TypeError, ValueError):
         cache_key = None
     if cache_key is not None:

@@ -15,6 +15,7 @@
 - `null` sent as text in form fields declared through `allOf`.
 - Lost `deepObject` fields in urlencoded bodies whose schema uses `allOf`.
 - Form bodies ignoring their schema when the media type has parameters like `charset`.
+- Excluded header characters in coverage phase invalid `format` header values.
 
 ## [4.35.2](https://github.com/schemathesis/schemathesis/compare/v4.35.1...v4.35.2) - 2026-12-07
 

@@ -1846,6 +1846,27 @@ def test_header_and_cookie_values_avoid_excluded_characters(ctx):
                 assert not set(str(value)) & {"a", "0"}, f"{case.meta.phase.data.description}: {name}={value!r}"
 
 
+def test_invalid_format_header_avoids_excluded_characters_after_body(ctx):
+    schema = {"type": "string", "format": "date", "minLength": 3}
+    operation = ctx.openapi.load_operation(
+        "POST /foo",
+        {
+            "parameters": [ctx.openapi.parameter("header", "X-Date", schema)],
+            "requestBody": ctx.openapi.request_body(schema),
+            "responses": DEFAULT_RESPONSES,
+        },
+        config=SchemathesisConfig.from_dict({"generation": {"exclude-header-characters": "0"}}),
+    )
+    headers = [
+        case.headers["X-Date"]
+        for case in iter_cases(operation, GenerationMode.NEGATIVE)
+        if case.meta.phase.data.scenario == CoverageScenario.INVALID_FORMAT
+        and case.meta.phase.data.parameter_location == ParameterLocation.HEADER
+    ]
+    assert len(headers) == 1
+    assert "0" not in headers[0], headers
+
+
 @pytest.mark.parametrize(
     "modes",
     [[GenerationMode.NEGATIVE], [GenerationMode.POSITIVE, GenerationMode.NEGATIVE]],
