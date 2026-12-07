@@ -909,12 +909,17 @@ def test_missing_test_data_for_graphql(ctx, cli, snapshot_cli):
     )
 
 
-@pytest.mark.parametrize("code", ["UNAUTHENTICATED", "FORBIDDEN"])
-def test_missing_auth_for_graphql(ctx, cli, snapshot_cli, code):
-    # GraphQL servers report a missing login in `errors` of a 200 response.
+@pytest.mark.parametrize(
+    ("code", "status_code"),
+    [("UNAUTHENTICATED", 200), ("FORBIDDEN", 200), ("UNAUTHENTICATED", 401)],
+    ids=["UNAUTHENTICATED", "FORBIDDEN", "http-401"],
+)
+def test_missing_auth_for_graphql(ctx, cli, snapshot_cli, code, status_code):
+    # GraphQL servers report a missing login in `errors` of a 200 response, some also with an HTTP 401.
     sdl = ctx.graphql.write_sdl(GRAPHQL_SDL)
     api = ctx.graphql.apps.canned_response(
-        {"data": None, "errors": [{"message": "Not authenticated", "path": ["getBook"], "extensions": {"code": code}}]}
+        {"data": None, "errors": [{"message": "Not authenticated", "path": ["getBook"], "extensions": {"code": code}}]},
+        status_code=status_code,
     )
 
     assert cli.run(str(sdl), f"--url={api.schema_url}", "--max-examples=5", "--phases=fuzzing") == snapshot_cli
