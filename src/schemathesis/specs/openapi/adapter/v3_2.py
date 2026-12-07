@@ -1,9 +1,11 @@
 from functools import partial
 
-from schemathesis.specs.openapi.adapter import responses, validators
+from schemathesis.specs.openapi.adapter import responses, security, validators
 from schemathesis.specs.openapi.adapter.protocol import (
     ExtractRawResponseSchema,
     ExtractSchemaForMediaType,
+    ExtractSecurityDefinitions,
+    ExtractSecurityParameters,
     ValidateSchema,
 )
 from schemathesis.specs.openapi.adapter.v3_1 import (
@@ -12,8 +14,6 @@ from schemathesis.specs.openapi.adapter.v3_1 import (
     examples_container_keyword,
     extract_header_schema,
     extract_parameter_schema,
-    extract_security_definitions,
-    extract_security_parameters,
     get_base_path,
     get_base_url,
     get_default_media_types,
@@ -48,6 +48,9 @@ extract_stream_schema: ExtractSchemaForMediaType = partial(
     merge_ref_siblings=True,
 )
 validate_schema: ValidateSchema = validators.validate_v3_2
+# Open API 3.2 security requirements may name a scheme by URI reference
+extract_security_parameters: ExtractSecurityParameters = security.extract_security_parameters_v3_2
+extract_security_definitions: ExtractSecurityDefinitions = security.extract_security_definitions_v3_2
 
 __all__ = [
     "build_path_parameter",
