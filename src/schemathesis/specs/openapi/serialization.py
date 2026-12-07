@@ -216,8 +216,11 @@ def _serialize_querystring_other_media_type(name: str, media_type: str) -> Calla
 
 
 def _build_urlencoded_serializer(media_type_object: Any) -> Callable[[Generated], Generated]:
+    # The adapter package imports this module while it initializes.
+    from schemathesis.specs.openapi.adapter.parameters import collect_object_properties
+
     schema = media_type_object.get("schema", {}) if isinstance(media_type_object, Mapping) else {}
-    properties = maybe_resolve_bundled(schema).get("properties", {}) if isinstance(schema, dict) else {}
+    properties = collect_object_properties(maybe_resolve_bundled(schema))[0] if isinstance(schema, dict) else {}
     encoding = media_type_object.get("encoding", {}) if isinstance(media_type_object, Mapping) else {}
     definitions = []
     if isinstance(properties, Mapping):

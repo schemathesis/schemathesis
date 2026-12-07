@@ -672,6 +672,38 @@ def test_urlencoded_body_with_media_type_parameters(ctx, declared_media_type):
     assert sorted(prepared.body.split("&")) == ["b=true", "x=1"]
 
 
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"type": "object", "properties": {"o": {"type": "object"}}},
+        {"allOf": [{"type": "object", "properties": {"o": {"type": "object"}}}]},
+        {"allOf": [{"$ref": "#/components/schemas/Form"}]},
+    ],
+    ids=["properties", "all-of", "all-of-ref"],
+)
+def test_urlencoded_body_follows_property_encoding(ctx, schema):
+    operation = ctx.openapi.load_operation(
+        "POST /form",
+        {
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/x-www-form-urlencoded": {
+                        "schema": schema,
+                        "encoding": {"o": {"style": "deepObject"}},
+                    }
+                },
+            },
+        },
+        components={"schemas": {"Form": {"type": "object", "properties": {"o": {"type": "object"}}}}},
+    )
+    [case] = generate_many(operation.as_strategy(), 1)
+    case.body = {"o": {"x": 1}}
+    kwargs = case.as_transport_kwargs(base_url="http://127.0.0.1:1")
+    prepared = requests.Request(kwargs["method"], kwargs["url"], data=kwargs["data"]).prepare()
+    assert prepared.body == "o%5Bx%5D=1"
+
+
 @pytest.mark.parametrize("media_type", JSON_MEDIA_TYPES)
 def test_querystring_json_serialization_is_sent_as_raw_query(ctx, media_type):
     # Example from OAS 3.2: {"numbers":[1,2],"flag":null}
