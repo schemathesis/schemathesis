@@ -172,6 +172,14 @@ def is_form_urlencoded(value: str | None) -> bool:
         return False
 
 
+def is_form(value: str) -> bool:
+    """Detect ``application/x-www-form-urlencoded`` or ``multipart/form-data``, with any parameters."""
+    try:
+        return is_form_parts(parse(value))
+    except MalformedMediaType:
+        return False
+
+
 def is_multipart(value: str | None) -> bool:
     if value is None:
         return False

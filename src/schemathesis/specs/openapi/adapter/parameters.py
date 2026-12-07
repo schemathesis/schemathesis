@@ -1748,7 +1748,7 @@ class OpenApiBody(OpenApiComponent):
     def _build_schema(self, *, optimize: bool) -> JsonSchema:
         def build() -> JsonSchema:
             schema = super(OpenApiBody, self)._build_schema(optimize=optimize)
-            return _without_null_fields(schema) if self.media_type in FORM_MEDIA_TYPES else schema
+            return _without_null_fields(schema) if media_types.is_form(self.media_type) else schema
 
         return self._shared(("generation", optimize), build)
 
@@ -1783,7 +1783,7 @@ class OpenApiBody(OpenApiComponent):
         return self.schema_cache.get_or_build(key, build)
 
     def _get_default_type(self) -> str | None:
-        return "object" if self.media_type in FORM_MEDIA_TYPES else None
+        return "object" if media_types.is_form(self.media_type) else None
 
     @property
     def resolved_schema(self) -> dict[str, Any] | None:

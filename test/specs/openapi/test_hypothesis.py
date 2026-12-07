@@ -2631,7 +2631,11 @@ def test_optional_form_data(ctx):
         case.call()
 
 
-@pytest.mark.parametrize("media_type", ["application/x-www-form-urlencoded", "multipart/form-data"])
+@pytest.mark.parametrize(
+    "media_type",
+    ["application/x-www-form-urlencoded", "application/x-www-form-urlencoded; charset=utf-8", "multipart/form-data"],
+    ids=["urlencoded", "urlencoded-with-parameters", "multipart"],
+)
 @pytest.mark.parametrize(
     ("version", "body"),
     [
@@ -2663,6 +2667,24 @@ def test_positive_form_fields_are_never_null(ctx, media_type, version, body):
     bodies = [case.body for case in generate_many(operation.as_strategy(), 10)]
     assert [body for body in bodies if "a" in body and body["a"] is None] == []
     assert any("a" in body for body in bodies)
+
+
+@pytest.mark.parametrize(
+    "media_type",
+    ["application/x-www-form-urlencoded", "application/x-www-form-urlencoded; charset=utf-8", "multipart/form-data"],
+    ids=["urlencoded", "urlencoded-with-parameters", "multipart"],
+)
+@pytest.mark.parametrize(
+    "body",
+    [{"properties": {"a": {"type": "integer"}}}, True],
+    ids=["untyped", "boolean"],
+)
+def test_positive_form_bodies_without_type_are_objects(ctx, media_type, body):
+    operation = ctx.openapi.load_operation(
+        "POST /form", {"requestBody": ctx.openapi.request_body(body, media_type=media_type)}
+    )
+    bodies = [case.body for case in generate_many(operation.as_strategy(), 10)]
+    assert [body for body in bodies if not isinstance(body, dict)] == []
 
 
 @pytest.mark.parametrize(
