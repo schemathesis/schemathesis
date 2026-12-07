@@ -12,6 +12,7 @@
 - False negative `negative_data_rejection` for `text/plain` bodies violating their schema, e.g. `maxLength`.
 - False negative `positive_data_acceptance` for parameters whose schema references a component alias.
 - Single values sent for optional form array properties with `encoding`.
+- `null` sent as text in form fields declared through `allOf`.
 
 ## [4.35.2](https://github.com/schemathesis/schemathesis/compare/v4.35.1...v4.35.2) - 2026-12-07
 
