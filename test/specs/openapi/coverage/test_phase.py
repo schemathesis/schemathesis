@@ -1509,9 +1509,6 @@ def test_mixed_type_keyword(ctx):
         schema,
         [
             {
-                "query": {"key": ["0", "0"]},
-            },
-            {
                 "query": {"key": [["null", "null"]]},
             },
             {
@@ -2852,15 +2849,14 @@ def test_path_parameters_without_negative_values(ctx, parameter_schema):
 
 
 def test_query_without_constraints_negative(ctx):
-    # When there are no constraints, then we can't generate negative values as everything will match the previous
-    # schema, only omitting or duplicating the parameter
+    # Every value, repeated ones included, matches an unconstrained schema, so only omitting the parameter is negative
     schema = build_schema(
         ctx,
         [
             ctx.openapi.parameter("query", "q", {}),
         ],
     )
-    assert_negative_coverage(schema, [{}, {"query": {"q": ["null", "null"]}}])
+    assert_negative_coverage(schema, [{}])
 
 
 @pytest.mark.parametrize(
@@ -2886,7 +2882,6 @@ def test_query_without_constraints_negative(ctx):
             {"type": "array", "items": {"type": "string"}},
             False,
             [
-                "http://127.0.0.1/foo?q=0&q=0",
                 "http://127.0.0.1/foo?q=AAA",
                 "http://127.0.0.1/foo?q=null",
                 "http://127.0.0.1/foo?q=true",
@@ -2897,7 +2892,6 @@ def test_query_without_constraints_negative(ctx):
             {"type": "array", "items": {"type": "string", "pattern": "^[0-9]{3,5}$"}},
             False,
             [
-                "http://127.0.0.1/foo?q=0&q=0",
                 "http://127.0.0.1/foo?q=",
                 "http://127.0.0.1/foo?q=null&q=null",
                 "http://127.0.0.1/foo?q=0",
@@ -2912,7 +2906,6 @@ def test_query_without_constraints_negative(ctx):
             True,
             [
                 "http://127.0.0.1/foo",
-                "http://127.0.0.1/foo?q=0&q=0",
                 "http://127.0.0.1/foo?q=",
                 "http://127.0.0.1/foo?q=null&q=null",
                 "http://127.0.0.1/foo?q=0",
@@ -8970,6 +8963,25 @@ def test_querystring_parameter_is_not_duplicated(ctx):
         for case in collect_cases(operation, GenerationMode.NEGATIVE, generate_duplicate_query_parameters=True)
         if case.meta.phase.data.scenario == CoverageScenario.DUPLICATE_PARAMETER
     ] == []
+
+
+def test_no_duplicate_case_for_array_query_parameters(ctx):
+    # A repeated key is how an exploded array travels, so repeating it sends a valid array.
+    operation = build_operation(
+        ctx,
+        [
+            ctx.openapi.parameter("query", "ids", {"type": "array", "items": {"pattern": "^[0-9]{3,5}$"}}),
+            ctx.openapi.parameter("query", "name", {"type": "string"}),
+        ],
+    )
+    duplicated = []
+
+    def test(case):
+        if case.meta.phase.data.scenario == CoverageScenario.DUPLICATE_PARAMETER:
+            duplicated.append(case.meta.phase.data.parameter)
+
+    run_test(operation, test, generate_duplicate_query_parameters=True)
+    assert duplicated == ["name"]
 
 
 @pytest.mark.parametrize(

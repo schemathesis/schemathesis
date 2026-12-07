@@ -66,7 +66,7 @@ from schemathesis.specs.openapi.coverage._schema import (
 from schemathesis.specs.openapi.coverage._wire import stringify_value
 from schemathesis.specs.openapi.error_feedback import apply_adjustments
 from schemathesis.specs.openapi.formats import alphabet_for
-from schemathesis.specs.openapi.utils import declared_methods
+from schemathesis.specs.openapi.utils import declared_methods, parameter_types
 from schemathesis.transport.prepare import prepare_path
 from schemathesis.transport.serialization import Binary, quote_generated
 
@@ -1364,6 +1364,9 @@ def _duplicate_query(run: CoverageRun, generate_duplicate_query_parameters: bool
             if parameter.definition.get("in") == "querystring":
                 # Duplicate parameter semantics don't apply to querystring parameters;
                 # they use content-based serialization, not individual key-value pairs.
+                continue
+            if "array" in parameter_types(parameter.validation_schema):
+                # A repeated key is how an exploded array travels, so a repeated value is a valid array.
                 continue
             instant = Instant()
             # Could be absent if value schema can't be negated
