@@ -1594,13 +1594,36 @@ def _without_null_fields(schema: JsonSchema) -> JsonSchema:
     if not isinstance(schema, dict):
         return schema
     bundled = schema.get(BUNDLE_STORAGE_KEY)
+    if not isinstance(bundled, dict):
+        return _without_null_properties(schema, None, set())
+    bundled = dict(bundled)
+    return {**_without_null_properties(schema, bundled, set()), BUNDLE_STORAGE_KEY: bundled}
+
+
+def _without_null_properties(
+    schema: JsonSchemaObject, bundled: dict[str, JsonSchema] | None, visited: set[str]
+) -> JsonSchemaObject:
+    """`schema` and its `allOf` branches without `null` in their properties; referenced branches change in `bundled`."""
     name = bundled_name(schema.get("$ref"))
-    if name is not None and isinstance(bundled, dict) and isinstance(bundled.get(name), dict):
-        return {**schema, BUNDLE_STORAGE_KEY: {**bundled, name: _without_null_fields(bundled[name])}}
-    properties = schema.get("properties")
-    if not isinstance(properties, dict):
+    if name is not None and bundled is not None:
+        target = bundled.get(name)
+        if isinstance(target, dict) and name not in visited:
+            visited.add(name)
+            bundled[name] = _without_null_properties(target, bundled, visited)
         return schema
-    return {**schema, "properties": {field: _without_null(subschema) for field, subschema in properties.items()}}
+    properties = schema.get("properties")
+    if isinstance(properties, dict):
+        schema = {**schema, "properties": {field: _without_null(subschema) for field, subschema in properties.items()}}
+    branches = schema.get("allOf")
+    if isinstance(branches, list):
+        schema = {
+            **schema,
+            "allOf": [
+                _without_null_properties(branch, bundled, visited) if isinstance(branch, dict) else branch
+                for branch in branches
+            ],
+        }
+    return schema
 
 
 def _without_null(schema: JsonSchema) -> JsonSchema:

@@ -2641,8 +2641,10 @@ def test_optional_form_data(ctx):
         ("3.1.0", {"type": "object", "properties": {"a": {"enum": ["x", None]}}}),
         ("3.1.0", {"$ref": "#/components/schemas/Form"}),
         ("3.1.0", {"type": "object", "properties": {"a": {"type": ["string", "null"]}, "b": True}}),
+        ("3.1.0", {"allOf": [{"type": "object", "properties": {"a": {"type": ["string", "null"]}}}]}),
+        ("3.1.0", {"allOf": [{"$ref": "#/components/schemas/Form"}, {"type": "object"}]}),
     ],
-    ids=["any-of", "type-list", "nullable", "enum", "ref", "boolean-sibling"],
+    ids=["any-of", "type-list", "nullable", "enum", "ref", "boolean-sibling", "all-of", "all-of-ref"],
 )
 def test_positive_form_fields_are_never_null(ctx, media_type, version, body):
     # A form field has no spelling for null: the text "null" is a string.
