@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, cast
 from schemathesis import auths
 from schemathesis.core.result import Ok
 from schemathesis.specs.openapi.adapter.references import maybe_resolve_with_resolver
-from schemathesis.specs.openapi.adapter.security import get_security_requirements
+from schemathesis.specs.openapi.adapter.security import get_security_requirements, is_deprecated_scheme
 from schemathesis.specs.openapi.auth_flow.models import AuthFlowSpec
 from schemathesis.specs.openapi.auth_flow.vocabulary import is_credential, is_secret
 
@@ -117,6 +117,7 @@ def _target_scheme(schema: OpenApiSchema, login: APIOperation) -> str | None:
     # Login operations produce the token rather than consume it, so they rarely declare the target scheme.
     if not candidates:
         candidates = list(available)
+    candidates = [name for name in candidates if not is_deprecated_scheme(available[name])] or candidates
     bearer = [
         name
         for name in candidates
