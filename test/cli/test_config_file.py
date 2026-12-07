@@ -293,6 +293,15 @@ def test_cli_check_selection_re_enables_check_disabled_in_config(
     )
 
 
+def test_cli_phases_re_enable_phase_disabled_in_config(ctx, cli, tmp_path, monkeypatch):
+    api = ctx.openapi.apps.failure()
+    (tmp_path / "schemathesis.toml").write_text("[phases]\nenabled = false\n")
+    monkeypatch.chdir(tmp_path)
+
+    cli.run_and_assert(api.schema_url, "--max-examples=1", exit_code=ExitCode.INTERRUPTED)
+    cli.run_and_assert(api.schema_url, "--max-examples=1", "--phases=fuzzing", exit_code=ExitCode.TESTS_FAILED)
+
+
 def test_continue_on_failure_from_config(cli, ctx):
     api = ctx.openapi.apps.multiple_failures()
 

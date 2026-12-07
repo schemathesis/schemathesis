@@ -414,7 +414,7 @@ class PhasesConfig(DiffBase):
         for phase in phases:
             if phase not in known:
                 raise ConfigError.from_invalid_value(section="[phases]", name="phases", value=phase, valid=known)
-        self.examples.enabled = "examples" in phases
-        self.coverage.enabled = "coverage" in phases
-        self.fuzzing.enabled = "fuzzing" in phases
-        self.stateful.enabled = "stateful" in phases
+        for name in known:
+            phase_config = self.get_by_name(name=name)
+            phase_config.enabled = name in phases
+            phase_config._mark_source_keys(("enabled",))

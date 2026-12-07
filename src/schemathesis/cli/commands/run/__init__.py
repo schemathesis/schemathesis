@@ -290,7 +290,8 @@ def run(
         validate_baseline_flags(config.projects.get_default().baseline, update=baseline_update, prune=baseline_prune)
 
     filter_set = build_filter_set(ctx.params)
-    config.projects.override.phases.update(phases=phases)
+    if ctx.get_parameter_source("phases") is not ParameterSource.DEFAULT:
+        config.projects.override.phases.update(phases=phases)
     config.projects.override.checks.update(
         included_check_names=included_check_names,
         excluded_check_names=excluded_check_names,
