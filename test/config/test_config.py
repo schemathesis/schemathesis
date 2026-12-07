@@ -523,6 +523,7 @@ CONFIGS = {
     "dictionaries.object_override_passthrough": """
         [parameters]
         "query.filter" = { kind = "active", limit = 10 }
+        "query.sort" = { field = "name" }
     """,
     "dictionaries.parameter_specific_binding": """
         [dictionaries.ids]
