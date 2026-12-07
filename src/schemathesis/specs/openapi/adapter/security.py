@@ -177,8 +177,9 @@ class OpenApiSecurity:
             providers_to_apply = []
             can_satisfy = True
 
-            for scheme_name in requirement:
-                if scheme_name not in configured_schemes or scheme_name not in security_definitions:
+            for key in requirement:
+                scheme_name = self._configured_scheme_name(key, configured_schemes)
+                if scheme_name is None:
                     can_satisfy = False
                     break
 
@@ -195,6 +196,19 @@ class OpenApiSecurity:
                 return True
 
         return False
+
+    def _configured_scheme_name(self, key: str, configured_schemes: Mapping[str, object]) -> str | None:
+        """Name the credentials for requirement `key` are configured under: the key, or the component it references."""
+        definitions = self.security_definitions
+        definition = definitions.get(key)
+        if definition is None:
+            return None
+        if key in configured_schemes:
+            return key
+        return next(
+            (name for name, candidate in definitions.items() if candidate is definition and name in configured_schemes),
+            None,
+        )
 
     def unused_credentials(
         self,
@@ -295,7 +309,12 @@ def extract_security_parameters_v3(
     operation: Mapping[str, Any],
     resolver: Resolver,
 ) -> Iterator[SecurityParameter]:
-    defined = extract_security_definitions_v3(schema, resolver)
+    return _iter_security_parameters_v3(schema, operation, extract_security_definitions_v3(schema, resolver))
+
+
+def _iter_security_parameters_v3(
+    schema: Mapping[str, Any], operation: Mapping[str, Any], defined: Mapping[str, Any]
+) -> Iterator[SecurityParameter]:
     unconditional = get_unconditional_security_schemes(schema, operation)
 
     for key in get_security_requirements(schema, operation):
@@ -419,6 +438,53 @@ def extract_security_definitions_v3(schema: Mapping[str, Any], resolver: Resolve
     ensure_object(security_schemes, "`components.securitySchemes`")
     resolver, security_schemes = maybe_resolve_with_resolver(security_schemes, resolver)
     return {key: maybe_resolve_with_resolver(value, resolver)[1] for key, value in security_schemes.items()}
+
+
+class SecuritySchemes(Mapping[str, Mapping[str, Any]]):
+    """Component security schemes, plus schemes that a requirement names by URI reference."""
+
+    __slots__ = ("_components", "_resolver", "_referenced")
+
+    def __init__(self, components: Mapping[str, Mapping[str, Any]], resolver: Resolver) -> None:
+        self._components = components
+        self._resolver = resolver
+        self._referenced: dict[str, Mapping[str, Any] | None] = {}
+
+    def __getitem__(self, key: str) -> Mapping[str, Any]:
+        # A component name takes precedence over a URI reference spelled the same way
+        definition = self._components.get(key)
+        if definition is not None:
+            return definition
+        if key not in self._referenced:
+            self._referenced[key] = self._resolve(key)
+        definition = self._referenced[key]
+        if definition is None:
+            raise KeyError(key)
+        return definition
+
+    def _resolve(self, reference: str) -> Mapping[str, Any] | None:
+        try:
+            definition = maybe_resolve_with_resolver({"$ref": reference}, self._resolver)[1]
+        # A requirement key is arbitrary text: one that names no scheme is ignored, like an undefined name
+        except (SchemathesisError, ValueError):
+            return None
+        return definition if isinstance(definition.get("type"), str) else None
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._components)
+
+    def __len__(self) -> int:
+        return len(self._components)
+
+
+def extract_security_definitions_v3_2(schema: Mapping[str, Any], resolver: Resolver) -> Mapping[str, Any]:
+    return SecuritySchemes(extract_security_definitions_v3(schema, resolver), resolver)
+
+
+def extract_security_parameters_v3_2(
+    schema: Mapping[str, Any], operation: Mapping[str, Any], resolver: Resolver
+) -> Iterator[SecurityParameter]:
+    return _iter_security_parameters_v3(schema, operation, extract_security_definitions_v3_2(schema, resolver))
 
 
 def build_auth_provider(

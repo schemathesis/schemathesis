@@ -77,6 +77,77 @@ def test_security_scheme_ref_chain(ctx, tmp_path, components, files):
         assert "X-Key" in case.headers
 
 
+@pytest.mark.parametrize(
+    ("key", "security_schemes", "expected"),
+    [
+        (
+            "#/components/securitySchemes/ApiKey",
+            {"ApiKey": {"type": "apiKey", "in": "header", "name": "X-Key"}},
+            {"X-Key"},
+        ),
+        ("scheme.json", {}, {"X-File"}),
+        ("scheme.json", {"scheme.json": {"type": "apiKey", "in": "header", "name": "X-Component"}}, {"X-Component"}),
+        ("#/components/securitySchemes/Missing", {}, set()),
+        ("#/info", {}, set()),
+        ("http://[invalid", {}, set()),
+    ],
+    ids=["same-document", "other-document", "component-name-first", "missing", "not-a-scheme", "invalid-uri"],
+)
+def test_security_requirement_names_scheme_by_uri(ctx, tmp_path, key, security_schemes, expected):
+    raw_schema = ctx.openapi.build_schema(
+        {"/items": {"get": {}}},
+        version="3.2.0",
+        components={"securitySchemes": security_schemes},
+        security=[{key: []}],
+    )
+    (tmp_path / "scheme.json").write_text(json.dumps({"type": "apiKey", "in": "header", "name": "X-File"}))
+    (tmp_path / "openapi.json").write_text(json.dumps(raw_schema))
+    schema = schemathesis.openapi.from_path(str(tmp_path / "openapi.json"))
+
+    @run_given(case=schema["/items"]["GET"].as_strategy(), max_examples=5)
+    def test(case):
+        assert set(case.headers) == expected
+
+
+@pytest.mark.parametrize(
+    ("security_schemes", "auth", "preceding", "expected"),
+    [
+        (
+            {"ApiKey": {"type": "apiKey", "in": "header", "name": "X-Key"}},
+            {"ApiKey": {"api_key": "secret"}},
+            [],
+            {"X-Key": "secret"},
+        ),
+        (
+            {"OAuth": {"type": "oauth2", "flows": {}}},
+            {"OAuth": {"bearer": "token"}},
+            [],
+            {"Authorization": "Bearer token"},
+        ),
+        (
+            {"ApiKey": {"type": "apiKey", "in": "header", "name": "X-Key"}},
+            {"ApiKey": {"api_key": "secret"}},
+            [{"#/components/securitySchemes/Undefined": []}],
+            {"X-Key": "secret"},
+        ),
+    ],
+    ids=["api-key", "oauth2", "after-undefined-scheme"],
+)
+def test_configured_credentials_apply_to_scheme_named_by_uri(ctx, security_schemes, auth, preceding, expected):
+    [name] = security_schemes
+    schema = ctx.openapi.load_schema(
+        {"/items": {"get": {}}},
+        version="3.2.0",
+        components={"securitySchemes": security_schemes},
+        security=[*preceding, {f"#/components/securitySchemes/{name}": []}],
+    )
+    schema.config.auth = AuthConfig.from_dict({"openapi": auth})
+
+    @run_given(case=schema["/items"]["GET"].as_strategy(), max_examples=5)
+    def test(case):
+        assert case.headers == expected
+
+
 PARAMETER_NAME = "TestApiKey"
 SCHEMA_WITH_PARAMETER_AND_SECURITY_SCHEME = {
     "openapi": "3.0.2",
