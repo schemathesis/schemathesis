@@ -6468,6 +6468,32 @@ def test_positive_data_acceptance_skips_array_misread_by_splitting(
         assert positive_data_acceptance(check_context(), response, case) is None
 
 
+@pytest.mark.parametrize(
+    ("location", "schema", "value"),
+    [
+        ("path", {"type": "string", "maxLength": 10}, "abc"),
+        ("header", {"type": "string", "maxLength": 10}, "abc"),
+        ("path", {"type": "array", "items": {"type": "string"}, "maxItems": 3}, "a,b"),
+        ("path", {"type": "array", "items": {"type": "boolean"}}, "1,0"),
+    ],
+    ids=["path-string", "header-string", "path-array", "path-boolean-array"],
+)
+def test_positive_data_acceptance_reports_rejection_for_referenced_parameter(
+    ctx, response_factory, location, schema, value
+):
+    path = "/items/{id}" if location == "path" else "/items"
+    operation = ctx.openapi.load_operation(
+        f"GET {path}",
+        {"parameters": [ctx.openapi.parameter(location, "id", {"$ref": "#/components/schemas/Id"})]},
+        # An alias of another component stays a reference into the bundle.
+        components={"schemas": {"Id": {"$ref": "#/components/schemas/Value"}, "Value": schema}},
+    )
+    container = "path_parameters" if location == "path" else "headers"
+    case = operation.Case(**{container: {"id": value}}, _meta=build_metadata())
+    with pytest.raises(RejectedPositiveData):
+        positive_data_acceptance(check_context(), _opaque_rejection(response_factory), case)
+
+
 # An implicit flow has no token endpoint, so no operation is a credential grant.
 def test_positive_data_acceptance_reports_rejection_on_implicit_oauth_flow_operation(ctx, response_factory):
     operation = ctx.openapi.load_operation(
