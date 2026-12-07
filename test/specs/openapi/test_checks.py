@@ -4785,6 +4785,8 @@ def _validated_sequence(operation, response_factory, media_type, body):
         (type(failure), list(failure.instance_path), failure.message.partition("\n")[0])
         if isinstance(failure, JsonSchemaError)
         else (type(failure), (failure.lineno, failure.colno))
+        if isinstance(failure, MalformedJson)
+        else (type(failure), failure.message)
         for failure in failures
     ]
 
@@ -4947,6 +4949,75 @@ def test_response_schema_conformance_json_sequence_without_item_schema(
 ):
     operation = ctx.openapi.load_operation("GET /items", definition, version=version)
     assert _validated_sequence(operation, response_factory, media_type, '{"id":1}\n{"id":2}\n') == []
+
+
+MULTIPART_JSON_PART = '--b\r\nContent-Type: application/json\r\n\r\n{"id":%s}\r\n'
+
+
+@pytest.mark.parametrize(
+    ("content_type", "body", "expected"),
+    [
+        ("multipart/mixed; boundary=b", MULTIPART_JSON_PART % 1 + MULTIPART_JSON_PART % 2 + "--b--\r\n", []),
+        (
+            "multipart/mixed; boundary=b",
+            MULTIPART_JSON_PART % 1 + MULTIPART_JSON_PART % '"x"' + "--b--\r\n",
+            [(JsonSchemaError, [1, "id"], 'Item #1: "x" is not of type "integer"')],
+        ),
+        (
+            "multipart/mixed; boundary=b",
+            MULTIPART_JSON_PART % 1 + "--b\r\nContent-Type: application/yaml\r\n\r\nid: x\r\n--b--\r\n",
+            [(JsonSchemaError, [1, "id"], 'Item #1: "x" is not of type "integer"')],
+        ),
+        ("multipart/mixed; boundary=b", MULTIPART_JSON_PART % '"x"' + "--b\r\n\r\nhello\r\n--b--\r\n", []),
+        (
+            "multipart/mixed; boundary=b",
+            "--b\r\nContent-Type: multipart/mixed; boundary=c\r\n\r\n--c\r\n\r\nhello\r\n--c--\r\n--b--\r\n",
+            [],
+        ),
+        ("multipart/mixed; boundary=b", "--b--\r\n", []),
+        (
+            "multipart/mixed; boundary=b",
+            "hello",
+            [
+                (
+                    ContentDeserializationError,
+                    "Failed to deserialize response content:\n\n  Multipart body has no part delimited by boundary 'b'",
+                )
+            ],
+        ),
+        (
+            "multipart/mixed",
+            MULTIPART_JSON_PART % '"x"' + "--b--\r\n",
+            [
+                (
+                    ContentDeserializationError,
+                    "Failed to deserialize response content:\n\n  Multipart body has no boundary",
+                )
+            ],
+        ),
+    ],
+    ids=[
+        "json-valid",
+        "json-bad-part",
+        "yaml-bad-part",
+        "part-without-deserializer",
+        "nested-multipart",
+        "no-parts",
+        "no-delimiter",
+        "missing-boundary",
+    ],
+)
+def test_response_schema_conformance_multipart_mixed(ctx, response_factory, content_type, body, expected):
+    operation = ctx.openapi.load_operation(
+        "GET /items",
+        {
+            "responses": {
+                "200": {"description": "OK", "content": {"multipart/mixed": {"itemSchema": JSON_SEQUENCE_ITEM}}}
+            }
+        },
+        version="3.2.0",
+    )
+    assert _validated_sequence(operation, response_factory, content_type, body) == expected
 
 
 def test_response_schema_conformance_json_sequence_discriminator(ctx, response_factory):

@@ -286,9 +286,9 @@ class OpenApiResponse:
             self._sse_stream_validator = _SseValidator(schema, self.adapter.jsonschema_validator_cls)
         return self._sse_stream_validator
 
-    def describes_json_sequence(self, media_type: str) -> bool:
-        """Whether `media_type` is documented as a JSON Lines or JSON Text Sequence body with an `itemSchema`."""
-        if not media_types.is_json_sequence(media_type):
+    def describes_item_sequence(self, media_type: str) -> bool:
+        """Whether `media_type` is documented as a JSON Lines, JSON Text Sequence or multipart body with an `itemSchema`."""
+        if not (media_types.is_json_sequence(media_type) or media_types.is_positional_multipart(media_type)):
             return False
         media_type_object = _media_type_object(self.definition, media_type)
         return media_type_object is not None and "itemSchema" in media_type_object
@@ -708,7 +708,7 @@ def _media_type_schema(
             return item_schema
         if schema_covers_stream:
             return None
-    elif media_types.is_json_sequence(media_type):
+    elif media_types.is_json_sequence(media_type) or media_types.is_positional_multipart(media_type):
         item_schema = media_type_object.get("itemSchema")
         if item_schema is not None:
             return json_sequence_schema(item_schema, schema)
