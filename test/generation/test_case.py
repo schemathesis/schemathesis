@@ -21,6 +21,7 @@ from hypothesis.vendor.pretty import pretty
 
 import schemathesis
 from schemathesis.checks import not_a_server_error
+from schemathesis.config import SchemathesisConfig
 from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER
 from schemathesis.core.errors import IncorrectUsage, InvalidSchema
 from schemathesis.core.failures import Failure, FailureGroup
@@ -949,6 +950,56 @@ def test_call_sends_undeclared_container_cookies_as_json(app_runner, echo_app, t
         schema = schemathesis.openapi.from_wsgi("/openapi.json", echo_app)
     case = schema["/users"]["GET"].Case(cookies={"obj": {"k": "v"}, "arr": ["x", 1]})
     assert case.call().json()["cookies"] == {"obj": "{%22k%22:%20%22v%22}", "arr": "[%22x%22%2C%201]"}
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"), [(True, "true"), (False, "false"), (42, "42")], ids=["true", "false", "integer"]
+)
+@pytest.mark.parametrize("transport", ["requests", "wsgi"])
+def test_configured_scalar_parameters_use_json_spelling(ctx, transport, value, expected):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items/{id}": {
+                "get": {
+                    "parameters": [
+                        {"name": "id", "in": "path", "required": True, "schema": {}},
+                        {"name": "flag", "in": "query", "required": True, "schema": {}},
+                        {"name": "X-Flag", "in": "header", "required": True, "schema": {}},
+                        {"name": "session", "in": "cookie", "required": True, "schema": {}},
+                    ],
+                }
+            }
+        }
+    )
+
+    @app.route("/items/<item_id>")
+    def items(item_id):
+        return flask.jsonify(
+            {
+                "path": item_id,
+                "query": flask.request.args["flag"],
+                "header": flask.request.headers["X-Flag"],
+                "cookie": flask.request.cookies["session"],
+            }
+        )
+
+    config = SchemathesisConfig.from_dict(
+        {
+            "parameters": {
+                "path.id": value,
+                "query.flag": value,
+                "header.X-Flag": value,
+                "cookie.session": value,
+            }
+        }
+    )
+    if transport == "requests":
+        loaded = ctx.openapi.load_app_schema(app, config=config)
+    else:
+        loaded = schemathesis.openapi.from_wsgi("/openapi.json", app, config=config)
+    operation = loaded["/items/{id}"]["GET"]
+    (case,) = generate_many(operation.as_strategy(), 1)
+    assert case.call().json() == {"path": expected, "query": expected, "header": expected, "cookie": expected}
 
 
 @pytest.mark.parametrize("with_config", [True, False])
