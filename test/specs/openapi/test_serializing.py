@@ -1030,6 +1030,100 @@ def test_delimited_encoded_item_rendering(value, expected):
     assert delimited_encoded("color", delimiter="|")({"color": value})["color"] == expected
 
 
+_RESERVED_VALUE = "a/b?c:d@e!$'()*,;[]&=+# %é%41"
+
+
+_RESERVED_ARRAY = ["a/b", "c&d", 1]
+
+
+def reserved_parameter(value, allow_reserved, **extra):
+    return {
+        "name": "q",
+        "in": "query",
+        "required": True,
+        "allowReserved": allow_reserved,
+        "schema": {"type": "array" if isinstance(value, list) else "string", "enum": [value], "example": value},
+        **extra,
+    }
+
+
+@pytest.mark.hypothesis_nested
+@pytest.mark.parametrize(
+    ("parameter", "expected"),
+    [
+        pytest.param(
+            reserved_parameter(_RESERVED_VALUE, True),
+            "q=a/b?c:d@e!$'()*,;[]%26%3D%2B%23%20%25%C3%A9%2541",
+            id="string-allow-reserved",
+        ),
+        pytest.param(
+            reserved_parameter(_RESERVED_VALUE, False),
+            "q=a%2Fb%3Fc%3Ad%40e%21%24%27%28%29%2A%2C%3B%5B%5D%26%3D%2B%23+%25%C3%A9%2541",
+            id="string-default",
+        ),
+        pytest.param(
+            reserved_parameter(_RESERVED_ARRAY, True),
+            "q=a/b&q=c%26d&q=1",
+            id="exploded-array-allow-reserved",
+        ),
+        pytest.param(
+            reserved_parameter(_RESERVED_ARRAY, True, explode=False),
+            "q=a/b,c%26d,1",
+            id="delimited-array-allow-reserved",
+        ),
+        pytest.param(
+            reserved_parameter(_RESERVED_ARRAY, False, explode=False),
+            "q=a%2Fb,c%26d,1",
+            id="delimited-array-default",
+        ),
+    ],
+)
+def test_allow_reserved_query_wire_form(ctx, parameter, expected):
+    operation = ctx.openapi.load_operation("GET /teapot", {"parameters": [parameter]})
+
+    assert fuzzing_rendered(operation, prepared_query_string) == {expected}
+    assert examples_rendered(operation, prepared_query_string) == {expected}
+    assert coverage_rendered(operation, prepared_query_string) == {expected}
+
+
+@pytest.mark.hypothesis_nested
+@pytest.mark.parametrize(
+    ("allow_reserved", "expected"),
+    [
+        (True, "q=a/b?c:d@e!$'()*,;[]%26%3D%2B%23%20%25%C3%A9%2541"),
+        (False, "q=a%2Fb%3Fc%3Ad%40e%21%24%27%28%29%2A%2C%3B%5B%5D%26%3D%2B%23+%25%C3%A9%2541"),
+    ],
+    ids=["allow-reserved", "default"],
+)
+def test_allow_reserved_querystring_encoding_wire_form(ctx, allow_reserved, expected):
+    operation = ctx.openapi.load_operation(
+        "GET /teapot",
+        {
+            "parameters": [
+                {
+                    "name": "ignored",
+                    "in": "querystring",
+                    "required": True,
+                    "content": {
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {"q": {"type": "string", "enum": [_RESERVED_VALUE]}},
+                                "required": ["q"],
+                                "additionalProperties": False,
+                            },
+                            "encoding": {"q": {"allowReserved": allow_reserved}},
+                        }
+                    },
+                }
+            ],
+        },
+        version="3.2.0",
+    )
+
+    assert fuzzing_rendered(operation, prepared_query_string) == {expected}
+
+
 def wire_form_parameters(location):
     return [
         {
