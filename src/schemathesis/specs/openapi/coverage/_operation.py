@@ -26,7 +26,6 @@ from schemathesis.core.jsonschema import (
 from schemathesis.core.jsonschema.patterns import update_quantifier
 from schemathesis.core.jsonschema.types import JsonSchemaObject, as_object_schema
 from schemathesis.core.media_types import (
-    FORM_MEDIA_TYPES,
     iter_matching_media_type_strategies,
 )
 from schemathesis.core.parameters import (
@@ -658,7 +657,7 @@ def _generate_multipart_body_from_custom_strategies(
 
     Returns None if the body doesn't have custom encoding strategies or isn't a form type.
     """
-    if body.media_type not in FORM_MEDIA_TYPES:
+    if not media_types.is_form(body.media_type):
         return None
 
     properties = body.form_properties

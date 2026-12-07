@@ -32,7 +32,6 @@ from schemathesis.core.jsonschema.numeric import (
 )
 from schemathesis.core.jsonschema.types import JsonSchema, JsonValue, as_object_schema
 from schemathesis.core.media_types import (
-    FORM_MEDIA_TYPES,
     find_media_type_strategy,
     iter_matching_media_type_strategies,
 )
@@ -706,7 +705,7 @@ def _get_body_strategy(
     mix_examples: bool = True,
     paired: PairedEntries | None = None,
 ) -> st.SearchStrategy:
-    if parameter.media_type in FORM_MEDIA_TYPES:
+    if media_types.is_form(parameter.media_type):
         custom_strategy = _build_form_strategy_with_encoding(
             parameter,
             operation,

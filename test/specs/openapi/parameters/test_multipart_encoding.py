@@ -168,7 +168,11 @@ def test_registered_media_type_sends_array_items_as_file_parts(ctx, phase, versi
     [("fuzzing", {(JPEG, JPEG), (JPEG, JPEG, JPEG)}), ("coverage", {(JPEG, JPEG)})],
     ids=["fuzzing", "coverage"],
 )
-@pytest.mark.parametrize("media_type", ["multipart/form-data", "application/x-www-form-urlencoded"])
+@pytest.mark.parametrize(
+    "media_type",
+    ["multipart/form-data", "application/x-www-form-urlencoded", "application/x-www-form-urlencoded; charset=utf-8"],
+    ids=["multipart", "urlencoded", "urlencoded-with-parameters"],
+)
 @pytest.mark.parametrize(
     ("version", "files"),
     [
