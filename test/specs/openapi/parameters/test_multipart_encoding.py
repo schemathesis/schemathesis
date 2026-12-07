@@ -174,15 +174,17 @@ def test_registered_media_type_sends_array_items_as_file_parts(ctx, phase, versi
     ids=["multipart", "urlencoded", "urlencoded-with-parameters"],
 )
 @pytest.mark.parametrize(
-    ("version", "files"),
+    ("version", "files", "properties"),
     [
-        ("3.0.2", {**FILES, "minItems": 2, "maxItems": 3}),
-        ("3.1.0", {"anyOf": [{**FILES, "minItems": 2, "maxItems": 3}, {"type": "null"}]}),
+        ("3.0.2", {**FILES, "minItems": 2, "maxItems": 3}, {}),
+        ("3.1.0", {"anyOf": [{**FILES, "minItems": 2, "maxItems": 3}, {"type": "null"}]}, {"note": True}),
     ],
     ids=["array", "any-of-null"],
 )
-def test_registered_media_type_draws_array_items_within_bounds(ctx, phase, expected, media_type, version, files):
-    operation = load_upload(ctx, files, version=version, media_type=media_type)
+def test_registered_media_type_draws_array_items_within_bounds(
+    ctx, phase, expected, media_type, version, files, properties
+):
+    operation = load_upload(ctx, files, version=version, media_type=media_type, **properties)
 
     assert {tuple(case.body["files"]) for case in generate_cases(operation, phase)} == expected
 
