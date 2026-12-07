@@ -513,6 +513,50 @@ def test_optional_auth(cli, auth_schema_url, snapshot_cli):
     )
 
 
+@pytest.mark.parametrize(
+    ("deprecated", "expected"),
+    [
+        ("ApiKey", {(None, "Bearer valid-token")}),
+        ("Bearer", {("valid-key", None)}),
+    ],
+    ids=["deprecated-api-key", "deprecated-bearer"],
+)
+def test_configured_auth_prefers_non_deprecated_scheme(ctx, cli, deprecated, expected):
+    schemes = {
+        "ApiKey": {"type": "apiKey", "name": "X-Api-Key", "in": "header"},
+        "Bearer": {"type": "http", "scheme": "bearer"},
+    }
+    schemes[deprecated]["deprecated"] = True
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "security": [{"ApiKey": []}, {"Bearer": []}],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        },
+        components={"securitySchemes": schemes},
+        version="3.2.0",
+    )
+    credentials = []
+
+    @app.route("/items")
+    def items():
+        credentials.append((request.headers.get("X-Api-Key"), request.headers.get("Authorization")))
+        return jsonify([])
+
+    cli.run_openapi_app(
+        app,
+        "--phases=fuzzing",
+        "--mode=positive",
+        "--max-examples=5",
+        "--exclude-checks=ignored_auth",
+        config={"auth": {"openapi": {"ApiKey": {"api_key": "valid-key"}, "Bearer": {"bearer": "valid-token"}}}},
+    )
+    assert set(credentials) == expected
+
+
 def test_fallback_to_cli_auth(cli, auth_schema_url, snapshot_cli):
     assert (
         cli.run(

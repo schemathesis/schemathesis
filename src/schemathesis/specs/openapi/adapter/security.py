@@ -164,7 +164,14 @@ class OpenApiSecurity:
 
         security_definitions = self.security_definitions
 
-        for requirement in security_requirements:
+        # Requirements with a deprecated scheme come last
+        for requirement in sorted(
+            security_requirements,
+            key=lambda requirement: (
+                isinstance(requirement, dict)
+                and any(is_deprecated_scheme(security_definitions.get(scheme, {})) for scheme in requirement)
+            ),
+        ):
             if not isinstance(requirement, dict):
                 continue
             providers_to_apply = []
@@ -212,6 +219,11 @@ class OpenApiSecurity:
             if credentials <= sent:
                 return [candidate for candidate in candidates if _credential_key(*candidate) not in credentials]
         return []
+
+
+def is_deprecated_scheme(definition: object) -> bool:
+    # Swagger 2.0 definitions are not validated
+    return isinstance(definition, Mapping) and definition.get("deprecated") is True
 
 
 def _credential_of(definition: Mapping[str, Any]) -> tuple[ParameterLocation, str] | None:

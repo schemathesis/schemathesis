@@ -205,8 +205,23 @@ def test_credential_bodies_behind_references(ctx, credentials):
         ({**BEARER, **API_KEY}, [{"ApiKey": []}], "ApiKey"),
         ({**API_KEY, **BEARER}, None, "BearerAuth"),
         (API_KEY, None, "ApiKey"),
+        (
+            {"OldBearer": {"type": "http", "scheme": "bearer", "deprecated": True}, **BEARER},
+            None,
+            "BearerAuth",
+        ),
+        ({"BearerAuth": {"type": "http", "scheme": "bearer", "deprecated": True}, **API_KEY}, None, "ApiKey"),
+        ({"BearerAuth": {"type": "http", "scheme": "bearer", "deprecated": True}}, None, "BearerAuth"),
     ],
-    ids=["declared-prefers-bearer", "declared-api-key", "undeclared-prefers-bearer", "undeclared-api-key"],
+    ids=[
+        "declared-prefers-bearer",
+        "declared-api-key",
+        "undeclared-prefers-bearer",
+        "undeclared-api-key",
+        "skips-deprecated-bearer",
+        "non-deprecated-api-key-over-deprecated-bearer",
+        "only-deprecated",
+    ],
 )
 def test_target_scheme(ctx, schemes, login_security, expected):
     assert _detect(ctx, _flow(login_security=login_security), schemes=schemes).target_scheme == expected
