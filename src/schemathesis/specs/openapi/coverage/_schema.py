@@ -1608,6 +1608,10 @@ def _merge_all_of(schema: JsonSchemaObject, *, judge_inherited_names: bool = Fal
     if any(key in branch for branch in folded_branches[1:] for key in ("unevaluatedProperties", "unevaluatedItems")):
         # Inside a branch, these see only what that branch evaluates, not the names or items its siblings declare.
         return None
+    for flag, bound in (("exclusiveMinimum", "minimum"), ("exclusiveMaximum", "maximum")):
+        # A Draft 4 boolean flag applies only to the bound in its own branch; the merged bound may come from another.
+        if len({branch.get(flag) is True for branch in folded_branches if bound in branch or flag in branch}) > 1:
+            return None
     contains_bounds = {
         (branch.get("minContains", 1), branch.get("maxContains")) for branch in folded_branches if "contains" in branch
     }
