@@ -24,6 +24,7 @@ from schemathesis.core.jsonschema import (
     maybe_resolve_bundled,
     property_schemas,
     resolve_bundled_ref,
+    resolve_bundled_root,
     schema_with_bundle,
     try_make_validator,
 )
@@ -447,8 +448,8 @@ def _has_array_misread_by_splitting(case: Case) -> bool:
         if separator is None or not isinstance(container, Mapping):
             continue
         value = container.get(parameter.name)
-        schema = as_object_schema(parameter.validation_schema)
-        if not isinstance(value, str) or "array" not in get_type(schema):
+        schema = parameter.validation_schema
+        if not isinstance(value, str) or "array" not in parameter_types(schema):
             continue
         try:
             validator = parameter.get_validator()
@@ -463,7 +464,8 @@ def _wire_items_are_valid(items: list[str], is_valid: Callable[[object], bool], 
     if is_valid(items):
         return True
     # Items arrive as text, so `18` is the wire form of `[18]` for an integer array.
-    item_types = get_type(as_object_schema(schema).get("items", {}))
+    resolved = resolve_bundled_root(as_object_schema(schema))
+    item_types = parameter_types(schema_with_bundle(resolved.get("items", {}), resolved))
     coerced = [coerce_wire_string(item, item_types) for item in items]
     numbers = [value for value in coerced if value is not None]
     return len(numbers) == len(coerced) and numeric_wire_value_is_valid(numbers, is_valid)
@@ -805,8 +807,8 @@ def _path_array_becomes_valid_after_serialization(case: Case) -> bool:
         parameter = operation_container.get(param_name)
         if not isinstance(parameter, OpenApiParameter):
             continue
-        schema = as_object_schema(parameter.validation_schema)
-        if "array" not in get_type(schema) or parameter.definition.get("style", "simple") != "simple":
+        schema = parameter.validation_schema
+        if "array" not in parameter_types(schema) or parameter.definition.get("style", "simple") != "simple":
             continue
         try:
             validator = parameter.get_validator()
