@@ -2,6 +2,14 @@
 
 ## [Unreleased](https://github.com/schemathesis/schemathesis/compare/v4.35.1...HEAD) - TBD
 
+### :bug: Fixed
+
+- Tag filters ignoring descendant tags declared with the Open API 3.2 tag `parent` field.
+- Credentials for deprecated security schemes sent when a non-deprecated alternative is configured.
+- Missing schema validation of `multipart/mixed` response parts documented with `itemSchema`.
+- Missing credentials for Open API 3.2 security requirements naming a scheme by URI reference.
+- Reserved characters percent-encoded in query parameters declaring `allowReserved`.
+
 ## [4.35.1](https://github.com/schemathesis/schemathesis/compare/v4.35.0...v4.35.1) - 2026-12-07
 
 ### :bug: Fixed
