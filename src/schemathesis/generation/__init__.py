@@ -35,6 +35,16 @@ def derive_repeat_seed(seed: int | None, index: int) -> int | None:
     return _mix(seed, f"repeat-{index}")
 
 
+def derive_worker_seed(seed: int | None, worker_id: int) -> int | None:
+    """Seed for one of parallel workers, so they do not draw the same inputs; the first keeps the run seed.
+
+    Without a seed (deterministic mode), other workers get a fixed seed so the run stays deterministic.
+    """
+    if worker_id == 0:
+        return seed
+    return _mix(0 if seed is None else seed, f"worker-{worker_id}")
+
+
 def _mix(seed: int, salt: str) -> int:
     # A stable hash keeps the seed identical across processes, unlike the salted built-in `hash`.
     digest = hashlib.blake2b(f"{seed}:{salt}".encode(), digest_size=8).digest()

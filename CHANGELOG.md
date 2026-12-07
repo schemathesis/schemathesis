@@ -8,6 +8,7 @@
 - Crash on non-string header or cookie values, e.g. `header.X-Flag = true` in `[parameters]`.
 - Python spelling `True` for boolean query and path values set in `[parameters]`.
 - `--phases` not re-enabling phases disabled in `schemathesis.toml`.
+- `st fuzz` workers sending identical test cases with `--workers` above 1.
 
 ## [4.35.2](https://github.com/schemathesis/schemathesis/compare/v4.35.1...v4.35.2) - 2026-12-07
 

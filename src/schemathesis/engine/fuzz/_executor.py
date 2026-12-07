@@ -28,7 +28,7 @@ from schemathesis.engine.control import BudgetExpired
 from schemathesis.engine.errors import build_code_sample, is_inconsistent_replay
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.engine.run import PhaseName, relay_events
-from schemathesis.generation import overrides
+from schemathesis.generation import derive_worker_seed, overrides
 from schemathesis.generation.hypothesis import examples
 from schemathesis.generation.hypothesis.reporting import FILTER_CASE_EXHAUSTED_MESSAGE, build_unsatisfiable_error
 
@@ -660,7 +660,9 @@ def _run_forever_thread(
         return recorder, rate_limited_by_case
 
     # Any seed takes precedence over `derandomize`, so deterministic mode skips a generated one.
-    seed = ctx.config.seed if not hypothesis_settings.derandomize or ctx.config.has_explicit_seed else None
+    seed = derive_worker_seed(
+        ctx.config.seed if not hypothesis_settings.derandomize or ctx.config.has_explicit_seed else None, worker_id
+    )
 
     def fuzz_test(scenario: tuple[ScenarioRecorder, dict[str, list[Response]]]) -> None:
         """Validate all responses in the drawn scenario and emit FuzzScenarioFinished."""

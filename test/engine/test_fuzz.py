@@ -496,6 +496,29 @@ def test_fuzz_multiple_workers_emit_distinct_worker_ids(ctx):
     assert worker_ids == {0, 1}
 
 
+@pytest.mark.parametrize("derandomize", [False, True], ids=["seeded", "deterministic"])
+def test_fuzz_workers_draw_different_scenarios(ctx, derandomize):
+    api = ctx.openapi.apps.path_variable()
+    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema.config.update(workers=2)
+    if derandomize:
+        schema.config.generation.update(deterministic=True)
+    else:
+        schema.config.seed = 42
+    keys_by_worker: dict[int, list[list[str]]] = {0: [], 1: []}
+    stream = from_schema(schema).fuzz(FuzzConfig())
+    for event in stream:
+        if isinstance(event, events.FuzzScenarioFinished):
+            keys_by_worker[event.worker_id].append(
+                [node.value.path_parameters["key"] for node in event.recorder.cases.values()]
+            )
+            if min(len(keys) for keys in keys_by_worker.values()) >= 5:
+                stream.stop()
+                break
+    stream.generator.close()
+    assert keys_by_worker[0][:5] != keys_by_worker[1][:5]
+
+
 def test_fuzz_scenario_interrupted_status(ctx):
     api = ctx.openapi.apps.success()
     schema = schemathesis.openapi.from_url(api.schema_url)
