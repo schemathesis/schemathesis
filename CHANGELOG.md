@@ -12,6 +12,7 @@
 - False negative `negative_data_rejection` for `text/plain` bodies violating their schema, e.g. `maxLength`.
 - False negative `positive_data_acceptance` for parameters whose schema references a component alias.
 - Single values sent for optional form array properties with `encoding`.
+- Valid repeated array query parameters labelled negative in the coverage phase.
 - `null` sent as text in form fields declared through `allOf`.
 - Lost `deepObject` fields in urlencoded bodies whose schema uses `allOf`.
 - Form bodies ignoring their schema when the media type has parameters like `charset`.
