@@ -151,14 +151,11 @@ class ScenarioRecorder:
     def record_response(self, *, case_id: str, response: Response) -> None:
         """Record the response, storing an oversized body as a truncated copy so checks still see the whole body."""
         request = Request.from_prepared_request(response.request)
-        node = self.cases.get(case_id)
+        case = self.cases[case_id].value
+        schema = case.operation.schema
         # Judged here, while the run can still report a failing `classify_call_outcome` hook as a case error.
-        call_outcome = None
-        status_code = response.status_code
-        if node is not None:
-            schema = node.value.operation.schema
-            call_outcome = schema.classify_call_outcome(node.value, response)
-            status_code = schema.response_status_code(response)
+        call_outcome = schema.classify_call_outcome(case, response)
+        status_code = schema.response_status_code(response)
         limit = self.max_recorded_payload_size
         if limit and response.content and len(response.content) > limit:
             response = response.truncated(limit)
