@@ -41,6 +41,7 @@ from schemathesis.transport.prepare import (
     replaces_body,
     serialize_containers,
     serialize_cookies,
+    spell_scalars,
 )
 from schemathesis.transport.serialization import (
     Binary,
@@ -106,7 +107,7 @@ def prepare_query(case: Case) -> dict[str, Any] | str | None:
     params: dict[str, Any] | str | None = case.query
     raw_query = None
     if isinstance(params, Mapping):
-        params = serialize_containers(case, dict(params), ParameterLocation.QUERY)
+        params = spell_scalars(serialize_containers(case, dict(params), ParameterLocation.QUERY))
         marker_value = params.get(RAW_QUERY_STRING_KEY)
         if isinstance(marker_value, RawQueryString):
             raw_query = str(params.pop(RAW_QUERY_STRING_KEY))

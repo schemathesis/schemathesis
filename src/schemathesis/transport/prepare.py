@@ -13,7 +13,7 @@ from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.mutations import OperatorKind
 from schemathesis.core.output.sanitization import sanitize_headers, sanitize_url, sanitize_value
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.core.transforms import TEMPLATE_PLACEHOLDER, deepclone, to_wire_text
+from schemathesis.core.transforms import TEMPLATE_PLACEHOLDER, deepclone, to_wire_string, to_wire_text
 from schemathesis.core.transport import USER_AGENT
 from schemathesis.generation.meta import CoveragePhaseData, CoverageScenario, FuzzingPhaseData, StatefulPhaseData
 
@@ -49,7 +49,22 @@ def prepare_headers(case: Case, headers: dict[str, str] | None = None) -> CaseIn
     default_headers.setdefault(SCHEMATHESIS_TEST_CASE_HEADER, case.id)
     if headers:
         default_headers.update(headers)
+    for name, value in list(default_headers.items()):
+        if type(value) is not str and _is_scalar(value):
+            default_headers[name] = to_wire_string(value)
     return default_headers
+
+
+def spell_scalars(values: dict[str, Any]) -> dict[str, Any]:
+    """Booleans and numbers spelled as the wire does, e.g. `True` -> "true"."""
+    if all(type(value) is str or not _is_scalar(value) for value in values.values()):
+        return values
+    return {name: to_wire_string(value) if _is_scalar(value) else value for name, value in values.items()}
+
+
+def _is_scalar(value: object) -> bool:
+    # `None` is left alone: clients drop such parameters and headers.
+    return isinstance(value, (bool, int, float))
 
 
 # RFC 6265 cookie-octets, minus `%` so an encoded value decodes back unambiguously.
@@ -93,7 +108,7 @@ def serialize_cookies(case: Case) -> dict[str, Any] | None:
     cookies = case.cookies
     if not cookies:
         return cookies
-    cookies = serialize_containers(case, cookies, ParameterLocation.COOKIE)
+    cookies = spell_scalars(serialize_containers(case, cookies, ParameterLocation.COOKIE))
     # Containers the schema has no style for, such as undeclared cookies, go as percent-encoded JSON text
     return {
         name: quote(to_wire_text(value), safe=_COOKIE_SAFE_CHARACTERS) if isinstance(value, (dict, list)) else value
@@ -189,7 +204,8 @@ def prepare_path(path: str, parameters: dict[str, Any] | None) -> str:
         name = pieces[index]
         if name not in params:
             raise InvalidSchema(f"Path parameter '{name}' is not defined")
-        pieces[index] = str(params[name])
+        value = params[name]
+        pieces[index] = value if type(value) is str else to_wire_string(value)
     if is_malformed:
         raise InvalidSchema(f"Malformed path template: `{path}`")
     return "".join(pieces)
