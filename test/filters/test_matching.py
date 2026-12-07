@@ -296,3 +296,40 @@ def test_unmatched_filter_carries_schema_terms_not_cli_spelling(ctx):
             source="selection",
         )
     ]
+
+
+TAG_HIERARCHY = [
+    {"name": "pets"},
+    {"name": "cats", "parent": "pets"},
+    {"name": "kittens", "parent": "cats"},
+    {"name": "dogs", "parent": "pets"},
+    {"name": "left", "parent": "right"},
+    {"name": "right", "parent": "left"},
+]
+
+
+@pytest.mark.parametrize(
+    ("method", "criteria", "expected"),
+    [
+        ("include", {"tag": "pets"}, ["GET /cats", "GET /kittens", "GET /dogs", "GET /pets"]),
+        ("include", {"tag": "cats"}, ["GET /cats", "GET /kittens"]),
+        ("include", {"tag_regex": "^pets$"}, ["GET /cats", "GET /kittens", "GET /dogs", "GET /pets"]),
+        ("exclude", {"tag": "cats"}, ["GET /dogs", "GET /pets", "GET /cycle"]),
+        ("exclude", {"tag": "pets"}, ["GET /cycle"]),
+        ("include", {"tag": "right"}, ["GET /cycle"]),
+    ],
+    ids=["child-and-grandchild", "grandchild", "regex", "exclude-subtree", "exclude-root", "cycle"],
+)
+def test_tag_filter_matches_descendant_tags(ctx, method, criteria, expected):
+    paths = {
+        f"/{name}": {"get": {"tags": [tag], "responses": {"200": {"description": "OK"}}}}
+        for name, tag in [
+            ("cats", "cats"),
+            ("kittens", "kittens"),
+            ("dogs", "dogs"),
+            ("pets", "pets"),
+            ("cycle", "left"),
+        ]
+    }
+    schema = getattr(ctx.openapi.load_schema(paths, version="3.2.0", tags=TAG_HIERARCHY), method)(**criteria)
+    assert [result.ok().label for result in schema.get_all_operations()] == expected

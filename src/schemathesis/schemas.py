@@ -616,6 +616,10 @@ class BaseSchema(Mapping):
     def get_tags(self, operation: APIOperation) -> list[str] | None:
         raise NotImplementedError
 
+    def get_filter_tags(self, operation: APIOperation) -> list[str] | None:
+        """Tags that tag filters match for this operation."""
+        return self.get_tags(operation)
+
     def get_operation_id(self, operation: APIOperation) -> str | None:
         return None
 
