@@ -65,8 +65,8 @@ def detect_missing_deserializers(operation: APIOperation) -> list[MissingDeseria
                 continue
 
             try:
-                # JSON sequences documented with `itemSchema` are read without a registered deserializer
-                has_deserializer = deserialization.has_deserializer(content_type) or response.describes_json_sequence(
+                # Sequences documented with `itemSchema` are read without a registered deserializer
+                has_deserializer = deserialization.has_deserializer(content_type) or response.describes_item_sequence(
                     content_type
                 )
             except MalformedMediaType:

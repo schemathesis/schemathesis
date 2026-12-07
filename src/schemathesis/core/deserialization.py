@@ -4,6 +4,8 @@ import json
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from email.parser import BytesParser
+from email.policy import HTTP
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, BinaryIO, NotRequired, TextIO
 
@@ -313,3 +315,33 @@ def parse_json_sequence(content: bytes, media_type: str) -> list[JsonValue]:
                 raise json.JSONDecodeError(exc.msg, text, offset + exc.pos) from None
         offset += len(record) + len(separator)
     return values
+
+
+@dataclass(slots=True)
+class MultipartPart:
+    content_type: str
+    charset: str | None
+    content: bytes
+
+
+def split_multipart(content: bytes, content_type: str) -> list[MultipartPart]:
+    """Parts of a multipart body in their order."""
+    message = BytesParser(policy=HTTP).parsebytes(f"Content-Type: {content_type}\r\n\r\n".encode() + content)
+    boundary = message.get_boundary()
+    if boundary is None:
+        raise ValueError("Multipart body has no boundary")
+    if not message.is_multipart():
+        # A document holding only its closing delimiter has no parts
+        if content.strip() == f"--{boundary}--".encode():
+            return []
+        raise ValueError(f"Multipart body has no part delimited by boundary {boundary!r}")
+    parts = []
+    for part in message.iter_parts():
+        if part.is_multipart():
+            raise NotImplementedError("Nested multipart parts are not deserialized")
+        payload = part.get_payload(decode=True)
+        assert isinstance(payload, bytes)
+        parts.append(
+            MultipartPart(content_type=part.get_content_type(), charset=part.get_content_charset(), content=payload)
+        )
+    return parts

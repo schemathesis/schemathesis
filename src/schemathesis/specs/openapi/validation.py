@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import jsonschema_rs
 
-from schemathesis.core import deserialization
+from schemathesis.core import deserialization, media_types
 from schemathesis.core.errors import InvalidSchema, SchemaLocation
 from schemathesis.core.failures import Failure, FailureGroup, MalformedJson, as_reported_failure
 from schemathesis.core.jsonschema import bundled_name
@@ -110,10 +110,30 @@ def validate_documented_response(
         content_type = resolved_content_type
 
     context = deserialization.DeserializationContext(operation=operation, case=case)
-    is_json_sequence = resolved.media_type is not None and definition.describes_json_sequence(resolved.media_type)
+
+    def deserialize_embedded_payload(content_media_type: str, payload: bytes, encoding: str) -> Any:
+        embedded_response = Response(
+            status_code=response.status_code,
+            headers={"content-type": [content_media_type]},
+            content=payload,
+            request=response.request,
+            elapsed=response.elapsed,
+            verify=response.verify,
+            message=response.message,
+            http_version=response.http_version,
+            encoding=encoding,
+        )
+        return deserialization.deserialize_response(embedded_response, content_media_type, context=context)
+
+    is_item_sequence = resolved.media_type is not None and definition.describes_item_sequence(resolved.media_type)
 
     try:
-        if is_json_sequence:
+        if is_item_sequence and media_types.is_positional_multipart(resolved.media_type):
+            data = [
+                deserialize_embedded_payload(part.content_type, part.content, part.charset or "utf-8")
+                for part in deserialization.split_multipart(response.content, content_type)
+            ]
+        elif is_item_sequence:
             data = deserialization.parse_json_sequence(response.content, resolved.media_type)
         else:
             data = deserialization.deserialize_response(response, content_type, context=context)
@@ -136,22 +156,11 @@ def validate_documented_response(
 
     if sse_validator is not None or stream_validator is not None:
 
-        def deserialize_embedded_payload(content_media_type: str, payload: str) -> Any:
-            embedded_response = Response(
-                status_code=response.status_code,
-                headers={"content-type": [content_media_type]},
-                content=payload.encode("utf-8"),
-                request=response.request,
-                elapsed=response.elapsed,
-                verify=response.verify,
-                message=response.message,
-                http_version=response.http_version,
-                encoding="utf-8",
-            )
-            return deserialization.deserialize_response(embedded_response, content_media_type, context=context)
+        def deserialize_event_payload(content_media_type: str, payload: str) -> Any:
+            return deserialize_embedded_payload(content_media_type, payload.encode("utf-8"), "utf-8")
 
         if sse_validator is not None:
-            with sse_validator.with_deserializer(deserialize_embedded_payload):
+            with sse_validator.with_deserializer(deserialize_event_payload):
                 for idx, event_data in enumerate(data):
                     try:
                         sse_validator.validate(event_data)
@@ -161,7 +170,7 @@ def validate_documented_response(
                         if failure not in failures:
                             failures.append(failure)
         if stream_validator is not None:
-            with stream_validator.with_deserializer(deserialize_embedded_payload):
+            with stream_validator.with_deserializer(deserialize_event_payload):
                 try:
                     stream_validator.validate(data)
                 except jsonschema_rs.ValidationError as exc:
@@ -180,7 +189,7 @@ def validate_documented_response(
                 )
                 if failure not in failures:
                     # Records are validated as one array, so the leading index of the path names the failing record
-                    if is_json_sequence and failure.instance_path and isinstance(failure.instance_path[0], int):
+                    if is_item_sequence and failure.instance_path and isinstance(failure.instance_path[0], int):
                         failure.message = f"Item #{failure.instance_path[0]}: {failure.message}"
                     failures.append(failure)
         except ValueError as exc:
