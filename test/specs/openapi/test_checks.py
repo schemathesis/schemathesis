@@ -2694,7 +2694,7 @@ def test_negative_data_rejection_string_body_sent_as_text(ctx, response_factory,
 
 
 @pytest.mark.parametrize(
-    ("media_type", "schema", "body", "reported"),
+    ("declared", "schema", "body", "reported"),
     [
         ("text/plain", {"type": "string", "maxLength": 3}, "abcdef", True),
         ("text/plain", {"type": "string", "maxLength": 3}, 118, False),
@@ -2702,18 +2702,30 @@ def test_negative_data_rejection_string_body_sent_as_text(ctx, response_factory,
         ("text/plain", {"type": "integer", "maximum": 10}, "118", True),
         ("text/plain", {"type": "integer"}, "118", False),
         ("text/plain", {"type": "object", "required": ["id"]}, {}, False),
+        ("text/plain", {"type": "string", "enum": [b"\x00"]}, "abcdef", False),
+        ("application/json", {"type": "string", "maxLength": 3}, "abcdef", False),
         ("application/octet-stream", {"type": "string", "maxLength": 3}, "abcdef", False),
     ],
-    ids=["too-long", "number-fits", "number-too-long", "integer-too-large", "integer-text", "object", "octet-stream"],
+    ids=[
+        "too-long",
+        "number-fits",
+        "number-too-long",
+        "integer-too-large",
+        "integer-text",
+        "object",
+        "yaml-binary-schema",
+        "undeclared-media-type",
+        "octet-stream",
+    ],
 )
-def test_negative_data_rejection_validates_body_sent_as_text(ctx, response_factory, media_type, schema, body, reported):
+def test_negative_data_rejection_validates_body_sent_as_text(ctx, response_factory, declared, schema, body, reported):
     operation = ctx.openapi.load_operation(
         "POST /items",
-        {"requestBody": ctx.openapi.request_body(schema, media_type=media_type)},
+        {"requestBody": ctx.openapi.request_body(schema, media_type=declared)},
     )
     case = operation.Case(
         body=body,
-        media_type=media_type,
+        media_type="application/octet-stream" if declared == "application/octet-stream" else "text/plain",
         _meta=build_metadata(body=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
     )
     _assert_rejection(case, response_factory.requests(), reported=reported)
