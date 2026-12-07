@@ -2,7 +2,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypeVar
-from urllib.parse import quote
+from urllib.parse import quote, quote_plus
 
 T = TypeVar("T")
 
@@ -48,9 +48,9 @@ RAW_QUERY_STRING_KEY = "x-schemathesis-raw-query-string"
 
 # jsonschema_rs rejects `str` subclasses like these; pass containers through `plain_str_values` first.
 class DelimitedValue(str):
-    """A delimiter-joined array/object parameter in logical form.
+    """A parameter value in logical form, with `encoded` holding its pre-encoded wire form.
 
-    `encoded` is the wire form: elements percent-encoded, delimiters literal, so a server can split it.
+    Delimiter-joined arrays and objects keep delimiters literal there, so a server can split them.
     """
 
     encoded: str
@@ -79,16 +79,27 @@ def plain_str_values(container: dict[str, Any]) -> dict[str, Any]:
     return converted if converted is not None else container
 
 
+def _is_pre_encoded(value: object) -> bool:
+    if isinstance(value, list):
+        return any(isinstance(element, DelimitedValue) for element in value)
+    return isinstance(value, DelimitedValue)
+
+
+def _encoded_element(value: object) -> str:
+    return value.encoded if isinstance(value, DelimitedValue) else quote_plus(str(value))
+
+
 def split_delimited_query(params: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    """Split off pre-encoded delimited values, returning their `key=value` chunk and the rest."""
+    """Split off pre-encoded values and lists holding them, returning their `key=value` chunk and the rest."""
     raw_parts = [
-        f"{quote(str(key), safe='')}={value.encoded}"
+        f"{quote(str(key), safe='')}={_encoded_element(element)}"
         for key, value in params.items()
-        if isinstance(value, DelimitedValue)
+        if _is_pre_encoded(value)
+        for element in (value if isinstance(value, list) else [value])
     ]
     if not raw_parts:
         return "", params
-    rest = {key: value for key, value in params.items() if not isinstance(value, DelimitedValue)}
+    rest = {key: value for key, value in params.items() if not _is_pre_encoded(value)}
     return "&".join(raw_parts), rest
 
 

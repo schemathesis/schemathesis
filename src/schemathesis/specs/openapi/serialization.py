@@ -29,6 +29,9 @@ COLLECTION_FORMAT_DELIMITERS = {
     "pipes": "|",
 }
 
+# Reserved characters `allowReserved` sends unencoded; `#&=+` would end the query or split the value, so stay encoded.
+RESERVED_KEPT_IN_QUERY = ":/?@[]!$'()*,;"
+
 
 def make_serializer(
     func: Callable[[DefinitionList], Generator[Callable | None, None, None]],
@@ -91,6 +94,7 @@ def _serialize_openapi3(definitions: DefinitionList) -> Generator[Callable | Non
                 explode=explode,
                 schema=schema,
                 schema_was_top_ref=schema_was_top_ref,
+                allow_reserved=definition.get("allowReserved") is True,
             )
             container_types = [] if isinstance(type_, str) else _container_types(schema)
             if container_types:
@@ -146,11 +150,12 @@ def _serialize_location_openapi3(
     explode: bool | None,
     schema: dict[str, Any] | None,
     schema_was_top_ref: bool,
+    allow_reserved: bool,
 ) -> Generator[Callable | None, None, None]:
     if location == "path":
         yield from _serialize_path_openapi3(name, type_, style, explode)
     elif location == "query":
-        yield from _serialize_query_openapi3(name, type_, style, explode, schema, schema_was_top_ref)
+        yield from _serialize_query_openapi3(name, type_, style, explode, schema, schema_was_top_ref, allow_reserved)
     elif location == "header":
         yield from _serialize_header_openapi3(name, type_, explode)
     elif location == "cookie":
@@ -227,6 +232,7 @@ def _build_urlencoded_serializer(media_type_object: Any) -> Callable[[Generated]
                 style = property_encoding.get("style", "form")
                 definition["style"] = style
                 definition["explode"] = property_encoding.get("explode", style == "form")
+                definition["allowReserved"] = property_encoding.get("allowReserved", False)
             else:
                 definition["style"] = "form"
                 definition["explode"] = True
@@ -277,7 +283,9 @@ def _serialize_query_openapi3(
     explode: bool | None,
     schema: dict[str, Any] | None = None,
     schema_was_top_ref: bool = False,
+    allow_reserved: bool = False,
 ) -> Generator[Callable | None, None, None]:
+    safe = RESERVED_KEPT_IN_QUERY if allow_reserved else ""
     if type_ == "object":
         yield from _query_object_conversions(name, style, explode, schema, schema_was_top_ref)
     elif type_ is None and _has_object_branch(schema):
@@ -286,11 +294,13 @@ def _serialize_query_openapi3(
             yield _only_for_objects(func, name)
     elif type_ == "array" and explode is False:
         if style == "pipeDelimited":
-            yield delimited_encoded(name, delimiter="|")
+            yield delimited_encoded(name, delimiter="|", safe=safe)
         if style == "spaceDelimited":
-            yield delimited_encoded(name, delimiter=" ")
+            yield delimited_encoded(name, delimiter=" ", safe=safe)
         if style is None or style == "form":  # "form" is the default style
-            yield delimited_encoded(name, delimiter=",")
+            yield delimited_encoded(name, delimiter=",", safe=safe)
+    elif allow_reserved:
+        yield reserved_kept(name)
 
 
 def _only_for_objects(map_function: Callable, name: str) -> Callable:
@@ -465,13 +475,30 @@ _WIRE_DELIMITERS = {",": ",", "|": "|", " ": "%20", "\t": "%09"}
 
 
 @conversion
-def delimited_encoded(item: Generated, name: str, delimiter: str) -> None:
+def delimited_encoded(item: Generated, name: str, delimiter: str, safe: str = "") -> None:
     """Join query/path items, percent-encoding each but keeping the delimiter literal and splittable."""
     values = [to_wire_text(value) for value in force_iterable(item[name] if item[name] is not None else ())]
     logical = delimiter.join(values)
     wire = _WIRE_DELIMITERS.get(delimiter, quote(delimiter, safe=""))
-    encoded = wire.join(quote(value, safe="") for value in values)
+    encoded = wire.join(quote(value, safe=safe) for value in values)
     item[name] = DelimitedValue(logical, encoded)
+
+
+def _with_reserved_kept(value: object) -> object:
+    # `%` is always encoded, so a generated `%41` reaches the server as itself, not as `A`.
+    if isinstance(value, str) and not isinstance(value, DelimitedValue):
+        return DelimitedValue(value, quote(value, safe=RESERVED_KEPT_IN_QUERY))
+    return value
+
+
+@conversion
+def reserved_kept(item: Generated, name: str) -> None:
+    """`allowReserved`: string values, alone or in an exploded array, keep reserved characters unencoded."""
+    value = item[name]
+    if isinstance(value, list):
+        item[name] = [_with_reserved_kept(element) for element in value]
+    else:
+        item[name] = _with_reserved_kept(value)
 
 
 @conversion
