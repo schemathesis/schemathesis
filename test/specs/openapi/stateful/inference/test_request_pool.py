@@ -100,10 +100,10 @@ def test_coverage_phase_capture_feeds_fuzzing_pool(cli, snapshot_cli, ctx):
     assert (
         cli.run_openapi_app(
             app,
-            "--phases=coverage,fuzzing",
             "-c response_schema_conformance",
             "--max-examples=10",
             config={
+                "phases": {"examples": {"enabled": False}, "stateful": {"enabled": False}},
                 "operations": [
                     {
                         "include-method": "POST",
@@ -113,7 +113,7 @@ def test_coverage_phase_capture_feeds_fuzzing_pool(cli, snapshot_cli, ctx):
                         "include-method": "GET",
                         "phases": {"coverage": {"enabled": False}},
                     },
-                ]
+                ],
             },
         )
         == snapshot_cli

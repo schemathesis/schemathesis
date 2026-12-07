@@ -5194,15 +5194,15 @@ def test_skip_reasons_not_borrowed_from_tested_operations(ctx, cli, snapshot_cli
     assert (
         cli.run_openapi_app(
             app,
-            "--phases=examples,fuzzing",
             "--max-examples=1",
             config={
+                "phases": {"coverage": {"enabled": False}, "stateful": {"enabled": False}},
                 "operations": [
                     {
                         "include-name": "GET /beta",
                         "phases": {"examples": {"enabled": False}, "fuzzing": {"enabled": False}},
                     }
-                ]
+                ],
             },
         )
         == snapshot_cli

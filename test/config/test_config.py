@@ -650,6 +650,20 @@ def test_wfc_path_override_preserves_configured_values():
     )
 
 
+def test_phases_override_enables_phase_disabled_in_config():
+    config = SchemathesisConfig.from_dict({"phases": {"coverage": {"enabled": False}}})
+
+    config.projects.override.phases.update(phases=["examples", "coverage"])
+
+    phases = config.projects.get_default().phases
+    assert [phases.examples.enabled, phases.coverage.enabled, phases.fuzzing.enabled, phases.stateful.enabled] == [
+        True,
+        True,
+        False,
+        False,
+    ]
+
+
 def test_config_repr_omits_parameters_set_to_none():
     config = SchemathesisConfig.from_dict({"parameters": {"id": None, "b": 1}})
     assert repr(config.projects.default) == "ProjectConfig(parameters={'b': 1})"
