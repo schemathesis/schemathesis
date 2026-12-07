@@ -36,7 +36,7 @@ from schemathesis.core.jsonschema import (
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY, BundleCache
 from schemathesis.core.jsonschema.resolver import Resolver
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, as_object_schema, get_type
-from schemathesis.core.media_types import FORM_MEDIA_TYPES, is_json_sequence, is_positional_multipart, is_sse
+from schemathesis.core.media_types import is_form, is_json_sequence, is_positional_multipart, is_sse
 from schemathesis.core.parameters import HEADER_LOCATIONS, ParameterLocation, SkippedParameter
 from schemathesis.core.transforms import deepclone, format_body_path, jsonify_python_specific_types
 from schemathesis.core.validation import check_header_name
@@ -2378,7 +2378,7 @@ def iter_parameters_v2(
     if form_parameters:
         form_data = form_data_to_json_schema(form_parameters)
         # Without a form media type in `consumes`, use multipart for file parameters, else urlencoded
-        form_media_types = [m for m in form_data_media_types if m in FORM_MEDIA_TYPES]
+        form_media_types = [m for m in form_data_media_types if is_form(m)]
         if not form_media_types:
             has_file = any(parameter.get("type") == "file" for parameter in form_parameters)
             form_media_types = ["multipart/form-data" if has_file else "application/x-www-form-urlencoded"]

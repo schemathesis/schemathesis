@@ -1523,6 +1523,25 @@ def test_multipart_swagger2_body_parameter_behind_ref(ctx, declared):
     ]
 
 
+@pytest.mark.parametrize(
+    "media_type",
+    ["multipart/form-data", "multipart/form-data; charset=utf-8"],
+    ids=["plain", "with-charset"],
+)
+def test_multipart_swagger2_form_data_fields_sent_as_parts(ctx, media_type):
+    operation = ctx.openapi.load_operation(
+        "POST /upload",
+        {
+            "consumes": [media_type],
+            "parameters": [{"name": "name", "in": "formData", "type": "string", "required": True}],
+        },
+        version="2.0",
+    )
+    case = operation.Case(body={"name": "a"}, media_type=media_type)
+    kwargs = case.as_transport_kwargs(base_url="http://127.0.0.1")
+    assert (kwargs["files"], kwargs["data"]) == ([("name", (None, "a"))], None)
+
+
 def test_multipart_nullable_object_property_serializes_as_json(ctx, case_factory):
     operation = ctx.openapi.load_operation(
         "POST /upload",

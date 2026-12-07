@@ -20,8 +20,6 @@ JSON_MEDIA_TYPES: frozenset[tuple[str, str]] = frozenset(
     {("application", "jose+jwe"), ("application", "x-json"), ("text", "json")}
 )
 
-FORM_MEDIA_TYPES: frozenset[str] = frozenset(["multipart/form-data", "application/x-www-form-urlencoded"])
-
 # Strategies registered via `schemathesis.openapi.media_type(...)`; the storage itself is spec-agnostic.
 MEDIA_TYPE_STRATEGIES: dict[str, st.SearchStrategy[bytes]] = {}
 
