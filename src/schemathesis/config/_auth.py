@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from schemathesis.config._diff_base import DiffBase
-from schemathesis.config._env import resolve
+from schemathesis.config._env import resolve, resolve_nested
 from schemathesis.config._error import ConfigError
 from schemathesis.core.validation import is_latin_1_encodable
 
@@ -182,7 +182,7 @@ class AuthConfig(DiffBase):
             )
 
         if wfc is not None:
-            self.wfc = WFCAuthConfig(**{key: resolve(value) for key, value in wfc.items()})._mark_source_keys(wfc)
+            self.wfc = WFCAuthConfig(**resolve_nested(wfc))._mark_source_keys(wfc)
         else:
             self.wfc = None
 
