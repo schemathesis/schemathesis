@@ -44,6 +44,7 @@ from schemathesis.core.transport import (
     restful_method_priority,
 )
 from schemathesis.engine.link_calibration import LinkCalibrationState
+from schemathesis.generation import overrides
 from schemathesis.generation.case import Case
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.meta import (
@@ -324,6 +325,13 @@ class OpenApiSchema(BaseSchema):
             else self.coverage_unexpected_methods_seen,
             error_feedback=error_feedback,
             session=session,
+            # Configured objects still unserialized here spread into one key per property when sent.
+            overridden=frozenset(
+                (location, name)
+                for location, container in overrides.for_operation(self.config, operation=operation).items()
+                for name, value in container.items()
+                if isinstance(value, dict)
+            ),
         )
 
     @override

@@ -16,10 +16,10 @@ if TYPE_CHECKING:
 
 @dataclass(slots=True)
 class Override:
-    query: dict[str, str] = field(default_factory=dict)
-    headers: dict[str, str] = field(default_factory=dict)
-    cookies: dict[str, str] = field(default_factory=dict)
-    path_parameters: dict[str, str] = field(default_factory=dict)
+    query: dict[str, Any] = field(default_factory=dict)
+    headers: dict[str, Any] = field(default_factory=dict)
+    cookies: dict[str, Any] = field(default_factory=dict)
+    path_parameters: dict[str, Any] = field(default_factory=dict)
     body: dict[str, str] = field(default_factory=dict)
 
     @classmethod
@@ -33,7 +33,7 @@ class Override:
             body={},
         )
 
-    def items(self) -> Iterator[tuple[ParameterLocation, dict[str, str]]]:
+    def items(self) -> Iterator[tuple[ParameterLocation, dict[str, Any]]]:
         for key, value in (
             (ParameterLocation.QUERY, self.query),
             (ParameterLocation.HEADER, self.headers),

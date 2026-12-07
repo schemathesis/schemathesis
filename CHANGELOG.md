@@ -10,6 +10,7 @@
 - False `ST113` GraphQL server errors for `UNAUTHENTICATED` and `FORBIDDEN` errors, hiding the authentication warning.
 - Loading error for saved GraphQL introspection results in `.json` files.
 - Object `[parameters]` values for path, query and header parameters sent unserialized.
+- Coverage phase sending generated properties of exploded query objects set in `[parameters]`.
 
 ## [4.35.0](https://github.com/schemathesis/schemathesis/compare/v4.34.4...v4.35.0) - 2026-12-04
 

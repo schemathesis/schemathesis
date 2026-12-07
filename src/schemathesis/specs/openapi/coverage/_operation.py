@@ -6,7 +6,7 @@ response coverage into concrete `Case` instances.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterable
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 from itertools import combinations
@@ -80,7 +80,7 @@ if TYPE_CHECKING:
     from schemathesis.core.parameters import ContainerName
     from schemathesis.core.transport import HttpMethod, HttpMethodSchema
     from schemathesis.resources import PoolDraw, ResourcePool
-    from schemathesis.schemas import APIOperation, ParameterSet
+    from schemathesis.schemas import APIOperation
     from schemathesis.specs.openapi.adapter.parameters import OpenApiBody, OpenApiParameter
     from schemathesis.specs.openapi.schemas import OpenApiOperation
 
@@ -791,6 +791,8 @@ class CoverageRun:
     error_feedback: ErrorFeedbackStore | None
     responses: list[tuple[str, object]]
     correlated: dict[tuple[ParameterLocation, str], Any]
+    # Config values that spread into one key per property; generated values would leave stray keys beside them.
+    overridden: frozenset[tuple[ParameterLocation, str]]
 
 
 def _coverage_context(
@@ -895,6 +897,8 @@ def _seed_parameters(run: CoverageRun) -> None:
     for parameter in operation.iter_parameters():
         location = parameter.location
         name = parameter.name
+        if (location, name) in run.overridden:
+            continue
         schema = as_object_schema(parameter.unoptimized_schema)
         schema_is_clone = False
         if error_feedback is not None and isinstance(schema, dict):
@@ -1003,7 +1007,7 @@ def _is_invalid_positive(template: Template, value: GeneratedValue) -> bool:
 
 
 def _container_without_wire_bounds(
-    schema: JsonSchemaObject, parameter_set: ParameterSet[OpenApiParameter]
+    schema: JsonSchemaObject, parameter_set: Iterable[OpenApiParameter]
 ) -> JsonSchemaObject | None:
     """Restore what the document declares wherever a serialization-implied bound replaced it."""
     properties = schema["properties"]
@@ -1399,7 +1403,11 @@ def _missing_required(run: CoverageRun) -> Generator[Case, None, None]:
     emitter = run.emitter
     # Generate missing required parameters
     for parameter in operation.iter_parameters():
-        if parameter.is_required and parameter.location != ParameterLocation.PATH:
+        if (
+            parameter.is_required
+            and parameter.location != ParameterLocation.PATH
+            and (parameter.location, parameter.name) not in run.overridden
+        ):
             instant = Instant()
             name = parameter.name
             location = parameter.location
@@ -1468,11 +1476,12 @@ def _container_combinations(run: CoverageRun) -> Generator[Case, None, None]:
     generation_modes = run.generation_modes
     validator_cls = run.validator_cls
     # Generate combinations for each location
-    for location, parameter_set in [
+    for location, declared_set in [
         (ParameterLocation.QUERY, operation.query),
         (ParameterLocation.HEADER, operation.headers),
         (ParameterLocation.COOKIE, operation.cookies),
     ]:
+        parameter_set = [parameter for parameter in declared_set if (location, parameter.name) not in run.overridden]
         if not parameter_set:
             continue
 
@@ -1510,7 +1519,7 @@ def _container_combinations(run: CoverageRun) -> Generator[Case, None, None]:
             )
 
         def _combination_schema(
-            combination: dict[str, Any], _required: set[str], _parameter_set: ParameterSet
+            combination: dict[str, Any], _required: set[str], _parameter_set: Iterable[OpenApiParameter]
         ) -> dict[str, Any]:
             properties = {
                 parameter.name: parameter.unoptimized_schema
@@ -1651,6 +1660,7 @@ def iter_coverage_cases(
     unexpected_methods_seen: set[tuple[str, str]] | None = None,
     error_feedback: ErrorFeedbackStore | None = None,
     session: GenerationSession | None = None,
+    overridden: frozenset[tuple[ParameterLocation, str]] = frozenset(),
 ) -> Generator[Case, None, None]:
     generators: dict[tuple[ParameterLocation, str], Generator[GeneratedValue, None, None]] = {}
     serializers = operation.get_parameter_serializers()
@@ -1722,6 +1732,7 @@ def iter_coverage_cases(
         responses=responses,
         # A value the user bound to a parameter leads over one the API returned.
         correlated={**correlated, **dictionary_values},
+        overridden=overridden,
     )
     for parameter_set in (operation.path_parameters, operation.headers, operation.cookies, operation.query):
         if parameter_set:
