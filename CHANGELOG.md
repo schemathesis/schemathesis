@@ -18,6 +18,7 @@
 - Excluded header characters in coverage phase invalid `format` header values.
 - Invalid positive coverage values for `allOf` with `unevaluatedProperties` or `unevaluatedItems` in a branch.
 - Valid values labelled negative in the coverage phase for Draft 4 boolean `exclusiveMinimum` across `allOf` branches.
+- Inferred links sending `id` to hyphenated `-guid`, `-uuid` or `-slug` parameters.
 
 ## [4.35.2](https://github.com/schemathesis/schemathesis/compare/v4.35.1...v4.35.2) - 2026-12-07
 

@@ -877,6 +877,10 @@ def _split_parameter_name(parameter_name: str) -> tuple[str, str]:
     if parameter_name.endswith("_slug") and len(parameter_name) > 5:
         return parameter_name[:-5], "_slug"
 
+    for hyphen_suffix in ("-guid", "-uuid", "-slug"):
+        if parameter_name.endswith(hyphen_suffix) and len(parameter_name) > 5:
+            return parameter_name[:-5], hyphen_suffix
+
     if parameter_name.endswith("pk") and len(parameter_name) > 2:
         return parameter_name[:-2], "pk"
 

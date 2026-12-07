@@ -13199,6 +13199,56 @@ def test_identifier_parameters_take_fields_their_format_accepts(
 
 
 @pytest.mark.parametrize(
+    ("name", "field"),
+    [
+        ("owner_guid", "guid"),
+        ("owner-guid", "guid"),
+        ("ownerGuid", "guid"),
+        ("owner_uuid", "uuid"),
+        ("owner-uuid", "uuid"),
+        ("ownerUuid", "uuid"),
+        ("owner_slug", "slug"),
+        ("owner-slug", "slug"),
+        ("owner_id", "id"),
+        ("owner-id", "id"),
+    ],
+    ids=[
+        "snake-guid",
+        "hyphen-guid",
+        "camel-guid",
+        "snake-uuid",
+        "hyphen-uuid",
+        "camel-uuid",
+        "snake-slug",
+        "hyphen-slug",
+        "snake-id",
+        "hyphen-id",
+    ],
+)
+def test_path_parameter_takes_the_identifier_its_suffix_names(ctx, name, field):
+    string = {"type": "string"}
+    owner = {"type": "object", "properties": {"id": string, "guid": string, "uuid": string, "slug": string}}
+    paths = {
+        **operation("post", "/owners", "201", owner),
+        **operation("get", f"/owners/{{{name}}}", "200", owner, parameters=[path_param(name)]),
+    }
+
+    _, graph = analyze_dependencies(ctx, paths)
+
+    assert inferred_links(graph) == [
+        [
+            "#/paths/~1owners/post",
+            "201",
+            {
+                "operationRef": f"#/paths/~1owners~1{{{name}}}/get",
+                "parameters": {f"path.{name}": f"$response.body#/{field}"},
+                "x-schemathesis": {"is_inferred": True},
+            },
+        ]
+    ]
+
+
+@pytest.mark.parametrize(
     ("items", "expected"), [(INTEGER, False), ({"type": "string"}, True)], ids=["integer", "string"]
 )
 def test_uuid_parameter_takes_only_listed_string_ids(ctx, items, expected):
