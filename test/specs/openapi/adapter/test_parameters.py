@@ -705,6 +705,16 @@ def _form_media_types(operation):
             [{"name": "name", "in": "formData", "type": "string"}],
             ["multipart/form-data"],
         ),
+        (
+            ["multipart/form-data; charset=utf-8"],
+            [{"name": "name", "in": "formData", "type": "string"}],
+            ["multipart/form-data; charset=utf-8"],
+        ),
+        (
+            ["application/json", "application/x-www-form-urlencoded; charset=UTF-8"],
+            [{"name": "attachment", "in": "formData", "type": "file"}],
+            ["application/x-www-form-urlencoded; charset=UTF-8"],
+        ),
     ],
     ids=[
         "json-consumes-overridden-to-urlencoded",
@@ -714,6 +724,8 @@ def _form_media_types(operation):
         "multipart-consumes-unchanged",
         "mixed-consumes-drops-non-form",
         "no-consumes-defaults-to-multipart",
+        "multipart-consumes-with-charset-unchanged",
+        "urlencoded-consumes-with-charset-unchanged",
     ],
 )
 def test_form_data_media_type_override(ctx, consumes, parameters, expected):

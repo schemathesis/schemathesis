@@ -5,6 +5,7 @@
 ### :bug: Fixed
 
 - `${VAR}` placeholders left unsubstituted in `[auth.wfc]` `peers`.
+- Wrong encoding for Swagger 2.0 form fields when `consumes` has parameters like `charset`.
 - Crash on non-string header or cookie values, e.g. `header.X-Flag = true` in `[parameters]`.
 - Python spelling `True` for boolean query and path values set in `[parameters]`.
 - `--phases` not re-enabling phases disabled in `schemathesis.toml`.

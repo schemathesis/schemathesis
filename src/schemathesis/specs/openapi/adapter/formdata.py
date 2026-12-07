@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from schemathesis.core.file_samples import file_extension
+from schemathesis.core.media_types import is_form, is_multipart
 from schemathesis.transport.serialization import Binary
 
 if TYPE_CHECKING:
@@ -18,7 +19,10 @@ def prepare_multipart_v2(
     files: list[tuple[str, Any]] = []
     data: dict[str, Any] = {}
     selected = selected_content_types or {}
-    is_multipart = "multipart/form-data" in operation.schema.get_request_payload_content_types(operation)
+    sends_multipart = any(
+        is_form(content_type) and is_multipart(content_type)
+        for content_type in operation.schema.get_request_payload_content_types(operation)
+    )
 
     known_fields: dict[str, dict[str, Any]] = {}
     for parameter in operation.body:
@@ -41,7 +45,7 @@ def prepare_multipart_v2(
         is_file = isinstance(parameter_schema, dict) and (
             parameter_schema.get("type") == "file" or _is_file_part(parameter_schema)
         )
-        if is_file or is_multipart or parameter_schema is None:
+        if is_file or sends_multipart or parameter_schema is None:
             add_part(name, value, is_file)
         else:
             data[name] = value
