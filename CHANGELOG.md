@@ -16,6 +16,7 @@
 - Lost `deepObject` fields in urlencoded bodies whose schema uses `allOf`.
 - Form bodies ignoring their schema when the media type has parameters like `charset`.
 - Excluded header characters in coverage phase invalid `format` header values.
+- Invalid positive coverage values for `allOf` with `unevaluatedProperties` or `unevaluatedItems` in a branch.
 
 ## [4.35.2](https://github.com/schemathesis/schemathesis/compare/v4.35.1...v4.35.2) - 2026-12-07
 
