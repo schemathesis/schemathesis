@@ -2694,6 +2694,32 @@ def test_negative_data_rejection_string_body_sent_as_text(ctx, response_factory,
 
 
 @pytest.mark.parametrize(
+    ("media_type", "schema", "body", "reported"),
+    [
+        ("text/plain", {"type": "string", "maxLength": 3}, "abcdef", True),
+        ("text/plain", {"type": "string", "maxLength": 3}, 118, False),
+        ("text/plain", {"type": "string", "maxLength": 2}, 118, True),
+        ("text/plain", {"type": "integer", "maximum": 10}, "118", True),
+        ("text/plain", {"type": "integer"}, "118", False),
+        ("text/plain", {"type": "object", "required": ["id"]}, {}, False),
+        ("application/octet-stream", {"type": "string", "maxLength": 3}, "abcdef", False),
+    ],
+    ids=["too-long", "number-fits", "number-too-long", "integer-too-large", "integer-text", "object", "octet-stream"],
+)
+def test_negative_data_rejection_validates_body_sent_as_text(ctx, response_factory, media_type, schema, body, reported):
+    operation = ctx.openapi.load_operation(
+        "POST /items",
+        {"requestBody": ctx.openapi.request_body(schema, media_type=media_type)},
+    )
+    case = operation.Case(
+        body=body,
+        media_type=media_type,
+        _meta=build_metadata(body=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
+    )
+    _assert_rejection(case, response_factory.requests(), reported=reported)
+
+
+@pytest.mark.parametrize(
     ("query", "headers", "expected"),
     [
         ({"flag": "true"}, None, True),

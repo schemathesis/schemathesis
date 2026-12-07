@@ -35,7 +35,7 @@ from schemathesis.core.parameters import (
     ParameterLocation,
     plain_str_values,
 )
-from schemathesis.core.transforms import resolve_path
+from schemathesis.core.transforms import resolve_path, to_wire_text
 from schemathesis.core.transport import (
     AUTH_REJECTION_STATUSES,
     SAFE_METHODS,
@@ -376,15 +376,39 @@ def _body_negation_becomes_valid_after_serialization(response: Response, case: C
     if media_type is None:
         return False
 
-    if (
-        not _is_stringifying_media_type(media_type)
-        and not _form_body_is_valid_as_sent(response, case, media_type)
+    if _is_stringifying_media_type(media_type):
+        if not _text_body_is_valid_as_sent(case, media_type):
+            return False
+    elif (
+        not _form_body_is_valid_as_sent(response, case, media_type)
         and not _parts_body_is_valid_as_sent(response, case, media_type)
         and not _unnamed_form_body_is_valid_as_sent(case, media_type)
     ):
         return False
 
     return not _has_other_negated_location(case, ParameterLocation.BODY)
+
+
+_STRUCTURED_TYPES = ("object", "array")
+
+
+def _text_body_is_valid_as_sent(case: Case, media_type: str) -> bool:
+    """Whether a body sent as text reads as a value its schema accepts, e.g. `118` for a string with `maxLength: 3`."""
+    # Raw bytes have no text reading to validate.
+    if media_type == "application/octet-stream" or isinstance(case.body, bytes):
+        return True
+    body = case.operation.get_body_for_media_type(media_type)
+    if body is None:
+        return True
+    types = parameter_types(body.validation_schema)
+    # Whether a server parses text into an object or array is unknown, so any text may be read as valid.
+    if any(name in _STRUCTURED_TYPES for name in types):
+        return True
+    try:
+        return sent_text_is_valid(to_wire_text(case.body), body.is_valid, types)
+    except ValueError:
+        # A schema no validator loads leaves validity unknown.
+        return True
 
 
 _QUERY_ARRAY_SEPARATORS = {"form": ",", "pipeDelimited": "|", "spaceDelimited": " "}
