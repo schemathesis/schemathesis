@@ -5,6 +5,10 @@
 ### :bug: Fixed
 
 - `${VAR}` placeholders left unsubstituted in `[dictionaries]` `values` and `from-file` paths.
+- Internal error when loading a GraphQL schema from a server with introspection disabled.
+- Misspelled `[parameters]` dictionary bindings, e.g. `{ dictionry = "users" }`, sent as literal values.
+- False `ST113` GraphQL server errors for `UNAUTHENTICATED` and `FORBIDDEN` errors, hiding the authentication warning.
+- Loading error for saved GraphQL introspection results in `.json` files.
 
 ## [4.35.0](https://github.com/schemathesis/schemathesis/compare/v4.34.4...v4.35.0) - 2026-12-04
 
