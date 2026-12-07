@@ -11,6 +11,7 @@
 - `st fuzz` workers sending identical test cases with `--workers` above 1.
 - False negative `negative_data_rejection` for `text/plain` bodies violating their schema, e.g. `maxLength`.
 - False negative `positive_data_acceptance` for parameters whose schema references a component alias.
+- Invalid values for untargeted parameters in coverage phase cases with `--mode negative`.
 - Single values sent for optional form array properties with `encoding`.
 - Valid repeated array query parameters labelled negative in the coverage phase.
 - `null` sent as text in form fields declared through `allOf`.

@@ -931,6 +931,15 @@ def _seed_parameters(run: CoverageRun) -> None:
         gen = _carried_values(context, cover_schema_iter(context, schema))
         if parameter.wire_bounds:
             gen = _drop_negatives_the_schema_admits(gen, parameter.without_wire_bounds(schema), validator_cls)
+        if GenerationMode.POSITIVE not in generation_modes and not _is_content_type_header(location, name):
+            # Cases aimed at other parts of the request still need a valid value here.
+            positive = _first_positive_value(
+                run, schema, location, is_required=parameter.is_required, media_type=_json_media_type(parameter)
+            )
+            if positive is not None:
+                template.add_parameter(location, name, positive)
+                generators[(location, name)] = gen
+                continue
         value = next(gen, NOT_SET)
         # Pin the template's Content-Type to the body media type when CT is declared as an explicit
         # header parameter — otherwise body cases inherit a fuzzed CT (often empty) and ship bodies
