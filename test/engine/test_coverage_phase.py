@@ -347,10 +347,7 @@ def test_unique_inputs_dedupes_repeated_explicit_examples(ctx, app_runner):
     def run(unique: bool) -> list[str]:
         captured.clear()
         schema = schemathesis.openapi.from_url(url)
-        # TODO: `phases.update(...)` clobbers user-set `generation.unique_inputs`; drop this once that is fixed.
-        schema.config.phases.coverage.enabled = False
-        schema.config.phases.fuzzing.enabled = False
-        schema.config.phases.stateful.enabled = False
+        schema.config.phases.update(phases=["examples"])
         schema.config.generation.update(modes=[schemathesis.GenerationMode.POSITIVE], unique_inputs=unique)
         list(schemathesis.engine.from_schema(schema).execute())
         return list(captured)
