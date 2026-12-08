@@ -164,7 +164,7 @@ def test_dropped_connection_is_reported(app_runner):
     [(200, "`GET /api/parents` returned a response that is not JSON"), (502, "`GET /api/parents` returned 502")],
     ids=["success", "error-status"],
 )
-def test_non_json_response_is_reported(app_runner, status, error):
+def test_non_json_response_is_reported(ctx, status, error):
     api = nested.parents_with_children()
 
     @api.server.before_request
@@ -172,7 +172,7 @@ def test_non_json_response_is_reported(app_runner, status, error):
         return "<html></html>", status
 
     schema = schemathesis.openapi.from_dict(api.spec, config=_config(PARENTS))
-    schema.config.update(base_url=f"http://127.0.0.1:{app_runner.run_flask_app(api.server)}")
+    schema.config.update(base_url=ctx.openapi.serve(api).base_url)
     stream = EventStream(schema, phases=[PhaseName.FUZZING], max_examples=1).execute()
     [load] = _setup(stream).payload.dictionaries
     assert (load.error, load.requests) == (error, 1)

@@ -534,9 +534,7 @@ def _created(links):
         "unsatisfiable-link-target",
     ],
 )
-def test_operation_without_generatable_data_is_reported_by_name(
-    ctx, app_runner, stop_event, create_item, update_user, expected
-):
+def test_operation_without_generatable_data_is_reported_by_name(ctx, stop_event, create_item, update_user, expected):
     # Items have no explicit links, so only inferred links reach them.
     user_links = {
         "GetUser": {"operationId": "getUser", "parameters": {"userId": "$response.body#/id"}},
@@ -571,7 +569,7 @@ def test_operation_without_generatable_data_is_reported_by_name(
     def read_or_update(**_):
         return jsonify({"id": 1})
 
-    result = _run_items_app(app, app_runner, stop_event, max_examples=10)
+    result = _run_items_app(ctx, app, stop_event, max_examples=10)
     sent = {
         event.recorder.cases[case_id].value.operation.label
         for event in result.events
@@ -1657,7 +1655,7 @@ def test_inferred_form_body_link_sends_credentials_from_unique_producer(ctx, sto
     assert ("registered-client", "registered-secret") in sent
 
 
-def _first_step_of_first_scenario(app_runner, app, stop_event, seed):
+def _first_step_of_first_scenario(ctx, app, stop_event, seed):
     config = schemathesis.Config.from_dict(
         {
             "seed": seed,
@@ -1665,7 +1663,7 @@ def _first_step_of_first_scenario(app_runner, app, stop_event, seed):
             "phases": {"stateful": {"inference": {"algorithms": []}}},
         }
     )
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app), config=config)
+    schema = ctx.openapi.load_app_schema(app, config=config)
     result = collect_result(
         stateful.execute(
             engine=EngineContext(schema=schema, stop_event=stop_event),
@@ -1678,7 +1676,7 @@ def _first_step_of_first_scenario(app_runner, app, stop_event, seed):
     return next(iter(first_scenario.recorder.cases.values())).value.operation.label
 
 
-def test_suites_start_from_different_roots(ctx, app_runner, stop_event):
+def test_suites_start_from_different_roots(ctx, stop_event):
     # Every suite opens with its simplest scenario, which must not always start from the alphabetically first root.
     roots = ["alpha", "beta", "gamma", "delta"]
     link = {"item": {"operationId": "getItem", "parameters": {"itemId": "$response.body#/itemId"}}}
@@ -1702,7 +1700,7 @@ def test_suites_start_from_different_roots(ctx, app_runner, stop_event):
     def get_item(item_id):
         return jsonify({})
 
-    first_steps = [_first_step_of_first_scenario(app_runner, app, stop_event, seed) for seed in range(12)]
+    first_steps = [_first_step_of_first_scenario(ctx, app, stop_event, seed) for seed in range(12)]
     assert first_steps.count("GET /alpha") <= 6, first_steps
     assert len(set(first_steps)) >= 3, first_steps
 
@@ -1762,7 +1760,7 @@ def _listed_items_app(ctx):
     )
 
 
-def _run_items_app(app, app_runner, stop_event, *, max_examples):
+def _run_items_app(ctx, app, stop_event, *, max_examples):
     config = schemathesis.Config.from_dict(
         {
             "seed": 1,
@@ -1770,7 +1768,7 @@ def _run_items_app(app, app_runner, stop_event, *, max_examples):
             "generation": {"mode": "positive", "max-examples": max_examples, "database": "none"},
         }
     )
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app), config=config)
+    schema = ctx.openapi.load_app_schema(app, config=config)
     return collect_result(
         stateful.execute(
             engine=EngineContext(schema=schema, stop_event=stop_event),
@@ -1796,7 +1794,7 @@ def _root_steps(result):
     [({"detail": "Unauthorized"}, 401), ([], 200)],
     ids=["unauthorized", "empty-list"],
 )
-def test_root_that_feeds_no_link_is_not_repeated(ctx, app_runner, stop_event, unproductive_response):
+def test_root_that_feeds_no_link_is_not_repeated(ctx, stop_event, unproductive_response):
     app = _listed_items_app(ctx)
     items = {}
 
@@ -1816,12 +1814,12 @@ def test_root_that_feeds_no_link_is_not_repeated(ctx, app_runner, stop_event, un
             return jsonify({"detail": "Not found"}), 404
         return jsonify(items[item_id]), 200
 
-    scenarios = _root_steps(_run_items_app(app, app_runner, stop_event, max_examples=50))
+    scenarios = _root_steps(_run_items_app(ctx, app, stop_event, max_examples=50))
 
     assert [steps for steps in scenarios if steps.count("GET /announcements") > 2] == []
 
 
-def _run_items_app_with_server_errors(app, app_runner, stop_event):
+def _run_items_app_with_server_errors(ctx, app, stop_event):
     config = schemathesis.Config.from_dict(
         {
             "seed": 1,
@@ -1829,7 +1827,7 @@ def _run_items_app_with_server_errors(app, app_runner, stop_event):
             "generation": {"mode": "positive", "max-examples": 50, "database": "none"},
         }
     )
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app), config=config)
+    schema = ctx.openapi.load_app_schema(app, config=config)
     return collect_result(
         stateful.execute(
             engine=EngineContext(schema=schema, stop_event=stop_event),
@@ -1838,7 +1836,7 @@ def _run_items_app_with_server_errors(app, app_runner, stop_event):
     )
 
 
-def test_server_error_on_root_that_feeds_no_link_is_reported(ctx, app_runner, stop_event):
+def test_server_error_on_root_that_feeds_no_link_is_reported(ctx, stop_event):
     app = _listed_items_app(ctx)
 
     @app.route("/announcements", methods=["GET"])
@@ -1853,12 +1851,12 @@ def test_server_error_on_root_that_feeds_no_link_is_reported(ctx, app_runner, st
     def get_item(item_id):
         return jsonify({"id": item_id, "name": "item"}), 200
 
-    result = _run_items_app_with_server_errors(app, app_runner, stop_event)
+    result = _run_items_app_with_server_errors(ctx, app, stop_event)
 
     assert {failure.failure_info.failure.title for failure in result.failures} == {"Server error"}
 
 
-def test_bug_behind_root_that_feeds_links_once_data_exists(ctx, app_runner, stop_event):
+def test_bug_behind_root_that_feeds_links_once_data_exists(ctx, stop_event):
     # Listing is empty until an item is created; only the listing exposes item ids.
     app = _listed_items_app(ctx)
     items = set()
@@ -1879,6 +1877,6 @@ def test_bug_behind_root_that_feeds_links_once_data_exists(ctx, app_runner, stop
             return jsonify({"detail": "Internal Server Error"}), 500
         return jsonify({"detail": "Not found"}), 404
 
-    result = _run_items_app_with_server_errors(app, app_runner, stop_event)
+    result = _run_items_app_with_server_errors(ctx, app, stop_event)
 
     assert {failure.failure_info.failure.title for failure in result.failures} == {"Server error"}

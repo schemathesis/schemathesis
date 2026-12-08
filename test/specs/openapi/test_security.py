@@ -1083,9 +1083,9 @@ def test_no_alternative_credentials_with_configured_headers(ctx, cli, make_app, 
 
 
 @pytest.mark.parametrize("source", ["call", "session", "config"])
-def test_no_alternative_credentials_with_call_headers(ctx, app_runner, source):
+def test_no_alternative_credentials_with_call_headers(ctx, source):
     app, api_keys = _api_key_or_bearer_app(ctx)
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     headers = {"Authorization": "Bearer valid-token"}
     session = requests.Session()
     session.headers.update(headers)
@@ -1114,11 +1114,9 @@ def test_no_alternative_credentials_with_call_headers(ctx, app_runner, source):
     ],
     ids=["unrelated-header", "malformed-requirement", "mutual-tls-alternative"],
 )
-def test_alternative_credentials_kept_unless_call_headers_meet_a_requirement(
-    ctx, app_runner, security, headers, expected
-):
+def test_alternative_credentials_kept_unless_call_headers_meet_a_requirement(ctx, security, headers, expected):
     app, api_keys = _api_key_or_bearer_app(ctx, security)
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
 
     @run_given(
         case=schema["/items"]["GET"].as_strategy(generation_mode=GenerationMode.POSITIVE),
@@ -1132,9 +1130,9 @@ def test_alternative_credentials_kept_unless_call_headers_meet_a_requirement(
     assert (set(api_keys) != {None}) is expected
 
 
-def test_no_alternative_credentials_with_call_cookies(ctx, app_runner):
+def test_no_alternative_credentials_with_call_cookies(ctx):
     app, authorization_headers = _cookie_or_bearer_app(ctx)
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
 
     @run_given(case=schema["/items"]["GET"].as_strategy(generation_mode=GenerationMode.POSITIVE), max_examples=10)
     def test(case):
