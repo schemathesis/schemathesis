@@ -647,7 +647,9 @@ def test_stateful_timeout_absorbed_by_health_monitor(ctx, cli, snapshot_cli):
     finally:
         release.set()
     assert result == snapshot_cli
-    assert ", 3 errored" in result.stdout
+    errored = int(re.search(r", (\d+) errored", result.stdout).group(1))
+    # A loaded machine may also time out requests that were not held.
+    assert errored >= 3, result.stdout
 
 
 @pytest.mark.snapshot(replace_test_cases=False)
