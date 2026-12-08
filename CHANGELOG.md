@@ -14,6 +14,7 @@
 - False negative `positive_data_acceptance` for parameters whose schema references a component alias.
 - Invalid values for untargeted parameters in coverage phase cases with `--mode negative`.
 - Single values sent for optional form array properties with `encoding`.
+- Empty values labelled negative in the coverage phase for optional query parameters with `allowEmptyValue: false`.
 - Valid repeated array query parameters labelled negative in the coverage phase.
 - `null` sent as text in form fields declared through `allOf`.
 - Lost `deepObject` fields in urlencoded bodies whose schema uses `allOf`.

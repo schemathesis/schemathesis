@@ -9856,6 +9856,21 @@ def test_empty_query_value_is_negative_only_when_the_schema_forbids_it_among_oth
     assert bool(matching) is violates_schema, f"{empty_value!r} labelled negative: {not violates_schema}"
 
 
+@pytest.mark.parametrize("modes", [[GenerationMode.NEGATIVE], ALL_MODES], ids=["negative", "all"])
+def test_empty_optional_query_value_is_not_negative_beside_only_optional_parameters(ctx, modes):
+    operation = build_operation(
+        ctx,
+        parameters=[{**STRING_QUERY_PARAMETER_DISALLOWING_EMPTY, "required": False}, OPTIONAL_QUERY_PARAMETER],
+        method="get",
+    )
+
+    assert [
+        case.query
+        for case in iter_cases(operation, *modes)
+        if case.meta.generation.mode == GenerationMode.NEGATIVE and case.query.get("ids") == ""
+    ] == []
+
+
 def test_positive_multipart_upload_sends_a_named_real_file(ctx):
     # Handlers that decode the upload need a parseable file with a matching extension to reach their own logic.
     operation = body_operation(
