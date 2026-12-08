@@ -1534,13 +1534,13 @@ def _container_combinations(run: CoverageRun) -> Generator[Case, None, None]:
                 for parameter in _parameter_set
                 if parameter.name in combination
             }
+            schema: dict[str, Any] = {"properties": properties, "additionalProperties": False}
             # A required parameter the template could not seed is absent from the combination; requiring it
             # anyway would describe a container nothing satisfies.
-            schema: dict[str, Any] = {
-                "properties": properties,
-                "required": [name for name in _required if name in properties],
-                "additionalProperties": False,
-            }
+            required_present = [name for name in _required if name in properties]
+            # Draft 4 rejects an empty `required` array.
+            if required_present:
+                schema["required"] = required_present
             # Each parameter keeps its bundled definitions next to itself, but their references point at
             # the document root - which is this schema, not the parameter it came from.
             bundle: dict[str, Any] = {}
