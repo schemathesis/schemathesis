@@ -344,7 +344,7 @@ def test_config_rejects_invalid_fields(scheme, message):
 
 
 @pytest.fixture
-def form_auth_app(ctx, app_runner):
+def form_auth_app(ctx):
     app = ctx.openapi.make_flask_app({"/data": {"get": {"operationId": "getData"}}})
     received: dict = {}
 
@@ -358,9 +358,9 @@ def form_auth_app(ctx, app_runner):
     return app, received
 
 
-def test_form_payload_sent_as_urlencoded(form_auth_app, app_runner):
+def test_form_payload_sent_as_urlencoded(ctx, form_auth_app):
     app, received = form_auth_app
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     operation = schema["/data"]["GET"]
     provider = DynamicTokenAuthProvider(
         path="/api/form-auth",
@@ -379,7 +379,7 @@ def test_form_payload_sent_as_urlencoded(form_auth_app, app_runner):
     }
 
 
-def test_json_payload_default_unchanged(form_auth_app, app_runner):
+def test_json_payload_default_unchanged(ctx, form_auth_app):
     app, received = form_auth_app
 
     @app.route("/api/json-auth", methods=["POST"])
@@ -388,7 +388,7 @@ def test_json_payload_default_unchanged(form_auth_app, app_runner):
         received["json"] = request.get_json(silent=True)
         return jsonify({"access_token": "json-token"})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     operation = schema["/data"]["GET"]
     provider = DynamicTokenAuthProvider(
         path="/api/json-auth",
@@ -406,7 +406,7 @@ def test_json_payload_default_unchanged(form_auth_app, app_runner):
     }
 
 
-def test_custom_json_variant_content_type(form_auth_app, app_runner):
+def test_custom_json_variant_content_type(ctx, form_auth_app):
     app, received = form_auth_app
 
     @app.route("/api/vnd-auth", methods=["POST"])
@@ -415,7 +415,7 @@ def test_custom_json_variant_content_type(form_auth_app, app_runner):
         received["json"] = request.get_json(silent=True, force=True)
         return jsonify({"access_token": "vnd-token"})
 
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     operation = schema["/data"]["GET"]
     provider = DynamicTokenAuthProvider(
         path="/api/vnd-auth",
@@ -433,9 +433,9 @@ def test_custom_json_variant_content_type(form_auth_app, app_runner):
     }
 
 
-def test_unsupported_content_type_raises_at_runtime(form_auth_app, app_runner):
+def test_unsupported_content_type_raises_at_runtime(ctx, form_auth_app):
     app, _ = form_auth_app
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    schema = ctx.openapi.load_app_schema(app)
     operation = schema["/data"]["GET"]
     provider = DynamicTokenAuthProvider(
         path="/api/form-auth",
