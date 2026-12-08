@@ -1827,14 +1827,14 @@ def test_stateful_phase_missing_deserializer_warnings(ctx):
 
 
 def _coverage_passes(stream):
-    # Sending the held back oversized strings generates nothing, so it does not count as a pass.
+    # Passes that generate nothing do not count: sending the held back oversized strings, or one the deadline cut short.
     scenarios: list[set[CoverageScenario | None]] = []
     for event in stream.events:
         if isinstance(event, events.PhaseStarted) and event.phase.name == PhaseName.COVERAGE:
             scenarios.append(set())
         elif isinstance(event, events.ScenarioFinished) and event.phase == PhaseName.COVERAGE:
             scenarios[-1].update(coverage_scenario(node.value) for node in event.recorder.cases.values())
-    return sum(1 for seen in scenarios if seen != {CoverageScenario.OVERSIZED_STRING})
+    return sum(1 for seen in scenarios if seen - {CoverageScenario.OVERSIZED_STRING})
 
 
 def test_max_time_repeats_coverage_once_feedback_is_learned(ctx):
