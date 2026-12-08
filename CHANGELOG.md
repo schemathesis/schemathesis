@@ -18,6 +18,7 @@
 - Valid repeated array query parameters labelled negative in the coverage phase.
 - `null` sent as text in form fields declared through `allOf`.
 - Lost `deepObject` fields in urlencoded bodies whose schema uses `allOf`.
+- Valid text labelled negative in the coverage phase for non-array path, header or cookie parameters with `items`.
 - Form bodies ignoring their schema when the media type has parameters like `charset`.
 - Excluded header characters in coverage phase header values.
 - Invalid positive coverage values for `allOf` with `unevaluatedProperties` or `unevaluatedItems` in a branch.

@@ -4053,7 +4053,11 @@ def _negative_items(
         if prefix is None:
             # The leading positions cannot be filled soundly, so an `items` value has nowhere to sit.
             return
-        yield from _negative_array_items(ctx, value, prefix=prefix, min_items=min_items)
+        reads_back_valid = _sent_text_judge(ctx, schema)
+        for negative in _negative_array_items(ctx, value, prefix=prefix, min_items=min_items):
+            # A parameter array travels as text, which a non-array `type` may accept, e.g. `[0]` as the string "0".
+            if not reads_back_valid(negative.value):
+                yield negative
     elif isinstance(value, list):
         yield from _negative_prefix_items(ctx, value)
 
