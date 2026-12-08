@@ -9644,12 +9644,12 @@ def test_nullable_string_parameter_has_no_negatives_valid_as_text(ctx, location)
     ] == [CoverageScenario.MISSING_PARAMETER]
 
 
-@pytest.mark.parametrize("location", ["header", "cookie"])
-def test_string_parameter_with_items_has_no_array_negatives_valid_as_text(ctx, location):
-    # Arrays of empty strings travel as empty text, which is a valid string.
-    schema = {"type": "string", "items": {"type": "string"}}
+@pytest.mark.parametrize(("location", "path"), [("header", "/foo"), ("cookie", "/foo"), ("path", "/foo/{q}")])
+def test_string_parameter_with_items_has_no_array_negatives_valid_as_text(ctx, location, path):
+    # Arrays travel as text, which is a valid string, e.g. `[0]` as "0" or `[{}]` as "".
+    schema = {"type": "string", "items": {"type": "string", "pattern": "^a=.+"}}
     parameter = ctx.openapi.parameter(location, "q", schema)
-    operation = build_operation(ctx, parameters=[parameter], method="get")
+    operation = build_operation(ctx, parameters=[parameter], path=path, method="get")
 
     assert [
         case.meta.raw_containers[ParameterLocation(location)]["q"]
