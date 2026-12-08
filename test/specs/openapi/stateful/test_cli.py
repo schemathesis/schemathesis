@@ -43,6 +43,8 @@ def test_sanitization(ctx, cli, tmp_path):
         "--phases=stateful",
         # The bug needs a create, update, read sequence, which takes several scenarios to reach.
         "--max-examples=50",
+        # Some random seeds never reach that sequence within the budget.
+        "--seed=1",
         "-c not_a_server_error",
         f"--header=Authorization: Bearer {token}",
         f"--report-vcr-path={cassette_path}",
