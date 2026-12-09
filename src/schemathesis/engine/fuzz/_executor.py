@@ -321,7 +321,7 @@ def _draw_operation(
             operations_by_label=operations_by_label,
             excluded_labels=excluded_operations,
         )
-    if candidates and draw(sampled_from(_LINK_BIAS_CHOICES)):
+    if candidates and bool(draw(sampled_from(_LINK_BIAS_CHOICES))):
         return draw(sampled_from(candidates))
     return draw(sampled_from(weighted_operations)), {}
 
