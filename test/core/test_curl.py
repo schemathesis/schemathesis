@@ -13,6 +13,7 @@ from werkzeug.exceptions import InternalServerError
 
 import schemathesis
 from schemathesis import Case
+from schemathesis.auths import AuthContext
 from schemathesis.core.failures import FailureGroup
 from schemathesis.core.parameters import RAW_QUERY_STRING_KEY, ParameterLocation, RawQueryString
 from schemathesis.core.shell import MAX_SHELL_SCAN_BYTES, ShellType
@@ -149,6 +150,32 @@ def test_as_curl_command_sanitizes_string_query_params(curl):
     assert "payload" in command
     assert "api_key=%5BFiltered%5D" in command
     assert "super-secret-token" not in command
+    curl.assert_valid(command)
+
+
+class _QueryKeyAuth(requests.auth.AuthBase):
+    def __call__(self, request):
+        request.prepare_url(request.url, {"api_key": "query-secret"})
+        return request
+
+
+@pytest.mark.parametrize(
+    ("auth", "secret"),
+    [
+        (requests.auth.HTTPBasicAuth("user", "basic-secret"), "Basic "),
+        (_QueryKeyAuth(), "query-secret"),
+    ],
+    ids=["header", "query"],
+)
+def test_as_curl_command_sanitizes_credentials_from_requests_auth(curl, auth, secret):
+    local_schema = schemathesis.openapi.from_dict(app.openapi())
+    local_schema.auth.set_from_requests(auth)
+    operation = local_schema["/users"]["GET"]
+    case = operation.Case()
+    local_schema.auth.set(case, AuthContext(operation=operation, app=None))
+    command = case.as_curl_command()
+    assert secret not in command
+    assert "[Filtered]" in command or "%5BFiltered%5D" in command
     curl.assert_valid(command)
 
 

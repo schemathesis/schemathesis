@@ -242,6 +242,11 @@ def prepare_request(
             sanitize_value(kwargs["json"], config=config)
 
     request = requests.Request(**kwargs).prepare()
+    # Auth objects run inside `prepare()` and may add credentials to headers or the URL.
+    if config.enabled and kwargs.get("auth") is not None:
+        assert request.url is not None
+        request.url = sanitize_url(request.url, config=config)
+        sanitize_headers(request.headers, config=config)
     _normalize_multipart_boundary(request)
     return request
 
