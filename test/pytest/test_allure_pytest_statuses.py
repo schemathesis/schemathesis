@@ -64,7 +64,7 @@ def _two_thresholds_schema_url(ctx, app_runner):
             return jsonify({}), 418
         return jsonify({"id": 1}), 201
 
-    @app.route("/items/<int:item_id>")
+    @app.route("/items/<int(signed=True):item_id>")
     def get_item(item_id):
         return jsonify({})
 
