@@ -21,6 +21,7 @@ from schemathesis.config import ConfigError, GenerationConfig, ProjectConfig, Sa
 from schemathesis.core import NOT_SET, SCHEMATHESIS_TEST_CASE_HEADER, Body, NotSet, curl, media_types
 from schemathesis.core.adapter import OperationParameter, ResponsesContainer
 from schemathesis.core.behaviors import BehaviorSources
+from schemathesis.core.crashes import parse_crash
 from schemathesis.core.errors import IncorrectUsage, InvalidSchema, format_app_exception
 from schemathesis.core.failures import FailureGroup, ServerError
 from schemathesis.core.jsonschema.types import JsonSchemaObject
@@ -776,7 +777,15 @@ class BaseSchema(Mapping):
         # Checks also accept responses of other HTTP clients, which never carry one
         exception = getattr(response, "app_exception", None)
         if exception is None:
-            return ServerError(operation=case.operation.label, status_code=response.status_code)
+            crash = parse_crash(response.content)
+            if crash is None:
+                return ServerError(operation=case.operation.label, status_code=response.status_code)
+            return ServerError(
+                operation=case.operation.label,
+                status_code=response.status_code,
+                message=crash.traceback,
+                origin=crash.origin,
+            )
         return ServerError(
             operation=case.operation.label,
             status_code=response.status_code,

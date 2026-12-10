@@ -111,6 +111,134 @@ def test_not_a_server_error(ctx, value, swagger_20, response_factory):
     assert exc_info.type.__name__ == "ServerError"
 
 
+PLAIN_TRACEBACK = """Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/site-packages/starlette/routing.py", line 73, in app
+    response = await func(request)
+               ^^^^^^^^^^^^^^^^^^^
+  File "/app/services/recipes.py", line 182, in create_one
+    self.session.commit()
+  File "/usr/local/lib/python3.12/site-packages/sqlalchemy/orm/session.py", line 1969, in commit
+    trans.commit(_to_root=True)
+sqlalchemy.exc.IntegrityError: (sqlite3.IntegrityError) UNIQUE constraint failed: recipes.slug"""
+
+CHAINED_TRACEBACK = """Traceback (most recent call last):
+  File "/app/repos/recipes.py", line 96, in create
+    document = self.model(**data)
+KeyError: 'slug'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/app/routes/recipes.py", line 332, in create_one
+    return self.service.create_one(data)
+  File "/app/services/recipes.py", line 182, in create_one
+    raise ValueError(f"Invalid recipe: {data}")
+ValueError: Invalid recipe: {}
+"""
+
+# The debugger page repeats the traceback: HTML-escaped in a text area and verbatim in a trailing comment.
+DEBUGGER_PAGE = """<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+  "http://www.w3.org/TR/html4/loose.dtd">
+<html>
+  <head>
+    <title>OverflowError: Python int too large to convert to SQLite INTEGER // Werkzeug Debugger</title>
+  </head>
+  <body style="background-color: #fff">
+    <textarea cols="50" rows="10" name="code" readonly>Traceback (most recent call last):
+  File &quot;/app/demo_server/api/blog/endpoints/posts.py&quot;, line 33, in get
+    posts_page = posts_query.paginate(page, per_page)
+  File &quot;/usr/local/lib/python3.9/site-packages/sqlalchemy/engine/default.py&quot;, line 608, in do_execute
+    cursor.execute(statement, parameters)
+OverflowError: Python int too large to convert to SQLite INTEGER</textarea>
+  </body>
+</html>
+
+<!--
+
+Traceback (most recent call last):
+  File "/app/demo_server/api/blog/endpoints/posts.py", line 33, in get
+    posts_page = posts_query.paginate(page, per_page)
+  File "/usr/local/lib/python3.9/site-packages/sqlalchemy/engine/default.py", line 608, in do_execute
+    cursor.execute(statement, parameters)
+OverflowError: Python int too large to convert to SQLite INTEGER
+
+-->
+"""
+
+
+@pytest.mark.parametrize(
+    ("content", "content_type", "origin", "message"),
+    [
+        (
+            PLAIN_TRACEBACK.encode(),
+            "text/plain",
+            "IntegrityError:/usr/local/lib/python3.12/site-packages/sqlalchemy/orm/session.py:commit",
+            PLAIN_TRACEBACK,
+        ),
+        (
+            CHAINED_TRACEBACK.encode(),
+            "text/plain",
+            "ValueError:/app/services/recipes.py:create_one",
+            CHAINED_TRACEBACK[CHAINED_TRACEBACK.rindex("Traceback") :].strip(),
+        ),
+        (
+            DEBUGGER_PAGE.encode(),
+            "text/html",
+            "OverflowError:/usr/local/lib/python3.9/site-packages/sqlalchemy/engine/default.py:do_execute",
+            DEBUGGER_PAGE[DEBUGGER_PAGE.rindex("Traceback") : DEBUGGER_PAGE.rindex("-->")].strip(),
+        ),
+        (
+            b'{"detail":{"message":"Unknown Error","error":true,"exception":"AssertionError"}}',
+            "application/json",
+            "AssertionError",
+            "",
+        ),
+        (
+            b'{"error": "PostgreSQL text fields cannot contain NUL (0x00) bytes", "exception": "DataError"}',
+            "application/json",
+            "DataError",
+            "",
+        ),
+        (
+            b'{"detail":{"message":"Recipe already exists","error":true,"exception":null}}',
+            "application/json",
+            None,
+            "",
+        ),
+        (b'{"detail":"An unexpected error occurred.","request_id":"a6f51a24"}', "application/json", None, ""),
+        (b"Internal Server Error", "text/plain", None, ""),
+        (PLAIN_TRACEBACK.rsplit("\n", 1)[0].encode(), "text/plain", None, ""),
+        (b"<pre>Traceback (most recent call last):\n</pre>", "text/html", None, ""),
+        (b'Unhandled "exception" in handler', "text/plain", None, ""),
+        (b'[{"exception": "ValueError"}]', "application/json", None, ""),
+        (b'{"exception": "Something went wrong"}', "application/json", None, ""),
+    ],
+    ids=[
+        "traceback",
+        "chained-traceback",
+        "debugger-page",
+        "nested-exception-name",
+        "exception-name",
+        "no-exception-name",
+        "request-id-only",
+        "plain-text",
+        "truncated-traceback",
+        "traceback-header-only",
+        "exception-word-in-text",
+        "exception-field-in-array",
+        "exception-field-with-sentence",
+    ],
+)
+def test_server_error_identified_by_crash_in_body(
+    ctx, swagger_20, response_factory, content, content_type, origin, message
+):
+    response = response_factory.core(status_code=500, content=content, content_type=content_type)
+    case = make_case(ctx, swagger_20, {})
+    with pytest.raises(ServerError) as exc_info:
+        not_a_server_error(check_context(), response, case)
+    assert (exc_info.value.origin, exc_info.value.message) == (origin, message)
+
+
 @pytest.mark.parametrize("status_code", [200, 500], ids=["success", "server-error"])
 def test_public_check_context_without_class_checks(ctx, swagger_20, response_factory, status_code):
     context = schemathesis.CheckContext(
