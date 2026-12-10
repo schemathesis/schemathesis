@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 import schemathesis.checks
@@ -165,6 +167,40 @@ OverflowError: Python int too large to convert to SQLite INTEGER
 -->
 """
 
+JAVA_STACK_TRACE = """java.lang.ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0
+\tat org.owasp.webgoat.lessons.xss.CrossSiteScriptingQuiz.completed(CrossSiteScriptingQuiz.java:56)
+\tat java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+\tat java.base/java.lang.reflect.Method.invoke(Method.java:580)"""
+
+SERIALIZED_JAVA_EXCEPTION = {
+    "cause": None,
+    "stackTrace": [
+        {
+            "classLoaderName": None,
+            "moduleName": None,
+            "moduleVersion": None,
+            "methodName": "getAverageAge",
+            "fileName": "MongoDBPersonRepository.java",
+            "lineNumber": 133,
+            "className": "com.mongodb.starter.repositories.MongoDBPersonRepository",
+            "nativeMethod": False,
+        },
+        {
+            "classLoaderName": None,
+            "moduleName": None,
+            "moduleVersion": None,
+            "methodName": "getAverageAge",
+            "fileName": "PersonServiceImpl.java",
+            "lineNumber": 79,
+            "className": "com.mongodb.starter.services.PersonServiceImpl",
+            "nativeMethod": False,
+        },
+    ],
+    "message": 'Cannot invoke "AverageAgeDTO.averageAge()" because the return value of "first()" is null',
+    "localizedMessage": 'Cannot invoke "AverageAgeDTO.averageAge()" because the return value of "first()" is null',
+    "suppressed": [],
+}
+
 
 @pytest.mark.parametrize(
     ("content", "content_type", "origin", "message"),
@@ -212,6 +248,33 @@ OverflowError: Python int too large to convert to SQLite INTEGER
         (b'Unhandled "exception" in handler', "text/plain", None, ""),
         (b'[{"exception": "ValueError"}]', "application/json", None, ""),
         (b'{"exception": "Something went wrong"}', "application/json", None, ""),
+        (
+            json.dumps(
+                {
+                    "timestamp": "2026-11-13T05:54:20.877+00:00",
+                    "status": 500,
+                    "error": "Internal Server Error",
+                    "trace": JAVA_STACK_TRACE,
+                    "path": "/WebGoat/CrossSiteScripting/quiz",
+                }
+            ).encode(),
+            "application/json",
+            "ArrayIndexOutOfBoundsException:org.owasp.webgoat.lessons.xss.CrossSiteScriptingQuiz.completed",
+            JAVA_STACK_TRACE,
+        ),
+        (
+            json.dumps(SERIALIZED_JAVA_EXCEPTION).encode(),
+            "application/json",
+            "com.mongodb.starter.repositories.MongoDBPersonRepository.getAverageAge",
+            "",
+        ),
+        (
+            b'{"error": "Internal Server Error", "trace": "4bf92f3577b34da6a3ce929d0e0e4736"}',
+            "application/json",
+            None,
+            "",
+        ),
+        (b'{"stackTrace": [{"fileName": "app.js", "lineNumber": 10}]}', "application/json", None, ""),
     ],
     ids=[
         "traceback",
@@ -227,6 +290,10 @@ OverflowError: Python int too large to convert to SQLite INTEGER
         "exception-word-in-text",
         "exception-field-in-array",
         "exception-field-with-sentence",
+        "java-stack-trace",
+        "serialized-java-exception",
+        "trace-id-field",
+        "stack-trace-without-class-names",
     ],
 )
 def test_server_error_identified_by_crash_in_body(
