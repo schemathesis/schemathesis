@@ -36,12 +36,22 @@ schemathesis run https://api.example.com/openapi.json
 
 ### Config file location
 
-Schemathesis looks for `schemathesis.toml` in:
+Schemathesis searches the current directory, then each parent up to the repository root, and loads only the first of these files it finds:
 
-1. Current directory
-2. Parent directories (up to repository root)
+1. `schemathesis.toml`
+2. `pyproject.toml` with a `[tool.schemathesis]` table
 
-To use a config file from a different location, pass `--config-file` before the `run` command:
+In `pyproject.toml`, every table name starts with `tool.schemathesis`:
+
+```toml
+[tool.schemathesis]
+headers = { Authorization = "Bearer ${API_TOKEN}" }
+
+[tool.schemathesis.generation]
+max-examples = 500
+```
+
+To use a config file from a different location, including a `pyproject.toml`, pass `--config-file` before the `run` command:
 
 ```bash
 schemathesis --config-file /path/to/config.toml run https://api.example.com/openapi.json

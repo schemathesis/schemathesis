@@ -1,6 +1,6 @@
 import pytest
 
-from schemathesis.config import SchemathesisConfig
+from schemathesis.config import ConfigError, SchemathesisConfig
 
 TOML_CONTENT = """
 color = true
@@ -63,3 +63,53 @@ def test_discover_stops_at_git_root(tmp_path, monkeypatch, git):
 
     config = SchemathesisConfig.discover()
     assert (config.config_path, config.color) == (None, None)
+
+
+def test_discover_pyproject_table(tmp_path, monkeypatch):
+    config_file = tmp_path / "pyproject.toml"
+    config_file.write_text('[project]\nname = "app"\n\n[tool.schemathesis]\nmax-failures = 3\n')
+
+    monkeypatch.chdir(tmp_path)
+
+    config = SchemathesisConfig.discover()
+    assert (config.config_path, config.max_failures) == (str(config_file), 3)
+
+
+def test_discover_skips_pyproject_without_table(tmp_path, monkeypatch):
+    config_file = tmp_path / "schemathesis.toml"
+    config_file.write_text(TOML_CONTENT)
+    package = tmp_path / "package"
+    package.mkdir()
+    (package / "pyproject.toml").write_text('[project]\nname = "package"\n')
+
+    monkeypatch.chdir(package)
+
+    config = SchemathesisConfig.discover()
+    assert (config.config_path, config.max_failures) == (str(config_file), 3)
+
+
+def test_discover_prefers_schemathesis_toml_over_pyproject(tmp_path, monkeypatch):
+    config_file = tmp_path / "schemathesis.toml"
+    config_file.write_text(TOML_CONTENT)
+    (tmp_path / "pyproject.toml").write_text("[tool.schemathesis]\nmax-failures = 7\n")
+
+    monkeypatch.chdir(tmp_path)
+
+    config = SchemathesisConfig.discover()
+    assert (config.config_path, config.max_failures) == (str(config_file), 3)
+
+
+def test_from_path_pyproject_table(tmp_path):
+    config_file = tmp_path / "pyproject.toml"
+    config_file.write_text('[project]\nname = "app"\n\n[tool.schemathesis]\nmax-failures = 3\n')
+
+    config = SchemathesisConfig.from_path(config_file)
+    assert (config.config_path, config.max_failures) == (str(config_file), 3)
+
+
+def test_from_path_pyproject_without_table(tmp_path):
+    config_file = tmp_path / "pyproject.toml"
+    config_file.write_text('[project]\nname = "app"\n')
+
+    with pytest.raises(ConfigError, match=r"No \[tool.schemathesis\] table"):
+        SchemathesisConfig.from_path(config_file)
