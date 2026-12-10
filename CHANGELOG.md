@@ -2,6 +2,10 @@
 
 ## [Unreleased](https://github.com/schemathesis/schemathesis/compare/v4.35.3...HEAD) - TBD
 
+### :wrench: Changed
+
+- Separate server errors per crash a response's Python traceback or `exception` field names.
+
 ## [4.35.3](https://github.com/schemathesis/schemathesis/compare/v4.35.2...v4.35.3) - 2026-12-09
 
 ### :bug: Fixed
