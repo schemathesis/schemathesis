@@ -2,6 +2,10 @@
 
 ## [Unreleased](https://github.com/schemathesis/schemathesis/compare/v4.35.3...HEAD) - TBD
 
+### :rocket: Added
+
+- Configuration in `pyproject.toml` under `[tool.schemathesis]`.
+
 ### :wrench: Changed
 
 - Separate server errors per crash a response's Python or Java stack trace or `exception` field names.

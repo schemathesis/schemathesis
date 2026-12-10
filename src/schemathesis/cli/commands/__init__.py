@@ -45,7 +45,7 @@ def _show_help(ctx: click.Context, param: click.Parameter, value: bool) -> None:
 @click.option(
     "--config-file",
     "config_file",
-    help="The path to `schemathesis.toml` file to use for configuration",
+    help="The path to `schemathesis.toml` or `pyproject.toml` file to use for configuration",
     metavar="PATH",
     type=str,
 )

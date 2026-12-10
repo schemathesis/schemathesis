@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from schemathesis._compat import loads
 from schemathesis.checks import CHECKS
 from schemathesis.config import SchemathesisConfig
 from schemathesis.config._validator import CONFIG_SCHEMA
@@ -89,8 +90,9 @@ def config_ids(configs: tuple[str, ...]) -> list[str]:
 def test_configs(monkeypatch, config, snapshot_config):
     set_environment_variables(monkeypatch)
     monkeypatch.setattr(os, "sched_getaffinity", lambda pid: {0, 1, 2, 3}, raising=False)
+    data = loads(config)
     try:
-        config = SchemathesisConfig.from_str(config)
+        config = SchemathesisConfig.from_dict(data.get("tool", {}).get("schemathesis", data))
         assert config == snapshot_config
     except HookError as exc:
         assert str(exc) == snapshot_config

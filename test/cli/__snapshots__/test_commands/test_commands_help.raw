@@ -6,8 +6,8 @@ Usage: schemathesis [OPTIONS] COMMAND [ARGS]...
   Property-based API testing for OpenAPI, GraphQL, and gRPC.
 
 Options:
-  --config-file PATH  The path to `schemathesis.toml` file to use for
-                      configuration
+  --config-file PATH  The path to `schemathesis.toml` or `pyproject.toml` file
+                      to use for configuration
   --no-color          Disable colored output
   --version           Show the version and exit.
   -h, --help          Show this message and exit

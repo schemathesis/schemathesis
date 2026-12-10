@@ -163,15 +163,20 @@ class SchemathesisConfig(DiffBase):
 
     @classmethod
     def discover(cls) -> SchemathesisConfig:
-        """Load the nearest `schemathesis.toml` up to the repository root or the root, or return the default config."""
+        """Load the nearest `schemathesis.toml` or `pyproject.toml` with `[tool.schemathesis]`, or the defaults."""
         current_dir = os.getcwd()
-        config_file = None
 
         while True:
             candidate = os.path.join(current_dir, "schemathesis.toml")
             if os.path.isfile(candidate):
-                config_file = candidate
-                break
+                return cls.from_path(candidate)
+
+            pyproject = os.path.join(current_dir, "pyproject.toml")
+            if os.path.isfile(pyproject):
+                with open(pyproject, encoding="utf-8") as fd:
+                    table = _pyproject_table(loads(fd.read()))
+                if table is not None:
+                    return cls._from_file_data(table, pyproject)
 
             # Worktrees and submodules have a `.git` file instead of a directory
             if os.path.exists(os.path.join(current_dir, ".git")):
@@ -182,8 +187,6 @@ class SchemathesisConfig(DiffBase):
                 break
             current_dir = parent
 
-        if config_file:
-            return cls.from_path(config_file)
         return cls()
 
     def update(
@@ -213,12 +216,21 @@ class SchemathesisConfig(DiffBase):
     @classmethod
     def from_path(cls, path: PathLike | str) -> SchemathesisConfig:
         """Load configuration from a file path."""
-        resolved_path = str(Path(path).resolve())
-        base_dir = os.path.dirname(resolved_path)
         with open(path, encoding="utf-8") as fd:
-            config = cls.from_str(fd.read(), base_dir=base_dir)
-            config._config_path = resolved_path
-            return config
+            data = loads(fd.read())
+        if Path(path).name == "pyproject.toml":
+            table = _pyproject_table(data)
+            if table is None:
+                raise ConfigError(f"No [tool.schemathesis] table in {path}")
+            data = table
+        return cls._from_file_data(data, path)
+
+    @classmethod
+    def _from_file_data(cls, data: dict, path: PathLike | str) -> SchemathesisConfig:
+        resolved_path = str(Path(path).resolve())
+        config = cls.from_dict(data, base_dir=os.path.dirname(resolved_path))
+        config._config_path = resolved_path
+        return config
 
     @classmethod
     def from_str(cls, data: str, *, base_dir: str | None = None) -> SchemathesisConfig:
@@ -260,3 +272,10 @@ class SchemathesisConfig(DiffBase):
             dictionaries=dictionaries,
             extensions=resolve_nested(data.get("extensions", {})),
         )._mark_source_keys(data)
+
+
+def _pyproject_table(data: dict) -> dict | None:
+    tool = data.get("tool")
+    if isinstance(tool, dict):
+        return tool.get("schemathesis")
+    return None
