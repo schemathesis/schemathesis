@@ -133,6 +133,12 @@ This page collects articles, papers, videos, tutorials, and integrations about S
 
 ## Videos
 
+- [Schemathesis + FastAPI: Automatic API Testing from Your OpenAPI Schema](https://www.youtube.com/watch?v=7vi3UYU3Np8) by **BugBytes**
+
+    - **Description**: Hands-on tutorial on testing a FastAPI application with Schemathesis using its generated OpenAPI schema.
+
+    - **Date**: 09 Dec 2026
+
 - [Fuzzing REST APIs for Security Testing](https://youtu.be/ZdshB1qcgvw) by **Alina Kostetska** at **RoboCon 2024**
 
     - **Description**: Security-focused presentation demonstrating how to use Schemathesis / Robot Framework integration for fuzzing REST APIs to discover vulnerabilities.
