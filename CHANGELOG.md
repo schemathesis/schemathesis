@@ -6,6 +6,10 @@
 
 - Separate server errors per crash a response's Python or Java stack trace or `exception` field names.
 
+### :bug: Fixed
+
+- Unmasked credentials from `requests` auth objects in reproduction commands and reports.
+
 ## [4.35.3](https://github.com/schemathesis/schemathesis/compare/v4.35.2...v4.35.3) - 2026-12-09
 
 ### :bug: Fixed
