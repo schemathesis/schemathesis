@@ -4,7 +4,7 @@
 
 ### :wrench: Changed
 
-- Separate server errors per crash a response's Python traceback or `exception` field names.
+- Separate server errors per crash a response's Python or Java stack trace or `exception` field names.
 
 ## [4.35.3](https://github.com/schemathesis/schemathesis/compare/v4.35.2...v4.35.3) - 2026-12-09
 
