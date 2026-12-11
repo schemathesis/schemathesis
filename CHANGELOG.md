@@ -12,6 +12,7 @@
 
 ### :bug: Fixed
 
+- Error feedback ignoring Fastify type errors like `body/age must be integer`.
 - Missing repeated header values in HAR reports.
 - Unmasked credentials from `requests` auth objects in reproduction commands and reports.
 
