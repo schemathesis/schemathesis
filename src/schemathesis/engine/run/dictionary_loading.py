@@ -37,7 +37,8 @@ class DictionaryLoad:
     requests: int
     # Values the dictionary holds after loading.
     entries: int
-    error: str | None = None
+    # An exception is one the source request raised, reported as is.
+    error: str | Exception | None = None
     # Requests that errored, out of `requests`.
     failed: int = 0
     # More source requests existed than `MAX_SOURCE_REQUESTS`.
@@ -59,7 +60,9 @@ def load_dictionaries(ctx: EngineContext) -> list[DictionaryLoad]:
 def load_errors(loads: list[DictionaryLoad]) -> list[events.NonFatalError]:
     return [
         events.NonFatalError(
-            error=DictionaryLoadingError(f"Dictionary `{load.dictionary}`: {load.error}"),
+            error=load.error
+            if isinstance(load.error, Exception)
+            else DictionaryLoadingError(f"Dictionary `{load.dictionary}`: {load.error}"),
             phase=PhaseName.SETUP,
             label=f"Dictionary `{load.dictionary}`",
             related_to_operation=False,
@@ -111,14 +114,14 @@ def _load(
     combinations = list(itertools.islice(itertools.product(*choices), MAX_SOURCE_REQUESTS + 1))
     load.capped = len(combinations) > MAX_SOURCE_REQUESTS
     entries: dict[tuple[object, ...], DictionaryEntry] = {}
-    first_error: str | None = None
+    first_error: str | Exception | None = None
     for combination in combinations[:MAX_SOURCE_REQUESTS]:
         origin: dict[str, EntryValue] = {}
         for choice in combination:
             origin |= choice
         load.requests += 1
         result = _fetch(ctx, operation, source, origin)
-        if isinstance(result, str):
+        if isinstance(result, (str, Exception)):
             load.failed += 1
             first_error = first_error or result
             continue
@@ -136,7 +139,7 @@ def _load(
 
 def _fetch(
     ctx: EngineContext, operation: APIOperation, source: OperationSource, values: dict[str, EntryValue]
-) -> list[EntryValue] | str:
+) -> list[EntryValue] | str | Exception:
     """Values at the source pointer, or why the request failed."""
     import requests
 
@@ -164,6 +167,9 @@ def _fetch(
         response = case.call(**ctx.get_transport_kwargs(operation=operation))
     except (requests.RequestException, AuthenticationError) as exc:
         return f"`{source.operation}` request failed: {exc}"
+    except Exception as exc:
+        # Errors from hooks or invalid request arguments, reported as for a test case.
+        return exc
     is_success = 200 <= response.status_code < 300
     try:
         document = response.json()
