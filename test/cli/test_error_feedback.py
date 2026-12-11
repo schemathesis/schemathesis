@@ -98,6 +98,7 @@ def test_feedback_keeps_closed_body_closed_behind_error_envelope(ctx, cli, snaps
         (error_feedback_apps.pydantic_planted_bug, 10),
         (error_feedback_apps.confluent_planted_bug, 10),
         (error_feedback_apps.restler_planted_bug, 10),
+        (error_feedback_apps.echo_unmarshal_type_planted_bug, 10),
     ],
     ids=[
         "via_dotted_path",
@@ -115,6 +116,7 @@ def test_feedback_keeps_closed_body_closed_behind_error_envelope(ctx, cli, snaps
         "via_pydantic_dropped_constraints",
         "via_confluent_envelope",
         "via_restler_envelope",
+        "via_echo_unmarshal_type_error",
     ],
 )
 def test_feedback_unmasks_planted_bug(ctx, cli, snapshot_cli, factory, max_examples):

@@ -629,6 +629,47 @@ def jackson_typed_planted_bug_ref_bundled() -> OpenAPIApp:
     )
 
 
+def echo_unmarshal_type_planted_bug() -> OpenAPIApp:
+    # The schema types `quantity` as a string while the Go struct decodes an integer; only Echo's bind error says so.
+    spec = build_schema(
+        {
+            "/orders": {
+                "post": {
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {"quantity": {"type": "string"}},
+                                    "required": ["quantity"],
+                                }
+                            }
+                        },
+                    },
+                    "responses": {"400": {"description": "Bad"}, "500": {"description": "Server Error"}},
+                }
+            }
+        }
+    )
+    app = make_flask_app_from_schema(spec)
+
+    @app.route("/orders", methods=["POST"])
+    def create_order() -> Any:
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"message": "Bad Request"}), 400
+        quantity = body.get("quantity")
+        if not isinstance(quantity, int) or isinstance(quantity, bool):
+            got = "string" if isinstance(quantity, str) else "number"
+            return jsonify(
+                {"message": f"Unmarshal type error: expected=int, got={got}, field=quantity, offset=13"}
+            ), 400
+        return "", 500
+
+    return OpenAPIApp(spec=spec, server=app, kind="flask")
+
+
 _INT32_MIN = -2_147_483_648
 _INT32_MAX = 2_147_483_647
 

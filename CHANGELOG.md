@@ -7,6 +7,7 @@
 - Coverage phase probes for server errors on an `Accept` header naming a media type the operation does not produce.
 - Error feedback from zod 4 validation errors, including Hono's `zValidator` responses.
 - Configuration in `pyproject.toml` under `[tool.schemathesis]`.
+- Error feedback from Go `encoding/json` decoding errors and Echo's `message` envelope.
 
 ### :wrench: Changed
 
