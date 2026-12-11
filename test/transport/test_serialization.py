@@ -2772,6 +2772,40 @@ def test_serialize_xml(openapi_3_schema_with_xml, path, expected):
 
 
 @pytest.mark.parametrize(
+    ("schema", "expected"),
+    [
+        (
+            {
+                "type": "object",
+                "properties": {"id": {"type": "integer"}},
+                "xml": {"namespace": "http://example.com/ns?a=1&b=2"},
+            },
+            b'<data xmlns="http://example.com/ns?a=1&amp;b=2"><id>1</id></data>',
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "xml": {"attribute": True, "prefix": "smp", "namespace": "http://example.com/ns?a=1&b=2"},
+                    }
+                },
+            },
+            b'<data xmlns:smp="http://example.com/ns?a=1&amp;b=2" smp:id="1"></data>',
+        ),
+    ],
+    ids=["namespace", "prefixed-attribute"],
+)
+def test_serialize_xml_escapes_namespace(ctx, schema, expected):
+    operation = ctx.openapi.load_operation(
+        "POST /data", {"requestBody": ctx.openapi.request_body(schema, media_type="application/xml")}
+    )
+    case = operation.Case(body={"id": 1}, media_type="application/xml")
+    assert case.as_transport_kwargs(base_url="http://127.0.0.1")["data"] == expected
+
+
+@pytest.mark.parametrize(
     "schema_object",
     [
         {

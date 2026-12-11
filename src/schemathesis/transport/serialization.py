@@ -361,7 +361,7 @@ def _write_object(
 
     # Write namespace declarations for attributes and `nodeType: none` objects
     for prefix, namespace in namespaces.items():
-        buffer.write(f' xmlns:{prefix}="{namespace}"')
+        buffer.write(f' xmlns:{prefix}="{_escape_xml(namespace)}"')
 
     if attributes:
         buffer.write(f" {' '.join(attributes.values())}")
@@ -470,7 +470,7 @@ def _write_namespace(buffer: StringIO, options: dict[str, Any]) -> None:
     buffer.write(" xmlns")
     if "prefix" in options:
         buffer.write(f":{options['prefix']}")
-    buffer.write(f'="{options["namespace"]}"')
+    buffer.write(f'="{_escape_xml(options["namespace"])}"')
 
 
 def _drop_invalid_xml_characters(text: str) -> str:
