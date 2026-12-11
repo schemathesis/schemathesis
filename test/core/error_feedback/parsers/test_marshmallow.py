@@ -99,6 +99,14 @@ _PLAIN_MULTI_FIELD = {
 }
 
 
+# Captured from a running flask-smorest 0.47.0 app.
+_SMOREST_UNKNOWN_FIELD = {
+    "code": 422,
+    "errors": {"json": {"extra": ["Unknown field."]}},
+    "status": "Unprocessable Entity",
+}
+
+
 def _wrap_webargs(payload: dict, location: str = "json") -> dict:
     return {"errors": {location: payload}}
 
@@ -124,6 +132,7 @@ _MARSHMALLOW_ACCEPTED_BODIES = [
     pytest.param(_wrap_apiflask(_PLAIN_REQUIRED), id="apiflask-required"),
     pytest.param(_wrap_apiflask(_PLAIN_ONEOF), id="apiflask-oneof"),
     pytest.param(_PLAIN_MULTI_FIELD, id="plain-multi"),
+    pytest.param(_SMOREST_UNKNOWN_FIELD, id="smorest-unknown-field"),
 ]
 
 
@@ -412,3 +421,28 @@ def test_marshmallow_parser_drops_unknown_message(ctx, case_factory):
 
 def test_marshmallow_parser_drops_regex_pattern_with_no_template(ctx, case_factory):
     assert parse_observations(MarshmallowParser(), _PLAIN_REGEX, ctx, case_factory) == ()
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param(
+            _SMOREST_UNKNOWN_FIELD,
+            [
+                (("extra",), ObservationKind.UNEXPECTED_PROPERTY, None, ParameterLocation.BODY),
+                ((), ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES, None, ParameterLocation.BODY),
+            ],
+            id="top-level",
+        ),
+        pytest.param(
+            {"address": {"zip": ["Unknown field."]}, "tags": {"0": {"q": ["Unknown field."]}}},
+            [
+                (("address",), ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES, None, ParameterLocation.BODY),
+                (("tags", 0), ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES, None, ParameterLocation.BODY),
+            ],
+            id="nested",
+        ),
+    ],
+)
+def test_marshmallow_parser_unknown_field(ctx, case_factory, body, expected):
+    assert _marshmallow_signatures(parse_observations(MarshmallowParser(), body, ctx, case_factory)) == expected

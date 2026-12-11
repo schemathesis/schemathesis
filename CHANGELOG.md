@@ -12,6 +12,7 @@
 
 ### :bug: Fixed
 
+- Error feedback ignoring marshmallow `Unknown field.` rejections.
 - Error feedback ignoring Fastify type errors like `body/age must be integer`.
 - Missing repeated header values in HAR reports.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
