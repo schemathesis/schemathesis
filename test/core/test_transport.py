@@ -79,6 +79,15 @@ def test_converted_request_keeps_query_as_sent(send, expected):
     assert Response.from_any(send()).request.url == expected
 
 
+@pytest.mark.parametrize("client", ["httpx", "httpx2"])
+def test_repeated_response_headers_keep_one_value_per_line(response_factory, client):
+    raw = getattr(response_factory, client)(
+        headers=[("Set-Cookie", "a=1; Path=/"), ("X-Single", "v"), ("Set-Cookie", "b=2; Path=/")], content_type=None
+    )
+    headers = Response.from_any(raw).headers
+    assert (headers["set-cookie"], headers["x-single"]) == (["a=1; Path=/", "b=2; Path=/"], ["v"])
+
+
 def test_wsgi_response_encoding(response_factory):
     raw = response_factory.wsgi(content="café".encode("latin-1"), content_type="text/plain; charset=latin-1")
     response = Response.from_wsgi(raw)
