@@ -296,7 +296,11 @@ def test_custom_format_over_empty_elements_reports_unsatisfiable(ctx):
 
 
 def test_custom_format_beyond_size_limit_in_examples_reports_failed_health_check(ctx):
-    schemathesis.openapi.format("oversized", st.lists(st.just("a"), min_size=10**7).map("".join))
+    oversized = st.lists(st.just("a"), min_size=10**7)
+    # The strategy repr in this message differs across Hypothesis versions
+    with pytest.raises(hypothesis.errors.InvalidArgument) as exc_info:
+        oversized.validate()
+    schemathesis.openapi.format("oversized", oversized.map("".join))
     schema = ctx.openapi.load_schema(
         {
             "/items": {
@@ -311,10 +315,7 @@ def test_custom_format_beyond_size_limit_in_examples_reports_failed_health_check
     )
     stream = EventStream(schema, phases=[PhaseName.EXAMPLES]).execute()
     assert [event.info.format() for event in stream.find_all(events.NonFatalError)] == [
-        "Failed Health Check\n\n"
-        "ListStrategy(just('a'), min_size=10_000_000, max_size=inf) can never generate a value, because min_size is "
-        "larger than Hypothesis supports.  Including it is at best slowing down your tests for no benefit; at worst "
-        "making them fail (maybe flakily) with a HealthCheck error.\n\n"
+        f"Failed Health Check\n\n{exc_info.value}\n\n"
         "Tip: Reduce minimum size requirements or number of required properties or bypass this health check using "
         "`--suppress-health-check=large_base_example`."
     ]
