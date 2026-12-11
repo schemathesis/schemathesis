@@ -78,12 +78,11 @@ class VcrWriter:
             stream.write("\n  checks:\n")
             for check in checks:
                 message = check.failure_info.failure.title if check.failure_info else None
-                message_str = "~" if message is None else repr(message)
                 stream.write(
-                    f"    - name: '{check.name}'\n"
-                    f"      status: '{check.status.name.upper()}'\n"
-                    f"      message: {message_str}\n"
+                    f"    - name: '{check.name}'\n      status: '{check.status.name.upper()}'\n      message: "
                 )
+                write_double_quoted(stream, message)
+                stream.write("\n")
 
         if self._preserve_bytes:
 
@@ -224,11 +223,14 @@ def _escape_single_quoted(text: str) -> str:
 
 def write_double_quoted(stream: IO, text: str | None) -> None:
     """Writes a valid YAML string enclosed in double quotes."""
-    from yaml.emitter import Emitter
-
     if text is None:
         stream.write("null")
         return
+    if text.isascii() and text.isprintable() and '"' not in text and "\\" not in text:
+        stream.write('"' + text + '"')
+        return
+
+    from yaml.emitter import Emitter
 
     # Adapted from `yaml.Emitter.write_double_quoted`, without line splitting or encoding, and allowing all Unicode
     stream.write('"')
