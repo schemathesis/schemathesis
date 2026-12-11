@@ -4,6 +4,7 @@
 
 ### :rocket: Added
 
+- Warning for operations whose server requires a request body the schema does not declare.
 - Configuration in `pyproject.toml` under `[tool.schemathesis]`.
 
 ### :wrench: Changed

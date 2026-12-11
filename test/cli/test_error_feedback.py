@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from flask import jsonify
 
 from test.apps.catalog.openapi import envelopes
 from test.apps.catalog.openapi import error_feedback as error_feedback_apps
@@ -59,6 +60,37 @@ def test_feedback_unmasks_planted_bug_via_missing_request_body(ctx, cli, snapsho
             "-c",
             "not_a_server_error",
             "--continue-on-failure",
+        )
+        == snapshot_cli
+    )
+
+
+def test_warns_when_server_requires_undeclared_request_body(ctx, cli, snapshot_cli):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/api/airports": {
+                "get": {
+                    "parameters": [{"name": "request", "in": "query", "required": True, "schema": {"type": "string"}}],
+                    "responses": {"200": {"description": "OK"}, "400": {"description": "Bad"}},
+                }
+            }
+        }
+    )
+
+    @app.route("/api/airports")
+    def airports():
+        return jsonify(
+            {"message": "Required request body is missing: public java.util.List AirportController.list"}
+        ), 400
+
+    assert (
+        cli.run_openapi_app(
+            app,
+            "--max-examples=5",
+            "--phases=coverage,fuzzing",
+            "--mode=positive",
+            "-c",
+            "not_a_server_error",
         )
         == snapshot_cli
     )

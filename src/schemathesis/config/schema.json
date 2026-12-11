@@ -1249,7 +1249,8 @@
         "dictionary_mismatch",
         "timeout_units",
         "unsupported_field",
-        "not_served"
+        "not_served",
+        "undeclared_request_body"
       ]
     },
     "WarningNameList": {

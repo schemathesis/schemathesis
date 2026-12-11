@@ -71,6 +71,8 @@ class WarningData:
     rate_limited: set[str] = field(default_factory=set)
     # Operations the server answered only with statuses saying it does not serve them.
     not_served: set[str] = field(default_factory=set)
+    # Operations whose server requires a request body they do not declare.
+    undeclared_request_body: set[str] = field(default_factory=set)
     # Dictionary bindings whose entries mostly fail the bound parameter's schema.
     dictionary_mismatch: set[str] = field(default_factory=set)
     # Acceptance counts for every operation and phase, keyed by label then phase, for reporting.
@@ -114,6 +116,7 @@ class WarningData:
             SchemathesisWarning.LOW_VALID_RATE.value: sorted(self.low_valid_rate_reported),
             SchemathesisWarning.RATE_LIMITED.value: sorted(self.rate_limited),
             SchemathesisWarning.NOT_SERVED.value: sorted(self.not_served),
+            SchemathesisWarning.UNDECLARED_REQUEST_BODY.value: sorted(self.undeclared_request_body),
             SchemathesisWarning.DICTIONARY_MISMATCH.value: sorted(self.dictionary_mismatch),
         }
 

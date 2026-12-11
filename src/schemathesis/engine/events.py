@@ -420,6 +420,8 @@ class RunSummary:
     reauth_broke: bool = False
     # Behavior counts by operation label.
     behaviors: dict[str, BehaviorCounts] = field(default_factory=dict)
+    # Operations whose server requires a request body they do not declare.
+    undeclared_request_body: set[str] = field(default_factory=set)
 
 
 @dataclass

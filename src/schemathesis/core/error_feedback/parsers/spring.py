@@ -394,7 +394,9 @@ class SpringParser:
                     operation_label=operation.label,
                     location=ParameterLocation.BODY,
                     parameter_path=(),
-                    kind=ObservationKind.MUST_NOT_BE_BLANK,
+                    kind=ObservationKind.MUST_NOT_BE_BLANK
+                    if operation.body
+                    else ObservationKind.UNDECLARED_REQUEST_BODY,
                     raw_message=message,
                 )
             for coercion_match in _TYPE_COERCION.finditer(message):

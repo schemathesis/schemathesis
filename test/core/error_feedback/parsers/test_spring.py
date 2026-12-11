@@ -517,14 +517,23 @@ def test_spring_parser_extracts_unexpected_query_parameter(body, expected_name, 
         ),
     ],
 )
-def test_spring_parser_extracts_missing_request_body(body, ctx, case_factory):
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    blank_body_obs = [
+@pytest.mark.parametrize(
+    ("definition", "kind"),
+    [
+        (
+            {"requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}}},
+            ObservationKind.MUST_NOT_BE_BLANK,
+        ),
+        ({}, ObservationKind.UNDECLARED_REQUEST_BODY),
+    ],
+    ids=["declared-body", "no-declared-body"],
+)
+def test_spring_parser_extracts_missing_request_body(body, definition, kind, ctx, case_factory):
+    operation = ctx.openapi.load_operation("POST /api/users", definition)
+    assert [
         (o.operation_label, o.parameter_path, o.location, o.kind)
-        for o in obs
-        if o.kind == ObservationKind.MUST_NOT_BE_BLANK and o.location == ParameterLocation.BODY
-    ]
-    assert blank_body_obs == [("POST /api/users", (), ParameterLocation.BODY, ObservationKind.MUST_NOT_BE_BLANK)]
+        for o in SpringParser().parse(operation=operation, body=body, case=case_factory())
+    ] == [("POST /api/users", (), ParameterLocation.BODY, kind)]
 
 
 @pytest.mark.parametrize(

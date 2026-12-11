@@ -27,6 +27,8 @@ class ObservationKind(StrEnum):
     REQUIRES_AUTHENTICATION = "requires_authentication"
     UNEXPECTED_PROPERTY = "unexpected_property"
     FORBIDS_ADDITIONAL_PROPERTIES = "forbids_additional_properties"
+    # The server requires a request body the operation does not declare.
+    UNDECLARED_REQUEST_BODY = "undeclared_request_body"
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,6 +204,15 @@ class ErrorFeedbackStore:
             for (label, _), bucket in self._buckets.items():
                 counts[label] = counts.get(label, 0) + bucket.inserted
         return counts
+
+    def operations_with(self, kind: ObservationKind) -> set[str]:
+        """Labels of operations with at least one observation of `kind`."""
+        with self._lock:
+            return {
+                label
+                for (label, _), bucket in self._buckets.items()
+                if any(entry.canonical.kind is kind for entry in bucket.entries.values())
+            }
 
     def distinct_observations(self) -> int:
         with self._lock:

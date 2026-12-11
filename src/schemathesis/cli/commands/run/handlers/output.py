@@ -481,6 +481,17 @@ def warning_blocks(ctx: ExecutionContext) -> list[WarningBlock]:
         )
     if warnings.missing_test_data:
         blocks.append(_missing_test_data_block(ctx))
+    if warnings.undeclared_request_body:
+        blocks.append(
+            list_block(
+                "Undeclared request body",
+                warnings.undeclared_request_body,
+                " declared no request body, but the server required one",
+                ["The server reads input from the request body; declare it in the schema instead of query parameters"],
+                short_suffix="declared no request body the server required",
+                affects_verdict=True,
+            )
+        )
     if warnings.validation_mismatch:
         blocks.append(
             list_block(

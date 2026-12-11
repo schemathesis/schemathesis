@@ -80,6 +80,7 @@ def test_report_shape(ctx, cli, json_path):
             "low_valid_rate": [],
             "rate_limited": [],
             "not_served": [],
+            "undeclared_request_body": [],
             "dictionary_mismatch": [],
         },
         "valid_rates": {

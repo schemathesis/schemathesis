@@ -25,6 +25,7 @@ Warnings appear in your CLI output and don't stop test execution but indicate ar
 | `timeout_units` | `request-timeout` or `max_response_time` is 1000 seconds or more | Give the value in seconds |
 | `unsupported_field` | A gRPC request message has a `google.protobuf.Any` field | Fill the field with a `map_body` hook |
 | `not_served` | Every request to an operation got an answer that the server does not serve it | Point `--url` at the server that serves it, or exclude it |
+| `undeclared_request_body` | The server requires a request body that an operation does not declare | Declare the input as a request body instead of query parameters |
 | `low_valid_rate` (opt-in) | An operation accepted only a small share of the requests sent to it | Supply real identifiers, or align the schema with the constraints the API enforces |
 
 ## Available Warnings
@@ -267,6 +268,18 @@ Not served: 1 operation returned only statuses saying the server does not serve 
 ```
 
 **Trigger**: Every request to an operation returned gRPC `UNIMPLEMENTED`. A descriptor set often lists services that another server or port serves. Such responses never fail `not_a_server_error`, so the run passes without testing the operation.
+
+### `undeclared_request_body`
+
+```
+Undeclared request body: 1 operation declared no request body, but the server required one
+
+  - GET /api/airports
+
+💡 The server reads input from the request body; declare it in the schema instead of query parameters
+```
+
+**Trigger**: The server answered that the request body is missing for an operation that declares none. The schema likely declares as query parameters the input the server reads from the body, so generated requests never reach the operation's logic.
 
 ### `low_valid_rate`
 

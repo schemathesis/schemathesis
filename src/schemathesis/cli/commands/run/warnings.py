@@ -290,7 +290,16 @@ class WarningCollector:
         """Whether a warning configured with `fail-on` still stands."""
         return self.fails or bool(self.fails_on_auth) or bool(self.fails_on_missing_test_data)
 
-    def on_engine_finished(self) -> None:
+    def on_engine_finished(
+        self, summary: events.RunSummary | None, find_operation: Callable[[str], APIOperation | None]
+    ) -> None:
+        if summary is not None:
+            for label in summary.undeclared_request_body:
+                self._handle_warning(
+                    SchemathesisWarning.UNDECLARED_REQUEST_BODY,
+                    partial(self.data.undeclared_request_body.add, label),
+                    self.config.warnings_for(operation=find_operation(label)),
+                )
         # Read only now, since the stateful phase adds inferred links when it starts.
         if self.schema is not None:
             self.data.linked_operations = self.schema.operations_with_incoming_links()

@@ -10,6 +10,7 @@ from schemathesis import auths
 from schemathesis.config import ConfigError, FuzzConfig, InferenceAlgorithm
 from schemathesis.core import SpecificationFeature
 from schemathesis.core.app_output import inside_application
+from schemathesis.core.error_feedback import ObservationKind
 from schemathesis.core.errors import (
     ApplicationShutdownError,
     HookExecutionError,
@@ -428,6 +429,9 @@ class ExecutionPlan:
             reauth_count=ctx.reauth.reauth_count,
             reauth_broke=ctx.reauth.broke,
             behaviors=ctx.behaviors.counts(),
+            undeclared_request_body=store.operations_with(ObservationKind.UNDECLARED_REQUEST_BODY)
+            if store is not None
+            else set(),
         )
         # Skip after_run on a partial run (interrupt/abort). Spending the whole time budget is a planned finish,
         # and continuous fuzzing has no natural end, so stopping it is how every such run finishes.
