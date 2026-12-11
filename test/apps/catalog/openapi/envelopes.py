@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any, Literal, NamedTuple
 
@@ -104,6 +105,28 @@ def _render_ajv(violations: list[Violation]) -> object:
     }
 
 
+def _hono_zod(issues: list[dict[str, object]]) -> object:
+    # Hono's zod validator serializes zod 4 issues into `error.message`.
+    return {"success": False, "error": {"name": "ZodError", "message": json.dumps(issues, indent=2)}}
+
+
+def _render_hono_zod(violations: list[Violation]) -> object:
+    return _hono_zod(
+        [
+            {
+                "origin": "string",
+                "code": "too_small" if violation.too_short else "too_big",
+                "minimum" if violation.too_short else "maximum": violation.limit,
+                "inclusive": True,
+                "path": [violation.field],
+                "message": f"Too {'small' if violation.too_short else 'big'}: expected string to have "
+                f"{'>=' if violation.too_short else '<='}{violation.limit} characters",
+            }
+            for violation in violations
+        ]
+    )
+
+
 def _render_laravel(violations: list[Violation]) -> object:
     errors: dict[str, list[str]] = {}
     for violation in violations:
@@ -142,6 +165,20 @@ _RAILS_NOT_AN_OBJECT = [("base", "must be a valid JSON object")]
 
 
 AJV = Envelope(400, {"errors": []}, _render_ajv)
+HONO_ZOD = Envelope(
+    400,
+    _hono_zod(
+        [
+            {
+                "expected": "object",
+                "code": "invalid_type",
+                "path": [],
+                "message": "Invalid input: expected object, received string",
+            }
+        ]
+    ),
+    _render_hono_zod,
+)
 LARAVEL = Envelope(422, {"message": "The given data was invalid.", "errors": {}}, _render_laravel)
 RAILS: dict[RailsEnvelope, Envelope] = {
     "modern": Envelope(

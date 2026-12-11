@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from schemathesis.core.error_feedback import (
@@ -8,6 +10,7 @@ from schemathesis.core.error_feedback import (
     FormatPayload,
     NumericBoundPayload,
     ObservationKind,
+    PatternPayload,
     SizeBoundPayload,
     TypeMismatchPayload,
 )
@@ -281,6 +284,110 @@ _ZOD_EXPRESS_MIDDLEWARE = [
 ]
 
 
+# Captured from a running Hono 5.0.1 app with @hono/zod-validator 0.9.1 and zod 4.6.7: issues arrive JSON-encoded.
+def _hono_zod4(*issues: dict) -> dict:
+    return {"success": False, "error": {"name": "ZodError", "message": json.dumps(list(issues), indent=2)}}
+
+
+_HONO_ZOD4_MISSING_REQUIRED = _hono_zod4(
+    {
+        "expected": "string",
+        "code": "invalid_type",
+        "path": ["name"],
+        "message": "Invalid input: expected string, received undefined",
+    }
+)
+
+
+_HONO_ZOD4_WRONG_TYPE = _hono_zod4(
+    {
+        "expected": "number",
+        "code": "invalid_type",
+        "path": ["age"],
+        "message": "Invalid input: expected number, received string",
+    }
+)
+
+
+_HONO_ZOD4_OUT_OF_RANGE = _hono_zod4(
+    {
+        "origin": "number",
+        "code": "too_big",
+        "maximum": 150,
+        "inclusive": True,
+        "path": ["age"],
+        "message": "Too big: expected number to be <=150",
+    }
+)
+
+
+_HONO_ZOD4_BAD_ENUM = _hono_zod4(
+    {
+        "code": "invalid_value",
+        "values": ["admin", "user"],
+        "path": ["role"],
+        "message": 'Invalid option: expected one of "admin"|"user"',
+    }
+)
+
+
+_HONO_ZOD4_BAD_PATTERN = _hono_zod4(
+    {
+        "origin": "string",
+        "code": "invalid_format",
+        "format": "regex",
+        "pattern": "/^[A-Z]{3}$/",
+        "path": ["code"],
+        "message": "Invalid string: must match pattern /^[A-Z]{3}$/",
+    }
+)
+
+
+_HONO_ZOD4_UNKNOWN_FIELD = _hono_zod4(
+    {"code": "unrecognized_keys", "keys": ["extra"], "path": [], "message": 'Unrecognized key: "extra"'}
+)
+
+_HONO_ZOD4_NESTED_UNKNOWN_FIELD = _hono_zod4(
+    {"code": "unrecognized_keys", "keys": ["extra"], "path": ["address"], "message": 'Unrecognized key: "extra"'}
+)
+
+
+_HONO_ZOD4_TOO_LONG = _hono_zod4(
+    {
+        "origin": "string",
+        "code": "too_big",
+        "maximum": 10,
+        "inclusive": True,
+        "path": ["name"],
+        "message": "Too big: expected string to have <=10 characters",
+    }
+)
+
+
+_HONO_ZOD4_BAD_FORMAT = _hono_zod4(
+    {
+        "origin": "string",
+        "code": "invalid_format",
+        "format": "email",
+        "pattern": "/^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$/",
+        "path": ["email"],
+        "message": "Invalid email address",
+    }
+)
+
+
+_HONO_ZOD4_BODIES = [
+    pytest.param(_HONO_ZOD4_MISSING_REQUIRED, id="hono-zod4-missing-required"),
+    pytest.param(_HONO_ZOD4_WRONG_TYPE, id="hono-zod4-wrong-type"),
+    pytest.param(_HONO_ZOD4_OUT_OF_RANGE, id="hono-zod4-out-of-range"),
+    pytest.param(_HONO_ZOD4_BAD_ENUM, id="hono-zod4-bad-enum"),
+    pytest.param(_HONO_ZOD4_BAD_PATTERN, id="hono-zod4-bad-pattern"),
+    pytest.param(_HONO_ZOD4_UNKNOWN_FIELD, id="hono-zod4-unknown-field"),
+    pytest.param(_HONO_ZOD4_TOO_LONG, id="hono-zod4-too-long"),
+    pytest.param(_HONO_ZOD4_BAD_FORMAT, id="hono-zod4-bad-format"),
+]
+
+
 _ZOD_ACCEPTED_BODIES = [
     pytest.param(_ZOD_INVALID_STRING_EMAIL, id="invalid-string-email"),
     pytest.param(_ZOD_INVALID_STRING_URL, id="invalid-string-url"),
@@ -310,6 +417,7 @@ _ZOD_ACCEPTED_BODIES = [
     pytest.param(_ZOD_ALT_KEY, id="alt-issues-key"),
     pytest.param(_ZOD_HONO_VALIDATOR, id="hono-zod-validator"),
     pytest.param(_ZOD_EXPRESS_MIDDLEWARE, id="zod-express-middleware"),
+    *_HONO_ZOD4_BODIES,
 ]
 
 
@@ -339,6 +447,8 @@ def test_zod_parser_can_parse_recognises_envelope(body):
             "status": 400,
             "errors": {"Email": ["The Email field is required."]},
         },
+        {"success": False, "error": {"name": "ZodError", "message": "Validation failed"}},
+        {"success": False, "error": {"name": "Error", "message": _HONO_ZOD4_WRONG_TYPE["error"]["message"]}},
     ],
     ids=[
         "empty-dict",
@@ -354,6 +464,8 @@ def test_zod_parser_can_parse_recognises_envelope(body):
         "pydantic",
         "laravel",
         "aspnet",
+        "error-message-not-json",
+        "error-message-not-zod-error",
     ],
 )
 def test_zod_parser_can_parse_rejects_non_zod_bodies(body):
@@ -784,6 +896,10 @@ def test_zod_parser_skips_issue_with_non_list_path(ctx, case_factory):
         {"code": "invalid_string", "validation": "email", "path": []},
         {"code": "invalid_string", "validation": "email", "path": [True]},
         {"code": "invalid_string", "validation": "email", "path": [None]},
+        {"code": "invalid_value", "values": [1, 2], "path": ["level"]},
+        {"code": "invalid_format", "format": "regex", "path": ["code"]},
+        {"code": "invalid_format", "format": "ipv4", "path": ["addr"]},
+        {"code": "unrecognized_keys", "keys": [], "path": []},
     ],
     ids=[
         "too-small-non-numeric-minimum",
@@ -800,6 +916,10 @@ def test_zod_parser_skips_issue_with_non_list_path(ctx, case_factory):
         "empty-path",
         "bool-path-segment",
         "none-path-segment",
+        "invalid-value-non-string-values",
+        "invalid-format-regex-without-pattern",
+        "invalid-format-unmapped",
+        "unrecognized-keys-empty",
     ],
 )
 def test_zod_parser_parse_drops_malformed_issue(ctx, issue, case_factory):
@@ -807,3 +927,71 @@ def test_zod_parser_parse_drops_malformed_issue(ctx, issue, case_factory):
     actual = parse_observations(ZodParser(), body, ctx, case_factory)
     actual_paths = tuple(o.parameter_path for o in actual)
     assert actual_paths == (("seed",),)
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param(
+            _HONO_ZOD4_MISSING_REQUIRED, [(("name",), ObservationKind.MUST_NOT_BE_BLANK, None)], id="missing-required"
+        ),
+        pytest.param(
+            _HONO_ZOD4_WRONG_TYPE,
+            [(("age",), ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="number"))],
+            id="wrong-type",
+        ),
+        pytest.param(
+            _HONO_ZOD4_OUT_OF_RANGE,
+            [
+                (
+                    ("age",),
+                    ObservationKind.NUMERIC_BOUND,
+                    NumericBoundPayload(bound=150, direction=BoundDirection.MAX, exclusive=False),
+                )
+            ],
+            id="out-of-range",
+        ),
+        pytest.param(
+            _HONO_ZOD4_BAD_ENUM,
+            [(("role",), ObservationKind.ENUM, EnumPayload(values=("admin", "user")))],
+            id="bad-enum",
+        ),
+        pytest.param(
+            _HONO_ZOD4_BAD_PATTERN,
+            [(("code",), ObservationKind.PATTERN, PatternPayload(regex="^[A-Z]{3}$"))],
+            id="bad-pattern",
+        ),
+        pytest.param(
+            _HONO_ZOD4_UNKNOWN_FIELD,
+            [
+                ((), ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES, None),
+                (("extra",), ObservationKind.UNEXPECTED_PROPERTY, None),
+            ],
+            id="unknown-field",
+        ),
+        pytest.param(
+            _HONO_ZOD4_NESTED_UNKNOWN_FIELD,
+            [(("address",), ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES, None)],
+            id="nested-unknown-field",
+        ),
+        pytest.param(
+            _HONO_ZOD4_TOO_LONG,
+            [(("name",), ObservationKind.SIZE_BOUND, SizeBoundPayload(min=None, max=10))],
+            id="too-long",
+        ),
+        pytest.param(
+            _HONO_ZOD4_BAD_FORMAT,
+            [(("email",), ObservationKind.FORMAT, FormatPayload(name="email"))],
+            id="bad-format",
+        ),
+    ],
+)
+def test_zod_parser_reads_hono_zod4_rejections(ctx, case_factory, body, expected):
+    assert observation_signatures(parse_observations(ZodParser(), body, ctx, case_factory)) == expected
+
+
+def test_zod_parser_skips_regex_with_flags(ctx, case_factory):
+    body = _hono_zod4(
+        {"origin": "string", "code": "invalid_format", "format": "regex", "pattern": "/^[a-z]+$/i", "path": ["code"]}
+    )
+    assert parse_observations(ZodParser(), body, ctx, case_factory) == ()

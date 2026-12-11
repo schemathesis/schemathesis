@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, TypeGuard
 
@@ -13,6 +15,7 @@ from schemathesis.core.error_feedback.store import (
     Observation,
     ObservationKind,
     ParameterPath,
+    PatternPayload,
     SizeBoundPayload,
     TypeMismatchPayload,
 )
@@ -30,6 +33,9 @@ _STRING_VALIDATION_FORMATS: dict[str, str] = {
     "uuid": "uuid",
     "datetime": "date-time",
 }
+
+# A JavaScript regex literal without flags; flags change what the pattern matches.
+_REGEX_LITERAL = re.compile(r"^/(?P<source>.+)/$", re.DOTALL)
 
 
 def _is_issues_list(candidate: object) -> TypeGuard[list[dict]]:
@@ -50,9 +56,25 @@ def _extract_issues(body: object) -> list[dict] | None:
             return candidate
     for nested_key in ("error", "errors"):
         nested = body.get(nested_key)
-        if isinstance(nested, dict) and _is_issues_list(nested.get("issues")):
-            return nested["issues"]
+        if isinstance(nested, dict):
+            if _is_issues_list(nested.get("issues")):
+                return nested["issues"]
+            encoded = _decode_message_issues(nested)
+            if encoded is not None:
+                return encoded
     return None
+
+
+def _decode_message_issues(error: dict) -> list[dict] | None:
+    """Issues of a serialized zod 4 `ZodError`, whose `message` holds them as JSON."""
+    message = error.get("message")
+    if error.get("name") != "ZodError" or not isinstance(message, str) or not message.startswith("["):
+        return None
+    try:
+        issues = json.loads(message)
+    except ValueError:
+        return None
+    return issues if _is_issues_list(issues) else None
 
 
 def _has_zod_signature(issues: list[dict]) -> bool:
@@ -76,7 +98,8 @@ def _bound_classifier(value_key: str, direction: BoundDirection) -> CodeHandler:
         bound = issue.get(value_key)
         if not isinstance(bound, (int, float)) or isinstance(bound, bool):
             return ()
-        type_name = issue.get("type")
+        # zod 3 names the checked type `type`, zod 4 names it `origin`.
+        type_name = issue.get("type", issue.get("origin"))
         if type_name in ("string", "array"):
             if direction is BoundDirection.MIN:
                 size_payload = SizeBoundPayload(min=int(bound), max=None)
@@ -103,6 +126,10 @@ def _classify_invalid_type(issue: dict) -> tuple[ClassificationResult, ...]:
     # `received: "undefined"` is Zod's `Required` envelope when a field is missing.
     if issue.get("received") == "undefined":
         return ((ObservationKind.MUST_NOT_BE_BLANK, None),)
+    # zod 4 reports the received type only in the message.
+    message = issue.get("message")
+    if isinstance(message, str) and message.endswith("received undefined"):
+        return ((ObservationKind.MUST_NOT_BE_BLANK, None),)
     expected = issue.get("expected")
     if not isinstance(expected, str):
         return ()
@@ -123,6 +150,26 @@ def _classify_invalid_string(issue: dict) -> tuple[ClassificationResult, ...]:
     return ((ObservationKind.FORMAT, FormatPayload(name=_STRING_VALIDATION_FORMATS[validation])),)
 
 
+def _classify_invalid_value(issue: dict) -> tuple[ClassificationResult, ...]:
+    values = issue.get("values")
+    if not isinstance(values, list) or not values or not all(isinstance(value, str) for value in values):
+        return ()
+    return ((ObservationKind.ENUM, EnumPayload(values=tuple(values))),)
+
+
+def _classify_invalid_format(issue: dict) -> tuple[ClassificationResult, ...]:
+    format_name = issue.get("format")
+    if format_name == "regex":
+        pattern = issue.get("pattern")
+        match = _REGEX_LITERAL.match(pattern) if isinstance(pattern, str) else None
+        if match is None:
+            return ()
+        return ((ObservationKind.PATTERN, PatternPayload(regex=match.group("source"))),)
+    if not isinstance(format_name, str) or format_name not in _STRING_VALIDATION_FORMATS:
+        return ()
+    return ((ObservationKind.FORMAT, FormatPayload(name=_STRING_VALIDATION_FORMATS[format_name])),)
+
+
 def _classify_invalid_date(issue: dict) -> tuple[ClassificationResult, ...]:
     return ((ObservationKind.FORMAT, FormatPayload(name="date-time")),)
 
@@ -134,6 +181,8 @@ _CODE_HANDLERS: dict[str, CodeHandler] = {
     "invalid_type": _classify_invalid_type,
     "invalid_enum_value": _classify_invalid_enum_value,
     "invalid_date": _classify_invalid_date,
+    "invalid_value": _classify_invalid_value,
+    "invalid_format": _classify_invalid_format,
 }
 
 
@@ -143,9 +192,41 @@ def _classify(issue: dict) -> tuple[ClassificationResult, ...]:
     return handler(issue) if handler is not None else ()
 
 
+def _unrecognized_keys_observations(
+    issue: dict, path: ParameterPath, raw_message: str, operation: APIOperation, case: Case
+) -> list[Observation]:
+    keys = issue.get("keys")
+    if not isinstance(keys, list) or not keys or not all(isinstance(key, str) for key in keys):
+        return []
+    observations: list[Observation] = []
+    # Dropping a declared property by name is only safe at the top level.
+    if not path:
+        observations.extend(
+            Observation(
+                operation_label=operation.label,
+                location=location_for_parameter(operation, (key,), case),
+                parameter_path=(key,),
+                kind=ObservationKind.UNEXPECTED_PROPERTY,
+                raw_message=raw_message,
+            )
+            for key in keys
+        )
+    # The object rejects unknown keys, so invented extras would be refused too.
+    observations.append(
+        Observation(
+            operation_label=operation.label,
+            location=location_for_parameter(operation, path, case),
+            parameter_path=path,
+            kind=ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES,
+            raw_message=raw_message,
+        )
+    )
+    return observations
+
+
 @PARSERS.register
 class ZodParser:
-    """Parser for Zod `ZodError` envelopes: `{"issues" | "errors": [{code, path, ...}]}`."""
+    """Parser for Zod 3 and 4 `ZodError` envelopes: `{"issues" | "errors": [{code, path, ...}]}`."""
 
     priority = 11
 
@@ -164,6 +245,9 @@ class ZodParser:
                 continue
             message = issue.get("message")
             raw_message = message if isinstance(message, str) else ""
+            if issue.get("code") == "unrecognized_keys":
+                observations.extend(_unrecognized_keys_observations(issue, path, raw_message, operation, case))
+                continue
             location = location_for_parameter(operation, path, case)
             for kind, payload in _classify(issue):
                 if not path and (

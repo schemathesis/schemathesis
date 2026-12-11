@@ -123,8 +123,8 @@ def test_feedback_unmasks_planted_bug(ctx, cli, snapshot_cli, factory, max_examp
 
 @pytest.mark.parametrize(
     ("envelope", "max_examples"),
-    [(envelopes.LARAVEL, 30), (envelopes.AJV, 10)],
-    ids=["laravel", "ajv"],
+    [(envelopes.LARAVEL, 30), (envelopes.AJV, 10), (envelopes.HONO_ZOD, 10)],
+    ids=["laravel", "ajv", "hono_zod"],
 )
 def test_feedback_unmasks_planted_bug_via_envelope(ctx, cli, snapshot_cli, envelope, max_examples):
     assert _run_feedback(cli, ctx.openapi.serve(envelopes.planted_bug(envelope)), max_examples) == snapshot_cli
