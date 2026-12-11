@@ -159,7 +159,9 @@ def initialize_report_handlers(
     return handlers
 
 
-def display_handler_error(handler: EventHandler, exc: Exception, config: ProjectConfig) -> None:
+def display_handler_error(
+    handler: EventHandler, exc: Exception, config: ProjectConfig, ctx: BaseExecutionContext
+) -> None:
     report_format = _REPORT_HANDLER_FORMATS.get(type(handler))
     if report_format is not None and isinstance(exc, OSError):
         path = config.reports.get_path(report_format)
@@ -172,10 +174,17 @@ def display_handler_error(handler: EventHandler, exc: Exception, config: Project
         title = "Internal Error"
         intro = "\nSchemathesis encountered an unexpected issue."
         message = format_exception(exc, with_traceback=True)
-        footer = (
-            f"\nWe apologize for the inconvenience. This appears to be an internal issue.\n"
-            f"Please consider reporting this error to our issue tracker:\n\n  {ISSUE_TRACKER_URL}."
-        )
+        report_path = ctx.write_internal_error(exc)
+        if report_path is None:
+            footer = (
+                f"\nWe apologize for the inconvenience. This appears to be an internal issue.\n"
+                f"Please consider reporting this error to our issue tracker:\n\n  {ISSUE_TRACKER_URL}."
+            )
+        else:
+            footer = (
+                f"\nThis is a Schemathesis bug. Please report it and attach {display_path(report_path)}:\n\n"
+                f"  {ISSUE_TRACKER_URL}."
+            )
     else:
         title = "CLI Handler Error"
         if isinstance(handler, ExtensionHandler):
@@ -261,7 +270,7 @@ def _execute_event_loop(
                 try:
                     h.shutdown(ctx)
                 except Exception as exc:
-                    display_handler_error(h, exc, config)
+                    display_handler_error(h, exc, config, ctx)
 
     try:
         ctx = context_factory(config)
@@ -270,7 +279,7 @@ def _execute_event_loop(
                 h.start(ctx)
             except Exception as exc:
                 if not isinstance(exc, click.Abort):
-                    display_handler_error(h, exc, config)
+                    display_handler_error(h, exc, config, ctx)
                     raise click.Abort() from exc
                 raise
 
@@ -281,7 +290,7 @@ def _execute_event_loop(
                     h.handle_event(ctx, event)
                 except Exception as exc:
                     if not isinstance(exc, click.Abort):
-                        display_handler_error(h, exc, config)
+                        display_handler_error(h, exc, config, ctx)
                         raise click.Abort() from exc
                     raise
 

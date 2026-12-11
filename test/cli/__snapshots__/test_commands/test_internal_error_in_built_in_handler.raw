@@ -1,0 +1,22 @@
+Exit code: 2
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ✅  Loaded specification from http://127.0.0.1/openapi.json (in 0.00s)
+
+     Base URL:         http://127.0.0.1/
+     Specification:    Open API 3.0.2
+     Operations:       1 selected / 1 total
+
+Internal Error
+
+Schemathesis encountered an unexpected issue.
+
+<TRACEBACK>
+RuntimeError: Output failed
+
+This is a Schemathesis bug. Please report it and attach /tmp/.schemathesis/default/cache/errors/<TIMESTAMP>.md:
+
+  https://github.com/schemathesis/schemathesis/issues/new?labels=Status%3A%20Needs%20Triage%2C+Type%3A+Bug&template=bug_report.md&title=%5BBUG%5D.

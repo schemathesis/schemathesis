@@ -14,6 +14,7 @@ import click
 
 from schemathesis.cli.constants import DISCORD_LINK, EXTENSIONS_DOCUMENTATION_URL, ISSUE_TRACKER_URL, ExitCode
 from schemathesis.cli.core import get_terminal_width
+from schemathesis.cli.ext.fs import display_path
 from schemathesis.core.errors import HookExecutionError, LoaderError, LoaderErrorKind
 from schemathesis.core.failures import (
     CustomFailure,
@@ -37,6 +38,7 @@ from schemathesis.engine.summary import (
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+    from pathlib import Path
 
     from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
     from rich.progress import Progress, TaskID
@@ -103,12 +105,10 @@ def print_lines(lines: list[str | Generator[str, None, None]]) -> None:
 
 
 def display_seed(config: ProjectConfig) -> None:
+    from schemathesis.reporting.internal_errors import describe_seed
+
     click.echo(style("Seed: ", bold=True), nl=False)
-    # The seed matters unless deterministic mode applies to every test.
-    if config.seed is None or config.generation.deterministic:
-        click.echo("not used in the deterministic mode")
-    else:
-        click.echo(str(config.seed))
+    click.echo(describe_seed(config))
     click.echo()
 
 
@@ -614,6 +614,7 @@ def display_fatal_error(
     event: events.FatalError,
     *,
     wait_for_schema: float | int | None = None,
+    report_path: Path | None = None,
 ) -> None:
     """Display a fatal error, either a schema loading failure or an internal error, and raise `click.Abort`."""
     from rich.text import Text
@@ -653,7 +654,10 @@ def display_fatal_error(
 
     traceback = format_exception(event.exception, with_traceback=True)
     extras = split_traceback(traceback)
-    suggestion = f"Please consider reporting the traceback above to our issue tracker:\n\n  {ISSUE_TRACKER_URL}."
+    if report_path is None:
+        suggestion = f"Please consider reporting the traceback above to our issue tracker:\n\n  {ISSUE_TRACKER_URL}."
+    else:
+        suggestion = f"Please report this error and attach {display_path(report_path)}:\n\n  {ISSUE_TRACKER_URL}."
     click.echo(style("Test Execution Error", fg="red", bold=True))
     click.echo()
     click.echo(DEFAULT_INTERNAL_ERROR_MESSAGE)

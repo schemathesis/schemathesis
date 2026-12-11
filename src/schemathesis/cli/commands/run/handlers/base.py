@@ -10,6 +10,7 @@ from typing import IO, TYPE_CHECKING, Any, Generic, TypeVar
 
 from schemathesis.cli.events import LoadingStarted
 from schemathesis.cli.output import Indent, LoadingProgressManager, display_fatal_error, display_reports
+from schemathesis.core.errors import HookExecutionError, LoaderError
 from schemathesis.core.output.sanitization import sanitized
 from schemathesis.engine import events
 from schemathesis.engine.recorder import RecordedScenario
@@ -57,7 +58,16 @@ class BaseOutputHandler(EventHandler[T]):
     def _on_fatal_error(self, ctx: T, event: events.FatalError) -> None:
         try:
             self.shutdown(ctx)
-            display_fatal_error(self.console, self.loading_manager, event, wait_for_schema=ctx.config.wait_for_schema)
+            report_path = None
+            if not isinstance(event.exception, (LoaderError, HookExecutionError)):
+                report_path = ctx.write_internal_error(event.exception)
+            display_fatal_error(
+                self.console,
+                self.loading_manager,
+                event,
+                wait_for_schema=ctx.config.wait_for_schema,
+                report_path=report_path,
+            )
         finally:
             # Reports are written even when the run stops before testing
             display_reports(ctx)

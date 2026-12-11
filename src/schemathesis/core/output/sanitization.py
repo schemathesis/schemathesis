@@ -125,6 +125,15 @@ def sanitize_url(url: str, *, config: SanitizationConfig) -> str:
     )
 
 
+# Quotes and angle brackets usually delimit a URL quoted in a message.
+_URL_IN_TEXT = re.compile(r"https?://[^\s'\"<>]+")
+
+
+def sanitize_text(text: str, *, config: SanitizationConfig) -> str:
+    """Mask credentials in URLs within `text`."""
+    return _URL_IN_TEXT.sub(lambda match: sanitize_url(match.group(), config=config), text)
+
+
 def sanitized(url: str | None, sanitization_config: SanitizationConfig) -> str | None:
     # The schema location may be a file path; only URLs can carry credentials.
     if url is None or not sanitization_config.enabled or not url.startswith(("http://", "https://")):

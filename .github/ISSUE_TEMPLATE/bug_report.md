@@ -35,6 +35,8 @@ Clearly describe your expected outcome.
 
 ### Environment
 
+Attach the error file Schemathesis printed, if any.
+
 ```
 - OS: [e.g. Linux or Windows]
 - Python version: [e.g. 3.13]

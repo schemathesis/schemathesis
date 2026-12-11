@@ -19,6 +19,6 @@ An internal error occurred during the test run
         raise RuntimeError("internal error")
     RuntimeError: internal error
 
-Tip: Please consider reporting the traceback above to our issue tracker:
+Tip: Please report this error and attach /tmp/.schemathesis/default/cache/errors/<TIMESTAMP>.md:
 
   https://github.com/schemathesis/schemathesis/issues/new?labels=Status%3A%20Needs%20Triage%2C+Type%3A+Bug&template=bug_report.md&title=%5BBUG%5D.

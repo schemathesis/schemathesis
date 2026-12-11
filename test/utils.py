@@ -377,6 +377,10 @@ def crash_cache_dir(tmp_path: Path) -> Path:
     return tmp_path / ".schemathesis" / "default" / "cache" / "crashes"
 
 
+def internal_error_dir(tmp_path: Path) -> Path:
+    return tmp_path / ".schemathesis" / "default" / "cache" / "errors"
+
+
 def openapi_url(ctx):
     return ctx.openapi.apps.success().schema_url
 
