@@ -73,7 +73,7 @@ def planted_bug(envelope: Envelope) -> OpenAPIApp:
     def create_user() -> Any:
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
-            return jsonify(envelope.not_an_object), envelope.status
+            return _respond(envelope.not_an_object, envelope.status)
         violations: list[Violation] = []
         for field, minimum, maximum in _BOUNDED_FIELDS:
             value = body.get(field, "")
@@ -83,10 +83,16 @@ def planted_bug(envelope: Envelope) -> OpenAPIApp:
             if too_short or len(value) > maximum:
                 violations.append(Violation(field, minimum, maximum, too_short))
         if violations:
-            return jsonify(envelope.render(violations)), envelope.status
+            return _respond(envelope.render(violations), envelope.status)
         return "", 500
 
     return OpenAPIApp(spec=spec, server=app, kind="flask")
+
+
+def _respond(payload: object, status: int) -> Any:
+    if isinstance(payload, str):
+        return payload, status, {"Content-Type": "text/plain; charset=utf-8"}
+    return jsonify(payload), status
 
 
 def _render_ajv(violations: list[Violation]) -> object:
@@ -161,6 +167,15 @@ def _rails_legacy(messages: list[tuple[str, str]]) -> dict[str, list[str]]:
     return {"errors": [f"{field.replace('_', ' ').capitalize()} {message}" for field, message in messages]}
 
 
+def _render_rust_validator(violations: list[Violation]) -> object:
+    # validator's default text as axum-valid sends it; both bounds of `length` come in every message.
+    return "\n".join(
+        f'{violation.field}: Validation error: length [{{"min": Number({violation.minimum}), '
+        f'"max": Number({violation.maximum})}}]'
+        for violation in violations
+    )
+
+
 _RAILS_NOT_AN_OBJECT = [("base", "must be a valid JSON object")]
 
 
@@ -178,6 +193,12 @@ HONO_ZOD = Envelope(
         ]
     ),
     _render_hono_zod,
+)
+RUST_VALIDATOR = Envelope(
+    400,
+    "Failed to deserialize the JSON body into the target type: invalid type: sequence, expected struct Body "
+    "at line 1 column 1",
+    _render_rust_validator,
 )
 LARAVEL = Envelope(422, {"message": "The given data was invalid.", "errors": {}}, _render_laravel)
 RAILS: dict[RailsEnvelope, Envelope] = {

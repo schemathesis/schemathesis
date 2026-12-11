@@ -4,6 +4,7 @@
 
 ### :rocket: Added
 
+- Error feedback from serde, `validator` and `garde` errors in axum and actix-web APIs.
 - Coverage phase probes for server errors on an `Accept` header naming a media type the operation does not produce.
 - Error feedback from zod 4 validation errors, including Hono's `zValidator` responses.
 - `label` argument for `ctx.send`, naming the request in failure output.
