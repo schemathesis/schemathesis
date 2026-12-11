@@ -16,6 +16,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
+    EnumPayload,
     Observation,
     ObservationKind,
     ParameterPath,
@@ -59,6 +60,11 @@ _RAILS_VOCABULARY: frozenset[str] = frozenset(
         "doesn't match",
         "has already been taken",
         "must be filled",
+        "should be at least",
+        "should be at most",
+        "is missing",
+        "must be one of: ",
+        "size cannot be",
     }
 )
 
@@ -109,6 +115,7 @@ _LITERAL_MESSAGES: dict[str, ClassificationResult] = {
     "can't be empty": (ObservationKind.MUST_NOT_BE_BLANK, None),
     "must be filled": (ObservationKind.MUST_NOT_BE_BLANK, None),
     "must exist": (ObservationKind.MUST_NOT_BE_BLANK, None),
+    "is missing": (ObservationKind.MUST_NOT_BE_BLANK, None),
     "is not a number": (
         ObservationKind.TYPE_MISMATCH,
         TypeMismatchPayload(type_name="number"),
@@ -133,6 +140,15 @@ _REGEX_PATTERNS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     (
         re.compile(r"^is the wrong length \(should be (\d+) characters?\)$"),
         size_bound_exact(),
+    ),
+    (re.compile(r"^should be at least (\d+) character\(s\)$"), size_bound(direction=BoundDirection.MIN)),
+    (re.compile(r"^should be at most (\d+) character\(s\)$"), size_bound(direction=BoundDirection.MAX)),
+    (re.compile(r"^size cannot be less than (\d+)$"), size_bound(direction=BoundDirection.MIN)),
+    (re.compile(r"^size cannot be greater than (\d+)$"), size_bound(direction=BoundDirection.MAX)),
+    # The range form, `must be one of: 1 - 10`, is not an enum.
+    (
+        re.compile(r"^must be one of: (?!.* - )(.+)$"),
+        lambda match: (ObservationKind.ENUM, EnumPayload(values=tuple(match.group(1).split(", ")))),
     ),
     # Numericality bounds: `0` for integers, `0.0` for floats.
     (

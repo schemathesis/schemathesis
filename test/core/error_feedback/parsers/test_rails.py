@@ -4,6 +4,7 @@ import pytest
 
 from schemathesis.core.error_feedback import (
     BoundDirection,
+    EnumPayload,
     NumericBoundPayload,
     Observation,
     ObservationKind,
@@ -18,6 +19,7 @@ from schemathesis.core.error_feedback.parsers.rails import (
     _walk_modern,
 )
 from schemathesis.core.parameters import ParameterLocation
+from test.core.error_feedback.parsers.helpers import observation_signatures, parse_observations
 
 _RAILS_PRESENCE_REQUIRED_MODERN = {
     "email": ["can't be blank", "is invalid"],
@@ -113,7 +115,18 @@ def _wrap_rails_modern(body: dict) -> dict:
     return {"errors": body}
 
 
+# Captured from a running Phoenix 1.7 app rendering an Ecto 3.15.0 changeset with `ChangesetJSON`.
+_ECTO_TOO_LONG = {"errors": {"name": ["should be at most 10 character(s)"]}}
+# Captured from a running Grape app rendering a dry-validation 1.11.1 contract result as `errors.to_h`.
+_DRY_MISSING = {"errors": {"name": ["is missing"]}}
+_DRY_ENUM = {"errors": {"role": ["must be one of: admin, user"]}}
+_DRY_TOO_LONG = {"errors": {"name": ["size cannot be greater than 10"]}}
+
 _RAILS_ACCEPTED_BODIES = [
+    pytest.param(_ECTO_TOO_LONG, id="ecto-too-long"),
+    pytest.param(_DRY_MISSING, id="dry-missing"),
+    pytest.param(_DRY_ENUM, id="dry-enum"),
+    pytest.param(_DRY_TOO_LONG, id="dry-too-long"),
     pytest.param(_RAILS_PRESENCE_REQUIRED_MODERN, id="presence-modern"),
     pytest.param(_RAILS_PRESENCE_REQUIRED_LEGACY, id="presence-legacy"),
     pytest.param(_wrap_rails_modern(_RAILS_PRESENCE_REQUIRED_MODERN), id="presence-wrapped"),
@@ -294,6 +307,8 @@ def test_rails_parser_walk_legacy(messages, expected):
         ("must exist", ObservationKind.MUST_NOT_BE_BLANK, None),
         ("is not a number", ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="number")),
         ("must be an integer", ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="integer")),
+        ("is missing", ObservationKind.MUST_NOT_BE_BLANK, None),
+        ("must be one of: admin, user", ObservationKind.ENUM, EnumPayload(values=("admin", "user"))),
     ],
     ids=lambda v: getattr(v, "name", str(v))[:30],
 )
@@ -313,6 +328,10 @@ def test_rails_parser_classifier_literals(message, kind, payload):
             SizeBoundPayload(min=6, max=6),
             id="exact",
         ),
+        pytest.param("should be at least 3 character(s)", SizeBoundPayload(min=3, max=None), id="ecto-min"),
+        pytest.param("should be at most 10 character(s)", SizeBoundPayload(min=None, max=10), id="ecto-max"),
+        pytest.param("size cannot be less than 3", SizeBoundPayload(min=3, max=None), id="dry-min"),
+        pytest.param("size cannot be greater than 10", SizeBoundPayload(min=None, max=10), id="dry-max"),
     ],
 )
 def test_rails_parser_classifier_size_bound(message, expected):
@@ -353,6 +372,8 @@ def test_rails_parser_classifier_numeric_bound(message, bound, direction, exclus
         "doesn't match Password",
         "is too long",
         "completely custom application message",
+        # dry-validation's range form of `included_in?`.
+        "must be one of: 1 - 10",
     ],
 )
 def test_rails_parser_classifier_drops_unactionable_messages(message):
@@ -500,3 +521,97 @@ def test_rails_parser_envelope_shapes_agree_on_observations(ctx, modern, legacy,
         parser.parse(operation=operation, body=_wrap_rails_modern(modern), case=case_factory())
     )
     assert modern_signatures == legacy_signatures == wrapped_signatures
+
+
+_PATTERN_SENT = {"name": "alice", "age": 30, "code": "abc"}
+
+
+# Every rejected cell of the captured Ecto and dry-validation apps; messages without a constraint yield nothing.
+@pytest.mark.parametrize(
+    ("body", "sent", "expected"),
+    [
+        pytest.param(
+            {"errors": {"name": ["can't be blank"]}},
+            {"age": 30},
+            [(("name",), ObservationKind.MUST_NOT_BE_BLANK, None)],
+            id="ecto-missing-required",
+        ),
+        pytest.param({"errors": {"age": ["is invalid"]}}, {"name": "alice", "age": "thirty"}, [], id="ecto-wrong-type"),
+        pytest.param(
+            {"errors": {"age": ["must be less than or equal to 150"]}},
+            {"name": "alice", "age": 200},
+            [
+                (
+                    ("age",),
+                    ObservationKind.NUMERIC_BOUND,
+                    NumericBoundPayload(bound=150, direction=BoundDirection.MAX, exclusive=False),
+                )
+            ],
+            id="ecto-out-of-range",
+        ),
+        pytest.param(
+            {"errors": {"role": ["is invalid"]}}, {"name": "alice", "age": 30, "role": "boss"}, [], id="ecto-bad-enum"
+        ),
+        pytest.param({"errors": {"code": ["has invalid format"]}}, _PATTERN_SENT, [], id="ecto-bad-pattern"),
+        pytest.param(
+            _ECTO_TOO_LONG,
+            {"name": "a" * 20, "age": 30},
+            [(("name",), ObservationKind.SIZE_BOUND, SizeBoundPayload(min=None, max=10))],
+            id="ecto-too-long",
+        ),
+        pytest.param(
+            {"errors": {"email": ["has invalid format"]}},
+            {"name": "alice", "age": 30, "email": "nope"},
+            [],
+            id="ecto-bad-format",
+        ),
+        pytest.param(
+            _DRY_MISSING,
+            {"age": 30},
+            [(("name",), ObservationKind.MUST_NOT_BE_BLANK, None)],
+            id="dry-missing-required",
+        ),
+        pytest.param(
+            {"errors": {"age": ["must be an integer"]}},
+            {"name": "alice", "age": "thirty"},
+            [(("age",), ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="integer"))],
+            id="dry-wrong-type",
+        ),
+        pytest.param(
+            {"errors": {"age": ["must be less than or equal to 150"]}},
+            {"name": "alice", "age": 200},
+            [
+                (
+                    ("age",),
+                    ObservationKind.NUMERIC_BOUND,
+                    NumericBoundPayload(bound=150, direction=BoundDirection.MAX, exclusive=False),
+                )
+            ],
+            id="dry-out-of-range",
+        ),
+        pytest.param(
+            _DRY_ENUM,
+            {"name": "alice", "age": 30, "role": "boss"},
+            [(("role",), ObservationKind.ENUM, EnumPayload(values=("admin", "user")))],
+            id="dry-bad-enum",
+        ),
+        pytest.param({"errors": {"code": ["is in invalid format"]}}, _PATTERN_SENT, [], id="dry-bad-pattern"),
+        pytest.param(
+            _DRY_TOO_LONG,
+            {"name": "a" * 20, "age": 30},
+            [(("name",), ObservationKind.SIZE_BOUND, SizeBoundPayload(min=None, max=10))],
+            id="dry-too-long",
+        ),
+        pytest.param(
+            {"errors": {"email": ["is in invalid format"]}},
+            {"name": "alice", "age": 30, "email": "nope"},
+            [],
+            id="dry-bad-format",
+        ),
+    ],
+)
+def test_rails_parser_reads_ecto_and_dry_validation_cells(ctx, case_factory, body, sent, expected):
+    assert (
+        observation_signatures(parse_observations(RailsParser(), body, ctx, case_factory, case_kwargs={"body": sent}))
+        == expected
+    )
