@@ -229,9 +229,14 @@ def _fastify_pattern(match: re.Match[str]) -> ClassificationResult:
     return ObservationKind.PATTERN, PatternPayload(regex=match.group(1))
 
 
+def _fastify_type(match: re.Match[str]) -> ClassificationResult:
+    return ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=match.group(1))
+
+
 _FASTIFY_PHRASE_HANDLERS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     (re.compile(r'^match format "(.+?)"$'), _fastify_format),
     (re.compile(r'^match pattern "(.+?)"$'), _fastify_pattern),
+    (re.compile(r"^be (integer|number|string|boolean|array|object|null)$"), _fastify_type),
     (re.compile(r"^NOT have fewer than (\d+) characters$"), size_bound(direction=BoundDirection.MIN)),
     (re.compile(r"^NOT have more than (\d+) characters$"), size_bound(direction=BoundDirection.MAX)),
     (re.compile(r"^NOT have fewer than (\d+) items$"), size_bound(direction=BoundDirection.MIN)),

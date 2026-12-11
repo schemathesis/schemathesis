@@ -345,6 +345,10 @@ _FASTIFY_ENUM = _fastify_envelope("body/role must be equal to one of the allowed
 _FASTIFY_ADDITIONAL_PROPERTIES = _fastify_envelope("body must NOT have additional properties")
 
 
+# Captured from a running Fastify 5.12.9 app.
+_FASTIFY_TYPE = _fastify_envelope("body/age must be integer")
+
+
 _FASTIFY_MULTI_FIELD = _fastify_envelope(
     "body must have required property 'name', body must NOT have additional properties, "
     'body/email must match format "email", body/username must NOT have fewer than 3 characters, '
@@ -393,6 +397,7 @@ _AJV_ACCEPTED_BODIES = [
     pytest.param(_FASTIFY_ENUM, id="fastify-enum"),
     pytest.param(_FASTIFY_ADDITIONAL_PROPERTIES, id="fastify-additional-properties"),
     pytest.param(_FASTIFY_MULTI_FIELD, id="fastify-multi-field"),
+    pytest.param(_FASTIFY_TYPE, id="fastify-type"),
 ]
 
 
@@ -652,6 +657,11 @@ def test_ajv_parser_can_parse_rejects_non_ajv_bodies(body):
             _FASTIFY_NESTED_FORMAT,
             ((("user", "email"), ObservationKind.FORMAT, FormatPayload(name="email")),),
             id="fastify-nested-format",
+        ),
+        pytest.param(
+            _FASTIFY_TYPE,
+            ((("age",), ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="integer")),),
+            id="fastify-type",
         ),
         pytest.param(_FASTIFY_ENUM, (), id="fastify-enum-dropped"),
         pytest.param(_FASTIFY_ADDITIONAL_PROPERTIES, (), id="fastify-additional-properties-dropped"),
