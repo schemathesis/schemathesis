@@ -9,9 +9,11 @@ from schemathesis.cli.commands.run.warnings import WarningCollector
 from schemathesis.cli.constants import ExitCode
 from schemathesis.cli.events import LoadingFinished
 from schemathesis.config import ConfigError, ReportFormat
+from schemathesis.core.cache.io import effective_directory
 from schemathesis.core.failures import RUN_CHECKS_LABEL
 from schemathesis.core.transport import HTTP_STATUS_CODES_BY_CLASS, StatusClass, http_status_class
 from schemathesis.engine import StopReason, events
+from schemathesis.engine.run import PhaseName
 from schemathesis.engine.statistic import Statistic
 from schemathesis.engine.summary import SummaryData, WarningData
 
@@ -44,6 +46,9 @@ class BaseExecutionContext:
     # Keyed by operation label - a reason only applies to the operation it came from.
     skip_reasons: dict[str, set[str]] = field(default_factory=dict)
     stop_reason: StopReason = StopReason.INTERRUPTED
+    current_phase: PhaseName | None = None
+    # Operations whose scenarios started and have not finished yet.
+    operations_in_progress: list[str] = field(default_factory=list)
     warning_collector: WarningCollector = field(init=False)
 
     def __post_init__(self) -> None:
@@ -109,6 +114,23 @@ class BaseExecutionContext:
         """Reduce the run so far into the numbers reports and the terminal share."""
         raise NotImplementedError
 
+    def write_internal_error(self, exception: BaseException) -> Path | None:
+        """Write a file describing an internal error for a bug report; `None` without a cache or on a write failure."""
+        cache = self.config.cache
+        if not cache.enabled:
+            return None
+        from schemathesis.reporting.internal_errors import write_internal_error
+
+        schema = self.api_schema
+        project_title = schema.config.named_project_title(schema.title) if schema is not None else None
+        return write_internal_error(
+            effective_directory(cache.directory, project_title),
+            exception=exception,
+            config=self.config,
+            phase=self.current_phase.display if self.current_phase is not None else None,
+            operations=self.operations_in_progress,
+        )
+
     def on_event(self, event: events.EngineEvent) -> None:
         if isinstance(event, LoadingFinished):
             self.find_operation_by_label = event.find_operation_by_label
@@ -117,6 +139,12 @@ class BaseExecutionContext:
             self.specification = event.specification
             self.api_statistic = event.statistic
             self.warning_collector.on_unmatched_filters(event.statistic)
+        elif isinstance(event, events.PhaseStarted):
+            self.current_phase = event.phase.name
+        elif isinstance(event, events.ScenarioStarted) and event.label is not None:
+            self.operations_in_progress.append(event.label)
+        elif isinstance(event, events.ScenarioFinished) and event.label in self.operations_in_progress:
+            self.operations_in_progress.remove(event.label)
         elif isinstance(event, events.Interrupted) and self.api_statistic is None:
             # Interrupted while loading the schema, so no engine run follows to settle the exit code.
             self.exit_code = ExitCode.INTERRUPTED

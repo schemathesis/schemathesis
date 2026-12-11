@@ -28,7 +28,9 @@ from flask import Flask, Response, jsonify, redirect, request, url_for
 from hypothesis.internal.observability import with_observability_callback
 
 import schemathesis
+import schemathesis.engine.run.setup
 from schemathesis.cli.commands.run.context import ExecutionContext
+from schemathesis.cli.commands.run.handlers.output import OutputHandler
 from schemathesis.config import SchemathesisConfig
 from schemathesis.config._output import MAX_PAYLOAD_SIZE
 from schemathesis.core.hooks import HOOKS_MODULE_ENV_VAR
@@ -41,7 +43,7 @@ from test.apps.catalog.openapi import stateful
 from test.apps.fragments import handlers
 from test.apps.fragments.schemas import PAYLOAD_SCHEMA, linked_users
 from test.fixtures.app_runner import accept_connections, wait_for_port
-from test.utils import HERE, crash_cache_dir, get_schema_path, refusing_url
+from test.utils import HERE, crash_cache_dir, get_schema_path, internal_error_dir, refusing_url
 
 SIMPLE_PATH = get_schema_path("simple_swagger.yaml")
 
@@ -5540,6 +5542,134 @@ def test_custom_handler_error_under_time_budget(ctx, cli, snapshot_cli):
 
     api = ctx.openapi.apps.success()
     assert cli.run(api.schema_url, "--max-time=10", "--phases=fuzzing") == snapshot_cli
+
+
+INTERNAL_ERROR_MESSAGE = "Bearer SECRET-TOKEN, see http://user:password@example.com/x"
+
+
+def _crash_setup_phase(monkeypatch):
+    def crash(ctx, phase):
+        raise RuntimeError(INTERNAL_ERROR_MESSAGE)
+
+    monkeypatch.setattr(schemathesis.engine.run.setup, "execute", crash)
+
+
+def _internal_error_fields(path):
+    text = path.read_text(encoding="utf-8")
+    volatile = ("Schemathesis", "Python", "Platform", "Command")
+    return {
+        key: "<VOLATILE>" if key in volatile else value
+        for key, value in (line[2:].split(": ", 1) for line in text.splitlines() if line.startswith("- "))
+    }
+
+
+@pytest.mark.snapshot(replace_traceback=True)
+def test_internal_error_report_file(ctx, cli, snapshot_cli, monkeypatch):
+    _crash_setup_phase(monkeypatch)
+    assert cli.run(ctx.openapi.apps.success().schema_url) == snapshot_cli
+
+
+@pytest.mark.parametrize(
+    ("sanitize", "message"),
+    [
+        ("true", "RuntimeError: Bearer SECRET-TOKEN, see http://[Filtered]@example.com/x"),
+        ("false", f"RuntimeError: {INTERNAL_ERROR_MESSAGE}"),
+    ],
+    ids=["sanitized", "raw"],
+)
+def test_internal_error_report_content(ctx, cli, tmp_path, monkeypatch, sanitize, message):
+    _crash_setup_phase(monkeypatch)
+    cli.run(
+        ctx.openapi.apps.success().schema_url,
+        "--seed=42",
+        f"--output-sanitize={sanitize}",
+        config={"cache": {"enabled": True}},
+    )
+    [path] = internal_error_dir(tmp_path).glob("*.md")
+    assert _internal_error_fields(path) == {
+        "Schemathesis": "<VOLATILE>",
+        "Python": "<VOLATILE>",
+        "Platform": "<VOLATILE>",
+        "Command": "<VOLATILE>",
+        "Seed": "42",
+        "Phase": "Setup",
+    }
+    assert message in path.read_text(encoding="utf-8")
+
+
+def test_internal_error_report_keeps_newest_files(ctx, cli, tmp_path, monkeypatch):
+    directory = internal_error_dir(tmp_path)
+    directory.mkdir(parents=True)
+    older = [directory / f"20000101T0000{index:02}Z.md" for index in range(20)]
+    for path in older:
+        path.write_text("", encoding="utf-8")
+    _crash_setup_phase(monkeypatch)
+    cli.run(ctx.openapi.apps.success().schema_url)
+    remaining = sorted(directory.glob("*.md"))
+    assert (len(remaining), older[0].exists(), older[1].exists()) == (20, False, True)
+
+
+def test_internal_error_without_cache(ctx, cli, tmp_path, monkeypatch):
+    _crash_setup_phase(monkeypatch)
+    result = cli.run(ctx.openapi.apps.success().schema_url, config={"cache": {"enabled": False}})
+    assert (
+        internal_error_dir(tmp_path).exists(),
+        "Please consider reporting the traceback above" in result.stdout,
+    ) == (
+        False,
+        True,
+    )
+
+
+@pytest.mark.snapshot(replace_traceback=True)
+def test_internal_error_in_built_in_handler(ctx, cli, tmp_path, snapshot_cli, monkeypatch):
+    def crash(self, ctx, event):
+        raise RuntimeError("Output failed")
+
+    monkeypatch.setattr(OutputHandler, "_on_phase_started", crash)
+    assert cli.run(ctx.openapi.apps.success().schema_url) == snapshot_cli
+
+
+@pytest.mark.parametrize(
+    ("method", "expected"),
+    [
+        ("_on_loading_started", {}),
+        (
+            "_on_scenario_started",
+            {
+                "Phase": "Fuzzing",
+                "Operations in progress": "GET /api/success",
+            },
+        ),
+    ],
+    ids=["before-schema-loads", "during-scenario"],
+)
+def test_internal_error_report_run_state(ctx, cli, tmp_path, monkeypatch, method, expected):
+    def crash(self, *args):
+        raise RuntimeError("Output failed")
+
+    monkeypatch.setattr(OutputHandler, method, crash)
+    cli.run(ctx.openapi.apps.success().schema_url, "--phases=fuzzing", "--seed=42")
+    [path] = internal_error_dir(tmp_path).glob("*.md")
+    assert _internal_error_fields(path) == {
+        "Schemathesis": "<VOLATILE>",
+        "Python": "<VOLATILE>",
+        "Platform": "<VOLATILE>",
+        "Command": "<VOLATILE>",
+        "Seed": "42",
+        **expected,
+    }
+
+
+def test_internal_error_report_not_written(ctx, cli, tmp_path, monkeypatch):
+    def crash(self, ctx, event):
+        raise RuntimeError("Output failed")
+
+    monkeypatch.setattr(OutputHandler, "_on_phase_started", crash)
+    occupied = tmp_path / "occupied"
+    occupied.write_text("", encoding="utf-8")
+    result = cli.run(ctx.openapi.apps.success().schema_url, config={"cache": {"directory": str(occupied)}})
+    assert "Please consider reporting this error to our issue tracker" in result.stdout
 
 
 INTERRUPT_ON_EVERY_EXAMPLES_SETUP = """

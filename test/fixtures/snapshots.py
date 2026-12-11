@@ -110,6 +110,7 @@ class CliSnapshotConfig:
             (True, self._mask_tmp_dir),
             (True, _mask_config_path),
             (True, _mask_crash_directories),
+            (True, _mask_internal_error_files),
             (True, _mask_fuzz_counters),
             (self.replace_phase_statistic, _mask_phase_errors),
             (self.replace_cycle_metrics, _mask_cycle_metrics),
@@ -175,6 +176,10 @@ def _mask_local_ports(data: str) -> str:
 def _mask_crash_directories(data: str) -> str:
     # Crash subdirectories are named after a hash of the schema location, which includes a random port.
     return re.sub(r"(crashes[/\\])[0-9a-f]{12}\b", r"\1<SCHEMA>", data)
+
+
+def _mask_internal_error_files(data: str) -> str:
+    return re.sub(r"(errors[/\\])\d{8}T\d{6}Z\.md", r"\1<TIMESTAMP>.md", data)
 
 
 def _mask_config_path(data: str) -> str:
