@@ -298,7 +298,7 @@ def test_har_cookies(ctx, cli, cassette_path):
     ] == [([{"name": "theme", "value": "dark"}], [{"name": "session", "value": "abc", "path": "/"}])]
 
 
-# HAR headers and crash files keep only the first value of a repeated header.
+# Crash files keep only the first value of a repeated header.
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_reports_sanitize_cookies_and_api_keys_by_name(ctx, cli, tmp_path, snapshot_cli):
     app = ctx.openapi.make_flask_app(
@@ -401,7 +401,7 @@ def test_reports_sanitize_cookies_and_api_keys_by_name(ctx, cli, tmp_path, snaps
                 {"name": "jwt", "value": "[Filtered]"},
             ],
             query,
-            set_cookie[:1],
+            set_cookie,
             [
                 {"name": "sessionid", "value": "[Filtered]", "path": "/", "httpOnly": True},
                 {"name": "lang", "value": "en", "path": "/"},
