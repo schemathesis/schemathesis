@@ -19,6 +19,7 @@
 - Missing repeated header values in HAR reports.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
 - Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.
+- Invalid or altered check failure titles containing quotes or escape characters in VCR cassettes.
 - Unmasked credentials from `requests` auth objects in reproduction commands and reports.
 - Error feedback misreading ASP.NET JSON conversion errors and FluentValidation length ranges.
 

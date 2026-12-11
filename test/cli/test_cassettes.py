@@ -192,6 +192,32 @@ def test_cassette_uri_with_single_quote(ctx, cli, cassette_path):
     ] == ["api/o'brien"]
 
 
+def test_vcr_keeps_check_failure_titles(ctx, cli, cassette_path):
+    title = "both ' and \"\n"
+    hooks = ctx.write_pymodule(
+        f"""
+@schemathesis.check
+def titled(ctx, response, case):
+    raise schemathesis.errors.Failure(operation=case.operation.label, title={title!r}, message="m")
+"""
+    )
+    api = ctx.openapi.apps.success()
+    cli.run_and_assert(
+        "-c",
+        "titled",
+        "--mode=positive",
+        "--phases=fuzzing",
+        "--max-examples=1",
+        api.schema_url,
+        f"--report-vcr-path={cassette_path}",
+        hooks=hooks,
+        exit_code=ExitCode.TESTS_FAILED,
+    )
+    cassette = load_cassette(cassette_path)
+    messages = [check["message"] for interaction in cassette["http_interactions"] for check in interaction["checks"]]
+    assert title in messages
+
+
 @pytest.mark.skipif(platform.system() == "Windows", reason="Simpler to setup on Linux")
 def test_run_subprocess(ctx, testdir, hypothesis_max_examples, snapshot_cli):
     api = ctx.openapi.apps.success()
