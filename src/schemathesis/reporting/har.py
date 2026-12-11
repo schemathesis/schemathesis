@@ -102,20 +102,21 @@ def add_har_entry(har: harfile.HarFile, interaction: Interaction, config: Output
         )
         http_version = f"HTTP/{interaction.response.http_version}"
         if config.sanitization.enabled:
-            resp_headers = deepclone(interaction.response.headers)
-            sanitize_headers(resp_headers, config=config.sanitization)
+            response_headers = deepclone(interaction.response.headers)
+            sanitize_headers(response_headers, config=config.sanitization)
         else:
-            resp_headers = interaction.response.headers
+            response_headers = interaction.response.headers
+        response_header_records = _har_headers(response_headers)
         response = harfile.Response(
             status=interaction.response.status_code,
             httpVersion=http_version,
             statusText=interaction.response.message,
-            headers=[harfile.Record(name=name, value=values[0]) for name, values in resp_headers.items()],
-            cookies=_extract_cookies(resp_headers.get("set-cookie", [])),
+            headers=response_header_records,
+            cookies=_extract_cookies(response_headers.get("set-cookie", [])),
             content=content,
-            headersSize=_headers_size(resp_headers),
+            headersSize=_headers_size(response_header_records),
             bodySize=interaction.response.body_size or 0,
-            redirectURL=resp_headers.get("location", [""])[0],
+            redirectURL=response_headers.get("location", [""])[0],
         )
         time = round(interaction.response.elapsed * 1000, 2)
     else:
@@ -124,10 +125,11 @@ def add_har_entry(har: harfile.HarFile, interaction: Interaction, config: Output
         http_version = ""
 
     if config.sanitization.enabled:
-        req_headers = deepclone(interaction.request.headers)
-        sanitize_headers(req_headers, config=config.sanitization)
+        request_headers = deepclone(interaction.request.headers)
+        sanitize_headers(request_headers, config=config.sanitization)
     else:
-        req_headers = interaction.request.headers
+        request_headers = interaction.request.headers
+    request_header_records = _har_headers(request_headers)
     started_datetime = format_timestamp(interaction.timestamp)
     har.add_entry(
         startedDateTime=started_datetime,
@@ -136,13 +138,13 @@ def add_har_entry(har: harfile.HarFile, interaction: Interaction, config: Output
             method=interaction.request.method.upper(),
             url=uri,
             httpVersion=http_version,
-            headers=[harfile.Record(name=name, value=values[0]) for name, values in req_headers.items()],
+            headers=request_header_records,
             queryString=[
                 harfile.Record(name=name, value=value)
                 for name, value in parse_qsl(query_params, keep_blank_values=True)
             ],
-            cookies=_extract_cookies(req_headers.get("Cookie", [])),
-            headersSize=_headers_size(req_headers),
+            cookies=_extract_cookies(request_headers.get("Cookie", [])),
+            headersSize=_headers_size(request_header_records),
             bodySize=interaction.request.body_size or 0,
             postData=post_data,
         ),
@@ -158,12 +160,13 @@ def _truncation_comment(response: Response) -> str | None:
     return f"Body truncated: {len(response.content)} of {response.content_size} bytes recorded"
 
 
-def _headers_size(headers: Headers) -> int:
-    size = 0
-    for name, values in headers.items():
-        # 4 is for ": " and "\r\n"
-        size += len(name) + 4 + len(values[0])
-    return size
+def _har_headers(headers: Headers) -> list[harfile.Record]:
+    return [harfile.Record(name=name, value=value) for name, values in headers.items() for value in values]
+
+
+def _headers_size(headers: list[harfile.Record]) -> int:
+    # 4 is for ": " and "\r\n"
+    return sum(len(header.name) + 4 + len(header.value) for header in headers)
 
 
 def _extract_cookies(headers: list[str]) -> list[harfile.Cookie]:
