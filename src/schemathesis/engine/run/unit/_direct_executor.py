@@ -24,7 +24,12 @@ from schemathesis.engine.run.unit._errors import (
 from schemathesis.engine.run.unit._scenario import finish_scenario, iter_closing_events, start_scenario
 from schemathesis.generation.drivers import Controller
 from schemathesis.generation.hypothesis.reporting import ignore_hypothesis_output
-from schemathesis.generation.meta import CoverageScenario, coverage_scenario, order_for_lifo_execution
+from schemathesis.generation.meta import (
+    MEDIA_TYPE_PROBES,
+    CoverageScenario,
+    coverage_scenario,
+    order_for_lifo_execution,
+)
 
 if TYPE_CHECKING:
     from schemathesis.engine.context import EngineContext
@@ -65,15 +70,28 @@ class HeldBackCases:
         return iter(self.cases)
 
 
-def _hold_back(generator: CaseGenerator, cases: list[Case]) -> tuple[list[Case], list[Case]]:
-    """Split off the cases a server may not survive, so they cannot cut off the cases of other operations."""
-    if isinstance(generator, HeldBackCases):
-        return cases, []
-    ready: list[Case] = []
-    held_back: list[Case] = []
-    for case in cases:
-        (held_back if coverage_scenario(case) is CoverageScenario.OVERSIZED_STRING else ready).append(case)
-    return ready, held_back
+def _send_order(generator: CaseGenerator, ctx: EngineContext) -> Iterator[Case]:
+    """Buffer every generated case and yield them in the LIFO order of Hypothesis `Phase.explicit`."""
+    # Matching that order keeps engine output equal to the pytest path.
+    return reversed(order_for_lifo_execution(_collect_within_budget(generator, ctx)))
+
+
+def _cases_to_send(generator: CaseGenerator, ctx: EngineContext, held_back: list[Case]) -> Iterator[Case]:
+    """Yield the cases to send now, Content-Type probes after the rest.
+
+    Cases a server may not survive go to `held_back` instead, so they cannot cut off the cases of other operations.
+    """
+    holds_back = not isinstance(generator, HeldBackCases)
+    probes: list[Case] = []
+    for case in _send_order(generator, ctx):
+        scenario = coverage_scenario(case)
+        if holds_back and scenario is CoverageScenario.OVERSIZED_STRING:
+            held_back.append(case)
+        elif scenario in MEDIA_TYPE_PROBES:
+            probes.append(case)
+        else:
+            yield case
+    yield from probes
 
 
 def run_driver(
@@ -104,9 +122,8 @@ def run_driver(
     try:
         # Silence Hypothesis stderr chatter so it doesn't leak into the engine's event stream.
         with ignore_hypothesis_output():
-            # Match LIFO order from Hypothesis `Phase.explicit` so engine output matches the pytest path.
-            cases, held_back = _hold_back(generator, order_for_lifo_execution(_collect_within_budget(generator, ctx)))
-            for case in reversed(cases):
+            held_back: list[Case] = []
+            for case in _cases_to_send(generator, ctx, held_back):
                 # Read the stop reason once: a second clock read could pass the deadline and fake an interrupt.
                 raise_if_stopped(ctx.stop_reason)
                 # Cases are generated before any is sent, so security learned from an earlier response is added here.
@@ -120,6 +137,8 @@ def run_driver(
                     continue
             # A scenario cut short drops them, like any other case it never reached.
             if held_back:
+                # Their own run reorders them like fresh cases; undo the reordering they already went through.
+                held_back.reverse()
                 ctx.held_back_cases[operation.label] = held_back
     except (FailureGroup, Failure):
         status = Status.FAILURE
