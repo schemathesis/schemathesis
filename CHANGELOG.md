@@ -9,6 +9,7 @@
 - Error feedback from zod 4 validation errors, including Hono's `zValidator` responses.
 - `label` argument for `ctx.send`, naming the request in failure output.
 - Configuration in `pyproject.toml` under `[tool.schemathesis]`.
+- Error feedback from Go `encoding/json` decoding errors and Echo's `message` envelope.
 
 ### :wrench: Changed
 

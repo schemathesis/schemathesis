@@ -9,6 +9,7 @@ from schemathesis.core.error_feedback import (
     NumericBoundPayload,
     ObservationKind,
     SizeBoundPayload,
+    TypeMismatchPayload,
 )
 from schemathesis.core.error_feedback.parsers.go_validator import GoValidatorParser
 from schemathesis.core.parameters import ParameterLocation
@@ -358,6 +359,74 @@ _GO_STRUCTURED_MULTI_FIELD = _go_structured_envelope(
 )
 
 
+# Captured from running Gin 1.12.0 (`EnableDecoderDisallowUnknownFields`) and Echo 4.16.6 + validator 10.30.6 apps.
+_GIN_WRONG_TYPE = {"error": "json: cannot unmarshal string into Go struct field User.age of type int"}
+_GIN_UNKNOWN_FIELD = {"error": 'json: unknown field "extra"'}
+_ECHO_WRONG_TYPE = {"message": "Unmarshal type error: expected=int, got=string, field=age, offset=33"}
+_ECHO_REQUIRED = {"message": "Key: 'User.Name' Error:Field validation for 'Name' failed on the 'required' tag"}
+_ECHO_EMAIL = {"message": "Key: 'User.Email' Error:Field validation for 'Email' failed on the 'email' tag"}
+_ECHO_LTE = {"message": "Key: 'User.Age' Error:Field validation for 'Age' failed on the 'lte' tag"}
+
+_INTEGER = TypeMismatchPayload(type_name="integer")
+_STRING = TypeMismatchPayload(type_name="string")
+
+# Captured from the same apps with nested, slice, float, bool and map fields added to the struct.
+_DECODER_CELLS = [
+    pytest.param(
+        {"error": "json: cannot unmarshal number into Go struct field User.address.street of type string"},
+        {"message": "Unmarshal type error: expected=string, got=number, field=address.street, offset=52"},
+        (("address", "street"), _STRING),
+        id="nested-wrong-type",
+    ),
+    pytest.param(
+        {"error": "json: cannot unmarshal string into User.tags.1 of type int"},
+        {"message": "Unmarshal type error: expected=int, got=string, field=tags.1, offset=44"},
+        (("tags", 1), _INTEGER),
+        id="array-item-wrong-type",
+    ),
+    pytest.param(
+        {"error": "json: cannot unmarshal string into Go struct field User.tags of type []int"},
+        {"message": "Unmarshal type error: expected=[]int, got=string, field=tags, offset=40"},
+        (("tags",), TypeMismatchPayload(type_name="array")),
+        id="array-wrong-type",
+    ),
+    pytest.param(
+        {"error": "json: cannot unmarshal string into Go struct field User.score of type float64"},
+        {"message": "Unmarshal type error: expected=float64, got=string, field=score, offset=41"},
+        (("score",), TypeMismatchPayload(type_name="number")),
+        id="wrong-type-number",
+    ),
+    pytest.param(
+        {"error": "json: cannot unmarshal string into Go struct field User.active of type bool"},
+        {"message": "Unmarshal type error: expected=bool, got=string, field=active, offset=44"},
+        (("active",), TypeMismatchPayload(type_name="boolean")),
+        id="wrong-type-boolean",
+    ),
+    pytest.param(
+        {"error": "json: cannot unmarshal number into Go struct field User.name of type string"},
+        {"message": "Unmarshal type error: expected=string, got=number, field=name, offset=10"},
+        (("name",), _STRING),
+        id="wrong-type-string",
+    ),
+    pytest.param(
+        {"error": "json: cannot unmarshal number into Go struct field User.labels.a of type string"},
+        {"message": "Unmarshal type error: expected=string, got=number, field=labels.a, offset=46"},
+        (("labels", "a"), _STRING),
+        id="map-value-wrong-type",
+    ),
+    pytest.param(
+        {"error": "json: cannot unmarshal string into Go struct field User.labels of type map[string]string"},
+        {"message": "Unmarshal type error: expected=map[string]string, got=string, field=labels, offset=42"},
+        (("labels",), TypeMismatchPayload(type_name="object")),
+        id="map-wrong-type",
+    ),
+]
+
+# A named Go type says nothing about its JSON type.
+_GIN_NAMED_TYPE = {"error": "json: cannot unmarshal string into Go struct field User.address of type main.Address"}
+_ECHO_NAMED_TYPE = {"message": "Unmarshal type error: expected=main.Address, got=string, field=address, offset=43"}
+
+
 _GO_ACCEPTED_BODIES = [
     pytest.param(_GO_DEFAULT_REQUIRED, id="default-required"),
     pytest.param(_GO_DEFAULT_EMAIL, id="default-email"),
@@ -396,6 +465,16 @@ _GO_ACCEPTED_BODIES = [
     pytest.param(_GO_STRUCTURED_NESTED, id="structured-nested"),
     pytest.param(_GO_STRUCTURED_ALPHANUM, id="structured-alphanum"),
     pytest.param(_GO_STRUCTURED_MULTI_FIELD, id="structured-multi-field"),
+    pytest.param(_GIN_WRONG_TYPE, id="gin-wrong-type"),
+    pytest.param(_GIN_UNKNOWN_FIELD, id="gin-unknown-field"),
+    pytest.param(_ECHO_WRONG_TYPE, id="echo-wrong-type"),
+    pytest.param(_ECHO_REQUIRED, id="echo-required"),
+    pytest.param(_ECHO_EMAIL, id="echo-email"),
+    *(
+        pytest.param(cell.values[index], id=f"{framework}-{cell.id}")
+        for cell in _DECODER_CELLS
+        for index, framework in enumerate(("gin", "echo"))
+    ),
 ]
 
 
@@ -420,6 +499,7 @@ def test_go_validator_parser_can_parse_recognises_envelope(body):
         {"errors": [{"tag": "required", "kind": "string", "param": ""}]},
         {"name": ["This field is required."]},
         {"detail": [{"loc": ["body", "email"], "msg": "field required"}]},
+        {"message": "Not Found"},
     ],
     ids=[
         "empty-dict",
@@ -435,6 +515,7 @@ def test_go_validator_parser_can_parse_recognises_envelope(body):
         "issue-without-namespace-key",
         "drf",
         "pydantic",
+        "echo-default-message",
     ],
 )
 def test_go_validator_parser_can_parse_rejects_non_go_bodies(body):
@@ -746,3 +827,42 @@ def test_go_validator_parser_structured_drops_malformed(ctx, issue, case_factory
     actual = parse_observations(GoValidatorParser(), body, ctx, case_factory)
     actual_paths = tuple(o.parameter_path for o in actual)
     assert actual_paths == (("seed",),)
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param(_GIN_WRONG_TYPE, [(("age",), ObservationKind.TYPE_MISMATCH, _INTEGER)], id="gin-wrong-type"),
+        pytest.param(_ECHO_WRONG_TYPE, [(("age",), ObservationKind.TYPE_MISMATCH, _INTEGER)], id="echo-wrong-type"),
+        pytest.param(
+            _GIN_UNKNOWN_FIELD,
+            [
+                ((), ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES, None),
+                (("extra",), ObservationKind.UNEXPECTED_PROPERTY, None),
+            ],
+            id="gin-unknown-field",
+        ),
+        pytest.param(_ECHO_REQUIRED, [(("name",), ObservationKind.MUST_NOT_BE_BLANK, None)], id="echo-required"),
+        pytest.param(_ECHO_EMAIL, [(("email",), ObservationKind.FORMAT, FormatPayload(name="email"))], id="echo-email"),
+        # The default text omits the tag's parameter, so the bound is unknown.
+        pytest.param(_ECHO_LTE, [], id="echo-lte"),
+        pytest.param(_GIN_NAMED_TYPE, [], id="gin-named-type"),
+        pytest.param(_ECHO_NAMED_TYPE, [], id="echo-named-type"),
+    ],
+)
+def test_go_validator_parser_reads_decoder_errors_and_echo_envelope(ctx, case_factory, body, expected):
+    assert observation_signatures(parse_observations(GoValidatorParser(), body, ctx, case_factory)) == expected
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param(cell.values[index], cell.values[2], id=f"{framework}-{cell.id}")
+        for cell in _DECODER_CELLS
+        for index, framework in enumerate(("gin", "echo"))
+    ],
+)
+def test_go_validator_parser_reads_nested_decoder_errors(ctx, case_factory, body, expected):
+    path, payload = expected
+    observations = parse_observations(GoValidatorParser(), body, ctx, case_factory)
+    assert observation_signatures(observations) == [(path, ObservationKind.TYPE_MISMATCH, payload)]
