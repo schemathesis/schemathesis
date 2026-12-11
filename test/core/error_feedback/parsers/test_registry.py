@@ -16,6 +16,7 @@ from schemathesis.core.error_feedback.parsers.marshmallow import MarshmallowPars
 from schemathesis.core.error_feedback.parsers.pydantic import PydanticParser
 from schemathesis.core.error_feedback.parsers.rails import RailsParser
 from schemathesis.core.error_feedback.parsers.restler import RestlerParser
+from schemathesis.core.error_feedback.parsers.rust import RustParser
 from schemathesis.core.error_feedback.parsers.spring import SpringParser
 from schemathesis.core.error_feedback.parsers.symfony import SymfonyParser
 from schemathesis.core.error_feedback.parsers.zod import ZodParser
@@ -31,6 +32,7 @@ from .test_litestar import _LITESTAR_ACCEPTED_BODIES
 from .test_marshmallow import _MARSHMALLOW_ACCEPTED_BODIES
 from .test_rails import _RAILS_ACCEPTED_BODIES
 from .test_restler import _RESTLER_MESSAGES, RESTLER_VERSIONS, _restler
+from .test_rust import _RUST_ACCEPTED_BODIES
 from .test_symfony import _SYMFONY_ACCEPTED_BODIES
 from .test_zod import _ZOD_ACCEPTED_BODIES, _ZOD_INVALID_STRING_EMAIL
 
@@ -52,6 +54,7 @@ _OWNERSHIP = [
     (MarshmallowParser, _MARSHMALLOW_ACCEPTED_BODIES, {DRFParser}),
     (RailsParser, _RAILS_ACCEPTED_BODIES, {DRFParser}),
     (RestlerParser, _RESTLER_ACCEPTED_BODIES, {DRFParser}),
+    (RustParser, _RUST_ACCEPTED_BODIES, set()),
     (SymfonyParser, _SYMFONY_ACCEPTED_BODIES, set()),
     (ZodParser, _ZOD_ACCEPTED_BODIES, {DRFParser, SpringParser}),
 ]
