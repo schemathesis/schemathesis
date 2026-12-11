@@ -176,6 +176,20 @@ def _render_rust_validator(violations: list[Violation]) -> object:
     )
 
 
+def _render_ecto(violations: list[Violation]) -> object:
+    return {
+        "errors": _rails_grouped(
+            [
+                (
+                    violation.field,
+                    f"should be {'at least' if violation.too_short else 'at most'} {violation.limit} character(s)",
+                )
+                for violation in violations
+            ]
+        )
+    }
+
+
 _RAILS_NOT_AN_OBJECT = [("base", "must be a valid JSON object")]
 
 
@@ -200,6 +214,7 @@ RUST_VALIDATOR = Envelope(
     "at line 1 column 1",
     _render_rust_validator,
 )
+ECTO = Envelope(422, {"errors": {}}, _render_ecto)
 LARAVEL = Envelope(422, {"message": "The given data was invalid.", "errors": {}}, _render_laravel)
 RAILS: dict[RailsEnvelope, Envelope] = {
     "modern": Envelope(
