@@ -63,6 +63,7 @@ _LITERAL_MESSAGES: dict[str, ClassificationResult] = {
     "Not a valid list.": (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="array")),
     "Not a valid tuple.": (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="array")),
     "Not a valid mapping type.": (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="object")),
+    "Unknown field.": (ObservationKind.UNEXPECTED_PROPERTY, None),
 }
 
 _LENGTH_RANGE = re.compile(r"^Length must be between (\d+) and (\d+)\.$")
@@ -188,16 +189,29 @@ class MarshmallowParser:
             if location is ParameterLocation.UNKNOWN:
                 location = location_for_parameter(operation, path, case)
             for kind, payload in _classify(message):
-                observations.append(
-                    Observation(
-                        operation_label=operation.label,
-                        location=location,
-                        parameter_path=path,
-                        kind=kind,
-                        raw_message=message,
-                        payload=payload,
+                # Dropping a declared property by name is only safe at the top level.
+                if kind is not ObservationKind.UNEXPECTED_PROPERTY or len(path) == 1:
+                    observations.append(
+                        Observation(
+                            operation_label=operation.label,
+                            location=location,
+                            parameter_path=path,
+                            kind=kind,
+                            raw_message=message,
+                            payload=payload,
+                        )
                     )
-                )
+                if kind is ObservationKind.UNEXPECTED_PROPERTY:
+                    # The schema rejects every unknown key, so extras on the parent object would be refused too.
+                    observations.append(
+                        Observation(
+                            operation_label=operation.label,
+                            location=location,
+                            parameter_path=path[:-1],
+                            kind=ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES,
+                            raw_message=message,
+                        )
+                    )
         return tuple(observations)
 
 
