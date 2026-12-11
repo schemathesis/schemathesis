@@ -6,6 +6,7 @@ import textwrap
 import traceback
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from enum import StrEnum
 from json import JSONDecodeError
 from pathlib import Path
@@ -146,6 +147,10 @@ class Failure(AssertionError):
         """Roles of the identities this failure involves, by identity name, to label their requests."""
         return {}
 
+    def request_labels(self) -> dict[str, str]:
+        """Names checks gave the requests this failure involves, by case id."""
+        return {}
+
 
 def _portable_filename(filename: str) -> str:
     # Origins are part of a stored failure's identity, so an absolute checkout root would tie it to one machine.
@@ -182,7 +187,7 @@ class CustomFailure(Failure):
     checks = ()
     kind_title = "Custom check failed"
 
-    __slots__ = ("exception", "origin", "checked_case_id")
+    __slots__ = ("exception", "origin", "checked_case_id", "sent_case_ids", "sent_labels")
 
     def __init__(
         self,
@@ -194,12 +199,17 @@ class CustomFailure(Failure):
         case_id: str | None = None,
         severity: Severity = Severity.MEDIUM,
         checked_case_id: str | None = None,
+        sent_case_ids: tuple[str, ...] = (),
+        sent_labels: dict[str, str] | None = None,
     ) -> None:
         super().__init__(operation=operation, title=title, message=message, case_id=case_id, severity=severity)
         self.exception = exception
         self.origin = get_origin(exception)
         # Set when the check sent extra requests: the failure belongs to the last one, after the checked request.
         self.checked_case_id = checked_case_id
+        # Requests the check sent, oldest first.
+        self.sent_case_ids = sent_case_ids
+        self.sent_labels = sent_labels or {}
 
     @property
     def _unique_key(self) -> str:
@@ -209,7 +219,10 @@ class CustomFailure(Failure):
     def related_case_ids(self) -> tuple[str, ...]:
         if self.checked_case_id is None:
             return ()
-        return (self.checked_case_id,)
+        return (self.checked_case_id, *self.sent_case_ids[:-1])
+
+    def request_labels(self) -> dict[str, str]:
+        return self.sent_labels
 
 
 class ResponseTimeExceeded(Failure):
@@ -520,6 +533,32 @@ def case_header(index: int, case_id: str) -> str:
     return f"{index}. Test Case ID: {case_id}"
 
 
+@dataclass(slots=True)
+class LabeledResponse:
+    response: Response
+    # Name a check gave the request, shown next to the status.
+    label: str | None = None
+
+
+def labeled_command(command: str, label: str | None) -> str:
+    """Reproduction command headed by the name a check gave its request."""
+    return f"# {label}\n{command}" if label is not None else command
+
+
+def _format_response(response: Response, *, label: str | None, formatter: BlockFormatter, config: OutputConfig) -> str:
+    suffix = f" ({label})" if label is not None else ""
+    # A transport-provided status line already carries its own message, so it ends without a colon.
+    if response.status_line is not None:
+        status_line = escape_nonprintable(response.status_line) + suffix
+    else:
+        status_line = f"[{response.status_code}] {reason_phrase(response.status_code)}{suffix}:"
+    output = formatter(MessageBlock.STATUS, f"\n{status_line}\n")
+    payload = format_response_payload(response, config=config)
+    if payload in (EMPTY_PAYLOAD, BINARY_PAYLOAD):
+        return output + f"\n    {payload}"
+    return output + textwrap.indent(f"\n`{payload}`", prefix="    ")
+
+
 def format_failures(
     *,
     case_id: str | None,
@@ -529,7 +568,14 @@ def format_failures(
     auth_identity: str | None = None,
     formatter: BlockFormatter | None = None,
     config: OutputConfig,
+    earlier_responses: Sequence[LabeledResponse] = (),
+    response_label: str | None = None,
 ) -> str:
+    """Render failures with the responses behind them.
+
+    `earlier_responses` come before `response` when a check sent extra requests: the checked one first, then every
+    request the check sent before the last one, which is `response`.
+    """
     formatter = formatter or (lambda _, x: x)
 
     if case_id is not None:
@@ -546,18 +592,10 @@ def format_failures(
                 output += textwrap.indent(failure.message, "    ")
         output += "\n"
 
+    for earlier in earlier_responses:
+        output += _format_response(earlier.response, label=earlier.label, formatter=formatter, config=config) + "\n"
     if isinstance(response, Response):
-        # A transport-provided status line already carries its own message, so it ends without a colon.
-        if response.status_line is not None:
-            status_line = escape_nonprintable(response.status_line)
-        else:
-            status_line = f"[{response.status_code}] {reason_phrase(response.status_code)}:"
-        output += formatter(MessageBlock.STATUS, f"\n{status_line}\n")
-        payload = format_response_payload(response, config=config)
-        if payload in (EMPTY_PAYLOAD, BINARY_PAYLOAD):
-            output += f"\n    {payload}"
-        else:
-            output += textwrap.indent(f"\n`{payload}`", prefix="    ")
+        output += _format_response(response, label=response_label, formatter=formatter, config=config)
     if auth_identity is not None and reproducible_by_identity(failures):
         output += "\n" + formatter(
             MessageBlock.STATUS, f"\nIdentity: {auth_identity} (reproduce with --auth-wfc-user {auth_identity})"

@@ -24,7 +24,7 @@ from schemathesis.cli.output import (
     make_console,
 )
 from schemathesis.core import NOT_SET
-from schemathesis.core.failures import case_header, format_failures
+from schemathesis.core.failures import LabeledResponse, case_header, format_failures
 from schemathesis.core.output import pluralize, truncate_text
 from schemathesis.core.output.sanitization import sanitized
 from schemathesis.core.transforms import UNRESOLVABLE
@@ -122,14 +122,18 @@ def render_replay(
                     console.print()
                 case_id = case_header(index, crash.case_id) if crash.case_id else None
                 reproduce = append_replay_command(outcome.code_sample, crash.case_id)
+                assert outcome.transport_response is not None
+                responses = [LabeledResponse(outcome.transport_response), *outcome.sent_responses]
                 click.echo(
                     format_failures(
                         case_id=case_id,
-                        response=outcome.transport_response,
+                        response=responses[-1].response,
+                        response_label=responses[-1].label,
                         failures=outcome.failures,
                         curl=reproduce,
                         formatter=failure_formatter,
                         config=output_config,
+                        earlier_responses=responses[:-1],
                     ).rstrip()
                 )
                 click.echo()

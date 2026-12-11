@@ -6,7 +6,14 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from schemathesis.baseline import failure_identity
-from schemathesis.core.failures import BlockFormatter, Failure, case_header, format_failures
+from schemathesis.core.failures import (
+    BlockFormatter,
+    CustomFailure,
+    Failure,
+    LabeledResponse,
+    case_header,
+    format_failures,
+)
 from schemathesis.core.result import Ok
 from schemathesis.core.transforms import UNRESOLVABLE
 from schemathesis.core.transport import CallOutcome, Response
@@ -31,6 +38,8 @@ class GroupedFailures:
     auth_identity: str | None = None
     # Requests the failure needs, oldest first; empty when only the code sample is known.
     steps: list[ReproductionStep] = field(default_factory=list)
+    # Responses shown before `response` when a check sent extra requests, oldest first.
+    earlier_responses: list[LabeledResponse] = field(default_factory=list)
 
     def format(
         self,
@@ -50,7 +59,31 @@ class GroupedFailures:
             auth_identity=self.auth_identity,
             formatter=formatter,
             config=config,
+            earlier_responses=self.earlier_responses,
+            response_label=request_label(self.failures, self.case_id),
         )
+
+
+def earlier_responses(recorder: RecordedScenario, failures: list[Failure]) -> list[LabeledResponse]:
+    """Responses to show before the failing one: the checked request and earlier requests a check sent."""
+    for failure in failures:
+        if isinstance(failure, CustomFailure) and failure.checked_case_id is not None:
+            labels = failure.request_labels()
+            return [
+                LabeledResponse(response, labels.get(case_id))
+                for case_id in failure.related_case_ids()
+                if (response := recorder.find_response(case_id=case_id)) is not None
+            ]
+    return []
+
+
+def request_label(failures: list[Failure], case_id: str | None) -> str | None:
+    """Name a check gave the request with this case id."""
+    for failure in failures:
+        label = failure.request_labels().get(case_id) if case_id is not None else None
+        if label is not None:
+            return label
+    return None
 
 
 def _collect_history(recorder: RecordedScenario, node: CaseNode, response: Response) -> list[tuple[Case, Response]]:
@@ -257,13 +290,15 @@ class Statistic:
                     path=failing.path,
                     scenario=coverage_scenario(failing),
                 )
+                group_failures = [info.failure for info in infos]
                 failures_by_label.setdefault(label, {})[recorded_id] = GroupedFailures(
                     case_id=recorded_id,
                     code_sample=infos[-1].code_sample,
                     steps=infos[-1].steps,
-                    failures=[info.failure for info in infos],
+                    failures=group_failures,
                     response=recorder.interactions[recorded_id].response,
                     auth_identity=failing.auth_identity,
+                    earlier_responses=earlier_responses(recorder, group_failures),
                 )
 
             if found:

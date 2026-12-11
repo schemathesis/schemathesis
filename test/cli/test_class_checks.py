@@ -63,13 +63,20 @@ def test_extra_request_to_candidate_api(ctx, cli, app_runner, snapshot_cli):
     def candidate_value():
         return jsonify({"version": "new", "auth": request.headers.get("Authorization")})
 
+    @app.route("/v3/value")
+    def other_candidate_value():
+        return jsonify({"version": "other"})
+
     base_url = app_runner.openapi_url(app, path="")
     module = ctx.write_pymodule(
         f'''
 @schemathesis.check
 class Differential:
     def after_response(self, ctx, response, case):
-        candidate = ctx.send(case, base_url="{base_url}/v2", headers={{"Authorization": "Bearer candidate"}})
+        ctx.send(case, base_url="{base_url}/v3")
+        candidate = ctx.send(
+            case, base_url="{base_url}/v2", headers={{"Authorization": "Bearer candidate"}}, label="candidate"
+        )
         assert candidate.json() == response.json(), f"Old {{response.json()}}, candidate {{candidate.json()}}"
         '''
     )

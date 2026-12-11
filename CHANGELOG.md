@@ -6,6 +6,7 @@
 
 - Coverage phase probes for server errors on an `Accept` header naming a media type the operation does not produce.
 - Error feedback from zod 4 validation errors, including Hono's `zValidator` responses.
+- `label` argument for `ctx.send`, naming the request in failure output.
 - Configuration in `pyproject.toml` under `[tool.schemathesis]`.
 
 ### :wrench: Changed
@@ -18,6 +19,7 @@
 - Error feedback ignoring Fastify type errors like `body/age must be integer`.
 - Internal error or stopped run when a `before_call` hook fails while a `from-operation` dictionary loads.
 - Malformed XML request bodies when namespace URIs contain ampersands.
+- Missing responses and reproduction commands for `ctx.send` requests in failure output, e.g. from `call_and_validate`.
 - Missing repeated header values in HAR reports.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
 - Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.

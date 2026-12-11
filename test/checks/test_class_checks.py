@@ -399,3 +399,48 @@ def test_extra_request_replaces_path_parameters_and_body(ctx):
     case.call_and_validate(checks=[send_other_item])
 
     assert sent == [{"id": 2, "body": {"name": "other"}}]
+
+
+def test_failure_after_extra_requests_shows_every_response(ctx):
+    app = ctx.openapi.make_flask_app({"/value": {"get": {}}})
+
+    @app.route("/value")
+    def old_value():
+        return jsonify({"version": "old"})
+
+    @app.route("/v2/value")
+    def second_value():
+        return jsonify({"version": "v2"})
+
+    @app.route("/v3/value")
+    def third_value():
+        return jsonify({"version": "v3"})
+
+    api = ctx.openapi.serve(app)
+
+    def compare_versions(ctx, response, case):
+        ctx.send(case, base_url=f"{api.base_url}/v2", label="candidate")
+        ctx.send(case, base_url=f"{api.base_url}/v3")
+        raise AssertionError("Versions differ")
+
+    case = schemathesis.openapi.from_url(api.schema_url)["/value"]["GET"].Case()
+
+    with pytest.raises(FailureGroup) as exc:
+        case.call_and_validate(checks=[compare_versions])
+
+    assert exc.value.message == (
+        "Schemathesis found 1 distinct failure\n\n"
+        "- ST901 Custom check failed: `compare_versions`\n\n"
+        "    Versions differ\n\n"
+        "[200] OK:\n\n"
+        '    `{"version":"old"}`\n\n'
+        "[200] OK (candidate):\n\n"
+        '    `{"version":"v2"}`\n\n'
+        "[200] OK:\n\n"
+        '    `{"version":"v3"}`\n\n'
+        "Reproduce with:\n\n"
+        f"    curl -X GET {api.base_url}/value\n"
+        "    # candidate\n"
+        f"    curl -X GET {api.base_url}/v2/value\n"
+        f"    curl -X GET {api.base_url}/v3/value\n\n"
+    )

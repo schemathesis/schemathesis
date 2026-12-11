@@ -12,6 +12,7 @@ from schemathesis.auths import apply_configured_auth, drop_credentials_unused_wi
 from schemathesis.checks import (
     CheckContext,
     CheckFunction,
+    SentRequest,
     load_all_checks,
     run_checks_for,
     validate,
@@ -21,9 +22,11 @@ from schemathesis.core.errors import IncorrectUsage
 from schemathesis.core.failures import (
     Failure,
     FailureGroup,
+    LabeledResponse,
     as_reported_failure,
     failure_report_title,
     format_failures,
+    labeled_command,
 )
 from schemathesis.core.jsonschema import make_validator
 from schemathesis.core.output.sanitization import sanitize_headers, sanitize_value
@@ -608,8 +611,12 @@ class Case(Generic[OperationT]):
             check for check in list(checks) + list(additional_checks or []) if check not in set(excluded_checks or [])
         ]
 
+        sent: list[SentRequest] = []
+
         def on_failure(name: str, collected: set[Failure], failure: Failure) -> None:
             collected.add(failure)
+            # Several failures of one check share the requests it sent.
+            sent.extend(request for request in ctx.internals.sent if request not in sent)
 
         failures = validate(
             case=self,
@@ -625,12 +632,23 @@ class Case(Generic[OperationT]):
             curl = self.as_reproduction_command(
                 headers=dict(response.request.headers), verify=response.verify, base_url=sent_base_url
             )
+            for request in sent:
+                command = request.case.as_reproduction_command(
+                    headers=dict(request.response.request.headers), verify=request.response.verify
+                )
+                curl += "\n" + labeled_command(command, request.label)
+            responses = [
+                LabeledResponse(response),
+                *(LabeledResponse(request.response, request.label) for request in sent),
+            ]
             message += format_failures(
                 case_id=None,
-                response=response,
+                response=responses[-1].response,
+                response_label=responses[-1].label,
                 failures=_failures,
                 curl=curl,
                 config=self.operation.schema.config.output,
+                earlier_responses=responses[:-1],
             )
             message += "\n\n"
             # An `AssertionError`, so Hypothesis shrinks the input instead of stopping at the first failure
