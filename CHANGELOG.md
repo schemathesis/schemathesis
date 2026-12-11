@@ -16,6 +16,7 @@
 - Internal error or stopped run when a `before_call` hook fails while a `from-operation` dictionary loads.
 - Missing repeated header values in HAR reports.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
+- Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.
 - Unmasked credentials from `requests` auth objects in reproduction commands and reports.
 
 ## [4.35.3](https://github.com/schemathesis/schemathesis/compare/v4.35.2...v4.35.3) - 2026-12-09

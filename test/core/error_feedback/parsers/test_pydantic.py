@@ -21,7 +21,7 @@ from schemathesis.core.error_feedback import (
 )
 from schemathesis.core.error_feedback.parsers.pydantic import PydanticParser, _parse_expected
 from schemathesis.core.parameters import ParameterLocation
-from test.core.error_feedback.parsers.helpers import parse_observations
+from test.core.error_feedback.parsers.helpers import observation_signatures, parse_observations
 
 
 @pytest.mark.parametrize(
@@ -767,3 +767,105 @@ def test_pydantic_parser_emits_one_observation_per_detail_entry(ctx, case_factor
         (("name",), ObservationKind.MUST_NOT_BE_BLANK),
         (("code",), ObservationKind.SIZE_BOUND),
     ]
+
+
+# Captured from a running django-ninja 1.8.0 app; `loc` names the handler argument `payload` after `body`.
+@pytest.mark.parametrize(
+    ("entry", "sent", "expected"),
+    [
+        pytest.param(
+            {"type": "missing", "loc": ["body", "payload", "name"], "msg": "Field required"},
+            {"age": 30},
+            [(("name",), ObservationKind.MUST_NOT_BE_BLANK, None)],
+            id="missing-required",
+        ),
+        pytest.param(
+            {
+                "type": "int_parsing",
+                "loc": ["body", "payload", "age"],
+                "msg": "Input should be a valid integer, unable to parse string as an integer",
+            },
+            {"name": "alice", "age": "thirty"},
+            [(("age",), ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="integer"))],
+            id="wrong-type",
+        ),
+        pytest.param(
+            {
+                "type": "less_than_equal",
+                "loc": ["body", "payload", "age"],
+                "msg": "Input should be less than or equal to 150",
+                "ctx": {"le": 150},
+            },
+            {"name": "alice", "age": 200},
+            [
+                (
+                    ("age",),
+                    ObservationKind.NUMERIC_BOUND,
+                    NumericBoundPayload(bound=150, direction=BoundDirection.MAX, exclusive=False),
+                )
+            ],
+            id="out-of-range",
+        ),
+        pytest.param(
+            {
+                "type": "literal_error",
+                "loc": ["body", "payload", "role"],
+                "msg": "Input should be 'admin' or 'user'",
+                "ctx": {"expected": "'admin' or 'user'"},
+            },
+            {"name": "alice", "age": 30, "role": "boss"},
+            [(("role",), ObservationKind.ENUM, EnumPayload(values=("admin", "user")))],
+            id="bad-enum",
+        ),
+        pytest.param(
+            {
+                "type": "string_pattern_mismatch",
+                "loc": ["body", "payload", "code"],
+                "msg": "String should match pattern '^[A-Z]{3}$'",
+                "ctx": {"pattern": "^[A-Z]{3}$"},
+            },
+            {"name": "alice", "age": 30, "code": "abc"},
+            [(("code",), ObservationKind.PATTERN, PatternPayload(regex="^[A-Z]{3}$"))],
+            id="bad-pattern",
+        ),
+        pytest.param(
+            {"type": "extra_forbidden", "loc": ["body", "payload", "extra"], "msg": "Extra inputs are not permitted"},
+            {"name": "alice", "age": 30, "extra": 1},
+            [((), ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES, None)],
+            id="unknown-field",
+        ),
+        pytest.param(
+            {
+                "type": "string_too_long",
+                "loc": ["body", "payload", "name"],
+                "msg": "String should have at most 10 characters",
+                "ctx": {"max_length": 10},
+            },
+            {"name": "aaaaaaaaaaaaaaaaaaaa", "age": 30},
+            [(("name",), ObservationKind.SIZE_BOUND, SizeBoundPayload(min=None, max=10))],
+            id="too-long",
+        ),
+        pytest.param(
+            {
+                "type": "value_error",
+                "loc": ["body", "payload", "email"],
+                "msg": "value is not a valid email address: An email address must have an @-sign.",
+                "ctx": {"reason": "An email address must have an @-sign."},
+            },
+            {"name": "alice", "age": 30, "email": "nope"},
+            [(("email",), ObservationKind.FORMAT, FormatPayload(name="email"))],
+            id="bad-format",
+        ),
+        pytest.param(
+            {"type": "missing", "loc": ["body", "item", "name"], "msg": "Field required"},
+            {"item": {}},
+            [(("item", "name"), ObservationKind.MUST_NOT_BE_BLANK, None)],
+            id="sent-body-carries-segment",
+        ),
+    ],
+)
+def test_pydantic_parser_django_ninja_loc(entry, sent, expected, ctx, case_factory):
+    observations = parse_observations(
+        PydanticParser(), {"detail": [entry]}, ctx, case_factory, case_kwargs={"body": sent}
+    )
+    assert observation_signatures(observations) == expected

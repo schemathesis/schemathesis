@@ -56,15 +56,28 @@ _MESSAGE_TYPE_TO_JSON_TYPE: dict[str, str] = {
     "dictionary": "object",
 }
 
+# Pydantic v2 `EmailStr` reports a generic `value_error`; only the message names the format.
+_EMAIL_MESSAGE = "value is not a valid email address"
+
 
 HandlerResult = tuple[ObservationKind, ObservationPayload] | tuple[None, None]
 Handler = Callable[[dict], HandlerResult]
 
 
-def _split_loc(loc: list) -> tuple[ParameterLocation, ParameterPath]:
+def _split_loc(loc: list, case: Case) -> tuple[ParameterLocation, ParameterPath]:
     if loc and isinstance(loc[0], str) and loc[0] in _LOC_PREFIX_TO_LOCATION:
-        return _LOC_PREFIX_TO_LOCATION[loc[0]], tuple(loc[1:])
-    return ParameterLocation.BODY, tuple(loc)
+        location, path = _LOC_PREFIX_TO_LOCATION[loc[0]], tuple(loc[1:])
+    else:
+        location, path = ParameterLocation.BODY, tuple(loc)
+    # Some frameworks put the handler argument name after `body`; an error can't be nested in a key the body lacks.
+    if (
+        location is ParameterLocation.BODY
+        and len(path) > 1
+        and isinstance(case.body, dict)
+        and path[0] not in case.body
+    ):
+        path = path[1:]
+    return location, path
 
 
 def _parse_expected(text: object) -> tuple[str, ...] | None:
@@ -74,9 +87,11 @@ def _parse_expected(text: object) -> tuple[str, ...] | None:
     return values or None
 
 
-def _type_mismatch_from_message(message: object) -> HandlerResult:
+def _classify_message(message: object) -> HandlerResult:
     if not isinstance(message, str):
         return None, None
+    if message.startswith(_EMAIL_MESSAGE):
+        return ObservationKind.FORMAT, FormatPayload(name="email")
     match = _TYPE_MESSAGE.match(message)
     type_name = _MESSAGE_TYPE_TO_JSON_TYPE.get(match.group(1)) if match else None
     if type_name is None:
@@ -242,7 +257,8 @@ class PydanticParser:
                 continue
             if type_code == "extra_forbidden":
                 # Rejected key is the last `loc` segment; forbid extras on its parent.
-                location, parent_path = _split_loc(loc[:-1])
+                location, path = _split_loc(loc, case)
+                parent_path = path[:-1]
                 raw_message = entry.get("msg")
                 observations.append(
                     Observation(
@@ -255,10 +271,10 @@ class PydanticParser:
                     )
                 )
                 continue
-            location, path = _split_loc(loc)
+            location, path = _split_loc(loc, case)
             handler = _TYPE_CODE_HANDLERS.get(type_code)
             if handler is None:
-                kind, payload = _type_mismatch_from_message(entry.get("msg"))
+                kind, payload = _classify_message(entry.get("msg"))
             else:
                 raw_context = entry.get("ctx")
                 kind, payload = handler(raw_context if isinstance(raw_context, dict) else {})
