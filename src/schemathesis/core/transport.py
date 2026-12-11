@@ -476,9 +476,12 @@ class Response:
             headers=dict(response.request.headers),
             data=response.request.content,
         ).prepare()
+        headers: Headers = {}
+        for name, value in response.headers.multi_items():
+            headers.setdefault(name, []).append(value)
         return Response(
             status_code=response.status_code,
-            headers={key: [value] for key, value in response.headers.items()},
+            headers=headers,
             content=response.content,
             request=request,
             elapsed=response.elapsed.total_seconds(),
