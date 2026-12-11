@@ -29,11 +29,21 @@ __________________________________ GET /value __________________________________
 
 [200] OK:
 
+    `{"auth":"Bearer old","version":"old"}`
+
+[200] OK:
+
+    `{"version":"other"}`
+
+[200] OK (candidate):
+
     `{"auth":"Bearer candidate","version":"new"}`
 
 Reproduce with:
 
     curl -X GET -H 'Authorization: [Filtered]' http://127.0.0.1/value
+    curl -X GET -H 'Authorization: [Filtered]' http://127.0.0.1/v3/value
+    # candidate
     curl -X GET -H 'Authorization: [Filtered]' http://127.0.0.1/v2/value
 
     st replay <PLACEHOLDER>

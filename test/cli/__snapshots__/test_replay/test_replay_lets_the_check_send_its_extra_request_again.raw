@@ -18,9 +18,20 @@ __________________________________ GET /value __________________________________
 
     `{"version":"old"}`
 
+[200] OK:
+
+    `{"version":"other"}`
+
+[200] OK (candidate):
+
+    `{"version":"new"}`
+
 Reproduce with:
 
     curl -X GET -H 'X-Token: [Filtered]' http://127.0.0.1/value
+    curl -X GET -H 'X-Token: [Filtered]' http://127.0.0.1/v3/value
+    # candidate
+    curl -X GET -H 'X-Token: [Filtered]' http://127.0.0.1/v2/value
 
     st replay <PLACEHOLDER>
 

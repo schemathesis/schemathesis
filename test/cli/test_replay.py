@@ -2829,12 +2829,17 @@ def test_replay_lets_the_check_send_its_extra_request_again(cli, ctx, tmp_path, 
     def candidate_value():
         return jsonify({"version": "new"})
 
+    @app.route("/v3/value")
+    def other_candidate_value():
+        return jsonify({"version": "other"})
+
     api = ctx.openapi.serve(app)
     module = ctx.write_pymodule(
         f"""
 @schemathesis.check
 def differential(ctx, response, case):
-    candidate = ctx.send(case, base_url="{api.base_url}/v2")
+    ctx.send(case, base_url="{api.base_url}/v3")
+    candidate = ctx.send(case, base_url="{api.base_url}/v2", label="candidate")
     assert candidate.json() == response.json(), f"Candidate returned {{candidate.json()}}"
 """
     )
@@ -2845,5 +2850,6 @@ def differential(ctx, response, case):
     assert cli.main("replay", "-H", header, hooks=module) == snapshot_cli
     assert [(captured.path, captured.headers.get("X-Token")) for captured in api.requests] == [
         ("/value", "secret"),
+        ("/v3/value", "secret"),
         ("/v2/value", "secret"),
     ]

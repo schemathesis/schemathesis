@@ -53,7 +53,7 @@ def grouped_failures_from_recorder(recorder: RecordedScenario) -> list[GroupedFa
     Each failure is listed under the case Hypothesis reports: the first failing explicit example, or the
     latest generated one, as Hypothesis replays the minimal failing example last.
     """
-    from schemathesis.engine.statistic import GroupedFailures
+    from schemathesis.engine.statistic import GroupedFailures, earlier_responses
 
     latest_case_ids: dict[Failure, str] = {}
     first_explicit_case_ids: dict[Failure, str] = {}
@@ -78,12 +78,14 @@ def grouped_failures_from_recorder(recorder: RecordedScenario) -> list[GroupedFa
         if not failed:
             continue
         interaction = recorder.interactions.get(case_id)
+        failures = [info.failure for info in failed]
         grouped.append(
             GroupedFailures(
                 case_id=case_id,
                 code_sample=failed[0].code_sample,
-                failures=[info.failure for info in failed],
+                failures=failures,
                 response=interaction.response if interaction is not None else None,
+                earlier_responses=earlier_responses(recorder, failures),
             )
         )
     return grouped

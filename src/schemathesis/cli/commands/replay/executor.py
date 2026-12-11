@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.curl import get_excluded_headers
+from schemathesis.core.failures import CustomFailure, Failure, LabeledResponse, labeled_command
 from schemathesis.core.media_types import is_json
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.timing import Instant
@@ -21,7 +22,6 @@ if TYPE_CHECKING:
 
     from schemathesis.checks import CheckContext
     from schemathesis.config import ProjectConfig
-    from schemathesis.core.failures import Failure
     from schemathesis.core.transport import Response
     from schemathesis.engine.recorder import ScenarioRecorder
     from schemathesis.generation.case import Case
@@ -89,6 +89,8 @@ class ReplayOutcome:
     check_outcomes: list[CheckOutcome] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
     transport_response: Response | None = None
+    # Responses to requests the re-run checks sent for their failures, oldest first.
+    sent_responses: list[LabeledResponse] = field(default_factory=list)
     # Commands reproducing the requests this replay sent; empty when it stopped before the terminal step.
     code_sample: str = ""
     unsupplied_masked: list[tuple[ParameterLocation, str]] = field(default_factory=list)
@@ -390,6 +392,19 @@ def _replay_sequence(
     if not check_outcomes:
         return _errored_outcome("recorded no checks to verify", elapsed=elapsed, step_outcomes=step_outcomes)
     status = _case_status(check_outcomes)
+    sent_responses = []
+    curls = [outcome.curl for outcome in step_outcomes]
+    labels = {case_id: label for failure in check_failures for case_id, label in failure.request_labels().items()}
+    for case_id in _sent_case_ids(check_failures):
+        sent_case = recorder.cases[case_id].value
+        sent_response = recorder.find_response(case_id=case_id)
+        assert sent_response is not None
+        label = labels.get(case_id)
+        sent_responses.append(LabeledResponse(sent_response, label))
+        command = sent_case.as_reproduction_command(
+            headers=recorder.find_request_headers(case_id=case_id), verify=sent_response.verify
+        )
+        curls.append(labeled_command(command, label))
 
     return ReplayOutcome(
         status=status,
@@ -398,17 +413,25 @@ def _replay_sequence(
         check_outcomes=check_outcomes,
         failures=check_failures,
         transport_response=terminal_response,
-        code_sample="\n".join(outcome.curl for outcome in step_outcomes),
+        sent_responses=sent_responses,
+        code_sample="\n".join(curls),
         unsupplied_masked=unsupplied,
         rejected=rejected,
     )
 
 
 def replayed_steps(sequence: list[CrashStep]) -> list[CrashStep]:
-    """Steps replay sends itself; the re-run check sends its extra request again."""
-    if sequence[-1].sent_by_check:
-        return sequence[:-1]
-    return sequence
+    """Steps replay sends itself; the re-run check sends its extra requests again."""
+    return [step for step in sequence if not step.sent_by_check]
+
+
+def _sent_case_ids(failures: list[Failure]) -> list[str]:
+    """Requests the failing checks sent, oldest first."""
+    sent: list[str] = []
+    for failure in failures:
+        if isinstance(failure, CustomFailure):
+            sent.extend(case_id for case_id in failure.sent_case_ids if case_id not in sent)
+    return sent
 
 
 def _checked_index(sequence: list[CrashStep]) -> int:

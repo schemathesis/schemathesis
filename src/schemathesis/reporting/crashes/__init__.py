@@ -492,7 +492,10 @@ def build_crashes_from_recorder(
         failure_info = check.failure_info
         assert failure_info is not None
         sequence = [replace(step) for step in base_sequence]
-        sequence[-1].sent_by_check = chain[-1].is_probe and isinstance(failure_info.failure, CustomFailure)
+        failure = failure_info.failure
+        sent_case_ids = set(failure.sent_case_ids) if isinstance(failure, CustomFailure) else set()
+        for step, node in zip(sequence, chain, strict=True):
+            step.sent_by_check = node.value.id in sent_case_ids
         sequence[-1].checks = [
             CrashCheck(
                 name=check.name,

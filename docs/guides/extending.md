@@ -238,7 +238,7 @@ class Differential:
         self.candidate_url = candidate_url
 
     def after_response(self, ctx, response, case):
-        candidate = ctx.send(case, base_url=self.candidate_url)
+        candidate = ctx.send(case, base_url=self.candidate_url, label="candidate")
         assert candidate.status_code == response.status_code, (
             f"Candidate returned {candidate.status_code}, expected {response.status_code}"
         )
@@ -256,7 +256,7 @@ candidate_url = "http://localhost:8001"
 other_user = ctx.send(case, headers={"Authorization": "Bearer other-user-token"})
 ```
 
-When the check fails after `ctx.send`, the failure shows the copy's response, and the reproduction steps include both requests.
+When the check fails after `ctx.send`, the failure shows the response to every request the check sent after the checked one, and the reproduction steps include them all. `label` names a request in that output.
 
 !!! note
     In the stateful phase, later steps reuse IDs returned by the API under test. Compare responses from operations that read data, or map IDs between the two APIs in your check.
