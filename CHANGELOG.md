@@ -14,6 +14,7 @@
 
 - Error feedback ignoring Fastify type errors like `body/age must be integer`.
 - Internal error or stopped run when a `before_call` hook fails while a `from-operation` dictionary loads.
+- Malformed XML request bodies when namespace URIs contain ampersands.
 - Missing repeated header values in HAR reports.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
 - Unmasked credentials from `requests` auth objects in reproduction commands and reports.
