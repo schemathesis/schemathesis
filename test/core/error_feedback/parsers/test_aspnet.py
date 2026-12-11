@@ -9,6 +9,7 @@ from schemathesis.core.error_feedback import (
     ObservationKind,
     PatternPayload,
     SizeBoundPayload,
+    TypeMismatchPayload,
 )
 from schemathesis.core.error_feedback.parsers.aspnet import AspNetParser
 from schemathesis.core.parameters import ParameterLocation
@@ -92,6 +93,31 @@ _ASPNET_TYPE_MISMATCH_DESERIALIZATION = _aspnet_envelope(
 )
 
 
+# Captured from a running ASP.NET 8 app with FluentValidation 11.11.0; `user` is the action argument name.
+_ASPNET_CONVERSION_WITH_ARGUMENT = {
+    "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+    "title": "One or more validation errors occurred.",
+    "status": 400,
+    "errors": {
+        "user": ["The user field is required."],
+        "$.age": [
+            "The JSON value could not be converted to System.Nullable`1[System.Int32]. "
+            "Path: $.age | LineNumber: 0 | BytePositionInLine: 33."
+        ],
+    },
+    "traceId": "00-2dd9e57c1c6ddb45768be2104563cff9-3125bd42a0a98250-00",
+}
+
+
+_ASPNET_FLUENT_LENGTH_RANGE = {
+    "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+    "title": "One or more validation errors occurred.",
+    "status": 400,
+    "errors": {"Name": ["'Name' must be between 3 and 10 characters. You entered 20 characters."]},
+    "traceId": "00-2b63b1d7c4d5e23e2b2af41952b7e0d2-13f896a7a5ca3450-00",
+}
+
+
 _ASPNET_MULTI_FIELD = _aspnet_envelope(
     {
         "Email": ["The Email field is required.", "The Email field is not a valid e-mail address."],
@@ -117,6 +143,8 @@ _ASPNET_ACCEPTED_BODIES = [
     pytest.param(_ASPNET_FLUENT_INCLUSIVE_BETWEEN, id="fluent-inclusive-between"),
     pytest.param(_ASPNET_TYPE_MISMATCH_DESERIALIZATION, id="type-mismatch-pseudo-fields"),
     pytest.param(_ASPNET_MULTI_FIELD, id="multi-field"),
+    pytest.param(_ASPNET_CONVERSION_WITH_ARGUMENT, id="conversion-with-argument"),
+    pytest.param(_ASPNET_FLUENT_LENGTH_RANGE, id="fluent-length-range"),
 ]
 
 
@@ -386,7 +414,51 @@ def test_aspnet_parser_can_parse_rejects_non_aspnet_bodies(body):
             ),
             id="fluent-inclusive-between",
         ),
-        pytest.param("post", "/api/users", _ASPNET_TYPE_MISMATCH_DESERIALIZATION, (), id="pseudo-fields-dropped"),
+        pytest.param(
+            "post",
+            "/api/users",
+            _ASPNET_TYPE_MISMATCH_DESERIALIZATION,
+            (
+                (
+                    "POST /api/users",
+                    ParameterLocation.BODY,
+                    ("age",),
+                    ObservationKind.TYPE_MISMATCH,
+                    TypeMismatchPayload(type_name="integer"),
+                ),
+            ),
+            id="json-conversion",
+        ),
+        pytest.param(
+            "post",
+            "/api/users",
+            _ASPNET_CONVERSION_WITH_ARGUMENT,
+            (
+                (
+                    "POST /api/users",
+                    ParameterLocation.BODY,
+                    ("age",),
+                    ObservationKind.TYPE_MISMATCH,
+                    TypeMismatchPayload(type_name="integer"),
+                ),
+            ),
+            id="json-conversion-drops-action-argument",
+        ),
+        pytest.param(
+            "post",
+            "/api/users",
+            _ASPNET_FLUENT_LENGTH_RANGE,
+            (
+                (
+                    "POST /api/users",
+                    ParameterLocation.BODY,
+                    ("name",),
+                    ObservationKind.SIZE_BOUND,
+                    SizeBoundPayload(min=3, max=10),
+                ),
+            ),
+            id="fluent-length-range",
+        ),
         pytest.param(
             "post",
             "/api/users",

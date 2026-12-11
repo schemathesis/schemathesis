@@ -24,6 +24,7 @@ from schemathesis.core.error_feedback.store import (
     ParameterPath,
     PatternPayload,
     SizeBoundPayload,
+    TypeMismatchPayload,
 )
 
 if TYPE_CHECKING:
@@ -50,23 +51,24 @@ _ASPNET_VOCABULARY: frozenset[str] = frozenset(
     }
 )
 
-# `$.<path>` keys and the `input` placeholder come from JSON deserialization, not schema validation.
+# The `input` placeholder comes from JSON deserialization, not schema validation.
 _PSEUDO_FIELDS: frozenset[str] = frozenset({"input"})
 
 
-def _is_pseudo_field(name: str) -> bool:
-    return name in _PSEUDO_FIELDS or name.startswith("$.")
-
-
 def _walk(errors: AspNetShape) -> Iterator[WalkPair]:
+    # A failed JSON conversion leaves the action argument unbound; other keys then name the argument, not a field.
+    conversion_failed = any(key.startswith("$") for key in errors)
     for raw_key, messages in errors.items():
-        if _is_pseudo_field(raw_key):
+        if raw_key.startswith("$."):
+            path = split_field_path(raw_key[2:])
+        elif conversion_failed or raw_key in _PSEUDO_FIELDS:
             continue
-        # C# property names are PascalCase; their JSON names are camelCase.
-        path = tuple(
-            lowercase_first_letter(segment) if isinstance(segment, str) else segment
-            for segment in split_field_path(raw_key)
-        )
+        else:
+            # C# property names are PascalCase; their JSON names are camelCase.
+            path = tuple(
+                lowercase_first_letter(segment) if isinstance(segment, str) else segment
+                for segment in split_field_path(raw_key)
+            )
         for message in messages:
             if message:
                 yield (path, message)
@@ -92,7 +94,28 @@ def _regex_pattern(match: re.Match[str]) -> ClassificationResult:
     return ObservationKind.PATTERN, PatternPayload(regex=match.group(1))
 
 
+_DOTNET_TYPES: dict[str, str] = {
+    "Byte": "integer",
+    "SByte": "integer",
+    "Int16": "integer",
+    "UInt16": "integer",
+    "Int32": "integer",
+    "UInt32": "integer",
+    "Int64": "integer",
+    "UInt64": "integer",
+    "Single": "number",
+    "Double": "number",
+    "Decimal": "number",
+    "Boolean": "boolean",
+    "String": "string",
+}
+
+
 _DYNAMIC_PATTERNS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
+    (
+        re.compile(r"^'.+?' must be between (\d+) and (\d+) characters\..*$"),
+        _string_length_range,
+    ),
     (
         re.compile(r"^The field .+? must be a string or array type with a minimum length of '(\d+)'\.$"),
         size_bound(direction=BoundDirection.MIN),
@@ -127,6 +150,8 @@ _DYNAMIC_PATTERNS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     ),
 )
 
+_JSON_CONVERSION = re.compile(r"^The JSON value could not be converted to (?:System\.Nullable`1\[)?System\.(\w+)\]?\. ")
+
 _INCLUSIVE_RANGE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^The field .+? must be between (-?\d+(?:\.\d+)?) and (-?\d+(?:\.\d+)?)\.$"),
     re.compile(r"^'.+?' must be between (-?\d+(?:\.\d+)?) and (-?\d+(?:\.\d+)?)\..*$"),
@@ -141,6 +166,10 @@ def _classify(message: str) -> tuple[ClassificationResult, ...]:
         match = pattern.match(message)
         if match is not None:
             return (handler(match),)
+    conversion = _JSON_CONVERSION.match(message)
+    if conversion is not None:
+        type_name = _DOTNET_TYPES.get(conversion.group(1))
+        return () if type_name is None else ((ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=type_name)),)
     for pattern in _INCLUSIVE_RANGE_PATTERNS:
         match = pattern.match(message)
         if match is not None:
