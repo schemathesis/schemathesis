@@ -95,6 +95,21 @@ def _respond(payload: object, status: int) -> Any:
     return jsonify(payload), status
 
 
+def _kin_openapi(message: str) -> str:
+    return f"request body has an error: doesn't match schema #/components/schemas/User: {message}\n\n"
+
+
+def _render_kin_openapi(violations: list[Violation]) -> object:
+    # The validator's `MultiError` option reports every violation, each followed by schema and value dumps.
+    return _kin_openapi(
+        "\n | ".join(
+            f'Error at "/{violation.field}": {"minimum" if violation.too_short else "maximum"} string length is '
+            f'{violation.limit}\nSchema:\n  {{}}\n\nValue:\n  ""'
+            for violation in violations
+        )
+    )
+
+
 def _render_ajv(violations: list[Violation]) -> object:
     # Structured `keyword` and `params.limit` carry the size bounds.
     return {
@@ -215,6 +230,7 @@ RUST_VALIDATOR = Envelope(
     _render_rust_validator,
 )
 ECTO = Envelope(422, {"errors": {}}, _render_ecto)
+KIN_OPENAPI = Envelope(400, _kin_openapi("value must be an object"), _render_kin_openapi)
 LARAVEL = Envelope(422, {"message": "The given data was invalid.", "errors": {}}, _render_laravel)
 RAILS: dict[RailsEnvelope, Envelope] = {
     "modern": Envelope(

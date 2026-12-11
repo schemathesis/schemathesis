@@ -10,6 +10,7 @@ from schemathesis.core.error_feedback.parsers.drf import DRFParser
 from schemathesis.core.error_feedback.parsers.flask_rest import FlaskRestParser
 from schemathesis.core.error_feedback.parsers.go_validator import GoValidatorParser
 from schemathesis.core.error_feedback.parsers.jackson import JacksonParser
+from schemathesis.core.error_feedback.parsers.kin_openapi import KinOpenApiParser
 from schemathesis.core.error_feedback.parsers.laravel import LaravelParser
 from schemathesis.core.error_feedback.parsers.litestar import LitestarParser
 from schemathesis.core.error_feedback.parsers.marshmallow import MarshmallowParser
@@ -27,6 +28,7 @@ from .test_aspnet import _ASPNET_ACCEPTED_BODIES, _ASPNET_REQUIRED
 from .test_confluent import _CONFLUENT_ACCEPTED_BODIES
 from .test_flask_rest import _FLASK_REST_ACCEPTED_BODIES
 from .test_go_validator import _GO_ACCEPTED_BODIES
+from .test_kin_openapi import _KIN_OPENAPI_ACCEPTED_BODIES
 from .test_laravel import _LARAVEL_ACCEPTED_BODIES, _LARAVEL_REQUIRED
 from .test_litestar import _LITESTAR_ACCEPTED_BODIES
 from .test_marshmallow import _MARSHMALLOW_ACCEPTED_BODIES
@@ -49,6 +51,7 @@ _OWNERSHIP = [
     (ConfluentParser, _CONFLUENT_ACCEPTED_BODIES, set()),
     (FlaskRestParser, _FLASK_REST_ACCEPTED_BODIES, set()),
     (GoValidatorParser, _GO_ACCEPTED_BODIES, {SpringParser}),
+    (KinOpenApiParser, _KIN_OPENAPI_ACCEPTED_BODIES, set()),
     (LaravelParser, _LARAVEL_ACCEPTED_BODIES, {DRFParser}),
     (LitestarParser, _LITESTAR_ACCEPTED_BODIES, set()),
     (MarshmallowParser, _MARSHMALLOW_ACCEPTED_BODIES, {DRFParser}),
