@@ -198,6 +198,22 @@ def test_external_file_ref_in_body_raises_invalid_schema(ctx):
         schema["/probe"]["POST"]
 
 
+@pytest.mark.parametrize(
+    "path_item",
+    [
+        {"get": {"responses": {"200": {"$ref": "#/components/responses/Missing"}}}},
+        {"$ref": "#/components/pathItems/Missing"},
+    ],
+    ids=["response", "path-item"],
+)
+def test_unresolvable_reference_lookup_matches_discovery(ctx, path_item):
+    schema = ctx.openapi.load_schema({"/items": path_item}, version="3.1.0")
+    [discovered] = schema.get_all_operations()
+    with pytest.raises(InvalidSchema) as exc:
+        schema.find_operation_by_label("GET /items")
+    assert (exc.value.label, str(exc.value)) == (discovered.err().label, str(discovered.err()))
+
+
 def test_non_string_parameter_location(ctx):
     operation = ctx.openapi.load_operation(
         "PUT /test",
