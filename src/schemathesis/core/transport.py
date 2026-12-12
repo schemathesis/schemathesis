@@ -487,7 +487,7 @@ class Response:
             elapsed=response.elapsed.total_seconds(),
             message=response.reason_phrase,
             encoding=response.encoding,
-            http_version=response.http_version,
+            http_version=response.http_version.removeprefix("HTTP/"),
             verify=verify,
         )
 
