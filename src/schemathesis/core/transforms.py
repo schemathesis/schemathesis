@@ -160,6 +160,11 @@ def is_array_index(segment: str) -> bool:
     return segment.isascii() and segment.isdigit()
 
 
+def _is_pointer_array_index(token: str) -> bool:
+    """RFC 6901 array index: `0`, or ASCII digits without a leading zero. `-1`, `01`, `+1` and ` 1` are not."""
+    return is_array_index(token) and (token == "0" or token[0] != "0")
+
+
 def as_index_or_key(segment: str) -> str | int:
     """`"0"` -> 0 for array indices, any other segment unchanged."""
     return int(segment) if is_array_index(segment) else segment
@@ -207,6 +212,9 @@ def resolve_path(document: object, path: Iterable[str | int]) -> object | Unreso
             if target is UNRESOLVABLE:
                 return UNRESOLVABLE
         elif isinstance(target, list):
+            # Integer tokens come from validator schema paths, text tokens from JSON Pointers
+            if isinstance(token, str) and not _is_pointer_array_index(token):
+                return UNRESOLVABLE
             try:
                 target = target[int(token)]
             except (IndexError, ValueError):
@@ -246,6 +254,8 @@ def _resolve_all(target: object, segments: list[str]) -> list[object] | Unresolv
             return UNRESOLVABLE
         return _resolve_all(target[head], rest)
     if isinstance(target, list):
+        if not _is_pointer_array_index(head):
+            return UNRESOLVABLE
         try:
             return _resolve_all(target[int(head)], rest)
         except (IndexError, ValueError):

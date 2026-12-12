@@ -16,6 +16,7 @@
 
 - Error feedback ignoring marshmallow `Unknown field.` rejections.
 - Error feedback ignoring Fastify type errors like `body/age must be integer`.
+- Incorrect resolution of invalid JSON Pointer array indices like `/items/-1` or `/items/01`.
 - Internal error or stopped run when a `before_call` hook fails while a `from-operation` dictionary loads.
 - Malformed XML request bodies when namespace URIs contain ampersands.
 - Missing repeated header values in HAR reports.
