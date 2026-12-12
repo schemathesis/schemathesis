@@ -1638,8 +1638,10 @@ def _without_null(schema: JsonSchema) -> JsonSchema:
         schema = {**schema, "enum": [value for value in enum if value is not None]}
     for keyword in ("anyOf", "oneOf"):
         branches = schema.get(keyword)
-        if isinstance(branches, list) and {"type": "null"} in branches and len(branches) > 1:
-            schema = {**schema, keyword: [branch for branch in branches if branch != {"type": "null"}]}
+        if isinstance(branches, list) and {"type": "null"} in branches:
+            remaining = [branch for branch in branches if branch != {"type": "null"}]
+            if remaining:
+                schema = {**schema, keyword: remaining}
     return schema
 
 

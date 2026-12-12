@@ -20,6 +20,7 @@
 - Malformed XML request bodies when namespace URIs contain ampersands.
 - Missing repeated header values in HAR reports.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
+- Internal error for form body properties whose `anyOf` or `oneOf` branches are all `type: null`.
 - Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.
 - Invalid coverage phase values for objects requiring a property whose schema is `not: {}`.
 - Invalid or altered check failure titles containing quotes or escape characters in VCR cassettes.
