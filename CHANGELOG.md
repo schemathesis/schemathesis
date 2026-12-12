@@ -5,6 +5,7 @@
 ### :rocket: Added
 
 - Coverage phase probes for server errors on an `Accept` header naming a media type the operation does not produce.
+- Instances of class-based checks in `call_and_validate` and `validate_response`, e.g. `checks=[MyCheck(limit=5)]`.
 - Error feedback from zod 4 validation errors, including Hono's `zValidator` responses.
 - `label` argument for `ctx.send`, naming the request in failure output.
 - Configuration in `pyproject.toml` under `[tool.schemathesis]`.

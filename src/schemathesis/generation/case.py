@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Generic, TypeVar, assert_never
 from urllib.parse import urlsplit
@@ -12,7 +12,10 @@ from schemathesis.auths import apply_configured_auth, drop_credentials_unused_wi
 from schemathesis.checks import (
     CheckContext,
     CheckFunction,
+    ResponseCheck,
     SentRequest,
+    as_check_function,
+    implements_method,
     load_all_checks,
     run_checks_for,
     validate,
@@ -544,8 +547,8 @@ class Case(Generic[OperationT]):
     def validate_response(
         self,
         response: Response | httpx.Response | httpx2.Response | requests.Response | TestResponse,
-        checks: list[CheckFunction] | None = None,
-        additional_checks: list[CheckFunction] | None = None,
+        checks: Sequence[CheckFunction | ResponseCheck] | None = None,
+        additional_checks: Sequence[CheckFunction | ResponseCheck] | None = None,
         excluded_checks: list[CheckFunction] | None = None,
         headers: dict[str, Any] | None = None,
         transport_kwargs: dict[str, Any] | None = None,
@@ -593,6 +596,12 @@ class Case(Generic[OperationT]):
             # A session sends its own credentials with every request.
             if auth is None and isinstance(session, requests.Session):
                 auth = session.auth
+        # A check instance passed explicitly replaces the one built from the registry for the same class.
+        explicit_names = {
+            type(check).__name__
+            for check in [*(checks or []), *(additional_checks or [])]
+            if implements_method(check, "after_response")
+        }
         ctx = CheckContext(
             override=self._override,
             auth=auth,
@@ -600,15 +609,17 @@ class Case(Generic[OperationT]):
             config=config,
             transport_kwargs=transport_kwargs,
             recorder=recorder,
-            response_checks=run_checks.for_responses(),
+            response_checks=run_checks.for_responses(skip=explicit_names),
             phase=phase,
             auth_enforced_operations=run_checks.auth_enforced_operations,
         )
         if not checks:
             # Default set: built-ins enabled in config + max_response_time + response checks.
             checks = list(ctx.internals.checks)
-        checks = [
-            check for check in list(checks) + list(additional_checks or []) if check not in set(excluded_checks or [])
+        selected = [
+            as_check_function(check)
+            for check in list(checks) + list(additional_checks or [])
+            if check not in set(excluded_checks or [])
         ]
 
         sent: list[SentRequest] = []
@@ -622,7 +633,7 @@ class Case(Generic[OperationT]):
             case=self,
             response=response,
             ctx=ctx,
-            checks=checks,
+            checks=selected,
             on_failure=on_failure,
         )
         if failures:
@@ -660,8 +671,8 @@ class Case(Generic[OperationT]):
         base_url: str | None = None,
         session: requests.Session | None = None,
         headers: dict[str, Any] | None = None,
-        checks: list[CheckFunction] | None = None,
-        additional_checks: list[CheckFunction] | None = None,
+        checks: Sequence[CheckFunction | ResponseCheck] | None = None,
+        additional_checks: Sequence[CheckFunction | ResponseCheck] | None = None,
         excluded_checks: list[CheckFunction] | None = None,
         **kwargs: Any,
     ) -> Response:
