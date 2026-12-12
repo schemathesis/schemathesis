@@ -13,7 +13,7 @@ from schemathesis.core.errors import (
     TransitionValidationError,
     format_transition,
 )
-from schemathesis.core.parameters import ContainerName, ParameterLocation
+from schemathesis.core.parameters import CONCRETE_LOCATIONS, ContainerName, ParameterLocation
 from schemathesis.core.result import Err, Ok, Result
 from schemathesis.generation.stateful.state_machine import ExtractedParam, StepOutput, Transition
 from schemathesis.schemas import APIOperation
@@ -144,7 +144,8 @@ class OpenApiLink:
         for parameter, expression in parameters.items():
             location: ParameterLocation | None
             try:
-                _location, name = tuple(parameter.split("."))
+                # The name may contain dots itself, e.g. `query.filter.name`
+                _location, name = parameter.split(".", 1)
                 location = ParameterLocation(_location)
             except ValueError:
                 location = None
@@ -169,6 +170,13 @@ class OpenApiLink:
 
             if target_operation is None:
                 continue
+            if "." in name and (
+                location not in CONCRETE_LOCATIONS
+                or any(param.name == parameter for param in target_operation.iter_parameters())
+            ):
+                # The whole key is a name, e.g. a query parameter declared as `body.user.id`
+                location = None
+                name = parameter
             try:
                 container_name = self._get_parameter_container(location, name, target_operation)
             except TransitionValidationError as exc:
