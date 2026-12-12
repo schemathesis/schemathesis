@@ -525,6 +525,82 @@ def test_negative_maxlength_emitted_with_unsatisfiable_pattern(nctx):
 
 
 @pytest.mark.parametrize(
+    ("location", "schema", "scenario", "expected"),
+    [
+        (
+            ParameterLocation.QUERY,
+            {"type": ["boolean", "string"], "maxLength": 0},
+            CoverageScenario.STRING_ABOVE_MAX_LENGTH,
+            ["A"],
+        ),
+        (
+            ParameterLocation.QUERY,
+            {"type": ["boolean", "string"], "minLength": 2},
+            CoverageScenario.STRING_BELOW_MIN_LENGTH,
+            ["A"],
+        ),
+        (
+            ParameterLocation.PATH,
+            {"type": ["boolean", "string"], "maxLength": 0},
+            CoverageScenario.STRING_ABOVE_MAX_LENGTH,
+            ["A"],
+        ),
+        (
+            ParameterLocation.HEADER,
+            {"type": ["boolean", "string"], "maxLength": 0},
+            CoverageScenario.STRING_ABOVE_MAX_LENGTH,
+            ["A"],
+        ),
+        (
+            ParameterLocation.QUERY,
+            {"type": ["integer", "string"], "maxLength": 0},
+            CoverageScenario.STRING_ABOVE_MAX_LENGTH,
+            ["A"],
+        ),
+        (
+            ParameterLocation.QUERY,
+            {"type": ["integer", "string"], "minLength": 4},
+            CoverageScenario.STRING_BELOW_MIN_LENGTH,
+            ["AAA"],
+        ),
+        (
+            ParameterLocation.QUERY,
+            {"type": ["boolean", "string"], "maxLength": 0, "pattern": "^[0-9]+$"},
+            CoverageScenario.STRING_ABOVE_MAX_LENGTH,
+            ["6"],
+        ),
+        (
+            ParameterLocation.QUERY,
+            {"type": ["boolean", "string"], "maxLength": 0, "pattern": "^[01]$"},
+            CoverageScenario.STRING_ABOVE_MAX_LENGTH,
+            [],
+        ),
+        (
+            ParameterLocation.QUERY,
+            {"type": ["boolean", "string"], "maxLength": 2},
+            CoverageScenario.STRING_ABOVE_MAX_LENGTH,
+            ["000"],
+        ),
+    ],
+    ids=[
+        "query-boolean-max-length",
+        "query-boolean-min-length",
+        "path-boolean-max-length",
+        "header-boolean-max-length",
+        "query-integer-max-length",
+        "query-integer-min-length",
+        "query-boolean-digit-pattern",
+        "query-boolean-only-boolean-texts",
+        "query-boolean-text-not-a-boolean",
+    ],
+)
+def test_length_violations_avoid_text_read_as_another_declared_type(ctx_factory, location, schema, scenario, expected):
+    # `0` breaks a string length limit, yet a server reads it as `false` or `0`, both valid.
+    ctx = ctx_factory(location=location, generation_modes=[GenerationMode.NEGATIVE])
+    assert scenario_values(ctx, schema, scenario) == expected
+
+
+@pytest.mark.parametrize(
     "schema",
     [
         {"type": "string", "format": "email", "minLength": 6},
