@@ -25,6 +25,7 @@
 - Malformed XML request bodies when namespace URIs contain ampersands.
 - Missing responses and reproduction commands for `ctx.send` requests in failure output, e.g. from `call_and_validate`.
 - Missing repeated header values in HAR reports.
+- False positive `negative_data_rejection` in fuzzing for `multipleOf`, `minimum` and `maximum` beyond 2^53.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
 - Internal error for form body properties whose `anyOf` or `oneOf` branches are all `type: null`.
 - Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.
