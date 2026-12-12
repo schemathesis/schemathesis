@@ -16,7 +16,7 @@ from schemathesis.config._dictionaries import (
     source_bindings,
 )
 from schemathesis.core import SpecificationFeature, SpecificationKind
-from schemathesis.core.errors import AuthenticationError, DictionaryLoadingError
+from schemathesis.core.errors import AuthenticationError, DictionaryLoadingError, InvalidSchema
 from schemathesis.core.transforms import Unresolvable, resolve_pointer_all
 from schemathesis.engine import events
 from schemathesis.engine.run import PhaseName
@@ -37,7 +37,7 @@ class DictionaryLoad:
     requests: int
     # Values the dictionary holds after loading.
     entries: int
-    # An exception is one the source request raised, reported as is.
+    # An exception is a schema error in the source operation or one its request raised, reported as is.
     error: str | Exception | None = None
     # Requests that errored, out of `requests`.
     failed: int = 0
@@ -84,7 +84,11 @@ def _load(
         load.error = "`from-operation` dictionaries need an OpenAPI or GraphQL schema"
         return load
     # The lookup ignores operation filters: a source operation supplies data even when it is not tested.
-    operation = ctx.schema.find_operation_by_label(source.operation)
+    try:
+        operation = ctx.schema.find_operation_by_label(source.operation)
+    except InvalidSchema as exc:
+        load.error = exc
+        return load
     if operation is None:
         load.error = f"`{source.operation}` is not an operation in the schema"
         return load

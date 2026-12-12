@@ -48,3 +48,20 @@ def before_call(context, case, kwargs):
         cli.run(api.schema_url, "--phases=examples", config={"dictionaries": {"parents": PARENTS}}, hooks=module)
         == snapshot_cli
     )
+
+
+def test_dictionary_source_operation_with_unresolvable_reference(ctx, cli, snapshot_cli):
+    app = nested.parents_with_children()
+    api = ctx.openapi.serve(app)
+    path_item = {"get": {"responses": {"200": {"$ref": "#/components/responses/Missing"}}}}
+    schema = ctx.makefile({**app.spec, "paths": {**app.spec["paths"], "/api/parents": path_item}})
+    assert (
+        cli.run(
+            str(schema),
+            f"--url={api.base_url}",
+            "--phases=examples",
+            "--include-path=/api/parents/{parentId}/children",
+            config={"dictionaries": {"parents": PARENTS}},
+        )
+        == snapshot_cli
+    )
