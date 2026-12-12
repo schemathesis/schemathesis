@@ -23,6 +23,7 @@ from schemathesis.core.errors import (
     InvalidSchema,
     InvalidStateMachine,
     OperationNotFound,
+    RefResolutionError,
     not_found_message,
 )
 from schemathesis.core.jsonschema import Bundler
@@ -595,6 +596,8 @@ class OpenApiSchema(BaseSchema):
         except InvalidSchema:
             # A reference to a non-object node declares no operations.
             path_resolver, path_item = self.root_resolver, {}
+        except RefResolutionError as exc:
+            self._operations._raise_invalid_schema(exc, key)
         scope = path_resolver.base_uri
         dispatch_before_process_path(self, HookContext(), key, path_item)
         raw_path_item = path_item if isinstance(path_item, dict) else {}
@@ -889,17 +892,17 @@ class MethodMap(Mapping):
             parameters = loader._iter_parameters(
                 operation, self._path_item.get("parameters", []), resolver=self._resolver
             )
+            return loader.make_operation(
+                path,
+                method,
+                parameters,
+                operation,
+                self._scope,
+                resolver=self._resolver,
+                path_item=self._path_item,
+            )
         except SCHEMA_PARSING_ERRORS as exc:
             loader._raise_invalid_schema(exc, path, method)
-        return loader.make_operation(
-            path,
-            method,
-            parameters,
-            operation,
-            self._scope,
-            resolver=self._resolver,
-            path_item=self._path_item,
-        )
 
     def __getitem__(self, item: str) -> APIOperation:
         try:
