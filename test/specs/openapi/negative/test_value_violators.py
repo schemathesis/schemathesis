@@ -1,5 +1,6 @@
 import datetime
 import re
+import sys
 import uuid
 
 import jsonschema_rs
@@ -7,6 +8,7 @@ import pytest
 
 from schemathesis.specs.openapi.negative.value_channel import (
     _NEGATIVE_MAX_LENGTH_CAP,
+    apply_value_channel,
     violate_date,
     violate_date_time,
     violate_email,
@@ -76,6 +78,41 @@ def test_violate_enum_outside():
 
 def test_violate_multiple_of_not_divisible():
     assert violate_multiple_of(10, multiple_of=5) % 5 != 0
+
+
+# Servers reading numbers as doubles round integers past 2**53, which may land back on a valid value.
+@pytest.mark.parametrize(
+    ("schema", "keyword", "original"),
+    [
+        ({"multipleOf": 2}, "multipleOf", 2**53),
+        ({"multipleOf": 2}, "multipleOf", -(2**53) - 2),
+        ({"multipleOf": 2}, "multipleOf", 2**60),
+        ({"maximum": 2**53}, "maximum", 2**53),
+        ({"maximum": 2.0**53}, "maximum", 2.0**53),
+        ({"minimum": -(2**53)}, "minimum", -(2**53)),
+    ],
+    ids=[
+        "multiple-of-past-safe-range",
+        "multiple-of-negative-past-safe-range",
+        "multiple-of-far-past-safe-range",
+        "maximum-at-safe-range-edge",
+        "maximum-float",
+        "minimum-at-safe-range-edge",
+    ],
+)
+def test_numeric_violation_survives_reading_as_double(schema, keyword, original):
+    _, _, violated = apply_value_channel(original, (), keyword, schema)
+    assert not jsonschema_rs.validator_for(schema).is_valid(float(violated)), f"Valid as a double: {violated!r}"
+
+
+@pytest.mark.parametrize(
+    "bound",
+    [10**400, int(sys.float_info.max)],
+    ids=["beyond-double-range", "largest-double"],
+)
+def test_maximum_violation_without_a_larger_double_steps_one_past(bound):
+    _, _, violated = apply_value_channel(bound, (), "maximum", {"maximum": bound})
+    assert violated == bound + 1
 
 
 def test_violate_uuid_for_non_uuid_input_still_yields_invalid_uuid():

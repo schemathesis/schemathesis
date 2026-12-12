@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import inf, isinf, nextafter
 from typing import Any, Literal, TypeAlias
 
 from schemathesis.core.error_feedback.store import ParameterPath
@@ -80,12 +81,30 @@ def violate_max_length(original: str, max_length: int) -> str:
     return original + "*" * (max_length - len(original) + 1)
 
 
+# Past this magnitude a server reading numbers as doubles rounds integers, possibly back onto a valid value.
+_MAX_SAFE_INTEGER = 2**53 - 1
+
+
+def _step_past(bound: float | int, direction: int) -> float | int:
+    """A value beyond `bound` in `direction` that stays beyond it when read as a double."""
+    candidate = bound + direction
+    if abs(candidate) <= _MAX_SAFE_INTEGER:
+        return candidate
+    try:
+        as_double = nextafter(float(bound), inf * direction)
+    except OverflowError:
+        return candidate
+    if isinf(as_double):
+        return candidate
+    return int(as_double) if isinstance(bound, int) else as_double
+
+
 def violate_minimum(original: float | int, minimum: float | int) -> float | int:
-    return minimum - 1
+    return _step_past(minimum, -1)
 
 
 def violate_maximum(original: float | int, maximum: float | int) -> float | int:
-    return maximum + 1
+    return _step_past(maximum, 1)
 
 
 def violate_enum(original: JsonValue, enum: list[JsonValue]) -> str:
@@ -96,7 +115,12 @@ def violate_enum(original: JsonValue, enum: list[JsonValue]) -> str:
 
 
 def violate_multiple_of(original: float | int, multiple_of: float | int) -> float | int:
-    return original + 1
+    candidate = original + 1
+    if abs(candidate) <= _MAX_SAFE_INTEGER:
+        return candidate
+    # Past the safe range every double may be a multiple (all are even past 2**53), so step back inside it.
+    edge = _MAX_SAFE_INTEGER if _MAX_SAFE_INTEGER % multiple_of != 0 else _MAX_SAFE_INTEGER - 1
+    return edge if candidate > 0 else -edge
 
 
 def collect_value_targets(

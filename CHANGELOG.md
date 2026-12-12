@@ -19,6 +19,7 @@
 - Internal error or stopped run when a `before_call` hook fails while a `from-operation` dictionary loads.
 - Malformed XML request bodies when namespace URIs contain ampersands.
 - Missing repeated header values in HAR reports.
+- False positive `negative_data_rejection` in fuzzing for `multipleOf`, `minimum` and `maximum` beyond 2^53.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
 - Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.
 - Invalid coverage phase values for objects requiring a property whose schema is `not: {}`.
