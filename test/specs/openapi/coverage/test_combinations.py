@@ -166,7 +166,7 @@ class AnyString:
         ({"maximum": 10, "exclusiveMaximum": True}, [10]),
         ({"required": ["a"]}, [{}]),
         ({"not": {}}, [None, True, False, "", 0, 2**63, [None, None], {}]),
-        ({"not": {"type": "null"}}, [None]),
+        ({"not": {"type": "null"}}, []),
     ],
 )
 def test_negative_primitive_schemas(nctx, schema, expected):
@@ -599,6 +599,26 @@ def test_length_violations_avoid_text_read_as_another_declared_type(ctx_factory,
     # `0` breaks a string length limit, yet a server reads it as `false` or `0`, both valid.
     ctx = ctx_factory(location=location, generation_modes=[GenerationMode.NEGATIVE])
     assert scenario_values(ctx, schema, scenario) == expected
+
+
+@pytest.mark.parametrize(
+    ("location", "schema", "expected"),
+    [
+        (ParameterLocation.QUERY, {"type": "string", "not": {"type": "null"}}, []),
+        (ParameterLocation.QUERY, {"type": "string", "not": {"type": "boolean"}}, []),
+        (ParameterLocation.QUERY, {"not": {"type": ["boolean", "null"]}}, []),
+        (ParameterLocation.HEADER, {"type": "string", "not": {"type": "boolean"}}, []),
+        (ParameterLocation.PATH, {"type": "string", "not": {"type": "boolean"}}, []),
+        (ParameterLocation.QUERY, {"type": "string", "not": {"type": "integer"}}, []),
+        (ParameterLocation.QUERY, {"type": "string", "not": {"enum": ["a"]}}, ["a"]),
+        (ParameterLocation.BODY, {"type": "string", "not": {"type": "boolean"}}, [True, False]),
+    ],
+    ids=["query-null", "query-boolean", "query-untyped", "header", "path", "query-integer", "query-enum", "body"],
+)
+def test_not_negatives_avoid_text_read_as_valid(ctx_factory, location, schema, expected):
+    # `null` or `true` travel as the text "null" or "true", a valid string.
+    ctx = ctx_factory(location=location, generation_modes=[GenerationMode.NEGATIVE])
+    assert scenario_values(ctx, schema, CoverageScenario.MATCHES_NOT_SCHEMA) == expected
 
 
 @pytest.mark.parametrize(
@@ -1633,10 +1653,9 @@ def test_positive_null_description(pctx, schema, expected):
     ],
     ids=["root", "property"],
 )
-def test_negative_not_metadata(nctx, schema, expected):
-    assert {
-        (value.scenario, value.description, value.location) for value in cover_schema_iter(nctx, schema)
-    } == expected
+def test_negative_not_metadata(ctx_factory, schema, expected):
+    ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.NEGATIVE])
+    assert {(value.scenario, value.description, value.location) for value in cover_schema_iter(ctx, schema)} == expected
 
 
 @pytest.mark.parametrize(
@@ -3123,13 +3142,15 @@ def test_negative_bundled_schema_refs(nctx, schema, expected):
 def test_not_schema_generation_modes_consistency(
     ctx_factory, schema, min_expected_negative_count, should_have_positive
 ):
-    nctx = ctx_factory(generation_modes=[GenerationMode.NEGATIVE])
+    nctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.NEGATIVE])
     negative_mode_values = list(cover_schema_iter(nctx, schema))
 
     negative_only_negative = [v for v in negative_mode_values if v.generation_mode == GenerationMode.NEGATIVE]
     negative_only_positive = [v for v in negative_mode_values if v.generation_mode == GenerationMode.POSITIVE]
 
-    all_ctx = ctx_factory(generation_modes=[GenerationMode.POSITIVE, GenerationMode.NEGATIVE])
+    all_ctx = ctx_factory(
+        location=ParameterLocation.BODY, generation_modes=[GenerationMode.POSITIVE, GenerationMode.NEGATIVE]
+    )
     all_mode_values = list(cover_schema_iter(all_ctx, schema))
 
     all_negative = [v for v in all_mode_values if v.generation_mode == GenerationMode.NEGATIVE]
