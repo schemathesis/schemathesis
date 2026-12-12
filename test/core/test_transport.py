@@ -120,3 +120,8 @@ def test_truncated_copy_drops_values_derived_from_full_body(response_factory):
     with pytest.raises(json.JSONDecodeError):
         truncated.json()
     assert truncated.encoded_body == "eyJhIg=="
+
+
+@pytest.mark.parametrize("client", ["httpx", "httpx2"])
+def test_httpx_http_version_without_prefix(response_factory, client):
+    assert Response.from_any(getattr(response_factory, client)()).http_version == "1.1"
