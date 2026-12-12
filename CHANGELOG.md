@@ -37,6 +37,7 @@
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
 - Coverage-phase negative cases for parameters with `not` sending text the server reads as valid.
 - Internal error for form body properties whose `anyOf` or `oneOf` branches are all `type: null`.
+- Open API links rejected as invalid when a qualified parameter name contains dots, e.g. `query.filter.name`.
 - Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.
 - Spurious `Failed to generate test cases` error for some `allOf` schemas combining a `$ref` with conditionals.
 - Invalid coverage phase values for objects requiring a property whose schema is `not: {}`.

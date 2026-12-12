@@ -2504,6 +2504,38 @@ def test_links_inferred_for_path_parameters_with_non_identifier_names(ctx, heade
     )
 
 
+def test_inferred_link_is_followed_when_path_parameter_name_contains_dots(ctx):
+    user = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/users": {"post": {"responses": {"201": ctx.openapi.response({"$ref": "#/components/schemas/User"})}}},
+            "/users/{user.user_id}": {
+                "get": {"parameters": [ctx.openapi.parameter("path", "user.user_id", {"type": "string"})]}
+            },
+        },
+        components={"schemas": {"User": user}},
+    )
+    fetched = []
+
+    @app.route("/users", methods=["POST"])
+    def create_user():
+        return flask.jsonify({"id": "created-user"}), 201
+
+    @app.route("/users/<user_id>")
+    def get_user(user_id):
+        fetched.append(user_id)
+        return flask.jsonify({})
+
+    stream = EventStream(
+        ctx.openapi.load_app_schema(app),
+        max_examples=5,
+        modes=[GenerationMode.POSITIVE],
+        phases=[PhaseName.STATEFUL_TESTING],
+    ).execute()
+
+    assert (stream.find_all(events.NonFatalError), "created-user" in fetched) == ([], True)
+
+
 def test_max_time_reserves_for_stateful_while_links_may_still_appear(ctx):
     # Runtime-inferred links only show up once fuzzing has run, so the share has to be held before that.
     app = ctx.openapi.make_flask_app(
