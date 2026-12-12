@@ -2670,7 +2670,11 @@ def _negative_not(
     pctx = ctx.with_positive()
     # A `not` admitting everything rejects every value, so the description names no match.
     description = "Value is not allowed" if value == {} or value is True else "Value matches the 'not' schema"
+    reads_as_valid = _reads_as_valid(ctx, schema)
     for generated in cover_schema_iter(pctx, value, seen):
+        # A parameter value travels as text the server may read as valid, e.g. `null` as the string "null".
+        if reads_as_valid(generated.value):
+            continue
         yield NegativeValue(
             generated.value,
             scenario=CoverageScenario.MATCHES_NOT_SCHEMA,
