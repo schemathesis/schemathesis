@@ -7,6 +7,7 @@
 - Coverage phase probes for server errors on an `Accept` header naming a media type the operation does not produce.
 - Error feedback from zod 4 validation errors, including Hono's `zValidator` responses.
 - Configuration in `pyproject.toml` under `[tool.schemathesis]`.
+- `invalid_location` check for `Location` headers of created resources that answer `404`.
 
 ### :wrench: Changed
 
