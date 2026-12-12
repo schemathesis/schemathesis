@@ -25,6 +25,7 @@
 - Missing responses and reproduction commands for `ctx.send` requests in failure output, e.g. from `call_and_validate`.
 - Missing repeated header values in HAR reports.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
+- Internal error for form body properties whose `anyOf` or `oneOf` branches are all `type: null`.
 - Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.
 - Spurious `Failed to generate test cases` error for some `allOf` schemas combining a `$ref` with conditionals.
 - Invalid coverage phase values for objects requiring a property whose schema is `not: {}`.

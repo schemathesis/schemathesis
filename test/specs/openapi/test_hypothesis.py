@@ -2680,6 +2680,27 @@ def test_positive_form_fields_are_never_null(ctx, media_type, version, body):
     assert any("a" in body for body in bodies)
 
 
+@pytest.mark.parametrize("media_type", ["application/x-www-form-urlencoded", "multipart/form-data"])
+@pytest.mark.parametrize("keyword", ["anyOf", "oneOf"])
+def test_positive_form_fields_allowing_only_null_keep_null(ctx, media_type, keyword):
+    operation = ctx.openapi.load_operation(
+        "POST /form",
+        {
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {"a": {keyword: [{"type": "null"}, {"type": "null"}]}},
+                    "additionalProperties": False,
+                },
+                media_type=media_type,
+            )
+        },
+        version="3.1.0",
+    )
+    bodies = [case.body for case in generate_many(operation.as_strategy(), 3)]
+    assert [body for body in bodies if body not in ({}, {"a": None})] == []
+
+
 @pytest.mark.parametrize(
     "media_type",
     ["application/x-www-form-urlencoded", "application/x-www-form-urlencoded; charset=utf-8", "multipart/form-data"],
