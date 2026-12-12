@@ -5,10 +5,13 @@
 ### :rocket: Added
 
 - Error feedback from serde, `validator` and `garde` errors in axum and actix-web APIs.
+- Error feedback from kin-openapi request validation errors, as sent by oapi-codegen middlewares.
 - Coverage phase probes for server errors on an `Accept` header naming a media type the operation does not produce.
 - Instances of class-based checks in `call_and_validate` and `validate_response`, e.g. `checks=[MyCheck(limit=5)]`.
+- Error feedback from Ecto changeset and dry-validation messages.
 - Error feedback from zod 4 validation errors, including Hono's `zValidator` responses.
 - `label` argument for `ctx.send`, naming the request in failure output.
+- Internal error files with environment details and traceback for bug reports.
 - Configuration in `pyproject.toml` under `[tool.schemathesis]`.
 - Error feedback from Go `encoding/json` decoding errors and Echo's `message` envelope.
 
