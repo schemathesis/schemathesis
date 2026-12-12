@@ -2296,6 +2296,8 @@ def _negative_maximum(
     value = schema.get(DECLARED_MAXIMUM_KEY, value)
     # Legacy draft-4 `exclusiveMaximum: true` makes `maximum` itself the excluded boundary.
     next = value if schema.get("exclusiveMaximum") is True else _just_past(schema, value, going_up=True)
+    if isinstance(next, int):
+        next = _read_as_double_at_or_past(next, going_up=True)
     if next is not None and seen.insert(next):
         yield NegativeValue(
             next,
@@ -2314,6 +2316,8 @@ def _negative_minimum(
     value = schema.get(DECLARED_MINIMUM_KEY, value)
     # Legacy draft-4 `exclusiveMinimum: true` makes `minimum` itself the excluded boundary.
     next = value if schema.get("exclusiveMinimum") is True else _just_past(schema, value, going_up=False)
+    if isinstance(next, int):
+        next = _read_as_double_at_or_past(next, going_up=False)
     if next is not None and seen.insert(next):
         yield NegativeValue(
             next,
@@ -2328,6 +2332,8 @@ def _negative_exclusive_maximum(
 ) -> Generator[GeneratedValue, None, None]:
     if isinstance(value, bool) or not _admits_number(schema):
         return
+    if isinstance(value, int):
+        value = _read_as_double_at_or_past(value, going_up=True)
     yield NegativeValue(
         value,
         scenario=CoverageScenario.VALUE_ABOVE_MAXIMUM,
@@ -2343,6 +2349,8 @@ def _negative_exclusive_minimum(
         return
     if isinstance(value, bool) or not _admits_number(schema):
         return
+    if isinstance(value, int):
+        value = _read_as_double_at_or_past(value, going_up=False)
     yield NegativeValue(
         value,
         scenario=CoverageScenario.VALUE_BELOW_MINIMUM,
@@ -3443,6 +3451,23 @@ def _adjust_numeric_bound(
     return nextafter(float(value), inf if going_up else -inf)
 
 
+# Past this magnitude a server reading numbers as doubles rounds integers, possibly back onto a valid value.
+_MAX_SAFE_INTEGER = 2**53 - 1
+
+
+def _read_as_double_at_or_past(value: int, *, going_up: bool) -> int:
+    """`value`, or the nearest integer past it that also stays at or past `value` when read as a double."""
+    if abs(value) <= _MAX_SAFE_INTEGER:
+        return value
+    try:
+        as_double = float(value)
+    except OverflowError:
+        return value
+    if (as_double < value) if going_up else (as_double > value):
+        as_double = nextafter(as_double, inf if going_up else -inf)
+    return value if isinf(as_double) else int(as_double)
+
+
 def _just_past(schema: JsonSchemaObject, bound: int | float, *, going_up: bool) -> int | float | None:
     """One step outside an inclusive bound, a unit or the float spacing past it; `None` when no value lies past it."""
     direction = 1 if going_up else -1
@@ -4206,6 +4231,17 @@ def _with_negated_key(schema: JsonSchemaObject, key: str, value: Any) -> JsonSch
     return {"allOf": [{k: v for k, v in schema.items() if k != key}, {"not": {key: value}}]}
 
 
+def _reads_as_multiple_past_safe_range(value: int | float, multiple_of: int | float) -> bool:
+    """Whether a server reading `value` as a double, rounded past 2**53, sees a multiple of `multiple_of`."""
+    if not isinstance(value, int) or abs(value) <= _MAX_SAFE_INTEGER:
+        return False
+    try:
+        as_double = float(value)
+    except OverflowError:
+        return False
+    return json_number(as_double) % json_number(multiple_of) == 0
+
+
 def _negative_multiple_of(
     ctx: CoverageContext, schema: dict, multiple_of: int | float, seen: HashSet
 ) -> Generator[GeneratedValue, None, None]:
@@ -4215,6 +4251,10 @@ def _negative_multiple_of(
     if pinned is None:
         return
     candidate = ctx.generate_from_schema(_with_negated_key({**schema, "type": pinned}, "multipleOf", multiple_of))
+    if _reads_as_multiple_past_safe_range(candidate, multiple_of):
+        # Past the safe range a double may land on a multiple, so step back inside it; one of two neighbours is not one.
+        edge = _MAX_SAFE_INTEGER if json_number(_MAX_SAFE_INTEGER) % json_number(multiple_of) else _MAX_SAFE_INTEGER - 1
+        candidate = edge if candidate > 0 else -edge
     if seen.insert(candidate):
         yield NegativeValue(
             candidate,
