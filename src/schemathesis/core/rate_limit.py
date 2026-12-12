@@ -60,7 +60,10 @@ def parse_units(rate: str) -> tuple[int, Duration]:
         }.get(interval_text)
         if interval is None:
             raise InvalidRateLimit(rate)
-        return int(limit), interval
+        requests = int(limit)
+        if requests < 1:
+            raise InvalidRateLimit(rate)
+        return requests, interval
     except ValueError as exc:
         raise InvalidRateLimit(rate) from exc
 

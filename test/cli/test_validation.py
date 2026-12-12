@@ -68,7 +68,7 @@ def test_convert_workers(value, expected):
     assert validation.convert_workers(None, None, value) == expected
 
 
-@pytest.mark.parametrize("value", ["1", "1/g", "f/g"])
+@pytest.mark.parametrize("value", ["1", "1/g", "f/g", "0/s", "-1/m"])
 def test_validate_rate_limit_invalid(value):
     with pytest.raises(click.UsageError) as exc:
         validation.validate_rate_limit(None, None, value)

@@ -15,6 +15,7 @@
 
 ### :bug: Fixed
 
+- Crash on zero or negative rate limits, e.g. `--rate-limit=0/s`.
 - Error feedback ignoring marshmallow `Unknown field.` rejections.
 - Error feedback ignoring Fastify type errors like `body/age must be integer`.
 - Internal error or stopped run when a `before_call` hook fails while a `from-operation` dictionary loads.
