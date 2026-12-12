@@ -4,7 +4,7 @@ import hashlib
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import partial
 from itertools import chain
 from random import Random
@@ -37,8 +37,9 @@ from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY, BundleCache
 from schemathesis.core.jsonschema.resolver import Resolver
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, as_object_schema, get_type
 from schemathesis.core.media_types import is_form, is_json_sequence, is_positional_multipart, is_sse
+from schemathesis.core.mutations import Mutation, OperatorKind
 from schemathesis.core.parameters import HEADER_LOCATIONS, ParameterLocation, SkippedParameter
-from schemathesis.core.transforms import deepclone, format_body_path, jsonify_python_specific_types
+from schemathesis.core.transforms import deepclone, format_body_path, jsonify_python_specific_types, split_body_key
 from schemathesis.core.validation import check_header_name
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.hypothesis import uniform_randoms
@@ -68,7 +69,7 @@ from schemathesis.specs.openapi.converter import permit_forbidden_properties, to
 from schemathesis.specs.openapi.formats import HEADER_FORMAT, STRING_FORMATS
 from schemathesis.specs.openapi.headers import KNOWN_HEADER_FORMATS
 from schemathesis.specs.openapi.utils import parameter_types
-from schemathesis.transport.serialization import Binary, quote_all, quote_generated
+from schemathesis.transport.serialization import Binary, contains_binary, quote_all, quote_generated
 
 if TYPE_CHECKING:
     from hypothesis import strategies as st
@@ -128,6 +129,12 @@ PATH_INTEGER_POSITIVE_BIAS = 0.8
 
 # Chance to use a schema example; the rest stays generated for exploration.
 EXAMPLE_USAGE_PROBABILITY = 0.20
+
+# Share of negative bodies whose unmutated fields come from a valid body built with examples and captured values;
+# the rest keep generated siblings, which some bugs need.
+KNOWN_VALUES_PROBABILITY = 0.5
+# Share of merges whose valid body is a schema example, when the body has any.
+KNOWN_EXAMPLE_PROBABILITY = 0.5
 
 # Low so injected constants seed exploration without crowding out hypothesis-generated values.
 CONSTANTS_OVERLAY_PROBABILITY = 0.15
@@ -1020,6 +1027,142 @@ def build_hybrid_strategy(
     return hybrid()
 
 
+def build_known_values_strategy(
+    negative_strategy: st.SearchStrategy,
+    build_positive_strategy: Callable[[], st.SearchStrategy],
+    examples: list[JsonValue],
+    get_validator: Callable[[], jsonschema_rs.Validator],
+    has_known_values: Callable[[], bool],
+) -> st.SearchStrategy:
+    """Sometimes move the mutated parts of a negative value into a valid one, so known-good values surround them."""
+    from hypothesis import strategies as st
+
+    # Built on first use, so a malformed schema fails in the negative draw with its own error.
+    positive_strategy = st.deferred(build_positive_strategy)
+
+    @st.composite
+    def with_known_values(draw: st.DrawFn) -> Any:
+        negative = draw(negative_strategy)
+        if (
+            not isinstance(negative, GeneratedValue)
+            or negative.meta is None
+            or not isinstance(negative.value, (dict, list))
+            or not has_known_values()
+        ):
+            return negative
+        random = draw(st.randoms())
+        if random.random() >= KNOWN_VALUES_PROBABILITY:
+            return negative
+        # Valid draws repeat an example far below their nominal rate, so the merge picks one itself.
+        if examples and random.random() < KNOWN_EXAMPLE_PROBABILITY:
+            positive = GeneratedValue(random.choice(examples), None)
+        else:
+            positive = _as_generated_value(draw(positive_strategy))
+        if type(positive.value) is not type(negative.value):
+            return negative
+        merged = deepclone(positive.value)
+        changed: list[tuple[str | int, ...]] = []
+        for mutation in negative.meta.mutations:
+            path = _mutated_path(mutation)
+            if "required" in mutation.keywords and path == mutation.path:
+                # The dropped property is not named, so drop whatever the negative object lacks.
+                dropped = _drop_missing_keys(merged, negative.value, path)
+                if dropped is None:
+                    return negative
+                changed.extend((*path, key) for key in dropped)
+            elif _copy_at_path(merged, negative.value, path):
+                changed.append(path)
+            else:
+                return negative
+        # Siblings can satisfy a cross-field keyword the mutation broke; binary parts can't be validated at all.
+        if contains_binary(merged) or get_validator().is_valid(merged):
+            return negative
+        return GeneratedValue(
+            merged,
+            negative.meta,
+            tuple(
+                pool_draw
+                for pool_draw in positive.pool_draws
+                if not _overlaps_any(split_body_key(pool_draw.parameter_name), changed)
+            ),
+            tuple(
+                semantic_draw
+                for semantic_draw in positive.semantic_draws
+                if not _overlaps_any(semantic_draw.path, changed)
+            ),
+            negative.dictionary_draws,
+            prune_overwritten_constants(positive.constants_draws, merged),
+        )
+
+    return with_known_values()
+
+
+def _mutated_path(mutation: Mutation) -> tuple[str | int, ...]:
+    # A removed required property is reported at its parent object.
+    if mutation.operator == OperatorKind.REMOVE_REQUIRED_PROPERTY and mutation.parameter is not None:
+        return (*mutation.path, mutation.parameter)
+    return mutation.path
+
+
+def _overlaps_any(path: Sequence[str | int], changed: list[tuple[str | int, ...]]) -> bool:
+    # Recorded paths keep array indices as text.
+    return any(
+        _paths_overlap([str(segment) for segment in path], [str(segment) for segment in other]) for other in changed
+    )
+
+
+def _paths_overlap(left: Sequence[str | int], right: Sequence[str | int]) -> bool:
+    shortest = min(len(left), len(right))
+    return tuple(left[:shortest]) == tuple(right[:shortest])
+
+
+def _copy_at_path(target: object, source: object, path: tuple[str | int, ...]) -> bool:
+    """Make `target` match `source` at `path`, removing the entry where `source` lacks it; `False` if unreachable."""
+    if not path:
+        return False
+    for segment in path[:-1]:
+        target = _child(target, segment)
+        source = _child(source, segment)
+    key = path[-1]
+    if isinstance(target, dict) and isinstance(source, dict) and isinstance(key, str):
+        if key in source:
+            target[key] = source[key]
+        else:
+            target.pop(key, None)
+        return True
+    if (
+        isinstance(target, list)
+        and isinstance(source, list)
+        and isinstance(key, int)
+        and key < len(target)
+        and key < len(source)
+    ):
+        target[key] = source[key]
+        return True
+    return False
+
+
+def _drop_missing_keys(target: object, source: object, path: tuple[str | int, ...]) -> list[str] | None:
+    """Remove keys of the object at `path` that `source` lacks; the removed keys, or `None` if unreachable."""
+    for segment in path:
+        target = _child(target, segment)
+        source = _child(source, segment)
+    if not isinstance(target, dict) or not isinstance(source, dict):
+        return None
+    dropped = [key for key in target if key not in source]
+    for key in dropped:
+        del target[key]
+    return dropped
+
+
+def _child(container: object, segment: str | int) -> object:
+    if isinstance(container, dict) and isinstance(segment, str):
+        return container.get(segment, MISSING)
+    if isinstance(container, list) and isinstance(segment, int) and segment < len(container):
+        return container[segment]
+    return MISSING
+
+
 def _apply_overlay(target: dict[str, Any] | list[Any], overlay: dict[str, Any] | list[Any]) -> None:
     if isinstance(target, dict) and isinstance(overlay, dict):
         _deep_merge_overlay(target, overlay)
@@ -1892,20 +2035,22 @@ class OpenApiBody(OpenApiComponent):
             feedback.extra_data_source, operation, ParameterLocation.BODY, self.optimized_schema
         )
         schema = _adjusted_schema(self.optimized_schema, operation, ParameterLocation.BODY, feedback.error_feedback)
-        if captured is not None and generation_mode.is_negative:
-            strategy = self._build_negative_aware_strategy(
-                operation,
-                generation_config,
-                *captured,
-                feedback=feedback,
-                mix_examples=mix_examples,
-            )
-        else:
-            strategy = self._build_strategy(
+        strategy = self._build_strategy(
+            operation,
+            schema,
+            generation_config,
+            generation_mode,
+            captured,
+            feedback=feedback,
+            base_key=strategy_key if builds_per_case else None,
+            mix_examples=mix_examples,
+        )
+        if strategy is not EMPTY_STRATEGY and generation_mode.is_negative:
+            strategy = self._with_known_values(
+                strategy,
                 operation,
                 schema,
                 generation_config,
-                generation_mode,
                 captured,
                 feedback=feedback,
                 base_key=strategy_key if builds_per_case else None,
@@ -2013,15 +2158,67 @@ class OpenApiBody(OpenApiComponent):
             )
         return strategy
 
+    def _with_known_values(
+        self,
+        negative_strategy: st.SearchStrategy,
+        operation: OpenApiOperation,
+        schema: JsonSchema,
+        generation_config: GenerationConfig,
+        captured: tuple[list[CapturedVariant], VariantUsageTracker] | None,
+        *,
+        feedback: FeedbackSources,
+        base_key: StrategyCacheKey | None,
+        mix_examples: bool,
+    ) -> st.SearchStrategy:
+        """Surround the mutated parts of negative bodies with values known to pass."""
+        # A sequence body is negative only if every reading of it is, which a merged body is not checked for.
+        if is_json_sequence(self.media_type):
+            return negative_strategy
+        examples = self._valid_examples(operation, feedback.error_feedback) if mix_examples else []
+        semantic_index = _semantic_index(feedback.extra_data_source)
+        if examples or captured is not None or feedback.constants_value_source is not None:
+
+            def has_known_values() -> bool:
+                return True
+
+        elif semantic_index is not None:
+            # Response values arrive during the run; until then a valid body only has generated values.
+            def has_known_values() -> bool:
+                return not semantic_index.is_empty()
+
+        else:
+            return negative_strategy
+
+        def build_positive_strategy() -> st.SearchStrategy:
+            return self._build_strategy(
+                operation,
+                schema,
+                generation_config,
+                GenerationMode.POSITIVE,
+                captured,
+                feedback=feedback,
+                base_key=base_key,
+                mix_examples=mix_examples,
+            )
+
+        return build_known_values_strategy(
+            negative_strategy, build_positive_strategy, examples, self.get_validator, has_known_values
+        )
+
+    def _valid_examples(
+        self, operation: OpenApiOperation, error_feedback: ErrorFeedbackStore | None
+    ) -> list[JsonValue]:
+        # Drop spec examples the API has shown invalid, e.g. `"dd-MM-yyyy"` after format inference.
+        validation_schema = _adjusted_schema(self.validation_schema, operation, ParameterLocation.BODY, error_feedback)
+        return filter_schema_valid_examples(
+            self._get_strategy_examples(operation), validation_schema, self.adapter.jsonschema_validator_cls
+        )
+
     def _with_examples(
         self, strategy: st.SearchStrategy, operation: OpenApiOperation, error_feedback: ErrorFeedbackStore | None
     ) -> st.SearchStrategy:
         """Mix in schema examples (20% example, 80% generated)."""
-        # Drop spec examples the API has shown invalid, e.g. `"dd-MM-yyyy"` after format inference.
-        validation_schema = _adjusted_schema(self.validation_schema, operation, ParameterLocation.BODY, error_feedback)
-        examples = filter_schema_valid_examples(
-            self._get_strategy_examples(operation), validation_schema, self.adapter.jsonschema_validator_cls
-        )
+        examples = self._valid_examples(operation, error_feedback)
         if not examples:
             return strategy
         return build_example_aware_strategy(strategy, examples)
@@ -2067,43 +2264,6 @@ class OpenApiBody(OpenApiComponent):
                 validator=self.get_validator() if generation_mode.is_negative else None,
             )
         return strategy
-
-    def _build_negative_aware_strategy(
-        self,
-        operation: APIOperation,
-        generation_config: GenerationConfig,
-        captured_variants: list[CapturedVariant],
-        usage_tracker: VariantUsageTracker,
-        *,
-        feedback: FeedbackSources,
-        mix_examples: bool = True,
-    ) -> st.SearchStrategy:
-        """Build strategy for negative mode when captured values are available."""
-        negative_strategy = self.get_strategy(
-            operation,
-            generation_config,
-            GenerationMode.NEGATIVE,
-            feedback=feedback.for_negative(),
-            mix_examples=mix_examples,
-        )
-        # Captured values are applied below, so the positive strategy is built without them.
-        positive_strategy = self.get_strategy(
-            operation,
-            generation_config,
-            GenerationMode.POSITIVE,
-            feedback=replace(feedback, extra_data_source=None),
-            mix_examples=mix_examples,
-        )
-        schema = _adjusted_schema(self.optimized_schema, operation, ParameterLocation.BODY, feedback.error_feedback)
-        positive_strategy = build_hybrid_strategy(
-            positive_strategy,
-            captured_variants,
-            usage_tracker,
-            container_schema=schema if isinstance(schema, dict) else None,
-            validator_cls=operation.schema.adapter.jsonschema_validator_cls,
-            decay_reuse=False,
-        )
-        return _mix_negative_into_positive(positive_strategy, negative_strategy)
 
 
 OPENAPI_20_EXCLUDE_KEYS = frozenset(["required", "name", "in", "title", "description", "x-example"])

@@ -92,6 +92,7 @@
 ### :rocket: Added
 
 - `case.generation_mode` and the `generation_mode` hook filter for telling positive from negative test cases.
+- Known-valid values from examples and earlier responses beside the mutated field in negative request bodies.
 - `classify_call_outcome` hook for telling business-rule refusals from validation errors by response body. [#5549](https://github.com/schemathesis/schemathesis/issues/5549)
 - `schemathesis.errors.Failure` for annotating check failures in hooks and `except` blocks.
 - GitLab security report via `--report gitlab`, `--report-gitlab-path` or `[reports.gitlab]`.
