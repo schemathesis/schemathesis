@@ -448,6 +448,33 @@ def test_value_channel_keeps_earlier_bodies_intact(ctx):
     assert [snapshot for body, snapshot in drawn if body != snapshot] == []
 
 
+@pytest.mark.parametrize(
+    "schemas",
+    [
+        {"Item": {"$ref": "#/components/schemas/Item"}},
+        {"Item": {"$ref": "#/components/schemas/Other"}, "Other": {"$ref": "#/components/schemas/Item"}},
+    ],
+    ids=["self", "cycle"],
+)
+def test_value_channel_reference_cycle_without_keywords(ctx, schemas):
+    operation = ctx.openapi.load_operation(
+        "POST /items",
+        {
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "type": "object",
+                    "properties": {"c": {"$ref": "#/components/schemas/Item"}},
+                    "required": ["c"],
+                    "additionalProperties": False,
+                }
+            ),
+        },
+        components={"schemas": schemas},
+    )
+    bodies = [case.body for case in generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 30)]
+    assert [body for body in bodies if isinstance(body, dict) and body.keys() == {"c"}] == []
+
+
 @pytest.mark.parametrize("location", ["query", "header", "cookie", "path"])
 def test_value_channel_breaks_one_parameter_value(ctx, location):
     operation = ctx.openapi.load_operation(

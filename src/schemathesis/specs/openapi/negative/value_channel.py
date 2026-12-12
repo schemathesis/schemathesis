@@ -121,13 +121,19 @@ def collect_value_targets(
 
     ref = schema.get("$ref")
     if isinstance(ref, str) and ref.startswith(REFERENCE_TO_BUNDLE_PREFIX):
-        target_name = ref.rsplit("/", 1)[-1]
-        target = bundle.get(target_name) if isinstance(bundle, dict) else None
-        if isinstance(target, dict):
-            return collect_value_targets(
-                body, target, path, bundle, definition_location(target_name, name_to_uri), name_to_uri
-            )
-        return targets
+        # A reference chain that returns to itself constrains nothing.
+        visited: set[str] = set()
+        while True:
+            target_name = ref.rsplit("/", 1)[-1]
+            target = bundle.get(target_name) if isinstance(bundle, dict) else None
+            if not isinstance(target, dict) or target_name in visited:
+                return targets
+            visited.add(target_name)
+            ref = target.get("$ref")
+            if not isinstance(ref, str) or not ref.startswith(REFERENCE_TO_BUNDLE_PREFIX):
+                return collect_value_targets(
+                    body, target, path, bundle, definition_location(target_name, name_to_uri), name_to_uri
+                )
 
     if isinstance(body, dict):
         properties_schema = schema.get("properties", {})
