@@ -8582,7 +8582,7 @@ def test_negative_coverage_violates_int64_format_bounds(ctx):
         if isinstance(case.body, dict) and isinstance(case.body.get("value"), int)
     }
     assert violations[CoverageScenario.VALUE_ABOVE_MAXIMUM] == 2**63
-    assert violations[CoverageScenario.VALUE_BELOW_MINIMUM] == -(2**63) - 1
+    assert violations[CoverageScenario.VALUE_BELOW_MINIMUM] == -(2**63) - 2048
     assert all(case.meta.generation.mode == GenerationMode.NEGATIVE for case in cases)
 
 
@@ -8623,7 +8623,7 @@ def test_negative_coverage_violates_maximum_wider_than_int64_range(ctx):
     cases = iter_cases(operation, GenerationMode.NEGATIVE)
 
     assert [case.body["value"] for case in scenario_cases(cases, CoverageScenario.VALUE_ABOVE_MAXIMUM)] == [
-        9223372036854776001
+        9223372036854777856
     ]
 
 

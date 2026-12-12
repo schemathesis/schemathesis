@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from math import inf, nextafter
 from unittest.mock import ANY
 
@@ -3972,6 +3973,48 @@ def test_negative_numeric_boundary_steps_past_large_float_bounds(nctx, schema):
     values = cover_schema(nctx, schema)
     assert values
     assert_not_conform(values, schema)
+
+
+# Servers that read numbers as doubles round integers past 2**53, possibly back onto a valid value.
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"type": "integer", "maximum": 2**53},
+        {"type": "integer", "exclusiveMaximum": 2**53 + 1},
+        {"type": "integer", "minimum": 2**53, "maximum": 2**53},
+        {"type": "number", "maximum": 2**53},
+        {"type": "integer", "minimum": -(2**53)},
+        {"type": "integer", "multipleOf": 2, "minimum": 2**53},
+        {"type": "integer", "multipleOf": 2, "maximum": -(2**53)},
+        {"type": "integer", "multipleOf": 2, "minimum": 2**53, "maximum": 2**53 + 1000},
+        {"type": "integer", "multipleOf": 2, "minimum": 10**400},
+    ],
+    ids=[
+        "maximum",
+        "exclusive-maximum",
+        "pinned",
+        "number-maximum",
+        "minimum",
+        "multiple-of-minimum",
+        "multiple-of-maximum",
+        "multiple-of-range",
+        "multiple-of-beyond-double-range",
+    ],
+)
+def test_negative_numeric_values_past_2_53_stay_invalid_when_read_as_doubles(ctx_factory, schema):
+    ctx = ctx_factory(validator_cls=jsonschema_rs.Draft202012Validator, generation_modes=[GenerationMode.NEGATIVE])
+    validator = jsonschema_rs.Draft202012Validator(schema)
+    scenarios = {
+        CoverageScenario.VALUE_ABOVE_MAXIMUM,
+        CoverageScenario.VALUE_BELOW_MINIMUM,
+        CoverageScenario.NOT_MULTIPLE_OF,
+    }
+    values = [value.value for value in cover_schema_iter(ctx, schema) if value.scenario in scenarios]
+    assert values
+    for value in values:
+        assert not validator.is_valid(value), value
+        # Beyond the double range a server reads the value as infinity, which no bound or multiple admits.
+        assert abs(value) > sys.float_info.max or not validator.is_valid(float(value)), value
 
 
 def test_positive_integer_past_exclusive_float_bound_steps_in_integer_arithmetic(ctx_factory):

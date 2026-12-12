@@ -34,6 +34,7 @@
 - Spurious `Failed to generate test cases` error for some `allOf` schemas combining a `$ref` with conditionals.
 - Invalid coverage phase values for objects requiring a property whose schema is `not: {}`.
 - `st replay` not re-running class-based custom checks, reporting them as unavailable.
+- False positive `negative_data_rejection` in the coverage phase for numeric bounds and `multipleOf` beyond 2^53.
 - Invalid or altered check failure titles containing quotes or escape characters in VCR cassettes.
 - `RecursionError` during negative data generation for schemas whose `$ref` chain refers back to itself.
 - Unmasked credentials from `requests` auth objects in reproduction commands and reports.
