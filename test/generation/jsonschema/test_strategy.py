@@ -1144,6 +1144,17 @@ CANONICAL_CASES = [
         },
         (lambda value: any(key.startswith("a") and key.endswith("a") for key in value),),
     ),
+    # Following the pointer gives an intersection the canonical algebra cannot express.
+    (
+        {
+            "allOf": [
+                {"$ref": "#/$defs/item"},
+                {"if": {"type": "null"}, "else": {"patternProperties": {"^a": {"type": "null"}}}},
+            ],
+            "$defs": {"item": {"allOf": [{"properties": {"a": {}}, "additionalProperties": {"const": None}}]}},
+        },
+        (),
+    ),
     # Folding `not` into this many string properties gives an intersection the canonical algebra cannot express.
     (
         {

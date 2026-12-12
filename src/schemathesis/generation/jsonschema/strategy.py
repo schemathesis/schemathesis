@@ -367,8 +367,13 @@ def _all_of(view: jsonschema_rs.canonical.AllOfView, ctx: StrategyContext) -> Se
             followed.append(branch)
     try:
         if opened:
-            # Still an `allOf` where a followed branch pointed on; the next round follows those.
-            return from_schema(_intersection(followed), ctx)
+            try:
+                intersection = _intersection(followed)
+            except canonical.UnsupportedResult:
+                pass
+            else:
+                # Still an `allOf` where a followed branch pointed on; the next round follows those.
+                return from_schema(intersection, ctx)
         for index, branch in enumerate(followed):
             branch_view = branch.view()
             if isinstance(branch_view, canonical.OneOfView):
