@@ -250,6 +250,12 @@ class Differential:
 candidate_url = "http://localhost:8001"
 ```
 
+In pytest, pass an instance to set the values in code:
+
+```python
+case.call_and_validate(checks=[Differential(candidate_url="http://localhost:8001")])
+```
+
 `headers`, `query`, `cookies`, `path_parameters` and `body` replace the corresponding parts of the copy; headers passed to `ctx.send` take precedence over the ones set for the whole run:
 
 ```python

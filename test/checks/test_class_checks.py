@@ -297,6 +297,38 @@ def test_check_init_exception_wrapped_in_config_error():
         RunChecks.from_registry(_EMPTY_CONFIG)
 
 
+@pytest.mark.parametrize("argument", ["checks", "additional_checks"])
+def test_check_instance_in_call_and_validate(ctx, argument):
+    app = ctx.openapi.make_flask_app({"/value": {"get": {}}})
+
+    @app.route("/value")
+    def value():
+        return jsonify({"value": 1})
+
+    calls = []
+
+    @schemathesis.check
+    class ExpectedValue:
+        def __init__(self, *, expected: int = 1):
+            self.expected = expected
+
+        def after_response(self, ctx, response, case):
+            calls.append(self.expected)
+            if response.json()["value"] != self.expected:
+                raise AssertionError(f"Expected {self.expected}")
+
+    case = ctx.openapi.load_app_schema(app)["/value"]["GET"].Case()
+
+    with pytest.raises(FailureGroup) as exc:
+        case.call_and_validate(**{argument: [ExpectedValue(expected=2)]})
+
+    assert [(failure.title, failure.message) for failure in exc.value.exceptions] == [
+        ("Custom check failed: `ExpectedValue`", "Expected 2")
+    ]
+    # The explicit instance replaces the one built from the registry.
+    assert calls == [2]
+
+
 def test_standalone_validation_passes_case_phase_to_class_check(ctx, response_factory):
     seen_phases = []
 

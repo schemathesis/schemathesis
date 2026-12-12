@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 import threading
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol, TypeVar, cast
@@ -336,6 +336,14 @@ def build_response_checks(response_checks: ResponseChecks) -> list[CheckFunction
     return result
 
 
+def as_check_function(check: CheckFunction | ResponseCheck) -> CheckFunction:
+    """A check passed to the Python API, with class-based check instances named after their class."""
+    if implements_method(check, "after_response"):
+        instance = cast(ResponseCheck, check)
+        return build_response_checks([ResponseCheckEntry(type(instance).__name__, instance, threading.Lock())])[0]
+    return cast(CheckFunction, check)
+
+
 CHECKS = Registry[CheckFunction | CheckClass]()
 
 
@@ -395,11 +403,12 @@ class RunChecks:
                 raise ConfigError(f"Failed to initialize check {name!r}: {exc}") from exc
         return cls(instances=instances, locks={name: threading.Lock() for name in instances})
 
-    def for_responses(self) -> ResponseChecks:
+    def for_responses(self, *, skip: Collection[str] = ()) -> ResponseChecks:
+        """Response checks, except the named ones, which the caller replaces with its own instances."""
         return [
             ResponseCheckEntry(name, cast(ResponseCheck, instance), self.locks[name])
             for name, instance in self.instances.items()
-            if implements_method(instance, "after_response")
+            if name not in skip and implements_method(instance, "after_response")
         ]
 
     def for_run(self) -> list[tuple[str, RunCheck]]:
