@@ -605,13 +605,16 @@ def _laid_out(
     for demand in demands:
         placement = _Placement(demand)
         appendable = demand.element is not None and not closed
+        covered = [_covers(demand.schema, entry) for entry in entries]
         for index, entry in enumerate(entries):
-            if _covers(demand.schema, entry):
+            if covered[index]:
                 # Every value this position admits meets the demand, so it carries one.
                 entries[index] = _narrowed(entry, demand.schema) or entry
                 placement.carried += 1
                 continue
-            if placement.carried < demand.minimum and (carry or not appendable):
+            # Later positions meet the demand anyway; narrowing this one too may repeat a value a unique array has once.
+            ahead = sum(covered[index + 1 :])
+            if placement.carried + ahead < demand.minimum and (carry or not appendable):
                 # The only way to meet it when nothing can be appended, the shortest array otherwise.
                 narrowed = _narrowed(entry, demand.schema)
                 if narrowed is not None:
