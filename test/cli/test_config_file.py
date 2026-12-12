@@ -104,6 +104,17 @@ from flask import jsonify, request
             ),
             id="operation_invalid_rate_limit",
         ),
+        pytest.param('rate-limit = "0/s"', id="zero_rate_limit"),
+        pytest.param(
+            textwrap.dedent(
+                """
+                [[operations]]
+                include-path = "/users"
+                rate-limit = "-1/m"
+                """
+            ),
+            id="operation_negative_rate_limit",
+        ),
         pytest.param(
             textwrap.dedent(
                 """
