@@ -1855,6 +1855,25 @@ def _generate_oversized_string(ctx: CoverageContext, new_schema: dict[str, Any],
         return None
 
 
+def _not_read_as_valid(ctx: CoverageContext, schema: dict, length_schema: dict[str, Any], value: str) -> str | None:
+    """`value`, or another string fitting `length_schema` when a server reads `value` as valid for `schema`."""
+    # Only a declared type besides `string` gives the server another way to read the text.
+    if ctx.location == ParameterLocation.BODY or not isinstance(schema.get("type"), list):
+        return value
+    reads_as_valid = _reads_as_valid(ctx, schema)
+    if not reads_as_valid(value):
+        return value
+    # Parameter text has no type, so e.g. `0` breaks a string length limit yet reads as a valid `false` or `0`.
+    plain = "A" * len(value)
+    if make_validator(length_schema, ctx.validator_cls).is_valid(plain) and not reads_as_valid(plain):
+        return plain
+    strategy = ctx.build_strategy(length_schema) or st.nothing()
+    try:
+        return ctx.generate_from(strategy.filter(lambda candidate: not reads_as_valid(candidate)))
+    except Unsatisfiable:
+        return None
+
+
 def _generate_template_with_deflation_fallback(
     ctx: CoverageContext, schema: JsonSchemaObject, template_schema: JsonSchemaObject
 ) -> Any:
@@ -2372,7 +2391,8 @@ def _negative_min_length(
                     value = ctx.generate_from_schema(fallback)
                 else:
                     raise
-            if ctx.wire.representable(value) and seen.insert(value):
+            value = _not_read_as_valid(ctx, schema, new_schema, value)
+            if value is not None and ctx.wire.representable(value) and seen.insert(value):
                 yield NegativeValue(
                     value,
                     scenario=CoverageScenario.STRING_BELOW_MIN_LENGTH,
@@ -2401,6 +2421,8 @@ def _negative_max_length(
             new_schema.pop("const", None)
             new_schema["type"] = "string"
             new_value = _generate_oversized_string(ctx, new_schema, target_length)
+            if new_value is not None:
+                new_value = _not_read_as_valid(ctx, schema, new_schema, new_value)
         if new_value is not None and seen.insert(new_value):
             yield NegativeValue(
                 new_value,
