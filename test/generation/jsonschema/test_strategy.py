@@ -272,6 +272,28 @@ CANONICAL_ARRAY_SCHEMAS = [
         "contains": {"enum": [1, 2]},
         "minContains": 2,
     },
+    # No schema spells what the position and the demand admit together, so the position is not narrowed to it.
+    {
+        "type": "array",
+        "prefixItems": [{"patternProperties": {"^a": {"type": "null"}}}],
+        "contains": {"properties": {"a": {}}, "additionalProperties": {"type": "integer"}},
+    },
+    {
+        "type": "array",
+        "prefixItems": [{"patternProperties": {"^a": {"type": "null"}}}],
+        "contains": {"properties": {"a": {}}, "additionalProperties": {"type": "integer"}},
+        "maxContains": 1,
+    },
+    # Nor can it tell whether two positions share a value, so a repeat is still tried.
+    {
+        "type": "array",
+        "prefixItems": [
+            {"patternProperties": {"^a": {"type": "null"}}},
+            {"properties": {"a": {}}, "additionalProperties": {"type": "integer"}},
+        ],
+        "maxItems": 2,
+        "not": {"uniqueItems": True},
+    },
 ]
 
 
