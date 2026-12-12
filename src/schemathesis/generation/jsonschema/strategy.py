@@ -914,7 +914,11 @@ def _narrowed(
     left: jsonschema_rs.CanonicalSchema, right: jsonschema_rs.CanonicalSchema, *, negate: bool = False
 ) -> jsonschema_rs.CanonicalSchema | None:
     """`left` narrowed to `right`, or away from it with `negate`; `None` when nothing usable is left."""
-    schema = _subtracted(left, right) if negate else _intersected(left, right)
+    try:
+        schema = _subtracted(left, right) if negate else _intersected(left, right)
+    except canonical.UnsupportedResult:
+        # No schema spells the result, so the caller keeps `left` as it is.
+        return None
     if schema is None or schema.satisfiability() is canonical.Satisfiability.NO:
         return None
     return schema
@@ -1049,9 +1053,18 @@ def _can_repeat(view: jsonschema_rs.canonical.ArrayView) -> bool:
     for index, left in enumerate(positions):
         for right in positions[index + 1 :]:
             # A position admitting anything takes a copy of whatever the other one holds.
-            if left is None or right is None or _narrowed(left, right) is not None:
+            if left is None or right is None or _may_share(left, right):
                 return True
     return False
+
+
+def _may_share(left: jsonschema_rs.CanonicalSchema, right: jsonschema_rs.CanonicalSchema) -> bool:
+    """Whether both schemas may admit a common value."""
+    try:
+        return left.intersect(right).satisfiability() is not canonical.Satisfiability.NO
+    except canonical.UnsupportedResult:
+        # No schema spells the intersection; the repeat filter settles it.
+        return True
 
 
 def _repeat_valid(schema: jsonschema_rs.CanonicalSchema) -> Callable[[JsonValue], list[JsonValue] | None]:
