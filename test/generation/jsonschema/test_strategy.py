@@ -263,6 +263,15 @@ CANONICAL_ARRAY_SCHEMAS = [
         "maxContains": 1,
         "uniqueItems": True,
     },
+    # A later position meets the demand, so an earlier one stays free of its few distinct values.
+    {"prefixItems": [{}, {"type": "null"}], "items": False, "uniqueItems": True, "contains": {"const": None}},
+    {
+        "prefixItems": [{}, {}, {"const": 1}],
+        "items": False,
+        "uniqueItems": True,
+        "contains": {"enum": [1, 2]},
+        "minContains": 2,
+    },
 ]
 
 
