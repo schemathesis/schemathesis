@@ -23,6 +23,7 @@
 - Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.
 - Invalid coverage phase values for objects requiring a property whose schema is `not: {}`.
 - Invalid or altered check failure titles containing quotes or escape characters in VCR cassettes.
+- `RecursionError` during negative data generation for schemas whose `$ref` chain refers back to itself.
 - Unmasked credentials from `requests` auth objects in reproduction commands and reports.
 - Error feedback misreading ASP.NET JSON conversion errors and FluentValidation length ranges.
 
