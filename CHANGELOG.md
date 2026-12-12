@@ -33,6 +33,7 @@
 - Invalid or altered check failure titles containing quotes or escape characters in VCR cassettes.
 - `RecursionError` during negative data generation for schemas whose `$ref` chain refers back to itself.
 - Unmasked credentials from `requests` auth objects in reproduction commands and reports.
+- Invalid positive values for `oneOf` or `not` around strings with `pattern` and `maxLength` or `minLength`.
 - Error feedback misreading ASP.NET JSON conversion errors and FluentValidation length ranges.
 
 ## [4.35.3](https://github.com/schemathesis/schemathesis/compare/v4.35.2...v4.35.3) - 2026-12-09

@@ -358,6 +358,32 @@ def test_quantifier_rewrite_within_reach_is_taken():
     assert schema == {"type": "string", "pattern": "^.{1,10}$"}
 
 
+SHORT_WITH_LETTER = {"type": "string", "maxLength": 2, "pattern": "[a-z]"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"oneOf": [SHORT_WITH_LETTER, {"allOf": [{}]}]},
+        {"oneOf": [{"$ref": "#/components/schemas/Short"}, {"type": "string"}]},
+        {"type": "string", "not": SHORT_WITH_LETTER},
+        {"type": "string", "not": {"$ref": "#/components/schemas/Short"}},
+        {"if": SHORT_WITH_LETTER, "then": {"maxLength": 0}},
+    ],
+    ids=["one-of", "one-of-reference", "not", "not-reference", "if"],
+)
+def test_quantifier_rewrite_does_not_widen_enclosing_schema(ctx, body):
+    # `0a` matches `[a-z]` within two characters, but not the narrowed `^[a-z]{1,2}$`.
+    operation = ctx.openapi.load_operation(
+        "POST /items",
+        {"requestBody": ctx.openapi.request_body(body)},
+        components={"schemas": {"Short": SHORT_WITH_LETTER}},
+    )
+    validator = jsonschema_rs.validator_for(operation.body[0].optimized_schema, pattern_options=FANCY_REGEX_OPTIONS)
+
+    assert not validator.is_valid("0a")
+
+
 @pytest.mark.hypothesis_nested
 @pytest.mark.parametrize(
     ("parameter_schema", "expected"),
