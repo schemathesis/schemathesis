@@ -524,11 +524,20 @@ def _evaluate_checks(
     recorder: ScenarioRecorder,
     transport_kwargs: dict[str, Any],
 ) -> tuple[list[CheckOutcome], list[Failure]]:
-    from schemathesis.checks import CHECKS, is_check_class, load_all_checks, run_checks
+    from schemathesis.checks import (
+        CHECKS,
+        build_response_checks,
+        is_check_class,
+        load_all_checks,
+        run_checks,
+        run_checks_for,
+    )
 
-    # Re-run exactly the recorded checks, ignoring the current enabled set; class-based ones report as unavailable.
+    # Re-run exactly the recorded checks; function checks ignore the enabled set, run-level checks are unavailable.
     load_all_checks()
     registry = {check.__name__: check for check in CHECKS.get_all() if not is_check_class(check)}
+    response_checks = build_response_checks(run_checks_for(case.operation.schema).for_responses())
+    registry.update({check.__name__: check for check in response_checks})
     check_context = _make_check_context(case.operation, recorder, transport_kwargs)
 
     runnable = {check.name: registry[check.name] for check in recorded_checks if check.name in registry}

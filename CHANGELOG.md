@@ -31,6 +31,7 @@
 - Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.
 - Spurious `Failed to generate test cases` error for some `allOf` schemas combining a `$ref` with conditionals.
 - Invalid coverage phase values for objects requiring a property whose schema is `not: {}`.
+- `st replay` not re-running class-based custom checks, reporting them as unavailable.
 - Invalid or altered check failure titles containing quotes or escape characters in VCR cassettes.
 - `RecursionError` during negative data generation for schemas whose `$ref` chain refers back to itself.
 - Unmasked credentials from `requests` auth objects in reproduction commands and reports.

@@ -1,0 +1,31 @@
+Exit code: 1
+---
+Stdout:
+
+Replaying 1 case from /tmp/.schemathesis/default/cache/crashes/<SCHEMA>
+
+  x FAILED GET /quote
+
+=================================== FAILURES ===================================
+__________________________________ GET /quote __________________________________
+1. Test Case ID: <PLACEHOLDER>
+
+- ST901 Custom check failed: `SameAsCandidate`
+
+    Candidate returned {'price': 2}
+
+[200] OK:
+
+    `{"price":1}`
+
+[200] OK:
+
+    `{"price":2}`
+
+Reproduce with:
+
+    <PLACEHOLDER>
+
+    st replay <PLACEHOLDER>
+
+============================== 1 failed in 1.00s ===============================
