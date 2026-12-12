@@ -23,6 +23,7 @@
 - Error feedback ignoring marshmallow `Unknown field.` rejections.
 - Error feedback ignoring Fastify type errors like `body/age must be integer`.
 - Internal error or stopped run when a `before_call` hook fails while a `from-operation` dictionary loads.
+- Internal error during cache replay for operations with an invalid definition or unresolvable `$ref`.
 - False schema error for `uniqueItems` arrays whose `prefixItems` already meet `contains`.
 - Malformed XML request bodies when namespace URIs contain ampersands.
 - Missing responses and reproduction commands for `ctx.send` requests in failure output, e.g. from `call_and_validate`.

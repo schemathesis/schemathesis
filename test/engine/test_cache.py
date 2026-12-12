@@ -85,6 +85,42 @@ def test_operation_missing_from_schema_is_dropped_without_request(ctx, tmp_path)
     assert entries == []
 
 
+@pytest.mark.parametrize(
+    "operation",
+    [
+        # A Reference to a Schema Object, so the Request Body has no `content`
+        {"requestBody": {"$ref": "#/components/schemas/Item"}, "responses": {"200": {"description": "OK"}}},
+        {"responses": {"200": {"$ref": "#/components/responses/Missing"}}},
+    ],
+    ids=["invalid-request-body", "unresolvable-response"],
+)
+def test_unloadable_operation_entry_is_skipped_and_kept(ctx, tmp_path, operation):
+    schema = ctx.openapi.load_schema(
+        {"/items": {"post": operation}},
+        version="3.1.0",
+        components={"schemas": {"Item": {"type": "object"}}},
+    )
+    _point_cache_at(schema, tmp_path)
+    entry = Entry(id=1, kind=Kind.METHOD_NOT_ALLOWED, operation="POST /items", request=Request(method="POST"))
+    _seed(tmp_path, [entry])
+
+    with refusing_url() as url:
+        schema.config.base_url = url
+        report = _engine_for(schema).cache.run()
+
+    assert report == cache.CacheReport(replayed=0, dropped=0, skipped=1)
+    _, entries = load(tmp_path)
+    assert entries == [
+        Entry(
+            id=1,
+            kind=Kind.METHOD_NOT_ALLOWED,
+            operation="POST /items",
+            request=Request(method="POST"),
+            last_replayed_run=1,
+        )
+    ]
+
+
 def test_error_feedback_confirmed_hydrates_store(ctx, tmp_path):
     api = ctx.openapi.apps.rails_planted_bug(envelope="modern")
     schema = schemathesis.openapi.from_url(api.schema_url)
