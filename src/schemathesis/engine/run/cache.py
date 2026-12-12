@@ -27,7 +27,7 @@ from schemathesis.core.cache import (
 )
 from schemathesis.core.error_feedback import ObservationKind
 from schemathesis.core.error_feedback.collector import parse_observations
-from schemathesis.core.errors import AuthenticationError, IncorrectUsage
+from schemathesis.core.errors import AuthenticationError, IncorrectUsage, InvalidSchema, RefResolutionError
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.timing import format_timestamp
 from schemathesis.core.version import SCHEMATHESIS_VERSION
@@ -242,7 +242,11 @@ def _enforce_per_operation_cap(entries: list[Entry]) -> list[Entry]:
 
 
 def _verify(ctx: EngineContext, entry: Entry) -> _Outcome:
-    operation = ctx.schema.find_operation_by_label(entry.operation)
+    try:
+        operation = ctx.schema.find_operation_by_label(entry.operation)
+    except (InvalidSchema, RefResolutionError):
+        # The run reports the schema error; keep the entry until the operation loads again
+        return _Outcome.SKIPPED
     if operation is None:
         return _Outcome.CONTRADICTED
     if entry.kind is Kind.ERROR_FEEDBACK:
