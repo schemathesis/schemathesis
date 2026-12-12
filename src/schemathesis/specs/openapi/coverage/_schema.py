@@ -3194,14 +3194,15 @@ def _get_template_schema(schema: JsonSchemaObject, ty: str, ctx: CoverageContext
             }
             # The fast path keeps `required`, so an unsatisfiable optional cannot abort it; others require all.
             schema_keys = {k for k in schema if k in ALL_KEYWORDS}
-            # `{"not": {}}` marks a property as forbidden; requiring it makes the template unsatisfiable.
+            # `{"not": {}}` marks a property as forbidden; promoting it makes the template unsatisfiable.
             forbidden = {k for k, v in all_properties.items() if v == {"not": {}}}
-            # Inflating only adds names; undeclared required names stay, even when nothing can satisfy them.
-            kept = [k for k in required if k not in forbidden]
+            # Inflating only adds names; required names stay, even when nothing can satisfy them.
             if schema_keys <= _FAST_PATH_KEYS:
-                required_for_template = kept
+                required_for_template = required
             else:
-                required_for_template = list(dict.fromkeys([*kept, *(k for k in all_properties if k not in forbidden)]))
+                required_for_template = list(
+                    dict.fromkeys([*required, *(k for k in all_properties if k not in forbidden)])
+                )
             return {
                 **schema,
                 "required": required_for_template,

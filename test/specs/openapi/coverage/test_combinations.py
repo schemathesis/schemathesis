@@ -4009,6 +4009,14 @@ def test_positive_object_omits_optional_property_whose_schema_requires_an_undecl
     assert cover_schema(pctx, schema) == [{}]
 
 
+def test_positive_object_omits_optional_property_whose_schema_requires_a_forbidden_name(pctx):
+    schema = {
+        "type": "object",
+        "properties": {"a": {"type": "object", "properties": {"a": {"not": {}}}, "required": ["a"]}},
+    }
+    assert cover_schema(pctx, schema) == [{}]
+
+
 # A float32-parsing server narrows the value; the boundary negative must still fall outside after narrowing.
 @pytest.mark.parametrize(
     ("keyword", "bound"),
