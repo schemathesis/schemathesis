@@ -225,6 +225,14 @@ CONFIGS = {
     "common.incorrect-request-retries-negative": """
         request-retries = -1
     """,
+    "common.incorrect-request-retries-float": """
+        request-retries = 2.0
+    """,
+    "common.incorrect-request-retries-operation-float": """
+        [[operations]]
+        include-name = "GET /users/"
+        request-retries = { max-attempts = 0.0 }
+    """,
     "common.incorrect-request-retries-string": """
         request-retries = "3"
     """,

@@ -49,6 +49,7 @@
 - Invalid coverage phase values for objects requiring a property whose schema is `not: {}`.
 - `st replay` not re-running class-based custom checks, reporting them as unavailable.
 - Link values with a literal `#` truncated or rejected as invalid link definitions.
+- Raw traceback for `request-retries` written as a float, e.g. `2.0`.
 - False positive `negative_data_rejection` in the coverage phase for numeric bounds and `multipleOf` beyond 2^53.
 - Invalid or altered check failure titles containing quotes or escape characters in VCR cassettes.
 - `RecursionError` during negative data generation for schemas whose `$ref` chain refers back to itself.
