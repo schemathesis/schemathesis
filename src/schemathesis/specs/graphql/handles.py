@@ -23,7 +23,7 @@ def bundle_name(handle: Handle) -> str:
 
 
 def deleted_bundle_name(handle: Handle) -> str:
-    # Only `id` handles carry lifecycle; non-`id` handles never call this.
+    # Only `id` handles have a lifecycle; non-`id` handles never call this.
     return f"deleted_{handle.type_name}_ids"
 
 

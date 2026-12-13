@@ -77,8 +77,8 @@ class SentRequest:
     # `None` while in flight, `False` once the request failed without ever reaching the server.
     reached_server: bool | None = None
     # A reset reaches whatever accepted the connection, which may be a proxy; only a response proves the server ran.
-    answered: bool = False
-    # The connection broke while waiting for the answer; a timeout does not count, the server may still be working.
+    responded: bool = False
+    # The connection broke while waiting for the response; a timeout does not count, the server may still be working.
     reset: bool = False
     # Positions of the start and the end on one shared clock, to tell which requests were in flight when another ended.
     started: int = 0
@@ -128,7 +128,7 @@ class ServerMonitor:
             if reached_server:
                 self._health.record_transport_failure(operation_label=case.operation.label, now=time.monotonic())
             raise
-        self._finish(sent, response.request, reached_server=True, answered=True)
+        self._finish(sent, response.request, reached_server=True, responded=True)
         self._health.record_completion(
             operation_label=case.operation.label, now=time.monotonic(), elapsed=response.elapsed
         )
@@ -153,7 +153,7 @@ class ServerMonitor:
         request: requests.PreparedRequest | requests.Request | None,
         *,
         reached_server: bool,
-        answered: bool = False,
+        responded: bool = False,
         error: requests.RequestException | None = None,
     ) -> None:
         if sent is None:
@@ -162,7 +162,7 @@ class ServerMonitor:
             self._clock += 1
             sent.request = request
             sent.reached_server = reached_server
-            sent.answered = answered
+            sent.responded = responded
             sent.reset = error is not None and _is_reset(error)
             sent.error = error
             sent.finished = self._clock
@@ -185,10 +185,10 @@ class ServerMonitor:
         # A proxy may be the one resetting, and a probe cannot reach the server past it.
         if not refused and newest and _through_proxy(newest[0], url):
             return False
-        answered = [item for item in newest if item.answered]
-        # A server that never answered was not running to begin with; that stays a per-operation error. A refusal
+        responded = [item for item in newest if item.responded]
+        # A server that never responded was not running to begin with; that stays a per-operation error. A refusal
         # rules out a proxy in front, so an earlier reset proves the server ran; after a reset only a response does.
-        if not (answered or (refused and any(item.reached_server for item in newest))):
+        if not (responded or (refused and any(item.reached_server for item in newest))):
             return False
         # Workers refused meanwhile wait here for one verdict instead of probing the server in parallel.
         with self._confirmation_lock:
@@ -197,14 +197,14 @@ class ServerMonitor:
             if refused:
                 alive = accepts_connections(newest[0].address)
             else:
-                alive = answers_after_reset(newest[0].address, https=_scheme(url).tls)
+                alive = responds_after_reset(newest[0].address, https=_scheme(url).tls)
             if alive:
                 return False
-            # A crash breaks every request the server was handling, so any reset since its last answer may be the
+            # A crash breaks every request the server was handling, so any reset since its last response may be the
             # cause. The first one marks the crash: of the requests sent before it, the newest is the likeliest
             # cause, since the server survived the older ones for longer. Later resets come from a proxy left behind.
-            last_answer = max((item.finished for item in answered), default=0)
-            resets = [item for item in recent if item.reset and item.finished > last_answer]
+            last_response = max((item.finished for item in responded), default=0)
+            resets = [item for item in recent if item.reset and item.finished > last_response]
             crashed_at = min((item.finished for item in resets), default=0)
             cut_off = [item for item in reversed(resets) if item.started < crashed_at]
             after_crash = [item for item in resets if item.started > crashed_at]
@@ -212,14 +212,16 @@ class ServerMonitor:
             # hanging by the same outage do not crowd out the payload that caused it.
             in_flight = [item for item in newest if item.reached_server is None][:1]
             # A crash that hangs the server times out its cause and every later request, so the oldest timeout since the
-            # last answer is shown, after requests the server still held when it went away: slow servers time out too.
+            # last response is shown, after requests the server still held when it went away: slow servers time out too.
             timed_out = [
-                item for item in recent if isinstance(item.error, requests.ReadTimeout) and item.finished > last_answer
+                item
+                for item in recent
+                if isinstance(item.error, requests.ReadTimeout) and item.finished > last_response
             ][:1]
             # Masked like the reproduction commands listed under it.
             sanitization = newest[0].case.operation.schema.config.output.sanitization
             self._message = _render_outage(
-                server_address(url, sanitization), cut_off + in_flight + timed_out + after_crash + answered
+                server_address(url, sanitization), cut_off + in_flight + timed_out + after_crash + responded
             )
             self._recordable = _scheme(url).recordable
             self._culprit_error = next((item.error for item in cut_off + timed_out), None)
@@ -230,7 +232,7 @@ class ServerMonitor:
         return not (is_unrecoverable_network_error(exc) and exc is self._culprit_error)
 
     def take_report(self, phase: PhaseName | None) -> events.NonFatalError | None:
-        """The outage error, or nothing while the server is still answering."""
+        """The outage error, or nothing while the server is still responding."""
         if self._message is None:
             return None
         return events.NonFatalError(
@@ -282,7 +284,7 @@ def accepts_connections(address: Address) -> bool:
     return False
 
 
-def answers_after_reset(address: Address, *, https: bool) -> bool:
+def responds_after_reset(address: Address, *, https: bool) -> bool:
     """Whether something behind the accepted connection is alive, since a port proxy accepts it either way."""
     for attempt in range(CONFIRMATION_ATTEMPTS):
         if attempt:

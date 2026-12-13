@@ -1052,7 +1052,7 @@ def test_delimited_query_items_use_json_wire_form(ctx, parameter, version, expec
         pytest.param([None], "null", id="null"),
         pytest.param([True, False], "true|false", id="booleans"),
         pytest.param([1, -2, 1.5], "1|-2|1.5", id="numbers"),
-        pytest.param(["true", "null"], "true|null", id="strings-already-spelled"),
+        pytest.param(["true", "null"], "true|null", id="strings-already-text"),
         pytest.param([{"a": True}], '{"a": true}', id="object-item-as-json"),
         pytest.param([[None]], "[null]", id="array-item-as-json"),
         pytest.param(None, "", id="whole-value-null"),
@@ -1459,7 +1459,7 @@ def test_exploded_object_key_does_not_overwrite_declared_query_parameter(ctx):
         "matrix-object",
     ],
 )
-def test_style_serializers_use_json_scalar_spelling(func, kwargs, value, expected):
+def test_style_serializers_use_json_scalar_text(func, kwargs, value, expected):
     assert func("foo", **kwargs)({"foo": value}) == {"foo": expected}
 
 

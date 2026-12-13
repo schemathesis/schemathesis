@@ -85,9 +85,9 @@ def filter_failure(ctx, failure, case, response):
 Filtered: 3 (dropped by `filter_failure`)
 ```
 
-Use it for failures that depend on the response rather than on which operation was hit. For a fixed set of failures you have accepted and want reviewed, use a [baseline](../guides/baseline.md) instead. Network errors and failures raised from a check's `after_run` never reach this hook - they have no response to judge.
+Use it for failures that depend on the response rather than on which operation was hit. For a fixed set of failures you have accepted and want reviewed, use a [baseline](../guides/baseline.md) instead. Network errors and failures raised from a check's `after_run` never reach this hook - they have no response to check.
 
-Schemathesis judges responses to valid data by status code: `404` means the resource is missing and `409` a conflict with its state, so neither fails `positive_data_acceptance` or counts as a validation error. When your API answers such refusals with `400` and tells them apart in the body, return a `CallOutcome` from `classify_call_outcome`, or `None` to keep the status code rule:
+Schemathesis checks responses to valid data by status code: `404` means the resource is missing and `409` a conflict with its state, so neither fails `positive_data_acceptance` or counts as a validation error. When your API responds to such refusals with `400` and tells them apart in the body, return a `CallOutcome` from `classify_call_outcome`, or `None` to keep the status code rule:
 
 ```python
 @schemathesis.hook

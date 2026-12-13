@@ -56,7 +56,7 @@ class ExecutionContext(BaseExecutionContext):
             validate_baseline_flags(event.config.baseline, update=self.baseline_update, prune=self.baseline_prune)
             # Read and write the same baseline, including the selected project's existing annotations.
             self.statistic.baseline = load_baseline(event.config)
-            # Unmatched filter warnings are judged against the configuration the schema was loaded with.
+            # Unmatched filter warnings are checked against the configuration the schema was loaded with.
             self.config = event.config
             collector.config = event.config
         super().on_event(event)

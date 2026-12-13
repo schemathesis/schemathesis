@@ -128,7 +128,7 @@ The CLI does not apply the `ci` settings profile that Hypothesis loads when the 
 
 ### Fail when requests never got through
 
-A run whose requests mostly got `401`, `403`, `429`, `404` or other `4xx` answers still passes its checks. To fail it instead, list the matching [warnings](../reference/warnings.md) in `fail-on`:
+A run whose requests mostly got `401`, `403`, `429`, `404` or other `4xx` responses still passes its checks. To fail it instead, list the matching [warnings](../reference/warnings.md) in `fail-on`:
 
 ```toml
 [warnings]
@@ -198,7 +198,7 @@ If the API already has failures you are not fixing yet, a [baseline](baseline.md
 
 A run that never finished has `complete: false` and a `stop_reason` of `interrupted` after Ctrl+C or `error` otherwise; a schema loading or internal error is listed in `errors`.
 
-Gate on `operations.tested` to catch a run that graded nothing, and on `failures[].type` — the failure class name — to react to specific finding kinds. The report lands in `schemathesis-report/json-<timestamp>.json`; pass `--report-json-path` for a fixed name.
+Check `operations.tested` to catch a run that tested nothing, and `failures[].type` (the failure class name) to react to specific kinds of failures. The report is written to `schemathesis-report/json-<timestamp>.json`; pass `--report-json-path` for a fixed name.
 
 ## Splitting a Run Across Jobs
 
@@ -233,7 +233,7 @@ Missing test data: 1 operation repeatedly returned 404 Not Found, preventing tes
 
   - GET /api/orders/{orderId}
 
-💡 Schemathesis found no operation that creates this data - create it outside the test run and supply the identifiers in your config file
+💡 Schemathesis found no operation that creates this data - create it outside the test run and provide the identifiers in your config file
 ```
 
 Keep create-and-read chains in the same job, and draw the split along resource boundaries.

@@ -12,7 +12,7 @@ _NON_SEQUENCE_BYTES_TYPES = (bytes, bytearray, memoryview)
 def resolve_modules(inputs: Iterable[object], *, walk: bool = True) -> set[str]:
     """Module names from module objects, dotted-name strings, or iterables of either.
 
-    `walk` descends into packages; use it only for names a source spells out, as walking imports the whole package.
+    `walk` descends into packages; use it only for names written in a source, as walking imports the whole package.
     """
     collected: set[str] = set()
     _resolve_into(inputs, collected, walk)

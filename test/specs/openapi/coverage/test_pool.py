@@ -821,7 +821,7 @@ def test_coverage_pool_draws_multi_slot_correlated(ctx):
 
 
 def test_coverage_attaches_pool_draws_to_consumer_cases(ctx):
-    # POST captures `id`; coverage cases for GET /albums/{id} carry pool-draw provenance back to POST.
+    # POST captures `id`; coverage cases for GET /albums/{id} record that their value came from POST via the pool.
     user_schema = {
         "type": "object",
         "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
@@ -1047,7 +1047,7 @@ ORDER_BINDINGS = {
 }
 
 
-def test_coverage_baseline_carries_dictionary_values(ctx):
+def test_coverage_baseline_includes_dictionary_values(ctx):
     cases = iter_cases(_order_operation(ctx, ORDER_BINDINGS), GenerationMode.POSITIVE)
 
     assert (cases[0].path_parameters, cases[0].body) == ({"userId": "42"}, {"owner": {"id": "owner-7"}})
@@ -1372,7 +1372,7 @@ def test_coverage_pool_falls_back_when_pinning_breaks_unique_items(ctx):
 
 
 def test_coverage_pool_skips_oversized_values_echoed_in_responses(cli, ctx):
-    # Servers reject a URL carrying the echoed oversized value before the handler sees it.
+    # Servers reject a URL containing the echoed oversized value before the handler sees it.
     product = {"type": "object", "required": ["productId"], "properties": {"productId": {"type": "string"}}}
     app = ctx.openapi.make_flask_app(
         {

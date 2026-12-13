@@ -55,7 +55,7 @@ SKIP_FIELDS: dict[str, frozenset[str]] = {
 
 # Underscore-prefixed fields are skipped; these per-class fields are kept under their public names.
 EXPOSE_PRIVATE_FIELDS: dict[str, dict[str, str]] = {
-    # `auth_identity` names a WFC auth entry, not a credential; sanitized headers cannot tell who sent a request.
+    # `auth_identity` refers to a WFC auth entry, not a credential; sanitized headers cannot tell who sent a request.
     "Case": {"_meta": "meta", "_auth_identity": "auth_identity"},
 }
 
@@ -166,12 +166,12 @@ def serialize(obj: Any, *, sanitization: SanitizationConfig | None = None) -> An
             value = serialize(getattr(obj, field.name), sanitization=sanitization)
             if value is not None and value != {} and value != []:
                 dc_data[public_name] = value
-        # A recorded case carries the same credentials as the request sent from it.
+        # A recorded case contains the same credentials as the request sent from it.
         if sanitization is not None and cls_name == "Case":
             _sanitize_parameters(
                 dc_data.get("headers"), dc_data.get("cookies"), dc_data.get("query"), config=sanitization
             )
-        # Typed copies of the case's parameters carry the same credentials as the case itself.
+        # Typed copies of the case's parameters contain the same credentials as the case itself.
         if sanitization is not None and cls_name == "CaseMetadata":
             raw_containers = dc_data.get("raw_containers", {})
             _sanitize_parameters(

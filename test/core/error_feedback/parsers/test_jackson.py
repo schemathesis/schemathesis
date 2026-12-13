@@ -359,8 +359,8 @@ def test_jackson_parser_skips_non_dict_array_items(ctx, case_factory):
     assert [o.payload for o in obs] == [TypeMismatchPayload(type_name="java.time.LocalDate")]
 
 
-def test_jackson_parser_extracts_one_observation_per_carrier_key(ctx, case_factory):
-    # Each carrier key may hold its own Jackson error; each match emits one observation, in key order.
+def test_jackson_parser_extracts_one_observation_per_message_key(ctx, case_factory):
+    # Each message key may hold its own Jackson error; each match emits one observation, in key order.
     body = {
         "msg": _JACKSON_LOCAL_DATE,
         "detail": _JACKSON_UUID,

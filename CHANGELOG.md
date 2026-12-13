@@ -47,7 +47,7 @@
 - False "invalid link definitions" error for embedded `{$response.body}` or `{$request.body}` expressions.
 - Missing responses and reproduction commands for `ctx.send` requests in failure output, e.g. from `call_and_validate`.
 - `workers` written as a float, e.g. `2.0`, silently replaced by the automatic count.
-- False positive `positive_data_acceptance` when a link with `merge_body: false` supplies a body the schema rejects.
+- False positive `positive_data_acceptance` when a link with `merge_body: false` provides a body the schema rejects.
 - Missing repeated header values in HAR reports.
 - Fuzzing-phase negative cases for array and object parameters that a server reads as valid.
 - Spurious `Failed to generate test cases` error for some arrays combining `prefixItems` or `items` with `contains`.
@@ -68,7 +68,7 @@
 - Invalid coverage phase values for objects requiring a property whose schema is `not: {}`.
 - Raw traceback at load for operations or links with a non-string `operationId`.
 - `st replay` not re-running class-based custom checks, reporting them as unavailable.
-- False positive `positive_data_acceptance` in `st fuzz` when a link supplies values the schema rejects.
+- False positive `positive_data_acceptance` in `st fuzz` when a link provides values the schema rejects.
 - Link values with a literal `#` truncated or rejected as invalid link definitions.
 - Raw traceback for `request-retries` written as a float, e.g. `2.0`.
 - False positive `negative_data_rejection` in the coverage phase for numeric bounds and `multipleOf` beyond 2^53.

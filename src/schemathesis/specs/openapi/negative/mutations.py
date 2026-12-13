@@ -156,7 +156,7 @@ def _materialize_one(
 ) -> MutationTarget | None:
     """Replay one descriptor against `new_schema`; `None` when error feedback reshaped the schema off its walk.
 
-    `owned` names the bundle entries this case already copied for its own walks.
+    `owned` lists the bundle entries this case already copied for its own walks.
     """
     steps: list[PathStep] = []
     current: JsonSchemaObject = new_schema
@@ -281,7 +281,7 @@ def _absolutize(
     """Prefix a local mutation's path and schema pointer with the target's path from the root.
 
     The pointer restarts at each `$ref` target's location. Without an explicit `parameter`, the last `properties`
-    step names it, so messages read "parameter `X` in <location>".
+    step gives it, so messages read "parameter `X` in <location>".
     """
     body_path_prefix: ParameterPath = tuple(
         step.selector for step in target.path if step.keyword == "properties" and isinstance(step.selector, str)
@@ -517,7 +517,7 @@ class MutationContext:
             properties = new_schema.get("properties", {})
             for name, sub_schema in properties.items():
                 if not isinstance(sub_schema, dict):
-                    # A `false` header schema admits no value and stays that way; `true` becomes `{}`
+                    # A `false` header schema allows no value and stays that way; `true` becomes `{}`
                     if sub_schema is False:
                         continue
                     sub_schema = properties[name] = {}
@@ -535,8 +535,8 @@ class MutationContext:
             and (not isinstance(not_schema, dict) or "minItems" not in not_schema)
         ):
             new_schema.setdefault("minItems", 1)
-        # A barred `required` already rules the empty object out, and demanding a property on top of it
-        # asks a closed shape for a key it does not admit.
+        # A negated `required` already rules the empty object out, and requiring a property on top of it
+        # asks a closed object for a key it does not allow.
         if (
             "object" in get_type(new_schema)
             and new_schema.get("properties")
@@ -728,7 +728,7 @@ def _ensure_boolean_not_coercible(ctx: MutationContext, schema: Schema, old_type
     if new_type in ("integer", "number"):
         schema["not"] = {"enum": [0, 1]}
     elif new_type == "string":
-        # Spelled without `(?i)`: the `regex` format reads the ECMA-262 dialect, which has no inline flags.
+        # Written without `(?i)`: the `regex` format reads the ECMA-262 dialect, which has no inline flags.
         schema["not"] = {"pattern": r"^(?:[Tt][Rr][Uu][Ee]|[Ff][Aa][Ll][Ss][Ee]|0|1)$"}
 
 
@@ -806,7 +806,7 @@ def _accepts_every_string(schema: JsonValue) -> bool:
 
 
 def is_negatable_keyword(key: str, value: Any, *, location: ParameterLocation, allow_extra_parameters: bool) -> bool:
-    """Whether barring this keyword changes what reaches the server."""
+    """Whether negating this keyword changes what reaches the server."""
     if key == "required":
         return value != []
     if key in ANNOTATION_KEYWORDS or key == BUNDLE_STORAGE_KEY:
@@ -835,7 +835,7 @@ def is_negatable_keyword(key: str, value: Any, *, location: ParameterLocation, a
 def has_negatable_target(
     schema: Schema, *, location: ParameterLocation, allow_extra_parameters: bool, depth: int = 0
 ) -> bool:
-    """Whether any operator would find something to bar here or at a target nested below.
+    """Whether any operator would find something to negate here or at a target nested below.
 
     Mirrors the mutation walk: a parameter is ruled out only when both operators decline every reachable target.
     """
@@ -847,7 +847,7 @@ def has_negatable_target(
         return True
     applicable = {keyword for name in types for keyword in TYPE_SPECIFIC_KEYS.get(name, ())}
 
-    # Keywords of other types hold for any value of the declared ones, so barring them is unsatisfiable.
+    # Keywords of other types hold for any value of the declared ones, so negating them is unsatisfiable.
     def applies(keyword: str) -> bool:
         return keyword in applicable or keyword not in ALL_TYPE_SPECIFIC_KEYS
 
@@ -902,7 +902,7 @@ def negate_constraints(
             if key in candidates or enabled_keywords.is_enabled(key):
                 is_negated = True
                 negated_keys.append(key)
-                # Dropping `format` frees the draw to ignore it; barring it would need a schema for every value
+                # Dropping `format` frees the draw to ignore it; negating it would need a schema for every value
                 # outside the format, and none exists. The validator filter still decides what counts as invalid.
                 if key != "format":
                     negated = schema.setdefault("not", {})

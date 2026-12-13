@@ -272,11 +272,11 @@ def openapi_cases(
         operation=operation,
         app=operation.app,
     )
-    supplied = _supplied_parameters(headers, query, cookies, pool_draws)
+    provided = _provided_parameters(headers, query, cookies, pool_draws)
     log = feedback.auth_header_log if generation_mode.is_positive and operation.headers else None
     declared = [parameter.name for parameter in operation.headers] if log is not None else []
     before = {name: instance.headers.get(name) for name in declared}
-    auths.set_on_generated_case(instance, auth_context, auth_storage, supplied)
+    auths.set_on_generated_case(instance, auth_context, auth_storage, provided)
     if log is not None:
         # Auth may replace the container with a plain dict, so look names up case-insensitively.
         after = CaseInsensitiveDict(instance.headers)
@@ -394,7 +394,7 @@ def _draw_body_media_type(draw: st.DrawFn, operation: APIOperation, parameter: O
 
 
 def _prepare_urlencoded_form(value: Any) -> Any:
-    # Keep the per-property content types a form body carries.
+    # Keep the per-property content types a form body has.
     if isinstance(value, FormBodyWithContentTypes):
         return FormBodyWithContentTypes(body=prepare_urlencoded(value.body), content_types=value.content_types)
     return prepare_urlencoded(value)
@@ -424,7 +424,7 @@ def _describe_generation(
         and first_invalid_dictionary_draw is None
     ):
         return GenerationMode.POSITIVE, build_phase_data(phase, "Positive test case")
-    # Every negated container contributes; each mutation carries the location it was applied to.
+    # Every negated container contributes; each mutation records the location it was applied to.
     metadata = MutationMetadata(
         mutations=tuple(
             mutation
@@ -491,7 +491,7 @@ def _component_modes(
     }
 
 
-def _supplied_parameters(
+def _provided_parameters(
     headers: dict[str, Any] | None,
     query: dict[str, Any] | None,
     cookies: dict[str, Any] | None,
@@ -545,7 +545,7 @@ def _maybe_set_optional_body(
     if _body_required_per_feedback(operation, error_feedback):
         return strategy
     if not parameter.is_required and (
-        # An optional body whose schema admits no value can only be omitted.
+        # An optional body whose schema allows no value can only be omitted.
         strategy is EMPTY_STRATEGY
         or draw(st.floats(min_value=0.0, max_value=1.0, allow_infinity=False, allow_nan=False, allow_subnormal=False))
         < OPTIONAL_BODY_RATE
@@ -863,7 +863,7 @@ class ValueContainer:
 def _pin_content_type_header(
     operation: APIOperation, headers: dict[str, Any], explicit: dict[str, Any] | None, media_type: str
 ) -> dict[str, Any]:
-    """Point a generated `Content-Type` header parameter at the body media type when its schema admits it."""
+    """Point a generated `Content-Type` header parameter at the body media type when its schema accepts it."""
     explicit_names = {name.lower() for name in explicit or ()}
     validator_cls = operation.schema.adapter.jsonschema_validator_cls
     for parameter in operation.headers:
@@ -872,7 +872,7 @@ def _pin_content_type_header(
             name.lower() == "content-type"
             and name in headers
             and "content-type" not in explicit_names
-            and parameter.admits(media_type, validator_cls)
+            and parameter.accepts(media_type, validator_cls)
         ):
             return {**headers, name: media_type}
     return headers
@@ -991,9 +991,9 @@ def _draw_negated_locations(
         properties = cast(OpenApiParameterSet, operation.get_parameter_set(location)).schema["properties"]
         # Explicit values are sent as given, so a location they fully cover has nothing left to negate.
         # Only header names are case-insensitive.
-        fold = str.lower if location == ParameterLocation.HEADER else str
-        given = {fold(name) for name in explicit[location] or ()}
-        if not properties or {fold(name) for name in properties} <= given:
+        normalize_name = str.lower if location == ParameterLocation.HEADER else str
+        given = {normalize_name(name) for name in explicit[location] or ()}
+        if not properties or {normalize_name(name) for name in properties} <= given:
             continue
         if location == ParameterLocation.PATH and not can_negate_path_parameters(operation):
             continue
@@ -1141,10 +1141,10 @@ def _build_custom_formats_uncached(
                 return draw(header_values(**header_values_kwargs))
 
             custom_formats[HEADER_FORMAT] = header_strategy()
-    # Bearer tokens follow the header character set in force, so positive ones stay ASCII.
+    # Bearer tokens follow the header character set in use, so positive ones stay ASCII.
     custom_formats["_bearer_auth"] = custom_formats[HEADER_FORMAT].map("Bearer {}".format)
     custom_formats.update(get_header_format_strategies(mode, custom_formats[HEADER_FORMAT]))
-    # Pinned to the character set in force, since this map goes to callers that cannot supply one.
+    # Pinned to the character set in use, since this map goes to callers that cannot pass one.
     alphabet = Alphabet(allow_x00=generation_config.allow_x00, codec=generation_config.codec).as_strategy()
     for name, make_strategy in get_alphabet_format_strategies().items():
         custom_formats[name] = make_strategy(alphabet)
@@ -1297,7 +1297,7 @@ def _canonical_strategy(
 
 
 def _build_header_formats(generation_config: GenerationConfig, mode: GenerationMode) -> dict[str, st.SearchStrategy]:
-    """Header format generators without the plain header-value one, which no length or pattern keyword could steer."""
+    """Header format generators without the plain header-value one, which no length or pattern keyword could limit."""
     cache_key = (*_custom_formats_cache_key(generation_config, mode), "header")
     cached = custom_formats_cache.get(cache_key)
     if cached is not MISSING:
@@ -1313,7 +1313,7 @@ def _build_header_formats(generation_config: GenerationConfig, mode: GenerationM
 
 def _can_skip_header_filter(schema: dict[str, Any]) -> bool:
     # All headers should have a known format key in order to avoid the header filter.
-    # A header written as a boolean names no format, and claims either every value or none.
+    # A header schema written as a boolean has no format, and matches either every value or none.
     return all(
         isinstance(sub_schema, dict) and sub_schema.get("format") in PLAIN_HEADER_FORMATS
         for sub_schema in schema.get("properties", {}).values()

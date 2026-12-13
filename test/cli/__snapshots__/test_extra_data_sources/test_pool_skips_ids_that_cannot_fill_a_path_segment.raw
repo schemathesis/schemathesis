@@ -25,7 +25,7 @@ Missing test data: 1 operation repeatedly returned 404 Not Found, preventing tes
 
   - DELETE /clients/{clientId}
 
-💡 Add a link from GET /clients, or supply the identifiers it returns in your config file
+💡 Add a link from GET /clients, or provide the identifiers it returns in your config file
 
 =================================== SUMMARY ====================================
 

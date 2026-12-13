@@ -40,7 +40,7 @@ def execute(ctx: EngineContext, phase: Phase) -> EventGenerator:
         hook_failed = yield from analysis.analyze(ctx, phase)
     if specification.supports_feature(SpecificationFeature.AUTH_BOOTSTRAP) and not ctx.has_to_stop:
         payload.auth = yield from auth_bootstrap.bootstrap(ctx)
-    # Source requests run after sign-up, so they carry its credentials.
+    # Source requests run after sign-up, so they use its credentials.
     if not ctx.has_to_stop:
         payload.dictionaries = dictionary_loading.load_dictionaries(ctx)
         yield from dictionary_loading.load_errors(payload.dictionaries)

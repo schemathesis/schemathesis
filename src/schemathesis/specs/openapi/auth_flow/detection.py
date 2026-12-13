@@ -44,7 +44,7 @@ def _credential_body(operation: APIOperation) -> _Body | None:
 
 
 def _last_segment(path: str) -> str:
-    # The final literal segment names the action: `/auth/register` registers.
+    # The final literal segment is the action: `/auth/register` registers.
     segments = [segment for segment in path.split("/") if segment and not segment.startswith("{")]
     return segments[-1] if segments else ""
 
@@ -162,7 +162,7 @@ def detect_auth_flow(schema: OpenApiSchema) -> AuthFlowSpec | None:
     return None
 
 
-def has_supplied_auth(schema: OpenApiSchema, scheme: str) -> bool:
+def has_provided_auth(schema: OpenApiSchema, scheme: str) -> bool:
     """Whether the user already authenticates requests, so a sign-up flow is not needed."""
     config = schema.config
     if config.auth.all_openapi_schemes or config.auth_for() is not None:

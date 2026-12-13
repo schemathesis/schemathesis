@@ -61,7 +61,7 @@ def detect_outage(exc: Exception, case: Case, ctx: EngineContext, recorder: Scen
     """Whether the server went away; an error that only hit the already dead server stops the scenario at once."""
     outage = ctx.detect_server_outage(exc)
     if outage and ctx.server.is_after_outage(exc):
-        # A check's own request may be the refused one; the case itself was answered then.
+        # A check's own request may be the refused one; the case itself got a response then.
         if recorder.find_response(case_id=case.id) is None:
             recorder.forget_case(case_id=case.id)
         raise ServerWentAway from None

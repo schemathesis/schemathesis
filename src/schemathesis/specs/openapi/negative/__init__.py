@@ -75,7 +75,7 @@ def _random_non_json_bytes() -> st.SearchStrategy[bytes]:
 
 
 def wrap_filter_hook_for_generated_value(hook: Callable) -> Callable:
-    """Adapter so user-supplied filter hooks see plain values when negative-mode wraps them.
+    """Adapter so user-provided filter hooks see plain values when negative-mode wraps them.
 
     The result stays unwrapped: a `GeneratedValue` is always truthy.
     """
@@ -89,7 +89,7 @@ def wrap_filter_hook_for_generated_value(hook: Callable) -> Callable:
 
 
 def wrap_map_hook_for_generated_value(hook: Callable, *, prune_constants: bool = True) -> Callable:
-    """Adapter so user-supplied map hooks see plain values when negative-mode wraps them."""
+    """Adapter so user-provided map hooks see plain values when negative-mode wraps them."""
 
     def wrapper(value: Any) -> Any:
         if not isinstance(value, GeneratedValue):
@@ -103,7 +103,7 @@ def wrap_map_hook_for_generated_value(hook: Callable, *, prune_constants: bool =
 
 
 def wrap_flatmap_hook_for_generated_value(hook: Callable) -> Callable:
-    """Adapter so user-supplied flatmap hooks see plain values when negative-mode wraps them.
+    """Adapter so user-provided flatmap hooks see plain values when negative-mode wraps them.
 
     Each value the hook's strategy draws gets re-wrapped with the original metadata.
     """
@@ -118,7 +118,7 @@ def wrap_flatmap_hook_for_generated_value(hook: Callable) -> Callable:
 
 
 def wrap_before_generate_hook_for_generated_value(hook: Callable) -> Callable:
-    """Adapter so user-supplied `before_generate_*` hooks get a strategy of plain values, not `GeneratedValue` wrappers.
+    """Adapter so user-provided `before_generate_*` hooks get a strategy of plain values, not `GeneratedValue` wrappers.
 
     Each value the hook's strategy yields gets the metadata of the value it last drew from the original strategy.
     """
@@ -320,7 +320,7 @@ def negative_schema(
         def filter_values(value: Any, validator: jsonschema_rs.Validator) -> bool:
             return skip_validation_filter or contains_binary(value) or not validator.is_valid(value)
 
-    # Parameters reach the server as text, so a mutated one that spells an accepted value is not negative.
+    # Parameters reach the server as text, so a mutated one whose text is an accepted value is not negative.
     is_sent_as_text = location != ParameterLocation.BODY
     # A JSON sequence body is negative only if every way a server may read it is
     is_sent_as_sequence = location == ParameterLocation.BODY and is_json_sequence(media_type)
@@ -370,7 +370,7 @@ def negative_schema(
             if mutation.path and mutation.path[0] in value
         )
 
-    # Header names and values answer to the same character rules whoever asks for them.
+    # Header names and values follow the same character rules for every caller.
     alphabet = alphabet_for(location, generation_config)
     if location.is_in_header:
         custom_formats = {name: strategy for name, strategy in custom_formats.items() if name != HEADER_FORMAT}
@@ -446,7 +446,7 @@ def negative_schema(
         def is_visible_to_server(value: JsonValue, mutation: Mutation) -> bool:
             if not is_sent_as_text:
                 return True
-            # Missing required parameters come from the schema channel, which names them.
+            # Missing required parameters come from the schema channel, which lists them.
             if not mutation.path:
                 return False
             # An emptied path parameter leaves a URL of another operation.

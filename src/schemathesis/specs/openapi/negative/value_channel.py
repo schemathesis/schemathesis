@@ -31,7 +31,7 @@ FORMATS = ("uuid", "email", "date-time", "date")
 
 
 def has_value_targets(schema: JsonValue) -> bool:
-    """Whether any subschema carries a keyword the value channel can break; over-approximates."""
+    """Whether any subschema has a keyword the value channel can break; over-approximates."""
     if isinstance(schema, dict):
         if schema.get("format") in FORMATS or any(
             keyword in schema for keyword in (*STRING_KEYWORDS, *NUMBER_KEYWORDS, "required")
@@ -163,7 +163,7 @@ def collect_value_targets(
         properties_schema = schema.get("properties", {})
         if isinstance(properties_schema, dict):
             for name, prop_schema in properties_schema.items():
-                # Boolean property schemas carry no constraints
+                # Boolean property schemas have no constraints
                 if name in body and isinstance(prop_schema, dict):
                     targets.extend(
                         collect_value_targets(

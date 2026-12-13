@@ -32,7 +32,7 @@ class AuthBootstrapPayload:
 
 
 def bootstrap(ctx: EngineContext) -> Generator[EngineEvent, None, AuthBootstrapPayload]:
-    """Sign up and log in when the schema declares such a flow and the run supplies no credentials."""
+    """Sign up and log in when the schema declares such a flow and the run has no credentials."""
     try:
         flow = ctx.schema.auth_flow()
     except HookExecutionError:
@@ -40,7 +40,7 @@ def bootstrap(ctx: EngineContext) -> Generator[EngineEvent, None, AuthBootstrapP
         flow = None
     if flow is None:
         return AuthBootstrapPayload(spec=None, status=Status.SUCCESS)
-    if not ctx.schema.config.auth.auto_signup or flow.is_supplied():
+    if not ctx.schema.config.auth.auto_signup or flow.is_provided():
         return AuthBootstrapPayload(spec=flow.spec, status=Status.SKIP)
     suite = events.SuiteStarted(phase=PhaseName.SETUP)
     yield suite

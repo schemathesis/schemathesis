@@ -226,12 +226,12 @@ def _format_value(value: object) -> str:
     if isinstance(value, str):
         return f"'{value}'"
     if isinstance(value, (datetime.date, datetime.time)):
-        # TOML spells a zero UTC offset as `Z`
+        # TOML writes a zero UTC offset as `Z`
         text = value.isoformat()
         if text.endswith("+00:00"):
             return text.removesuffix("+00:00") + "Z"
         return text
-    # TOML spelling for non-string values, e.g. `true` rather than `True`.
+    # TOML text form for non-string values, e.g. `true` rather than `True`.
     return json.dumps(value, default=str)
 
 

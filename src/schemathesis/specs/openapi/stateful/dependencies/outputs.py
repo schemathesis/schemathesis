@@ -130,7 +130,7 @@ def _body_keyed_outputs(
     inputs: list[InputSlot],
     already_extracted: set[str],
 ) -> Iterator[OutputSlot]:
-    """Confirm the path resource on a 2xx `POST /sessions` whose body carries an identifier like `sessionId`.
+    """Confirm the path resource on a 2xx `POST /sessions` whose body contains an identifier like `sessionId`.
 
     Without it, the graph has no producer edge and consumers get layered before the creator.
     """

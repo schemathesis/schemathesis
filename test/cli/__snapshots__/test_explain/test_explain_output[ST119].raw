@@ -8,7 +8,7 @@ gRPC request the server's gRPC library failed to decode before any handler ran.
 
 Schemathesis sends requests that match the schema, so the server's message type
 is stricter than its descriptor, e.g. a custom `bytes` type with a fixed length.
-Declare the constraint, or validate in the handler and answer
+Declare the constraint, or validate in the handler and return
 `INVALID_ARGUMENT`. Recognized on Go, Node and synchronous Python servers; on
 others, the same failure is ST101.
 

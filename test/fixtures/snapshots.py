@@ -416,7 +416,7 @@ def _is_transient(line: str) -> bool:
 
 
 def _is_phase_header(line: str) -> bool:
-    # A finished phase can carry the same clock icon as the live progress lines.
+    # A finished phase can have the same clock icon as the live progress lines.
     return re.search(r" \(in \d+\.\d{2}s\)$", line.rstrip()) is not None
 
 
@@ -540,7 +540,7 @@ def normalize_connection_errors(data: str) -> str:
         .replace("WinError 10061", "Error NUM")
         .replace("WinError 10054", "Error NUM")
         .replace("Cannot connect to proxy.", "Unable to connect to proxy")
-        # gRPC on Windows names a connection closed by the server differently.
+        # gRPC on Windows describes a connection closed by the server differently.
         .replace("End of TCP stream", "Socket closed")
         # gRPC before 1.86 appends the certificate check state to a failed TLS handshake.
         .replace(": Invalid certificate verification context: OK", ": OK")

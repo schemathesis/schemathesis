@@ -233,7 +233,7 @@ class EngineErrorInfo:
         import requests
 
         if isinstance(self._error, requests.ConnectionError) and is_connection_refused(self._error):
-            # Nothing listened at the address; resets and proxy errors come from a server that did answer.
+            # Nothing listened at the address; resets and proxy errors come from a server that did respond.
             address = _refused_address(self._error, sanitization)
             target = "its base URL" if address is None else bold(f"`{address}`")
             if base_url_is_set:
@@ -315,7 +315,7 @@ def get_runtime_error_suggestion(error_type: RuntimeErrorKind, bold: Callable[[s
         RuntimeErrorKind.SCHEMA_INVALID_REGULAR_EXPRESSION: "Ensure your regex follows ECMA 262 (JavaScript) syntax.\n"
         "For guidance, visit: https://json-schema.org/understanding-json-schema/reference/regular_expressions",
         RuntimeErrorKind.SCHEMA_UNSUPPORTED_REGULAR_EXPRESSION: "The pattern is valid - values matching it are what "
-        "cannot be built.\nNarrow it, or supply examples for this operation.",
+        "cannot be built.\nNarrow it, or provide examples for this operation.",
         RuntimeErrorKind.HYPOTHESIS_HEALTH_CHECK_DATA_TOO_LARGE: _format_health_check_suggestion("data_too_large"),
         RuntimeErrorKind.HYPOTHESIS_HEALTH_CHECK_FILTER_TOO_MUCH: _format_health_check_suggestion("filter_too_much"),
         RuntimeErrorKind.HYPOTHESIS_HEALTH_CHECK_TOO_SLOW: _format_health_check_suggestion("too_slow"),
@@ -544,13 +544,13 @@ class UnhealthyAPIError(Exception):
 
 
 class UnresponsiveOperationError(Exception):
-    """Most requests to one operation time out while the rest of the API answers."""
+    """Most requests to one operation time out while the rest of the API responds."""
 
 
 def build_code_sample(
     case: Case, request: requests.PreparedRequest | requests.Request | None, transport_kwargs: TransportKwargs
 ) -> str:
-    """Curl command for a sent request; errors raised while reading the body carry no request."""
+    """Curl command for a sent request; errors raised while reading the body have no request."""
     if request is not None:
         headers = dict(request.headers)
     else:

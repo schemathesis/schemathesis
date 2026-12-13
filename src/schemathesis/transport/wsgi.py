@@ -181,7 +181,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             except Exception as exc:
                 if raise_app_exceptions:
                     raise
-                # A server would answer with an error; the application left that to its caller
+                # A server would respond with an error; the application left that to its caller
                 captured.exception = exc
                 response = wsgi.get_client(_internal_server_error).open(**data)
             elapsed = started_at.elapsed
@@ -306,7 +306,7 @@ def _to_werkzeug_parts(files: list | None, data: dict[str, Any] | None) -> dict[
             filename, content, *rest = part
             content_type = rest[0] if rest else None
         else:
-            # A bare value carries no filename of its own and is named after its field
+            # A bare value has no filename of its own and is named after its field
             filename, content, content_type = name, part, None
         if filename is None and content_type is None and not isinstance(content, (bytes, Binary)):
             parts.setdefault(name, []).append(content)

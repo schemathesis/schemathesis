@@ -510,7 +510,7 @@ For a query `{ someField }`, the request body becomes `{ someField someDependent
 
 **The hook never runs.** Check that `SCHEMATHESIS_HOOKS` names the module or file and that it imports without errors. Under pytest, the hooks must be in a `conftest.py` that pytest collects, or imported before the schema is loaded.
 
-**A `map_*` hook has no effect on some requests.** Those requests come from the coverage phase, which does not run `map_*`/`filter_*` component hooks, or carry values taken from schema examples, which component hooks never change in the examples phase. Use `before_call` or a `[parameters]` override for values that must apply there.
+**A `map_*` hook has no effect on some requests.** Those requests come from the coverage phase, which does not run `map_*`/`filter_*` component hooks, or contain values taken from schema examples, which component hooks never change in the examples phase. Use `before_call` or a `[parameters]` override for values that must apply there.
 
 ## What's Next
 

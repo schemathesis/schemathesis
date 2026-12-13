@@ -127,7 +127,7 @@ def test_host_header(base_url, expected_host, expected_port):
     assert f"'server': ['testserver', {expected_port}]" in body
 
 
-def test_caller_supplied_host_header_wins():
+def test_caller_provided_host_header_wins():
     body = ASGIClient(echo_scope_app).get("/x", headers={"Host": "example.com"}).text
     assert "(b'host', b'example.com')" in body
     assert "b'testserver'" not in body
@@ -662,7 +662,7 @@ def test_lifespan_state():
 
 
 @pytest.mark.hypothesis_nested
-def test_caller_supplied_session_is_used():
+def test_caller_provided_session_is_used():
     app = FastAPI()
 
     @app.get("/echo")

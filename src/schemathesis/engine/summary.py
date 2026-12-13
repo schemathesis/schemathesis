@@ -67,9 +67,9 @@ class WarningData:
     unsupported_field: dict[str, set[str]] = field(default_factory=dict)
     # Operations whose acceptance rate fell below the configured threshold.
     low_valid_rate: set[str] = field(default_factory=set)
-    # Operations answered mostly with `429 Too Many Requests`.
+    # Operations that responded mostly with `429 Too Many Requests`.
     rate_limited: set[str] = field(default_factory=set)
-    # Operations the server answered only with statuses saying it does not serve them.
+    # Operations the server responded to only with statuses saying it does not serve them.
     not_served: set[str] = field(default_factory=set)
     # Dictionary bindings whose entries mostly fail the bound parameter's schema.
     dictionary_mismatch: set[str] = field(default_factory=set)
@@ -79,7 +79,7 @@ class WarningData:
     stateful_exercised: set[str] = field(default_factory=set)
     # Operations some other operation links to; `None` until the run is over and an operation warned.
     linked_operations: set[str] | None = None
-    # Operations that appear to supply what each consuming one needs; `None` until an operation warns.
+    # Operations that appear to produce what each consuming one needs; `None` until an operation warns.
     resource_producers: dict[str, set[str]] | None = None
     # Warned operations that take no parameters and no body, so no value could have been varied.
     parameterless: set[str] = field(default_factory=set)
@@ -182,7 +182,7 @@ class TestCasesSummary:
 
 @dataclass(slots=True)
 class FailureGroup:
-    # `Failure` subclass name; the stable identifier to group and gate on.
+    # `Failure` subclass name; the stable identifier to group and filter on.
     type: str
     code: str
     title: str

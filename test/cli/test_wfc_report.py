@@ -275,7 +275,7 @@ def test_endpoint_ids_list_open_api_3_2_methods(ctx, cli, tmp_path, operation, m
     )
 
 
-def test_one_case_can_carry_several_faults(ctx, cli, tmp_path):
+def test_one_case_can_have_several_faults(ctx, cli, tmp_path):
     app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
 
     @app.route("/items")

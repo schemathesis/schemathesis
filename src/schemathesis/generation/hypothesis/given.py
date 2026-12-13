@@ -89,7 +89,7 @@ def given_proxy(*args: GivenInput, **kwargs: GivenInput) -> Callable[[Callable],
 
 
 def merge_given_args(func: Callable, args: tuple, kwargs: dict[str, Any]) -> dict[str, Any]:
-    """Fold positional `@schema.given` arguments into `kwargs`, mutating it in place."""
+    """Merge positional `@schema.given` arguments into `kwargs`, mutating it in place."""
     if args:
         argspec = getfullargspec(func)
         for name, strategy in zip(

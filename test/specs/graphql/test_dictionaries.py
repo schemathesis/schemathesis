@@ -503,7 +503,7 @@ def test_suggested_schemas_fill_arguments(ctx):
     assert len(set(bodies)) > 1 and all(re.search(r'title: "VC-[0-9]{2}"', body) for body in bodies)
 
 
-def test_suggested_schema_draws_carry_the_value_sent(ctx):
+def test_suggested_schema_draws_keep_the_value_sent(ctx):
     operation = load(ctx, {})["Query"]["bookByTitle"]
     always_suggest(operation, {"const": "Emma"}, parameter="Query.bookByTitle.title")
     cases = generate_many(operation.as_strategy(), 5)

@@ -3,7 +3,7 @@
 Every failure Schemathesis reports starts with a code, such as `ST101`. `st explain <code>` prints the same
 information in the terminal.
 
-In Python, `case.call_and_validate()` raises a `FailureGroup`, and each failure in its `exceptions` carries the
+In Python, `case.call_and_validate()` raises a `FailureGroup`, and each failure in its `exceptions` has the
 code as `failure.code`. Match on the code, which stays the same across releases, rather than on failure classes.
 Hooks like `filter_failure` receive one failure: annotate it as `schemathesis.errors.Failure`.
 To ignore `ST103` and fail on everything else:
@@ -212,7 +212,7 @@ A successful response must decode as the method's output message, and `grpc-stat
 
 `--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST111, ST114, ST115, ST116, ST118.
 
-### ST118 Response carries fields the schema does not declare {#st118}
+### ST118 Response has fields the schema does not declare {#st118}
 
 Reported by [`response_schema_conformance`](checks.md#response_schema_conformance).
 
@@ -228,7 +228,7 @@ Reported by [`not_a_server_error`](checks.md#not_a_server_error).
 
 gRPC request the server's gRPC library failed to decode before any handler ran.
 
-Schemathesis sends requests that match the schema, so the server's message type is stricter than its descriptor, e.g. a custom `bytes` type with a fixed length. Declare the constraint, or validate in the handler and answer `INVALID_ARGUMENT`. Recognized on Go, Node and synchronous Python servers; on others, the same failure is ST101.
+Schemathesis sends requests that match the schema, so the server's message type is stricter than its descriptor, e.g. a custom `bytes` type with a fixed length. Declare the constraint, or validate in the handler and return `INVALID_ARGUMENT`. Recognized on Go, Node and synchronous Python servers; on others, the same failure is ST101.
 
 `--exclude-checks not_a_server_error` turns it off, along with ST101, ST102, ST113, ST121.
 
@@ -269,7 +269,7 @@ Reported by [`positive_data_acceptance`](checks.md#positive_data_acceptance).
 
 Schema-valid request rejected.
 
-A `Hint:` line names undeclared properties the body carried. A rejection the schema can't express, such as an unknown id or a cross-field rule, can be allowed for the operation:
+A `Hint:` line names undeclared properties the body contained. A rejection the schema can't express, such as an unknown id or a cross-field rule, can be allowed for the operation:
 
 ```toml
 # schemathesis.toml
@@ -303,9 +303,9 @@ checks.missing_required_header.expected-statuses = ["400", "401", "403", "406", 
 
 Reported by [`unsupported_method`](checks.md#unsupported_method).
 
-Undeclared method answered with a status other than 405, or with 405 and no `Allow` header.
+Undeclared method got a status other than 405, or 405 with no `Allow` header.
 
-Servers and routers may answer before the app sees the request: Jetty sends `501` for `PATCH`, Express sends `404`. To stop probing such methods on a path, narrow the list of methods Schemathesis sends there, or set `phases.coverage.unexpected-methods` for the whole API:
+Servers and routers may respond before the app sees the request: Jetty sends `501` for `PATCH`, Express sends `404`. To stop probing such methods on a path, narrow the list of methods Schemathesis sends there, or set `phases.coverage.unexpected-methods` for the whole API:
 
 ```toml
 # schemathesis.toml
@@ -364,7 +364,7 @@ DELETE  /items/7   204
 GET     /items/7   200  {"id": 7}
 ```
 
-A soft delete that keeps records readable should answer the deleted path with `404` or `410`.
+A soft delete that keeps records readable should respond to the deleted path with `404` or `410`.
 
 `--exclude-checks use_after_free` turns it off.
 
@@ -391,7 +391,7 @@ Reported by [`ignored_auth`](checks.md#ignored_auth).
 
 Request with missing or invalid credentials accepted on an operation that requires authentication.
 
-After a `2xx`, Schemathesis resends the request without credentials and with invalid ones. A public operation needs `security: []` in the schema. For gRPC, a successful call that carried `authorization` metadata is resent without it and must fail with `UNAUTHENTICATED` or `PERMISSION_DENIED`.
+After a `2xx`, Schemathesis resends the request without credentials and with invalid ones. A public operation needs `security: []` in the schema. For gRPC, a successful call that included `authorization` metadata is resent without it and must fail with `UNAUTHENTICATED` or `PERMISSION_DENIED`.
 
 `--exclude-checks ignored_auth` turns it off.
 
@@ -407,7 +407,7 @@ GET  /orders/1   as alice   200  {"id": 1, "item": "book"}
 GET  /orders/1   as bob     200  {"id": 1, "item": "book"}
 ```
 
-Check that the caller owns the object, and answer `403` or `404` otherwise. An object shared by design, such as a team resource, can be skipped for that operation:
+Check that the caller owns the object, and return `403` or `404` otherwise. An object shared by design, such as a team resource, can be skipped for that operation:
 
 ```toml
 # schemathesis.toml

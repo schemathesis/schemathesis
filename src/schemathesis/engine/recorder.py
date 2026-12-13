@@ -153,7 +153,7 @@ class ScenarioRecorder:
         request = Request.from_prepared_request(response.request)
         case = self.cases[case_id].value
         schema = case.operation.schema
-        # Judged here, while the run can still report a failing `classify_call_outcome` hook as a case error.
+        # Classified here, while the run can still report a failing `classify_call_outcome` hook as a case error.
         call_outcome = schema.classify_call_outcome(case, response)
         status_code = schema.response_status_code(response)
         limit = self.max_recorded_payload_size
@@ -168,7 +168,7 @@ class ScenarioRecorder:
         self.interactions[case_id] = Interaction(request=Request.from_prepared_request(request), response=None)
 
     def record_network_error(self, *, case_id: str, error: requests.RequestException) -> None:
-        """Record the request of a call that failed with a network-level error, if it carries one."""
+        """Record the request of a call that failed with a network-level error, if it has one."""
         import requests
 
         if isinstance(error.request, requests.Request):
@@ -185,7 +185,7 @@ class ScenarioRecorder:
         ]
 
     def has_responses(self) -> bool:
-        """Whether the server answered anything at all in this scenario."""
+        """Whether the server responded at all in this scenario."""
         return any(interaction.response is not None for interaction in self.interactions.values())
 
     def forget_case(self, *, case_id: str) -> None:

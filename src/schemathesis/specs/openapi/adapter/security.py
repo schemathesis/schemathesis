@@ -60,7 +60,7 @@ def _matches_security_parameter(
     """Whether the scheme `definition` sets this parameter."""
     ty = definition.get("type")
 
-    # Swagger 2.0 spells HTTP Basic as its own `basic` type.
+    # Swagger 2.0 writes HTTP Basic as its own `basic` type.
     if ty in ("http", "basic"):
         return param_name == "Authorization" and param_location == ParameterLocation.HEADER
 
@@ -336,7 +336,7 @@ def _iter_security_parameters_v3(
 
 
 def iter_bearer_token_parameters(operation: APIOperation) -> Iterator[SecurityParameter]:
-    """`Authorization` headers carrying the access tokens of the operation's OAuth 2 and OpenID Connect schemes."""
+    """`Authorization` headers containing the access tokens of the operation's OAuth 2 and OpenID Connect schemes."""
     raw_schema = operation.schema.raw_schema
     defined = operation.schema.security.security_definitions
     unconditional = get_unconditional_security_schemes(raw_schema, operation.definition.raw)
@@ -398,7 +398,7 @@ def get_security_requirements(schema: Mapping[str, Any], operation: Mapping[str,
 
 
 def get_unconditional_security_schemes(schema: Mapping[str, Any], operation: Mapping[str, Any]) -> set[str]:
-    """Schemes every alternative demands. Alternatives are OR-ed, so the rest are individually optional."""
+    """Schemes every alternative requires. Alternatives are OR-ed, so the rest are individually optional."""
     requirements = [set(requirement) for requirement in _iter_security_requirements(schema, operation)]
     if not requirements:
         return set()
@@ -467,7 +467,7 @@ class SecuritySchemes(Mapping[str, Mapping[str, Any]]):
         self._referenced: dict[str, Mapping[str, Any] | None] = {}
 
     def __getitem__(self, key: str) -> Mapping[str, Any]:
-        # A component name takes precedence over a URI reference spelled the same way
+        # A component name takes precedence over a URI reference written the same way
         definition = self._components.get(key)
         if definition is not None:
             return definition
@@ -481,7 +481,7 @@ class SecuritySchemes(Mapping[str, Mapping[str, Any]]):
     def _resolve(self, reference: str) -> Mapping[str, Any] | None:
         try:
             definition = maybe_resolve_with_resolver({"$ref": reference}, self._resolver)[1]
-        # A requirement key is arbitrary text: one that names no scheme is ignored, like an undefined name
+        # A requirement key is arbitrary text: one that refers to no scheme is ignored, like an undefined name
         except (SchemathesisError, ValueError):
             return None
         return definition if isinstance(definition.get("type"), str) else None

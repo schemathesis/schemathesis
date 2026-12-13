@@ -268,7 +268,7 @@ def test_spring_parser_recognizes_hibernate_range_message(ctx, case_factory):
         "email-valid-bare",
         "email-case-insensitive",
         "email-no-must-be-prefix",
-        "email-hyphenated-spelling",
+        "email-hyphenated-form",
         "email-bare-valid",
         "url",
         "uri",
@@ -566,8 +566,8 @@ def test_spring_parser_emits_path_location_when_field_is_a_path_parameter(ctx, c
     ]
 
 
-def test_spring_parser_scans_msg_carrier_for_existing_patterns(ctx, case_factory):
-    # Custom Spring envelopes carry the user-facing text in `msg` instead of `message`.
+def test_spring_parser_scans_msg_key_for_existing_patterns(ctx, case_factory):
+    # Custom Spring envelopes hold the user-facing text in `msg` instead of `message`.
     body = {
         "msg": "Required Integer parameter 'page' is not present",
         "throwable": None,

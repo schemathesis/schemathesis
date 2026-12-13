@@ -429,7 +429,7 @@ def test_call_without_base_url_error_message(ctx, method, servers, suggestion, p
         "so Schemathesis knows where to send the data.\n"
         f"{suggestion}"
         f"You can also pass `base_url` to `Case.{method}`.\n"
-        "If you use the ASGI integration, please supply your test client as the `session` argument to `call`.\n"
+        "If you use the ASGI integration, please provide your test client as the `session` argument to `call`.\n"
         f"URL: {path}"
     )
 
@@ -964,7 +964,7 @@ def test_call_sends_undeclared_container_cookies_as_json(ctx, echo_app, transpor
     ("value", "expected"), [(True, "true"), (False, "false"), (42, "42")], ids=["true", "false", "integer"]
 )
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])
-def test_configured_scalar_parameters_use_json_spelling(ctx, transport, value, expected):
+def test_configured_scalar_parameters_use_json_text(ctx, transport, value, expected):
     app = ctx.openapi.make_flask_app(
         {
             "/items/{id}": {

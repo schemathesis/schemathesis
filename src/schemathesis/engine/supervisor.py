@@ -13,8 +13,8 @@ if TYPE_CHECKING:
     from schemathesis.core.transport import Response
     from schemathesis.generation.case import Case
 
-# Fires only on operations that 405, or answer that they are not served, from the first call; any other response
-# cancels the streak permanently. High enough to ride out noisy early-response orderings.
+# Fires only on operations that respond with 405, or say that they are not served, from the first call; any other
+# response cancels the streak permanently. High enough to tolerate noisy early-response orderings.
 METHOD_NOT_ALLOWED_THRESHOLD = 10
 
 
@@ -64,7 +64,7 @@ class Supervisor:
         self._lock = threading.Lock()
 
     def observe(self, case: Case, response: Response, *, cache_writer: CacheWriter | None) -> None:
-        """Record a response for the case's operation, judging 405s against its documented responses.
+        """Record a response for the case's operation, checking 405s against its documented responses.
 
         The schema decides which other responses say the server does not serve the operation at all.
         """

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 # Below this many observations, the success/failure ratio is too noisy to act on.
 MIN_SAMPLES = 3
 DEFAULT_USE_PROBABILITY = 1.0
-# Floor so a recovered operation can re-enter the schedule.
+# Minimum probability so a recovered operation can re-enter the schedule.
 MIN_USE_PROBABILITY = 0.05
 TIGHTEN_AFTER_FAILURES = 2
 TIGHTENED_TIMEOUT_SECONDS = 1.0
@@ -22,7 +22,7 @@ PHASE_FATAL_WINDOW_SECONDS = 30.0
 class OperationHealth:
     completed: int = 0
     transport_failures: int = 0
-    # Slowest answered request, in seconds; `None` until a request with known duration is answered.
+    # Slowest request that got a response, in seconds; `None` until a request with known duration gets one.
     slowest_completion: float | None = None
     first_failure_time: float | None = None
     unresponsive: bool = False
@@ -36,7 +36,7 @@ class OperationHealth:
 
 
 class HealthState:
-    """Per-operation answers and transport failures, shared by every phase.
+    """Per-operation responses and transport failures, shared by every phase.
 
     Writes take the lock; scheduler reads skip it and may see stale, never torn, state.
     """
@@ -91,13 +91,13 @@ class HealthState:
         health = self.operations.get(operation_label)
         if health is None or health.transport_failures < TIGHTEN_AFTER_FAILURES:
             return None
-        # Once an operation keeps hanging, wait only as long as its answers ever took; hanging inputs stay cheap.
+        # Once an operation keeps hanging, wait only as long as its responses ever took; hanging inputs stay cheap.
         if health.slowest_completion is not None:
             return max(TIGHTENED_TIMEOUT_SECONDS, ADAPTIVE_TIMEOUT_MULTIPLIER * health.slowest_completion)
         return TIGHTENED_TIMEOUT_SECONDS
 
     def mark_unresponsive(self, operation_label: str) -> bool:
-        """Flag an operation whose requests mostly hang while the API keeps answering; `True` only the first time."""
+        """Flag an operation whose requests mostly hang while the API keeps responding; `True` only the first time."""
         with self._lock:
             health = self.operations.get(operation_label)
             if health is None or health.unresponsive or health.first_failure_time is None:
@@ -122,7 +122,7 @@ class HealthState:
             self._recent_failures.popleft()
 
     def abort_reason(self, *, now: float) -> str | None:
-        """Why the API counts as no longer responding, or `None` while it still answers something."""
+        """Why the API counts as no longer responding, or `None` while it still responds."""
         with self._lock:
             silent_since = self._last_answer_time if self._last_answer_time is not None else self._first_failure_time
             if silent_since is None or now - silent_since < PHASE_FATAL_WINDOW_SECONDS:
@@ -137,7 +137,7 @@ class HealthState:
                 count, _ = per_operation.get(label, (0, failed_at))
                 per_operation[label] = (count + 1, failed_at)
         lines = [
-            f"API stopped responding: no answers for {silence:.1f}s, "
+            f"API stopped responding: no responses for {silence:.1f}s, "
             f"{failures} requests failed in the last {PHASE_FATAL_WINDOW_SECONDS:.0f}s"
         ]
         for label, (count, failed_at) in per_operation.items():

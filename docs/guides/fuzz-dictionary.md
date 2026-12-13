@@ -6,7 +6,7 @@ Entries are plain values in TOML or a text file, so a list exported from your da
 
 Dictionary entries are filtered by the active generation mode: positive mode samples only schema-valid entries, negative mode samples only schema-violating ones. If a binding has no eligible entries for the active mode, that parameter falls back to normal schema-derived generation.
 
-Dictionaries apply in the **fuzzing** and **stateful** phases. In the **coverage** phase, a dictionary bound to a specific parameter or body field under `[parameters]` supplies its first valid entry. The examples phase sends schema examples only. To force one value in every phase, use a [parameter override](../reference/configuration.md#parameter-overrides) (`"path.user_id" = 42`).
+Dictionaries apply in the **fuzzing** and **stateful** phases. In the **coverage** phase, a dictionary bound to a specific parameter or body field under `[parameters]` provides its first valid entry. The examples phase sends schema examples only. To force one value in every phase, use a [parameter override](../reference/configuration.md#parameter-overrides) (`"path.user_id" = 42`).
 
 ## Probe a Wordlist Against Every String Parameter
 
@@ -70,7 +70,7 @@ parameters = { "query.limit" = 100 }
 "path.user_id" = { dictionary = "users" }
 ```
 
-Before testing starts, `st run` and `st fuzz` send one `GET /users?limit=100` request and collect every value at `pointer`, a JSON Pointer into the response body where `*` matches each item of an array. The request carries your headers and configured auth, and Schemathesis calls the operation even when filters exclude it from testing. Keys in `parameters` start with `path.`, `query.`, `header.` or `cookie.`; every path parameter of the source operation needs a value.
+Before testing starts, `st run` and `st fuzz` send one `GET /users?limit=100` request and collect every value at `pointer`, a JSON Pointer into the response body where `*` matches each item of an array. The request includes your headers and configured auth, and Schemathesis calls the operation even when filters exclude it from testing. Keys in `parameters` start with `path.`, `query.`, `header.` or `cookie.`; every path parameter of the source operation needs a value.
 
 Fetched values take the type of the parameter or body field they fill, so an integer ID `42` reaches a `type: string` path parameter as `"42"`. Strings and numbers count as values; objects, arrays, booleans and `null` do not.
 
@@ -219,7 +219,7 @@ values = ["sale", "featured", "archived"]
 
 Type-wide bindings (`[generation.dictionaries] string = ...`) apply to GraphQL arguments too.
 
-Limits: only `String`, `ID`, `Int` and `Float` arguments are filled - enums, `Boolean` and custom scalars are left alone. Substitution happens in positive mode only, and only for arguments the generated query already carries, so a binding on an omitted optional argument is a no-op.
+Limits: only `String`, `ID`, `Int` and `Float` arguments are filled - enums, `Boolean` and custom scalars are left alone. Substitution happens in positive mode only, and only for arguments the generated query already contains, so a binding on an omitted optional argument is a no-op.
 
 ## Apply Different Dictionaries Per Operation
 

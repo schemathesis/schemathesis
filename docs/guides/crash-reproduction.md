@@ -63,14 +63,14 @@ Removed 2 crash files (pass --keep to retain).
 
 The final line counts checks, not cases: each case above had two failing checks.
 
-Each case carries one of four outcomes:
+Each case has one of four outcomes:
 
 | Outcome | Meaning |
 |---------|---------|
 | `+ FIXED` | Every recorded check passed on three consecutive replays. The crash file is deleted unless you pass `--keep`. |
 | `x FAILED` | At least one recorded check still fails. Detailed under `FAILURES`. Kept. |
 | `? FLAKY` | A check passed on some replays and failed on others, so the failure is intermittent. Each check line shows how many replays passed. Detailed under `FAILURES`. Kept. |
-| `! ERROR` | The replay could not verify the case: the operation is gone from the schema, the request could not be sent, a credential masked in the crash file was not supplied, or the API rejected the replay's credentials. Kept. |
+| `! ERROR` | The replay could not verify the case: the operation is gone from the schema, the request could not be sent, a credential masked in the crash file was not provided, or the API rejected the replay's credentials. Kept. |
 
 A passing replay does not end the attempts: a case is only `FIXED` after three clean replays. One that fails right away stops after the first, so verifying a known-broken crash costs no extra requests.
 
@@ -140,7 +140,7 @@ uvx schemathesis replay --auth-wfc ./auth.yaml --auth-wfc-user admin
 
 Command-line credentials take precedence over the config file.
 
-Without the right credentials, a case is never reported as fixed. If a masked value is not supplied and every check passes, the case shows as `! ERROR` with a note naming the missing value, and the crash file is kept:
+Without the right credentials, a case is never reported as fixed. If a masked value is not provided and every check passes, the case shows as `! ERROR` with a note naming the missing value, and the crash file is kept:
 
 ```
   ! ERROR  GET /protected
@@ -148,17 +148,17 @@ Without the right credentials, a case is never reported as fixed. If a masked va
     `Authorization` header was masked in the crash file; provide it via config, -H, --auth or an auth hook
 ```
 
-A replay the API rejects is never reported as fixed either. When a step gets `401` or `403` but the recorded request did not, for example because a token expired or `-H` carries a wrong one, the case shows as `! ERROR` and the crash file is kept:
+A replay the API rejects is never reported as fixed either. When a step gets `401` or `403` but the recorded request did not, for example because a token expired or `-H` sends a wrong one, the case shows as `! ERROR` and the crash file is kept:
 
 ```
   ! ERROR  GET /protected
 
-    replay was not authenticated: the API answered 401 where the recorded request got 500; check the credentials passed via config, -H, --auth or an auth hook
+    replay was not authenticated: the API responded with 401 where the recorded request got 500; check the credentials passed via config, -H, --auth or an auth hook
 ```
 
 In a stateful sequence the note names the step, such as `at step 1`. If another check still fails, the case stays `x FAILED` and each passing check shows a row such as `! not_a_server_error  replay was not authenticated (401)`. Crash files whose recorded response was itself `401` or `403` replay as usual, so authentication failures can still be verified as fixed.
 
-Masked values in path parameters or request bodies cannot be supplied. Schemathesis never deletes such crash files, even when the replay passes.
+Masked values in path parameters or request bodies cannot be provided. Schemathesis never deletes such crash files, even when the replay passes.
 
 ## Stateful sequences
 

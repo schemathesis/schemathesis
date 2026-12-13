@@ -301,7 +301,7 @@ def _variant_satisfies_paths(
 
 
 def _path_parameters_as_read(operation: APIOperation, case: Case) -> dict[str, Any]:
-    """The path parameters the request carried, in their declared types.
+    """The path parameters the request contained, in their declared types.
 
     Coverage sends them as text, e.g. `"2"`, which would never pair with a schema declaring an integer.
     """
@@ -751,7 +751,7 @@ class OpenApiExtraDataSource(ExtraDataSource):
                 identity=case.auth_identity,
                 query=case.query or {},
                 referenced=referenced_by(case),
-                # A response documented with a body names the returned resource; `default` usually documents errors.
+                # A response documented with a body refers to the returned resource; `default` usually documents errors.
                 documented_status=documented.status_code
                 if documented is not None
                 and documented.status_code != "default"

@@ -790,7 +790,7 @@ def test_replay_graphql_crash(cli, ctx, tmp_path):
     result = cli.main("replay", case_id, "--keep")
 
     assert (result.exit_code, "ERROR" in result.output, "1 failed" in result.output) == (1, False, True), result.output
-    # Replay names the case by the same operation label as the run.
+    # Replay labels the case with the same operation label as the run.
     assert (
         re.findall(r"^_+ (.+?) _+$", run.stdout, re.MULTILINE),
         re.findall(r"^_+ (.+?) _+$", result.stdout, re.MULTILINE),
@@ -1076,7 +1076,7 @@ def test_replay_links_resolve_against_recorded_parent_not_previous_step(cli, app
 
 
 def _items_app(ctx, app_runner):
-    # Every POST mints a new id, so ids recorded in a crash file never exist on a later replay.
+    # Every POST creates a new id, so ids recorded in a crash file never exist on a later replay.
     item_id = ctx.openapi.parameter("path", "item_id", {"type": "integer"})
     app = ctx.openapi.make_flask_app(
         {
@@ -1164,7 +1164,7 @@ def _items_chain(crash_factory, *, parent: int | None, request_headers: dict[str
 
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_replay_chain_reproduces_with_fresh_ids(cli, app_runner, ctx, tmp_path, crash_factory, snapshot_cli):
-    # The reproduce commands and step diffs must use the ids this replay minted, not the recorded ones.
+    # The reproduce commands and step diffs must use the ids this replay created, not the recorded ones.
     schema_url, base = _items_app(ctx, app_runner)
     crash_dir = crash_cache_dir(tmp_path)
     writer = CrashWriter(directory=crash_dir)
@@ -1742,7 +1742,7 @@ def test_replay_query_link_param_falls_back_to_recorded_when_unresolvable(
     ids=["parameter", "request-body"],
 )
 def test_replay_fixed_when_link_value_was_missing_from_recorded_response(cli, ctx, tmp_path, link):
-    # The run could not extract `extra` either, so the recorded step never carried a linked value to go stale.
+    # The run could not extract `extra` either, so the recorded step never had a linked value to go stale.
     status = {"code": 500}
     app = ctx.openapi.make_flask_app(
         {
@@ -2314,7 +2314,7 @@ def test_replay_invalid_credentials_options(cli, tmp_path, args, snapshot_cli):
     assert cli.main("replay", *args) == snapshot_cli
 
 
-def test_replay_names_every_masked_value_not_supplied(cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli):
+def test_replay_names_every_masked_value_not_provided(cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli):
     schema_url, base = _users_app(ctx, app_runner)
     crash_file = _write_crash(
         tmp_path,
@@ -2347,7 +2347,7 @@ def test_replay_names_every_masked_value_not_supplied(cli, app_runner, ctx, cras
     ],
     ids=["header", "cookie"],
 )
-def test_replay_removes_fixed_crash_once_masked_credentials_are_supplied(
+def test_replay_removes_fixed_crash_once_masked_credentials_are_provided(
     cli, app_runner, ctx, crash_factory, tmp_path, masked, header
 ):
     schema_url, base = _users_app(ctx, app_runner)
@@ -2600,7 +2600,7 @@ class TokenAuth:
 
 
 def test_replay_masked_credentials(cli, ctx, tmp_path, snapshot_cli):
-    # The API answers 500 only to the valid token; a missing or wrong one gets 401, which must not read as a fix.
+    # The API returns 500 only for the valid token; a missing or wrong one gets 401, which must not read as a fix.
     api = ctx.openapi.apps.under_declared_security(RespondWithStatus(500))
     cli.run(
         api.schema_url,

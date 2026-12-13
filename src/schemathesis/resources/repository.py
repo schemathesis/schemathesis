@@ -116,7 +116,7 @@ class ResourceRepository:
             self._origin_fields.setdefault(resource_name, set()).add(resource_field)
 
     def tracks_origin_of(self, operation_label: str) -> bool:
-        """Whether a response of this operation carries values told apart by origin."""
+        """Whether a response of this operation contains values told apart by origin."""
         return any(
             descriptor.resource_name in self._origin_fields
             for descriptor in self._descriptors_by_operation.get(operation_label, ())
@@ -313,7 +313,7 @@ class ResourceRepository:
         origin_only: bool = False,
     ) -> None:
         """Store an instance, capping instances per context and evicting the oldest context when full."""
-        # Delimited markers carry transport-only data; resource identifiers use the plain form.
+        # Delimited markers hold transport-only data; resource identifiers use the plain form.
         data = plain_str_values(data)
         data = {key: whole_float_as_integer(value) for key, value in data.items()}
         context = plain_str_values(context) if context else context

@@ -141,7 +141,7 @@ def _resolve_with_adapters(raw: object) -> tuple[set[str], str | None]:
 
     code = application_code(raw)
     if code is not None:
-        # Neither is known to be user code: a library view or library-built app would harvest its framework's internals.
+        # Neither is known to be user code: a library view or library-built app would collect its framework's internals.
         modules = {name for name in code.modules if _is_likely_user_package(name)}
         return resolve_modules(_expand_with_local_imports(modules), walk=False), code.framework
 

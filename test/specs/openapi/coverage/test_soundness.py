@@ -38,7 +38,7 @@ def _hinted(schema: st.SearchStrategy[dict]) -> st.SearchStrategy[dict]:
 
 
 def _string(draft4: bool) -> st.SearchStrategy[dict]:
-    # Draft 4 has no `uuid`, so the oracle cannot judge the format negatives coverage emits for it on purpose.
+    # Draft 4 has no `uuid`, so the oracle cannot check the format negatives coverage emits for it on purpose.
     formats = [f for f in FORMATS if not (draft4 and f == "uuid")]
     return st.fixed_dictionaries(
         {"type": st.just("string")},
@@ -134,14 +134,14 @@ def _mentions(value: object, key: str, expected: object) -> bool:
     return False
 
 
-# A large `minProperties` floor under constrained names takes minutes of unique-key search.
+# A large `minProperties` under constrained names takes minutes of unique-key search.
 def _is_out_of_scope(value: object) -> bool:
     if isinstance(value, dict):
-        floor = value.get("minProperties")
+        min_properties = value.get("minProperties")
         constrained_names = (
             "propertyNames" in value or "patternProperties" in value or value.get("additionalProperties") is False
         )
-        if isinstance(floor, int) and floor > MAX_DRAWN_ARRAY_ITEMS and constrained_names:
+        if isinstance(min_properties, int) and min_properties > MAX_DRAWN_ARRAY_ITEMS and constrained_names:
             return True
         return any(_is_out_of_scope(item) for item in value.values())
     if isinstance(value, list):
@@ -237,6 +237,6 @@ def test_generated_body_values_match_their_mode_from_metaschema(validator_cls, m
     ],
 )
 @pytest.mark.parametrize("mode", list(GenerationMode), ids=[mode.value for mode in GenerationMode])
-def test_all_of_with_keywords_judged_per_branch(validator_cls, schema, mode):
+def test_all_of_with_keywords_checked_per_branch(validator_cls, schema, mode):
     clear_all()
     assert_sound(schema, mode, validator_cls)

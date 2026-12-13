@@ -206,7 +206,7 @@ def test_one_slow_operation_does_not_abort_stateful_phase(ctx, cli):
     assert "Stateful" in result.stdout
 
 
-# Three linked operations hang while creating and listing users keep answering, so the API is alive.
+# Three linked operations hang while creating and listing users keep responding, so the API is alive.
 def test_operations_that_keep_hanging_are_dropped_while_others_respond(ctx, cli):
     hanging = ["/users/<int:user_id>", "/users/<user_id>"]
     api = ctx.openapi.apps.stateful_users(
@@ -226,7 +226,7 @@ def test_operations_that_keep_hanging_are_dropped_while_others_respond(ctx, cli)
     assert len(hanging_requests) < 100, len(hanging_requests)
 
 
-# Nothing answers, so the phase aborts once the API stays silent for a whole window, shrunk to keep the test short.
+# Nothing responds, so the phase aborts once the API stays silent for a whole window, shrunk to keep the test short.
 def test_phase_aborts_when_all_ops_fail_transport(ctx, cli, monkeypatch):
     monkeypatch.setattr("schemathesis.engine.health.PHASE_FATAL_WINDOW_SECONDS", 3.0)
     api = ctx.openapi.apps.stateful_users(Slowdown(seconds=2.0))

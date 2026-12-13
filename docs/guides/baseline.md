@@ -46,7 +46,7 @@ Once the file exists it changes only when you ask: a plain run reads it and noth
 
 ## Record the failures later runs find
 
-Data is generated at random, so a single run does not meet every failure your API has. Expect the next few runs to keep finding new ones, and fold each batch in with `--baseline-update`. `--continue-on-failure` gets you there faster, because a scenario otherwise stops at the first failure on each operation:
+Data is generated at random, so a single run does not find every failure your API has. Expect the next few runs to keep finding new ones, and add each batch with `--baseline-update`. `--continue-on-failure` gets you there faster, because a scenario otherwise stops at the first failure on each operation:
 
 ```bash
 uvx schemathesis run http://localhost:8000/openapi.json --continue-on-failure --baseline-update

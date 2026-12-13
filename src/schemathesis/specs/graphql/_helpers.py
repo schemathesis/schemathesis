@@ -61,7 +61,7 @@ def resource_type(type_: graphql.GraphQLNamedType) -> tuple[graphql.GraphQLNamed
     """The record type an operation returns and the selection path leading to it from the operation field.
 
     Relay connections reach their node through `edges { node }`; a mutation payload without an `id` of its own
-    reaches the record through its single field typed as an id-carrying object.
+    reaches the record through its single field typed as an object with an id.
     """
     node = relay_node_type(type_)
     if node is not None:

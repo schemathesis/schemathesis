@@ -379,7 +379,7 @@ class RunChecks:
 
     @classmethod
     def from_registry(cls, config: ChecksConfig) -> RunChecks:
-        # A configured section for an unknown name is a typo; CLI-selected checks carry no settings.
+        # A configured section for an unknown name is a typo; CLI-selected checks have no settings.
         registered = set(CHECKS.get_all_names())
         unknown = sorted(name for name in config.custom_kwargs if name not in registered)
         if unknown:
@@ -535,7 +535,7 @@ def _check_media_type_probe(
             status_code=status_code,
             message=(
                 f"`Accept: {value}` returned {status_code}, expected 406 Not Acceptable\n\n"
-                "Answer `Accept` values the operation cannot satisfy with 406, or ignore them"
+                "Respond with 406 to `Accept` values the operation cannot satisfy, or ignore them"
             ),
         )
     if scenario == CoverageScenario.MALFORMED_CONTENT_TYPE:

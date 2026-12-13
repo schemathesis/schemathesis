@@ -62,7 +62,7 @@ def _create_scheduler(
     operations = [item for item in operations if not isinstance(item, Ok) or item.ok().is_testable_in(phase.name)]
     if only is not None:
         operations = [item for item in operations if isinstance(item, Ok) and item.ok().label in only]
-    # Entries the schema could not produce never claim a share, so counting them shrinks every other one.
+    # Entries the schema could not produce never take a share, so counting them shrinks every other one.
     engine.start_unit_phase(total_operations=sum(1 for item in operations if isinstance(item, Ok)))
     return _order_operations(engine, phase, operations), len(operations)
 
@@ -178,14 +178,14 @@ def _consume_worker_events(
             if engine.is_interrupted:
                 raise KeyboardInterrupt
             yield event
-            _fold_event(engine, phase, event, progress)
+            _record_event(engine, phase, event, progress)
             # A reached failure limit stops at N by design. A spent budget has no cap to
             # keep, so let the workers wind down and hand over what they already produced.
             if engine.has_reached_the_failure_limit:
                 break
 
 
-def _fold_event(engine: EngineContext, phase: PhaseName, event: events.EngineEvent, progress: PhaseProgress) -> None:
+def _record_event(engine: EngineContext, phase: PhaseName, event: events.EngineEvent, progress: PhaseProgress) -> None:
     if isinstance(event, events.NonFatalError):
         progress.status = Status.ERROR
     if isinstance(event, events.ScenarioFinished):
@@ -199,7 +199,7 @@ def _fold_event(engine: EngineContext, phase: PhaseName, event: events.EngineEve
 def _record_scenario_outcome(
     engine: EngineContext, phase: PhaseName, event: events.ScenarioFinished, status: Status | None
 ) -> Status | None:
-    """Record a finished scenario's failures and observations, and fold its status into the suite status."""
+    """Record a finished scenario's failures and observations, and merge its status into the suite status."""
     if event.status != Status.SKIP and (status is None or status < event.status):
         status = event.status
     if event.status in (Status.ERROR, Status.FAILURE):

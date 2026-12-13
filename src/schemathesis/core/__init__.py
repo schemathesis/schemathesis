@@ -17,7 +17,7 @@ MAX_GENERATED_PATTERN_LENGTH = INTERNAL_BUFFER_SIZE // 4
 # Longest array still drawn element by element; a pattern-matched element spends budget per
 # character, so past this the draw stops being affordable.
 MAX_DRAWN_ARRAY_ITEMS = 64
-# Longest string worth building; specs spell "no real limit" as `Integer.MAX_VALUE`.
+# Longest string worth building; specs write "no real limit" as `Integer.MAX_VALUE`.
 MAX_STRING_LENGTH = 1024 * 1024
 DEFAULT_MAX_SCENARIO_STEPS = 6
 INJECTED_PATH_PARAMETER_KEY = "x-schemathesis-injected"
@@ -90,7 +90,7 @@ class SpecificationKind(enum.StrEnum):
     GRPC = "grpc"
 
 
-# Every kind needs an entry in both tables, so a new kind fails loudly instead of borrowing another's answers.
+# Every kind needs an entry in both tables, so a new kind fails loudly instead of using another kind's values.
 _DISPLAY_NAMES: dict[SpecificationKind, str] = {
     SpecificationKind.OPENAPI: "Open API",
     SpecificationKind.GRAPHQL: "GraphQL",

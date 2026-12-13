@@ -42,10 +42,10 @@ test.py::test_api[DELETE /users/{id}] PASSED
 | Feature | Under pytest |
 |---|---|
 | [Stateful phase](../guides/stateful-testing.md) | Not run by `@schema.parametrize()`; test sequences of operations with `schema.as_state_machine()` |
-| API capability probes | Not sent, so path parameters may carry backslashes or control characters that the server rejects before routing |
+| API capability probes | Not sent, so path parameters may contain backslashes or control characters that the server rejects before routing |
 | [Error feedback](adaptive-testing.md#what-gets-learned-from-where) | Cases follow the schema as written; rejected requests do not narrow later cases |
 | [Resource pool](adaptive-testing.md#reusing-response-data-across-operations) | IDs and other values are generated, never taken from earlier responses |
-| [Automatic sign-up](../guides/auth.md#automatic-sign-up) | Requests carry only the credentials you configure |
+| [Automatic sign-up](../guides/auth.md#automatic-sign-up) | Requests include only the credentials you configure |
 | [Auth inference](adaptive-testing.md#what-gets-learned-from-where) | Credentials for a security scheme go only to operations that declare it, even after a `401` or `403` |
 | Skipping operations that keep returning [`405`](../reference/warnings.md#method_not_allowed) | Tested in every phase like other operations |
 | [`baseline`](../guides/baseline.md) | Not read; every failure fails the test |

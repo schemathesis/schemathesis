@@ -260,7 +260,7 @@ def test_override_drops_stale_mutation_on_same_path(ctx):
             if mutation.path and mutation.path[:1] == ("sibling",):
                 saw_sibling_mutation = True
 
-    assert saw_sibling_mutation, "no sibling mutation seen in any case; absence-of-token-mutation could be vacuous"
+    assert saw_sibling_mutation, "no sibling mutation seen in any case; absence-of-token-mutation could pass trivially"
 
 
 @pytest.mark.hypothesis_nested

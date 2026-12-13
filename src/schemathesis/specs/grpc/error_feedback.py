@@ -113,7 +113,7 @@ def _field_violations(response: Response) -> Iterator[error_details_pb2.BadReque
                 unpacked = detail.Unpack(bad_request)
             except message.DecodeError:
                 continue
-            # Details of other types, including ones this client has no descriptors for, carry no field paths.
+            # Details of other types, including ones this client has no descriptors for, have no field paths.
             if unpacked:
                 yield from bad_request.field_violations
 

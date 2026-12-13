@@ -41,16 +41,16 @@ def test_group_rewrite_stays_within_the_original_language(pattern, min_length, m
     rewritten_schema = dict(schema)
     update_pattern_in_schema(rewritten_schema)
     original = jsonschema_rs.validator_for(schema, pattern_options=FANCY_REGEX_OPTIONS)
-    folded = jsonschema_rs.validator_for(rewritten_schema, pattern_options=FANCY_REGEX_OPTIONS)
+    rewritten = jsonschema_rs.validator_for(rewritten_schema, pattern_options=FANCY_REGEX_OPTIONS)
     value = data.draw(st.from_regex(rewritten_schema["pattern"], fullmatch=True, alphabet=st.characters(codec=None)))
     assert re.search(pattern, value), f"{value!r} does not match {pattern}"
-    assert not folded.is_valid(value) or original.is_valid(value), f"{value!r} under {rewritten_schema}"
+    assert not rewritten.is_valid(value) or original.is_valid(value), f"{value!r} under {rewritten_schema}"
     if alphabet is None:
         return
     for length in range(min_length, min(max_length, REWRITE_ENUMERATION_MAX_LENGTH) + 1):
         for letters in product(alphabet, repeat=length):
             text = "".join(letters)
-            assert original.is_valid(text) == folded.is_valid(text), f"{text!r} under {rewritten_schema}"
+            assert original.is_valid(text) == rewritten.is_valid(text), f"{text!r} under {rewritten_schema}"
 
 
 @pytest.mark.parametrize(
@@ -318,7 +318,7 @@ def test_pcre_class_syntax_is_translated_or_dropped(ctx, pattern, expected):
 
 
 def test_quantifier_rewrite_the_validator_cannot_compile_is_not_taken():
-    # Folding a bound this large into the pattern makes a quantifier the regex engine refuses; the
+    # Merging a bound this large into the pattern makes a quantifier the regex engine refuses; the
     # pattern and the bound both stay as they were.
     schema = {"type": "string", "pattern": "^.{1,}[0-9]$", "maxLength": 2147483647}
 
@@ -328,7 +328,7 @@ def test_quantifier_rewrite_the_validator_cannot_compile_is_not_taken():
 
 
 @pytest.mark.parametrize("length_keyword", ["minLength", "maxLength"], ids=["min", "max"])
-def test_huge_length_is_not_folded_into_pattern(ctx, length_keyword):
+def test_huge_length_is_not_merged_into_pattern(ctx, length_keyword):
     length = 9223372036854775807
     operation = ctx.openapi.load_operation(
         "GET /items",
@@ -446,7 +446,7 @@ def test_quantifier_rewrite_does_not_widen_enclosing_schema(ctx, body):
         ),
     ],
     ids=[
-        "leading-anchor-floor",
+        "leading-anchor-minimum",
         "leading-anchor-group",
         "trailing-anchor-group",
         "repeated-alternation",

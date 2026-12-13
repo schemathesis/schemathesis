@@ -28,7 +28,7 @@ HttpMethodSchema: TypeAlias = Literal["get", "post", "put", "patch", "delete", "
 HTTP_METHODS_SCHEMA: frozenset[HttpMethodSchema] = frozenset(get_args(HttpMethodSchema))
 # Methods that must not change server state.
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
-# Statuses for rejected credentials: gateways and frameworks whose first auth scheme has no challenge answer 403.
+# Statuses for rejected credentials: gateways and frameworks whose first auth scheme has no challenge respond with 403.
 AUTH_REJECTION_STATUSES = frozenset({401, 403})
 
 
@@ -117,7 +117,7 @@ class EventStreamBuffer:
     def __init__(self, max_events: int) -> None:
         self.content = bytearray()
         self.max_events = max_events
-        # Events that carry data; comments and metadata-only blocks are not events
+        # Events that contain data; comments and metadata-only blocks are not events
         self._events = 0
         self._end = 0
 
@@ -127,7 +127,7 @@ class EventStreamBuffer:
         for match in _EVENT_END_RE.finditer(self.content, self._end):
             block = self.content[self._end : match.start()]
             self._end = match.end()
-            if _carries_data(block.removeprefix(_UTF8_BOM)):
+            if _has_data_line(block.removeprefix(_UTF8_BOM)):
                 self._events += 1
                 if self._events >= self.max_events:
                     return True
@@ -139,7 +139,7 @@ class EventStreamBuffer:
         return bytes(self.content[: self._end])
 
 
-def _carries_data(block: bytes | bytearray) -> bool:
+def _has_data_line(block: bytes | bytearray) -> bool:
     return any(line == b"data" or line.startswith(b"data:") for line in _LINE_BREAK_RE.split(block))
 
 
@@ -268,7 +268,7 @@ def status_label(status_code: int, status_name: Callable[[int], str | None]) -> 
 
 
 class CallOutcome(enum.Enum):
-    """What an API did with a request carrying positive test data."""
+    """What an API did with a request containing positive test data."""
 
     ACCEPTED = "accepted"
     # Well-formed, but the addressed resource does not exist.
@@ -284,7 +284,7 @@ class CallOutcome(enum.Enum):
 
 
 def is_uninformative_status(status_code: int) -> bool:
-    """Whether a response status says nothing about the data the request carried.
+    """Whether a response status says nothing about the data the request sent.
 
     Auth failures, rate limiting and server errors depend on the sender, the request rate and server health.
     """
@@ -317,7 +317,7 @@ class Response:
     stream_cut_short: bool
     """Whether an event stream was read only up to `max-stream-events` or the request timeout."""
     _override: Override | None
-    # Whether the request carried credentials the caller passed as `auth` or `session.auth`.
+    # Whether the request sent credentials the caller passed as `auth` or `session.auth`.
     _explicit_auth: bool
     # Turns `content` into display text for failure output, for bodies that are not text.
     render_content: Callable[[bytes], str | None] | None
@@ -471,7 +471,7 @@ class Response:
 
         request = requests.Request(
             method=response.request.method,
-            # The URL already carries the query string.
+            # The URL already contains the query string.
             url=str(response.request.url),
             headers=dict(response.request.headers),
             data=response.request.content,
@@ -503,7 +503,7 @@ class Response:
         encoding = response.mimetype_params.get("charset", getattr(response, "charset", "utf-8"))
         request = requests.Request(
             method=response.request.method,
-            # The URL already carries the query string.
+            # The URL already contains the query string.
             url=str(response.request.url),
             headers=dict(response.request.headers),
             # Request body is not available

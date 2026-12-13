@@ -43,7 +43,7 @@ INTEGER_BOUNDS: Final[Mapping[int, tuple[int, int]]] = {
     FieldDescriptor.TYPE_UINT64: (0, 2**64 - 1),
     FieldDescriptor.TYPE_FIXED64: (0, 2**64 - 1),
 }
-# Map keys travel as JSON strings; these patterns admit a subset of each key type that always fits its range.
+# Map keys travel as JSON strings; these patterns allow a subset of each key type that always fits its range.
 MAP_KEYS: Final[Mapping[int, JsonSchemaObject]] = {
     FieldDescriptor.TYPE_INT32: {"pattern": "^(0|-?[1-9][0-9]{0,8})$"},
     FieldDescriptor.TYPE_SINT32: {"pattern": "^(0|-?[1-9][0-9]{0,8})$"},
@@ -150,7 +150,7 @@ class _Converter:
                 # A list or a map of skipped values stays empty, which is the same as leaving it out.
                 continue
             if property_schema is None and present:
-                # An empty value is the only one a skipped field can carry, and a required field needs one.
+                # An empty value is the only one a skipped field can hold, and a required field needs one.
                 property_schema = deepclone(EMPTY_OBJECT)
             if property_schema is not None:
                 if member.name in message_oneof_members:
@@ -303,7 +303,7 @@ NUMERIC_RULES: Final = frozenset(
         "double",
     }
 )
-# Well-known string formats in the validation rules and the values they admit.
+# Well-known string formats in the validation rules and the values they allow.
 STRING_FORMATS: Final[Mapping[str, JsonSchemaObject]] = {
     "email": {"format": "email"},
     "hostname": {"format": "hostname"},
@@ -350,7 +350,7 @@ BASE64_ENDINGS: Final = ("", f"{BASE64_CHARACTER}[AQgw]==", f"{BASE64_CHARACTER}
 
 
 def _forces_presence(field: FieldDescriptor, constraints: FieldConstraints) -> bool:
-    # Without presence, an omitted field carries its zero value, and the rules check it too.
+    # Without presence, an omitted field has its zero value, and the rules check it too.
     return constraints.required or (
         constraints.kind is not None and not constraints.ignore_empty and not field.has_presence
     )
@@ -476,7 +476,7 @@ def _range(schema: JsonSchemaObject, rules: dict[str, RuleValue]) -> None:
 
 
 def _outside_range(rules: dict[str, RuleValue]) -> tuple[tuple[float, str], tuple[float, str]] | None:
-    """Lower and upper bounds when the upper one lies below the lower one, which admits the values outside them."""
+    """Lower and upper bounds when the upper one lies below the lower one, which allows the values outside them."""
     lower = _bound(rules, "gt", "exclusiveMinimum", "gte", "minimum")
     upper = _bound(rules, "lt", "exclusiveMaximum", "lte", "maximum")
     if lower is not None and upper is not None and upper[0] < lower[0]:
@@ -541,7 +541,7 @@ def _integer_choices(bounds: tuple[int, int], rules: dict[str, RuleValue]) -> li
 
 
 def _base64_values(rules: dict[str, RuleValue]) -> dict[str, RuleValue]:
-    """`const`, `in` and `not_in` byte values as the base64 text that carries them."""
+    """`const`, `in` and `not_in` byte values as the base64 text that encodes them."""
     encoded: dict[str, RuleValue] = {}
     for name in ("const", "in", "not_in"):
         value = rules.get(name)
@@ -659,7 +659,7 @@ def _literal(text: str) -> str:
 def _re2_pattern(pattern: str) -> str:
     """An RE2 `pattern` in the syntax of JSON Schema patterns; anything without a translation stays as written."""
     branches, end = _re2_branches(pattern, 0)
-    # A stray closing parenthesis keeps the pattern invalid, so the error still names it.
+    # A stray closing parenthesis keeps the pattern invalid, so the error still mentions it.
     return "|".join(branches) + pattern[end:]
 
 
@@ -704,7 +704,7 @@ def _re2_atom(pattern: str, index: int) -> tuple[str, int]:
 
 
 def _re2_class(pattern: str, index: int) -> tuple[str, int]:
-    r"""The character class opening at `index`, with POSIX classes and `\s` spelled out, and the index after it."""
+    r"""The character class opening at `index`, with POSIX classes and `\s` written out, and the index after it."""
     negated = pattern.startswith("[^", index)
     index += 2 if negated else 1
     members: list[str] = []
@@ -806,7 +806,7 @@ def message_to_json(message: Message, pool: DescriptorPool) -> JsonValue:
         if item_type is None or field.is_extension:
             continue
         if entry is not None:
-            # JSON spells boolean map keys in lowercase.
+            # JSON writes boolean map keys in lowercase.
             nested[field.json_name] = {
                 str(key).lower() if isinstance(key, bool) else str(key): message_to_json(item, pool)
                 for key, item in value.items()

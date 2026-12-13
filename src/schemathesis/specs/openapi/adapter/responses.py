@@ -341,7 +341,7 @@ class OpenApiResponse:
         return self.adapter.iter_response_examples(self.definition, self.status_code)
 
     def iter_links(self) -> Iterator[tuple[str, Mapping[str, Any]]]:
-        # Links inferred after this response was built land in the source only
+        # Links inferred after this response was built are added to the source only
         links = self.source.get(self.adapter.links_keyword)
         if links is None:
             return
@@ -454,7 +454,7 @@ def _iter_resolved_responses(
     if not isinstance(definition, dict):
         raise InvalidSchema("`responses` must be an object")
     for key, response in definition.items():
-        # A vendor extension key inside `responses` may carry any JSON value.
+        # A vendor extension key inside `responses` may hold any JSON value.
         if not isinstance(response, dict):
             continue
         status_code = str(key)
@@ -753,7 +753,7 @@ class OpenApiResponseHeader:
     def unvalidatable(
         cls, name: str, resolver: Resolver, scope: str, adapter: ResponseAdapter, reference: str
     ) -> OpenApiResponseHeader:
-        """A header whose own definition names a component the document does not define."""
+        """A header whose own definition refers to a component the document does not define."""
         instance = cls(name=name, definition={}, resolver=resolver, scope=scope, adapter=adapter)
         instance._unresolvable = reference
         return instance
@@ -786,7 +786,7 @@ class OpenApiResponseHeader:
 
     @property
     def unresolvable_reference(self) -> str | None:
-        """The reference that leaves this header unvalidatable, if its schema names a missing component."""
+        """The reference that leaves this header unvalidatable, if its schema refers to a missing component."""
         self._get_bundle()
         return self._unresolvable
 

@@ -93,7 +93,7 @@ class ReplayOutcome:
     sent_responses: list[LabeledResponse] = field(default_factory=list)
     # Commands reproducing the requests this replay sent; empty when it stopped before the terminal step.
     code_sample: str = ""
-    unsupplied_masked: list[tuple[ParameterLocation, str]] = field(default_factory=list)
+    unreplaced_masked: list[tuple[ParameterLocation, str]] = field(default_factory=list)
     rejected: RejectedStep | None = None
 
 
@@ -171,7 +171,7 @@ def _replay_with_retries(
 
 
 def _unverified_without_recorded_values(outcome: ReplayOutcome, *, unrestorable: bool) -> ReplayOutcome:
-    """A pass without the values the recorded request carried, or with stale linked values, never counts as fixed."""
+    """A pass without the values the recorded request contained, or with stale linked values, never counts as fixed."""
     stale = next(
         (
             (number, value.name)
@@ -181,9 +181,9 @@ def _unverified_without_recorded_values(outcome: ReplayOutcome, *, unrestorable:
         ),
         None,
     )
-    if outcome.unsupplied_masked:
-        message = _missing_credentials_message(outcome.unsupplied_masked)
-        note = f"{_masked_names(outcome.unsupplied_masked)} masked in the crash file"
+    if outcome.unreplaced_masked:
+        message = _missing_credentials_message(outcome.unreplaced_masked)
+        note = f"{_masked_names(outcome.unreplaced_masked)} masked in the crash file"
     elif outcome.rejected is not None:
         message = _rejected_credentials_message(outcome.rejected, steps=len(outcome.step_outcomes))
         note = f"replay was not authenticated ({outcome.rejected.status})"
@@ -272,7 +272,7 @@ def _replay_sequence(
     terminal_response: Response | None = None
     replacement = schema.config.output.sanitization.replacement
     # Masked values no credential source replaced, so the replay sent the placeholder instead.
-    unsupplied: list[tuple[ParameterLocation, str]] = []
+    unreplaced: list[tuple[ParameterLocation, str]] = []
     # The first step the API rejected for authentication where the recorded request was accepted.
     rejected: RejectedStep | None = None
 
@@ -358,8 +358,8 @@ def _replay_sequence(
             )
 
         for parameter in _masked_parameters(step, replacement):
-            if parameter not in unsupplied and _sent_value(response.request, *parameter) in (None, replacement):
-                unsupplied.append(parameter)
+            if parameter not in unreplaced and _sent_value(response.request, *parameter) in (None, replacement):
+                unreplaced.append(parameter)
 
         parent_id = parent_output.case.id if parent_output is not None else None
         recorder.record_case(parent_id=parent_id, case=case)
@@ -415,7 +415,7 @@ def _replay_sequence(
         transport_response=terminal_response,
         sent_responses=sent_responses,
         code_sample="\n".join(curls),
-        unsupplied_masked=unsupplied,
+        unreplaced_masked=unreplaced,
         rejected=rejected,
     )
 
@@ -611,7 +611,7 @@ _STALE_HEADERS = frozenset({"content-length", "host", "transfer-encoding", "conn
 def _build_case(operation: APIOperation, step: CrashStep) -> Case:
     from schemathesis.generation.meta import CaseMetadata
 
-    # Wire headers carry user-supplied ones such as `-H`; the transport regenerates the rest.
+    # Wire headers include user-provided ones such as `-H`; the transport regenerates the rest.
     excluded = get_excluded_headers()
     case_header_names = {key.lower() for key in step.case_headers}
     headers = {
@@ -695,7 +695,7 @@ def _missing_credentials_message(missing: list[tuple[ParameterLocation, str]]) -
 def _rejected_credentials_message(rejected: RejectedStep, *, steps: int) -> str:
     location = f" at step {rejected.number}" if steps > 1 else ""
     return (
-        f"replay was not authenticated: the API answered {rejected.status}{location} "
+        f"replay was not authenticated: the API responded with {rejected.status}{location} "
         f"where the recorded request got {rejected.recorded_status}; "
         "check the credentials passed via config, -H, --auth or an auth hook"
     )

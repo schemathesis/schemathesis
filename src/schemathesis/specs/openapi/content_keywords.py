@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 
 class ContentSchemaViolation(Exception):
-    """A `contentSchema` failure, carried as `__cause__` so callers report it apart from event structure failures."""
+    """A `contentSchema` failure, attached as `__cause__` so callers report it apart from event structure failures."""
 
     def __init__(self, exc: jsonschema_rs.ValidationError, content_schema: dict[str, Any] | bool) -> None:
         self.original = exc

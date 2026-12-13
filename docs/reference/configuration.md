@@ -508,7 +508,7 @@ Rules:
     **Default**: `1048576`  
 
     Maximum size in bytes of a response body kept in reports. A larger body is recorded as a prefix, and the report
-    carries the size the server sent. Checks always run against the whole body. Set to `0` to record bodies in full.
+    contains the size the server sent. Checks always run against the whole body. Set to `0` to record bodies in full.
 
     ```toml
     [output.truncation]
@@ -1034,7 +1034,7 @@ The negative coverage phase also sends `Content-Type: multipart/form-data` witho
     extract_selector = "X-Auth-Token"
     ```
 
-    **Session cookie - form login answering with `Set-Cookie`:**
+    **Session cookie - form login responding with `Set-Cookie`:**
 
     ```toml
     [auth.dynamic.openapi.SessionCookie]
@@ -1555,7 +1555,7 @@ The following settings control how Schemathesis generates test data for your API
     **Type:** `Boolean`  
     **Default:** `true`  
 
-    Controls whether integer fields in JSON bodies are also sent as floats with a zero fractional part (`2.0`). JSON Schema counts `2.0` as an integer from Open API 3.1 on; set it to `false` when your API rejects that spelling on purpose, for example with strict parsing.
+    Controls whether integer fields in JSON bodies are also sent as floats with a zero fractional part (`2.0`). JSON Schema counts `2.0` as an integer from Open API 3.1 on; set it to `false` when your API rejects that form on purpose, for example with strict parsing.
 
     ```toml
     [generation]

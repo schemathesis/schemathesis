@@ -78,7 +78,7 @@ CANONICAL_NUMBER_SCHEMAS = [
     {"type": "number", "exclusiveMinimum": 0, "maximum": 1e-320},
     # Bounds outside the float range: only the representable part can be drawn.
     {"type": "number", "minimum": -(10**400), "maximum": 10**400},
-    # No float clears the minimum, leaving the integers above it.
+    # No float passes the minimum, leaving the integers above it.
     {"type": "number", "minimum": 10**400},
     # A fractional grid reaches past the float range.
     {"type": "number", "multipleOf": 0.3, "minimum": 10**308},
@@ -95,7 +95,7 @@ CANONICAL_NUMBER_SCHEMAS = [
 CANONICAL_INTEGER_SCHEMAS = [
     {"type": "integer", "minimum": 1, "maximum": 10},
     {"type": "integer", "multipleOf": 7, "minimum": 0, "maximum": 10**6},
-    # Two `multipleOf` values the canonicalizer cannot fold into one.
+    # Two `multipleOf` values the canonicalizer cannot merge into one.
     {"type": "number", "allOf": [{"multipleOf": 1e308}, {"multipleOf": 3e307}]},
 ]
 
@@ -116,7 +116,7 @@ CANONICAL_OBJECT_SCHEMAS = [
         ]
     },
     {"type": "object", "additionalProperties": {"type": "integer"}},
-    # The required key's value answers to `additionalProperties`.
+    # The required key's value must be valid against `additionalProperties`.
     {"type": "object", "required": ["a"], "additionalProperties": {"type": "string", "minLength": 2}},
     {
         "type": "object",
@@ -129,7 +129,7 @@ CANONICAL_OBJECT_SCHEMAS = [
     {"type": "object", "minProperties": 2},
     {"type": "object", "maxProperties": 2},
     {"type": "object", "minProperties": 2, "maxProperties": 2},
-    # A floor beyond the extra keys drawn by default.
+    # A `minProperties` beyond the extra keys drawn by default.
     {"type": "object", "minProperties": 8},
     {"type": "object", "properties": {"a": {"type": "integer"}, "b": {"type": "string"}}, "minProperties": 1},
     {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"], "maxProperties": 1},
@@ -204,26 +204,26 @@ CANONICAL_ARRAY_SCHEMAS = [
     },
     # Matches and filler come from disjoint schemas, so uniqueness holds across the join.
     {"type": "array", "contains": {"type": "integer"}, "maxContains": 2, "uniqueItems": True},
-    # Nothing appended can meet the demand, so a pinned position takes it on.
+    # No appended element can match `contains`, so a prefix position takes the match.
     {
         "type": "array",
         "prefixItems": [{"type": "integer"}],
         "items": {"type": "string"},
         "contains": {"type": "integer", "minimum": 10},
     },
-    # A pinned position that may match by chance is steered away from a bounded demand.
+    # A prefix position that may match by chance is kept away from a `contains` with `maxContains`.
     {"type": "array", "prefixItems": [{"type": "integer"}], "contains": {"minimum": 10}, "maxContains": 1},
-    # Where it cannot be steered, the count is confirmed against the schema instead.
+    # Where it cannot be kept away, the count is checked against the schema instead.
     {"type": "array", "prefixItems": [{"type": "string"}], "contains": {"type": "integer"}, "maxContains": 1},
-    # Every element matches, so the demand takes on the slack the ceiling and the length bound leave.
+    # Every element matches, so `contains` takes the room that `maxContains` and the length bound leave.
     {"type": "array", "items": {"type": "integer"}, "contains": {"type": "integer"}, "maxContains": 3, "maxItems": 5},
-    # A ceiling keeps two demands apart that would otherwise fold into one element.
+    # `maxContains` keeps two `contains` apart that would otherwise merge into one element.
     {
         "type": "array",
         "uniqueItems": True,
         "allOf": [{"contains": {"const": "A"}, "maxContains": 2}, {"contains": {"const": "B"}}],
     },
-    # Distinct values run out before the ceiling does, so the demand takes no slack.
+    # Distinct values run out before `maxContains` does, so `contains` takes no extra room.
     {
         "type": "array",
         "items": {"enum": [1, 2]},
@@ -232,14 +232,14 @@ CANONICAL_ARRAY_SCHEMAS = [
         "uniqueItems": True,
         "minItems": 2,
     },
-    # The intersection stays an unfolded `allOf`, so the demand becomes a filter.
+    # The intersection stays an unmerged `allOf`, so `contains` becomes a filter.
     {
         "type": "array",
         "items": {"type": "string"},
         "contains": {"$ref": "#/$defs/long"},
         "$defs": {"long": {"minLength": 4}},
     },
-    # Same for the filler the ceiling needs.
+    # Same for the filler that `maxContains` needs.
     {
         "type": "array",
         "items": {"type": "string"},
@@ -247,14 +247,14 @@ CANONICAL_ARRAY_SCHEMAS = [
         "maxContains": 1,
         "$defs": {"long": {"minLength": 4}},
     },
-    # A demand met by the truncated prefix must not append past where it stops.
+    # A `contains` matched by the truncated prefix must not append past where it stops.
     {
         "type": "array",
         "prefixItems": [{"enum": [1, 2]}, {"enum": [1, 2]}, {"enum": [1, 2]}],
         "contains": {"type": "integer"},
         "uniqueItems": True,
     },
-    # The same where a ceiling would otherwise hand it slack to append into.
+    # The same where `maxContains` would otherwise leave room to append into.
     {
         "type": "array",
         "prefixItems": [{"enum": [1, 2]}, {"enum": [1, 2]}, {"enum": [1, 2]}],
@@ -263,7 +263,7 @@ CANONICAL_ARRAY_SCHEMAS = [
         "maxContains": 1,
         "uniqueItems": True,
     },
-    # A later position meets the demand, so an earlier one stays free of its few distinct values.
+    # A later position matches `contains`, so an earlier one avoids its few distinct values.
     {"prefixItems": [{}, {"type": "null"}], "items": False, "uniqueItems": True, "contains": {"const": None}},
     {
         "prefixItems": [{}, {}, {"const": 1}],
@@ -272,7 +272,7 @@ CANONICAL_ARRAY_SCHEMAS = [
         "contains": {"enum": [1, 2]},
         "minContains": 2,
     },
-    # No schema spells what the position and the demand admit together, so the position is not narrowed to it.
+    # No schema expresses what the position and `contains` accept together, so the position is not narrowed to it.
     {
         "type": "array",
         "prefixItems": [{"patternProperties": {"^a": {"type": "null"}}}],
@@ -335,7 +335,7 @@ ASSERTED_FORMATS = [
 ]
 
 
-# Each row pairs a schema with predicates some drawn value must meet; `()` only checks validity.
+# Each row pairs a schema with predicates some drawn value must satisfy; `()` only checks validity.
 CANONICAL_CASES = [
     *[(schema, ()) for schema in CANONICAL_NUMBER_SCHEMAS],
     *[(schema, ()) for schema in CANONICAL_INTEGER_SCHEMAS],
@@ -346,7 +346,7 @@ CANONICAL_CASES = [
     ({"type": "string", "format": "decimal", "minLength": 3, "maxLength": 6}, ()),
     ({"type": "string", "format": "uuid", "minLength": 36, "maxLength": 36}, ()),
     ({"type": "string", "format": "hostname", "pattern": "^a"}, ()),
-    # A pattern is a search, so the value may carry anything around the match.
+    # A pattern is a search, so the value may contain anything around the match.
     ({"type": "string", "pattern": "^x"}, (lambda value: len(value) > 1,)),
     # Python's `re` matches `$` before a trailing newline; the validator does not.
     ({"type": "string", "pattern": "x$"}, ()),
@@ -359,16 +359,16 @@ CANONICAL_CASES = [
     ({"type": "string", "pattern": "^\\d+"}, (lambda value: len(value) > 1,)),
     ({"type": "string", "pattern": "^[\\w]+"}, ()),
     ({"type": "string", "pattern": "\\s"}, ()),
-    # A barred value and a barred format each rule out strings the rest of the schema still admits.
+    # A value and a format inside `not` each rule out strings the rest of the schema still accepts.
     ({"allOf": [{"type": "string", "pattern": "^[ab]$"}, {"not": {"const": "a"}}]}, (lambda value: value == "b",)),
     ({"allOf": [{"type": "string", "maxLength": 3}, {"not": {"format": "regex"}}]}, ()),
-    # A barred format and a barred pattern at once: each run has to keep filtering on its own.
+    # A format and a pattern inside `not` at once: each run has to keep filtering on its own.
     (
         {"allOf": [{"type": "string"}, {"not": {"format": "ipv4"}}, {"not": {"pattern": "^z"}}]},
         # Any lowercase first letter the pattern leaves allowed; one fixed letter is too rare a draw.
         (lambda value: "a" <= value[:1] <= "y",),
     ),
-    # Each violation needs its own key; the base draw's bounds leave room for both while still reaching the floor.
+    # Each violation needs its own key; the base draw's bounds leave room for both while still reaching `minProperties`.
     (
         {
             "type": "object",
@@ -381,7 +381,7 @@ CANONICAL_CASES = [
         },
         (),
     ),
-    # Barring what a pointer names: the complement is whatever the target rejects, wherever it sits.
+    # `not` over a reference: the negation is whatever the target rejects, wherever it is.
     (
         {"not": {"$ref": "#/$defs/text"}, "$defs": {"text": {"type": "string"}}},
         (lambda value: isinstance(value, list),),
@@ -415,7 +415,7 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) > 0,),
     ),
-    # Barring a target that points on again: the complement names definitions it carries with it.
+    # `not` over a target that refers further: the negation includes the definitions it refers to.
     (
         {
             "not": {"$ref": "#/$defs/outer"},
@@ -441,7 +441,7 @@ CANONICAL_CASES = [
         },
         (lambda value: isinstance(value, dict) and isinstance(value.get("b"), dict),),
     ),
-    # Barring distinctness demands a repeat, which no drawn array may be missing.
+    # `not` over `uniqueItems` requires a repeat, which no drawn array may be missing.
     (
         {"not": {"type": "array", "uniqueItems": True}},
         (lambda value: isinstance(value, list) and len(value) > 2,),
@@ -450,7 +450,7 @@ CANONICAL_CASES = [
         {"not": {"type": "array", "uniqueItems": True, "minItems": 2}},
         (lambda value: isinstance(value, list),),
     ),
-    # A key barred from a demand still answers to the shape governing where it lands.
+    # A key that keeps an element from matching `contains` must still be valid against the schema for that position.
     (
         {
             "type": "array",
@@ -478,7 +478,7 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) > 0,),
     ),
-    # An undeclared key barred from a demand still answers to the value schema governing it.
+    # An undeclared key that makes the value fail the `not` subschema must still match `additionalProperties`.
     (
         {
             "not": {
@@ -490,7 +490,7 @@ CANONICAL_CASES = [
         },
         (lambda value: isinstance(value, dict) and len(value) > 0,),
     ),
-    # A `$ref` names the schema to draw from, and repeats of it draw the same way.
+    # A `$ref` refers to the schema to draw from, and repeats of it draw the same way.
     ({"$ref": "#/$defs/text", "$defs": {"text": {"type": "string", "minLength": 3}}}, ()),
     (
         {
@@ -503,7 +503,7 @@ CANONICAL_CASES = [
     ),
     ({"type": "array", "items": {"$ref": "#/$defs/n"}, "$defs": {"n": {"type": "integer"}}}, ()),
     ({"$ref": "#/$defs/a", "$defs": {"a": {"$ref": "#/$defs/b"}, "b": {"type": "integer"}}}, ()),
-    # A schema that names itself: shallow instances are instances, and deeper ones stay reachable.
+    # A schema that refers to itself: shallow instances are instances, and deeper ones stay reachable.
     (
         {
             "$ref": "#/$defs/node",
@@ -529,12 +529,12 @@ CANONICAL_CASES = [
     ),
     ({}, ()),
     ({"type": "object", "properties": {"a": False}}, (lambda value: "a" not in value,)),
-    # A key the pattern claims is drawable even though nothing names it.
+    # A key the pattern matches is drawable even though no property declares it.
     (
         {"type": "object", "patternProperties": {"^a": {"type": "integer"}}},
         (lambda value: any(key.startswith("a") for key in value),),
     ),
-    # Each pattern names keys of its own; one claimed by both is only reachable by chance.
+    # Each pattern matches keys of its own; one matched by both is only reachable by chance.
     (
         {"type": "object", "patternProperties": {"^a": {"type": "integer"}, "b$": {"multipleOf": 2}}},
         (
@@ -542,9 +542,9 @@ CANONICAL_CASES = [
             lambda value: any(key.endswith("b") for key in value),
         ),
     ),
-    # A pattern Python `re` rejects names no keys, but the rest of the schema still generates.
+    # A pattern Python `re` rejects matches no keys, but the rest of the schema still generates.
     ({"type": "object", "patternProperties": {r"\p{L}": {"type": "integer"}}}, ()),
-    # A key both patterns claim answers to both schemas.
+    # A key both patterns match must be valid against both schemas.
     (
         {
             "type": "object",
@@ -558,12 +558,12 @@ CANONICAL_CASES = [
         {"type": "object", "patternProperties": {"^a": {"type": "integer"}}, "additionalProperties": False},
         (lambda value: len(value) > 1,),
     ),
-    # A ceiling narrows the sizes, it does not pin the object to its floor.
+    # `maxProperties` narrows the sizes, it does not pin the object to its minimum size.
     (
         {"type": "object", "properties": {"a": {"type": "integer"}}, "maxProperties": 3},
         (lambda value: len(value) == 3,),
     ),
-    # A floor past the extras drawn by default does not pin the object either.
+    # A `minProperties` past the extras drawn by default does not pin the object either.
     ({"type": "object", "minProperties": 6}, (lambda value: len(value) > 6,)),
     ({"type": "object", "minProperties": 6, "maxProperties": 8}, (lambda value: len(value) == 8,)),
     (
@@ -578,7 +578,7 @@ CANONICAL_CASES = [
         {"type": "array", "prefixItems": [{"type": "integer"}], "items": {"type": "string"}},
         (lambda value: len(value) > 1,),
     ),
-    # Arrays shorter than the prefix are instances whenever the floor allows them.
+    # Arrays shorter than the prefix are instances whenever `minItems` allows them.
     (
         {"type": "array", "prefixItems": [{"const": 1}, {"const": 2}]},
         (lambda value: len(value) == 0, lambda value: len(value) == 1),
@@ -587,12 +587,12 @@ CANONICAL_CASES = [
         {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "string"}], "minItems": 1, "maxItems": 4},
         (lambda value: len(value) == 1,),
     ),
-    # A cycle in a prefix position admits no value there; the shorter arrays are the instances.
+    # A cycle in a prefix position accepts no value there; the shorter arrays are the instances.
     (
         {"type": "array", "prefixItems": [{"$ref": "#"}, {"type": "integer"}], "maxItems": 3},
         (lambda value: len(value) == 0,),
     ),
-    # `#` names the document itself; canonicalization resolves these cycles before generation sees them.
+    # `#` refers to the document itself; canonicalization resolves these cycles before generation sees them.
     ({"type": "object", "properties": {"child": {"$ref": "#"}}}, ()),
     ({"type": "object", "properties": {"kids": {"type": "array", "items": {"$ref": "#"}}}}, ()),
     ({"contains": {"$ref": "#"}}, (lambda value: isinstance(value, list) and len(value) > 0,)),
@@ -601,9 +601,9 @@ CANONICAL_CASES = [
         {"items": {"required": ["a"], "$ref": "#"}, "maxItems": 2},
         (lambda value: isinstance(value, list) and len(value) > 0,),
     ),
-    # An array reaching past the demanded element, not only the shortest one that meets the demand.
+    # An array longer than the `contains` element, not only the shortest one that matches it.
     ({"type": "array", "items": {"type": "integer"}, "contains": {"const": 1}}, (lambda value: len(value) > 1,)),
-    # Two `contains` demands the canonical form keeps side by side; both values land.
+    # Two `contains` the canonical form keeps side by side; both values appear.
     (
         {
             "type": "array",
@@ -612,7 +612,7 @@ CANONICAL_CASES = [
         },
         (lambda value: "A" in value and "B" in value,),
     ),
-    # Demands pinned to distinct values can share a unique array.
+    # `contains` subschemas pinned to distinct values can share a unique array.
     (
         {
             "type": "array",
@@ -622,7 +622,7 @@ CANONICAL_CASES = [
         },
         (lambda value: "A" in value and "B" in value,),
     ),
-    # Every item matches the demand, so the ceiling, not the filler, carries the lower size bound.
+    # Every item matches `contains`, so `maxContains`, not the filler, provides the lower size bound.
     (
         {
             "type": "array",
@@ -633,7 +633,7 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) > 3,),
     ),
-    # Only the prefix can meet the demand, so that position takes it on, and the tail still grows.
+    # Only the prefix can match `contains`, so that position takes the match, and the tail still grows.
     (
         {
             "type": "array",
@@ -643,7 +643,7 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) > 1,),
     ),
-    # Both demands are met by the same value, so one element covers them in a unique array.
+    # Both `contains` match the same value, so one element covers them in a unique array.
     (
         {
             "type": "array",
@@ -653,7 +653,7 @@ CANONICAL_CASES = [
         },
         (lambda value: value == ["A"], lambda value: len(value) > 1),
     ),
-    # The prefix position cannot help but match, so it is the one match the ceiling admits.
+    # The prefix position always matches, so it is the one match `maxContains` allows.
     (
         {"type": "array", "prefixItems": [{"type": "integer"}], "contains": {"type": "integer"}, "maxContains": 1},
         (lambda value: len(value) > 1,),
@@ -671,7 +671,7 @@ CANONICAL_CASES = [
         },
         (lambda value: sum(item >= 10 for item in value) == 3 and any(item < 10 for item in value),),
     ),
-    # A ceiling of zero: every position has to avoid the demand.
+    # `maxContains` of zero: every position has to avoid matching `contains`.
     (
         {"type": "array", "contains": {"type": "integer"}, "minContains": 0, "maxContains": 0, "minItems": 2},
         (lambda value: len(value) > 2,),
@@ -681,7 +681,7 @@ CANONICAL_CASES = [
         {"type": "array", "prefixItems": [{"enum": [1, 2]}, {"enum": [1, 2]}, {"enum": [1, 2]}], "uniqueItems": True},
         (lambda value: value == [1, 2], lambda value: value == [2, 1]),
     ),
-    # A demand contributing no element builds nothing, yet the array still grows past the empty one.
+    # A `contains` that adds no element builds nothing, yet the array still grows past the empty one.
     (
         {
             "type": "array",
@@ -691,7 +691,7 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) > 0,),
     ),
-    # The length ceiling leaves `items` governing no position.
+    # `maxItems` leaves `items` applying to no position.
     (
         {
             "type": "array",
@@ -702,17 +702,17 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) == 1,),
     ),
-    # A position may take the demand on, so the shortest array is reachable, and so is a longer one.
+    # A position may take the `contains` match, so the shortest array is reachable, and so is a longer one.
     (
         {"type": "array", "prefixItems": [{"type": "integer"}], "contains": {"const": 7}, "maxItems": 2},
         (lambda value: value == [7], lambda value: len(value) == 2),
     ),
-    # The same where the ceiling admits only that one match.
+    # The same where `maxContains` allows only that one match.
     (
         {"type": "array", "prefixItems": [{"type": "string"}], "contains": {"minLength": 4}, "maxContains": 1},
         (lambda value: len(value) == 1, lambda value: len(value) > 1),
     ),
-    # A demand the prefix already meets asks for no distinct value of its own.
+    # A `contains` the prefix already matches needs no distinct value of its own.
     (
         {
             "type": "array",
@@ -722,7 +722,7 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) == 2,),
     ),
-    # A demand the prefix meets contributes nothing appendable; the next demand absorbs the floor.
+    # A `contains` the prefix matches adds no appendable element; the next `contains` takes over `minItems`.
     (
         {
             "type": "array",
@@ -738,7 +738,7 @@ CANONICAL_CASES = [
         {"type": "array", "prefixItems": [{"type": "integer"}], "items": False},
         (lambda value: len(value) == 0, lambda value: len(value) == 1),
     ),
-    # Both pinned positions cannot help but match the bounded demand, so only shorter arrays remain.
+    # Both prefix positions always match the `contains` with `maxContains`, so only shorter arrays remain.
     (
         {
             "type": "array",
@@ -748,7 +748,7 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) == 1,),
     ),
-    # The tail runs out of distinct values below the floor, so the demanded element fills the rest.
+    # The tail runs out of distinct values below `minItems`, so the `contains` element fills the rest.
     (
         {
             "type": "array",
@@ -761,7 +761,7 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) == 3,),
     ),
-    # The wide demand comes first and is absorbed by the stricter bounded one behind it.
+    # The wider `contains` comes first and is merged into the stricter one with `maxContains` after it.
     (
         {
             "type": "array",
@@ -790,7 +790,7 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) == 17,),
     ),
-    # A demand inside another demand's domain cannot be steered off it; the net has to count.
+    # A `contains` inside another `contains`'s values cannot be avoided; the final array has to be counted.
     (
         {
             "type": "array",
@@ -799,7 +799,7 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) > 1,),
     ),
-    # One element meets both demands at once, so they do not need a distinct value each.
+    # One element matches both `contains` at once, so they do not need a distinct value each.
     (
         {
             "type": "array",
@@ -819,7 +819,7 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) == 4,),
     ),
-    # Extra keys have no value to carry, so the object stays with only its named keys.
+    # Extra keys have no value to hold, so the object stays with only its named keys.
     (
         {
             "type": "object",
@@ -833,7 +833,7 @@ CANONICAL_CASES = [
         },
         (lambda value: value == {},),
     ),
-    # The demand, the elements, and the ceiling-holding filler all meet through `$defs` pointers.
+    # `contains`, the elements, and the filler that keeps `maxContains` all overlap through `$defs` pointers.
     (
         {
             "type": "array",
@@ -855,7 +855,7 @@ CANONICAL_CASES = [
         },
         (lambda value: any(len(item) >= 4 for item in value) and any(len(item) < 4 for item in value),),
     ),
-    # Under a pointer target, the ceiling leaves no filler for the positions under `maxItems`.
+    # Under a pointer target, `maxContains` leaves no filler for the positions under `maxItems`.
     (
         {
             "$ref": "#/$defs/node",
@@ -871,12 +871,12 @@ CANONICAL_CASES = [
         },
         (lambda value: value == [None],),
     ),
-    # A pattern demand cannot be negated constructively, so the filler holds the ceiling by filter.
+    # A `contains` with `pattern` cannot be negated constructively, so the filler keeps `maxContains` by filtering.
     (
         {"type": "array", "items": {"type": "string"}, "contains": {"pattern": "^a"}, "maxContains": 1, "minItems": 2},
         (lambda value: len(value) >= 2,),
     ),
-    # Within `items` the demands' matches are disjoint, so folding them would lose both.
+    # Within `items` the matches of the two `contains` do not overlap, so merging them would lose both.
     (
         {
             "type": "array",
@@ -886,7 +886,7 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) == 2,),
     ),
-    # One demand's element may not land on another demand's ceiling.
+    # The element for one `contains` may not count against another's `maxContains`.
     (
         {
             "type": "array",
@@ -906,12 +906,12 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) > 2,),
     ),
-    # A demand carrying a pattern Python `re` rejects cannot drive the draw, so it filters the elements.
+    # A `contains` with a pattern Python `re` rejects cannot generate values, so it filters the elements.
     (
         {"type": "array", "items": {"type": "string"}, "contains": {"pattern": "\\p{L}"}},
         (lambda value: len(value) > 1,),
     ),
-    # The same demand under a ceiling, where the filler also has to provably miss it.
+    # The same `contains` under `maxContains`, where the filler also has to provably not match it.
     (
         {
             "type": "array",
@@ -922,7 +922,7 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) == 2,),
     ),
-    # Every array `items` admits has distinct elements here, so no filler can follow the one match.
+    # Every array that `items` accepts has distinct elements here, so no filler can follow the one match.
     (
         {
             "type": "array",
@@ -956,7 +956,7 @@ CANONICAL_CASES = [
         },
         (lambda value: len(value) > 1,),
     ),
-    # Named positions and demands still leave an element to repeat.
+    # Prefix positions and `contains` still leave an element to repeat.
     (
         {"type": "array", "prefixItems": [{"type": "integer"}], "not": {"uniqueItems": True}},
         (lambda value: len(value) > 2,),
@@ -998,12 +998,12 @@ CANONICAL_CASES = [
         {"allOf": [{"type": "string", "format": "hostname"}, {"type": "string", "format": "ipv4"}]},
         (lambda value: len(value) > 0,),
     ),
-    # Two patterns on one value; the second is unanchored and must still land in the match.
+    # Two patterns on one value; the second is unanchored and must still match inside the first match.
     (
         {"type": "string", "allOf": [{"pattern": "^[a-z]+$"}, {"pattern": "a"}]},
         (lambda value: "a" in value and len(value) > 1,),
     ),
-    # A pattern Python `re` rejects can still filter, as long as another pattern drives the draw.
+    # A pattern Python `re` rejects can still filter, as long as another pattern generates the values.
     (
         {"type": "string", "allOf": [{"pattern": "^[a-zA-Z]{3}$"}, {"pattern": "\\p{L}"}]},
         (lambda value: len(value) == 3,),
@@ -1029,21 +1029,21 @@ CANONICAL_CASES = [
         {"type": "number", "minimum": 0, "maximum": 5, "not": {"type": "integer"}},
         (lambda value: 0 < value < 1, lambda value: value > 4),
     ),
-    # A quantifier only the project-wide regex options admit; the key grammar has to survive it.
+    # A quantifier only the project-wide regex options accept; the key grammar has to survive it.
     (
         {"type": "object", "patternProperties": {r"\w{1,100000}": {"type": "string"}}},
         (lambda value: len(value) > 0,),
     ),
     ({"type": "string", "pattern": r"[\p{L}\p{N}]+"}, (lambda value: len(value) > 1,)),
     ({"type": "string", "pattern": r"[\p{L}\p{M}\p{S}\p{N}\p{P}]+"}, (lambda value: len(value) > 1,)),
-    # `\P{M}` inside a class cannot become `[^...]`; the complement has to be spelled as ranges.
+    # `\P{M}` inside a class cannot become `[^...]`; the negation has to be written as ranges.
     ({"type": "string", "pattern": r"[\P{M}\p{M}]{1,10}"}, (lambda value: len(value) > 1,)),
     ({"type": "string", "pattern": r"^[\p{Alnum}]+$"}, (lambda value: len(value) > 1,)),
     ({"type": "string", "pattern": r"[\p{Zs}]"}, ()),
     ({"type": "object", "patternProperties": {r"[\p{L}]+": {"type": "string"}}}, (lambda value: len(value) > 0,)),
     # A pattern nothing can be drawn against binds strings only; every other type stays available.
     ({"pattern": r"[\p{Greek}]+"}, (lambda value: isinstance(value, list), lambda value: isinstance(value, dict))),
-    # `not` over a closed map demands a key the declared shape forbids; the draw must inject one.
+    # `not` over a closed map requires a key the declared shape forbids; the draw must add one.
     (
         {
             "type": "object",
@@ -1096,7 +1096,7 @@ CANONICAL_CASES = [
         },
         (),
     ),
-    # Each round follows one pointer, and what it names points on to the next.
+    # Each round follows one pointer, and its target points to the next.
     (
         {
             "allOf": [
@@ -1115,7 +1115,7 @@ CANONICAL_CASES = [
         },
         (),
     ),
-    # Every level carries the envelope, so a level drawn without it is invalid; build each position from both.
+    # Every level includes the envelope, so a level drawn without it is invalid; build each position from both.
     (
         {
             "$defs": {
@@ -1166,10 +1166,10 @@ CANONICAL_CASES = [
         },
         (),
     ),
-    # The pointer names a schema that is only that same pointer again, so nothing is ever asserted.
+    # The pointer refers to a schema that is only that same pointer again, so nothing is ever asserted.
     ({"$ref": "#/$defs/node", "$defs": {"node": {"$ref": "#/$defs/node"}}}, ()),
     ({"type": "string", "pattern": r"^(?<major>0|[1-9]\d*)\.(?<minor>0|[1-9]\d*)\.(?<patch>0|[1-9]\d*)$"}, ()),
-    # `ab` is claimed by both patterns, so its value answers to both schemas at once.
+    # `ab` matches both patterns, so its value must be valid against both schemas at once.
     (
         {
             "type": "object",
@@ -1178,7 +1178,7 @@ CANONICAL_CASES = [
         },
         (),
     ),
-    # Values for a key both patterns claim need an intersection the canonical algebra cannot express.
+    # Values for a key both patterns match need an intersection the canonical algebra cannot express.
     (
         {
             "type": "object",
@@ -1211,7 +1211,7 @@ CANONICAL_CASES = [
         },
         (),
     ),
-    # Folding `not` into this many string properties gives an intersection the canonical algebra cannot express.
+    # Merging `not` into this many string properties gives an intersection the canonical algebra cannot express.
     (
         {
             "type": "object",
@@ -1260,8 +1260,8 @@ def test_canonical_generation(schema, reaches):
     ],
     ids=["root-under-any-of", "root-under-all-of", "root-via-definition", "target-leads-back"],
 )
-def test_barred_pointer_cycle_never_unsound(schema):
-    # A complement that points on reads at the depth it is reached from, so it must not decide what is drawn.
+def test_negated_pointer_cycle_never_unsound(schema):
+    # A negation that refers further is evaluated at the depth it is reached from, so it must not decide what is drawn.
     is_valid = jsonschema_rs.Draft202012Validator(schema).is_valid
 
     @run_given(
@@ -1274,8 +1274,8 @@ def test_barred_pointer_cycle_never_unsound(schema):
         assert is_valid(value), value
 
 
-def test_barred_cycle_admits_nothing():
-    # A bar over a schema that bars itself through a pointer rejects every value, objects included.
+def test_negated_cycle_accepts_nothing():
+    # `not` over a schema that negates itself through a pointer rejects every value, objects included.
     schema = {
         "not": {"$ref": "#/$defs/node"},
         "$defs": {"node": {"not": {"allOf": [{"type": "object"}, {"$ref": "#/$defs/node"}]}}},
@@ -1303,7 +1303,7 @@ def test_barred_cycle_admits_nothing():
     ids=["direct", "all-of", "via-definition"],
 )
 def test_degenerate_root_cycle(schema):
-    # A pure `#` cycle admits everything the validator does.
+    # A pure `#` cycle accepts everything the validator does.
     built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
     is_valid = jsonschema_rs.Draft202012Validator(schema).is_valid
 
@@ -1313,7 +1313,7 @@ def test_degenerate_root_cycle(schema):
 
 
 def test_pattern_properties_root_reference_overlap():
-    # A name claimed by both patterns must satisfy both schemas, `#` meaning the whole document.
+    # A name matched by both patterns must satisfy both schemas, `#` meaning the whole document.
     schema = {"type": "object", "patternProperties": {"^a": {"type": "integer"}, "a": {"$ref": "#"}}}
     built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
     is_valid = jsonschema_rs.Draft202012Validator(schema).is_valid
@@ -1408,7 +1408,7 @@ def test_short_strings_keep_their_variety():
     assert max(counts) > 8, counts
 
 
-# Past what a size can be counted in, so no collection can carry it.
+# Larger than any countable size, so no collection can have it.
 UNCOUNTABLE = 10**400
 
 
@@ -1421,13 +1421,13 @@ UNCOUNTABLE = 10**400
     ],
     ids=["array", "string", "object"],
 )
-def test_uncountable_size_floor_admits_no_value(schema):
+def test_uncountable_minimum_size_accepts_no_value(schema):
     built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
     assert built.is_empty
 
 
-def test_string_floor_past_what_fits_in_memory_admits_no_value():
-    # A gigabyte floor is countable, and padding one out would exhaust memory mid-draw.
+def test_string_min_length_past_what_fits_in_memory_accepts_no_value():
+    # A gigabyte `minLength` is countable, and padding a string out to it would exhaust memory mid-draw.
     built = _canonical_strategy(
         {"type": "string", "minLength": 10**12}, GenerationConfig(), jsonschema_rs.Draft202012Validator
     )
@@ -1450,7 +1450,7 @@ UNFILLABLE_ELEMENT = {
         {"type": "array", "items": UNFILLABLE_ELEMENT, "minItems": 1},
         {"type": "array", "items": UNFILLABLE_ELEMENT, "uniqueItems": True, "maxItems": 2},
     ],
-    ids=["ceiling", "floor", "unique"],
+    ids=["max-items", "min-items", "unique-items"],
 )
 def test_array_size_bounds_over_unfillable_element(array_schema):
     # Size bounds around an element nothing can fill still leave the empty array to draw.
@@ -1472,7 +1472,7 @@ def test_array_size_bounds_over_unfillable_element(array_schema):
     ],
     ids=["array", "string", "object"],
 )
-def test_uncountable_size_ceiling_leaves_values_unbounded(schema):
+def test_uncountable_maximum_size_leaves_values_unbounded(schema):
     built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
     is_valid = jsonschema_rs.Draft202012Validator(schema).is_valid
 
@@ -1510,7 +1510,7 @@ RECURSIVE_SHAPES = [
     {"type": "object", "properties": {"child": {"$ref": "#/$defs/node"}, "name": {"type": "string"}}},
     # The value branches at every level.
     {"type": "array", "items": {"$ref": "#/$defs/node"}, "maxItems": 2},
-    # Canonicalization cannot fold an `allOf` around a pointer.
+    # Canonicalization cannot merge an `allOf` around a pointer.
     {"allOf": [{"$ref": "#/$defs/node"}, {"type": "object"}]},
     # The other branch is what ends the value.
     {
@@ -1543,7 +1543,7 @@ RECURSIVE_SHAPES = [
         },
     },
     {"type": "array", "prefixItems": [{"type": "integer"}], "items": {"$ref": "#/$defs/node"}, "uniqueItems": True},
-    # A pointer among the positions a `maxContains` ceiling keeps clear of the demand.
+    # A pointer among the positions that `maxContains` keeps from matching `contains`.
     {
         "type": "array",
         "items": {"anyOf": [{"$ref": "#/$defs/node"}, {"type": "integer"}]},
@@ -1574,7 +1574,7 @@ def test_canonical_recursion_is_drawn_at_any_depth(node):
             return 1 + max((depth(item) for item in value), default=0)
         return 0
 
-    # Inlining a pointer bounds how deep a value can go; naming it does not.
+    # Inlining a pointer bounds how deep a value can go; keeping it as a reference does not.
     find_first(built, lambda value: depth(value) >= 3, max_examples=2000)
 
 
@@ -1595,7 +1595,7 @@ DEEP_RECURSIVE_SHAPES = [
         "allOf": [{"oneOf": [{"required": ["all"]}, {"required": ["any"]}, {"required": ["expr"]}]}],
     },
     {"anyOf": [{"type": "integer"}, {"type": "array", "items": {"$ref": "#/$defs/node"}, "minItems": 1}]},
-    # Every name is needed to reach the floor, the one leading back included.
+    # Every name is needed to reach `minProperties`, the one leading back included.
     {
         "type": "object",
         "propertyNames": {"enum": ["other", "name"]},
@@ -1732,7 +1732,7 @@ def test_canonical_dynamic_recursion_is_drawn_at_any_depth(validator_cls, schema
 
 
 def test_canonical_all_of_with_a_pointer_back_into_the_value():
-    # The cyclic branch cannot drive a draw, so the other one does and it judges the result.
+    # The cyclic branch cannot generate values, so the other one does and the cyclic one checks the result.
     schema = {
         "$ref": "#/$defs/node",
         "$defs": {
@@ -1760,8 +1760,8 @@ def test_canonical_all_of_with_a_pointer_back_into_the_value():
     find_first(built, lambda value: "parent" in value, max_examples=1000)
 
 
-def test_canonical_one_of_admits_only_what_a_single_branch_takes():
-    # Canonicalization keeps a `oneOf` over pointers, since folding a branch unrolls what it names.
+def test_canonical_one_of_accepts_only_what_a_single_branch_takes():
+    # Canonicalization keeps a `oneOf` over pointers, since merging a branch unrolls what it refers to.
     schema = {
         "oneOf": [{"$ref": "#/$defs/small"}, {"$ref": "#/$defs/large"}],
         "$defs": {"small": {"type": "integer", "maximum": 10}, "large": {"type": "integer", "minimum": 0}},
@@ -1781,7 +1781,7 @@ def test_canonical_one_of_admits_only_what_a_single_branch_takes():
 
 
 def test_canonical_one_of_branches_naming_draft_4_definitions():
-    # Draft 4 spells the carried definitions `definitions`, and the branches still have to find them.
+    # Draft 4 keeps definitions under `definitions`, and the branches still have to find them.
     schema = {
         "oneOf": [{"$ref": "#/definitions/small"}, {"$ref": "#/definitions/large"}],
         "definitions": {"small": {"type": "integer", "maximum": 10}, "large": {"type": "integer", "minimum": 0}},
@@ -1798,8 +1798,8 @@ def test_canonical_one_of_branches_naming_draft_4_definitions():
     find_first(built, lambda value: value > 10, max_examples=1000)
 
 
-def test_canonical_one_of_beside_a_conjunction_drives_the_draw():
-    # Drawing from the loose half and hoping it lands inside a branch never gets there.
+def test_canonical_one_of_beside_a_conjunction_generates_the_values():
+    # Drawing from the loose half and hoping the value falls inside a branch never succeeds.
     schema = {
         "type": "object",
         "required": ["mode"],
@@ -1831,7 +1831,7 @@ def test_canonical_array_shorter_than_the_positions_it_names():
     find_first(built, lambda value: len(value) == 2, max_examples=1000)
 
 
-def test_canonical_array_keeps_the_positions_a_floor_demands():
+def test_canonical_array_keeps_the_positions_min_items_requires():
     schema = {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "string"}], "minItems": 2, "maxItems": 2}
 
     built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
@@ -1876,7 +1876,7 @@ def test_canonical_pattern_the_validator_cannot_compile_is_reported(pattern):
 
 
 def test_canonical_pattern_naming_a_character_outside_the_alphabet(ctx):
-    # `from_regex` refuses a pattern naming a character the alphabet excludes; its other values still draw.
+    # `from_regex` rejects a pattern containing a character the alphabet excludes; its other values still draw.
     schema = {"type": "string", "pattern": "^[\\x85a-z]{1,10}$"}
     matches = re.compile("^[\x85a-z]{1,10}$").fullmatch
 
@@ -1901,8 +1901,8 @@ def test_canonical_pattern_non_whitespace_class_draws_no_validator_whitespace(pa
         find_first(built, lambda value: not is_valid(value), max_examples=1000)
 
 
-def test_canonical_object_floor_over_values_that_cannot_be_drawn():
-    # Every property would need a value, and the only schema on offer admits none.
+def test_canonical_object_min_properties_over_values_that_cannot_be_drawn():
+    # Every property would need a value, and the only available schema accepts none.
     schema = {
         "type": "object",
         "additionalProperties": {"$ref": "#/$defs/node"},
@@ -1915,7 +1915,7 @@ def test_canonical_object_floor_over_values_that_cannot_be_drawn():
         find_first(built, lambda value: True, max_examples=50)
 
 
-def test_canonical_reference_with_no_finite_value_admits_nothing():
+def test_canonical_reference_with_no_finite_value_accepts_nothing():
     # Every instance would need a child, and so would that child.
     schema = {
         "$ref": "#/$defs/node",
@@ -1946,14 +1946,14 @@ def test_canonical_script_property_patterns(schema):
 
 
 def test_canonical_unknown_script_property_is_named():
-    # Nothing spells this script out, and the pattern is what the user has to change.
+    # No class lists this script's characters, and the pattern is what the user has to change.
     schema = {"type": "string", "pattern": r"\p{Tibetan}"}
 
     with pytest.raises(UnsupportedRegexPattern, match=r"Tibetan"):
         _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
 
 
-# Only Draft 7 asserts content facets and keeps them in the canonical view; 2020-12 drops them as annotations.
+# Only Draft 7 asserts content keywords and keeps them in the canonical view; 2020-12 drops them as annotations.
 CONTENT_STRING_CASES = [
     (
         {"type": "string", "contentEncoding": "base64"},
@@ -2007,7 +2007,7 @@ def test_canonical_number_generation_without_representable_values():
 
 
 def test_canonical_number_excluding_integers_under_draft4():
-    # Draft 4 bars integers on the leaf itself; on a half-integer grid every other point is a whole number.
+    # Draft 4 excludes integers on the leaf itself; on a half-integer grid every other point is a whole number.
     schema = {"type": "number", "multipleOf": 0.5, "minimum": 0, "maximum": 5, "not": {"type": "integer"}}
     built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft4Validator)
     is_valid = jsonschema_rs.Draft4Validator(schema).is_valid
@@ -2020,8 +2020,8 @@ def test_canonical_number_excluding_integers_under_draft4():
 
 
 @pytest.mark.parametrize("pattern", ["[\\d\\D]", "[\\s\\S]", "[\\w\\W]"], ids=["digit", "space", "word"])
-def test_barred_pattern_naming_every_character(pattern):
-    # The flipped class names no character, so the draw stops here instead of failing on an empty alphabet.
+def test_negated_pattern_matching_every_character(pattern):
+    # The negated class matches no character, so the draw stops here instead of failing on an empty alphabet.
     schema = {"type": "string", "minLength": 1, "not": {"pattern": pattern}}
     built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
 
@@ -2041,7 +2041,7 @@ def test_canonical_integer_grid_without_a_multiple_in_range():
 @pytest.mark.parametrize(
     ("schema", "rejected"),
     [
-        # The nearest float to the folded bound spells the excluded bound back.
+        # The nearest float to the merged bound converts back to the excluded bound.
         (
             {"type": "number", "multipleOf": 1e-20, "exclusiveMinimum": int(1e25), "maximum": 1e308},
             1e25,
@@ -2054,7 +2054,7 @@ def test_canonical_integer_grid_without_a_multiple_in_range():
     ],
     ids=["bound-off-the-float-grid", "bound-above-the-float-grid"],
 )
-def test_canonical_number_never_spells_a_rejected_bound(schema, rejected):
+def test_canonical_number_never_writes_a_rejected_bound(schema, rejected):
     assert not jsonschema_rs.Draft202012Validator(schema).is_valid(rejected)
 
     built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
@@ -2067,7 +2067,7 @@ def test_canonical_number_never_spells_a_rejected_bound(schema, rejected):
 
 
 def test_canonical_number_above_the_float_range():
-    # No float clears the bound, but the integers above it are still JSON numbers.
+    # No float passes the bound, but the integers above it are still JSON numbers.
     schema = {"type": "number", "exclusiveMinimum": sys.float_info.max}
 
     built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
@@ -2079,7 +2079,7 @@ def test_canonical_number_above_the_float_range():
         assert is_valid(value), value
 
 
-def test_canonical_object_prefers_documented_keys_for_the_floor():
+def test_canonical_object_prefers_documented_keys_for_min_properties():
     schema = {"type": "object", "properties": {"a": {"type": "integer"}, "b": {"type": "string"}}, "minProperties": 2}
     built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
 
@@ -2099,7 +2099,7 @@ CLOSED_OBJECT_SCHEMAS = [
         },
         {"a", "b"},
     ),
-    # Names the schema admits without constraining their values.
+    # Names the schema accepts without constraining their values.
     ({"type": "object", "propertyNames": {"enum": ["a", "z"]}}, {"a", "z"}),
     ({"type": "object", "propertyNames": {"const": "a"}}, {"a"}),
     (
@@ -2124,7 +2124,7 @@ def test_canonical_closed_object_generation(schema, allowed):
         assert is_valid(value), value
 
 
-def test_canonical_closed_object_reaches_every_admitted_name():
+def test_canonical_closed_object_reaches_every_allowed_name():
     schema = {
         "type": "object",
         "properties": {"a": {"type": "integer"}, "b": {"type": "string"}},
@@ -2136,7 +2136,7 @@ def test_canonical_closed_object_reaches_every_admitted_name():
     find_first(built, lambda value: set(value) == {"a", "b"}, max_examples=1000)
 
 
-def test_canonical_object_unsatisfiable_when_required_name_is_not_admitted():
+def test_canonical_object_unsatisfiable_when_required_name_is_not_allowed():
     schema = {
         "type": "object",
         "properties": {"a": {"type": "integer"}},
@@ -2196,7 +2196,7 @@ def test_canonical_object_negation_inexpressible_as_a_schema(schema, validator_c
     def test(value):
         assert is_valid(value), value
 
-    # Objects are the only shape the demand governs; the other branches are off-type values.
+    # `contains` applies only to objects; the other branches are values of other types.
     find_first(
         built,
         lambda value: isinstance(value, dict) and bool(value),
@@ -2221,7 +2221,7 @@ def test_canonical_object_respects_alphabet():
 
 
 @pytest.mark.parametrize(
-    ("type_name", "admitted", "rejected"),
+    ("type_name", "accepted", "rejected"),
     [
         ("null", [None], [False, 0, "", [], {}]),
         ("boolean", [True, False], [None, 0, 1, "", [], {}]),
@@ -2233,10 +2233,10 @@ def test_canonical_object_respects_alphabet():
         ("object", [{}, {"a": 1}], [None, True, 1, "", []]),
     ],
 )
-def test_typed_group_checks(type_name, admitted, rejected):
-    # No canonical body admits a value outside its type, so the guard never fires and only this test pins the table.
+def test_typed_group_checks(type_name, accepted, rejected):
+    # No canonical body accepts a value outside its type, so the guard never fires and only this test pins the table.
     check = strategy._TYPE_CHECKS[type_name]
-    assert all(check(value) for value in admitted)
+    assert all(check(value) for value in accepted)
     assert not any(check(value) for value in rejected)
 
 
@@ -2246,7 +2246,7 @@ def test_arbitrary_json_repr_stays_cheap():
 
 
 def test_canonical_typed_group_keeps_the_type():
-    # Draft 4 reads `enum` without a type check, so the type applies on top of whatever the body admits.
+    # Draft 4 reads `enum` without a type check, so the type applies on top of whatever the body accepts.
     schema = {"type": "integer", "oneOf": [{"enum": [1, "a"]}, {"enum": [2, None]}]}
     canonical_schema = jsonschema_rs.canonicalize(schema, draft=jsonschema_rs.Draft4)
     assert canonical_schema.kind is canonical.CanonicalKind.TYPED_GROUP
@@ -2261,7 +2261,7 @@ def test_canonical_typed_group_keeps_the_type():
 
 
 UNSATISFIABLE_ARRAY_SCHEMAS = [
-    # Nothing clears the demand without matching it, and the ceiling admits fewer matches than the floor needs.
+    # No item can avoid matching `contains`, and `maxContains` allows fewer matches than `minItems` needs.
     {
         "type": "array",
         "items": {"type": "string", "pattern": "^a{5,}$"},
@@ -2269,7 +2269,7 @@ UNSATISFIABLE_ARRAY_SCHEMAS = [
         "maxContains": 1,
         "minItems": 3,
     },
-    # Every position matches, so the ceiling and the lower size bound cannot both hold.
+    # Every position matches, so `maxContains` and the lower size bound cannot both hold.
     {
         "type": "array",
         "items": {"type": "integer"},
@@ -2277,9 +2277,9 @@ UNSATISFIABLE_ARRAY_SCHEMAS = [
         "maxContains": 2,
         "minItems": 4,
     },
-    # Two distinct values are demanded from a domain holding one.
+    # Two distinct values are required from a set holding one.
     {"type": "array", "contains": {"const": 7}, "minContains": 2, "uniqueItems": True},
-    # The demand admits two values, but only one of them clears `items`.
+    # `contains` accepts two values, but only one of them is valid against `items`.
     {
         "type": "array",
         "items": {"type": "string"},
@@ -2287,7 +2287,7 @@ UNSATISFIABLE_ARRAY_SCHEMAS = [
         "minContains": 2,
         "uniqueItems": True,
     },
-    # The pinned position and both demanded elements together overflow the length ceiling.
+    # The prefix position and both `contains` elements together exceed `maxItems`.
     {
         "type": "array",
         "prefixItems": [{"type": "integer"}],
@@ -2295,7 +2295,7 @@ UNSATISFIABLE_ARRAY_SCHEMAS = [
         "allOf": [{"contains": {"const": "A"}}, {"contains": {"const": "B"}}],
         "maxItems": 2,
     },
-    # The tail runs out of distinct values below the floor, and the barred match cannot fill in.
+    # The tail runs out of distinct values below `minItems`, and the excluded match cannot fill in.
     {
         "type": "array",
         "items": {"enum": [1, 2, 3]},
@@ -2305,7 +2305,7 @@ UNSATISFIABLE_ARRAY_SCHEMAS = [
         "minItems": 3,
         "uniqueItems": True,
     },
-    # The prefix stops where its values run out, leaving the demand nowhere to go.
+    # The prefix stops where its values run out, leaving `contains` no position to match.
     {
         "type": "array",
         "prefixItems": [{"enum": [1, 2]}, {"enum": [1, 2]}, {"enum": [1, 2]}],
@@ -2346,8 +2346,8 @@ UNSATISFIABLE_ARRAY_SCHEMAS = [
 ]
 
 
-def test_canonical_object_violations_leave_no_room_under_the_ceiling():
-    # Each violation needs its own fresh key, so the ceiling must fit both; canonicalization does not see that.
+def test_canonical_object_violations_leave_no_room_under_max_properties():
+    # Each violation needs its own fresh key, so `maxProperties` must fit both; canonicalization does not see that.
     schema = {
         "type": "object",
         "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
@@ -2371,7 +2371,7 @@ def test_grid_point_past_the_float_range_is_not_a_json_value():
 
 
 @pytest.mark.parametrize("schema", UNSATISFIABLE_ARRAY_SCHEMAS, ids=str)
-def test_canonical_array_admits_nothing(schema):
+def test_canonical_array_accepts_nothing(schema):
     # Canonicalization misses these contradictions; laying out the positions finds them and yields an empty strategy.
     built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
     assert built.is_empty
@@ -2384,13 +2384,13 @@ HEAVY_OBJECT = {
 }
 
 
-# Every element spends several choices, so a floor well under the buffer size can still outgrow one draw.
+# Every element uses several choices, so a `minItems` well under the buffer size can still outgrow one draw.
 @pytest.mark.parametrize(
     ("items", "min_items"),
     [(True, 8000), (HEAVY_OBJECT, 1000), ({"type": "integer", "minimum": 3}, 16000)],
     ids=["any", "object", "integer"],
 )
-def test_canonical_array_reaches_a_floor_past_what_one_draw_fits(items, min_items):
+def test_canonical_array_reaches_min_items_past_what_one_draw_fits(items, min_items):
     setup()
     schema = {"type": "array", "items": items, "minItems": min_items, "maxItems": min_items + 5}
     value = examples.generate_one(_canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator))
@@ -2398,8 +2398,8 @@ def test_canonical_array_reaches_a_floor_past_what_one_draw_fits(items, min_item
 
 
 def test_canonical_array_min_contains_beyond_what_hypothesis_draws():
-    # Nothing looser to filter, so the operation reports it; a strategy per demanded position would take gigabytes.
-    with pytest.raises(InvalidSchema, match="5000000 demanded elements"):
+    # Nothing looser to filter, so the operation reports it; a strategy per required position would take gigabytes.
+    with pytest.raises(InvalidSchema, match="5000000 required elements"):
         _canonical_strategy(
             {"type": "array", "items": {"type": "integer"}, "contains": {"const": 7}, "minContains": 5000000},
             GenerationConfig(),
@@ -2408,7 +2408,7 @@ def test_canonical_array_min_contains_beyond_what_hypothesis_draws():
 
 
 def test_canonical_array_contains_is_satisfied_without_filtering():
-    # The demanded element is placed, not filtered for, so a needle `items` rarely hits still lands.
+    # The `contains` element is placed, not filtered for, so a value `items` rarely generates still appears.
     built = _canonical_strategy(
         {"type": "array", "items": {"type": "integer"}, "contains": {"const": 7654321}},
         GenerationConfig(),
@@ -2420,7 +2420,7 @@ def test_canonical_array_contains_is_satisfied_without_filtering():
         assert 7654321 in value, value
 
 
-def test_canonical_array_min_contains_places_every_demanded_element():
+def test_canonical_array_min_contains_places_every_required_element():
     built = _canonical_strategy(
         {"type": "array", "items": {"type": "string"}, "contains": {"const": "A"}, "minContains": 3},
         GenerationConfig(),
@@ -2531,7 +2531,7 @@ def test_canonical_format_drops_values_the_pattern_rejects():
 
 
 def test_canonical_object_keeps_declared_names_outside_the_alphabet():
-    # The alphabet governs generated strings; a name the schema mandates is not negotiable.
+    # The alphabet limits generated strings; a name the schema requires is still generated.
     schema = {"type": "object", "properties": {"é": {"type": "integer"}}, "required": ["é"]}
     built = _canonical_strategy(schema, GenerationConfig(codec="ascii"), jsonschema_rs.Draft202012Validator)
 
@@ -2541,7 +2541,7 @@ def test_canonical_object_keeps_declared_names_outside_the_alphabet():
 
 
 def test_canonical_pattern_outside_the_alphabet():
-    # A pattern naming characters the alphabet bars still has to draw; the schema outranks the alphabet.
+    # A pattern containing characters the alphabet excludes still has to draw; the schema wins over the alphabet.
     schema = {"type": "string", "pattern": "^[Ѐ-ӿ]+$"}
     built = _canonical_strategy(schema, GenerationConfig(codec="ascii"), jsonschema_rs.Draft202012Validator)
     is_valid = jsonschema_rs.Draft202012Validator(schema).is_valid
@@ -2597,7 +2597,7 @@ def numeric_schemas(draw):
 def string_schemas(draw):
     schema = {"type": "string"}
     if draw(st.booleans()):
-        # A format generator answers to no facet around it, so the bounds stay loose enough to survive.
+        # A format generator ignores the keywords around it, so the bounds stay loose enough to survive.
         formats = draw(st.lists(st.sampled_from(ASSERTED_FORMATS), min_size=1, max_size=2, unique=True))
         if len(formats) == 1:
             schema["format"] = formats[0]
@@ -2630,7 +2630,7 @@ def object_schemas(draw, children):
         schema["required"] = sorted(draw(st.sets(st.sampled_from(names), max_size=2)))
     if draw(st.booleans()):
         schema["additionalProperties"] = draw(st.one_of(st.just(False), children))
-    # Two patterns can claim one key, and its value has to satisfy both at once.
+    # Two patterns can match one key, and its value has to satisfy both at once.
     patterns = sorted(draw(st.sets(st.sampled_from(["^a", "x$", "^\\d", "^.{2}$"]), max_size=2)))
     if patterns:
         schema["patternProperties"] = {pattern: draw(children) for pattern in patterns}
@@ -2661,7 +2661,7 @@ def array_schemas(draw, children):
     if unique:
         schema["uniqueItems"] = True
     if draw(st.booleans()):
-        # A floor above the distinct values an element admits leaves the draw spinning on uniqueness.
+        # A `minItems` above the distinct values an element accepts leaves the draw looping on uniqueness.
         schema["minItems"] = draw(st.integers(0, 2 if unique else 3))
     if draw(st.booleans()):
         schema["maxItems"] = draw(st.integers(0, 4))
@@ -2709,7 +2709,7 @@ ANY_SCHEMA = st.recursive(
 
 
 def assert_generation_is_sound(
-    schemas, *, max_examples, floor, validator_cls=jsonschema_rs.Draft202012Validator, allow_unbuildable=False
+    schemas, *, max_examples, min_validated, validator_cls=jsonschema_rs.Draft202012Validator, allow_unbuildable=False
 ):
     validated = 0
 
@@ -2727,7 +2727,7 @@ def assert_generation_is_sound(
                 schema, validate_formats=True, pattern_options=FANCY_REGEX_OPTIONS, offline=True
             ).is_valid
         except InvalidArgument:
-            # Hypothesis refuses a collection floor past its own buffer, whatever builds the strategy.
+            # Hypothesis rejects a collection minimum size past its own buffer, whatever builds the strategy.
             if not allow_unbuildable:
                 raise
             assume(False)
@@ -2740,22 +2740,22 @@ def assert_generation_is_sound(
         validated += 1
 
     # Schemas that never reach the assertion would leave the run green and empty.
-    assert validated > floor, validated
+    assert validated > min_validated, validated
 
 
 def test_canonical_generation_soundness():
     # Unsound shapes are rare among random schemas, so the sweep needs breadth.
-    assert_generation_is_sound(ANY_SCHEMA, max_examples=300, floor=50)
+    assert_generation_is_sound(ANY_SCHEMA, max_examples=300, min_validated=50)
 
 
 def test_canonical_number_generation_soundness():
     # Unsound shapes are rare among random schemas, so the sweep needs breadth.
-    assert_generation_is_sound(numeric_schemas(), max_examples=500, floor=100)
+    assert_generation_is_sound(numeric_schemas(), max_examples=500, min_validated=100)
 
 
 def test_canonical_string_generation_soundness():
     # Unsound shapes are rare among random schemas, so the sweep needs breadth.
-    assert_generation_is_sound(string_schemas(), max_examples=500, floor=100)
+    assert_generation_is_sound(string_schemas(), max_examples=500, min_validated=100)
 
 
 @st.composite
@@ -2778,23 +2778,23 @@ def content_string_schemas(draw):
 def test_canonical_content_generation_soundness():
     # Unsound shapes are rare among random schemas, so the sweep needs breadth.
     assert_generation_is_sound(
-        content_string_schemas(), max_examples=300, floor=50, validator_cls=jsonschema_rs.Draft7Validator
+        content_string_schemas(), max_examples=300, min_validated=50, validator_cls=jsonschema_rs.Draft7Validator
     )
 
 
 def test_canonical_object_generation_soundness():
     # Unsound shapes are rare among random schemas, so the sweep needs breadth.
-    assert_generation_is_sound(object_schemas(ANY_SCHEMA), max_examples=400, floor=50)
+    assert_generation_is_sound(object_schemas(ANY_SCHEMA), max_examples=400, min_validated=50)
 
 
 def test_canonical_array_generation_soundness():
     # Unsound shapes are rare among random schemas, so the sweep needs breadth.
-    assert_generation_is_sound(array_schemas(ANY_SCHEMA), max_examples=300, floor=50)
+    assert_generation_is_sound(array_schemas(ANY_SCHEMA), max_examples=300, min_validated=50)
 
 
 def test_canonical_pointer_generation_soundness():
     # Unsound shapes are rare among random schemas, so the sweep needs breadth.
-    assert_generation_is_sound(pointer_schemas(ANY_SCHEMA), max_examples=300, floor=50)
+    assert_generation_is_sound(pointer_schemas(ANY_SCHEMA), max_examples=300, min_validated=50)
 
 
 METASCHEMAS = [
@@ -2825,9 +2825,11 @@ def test_metaschema_generation(validator_cls, metaschema):
 def test_metaschema_generation_soundness(validator_cls, metaschema):
     schemas = _canonical_strategy(metaschema, GenerationConfig(), validator_cls)
     assert schemas is not None
-    # 250: metaschema draws are mostly shallow, so a smaller budget leaves the 50-validation floor flaky.
-    # A metaschema admits bounds no draw can meet, like `minItems` past what a single draw holds.
-    assert_generation_is_sound(schemas, max_examples=250, floor=50, validator_cls=validator_cls, allow_unbuildable=True)
+    # 250: metaschema draws are mostly shallow, so a smaller budget makes the 50-validation minimum flaky.
+    # A metaschema accepts bounds no draw can satisfy, like `minItems` past what a single draw holds.
+    assert_generation_is_sound(
+        schemas, max_examples=250, min_validated=50, validator_cls=validator_cls, allow_unbuildable=True
+    )
 
 
 def test_every_alternative_declining_reports_the_reason():
@@ -2843,7 +2845,7 @@ def test_every_alternative_declining_reports_the_reason():
         _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
 
 
-def test_array_with_undrawable_items_and_no_floor_is_empty():
+def test_array_with_undrawable_items_and_no_min_items_is_empty():
     # No value fills a position, but an array that needs none of them is still a value.
     schema = {"type": "array", "items": {"type": "string", "pattern": r"\p{Tibetan}"}}
 
@@ -2854,7 +2856,7 @@ def test_array_with_undrawable_items_and_no_floor_is_empty():
         assert value == []
 
 
-def test_array_with_undrawable_items_and_a_floor_declines():
+def test_array_with_undrawable_items_and_min_items_declines():
     schema = {"type": "array", "items": {"type": "string", "pattern": r"\p{Tibetan}"}, "minItems": 1}
 
     with pytest.raises(UnsupportedRegexPattern, match="Tibetan"):
@@ -2876,6 +2878,6 @@ def test_array_with_undrawable_items_and_a_floor_declines():
     ids=["minItems", "maxContains"],
 )
 def test_array_with_undrawable_contains_pattern_declines(schema):
-    # The demand names characters no draw can produce, so the array is undrawable rather than filtered forever.
+    # `contains` requires characters no draw can produce, so the array is undrawable rather than filtered forever.
     with pytest.raises(UnsupportedRegexPattern, match=r"\(\?<=a\+\)b"):
         _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)

@@ -72,7 +72,7 @@ class HookContext:
     def suggest(self, *schemas: JsonSchemaObject, parameter: str, operation: str | None = None) -> None:
         # Each schema is a JSON Schema for the values to send: `{"const": 57}`, `{"enum": ["open", "held"]}`,
         # `{"type": "string", "pattern": "^VC-[0-9]{4}$"}`. Every member of a fixed set is a suggestion of its own;
-        # any other schema is one suggestion, and each use draws a value it admits.
+        # any other schema is one suggestion, and each use draws a value valid against it.
         # `parameter` uses the keys of `[parameters]` in the config. `operation` is a label, by default the operation
         # this hook runs for, or every operation.
         if self._schema is None:

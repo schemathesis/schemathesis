@@ -53,7 +53,7 @@ class _SliceBudget:
         self._lock = threading.Lock()
 
     def take(self, deadline: float) -> float:
-        """Claim one operation's share; time earlier operations left unused flows to later ones.
+        """Take one operation's share; time earlier operations left unused flows to later ones.
 
         Shares assume sequential operations, so several workers may finish early: budget wasted, no operation starved.
         """
@@ -271,7 +271,7 @@ class EngineContext:
         return self.schema.apply_stateful_inference(self.observations)
 
     def feedback_for(self, *, operation: APIOperation, phase: PhaseName) -> FeedbackSources:
-        """Runtime signals that steer generation for one operation in one phase."""
+        """Runtime signals that guide generation for one operation in one phase."""
         return FeedbackSources(
             extra_data_source=self._extra_data_source_for(operation=operation, phase=phase),
             error_feedback=self.error_feedback,
@@ -361,7 +361,7 @@ class EngineContext:
         self._slice_budget = _SliceBudget(total_operations)
 
     def take_operation_slice(self) -> None:
-        """Claim this worker's share of the remaining time for the operation it picked up."""
+        """Take this worker's share of the remaining time for the operation it picked up."""
         deadline = self.control.deadline
         budget = self._slice_budget
         if deadline is None or budget is None:

@@ -665,7 +665,7 @@ def test_find_operation_by_reference_outside_paths(ctx):
 
 
 def test_find_operation_by_id_in_referenced_path_shared_parameters(ctx):
-    # The referenced path item carries parameters that must merge into the operation.
+    # The referenced path item has parameters that must merge into the operation.
     parameter = ctx.openapi.parameter("query", "foo", {"type": "string"}, required=None)
     schema = ctx.openapi.load_schema(
         {"/foo": {"$ref": "#/components/x-paths/Path"}},
@@ -736,7 +736,7 @@ def test_openapi_asgi_loader():
 
 
 def test_openapi_asgi_loader_starts_lifespan():
-    # A schema route may only be able to answer once the application has started.
+    # A schema route may only be able to respond once the application has started.
     spec = {
         "openapi": "3.0.2",
         "info": {"title": "t", "version": "1"},

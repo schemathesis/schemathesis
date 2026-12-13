@@ -63,7 +63,7 @@ path = "gl-api-fuzzing-report.json"
 
 ## Severity
 
-`ignored_auth` (when the API accepts the request), `object_level_authorization` and `use_after_free` findings are `Critical` and carry a CWE identifier. The first two also carry an OWASP identifier. Other findings are `Unknown`.
+`ignored_auth` (when the API accepts the request), `object_level_authorization` and `use_after_free` findings are `Critical` and include a CWE identifier. The first two also include an OWASP identifier. Other findings are `Unknown`.
 
 ## Troubleshooting
 

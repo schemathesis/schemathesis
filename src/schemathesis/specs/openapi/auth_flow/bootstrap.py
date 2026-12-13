@@ -11,7 +11,7 @@ from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.jsonschema import make_validator
 from schemathesis.core.media_types import is_json
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.specs.openapi.auth_flow.detection import has_supplied_auth
+from schemathesis.specs.openapi.auth_flow.detection import has_provided_auth
 from schemathesis.specs.openapi.auth_flow.models import AuthFlowSpec
 from schemathesis.specs.openapi.auth_flow.vocabulary import is_email, is_secret, privileged_value
 from schemathesis.specs.openapi.auths import SignUpRequest
@@ -29,8 +29,8 @@ class OpenApiAuthFlow:
     schema: OpenApiSchema
     spec: AuthFlowSpec
 
-    def is_supplied(self) -> bool:
-        return has_supplied_auth(self.schema, self.spec.target_scheme)
+    def is_provided(self) -> bool:
+        return has_provided_auth(self.schema, self.spec.target_scheme)
 
     def config_lines(self) -> list[str]:
         spec = self.spec
@@ -78,7 +78,7 @@ class OpenApiAuthFlow:
             value = cast("dict[str, JsonValue]", generate_one(strategy))
         except (Unsatisfiable, InvalidArgument, InvalidSchema):
             return None
-        # Accounts with an ordinary role get only part of the API, so take the most privileged one on offer.
+        # Accounts with an ordinary role get only part of the API, so take the most privileged one available.
         for name, subschema in schema["properties"].items():
             if isinstance(subschema, dict) and isinstance(subschema.get("enum"), list):
                 privileged = privileged_value(subschema["enum"])

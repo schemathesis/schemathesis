@@ -428,7 +428,7 @@ def test_drop_recursive_references_from_the_last_resolution_level(ctx, definitio
 )
 @pytest.mark.skipif(platform.system() == "Windows", reason="Fails on Windows due to recursion")
 def test_recursion_with_no_finite_value(ctx, definition):
-    # Every value these schemas admit would have to be infinitely deep
+    # Every value these schemas allow would have to be infinitely deep
     raw_schema = ctx.openapi.build_schema({})
     build_schema_with_recursion(raw_schema, definition)
     schema = schemathesis.openapi.from_dict(raw_schema)
@@ -442,7 +442,7 @@ def test_recursion_with_no_finite_value(ctx, definition):
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Fails on Windows due to recursion")
 def test_recursion_asserting_nothing(ctx):
-    # A definition that is only a pointer back to itself never asserts anything, so any body clears it.
+    # A definition that is only a pointer back to itself never asserts anything, so any body is valid against it.
     raw_schema = ctx.openapi.build_schema({})
     build_schema_with_recursion(raw_schema, USER_REFERENCE)
     schema = schemathesis.openapi.from_dict(raw_schema)

@@ -37,7 +37,7 @@ Missing test data: 1 operation repeatedly returned 404 Not Found, preventing tes
 
   - POST /test
 
-💡 Schemathesis found no operation that creates this data - create it outside the test run and supply the identifiers in your config file
+💡 Schemathesis found no operation that creates this data - create it outside the test run and provide the identifiers in your config file
 
 =================================== SUMMARY ====================================
 

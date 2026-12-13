@@ -74,7 +74,7 @@ class EchoStatus(socketserver.StreamRequestHandler):
             elif kind == DATA:
                 bodies[stream] = bodies.get(stream, b"") + payload
                 if flags & END_STREAM:
-                    # `pkg.GetUserRequest` carries `user_id` the way `Int32Value` carries `value`.
+                    # `pkg.GetUserRequest` holds `user_id` the way `Int32Value` holds `value`.
                     user_id = wrappers_pb2.Int32Value.FromString(bodies.pop(stream)[5:]).value
                     value = str(user_id).encode()
                     # Each status that fits goes into the dynamic table, and later ones reuse the name of the newest
@@ -103,7 +103,7 @@ class RawGrpcServer:
 
 
 def echo_status(directory: Path) -> RawGrpcServer:
-    """`pkg.Users/GetUser` answers with the requested `user_id` as `grpc-status`, a negative one included."""
+    """`pkg.Users/GetUser` responds with the requested `user_id` as `grpc-status`, a negative one included."""
     server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), EchoStatus)
     server.daemon_threads = True
     # `shutdown` waits up to one poll interval for the loop to stop.

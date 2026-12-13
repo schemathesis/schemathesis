@@ -15,7 +15,7 @@ from schemathesis.transport.serialization import Binary
 from test.utils import find_first, run_given
 
 FORMATS = _build_custom_formats(GenerationConfig(), GenerationMode.POSITIVE)
-# Formats named by JSON Schema; the `_`-prefixed rest are internal and carry their own invariants.
+# Formats named by JSON Schema; the `_`-prefixed rest are internal and have their own invariants.
 PUBLIC_FORMATS = sorted(name for name in FORMATS if not name.startswith("_"))
 DRAFTS = {
     "draft4": jsonschema_rs.Draft4Validator,
@@ -25,8 +25,8 @@ DRAFTS = {
 SETTINGS = settings(max_examples=50, deadline=None, database=None, suppress_health_check=list(HealthCheck))
 
 
-# The character set generation runs with by default; a codec-free one admits lone surrogates,
-# which no JSON document can carry.
+# The character set generation runs with by default; a codec-free one allows lone surrogates,
+# which no JSON document can hold.
 ALPHABET = st.characters(codec="utf-8")
 
 
@@ -63,7 +63,7 @@ def test_registered_format_generates_strings(name):
 
 @pytest.mark.parametrize(("name", "bounds"), sorted(FORMAT_LENGTHS.items()))
 def test_declared_format_lengths_hold(name, bounds):
-    # A length window outside these is answered without drawing, so a generator reaching past them drops cases.
+    # A length window outside these is handled without drawing, so a generator reaching past them drops cases.
     low, high = bounds
 
     @run_given(_resolve(name), max_examples=50)
@@ -79,7 +79,7 @@ def test_byte_format_is_base64(data):
 
 @given(st.data())
 @SETTINGS
-def test_binary_format_carries_bytes(data):
+def test_binary_format_holds_bytes(data):
     assert isinstance(data.draw(FORMATS["binary"]), Binary)
 
 
@@ -133,8 +133,8 @@ def test_registering_a_format_invalidates_built_strategies():
         assert value.isdigit(), value
 
 
-def test_length_window_no_format_value_reaches_admits_nothing():
-    # The generator cannot be steered to a length, so a window it never lands in has no values.
+def test_length_window_no_format_value_reaches_allows_nothing():
+    # The generator cannot be constrained to a length, so a window it never lands in has no values.
     built = _canonical_strategy(
         {"type": "string", "format": "uuid", "minLength": 64, "maxLength": 64},
         GenerationConfig(),
@@ -250,7 +250,7 @@ def test_unique_binary_items_differ_by_bytes(items, payload):
 
 
 @pytest.mark.parametrize("name", ["email", "idn-email", "hostname", "idn-hostname", "uri", "iri", "uri-template"])
-def test_generated_domain_carries_a_dot(name):
+def test_generated_domain_contains_a_dot(name):
     # A dotless domain is well-formed, yet the stricter checkers real services run reject it.
     @run_given(_resolve(name), max_examples=50)
     def test(value):
@@ -258,8 +258,8 @@ def test_generated_domain_carries_a_dot(name):
 
 
 @pytest.mark.parametrize("name", ["email", "idn-email", "uri", "iri"])
-def test_length_narrowed_domain_carries_a_dot(name):
-    # A window under the plain generator's reach is answered by building for a length instead.
+def test_length_narrowed_domain_contains_a_dot(name):
+    # A window under the plain generator's reach is handled by building for a length instead.
     built = _canonical_strategy(
         {"type": "string", "format": name, "maxLength": 20},
         GenerationConfig(),

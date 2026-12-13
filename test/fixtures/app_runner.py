@@ -55,7 +55,7 @@ def stop_test_servers():
     del _SERVERS[started:]
 
 
-def _ephemeral_port_floor() -> int:
+def _ephemeral_port_minimum() -> int:
     try:
         return int(Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split()[0])
     except OSError:
@@ -65,11 +65,11 @@ def _ephemeral_port_floor() -> int:
 
 def unused_port() -> int:
     # A port picked here is free only until the server binds it. Staying below the range the OS draws from for
-    # `bind(0)` keeps servers started by parallel tests off it, and keeps it unclaimed after the server stops.
-    floor = _ephemeral_port_floor()
+    # `bind(0)` keeps servers started by parallel tests off it, and keeps it unused after the server stops.
+    minimum = _ephemeral_port_minimum()
     # `secrets`, not `random`: the test run reseeds `random` identically in every xdist worker.
     while True:
-        port = secrets.choice(range(10000, floor))
+        port = secrets.choice(range(10000, minimum))
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             try:
                 s.bind(("127.0.0.1", port))
@@ -344,7 +344,7 @@ def app_runner():
 
 @pytest.fixture
 def silent_url():
-    # A listening socket that never accepts completes the handshake, then never answers.
+    # A listening socket that never accepts completes the handshake, then never responds.
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         sock.listen()

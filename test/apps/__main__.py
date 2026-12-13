@@ -52,7 +52,7 @@ _ENVELOPE_FACTORIES = {
 
 _GRAPHQL_FACTORIES = {
     **_factories(graphql_bookstore),
-    # Answers every query with no data, the shape of a server that never serves the query.
+    # Responds to every query with no data, the shape of a server that never serves the query.
     "canned_response": partial(graphql_bookstore.canned_response, {"data": None}),
 }
 

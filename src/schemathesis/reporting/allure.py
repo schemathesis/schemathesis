@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 @runtime_checkable
 class _HasMimeType(Protocol):
-    """Protocol for allure AttachmentType enum values that carry a mime_type."""
+    """Protocol for allure AttachmentType enum values that have a mime_type."""
 
     mime_type: str
 

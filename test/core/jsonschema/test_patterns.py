@@ -154,7 +154,7 @@ from schemathesis.core.jsonschema.patterns import (
         (r"^[\W\w]*$", 1, 3, r"^.{1,3}$"),
         (r"^[\W\w]?$", 1, 3, r"^.{1}$"),
         (r"^[\W\w]{2,}$", 1, 3, r"^.{2,3}$"),
-        # A variable repeat cannot carry `maxLength`; an exact length goes to the leading slot and the repeat drops out.
+        # A variable repeat cannot hold `maxLength`; an exact length goes to the leading slot and the repeat drops out.
         (r"^prefix[|]+(?:,prefix[|]+)*$", 4000, 4000, r"^prefix\|{3994}(?:,prefix\|{1,}){0}$"),
         (r"^bar\.spam\.[^,]+(?:,bar\.spam\.[^,]+)*$", 10, 10, r"^bar\.spam\.[^,]{1}(?:,bar\.spam\.[^,]{1,}){0}$"),
         # `()?` stays optional while `8+` tightens to the budget.
@@ -225,21 +225,21 @@ from schemathesis.core.jsonschema.patterns import (
         # A fixed count never shrinks to fit the budget; shorter strings would miss the original pattern.
         (r"^a?b{2}c{2}d?$", 2, 5, r"^a?b{2}c{2}d?$"),
         (r"^\+[0-9]{5}$", 2, 5, r"^\+[0-9]{5}$"),
-        # An unbounded nested inner stays open; only the outer count carries the budget.
+        # An unbounded nested inner stays open; only the outer count takes the length limit.
         (r"^([a-z]+)+$", 1, 100, r"^([a-z]{1,}){1,100}$"),
         # A bounded outer over an unbounded inner cannot bound the slot, so the pattern stays as is.
         (r"^([a-z]+){2,5}$", 1, 50, r"^([a-z]+){2,5}$"),
-        # The empty group adds no length, so the budget never lands on it and the pattern stays as is.
+        # The empty group adds no length, so the budget is never assigned to it and the pattern stays as is.
         (r"^a+()+$", 2, 5, r"^a+()+$"),
         # A finite sibling cannot absorb the `minLength` a pinned slot leaves; the rewrite bails without crashing.
         (r"^(.|a+){1,3}\d{1,3}$", 100, 100, r"^(.|a+){1,3}\d{1,3}$"),
-        # A possessive part keeps what it took, so rewrites admit more: `0++0` matches nothing, `0{1,3}0` matches "00".
+        # A possessive part keeps what it took, so rewrites accept more: `0++0` matches nothing, `0{1,3}0` matches "00".
         ("0++0", None, 4, "0++0"),
         ("a{1,3}+a", None, 4, "a{1,3}+a"),
         ("(?:ab)++ab", None, 4, "(?:ab)++ab"),
         ("a+b++c", 1, 4, "a+b++c"),
         (r"^(a*+)[ab]$", 2, 3, r"^(a*+)[ab]$"),
-        # Anchored only at the start: the budget still lands, and a maximum closes the pattern with `$`.
+        # Anchored only at the start: the budget is still assigned, and a maximum closes the pattern with `$`.
         ("^[a-zA-Z][a-zA-Z0-9_]*", 63, 63, "^[a-zA-Z][a-zA-Z0-9_]{62}$"),
         ("^[a-zA-Z][a-zA-Z0-9_]*", 1, 63, "^[a-zA-Z][a-zA-Z0-9_]{0,62}$"),
         ("^[a-z][0-9]+", 3, 6, "^[a-z][0-9]{2,5}$"),
@@ -260,10 +260,10 @@ from schemathesis.core.jsonschema.patterns import (
         ("^(?i:[a-z]*)$", 3, 3, "^(?i:[a-z]{3})$"),
         ("^(?i:([a-z]*))$", 2, 6, "^(?i:([a-z]{2,6}))$"),
         ("^((a*))$", 2, 2, "^((a{2}))$"),
-        # A group holding anything but one quantifiable item has no single place for the budget to land.
+        # A group holding anything but one quantifiable item has no single place to assign the budget.
         ("^(a|bb)$", 2, 2, "^(a|bb)$"),
         ("^([a-z][0-9]*)$", 3, 3, "^([a-z][0-9]*)$"),
-        # Lookarounds right after `^` take no characters, so the budget lands on what follows them.
+        # Lookarounds right after `^` take no characters, so the budget goes to what follows them.
         ("^(?!aws:)[a-z]*$", 1, 128, "^(?!aws:)[a-z]{1,128}$"),
         ("^(?!aws:)(?=x)[a-z]*$", 1, None, "^(?!aws:)(?=x)[a-z]{1,}$"),
         ("^(?!a)[a-z]+-[0-9]*$", 4, 4, "^(?!a)[a-z]{1}-[0-9]{2}$"),
@@ -341,7 +341,7 @@ def test_update_quantifier_invalid_pattern():
         ("abc*def*", 1, 3, "abc*def*"),
         ("[bc]*[de]*", 1, 3, "[bc]*[de]*"),
         ("[bc]3", 1, 3, "[bc]3"),
-        # Either slot may carry most of the length, so `minLength` stays with the schema.
+        # Either slot may hold most of the length, so `minLength` stays with the schema.
         ("[a-z]+[0-9]+", 4, 8, "^[a-z]{1,7}[0-9]{1,7}$"),
     ],
 )
@@ -369,7 +369,7 @@ def test_update_quantifier_unanchored_multi_enforces_min(pattern, min_length, ma
 @pytest.mark.parametrize(
     ("pattern", "min_length", "max_length", "value", "expected"),
     [
-        # The rewrite must admit every length split the original allows; balanced per-slot caps would reject some.
+        # The rewrite must accept every length split the original allows; balanced per-slot caps would reject some.
         (r"^[a-zA-Z*]+[a-zA-Z0-9-]*$", 1, 128, "A" + "0" * 100, True),
         (r"^[a-zA-Z*]+[a-zA-Z0-9-]*$", 1, 128, "A" + "0" * 127, True),
         (r"^[a-zA-Z*]+[a-zA-Z0-9-]*$", 1, 128, "A" * 128, True),
@@ -382,7 +382,7 @@ def test_update_quantifier_unanchored_multi_enforces_min(pattern, min_length, ma
         (r"^(\+\d{1,3})?\d*", 1, 10, "12345678901", False),
     ],
 )
-def test_update_quantifier_admits_uneven_slot_distributions(pattern, min_length, max_length, value, expected):
+def test_update_quantifier_accepts_uneven_slot_distributions(pattern, min_length, max_length, value, expected):
     rewritten = update_quantifier(pattern, min_length, max_length)
     assert bool(re.fullmatch(rewritten, value)) is expected, (rewritten, value)
 
@@ -411,7 +411,7 @@ SECRET_REFERENCE = r"(^arn:aws([a-z]|\-)*:secretsmanager:[a-z0-9-.]+:.*)|(\$(\.[
         (r"^[a-z]{3}$", 1, 2, True),
         (r"^[a-z]+$", 5, 5, False),
         (r"^[a-z]+$", 0, 0, True),
-        # Back-references carry a length the walk cannot follow, so nothing is ruled out.
+        # Back-references have a length the walk cannot follow, so nothing is ruled out.
         (r"^(a+)\1$", 3, 3, False),
         ("(?>abc)", None, 1, True),
         ("}", 4096, None, True),
@@ -481,7 +481,7 @@ def test_pin_pattern_length_leaves_unsupported_shapes_alone(pattern, min_length,
 
 
 @given(st.data())
-# Most drawn patterns come back unpinned and get filtered out, so the count carries the few that do.
+# Most drawn patterns come back unpinned and get filtered out, so the high count is needed to reach the few that do.
 @settings(suppress_health_check=list(HealthCheck), max_examples=200, deadline=None)
 def test_pin_pattern_length_random(data):
     pattern = data.draw(st.text(min_size=1).filter(is_valid_regex))
@@ -525,7 +525,7 @@ def test_character_rules(pattern, expected):
 
 
 def test_pin_pattern_length_leaves_possessive_repeats_alone():
-    # A possessive run keeps what it took, so sharing its count with the next part would admit rejected strings.
+    # A possessive run keeps what it took, so sharing its count with the next part would accept rejected strings.
     assert pin_pattern_length("^[a-z]++[a-z]$", 5, 5) == "^[a-z]++[a-z]$"
 
 
@@ -582,10 +582,10 @@ def test_pin_pattern_length_declines_when_zero_width_checks_reject_the_pinned_sh
             r"^([01]\d|2[0-3])(\[[[:alnum:]\/\_]+\])?$",
             r"^([01]\d|2[0-3])(\[[a-zA-Z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F0-9\/\_]+\])?$",
         ),
-        # Only the braced form of a known name carries contents to complement.
+        # Only the braced form of a known name has contents to negate.
         (r"[\PL_]", None),
         (r"[\P{Tibetan}_]", None),
-        # A script class covers part of the script, so its complement admits characters the validator counts in it.
+        # A script class covers part of the script, so its negation accepts characters the validator counts in it.
         (r"[\P{Greek}_]", None),
         (r"[\P{Cyrillic}_]", None),
         (r"[\P{Katakana}_]", None),
@@ -596,20 +596,20 @@ def test_pin_pattern_length_declines_when_zero_width_checks_reject_the_pinned_sh
         # Negated POSIX classes `[:^X:]` and unknown POSIX names bail out.
         (r"[[:^alnum:]_]", None),
         (r"[[:greek:]_]", None),
-        # Brace hex naming no digits, or a codepoint past the last one.
+        # Brace hex with no digits, or a codepoint past the last one.
         (r"[a\x{}b]", None),
         (r"[a\x{110000}]", None),
-        # Neither spelling of a group name is read by every engine, so the name goes.
+        # Neither way of writing a group name is read by every engine, so the name goes.
         (r"^(?<major>\d+)\.(?<minor>\d+)$", r"^(\d+)\.(\d+)$"),
         (r"(?<word>\w+)-(?<rest>.*)", r"(\w+)-(.*)"),
         (r"^(?P<major>\d+)\.(?P<minor>\d+)$", r"^(\d+)\.(\d+)$"),
-        # Lookbehind opens the same way but names no group.
+        # Lookbehind opens the same way but defines no group.
         (r"(?<=a)b", None),
         (r"(?<!a)b", None),
         # An escaped paren, and a class, leave the sequence as literal characters.
         (r"\(?<a>", None),
         (r"[(?<a>]", None),
-        # A name Python cannot carry, and a name reused across alternatives, both readable once dropped.
+        # A name Python cannot accept, and a name reused across alternatives, both readable once dropped.
         (r"(?<1st>a)", r"(a)"),
         (r"(?<x>a)|(?<x>b)", r"(a)|(b)"),
         # A hyphen beside a class escape cannot form a range, so ECMA reads it literally.
@@ -658,7 +658,7 @@ def test_negated_property_inside_class(pattern, matching, rejected):
 
 
 _ENGINE_AGREEMENT = [
-    # `||` names a literal `|` in the engine behind validation.
+    # `||` means a literal `|` in the engine behind validation.
     (r"^[\p{L}||\p{N}]$", "a1|", "!"),
     (r"^[\p{L}||\p{M}||\p{Z}||\p{S}||\p{N}||\p{P}]$", "a1 .$|", "\x01"),
     (r"^[\p{Print}&&[^|:/]]$", ("a]", "&]", "[]", "^]", "|]", ":]", "/]"), ("a", "1", "]")),
@@ -714,14 +714,14 @@ def test_end_anchor_agrees_with_the_validator(pattern, matching, rejected):
         assert not validator.is_valid(value), value
 
 
-_COMPLEMENT_PROBE = "aZ0_ -!.\t\néÀ́ €中\U0001f600"
+_NEGATION_PROBE = "aZ0_ -!.\t\néÀ́ €中\U0001f600"
 
 
 @pytest.mark.parametrize("name", sorted(set(_UNICODE_PROPERTY_RAW_MAP) - _PARTIAL_SCRIPT_CLASSES))
-def test_negated_property_is_the_exact_complement(name):
+def test_negated_property_is_the_exact_negation(name):
     positive = re.compile(f"[{_UNICODE_PROPERTY_RAW_MAP[name]}]")
     negated = re.compile(normalize_regex(rf"[\P{{{name}}}]"))
-    for char in _COMPLEMENT_PROBE:
+    for char in _NEGATION_PROBE:
         assert bool(negated.fullmatch(char)) is not bool(positive.fullmatch(char)), char
 
 
@@ -798,14 +798,14 @@ def test_update_quantifier_random(data):
 
     generated = data.draw(st.from_regex(modified_pattern, fullmatch=True, alphabet=st.characters(codec=None)))
 
-    # Bounds the rewrite cannot fold stay with the schema, so only the pattern's own length claim must hold here.
-    claimed_min, claimed_max = pattern_length_bounds(modified_pattern)
-    assert len(generated) >= claimed_min, (
-        f"Generated string '{generated}' is shorter than the claimed {claimed_min}\nOriginal pattern: {pattern}\nModified pattern: {modified_pattern}"
+    # Bounds the rewrite cannot fit into the pattern stay with the schema, so only the pattern's own bounds must hold.
+    expected_min, expected_max = pattern_length_bounds(modified_pattern)
+    assert len(generated) >= expected_min, (
+        f"Generated string '{generated}' is shorter than the expected {expected_min}\nOriginal pattern: {pattern}\nModified pattern: {modified_pattern}"
     )
-    if claimed_max is not None:
-        assert len(generated) <= claimed_max, (
-            f"Generated string '{generated}' is longer than the claimed {claimed_max}.\nOriginal pattern: {pattern}\nModified pattern: {modified_pattern}"
+    if expected_max is not None:
+        assert len(generated) <= expected_max, (
+            f"Generated string '{generated}' is longer than the expected {expected_max}.\nOriginal pattern: {pattern}\nModified pattern: {modified_pattern}"
         )
     assert re.search(pattern, generated), (
         f"Generated string '{generated}' does not match the pattern.\nOriginal pattern: {pattern}\nModified pattern: {modified_pattern}"
@@ -1180,7 +1180,7 @@ def test_rewrite_keeps_the_upper_bound_finite_when_parts_cannot_be_pinned():
     assert pattern_length_bounds(update_quantifier(pattern, 1000, 1000)) == (1000, 1000)
 
 
-# Strings over `ab` up to a handful of characters can be enumerated, so the length walk's answers are checkable.
+# Strings over `ab` up to a handful of characters can be enumerated, so the length walk's results are checkable.
 BRUTE_FORCE_PATTERNS = [
     r"^(?:ab|abab)+$",
     r"^(?:a|bb)+$",
@@ -1244,21 +1244,21 @@ def test_unreachable_length_never_rules_out_a_length_the_pattern_matches(pattern
 
 
 @pytest.mark.parametrize("pattern", BRUTE_FORCE_PATTERNS)
-def test_pinned_pattern_admits_only_original_matches_of_the_pinned_length(pattern):
+def test_pinned_pattern_accepts_only_original_matches_of_the_pinned_length(pattern):
     original = re.compile(pattern)
     for length in range(1, BRUTE_FORCE_MAX_LENGTH):
         pinned = pin_pattern_length(pattern, length, length)
         if pinned == pattern:
             continue
         compiled = re.compile(pinned)
-        admitted = [
+        matched = [
             text
             for size in range(BRUTE_FORCE_MAX_LENGTH)
             for text in _strings_of_length(size)
             if compiled.fullmatch(text)
         ]
-        assert admitted, (pattern, length)
-        for text in admitted:
+        assert matched, (pattern, length)
+        for text in matched:
             assert len(text) == length, (pattern, length, text)
             assert original.fullmatch(text), (pattern, length, text)
 
@@ -1273,15 +1273,15 @@ def test_pinned_generated_pattern_is_a_non_empty_subset(pattern, length):
     pinned = pin_pattern_length(pattern, length, length)
     if pinned == pattern:
         return
-    admitted = {
+    matched = {
         text
         for size in range(BRUTE_FORCE_MAX_LENGTH + 1)
         for text in _strings_of_length(size)
         if re.fullmatch(pinned, text)
     }
-    assert admitted, (pattern, length, pinned)
-    assert {len(text) for text in admitted} == {length}
-    assert all(re.fullmatch(pattern, text) for text in admitted)
+    assert matched, (pattern, length, pinned)
+    assert {len(text) for text in matched} == {length}
+    assert all(re.fullmatch(pattern, text) for text in matched)
 
 
 @pytest.mark.parametrize("pattern", BRUTE_FORCE_PATTERNS)

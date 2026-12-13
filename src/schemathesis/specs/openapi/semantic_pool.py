@@ -90,7 +90,7 @@ class BoundedValues:
 
 @dataclass(slots=True)
 class SemanticValueIndex:
-    """Three-tier index of typed values harvested from 2xx responses; lookup tries format, pattern, then name."""
+    """Three-tier index of typed values collected from 2xx responses; lookup tries format, pattern, then name."""
 
     by_format: dict[tuple[str, str], BoundedValues] = field(default_factory=dict)
     by_pattern: dict[tuple[str, str], BoundedValues] = field(default_factory=dict)
@@ -392,7 +392,7 @@ def _walk_ingestion(
             if _normalize_type(items) == "object" or "properties" in items:
                 element_name = name
             elif name is not None:
-                # A list of scalars is named for its collection; consumers spell it in the singular.
+                # A list of scalars is named for its collection; consumers write it in the singular.
                 element_name = to_singular(name)
             else:
                 return

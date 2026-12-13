@@ -73,7 +73,7 @@ def _commands(group: GroupedFailures) -> list[Command]:
 
 
 def request_name(operation: str, method: str, path: str) -> tuple[str | None, str]:
-    # Without a method in the label (GraphQL), every request goes to the same URL, so the step names the field.
+    # Without a method in the label (GraphQL), every request goes to the same URL, so the step shows the field name.
     if split_label(operation)[0] is None:
         return None, operation
     return method, path

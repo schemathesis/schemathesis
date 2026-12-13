@@ -112,7 +112,7 @@ class _Lifespan:
     def __init__(self, app: ASGIApp, portal: BlockingPortal) -> None:
         self.app = app
         self.portal = portal
-        # `receive_stream` carries messages to the application, `send_stream` carries its replies back.
+        # `receive_stream` sends messages to the application, `send_stream` sends its replies back.
         self.receive_stream: StapledObjectStream = StapledObjectStream(*anyio.create_memory_object_stream(math.inf))
         self.send_stream: StapledObjectStream = StapledObjectStream(*anyio.create_memory_object_stream(math.inf))
         self.task: Future[None] | None = None
@@ -411,7 +411,7 @@ class _ASGIAdapter(requests.adapters.HTTPAdapter):
                 raise
             app_exception = exc
             if not response_started:
-                # A server would answer with an error; the application left that to its caller
+                # A server would respond with an error; the application left that to its caller
                 raw_kwargs.update(
                     version=11,
                     status=500,

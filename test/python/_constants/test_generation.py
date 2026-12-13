@@ -47,7 +47,7 @@ _MAX_EXAMPLES = 200
 
 
 def _app_constants(source, *, name="provider"):
-    """Harvest constants as a registered source would, without the engine."""
+    """Collect constants as a registered source would, without the engine."""
 
     def provider():
         return source
@@ -58,13 +58,13 @@ def _app_constants(source, *, name="provider"):
     return extract_all(registry=registry)
 
 
-def _harvested(source, type_):
+def _collected(source, type_):
     return [entry.value for entry in _app_constants(source).entries_for(type_)]
 
 
 def test_constant_from_wsgi_app_unlocks_bug():
-    # The unlock code exists only in the app source, so only harvesting can reach it.
-    assert buggy_app.UNLOCK_CODE in _harvested(buggy_app.app, "string")
+    # The unlock code exists only in the app source, so only collecting constants can reach it.
+    assert buggy_app.UNLOCK_CODE in _collected(buggy_app.app, "string")
     operation = schemathesis.openapi.from_dict(buggy_app.SCHEMA)["/unlock"]["POST"]
     case = find_first(
         operation.as_strategy(
@@ -78,7 +78,7 @@ def test_constant_from_wsgi_app_unlocks_bug():
 
 
 def test_constant_from_fastapi_app_unlocks_bug():
-    assert buggy_asgi_app.UNLOCK_CODE in _harvested(buggy_asgi_app.app, "string")
+    assert buggy_asgi_app.UNLOCK_CODE in _collected(buggy_asgi_app.app, "string")
     operation = schemathesis.openapi.from_asgi("/openapi.json", app=buggy_asgi_app.app)["/unlock"]["POST"]
     case = find_first(
         operation.as_strategy(
@@ -228,7 +228,7 @@ def _nul_constant_strategy(ctx, allow_x00):
 
 
 def test_constants_respect_allow_x00(ctx):
-    # A NUL harvested from the app's source must not reach data when the user disabled `\x00`.
+    # A NUL collected from the app's source must not reach data when the user disabled `\x00`.
     with pytest.raises(NoSuchExample):
         find_first(
             _nul_constant_strategy(ctx, allow_x00=False),
@@ -281,7 +281,7 @@ def test_constants_respect_codec(ctx):
 
 
 @pytest.mark.parametrize(("codec", "substituted"), [("ascii", False), (None, True)], ids=["ascii", "no-codec"])
-def test_constants_substituted_only_when_codec_admits_them(ctx, codec, substituted):
+def test_constants_substituted_only_when_codec_accepts_them(ctx, codec, substituted):
     schema = _unlock_schema(ctx, _CODE_BODY)
     schema.config.generation.codec = codec
     strategy = schema["/unlock"]["POST"].as_strategy(
@@ -313,7 +313,7 @@ def test_constants_overlay_keeps_non_object_body(ctx):
 
 
 def test_constants_not_substituted_into_security_parameters(ctx):
-    # A harvested key makes "generated" auth valid, so `ignored_auth` reports the API accepting it.
+    # A collected key makes "generated" auth valid, so `ignored_auth` reports the API accepting it.
     operation = ctx.openapi.load_operation(
         "GET /data",
         {"security": [{"ApiKeyQuery": []}]},
@@ -369,7 +369,7 @@ def test_constant_keeps_its_provenance_after_path_serialization(ctx, style, sent
     ]
 
 
-# Constants supplied after an operation already generated data still reach its parameters.
+# Constants provided after an operation already generated data still reach its parameters.
 def test_constants_reach_a_parameter_whose_strategy_was_built_without_them(ctx):
     operation = ctx.openapi.load_operation(
         "GET /items",
@@ -548,7 +548,7 @@ def _has_any_draw(case):
 
 
 def test_constant_applied_to_graphql_argument():
-    assert graphql_app.SECRET_CODE in _harvested(graphql_app, "string")
+    assert graphql_app.SECRET_CODE in _collected(graphql_app, "string")
     operation = _graphql_operations()["Query.lookup"]
     case = _graphql_case(
         operation,
@@ -561,7 +561,7 @@ def test_constant_applied_to_graphql_argument():
 
 
 def test_constants_auto_extracted_from_graphql_wsgi_app():
-    # The GraphQL view comes from a library, but Flask records the app's own module, so its resolvers get harvested.
+    # The GraphQL view comes from a library, but Flask records the app's own module, so its resolvers get collected.
     operation = _graphql_operations()["Query.lookup"]
     case = find_first(
         operation.as_strategy(generation_mode=GenerationMode.POSITIVE),
@@ -1628,7 +1628,7 @@ def test_stateful_body_merge_prunes_overwritten_constant_provenance():
         merged_case_seen = False
         stale_provenance_seen = False
 
-        # The recorded response drives the link's merge; skip checks so an unrelated response never aborts the run.
+        # The link's merge uses the recorded response; skip checks so an unrelated response never aborts the run.
         def validate_response(self, *args, **kwargs):
             pass
 

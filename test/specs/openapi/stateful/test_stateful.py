@@ -255,7 +255,7 @@ def test_dynamic_body(merge_body, ctx):
 
     state_machine.run(
         settings=settings(
-            # The linked call that carries the dynamic body is one step among many scenarios.
+            # The linked call that has the dynamic body is one step among many scenarios.
             max_examples=100,
             deadline=None,
             suppress_health_check=list(HealthCheck),
@@ -1161,7 +1161,7 @@ def test_links_to_operations_with_unresolvable_references_are_skipped(ctx, broke
     ] == [("POST /items", "GET /items/{id}")]
 
 
-def test_negative_step_with_link_supplied_parameters_falls_back_to_positive(ctx):
+def test_negative_step_with_link_provided_parameters_falls_back_to_positive(ctx):
     # The link fills the only parameter that could be negated; the step still has to run.
     operation = ctx.openapi.load_operation(
         "GET /users/{userId}",

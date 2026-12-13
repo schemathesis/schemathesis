@@ -38,7 +38,7 @@ def validate_documented_response(
 ) -> bool | None:
     """Validate a response against the schema its operation documents for the status code."""
     __tracebackhide__ = True
-    # HEAD responses never carry a body, whatever content the schema declares.
+    # HEAD responses never have a body, whatever content the schema declares.
     if operation.method.upper() == "HEAD":
         return None
     definition = operation.responses.find_by_status_code(response.status_code)
@@ -53,7 +53,7 @@ def validate_documented_response(
 
     resolved = definition.get_schema(resolved_content_type)
     stream = definition.get_stream_schema(resolved.media_type)
-    # A stream cut short holds only its first events, too few to judge constraints like `minItems`
+    # A stream cut short holds only its first events, too few to check constraints like `minItems`
     stream_schema = None if response.stream_cut_short else stream.schema
     if resolved.schema is None and stream_schema is None:
         return None
@@ -188,7 +188,7 @@ def validate_documented_response(
                     context=response_context,
                 )
                 if failure not in failures:
-                    # Records are validated as one array, so the leading index of the path names the failing record
+                    # Records are validated as one array, so the leading index of the path identifies the failing record
                     if is_item_sequence and failure.instance_path and isinstance(failure.instance_path[0], int):
                         failure.message = f"Item #{failure.instance_path[0]}: {failure.message}"
                     failures.append(failure)
@@ -365,7 +365,7 @@ def _branch_discriminator_values(
 
 
 def _response_schema_context(matched_key: str, status_code: int) -> str:
-    """Explain which response definition supplied the schema used for validation."""
+    """Explain which response definition provided the schema used for validation."""
     if matched_key == str(status_code):
         return f"Validated against the response schema for status code {status_code}."
     if matched_key == "default":

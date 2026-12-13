@@ -100,7 +100,7 @@ INVALID_SCHEMA_MESSAGE = (
     "Can not generate data for {location} parameter `{name}`! Its schema should be an object or boolean, got {schema}"
 )
 
-# Some specs spell `query` as `querystring`; other values map to UNKNOWN at the call site.
+# Some specs write `query` as `querystring`; other values map to UNKNOWN at the call site.
 _IN_TO_LOCATION: dict[str | None, ParameterLocation] = {
     "query": ParameterLocation.QUERY,
     "querystring": ParameterLocation.QUERY,
@@ -254,7 +254,7 @@ def build_semantic_overlay(
 def _without_security_parameters(
     schema_properties: dict, operation: OpenApiOperation, location: ParameterLocation
 ) -> dict:
-    """Drop auth-carrying properties: a harvested credential would make generated auth valid."""
+    """Drop properties that hold credentials: a collected credential would make generated auth valid."""
     from schemathesis.specs.openapi._auth_retry import get_security_parameters
 
     names = {parameter.name for parameter in get_security_parameters(operation) if parameter.location == location}
@@ -264,7 +264,7 @@ def _without_security_parameters(
 
 
 def _is_generatable_constant(value: ConstantValue, generation_config: GenerationConfig, *, header_like: bool) -> bool:
-    """Whether a harvested literal is a value generation was allowed to produce in the first place."""
+    """Whether a collected literal is a value generation was allowed to produce in the first place."""
     if not isinstance(value, str):
         return True
     if not generation_config.allow_x00 and "\x00" in value:
@@ -349,7 +349,7 @@ def build_constants_overlay_strategy(
         # A dict stays a dict with the bundle added
         keys = _constant_types_for(cast(JsonSchemaObject, leaf_schema), validator_cls)
         if location != "body":
-            # Only a request body can carry a `Binary` constant
+            # Only a request body can hold a `Binary` constant
             keys = tuple(key for key in keys if key != "bytes")
         pool_values: list[tuple[ConstantValue, Origin | None]] = []
         for key in keys:
@@ -811,7 +811,7 @@ def _serialize_for_location(
     schema: JsonSchemaObject,
     items: Sequence[OpenApiParameter],
 ) -> st.SearchStrategy:
-    """Shape generated values into what the transport sends for `location`, dropping values it can't carry.
+    """Shape generated values into what the transport sends for `location`, dropping values it can't send.
 
     Overlays may wrap values in `GeneratedValue`; every step unwraps before acting and re-wraps after.
     """
@@ -828,7 +828,7 @@ def _serialize_for_location(
     if serialize is not None:
         strategy = strategy.map(wrap_map_hook_for_generated_value(serialize, prune_constants=False))
 
-    # Path and query values become strings; JSON spellings of `True`/`False`/`None` pass validation more often.
+    # Path and query values become strings; JSON forms of `True`/`False`/`None` pass validation more often.
     match location:
         case ParameterLocation.PATH:
             quote_values = partial(quote_generated, listed=listed_path_values(items))
@@ -1246,7 +1246,7 @@ class OpenApiComponent(ABC):
     @property
     @abstractmethod
     def media_type(self) -> str | None:
-        """Media type this component carries, if any."""
+        """Media type this component has, if any."""
 
     __slots__ = (
         "definition",
@@ -1369,7 +1369,7 @@ class OpenApiComponent(ABC):
         # A missing `type` slows down data generation
         default_type = self._get_default_type()
         if isinstance(schema, dict):
-            # Next to a combinator or `$ref`, a default `type` would narrow what they admit (a `null` branch)
+            # Next to a combinator or `$ref`, a default `type` would narrow what they allow (a `null` branch)
             if default_type is not None and not any(key in schema for key in _TYPE_DECIDING_KEYWORDS):
                 schema.setdefault("type", default_type)
         elif schema is True and default_type is not None:
@@ -1448,8 +1448,8 @@ class OpenApiComponent(ABC):
                 yield from schema_examples
 
 
-def _admits_raising_minimum(schema: JsonSchemaObject, minimum_keyword: str, maximum_keyword: str) -> bool:
-    """Whether the declared bounds admit an empty value and one element; malformed bounds stay for validation."""
+def _allows_raising_minimum(schema: JsonSchemaObject, minimum_keyword: str, maximum_keyword: str) -> bool:
+    """Whether the declared bounds allow an empty value and one element; malformed bounds stay for validation."""
     minimum = schema.get(minimum_keyword, 0)
     maximum = schema.get(maximum_keyword, 1)
     if not isinstance(minimum, (int, float)) or not isinstance(maximum, (int, float)):
@@ -1491,7 +1491,7 @@ class OpenApiParameter(OpenApiComponent):
     def wire_bounds(self) -> dict[str, int]:
         """Lower bounds serialization implies but the document does not declare.
 
-        Generation honors them so empty values still reach the wire; contract checks must ignore them.
+        Generation follows them so empty values still reach the wire; contract checks must ignore them.
         """
         allow_empty_value = self.definition.get("allowEmptyValue")
         if not self.is_required and allow_empty_value is not False:
@@ -1505,7 +1505,7 @@ class OpenApiParameter(OpenApiComponent):
         if (
             self.is_required
             and schema.get("type") == "array"
-            and _admits_raising_minimum(schema, "minItems", "maxItems")
+            and _allows_raising_minimum(schema, "minItems", "maxItems")
         ):
             bounds["minItems"] = 1
         # Only an explicit `allowEmptyValue: false` counts: most schemas that omit it accept empty strings
@@ -1513,7 +1513,7 @@ class OpenApiParameter(OpenApiComponent):
             allow_empty_value is False
             and self.location is ParameterLocation.QUERY
             and schema.get("type") == "string"
-            and _admits_raising_minimum(schema, "minLength", "maxLength")
+            and _allows_raising_minimum(schema, "minLength", "maxLength")
         ):
             bounds["minLength"] = 1
         return bounds
@@ -1532,7 +1532,7 @@ class OpenApiParameter(OpenApiComponent):
                 result[keyword] = value
         return result
 
-    def admits(self, value: str, validator_cls: type[jsonschema_rs.Validator]) -> bool:
+    def accepts(self, value: str, validator_cls: type[jsonschema_rs.Validator]) -> bool:
         """Whether the parameter's own contract accepts `value`; unknown validity counts as accepted."""
         declared = self.validation_schema
         if not isinstance(declared, dict):
@@ -1546,7 +1546,7 @@ class OpenApiParameter(OpenApiComponent):
 
     def _build_schema(self, *, optimize: bool) -> JsonSchema:
         schema = super()._build_schema(optimize=optimize)
-        # A path segment has no spelling for null: the text "null" is a string. A `content` parameter sends JSON.
+        # A path segment has no text form for null: the text "null" is a string. A `content` parameter sends JSON.
         if "schema" in self.definition and self.location is ParameterLocation.PATH:
             schema = _without_null(schema)
         bounds = self.wire_bounds
@@ -1590,7 +1590,7 @@ def _resolve_form_part(schema: dict[str, Any], root_schema: dict[str, Any]) -> d
 
 
 def _without_null_fields(schema: JsonSchema) -> JsonSchema:
-    """Form body schema whose fields admit no `null`: a form field sends text, and the text "null" is a string."""
+    """Form body schema whose fields allow no `null`: a form field sends text, and the text "null" is a string."""
     if not isinstance(schema, dict):
         return schema
     bundled = schema.get(BUNDLE_STORAGE_KEY)
@@ -1627,7 +1627,7 @@ def _without_null_properties(
 
 
 def _without_null(schema: JsonSchema) -> JsonSchema:
-    """`schema` without its `null` alternative; as is when `null` is all it admits."""
+    """`schema` without its `null` alternative; as is when `null` is all it allows."""
     if not isinstance(schema, dict):
         return schema
     types = schema.get("type")
@@ -1835,7 +1835,7 @@ class OpenApiBody(OpenApiComponent):
                     if len(alternatives) == 1:
                         candidates.append(alternatives[0])
             for candidate in candidates:
-                # An untyped property admits arrays too, but nothing marks its values as items.
+                # An untyped property allows arrays too, but nothing marks its values as items.
                 if "type" in candidate and "array" in get_type(candidate):
                     min_items = candidate.get("minItems")
                     counts[name] = min_items if isinstance(min_items, int) and min_items > 1 else 1
@@ -2206,7 +2206,7 @@ def _bundle_parameter(
     name_to_uri = {}
     if schema is not None:
         definition = dict(definition)
-        # A body stands alone, so names local to it let bodies declaring the same schema bundle identically.
+        # A body is self-contained, so names local to it let bodies declaring the same schema bundle identically.
         # Other parameters are merged into one schema per location and need names unique across them.
         if definition.get("in") == ParameterLocation.BODY:
             bundler = Bundler(ref_siblings=bundler.ref_siblings)
@@ -2335,7 +2335,7 @@ def iter_parameters_v2(
         media_types = concrete or []
     # `application/json` is the most common body media type
     body_media_types = media_types or (OPENAPI_20_DEFAULT_BODY_MEDIA_TYPE,)
-    # `multipart/form-data` is the broadest form media type: it can carry files
+    # `multipart/form-data` is the broadest form media type: it can contain files
     form_data_media_types = media_types or (OPENAPI_20_DEFAULT_FORM_MEDIA_TYPE,)
 
     operation_parameters = _validated_parameters(definition.get("parameters", []), "'parameters'")
@@ -2358,7 +2358,7 @@ def iter_parameters_v2(
             form_parameters.append(parameter)
             form_name_to_uri.update(name_to_uri)
         elif location == ParameterLocation.BODY:
-            # The original definition's `$ref` names the resource
+            # The original definition's `$ref` refers to the resource
             resource_name = None
             for param in chain(operation_parameters, shared_parameters):
                 _, param = maybe_resolve_with_resolver(param, resolver)
@@ -2601,7 +2601,7 @@ class OpenApiParameterSet(ParameterSet):
             for index, existing in enumerate(self.items):
                 if existing.name.lower() != lowered:
                     continue
-                # Two spellings are one HTTP header, so a required duplicate promotes the one that won.
+                # Names that differ only in case are one HTTP header, so a required duplicate promotes the one that won.
                 if existing.name != parameter.name and parameter.is_required and not existing.is_required:
                     self.items[index] = OpenApiParameter.from_definition(
                         definition={**existing.definition, "required": True},
@@ -2714,7 +2714,7 @@ class OpenApiParameterSet(ParameterSet):
                 mix_examples=mix_examples,
             )
         else:
-            # A schema written as `true` / `false` needs the object spelling for downstream usage.
+            # A schema written as `true` / `false` needs the object form for downstream usage.
             strategy = self._build_strategy(
                 operation,
                 as_object_schema(schema),
@@ -2735,7 +2735,7 @@ class OpenApiParameterSet(ParameterSet):
     def _fit_for_path(
         self, variants: list[CapturedVariant], usage_tracker: VariantUsageTracker
     ) -> tuple[list[CapturedVariant], VariantUsageTracker]:
-        """Drop captured values that a path segment can't carry, e.g. ids holding a `/`."""
+        """Drop captured values that a path segment can't hold, e.g. ids holding a `/`."""
         from schemathesis.openapi.generation.filters import is_valid_path
 
         allowed = _get_explicit_intent_path_names(parameters=self.items)

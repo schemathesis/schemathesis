@@ -66,7 +66,7 @@ _NUMERIC_HANDLERS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     ),
 )
 
-# rs-only size messages; py's bare "is too short"/"is too long" carry no threshold.
+# rs-only size messages; py's bare "is too short"/"is too long" include no threshold.
 _SIZE_HANDLERS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     (
         re.compile(rf"^{_QUOTE}[^'\"]*{_QUOTE} is shorter than (\d+) characters?$"),

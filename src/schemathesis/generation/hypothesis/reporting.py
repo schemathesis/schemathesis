@@ -117,7 +117,7 @@ def _describe_branches(
 ) -> str | None:
     """Each branch of a `oneOf`/`anyOf` that its siblings leave empty, or `None` when one survives.
 
-    A branch admits values on its own, so it is checked against the keywords beside it.
+    A branch accepts values on its own, so it is checked against the keywords beside it.
     """
     node = resolve_pointer(schema, cause.pointer)
     if not isinstance(node, dict):
@@ -161,7 +161,7 @@ def _describe_branch(
         causes = list(reason.causes)
     else:
         causes = []  # pragma: no cover
-    # The probe puts the siblings first and the branch second; a reference's keywords sit under the body it names.
+    # The probe puts the siblings first and the branch second; a reference's keywords sit under the body it refers to.
     keywords_at: dict[str, list[str]] = {}
     for cause in causes:
         if cause.pointer.startswith(BRANCH_PROBE_PREFIX):
@@ -198,7 +198,7 @@ def _describe_cause(
 
 
 def _blame(schema: JsonSchema, reasons: dict[str, canonical.UnsatisfiableReason], pointer: str) -> str:
-    """The pointer that carries the conflict itself, following the keywords that only pass it on."""
+    """The pointer to the subschema that holds the conflict itself, following the keywords that only pass it on."""
     seen = {pointer}
     for _ in range(MAX_BLAME_HOPS):
         reason = reasons[pointer]
@@ -250,7 +250,7 @@ def _passed_on_to(schema: JsonSchema, cause: canonical.Cause) -> Generator[str, 
 def describe_unsatisfiable(
     schema: JsonSchema, name_to_uri: dict[str, str], validator_cls: type[jsonschema_rs.Validator]
 ) -> str | None:
-    """Why no value satisfies this schema, named at the subschema that carries the conflict.
+    """Why no value satisfies this schema, reported at the subschema that holds the conflict.
 
     Only an empty root counts, since inner emptiness such as `additionalProperties: false` is routine.
     A pattern the analysis cannot read is named instead, with the conflict unlocated.
@@ -350,7 +350,7 @@ def build_unsatisfiable_error(
 
 
 class UnsatisfiableSchema(Unsatisfiable):
-    """A schema that admits no value at all, as opposed to one Hypothesis gave up on."""
+    """A schema that accepts no value at all, as opposed to one Hypothesis gave up on."""
 
 
 HEALTH_CHECK_CAUSES = {

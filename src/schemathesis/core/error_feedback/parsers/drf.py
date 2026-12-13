@@ -167,7 +167,7 @@ def _unwrap_detail_envelope(operation: APIOperation, body: object) -> object:
 
 
 def _locate_field(operation: APIOperation, path: ParameterPath, case: Case) -> tuple[ParameterPath, ParameterLocation]:
-    """`path` without leading error-envelope keys like `details`, and where the request carries that field."""
+    """`path` without leading error-envelope keys like `details`, and where the request sends that field."""
     # Envelope keys are neither sent nor declared, so the field's own path starts at the first key that is.
     for index, step in enumerate(path):
         if isinstance(step, str):
@@ -186,7 +186,7 @@ class DRFParser:
     def can_parse(self, *, body: object) -> bool:
         if not isinstance(body, dict) or not body:
             return False
-        # `{"detail": "..."}` is too generic to claim; other parsers may handle it.
+        # `{"detail": "..."}` is too generic to match; other parsers may handle it.
         if list(body.keys()) == ["detail"] and isinstance(body["detail"], str):
             return False
         if "non_field_errors" in body:

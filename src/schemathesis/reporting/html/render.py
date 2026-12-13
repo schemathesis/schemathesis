@@ -735,7 +735,7 @@ def _cases_cell(row: OperationRow, chevron: str) -> str:
     # Zero would read as "ran and found nothing".
     if not row.cases:
         return f'<td class="numeric na"><span class="none" aria-label="no cases run">-</span>{chevron}</td>'
-    # Narrow layouts spell out the unit after the number.
+    # Narrow layouts write the unit in full after the number.
     one = " one" if row.cases == 1 else ""
     return f'<td class="numeric{one}">{row.cases:,}{chevron}</td>'
 
@@ -1026,7 +1026,7 @@ def _operations_table(data: ReportData, anchors: dict[str, str]) -> str:
     has_failures = any(row.status is OperationStatus.FAILED for row in data.operations)
     collapse_passed = has_failures and len(data.operations) > _COLLAPSE_PASSED_ABOVE
     groups = []
-    # A single expandable block answers "what broke" with nothing competing for the space, so it starts open.
+    # A single expandable block shows "what broke" with nothing competing for the space, so it starts open.
     open_details = (
         sum(map(_has_details, data.operations)) + bool(data.unattributed_cases or data.unattributed_errors) == 1
     )

@@ -222,7 +222,7 @@ class HtmlReportHandler(EventHandler["BaseExecutionContext"]):
                     owner = next((step.operation for step in group.steps if step.case_id == group.case_id), label)
                 else:
                     failed_directly.add(label)
-                # Run-level and undeclared-method failures carry labels that name no operation.
+                # Run-level and undeclared-method failures have labels that refer to no operation.
                 operation = ctx.find_operation(owner)
                 if operation is None:
                     unattributed_cases.append((label, case))

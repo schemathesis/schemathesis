@@ -8,7 +8,7 @@ from schemathesis.core.cache import MISSING, BoundedCache
 from schemathesis.core.jsonschema import BUNDLE_STORAGE_KEY
 from schemathesis.core.jsonschema.types import JsonValue
 
-# Every sub-schema of an operation carries the same bundle, so cache keys share one copy of its text.
+# Every sub-schema of an operation includes the same bundle, so cache keys share one copy of its text.
 bundle_text_cache: Final[BoundedCache] = BoundedCache(maxsize=16)
 
 

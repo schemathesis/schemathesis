@@ -43,7 +43,7 @@ class DiffBase:
         required = _required_parameters(self.__class__)
         default = self.__class__(**{name: getattr(self, name) for name in required})
         diffs = []
-        # Every subclass is a dataclass; this base only carries the shared behaviour.
+        # Every subclass is a dataclass; this base only holds the shared behaviour.
         for field in fields(self):  # type: ignore[arg-type]
             name = field.name
             if name.startswith("_") and name not in ("_seed", "_filter_set"):

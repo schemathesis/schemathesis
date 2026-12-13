@@ -16,7 +16,7 @@ from schemathesis.specs.openapi.definitions import (
 
 
 def ensure_object(value: object, label: str) -> None:
-    """Reject a schema node that must be an object but carries some other JSON value."""
+    """Reject a schema node that must be an object but holds some other JSON value."""
     if not isinstance(value, dict):
         raise InvalidSchema(f"{label} must be an object")
 

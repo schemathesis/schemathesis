@@ -51,7 +51,7 @@ def _call_with_retry(
     on_delay: Callable[[float, int], None],
     classify_status: Callable[[int], StatusClass],
 ) -> tuple[list[Response], Response]:
-    """Call the API, retrying rate-limited responses that carry Retry-After.
+    """Call the API, retrying rate-limited responses that include Retry-After.
 
     Returns the rate-limited responses received before the final one, and the final one.
     """
@@ -97,7 +97,7 @@ def send_tracked(
 ) -> tuple[list[Response], Response]:
     """Send a request the outage tracker remembers, waiting out rate limits when configured.
 
-    Expired auth is replayed once; `after_response` sees every answered attempt, each retried 429 included.
+    Expired auth is replayed once; `after_response` sees every attempt that got a response, each retried 429 included.
     A request still waiting when the time budget runs out raises `BudgetExpired`.
     """
     call = send or (lambda kwargs: case.call(**kwargs))
@@ -186,10 +186,10 @@ def validate_case(
     validate_with_rate_limited(
         rate_limited,
         response,
-        lambda answer: validate_response(
+        lambda current: validate_response(
             case=case,
             ctx=check_ctx,
-            response=answer,
+            response=current,
             continue_on_failure=continue_on_failure,
             recorder=recorder,
             baseline=ctx.config.load_baseline(),

@@ -13,7 +13,7 @@
   --color-brand-warning: #f5b74c;
   --color-brand-danger: #f76f61;
   --color-brand-error: var(--color-brand-danger);
-  /* Errors also carry a dashed status bar, so they differ from failures without colour. */
+  /* Errors also have a dashed status bar, so they differ from failures without colour. */
   --pattern-error: repeating-linear-gradient(180deg,var(--color-brand-error) 0 4px,transparent 4px 7px);
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;

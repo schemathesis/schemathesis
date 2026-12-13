@@ -204,7 +204,7 @@ def _status_codes_are_uninformative(ctx: ExecutionContext) -> bool:
 
 
 # Methods that most often create a resource, in the order they are preferred when several
-# operations could supply the same one.
+# operations could produce the same one.
 _CREATING_METHODS = ("post", "put", "patch")
 
 
@@ -246,15 +246,15 @@ def _missing_test_data_advice(
         if candidates:
             producer = _preferred_producer(candidates)
             return (
-                f"No links point to this operation - {producer} appears to supply the data it needs",
-                f"No links point to these operations - {producer} appears to supply the data they need",
-                f"Add a link from {producer}, or supply the identifiers it returns in your config file",
+                f"No links point to this operation - {producer} appears to provide the data it needs",
+                f"No links point to these operations - {producer} appears to provide the data they need",
+                f"Add a link from {producer}, or provide the identifiers it returns in your config file",
             )
         if candidates is not None:
             return (
-                "No links point to this operation - nothing in the schema appears to supply the data it needs",
-                "No links point to these operations - nothing in the schema appears to supply the data they need",
-                "Schemathesis found no operation that creates this data - create it outside the test run and supply the identifiers in your config file",
+                "No links point to this operation - nothing in the schema appears to provide the data it needs",
+                "No links point to these operations - nothing in the schema appears to provide the data they need",
+                "Schemathesis found no operation that creates this data - create it outside the test run and provide the identifiers in your config file",
             )
         return (
             "No links point to this operation",
@@ -263,7 +263,7 @@ def _missing_test_data_advice(
         )
     if not stateful_ran:
         cause = "Reachable via links, but stateful testing did not run"
-        return (cause, cause, "Enable the `stateful` phase so declared links can supply real identifiers")
+        return (cause, cause, "Enable the `stateful` phase so declared links can provide real identifiers")
     if label not in exercised:
         return (
             "Reachable via links, but stateful testing never reached it",
@@ -352,7 +352,7 @@ def _missing_test_data_block(ctx: ExecutionContext) -> WarningBlock:
             "Missing test data",
             missing,
             " never returned data, preventing tests from reaching your API's core logic",
-            ["Supply argument values via a fuzz dictionary so queries can return data"],
+            ["Provide argument values via a fuzz dictionary so queries can return data"],
             short_suffix="never returned data",
             affects_verdict=True,
         )
@@ -418,9 +418,9 @@ def _low_valid_rate_block(ctx: ExecutionContext) -> WarningBlock:
                     )
                 )
     if _status_codes_are_uninformative(ctx):
-        tip = "Most requests came back with errors; supply argument values via a fuzz dictionary"
+        tip = "Most requests came back with errors; provide argument values via a fuzz dictionary"
     elif unreachable_dominates:
-        tip = "Most requests addressed resources that do not exist; supply identifiers via examples or a dictionary"
+        tip = "Most requests addressed resources that do not exist; provide identifiers via examples or a dictionary"
     elif conflicts_dominate:
         tip = (
             "Most requests collided with existing resources, often with values repeated across cases; "
@@ -536,7 +536,7 @@ def warning_blocks(ctx: ExecutionContext) -> list[WarningBlock]:
                 "Unsupported regex patterns",
                 warnings.unsupported_regex,
                 " with regex patterns Schemathesis cannot use as written",
-                "Supply examples for these operations, or narrow the pattern",
+                "Provide examples for these operations, or narrow the pattern",
                 short_suffix="had unusable regex patterns",
             )
         )
@@ -659,7 +659,7 @@ def display_setup(console: Console, payload: SetupPayload) -> None:
             console.print(Indent(table))
             console.print()
     auth = payload.auth
-    # Users who supply credentials gain nothing from hearing that sign-up was skipped.
+    # Users who provide credentials gain nothing from hearing that sign-up was skipped.
     if auth is not None and auth.spec is not None and auth.status != Status.SKIP:
         console.print(Indent(_auth_bootstrap_line(auth, auth.spec)))
         console.print()
@@ -859,7 +859,7 @@ class UnitTestProgressManager:
         self.progress_bar.update(self.progress_task_id, completed=self.current)
 
     def end_pass(self) -> None:
-        """Fold this pass into the phase's running time."""
+        """Add this pass to the phase's running time."""
         self.elapsed_ms += self.started_at.elapsed_ms
 
     def restart_pass(self, total: int | None = None) -> None:
@@ -1080,7 +1080,7 @@ class StatefulProgressManager:
             self.stop()
 
     def end_pass(self) -> None:
-        """Fold this pass into the phase's running time."""
+        """Add this pass to the phase's running time."""
         self.elapsed_ms += self.started_at.elapsed_ms
 
     def restart_pass(self) -> None:
@@ -1288,7 +1288,7 @@ class OutputHandler(BaseOutputHandler["ExecutionContext"]):
             self.cycle_live = None
             self.cycle_bar = None
             self.cycle_bar_task_id = None
-        # Every repeat of a phase folds into the one block it reports at the end of the run.
+        # Every repeat of a phase is merged into the one block it reports at the end of the run.
         for phase in (PhaseName.FUZZING, PhaseName.STATEFUL_TESTING):
             manager = self.repeat_managers.pop(phase, None)
             status = self.repeat_statuses.pop(phase, Status.SUCCESS)

@@ -49,7 +49,7 @@ Unsupported regex patterns: 2 operations with regex patterns Schemathesis cannot
   - POST /test
     Dropped `[\uD800-\uDBFF]` - generated values may not match it
 
-💡 Supply examples for these operations, or narrow the pattern
+💡 Provide examples for these operations, or narrow the pattern
 
 =================================== SUMMARY ====================================
 

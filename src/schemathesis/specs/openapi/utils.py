@@ -47,33 +47,33 @@ def parse_spec_version(value: str) -> version.Version:
 
 
 def parameter_types(schema: JsonSchema) -> list[str]:
-    """Types a parameter schema admits, reading wrappers like `nullable` and references into its bundle through."""
+    """Types a parameter schema allows, reading wrappers like `nullable` and references into its bundle through."""
     if isinstance(schema, dict) and "type" not in schema:
-        return _admitted_types(schema, schema.get(BUNDLE_STORAGE_KEY), frozenset())
+        return _allowed_types(schema, schema.get(BUNDLE_STORAGE_KEY), frozenset())
     return get_type(schema)
 
 
-def _admitted_types(schema: JsonSchema, bundled: object, references: frozenset[str]) -> list[str]:
+def _allowed_types(schema: JsonSchema, bundled: object, references: frozenset[str]) -> list[str]:
     if isinstance(schema, dict) and "type" not in schema:
         if "enum" in schema:
             return [to_json_type_name(value) for value in schema["enum"]]
         if "const" in schema:
             return [to_json_type_name(schema["const"])]
         reference = schema.get("$ref")
-        # A reference seen before is a cycle, which admits whatever the schema says beside it.
+        # A reference seen before is a cycle, which allows whatever the keywords next to it allow.
         if isinstance(reference, str) and reference not in references:
             target = resolve_bundled_ref(schema, bundled)
             if target is not schema:
-                return _admitted_types(target, bundled, references | {reference})
+                return _allowed_types(target, bundled, references | {reference})
         branches = [*schema.get("anyOf", []), *schema.get("oneOf", [])]
         if branches:
-            return [name for branch in branches for name in _admitted_types(branch, bundled, references)]
+            return [name for branch in branches for name in _allowed_types(branch, bundled, references)]
         all_of = schema.get("allOf", [])
         if all_of:
-            # A value matches every branch, so only the types all of them admit remain; numbers include integers.
+            # A value matches every branch, so only the types all of them allow remain; numbers include integers.
             remaining = ALL_TYPES
             for branch in all_of:
-                types = _admitted_types(branch, bundled, references)
+                types = _allowed_types(branch, bundled, references)
                 remaining = [name for name in remaining if name in types or (name == "integer" and "number" in types)]
             return remaining
     return get_type(schema)
@@ -95,7 +95,7 @@ def coerce_wire_string(value: str, expected_types: list[str]) -> int | float | b
         except (ValueError, TypeError):
             pass
     if "boolean" in expected_types:
-        # Spellings such as `0`, `yes`, or `True` are read as booleans by most frameworks.
+        # Text values such as `0`, `yes`, or `True` are read as booleans by most frameworks.
         coerced = string_to_boolean(value)
         if isinstance(coerced, bool):
             return coerced

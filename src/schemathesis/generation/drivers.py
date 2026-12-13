@@ -86,7 +86,7 @@ def without_unserializable_payload(case: Case, transport: BaseTransport, unseria
         return case
     unserializable.add(case.media_type)
     meta = case.meta
-    # A negative case aimed elsewhere still carries its violation bodiless, but a positive one
+    # A negative case that violates another location keeps its violation without a body, but a positive one
     # asserts that this very payload is accepted.
     if (
         meta is None
@@ -172,7 +172,7 @@ class CoverageGenerator:
             dispatchers = case_hook_dispatchers(operation, self._hooks)
 
             unserializable = self._controller.unserializable_media_types
-            # Matching a media type against every registered serializer is costly and the answer never changes here.
+            # Matching a media type against every registered serializer is costly and the result never changes here.
             serializable: set[str] = set()
             for case in operation.schema.iter_coverage_cases(
                 operation,

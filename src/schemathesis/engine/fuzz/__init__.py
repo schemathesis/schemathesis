@@ -18,12 +18,12 @@ def execute(ctx: EngineContext, phase: Phase) -> EventGenerator:
     progress = PhaseProgress()
     with closing(run_forever(ctx)) as fuzz_events:
         for event in fuzz_events:
-            _fold_event(event, progress)
+            _record_event(event, progress)
             yield event
     yield events.PhaseFinished(phase=phase, status=progress.final_status(phase), payload=None)
 
 
-def _fold_event(event: events.EngineEvent, progress: PhaseProgress) -> None:
+def _record_event(event: events.EngineEvent, progress: PhaseProgress) -> None:
     if isinstance(event, events.FuzzScenarioFinished):
         progress.is_executed = True
         progress.checks_ran = progress.checks_ran or any(event.recorder.checks.values())

@@ -160,7 +160,7 @@ def test_constants_extraction_warning_is_not_grouped():
 
 
 def test_orchestrator_falls_back_to_app_module():
-    # No adapter matches a niche framework, yet the module defining the app still gets harvested.
+    # No adapter matches a niche framework, yet the module defining the app still gets its constants collected.
     class NicheApp:
         pass
 
@@ -258,7 +258,7 @@ def test_package_linked_from_package_cache_is_not_user_code(tmp_path, monkeypatc
     assert orchestrator._is_likely_user_package("cached_pkg") is False
 
 
-def test_module_object_source_is_harvested():
+def test_module_object_source_is_collected():
     registry = SourceRegistry()
 
     @registry.register
@@ -275,7 +275,7 @@ def test_module_object_source_is_harvested():
     ids=["stdlib", "dunder-main", "absent", "third-party", "empty-top-level"],
 )
 def test_app_from_non_user_package_yields_no_constants(app_module):
-    # The fallback rejects stdlib, dunder, absent, installed and malformed module names, so nothing is harvested.
+    # The fallback rejects stdlib, dunder, absent, installed and malformed module names, so nothing is collected.
     class App:
         pass
 

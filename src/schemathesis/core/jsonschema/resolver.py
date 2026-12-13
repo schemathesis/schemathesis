@@ -64,11 +64,11 @@ class Resolver:
         self.base_uri: str = inner.base_uri if base_uri is None else base_uri
         self.fragment_cache: dict[str, Any] = {}
         self._ids: dict[str, JsonSchema] | None = None
-        # The document around `schema` when `schema` names itself; it resolves what `schema` does not hold.
+        # The document around `schema` when `schema` declares its own URI; it resolves what `schema` does not hold.
         self.document = document
 
     def enter(self, schema: JsonSchemaObject) -> Resolver:
-        """The resolver for references inside `schema`, whose fragments point into it once it names itself."""
+        """The resolver for references inside `schema`, whose fragments point into it once it declares its own URI."""
         for keyword in ("$id", "id"):
             value = schema.get(keyword)
             if isinstance(value, str) and _names_schema(keyword, value):
@@ -261,7 +261,7 @@ def _name_key(uri: str) -> str:
 
 
 def collect_ids(root_schema: Any, base_uri: str) -> dict[str, JsonSchema]:
-    """Map every name the document gives itself, resolved against the enclosing base URI, to the node carrying it."""
+    """Map every name the document gives itself, resolved against the enclosing base URI, to the node that holds it."""
     ids: dict[str, JsonSchema] = {}
     base = base_uri
     # Below the subschemas of a named node sits the base URI to restore once they are all visited.
@@ -373,8 +373,8 @@ def resolve_reference_with_uri(resolver: Resolver, reference: object) -> tuple[s
         document_uri, _, fragment = resolved_uri.partition("#")
 
         if document_uri and document_uri != current_document_uri:
-            # A document that names itself carries its own target; fetching it would go looking for
-            # a copy that may not exist, or may have drifted from the one in hand.
+            # A document that declares its own URI contains its own target; fetching it would look for
+            # a copy that may not exist, or may differ from the loaded one.
             named = resolver.ids.get(_name_key(document_uri))
             if named is not None:
                 named_resolver = Resolver(resolver.inner, named, base_uri=document_uri, document=resolver)
@@ -398,7 +398,7 @@ def resolve_reference_with_uri(resolver: Resolver, reference: object) -> tuple[s
         error = RefResolutionError(str(exc))
         error.add_note(reference)
         raise error from exc
-    # Bind `resolved.contents` so subsequent local-fragment walks land in the right document.
+    # Bind `resolved.contents` so subsequent local-fragment walks resolve in the right document.
     # A reference may point at any JSON value, not only a schema.
     return resolved_uri, Resolver(resolved.resolver, cast(JsonSchema, resolved.contents)), resolved.contents
 
@@ -409,7 +409,7 @@ NOT_IN_CYCLE = sys.maxsize
 def find_unresolvable_reference(schema: JsonSchema, resolver: Resolver, memo: dict[str, str | None]) -> str | None:
     """The first reference under `schema` the resolver cannot follow, as written in the schema.
 
-    `memo` carries the verdict for every reference target already walked, so a component shared by
+    `memo` holds the verdict for every reference target already walked, so a component shared by
     many schemas in the same document is inspected once instead of once per referring schema.
     """
     # Targets of one strongly connected group of references share one verdict, known only once the walk leaves

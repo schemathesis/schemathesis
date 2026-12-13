@@ -27,7 +27,7 @@ Missing test data: 2 operations repeatedly returned 404 Not Found, preventing te
   - DELETE /items/{item_id}
   - GET /items/{item_id}
 
-💡 Add a link from POST /items, or supply the identifiers it returns in your config file
+💡 Add a link from POST /items, or provide the identifiers it returns in your config file
 
 =================================== SUMMARY ====================================
 

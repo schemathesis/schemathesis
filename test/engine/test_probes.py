@@ -47,7 +47,7 @@ def _unsafe_path() -> bool:
 
 @pytest.fixture
 def path_decoder_strict_url(app_runner):
-    # Tomcat-style strict URL decoder: 400 with empty body when path carries backslash/control chars.
+    # Tomcat-style strict URL decoder: 400 with empty body when path contains backslash/control chars.
     def reject():
         if _unsafe_path():
             return ("", 400)

@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
     from .auth import Header, LoginEndpoint
 
-# Answers from a server that is up but cannot serve yet, or from a proxy in front of one that is not up.
+# Responses from a server that is up but cannot serve yet, or from a proxy in front of one that is not up.
 UNAVAILABLE_STATUSES = frozenset({502, 503, 504})
 # Pause between logins while waiting for the login endpoint to come up.
 LOGIN_RETRY_INTERVAL = 0.5
@@ -150,7 +150,7 @@ class LoginEndpointAuthProvider:
     def _auth_data(self, response: AuthEndpointResponse) -> dict[str, str] | str:
         # No token to extract means the login can only hand back a session.
         is_cookie_login = self.config.expect_cookies or self.config.token is None
-        # Form-login servers commonly answer a successful sign-in with a redirect to a landing page.
+        # Form-login servers commonly respond to a successful sign-in with a redirect to a landing page.
         accepts_redirect = is_cookie_login and 300 <= response.status_code < 400
         bounce = self._login_bounce(response) if accepts_redirect else None
         if bounce is not None:

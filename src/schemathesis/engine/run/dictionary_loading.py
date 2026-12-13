@@ -83,7 +83,7 @@ def _load(
     if not specification.supports_feature(SpecificationFeature.OPERATION_DICTIONARIES):
         load.error = "`from-operation` dictionaries need an OpenAPI or GraphQL schema"
         return load
-    # The lookup ignores operation filters: a source operation supplies data even when it is not tested.
+    # The lookup ignores operation filters: a source operation provides data even when it is not tested.
     try:
         operation = ctx.schema.find_operation_by_label(source.operation)
     except InvalidSchema as exc:

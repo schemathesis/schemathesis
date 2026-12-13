@@ -168,28 +168,28 @@ def _flush(ctx: EngineContext, writer: CacheWriter) -> None:
     manifest.auth_identities.update(identities)
 
     # Observation keys per `(kind, operation)` bucket, and buckets that hold their singleton entry (auth_required, 405).
-    claimed_observations: dict[tuple[Kind, str], set[str]] = {}
-    claimed_singletons: set[tuple[Kind, str]] = set()
+    recorded_observations: dict[tuple[Kind, str], set[str]] = {}
+    recorded_singletons: set[tuple[Kind, str]] = set()
     for entry in entries:
         bucket = (entry.kind, entry.operation)
         if entry.observation_keys:
-            claimed_observations.setdefault(bucket, set()).update(entry.observation_keys)
+            recorded_observations.setdefault(bucket, set()).update(entry.observation_keys)
         else:
-            claimed_singletons.add(bucket)
+            recorded_singletons.add(bucket)
 
     next_id = max((entry.id for entry in entries), default=0) + 1
     for pending in writer.drain():
         bucket = (pending.kind, pending.operation)
         if pending.observation_keys:
-            covered = claimed_observations.setdefault(bucket, set())
+            covered = recorded_observations.setdefault(bucket, set())
             new_keys = [key for key in pending.observation_keys if key not in covered]
             if not new_keys:
                 continue
             covered.update(new_keys)
         else:
-            if bucket in claimed_singletons:
+            if bucket in recorded_singletons:
                 continue
-            claimed_singletons.add(bucket)
+            recorded_singletons.add(bucket)
             new_keys = []
         entries.append(
             Entry(
@@ -317,7 +317,7 @@ def _verify_method_not_allowed(ctx: EngineContext, entry: Entry, operation: APIO
 
 
 def _build_case(operation: APIOperation, request: Request) -> Case | None:
-    """`None` when a cached request carries a body but no media type the operation accepts unambiguously."""
+    """`None` when a cached request has a body but no media type the operation accepts unambiguously."""
     body = request.body if request.body is not None else NOT_SET
     try:
         return operation.Case(

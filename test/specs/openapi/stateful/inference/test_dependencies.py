@@ -4471,7 +4471,7 @@ def warehouse_shipment_links(parameter, parent_value):
     ],
     ids=["inline", "all-of", "reference", "all-of-reference", "field-all-of-reference"],
 )
-def test_parent_path_param_without_producer_is_filled_from_item_carrying_it(ctx, schemas):
+def test_parent_path_param_without_producer_is_filled_from_item_holding_it(ctx, schemas):
     _, graph = analyze_dependencies(ctx, warehouse_shipment_paths(), components={"schemas": schemas})
 
     assert inferred_links(graph) == warehouse_shipment_links("warehouseId", "$response.body#/shipments/*/warehouseId")
@@ -4603,7 +4603,7 @@ def test_parent_path_param_with_producer_is_not_filled_from_item(ctx):
     item = "#/paths/~1warehouses~1{warehouseId}~1shipments~1{shipmentId}/get"
     collection = "#/paths/~1warehouses~1{warehouseId}~1shipments/get"
     from_warehouses = {"path.warehouseId": "$response.body#/*/id"}
-    carried = {"path.warehouseId": "$response.body#/shipments/*/warehouseId"}
+    from_shipments = {"path.warehouseId": "$response.body#/shipments/*/warehouseId"}
     assert inferred_links(graph) == [
         ["#/paths/~1warehouses/get", "200", parent_key_link(collection, from_warehouses)],
         ["#/paths/~1warehouses/get", "200", parent_key_link(item, from_warehouses)],
@@ -4613,9 +4613,9 @@ def test_parent_path_param_with_producer_is_not_filled_from_item(ctx):
             parent_key_link(item, {"path.shipmentId": "$response.body#/shipments/*/id"}),
         ],
         [collection, "200", listing_to_item("warehouseId", "$request.path.warehouseId")],
-        ["#/paths/~1shipments/get", "200", parent_key_link(collection, carried)],
-        ["#/paths/~1shipments/get", "200", parent_key_link(item, carried)],
-        [collection, "200", parent_key_link(item, carried)],
+        ["#/paths/~1shipments/get", "200", parent_key_link(collection, from_shipments)],
+        ["#/paths/~1shipments/get", "200", parent_key_link(item, from_shipments)],
+        [collection, "200", parent_key_link(item, from_shipments)],
         [item, "200", parent_key_link(collection, {"path.warehouseId": "$response.body#/warehouseId"})],
     ]
 
@@ -4635,7 +4635,7 @@ MESSAGE = {"type": "object", "properties": {"message": {"type": "string"}, "stat
     ids=["plain", "version-segment", "no-response-body", "nested"],
 )
 def test_create_sending_the_item_key_links_to_read(ctx, collection, pointer, parameters, create_response):
-    # The client picks the key and the create answers only with a message.
+    # The client picks the key and the create returns only a message.
     create_body = {"type": "object", "properties": {"book_title": {"type": "string"}, "secret": {"type": "string"}}}
     paths = {
         collection: {
@@ -5283,7 +5283,7 @@ def test_item_key_collection_shares_no_namespace_with_other_resources(ctx):
 
 
 def test_item_key_under_a_parent_other_scopes_also_key_keeps_its_binding(ctx):
-    # `{group_id}` keys groups of orgs and of enterprises; a runner listed in one would carry its group into the other
+    # `{group_id}` keys groups of orgs and of enterprises; a runner listed in one would pass its group into the other
     group = [path_param("group_id", "integer")]
     runner = [path_param("enterprise"), *group, path_param("runner_id", "integer")]
     org_runners = {"type": "object", "properties": {"runners": {"type": "array", "items": component_ref("runner")}}}
@@ -5357,7 +5357,7 @@ def test_bodyless_put_confirms_resource_its_key_rebinds_to(ctx):
 
 
 def test_parameter_binds_to_field_named_after_it_over_prefix_named_resource_with_inherited_id(ctx):
-    # A reservation transaction's id is not a reservation id; reservation details carry one
+    # A reservation transaction's id is not a reservation id; reservation details have one
     paths = {
         **operation(
             "get",
@@ -7676,7 +7676,7 @@ def test_infer_fk_target_snake_case_unchanged(field, expected):
     ],
     ids=["snake-id", "snake-pk", "kebab-id"],
 )
-def test_foreign_key_spellings_link_both_ways_unless_holding_an_array(
+def test_foreign_key_name_variants_link_both_ways_unless_holding_an_array(
     ctx, collection, resource, key, foreign_key, nested, holds_array
 ):
     fields = {foreign_key: {"type": "array", "items": {"type": "integer"}} if holds_array else {"type": "integer"}}
@@ -12838,7 +12838,7 @@ PAGINATION_NAMES = [
 
 @pytest.mark.parametrize("name", PAGINATION_NAMES)
 def test_pagination_parameter_is_not_bound_to_a_same_named_collection(ctx, name):
-    # The listed items may carry a field of that name too (`Comment.page`); the parameter still pages.
+    # The listed items may have a field of that name too (`Comment.page`); the parameter still pages.
     item = keyed(text={"type": "string"}, **{name: INTEGER})
     paths = {
         **operation("get", f"/{name}s", "200", {"type": "array", "items": component_ref(naming.to_pascal_case(name))}),
@@ -14931,7 +14931,7 @@ def test_item_path_parameter_bound_to_collection_keeps_path_keyed_creator(ctx):
     ]
 
 
-# The create operation already supplies the id; the listing must not take it over.
+# The create operation already provides the id; the listing must not take it over.
 def test_item_path_parameter_keeps_binding_to_creating_operation(ctx):
     _, graph = analyze_dependencies(
         ctx,
@@ -15386,7 +15386,7 @@ def test_prefixed_id_field_ignores_generic_association_schema(ctx):
     ]
 
 
-# An update answers `{result: "..."}` with a status message, not the id of anything it created.
+# An update returns `{result: "..."}` with a status message, not the id of anything it created.
 def test_update_result_message_is_not_an_identifier(ctx):
     _, graph = analyze_dependencies(
         ctx,
@@ -15585,7 +15585,7 @@ STATUSES_TO_TEAM = [
     ],
     ids=["inline", "reference"],
 )
-def test_map_values_supply_only_the_fields_they_declare(ctx, status, expected, wrap, extra_schemas):
+def test_map_values_provide_only_the_fields_they_declare(ctx, status, expected, wrap, extra_schemas):
     # Statuses are keyed by team id; a status points at its team only when it declares `id` itself.
     team = {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}}
     paths = {
@@ -16003,7 +16003,7 @@ def _nested_collection(parameter_type, item):
             {"type": "object", "properties": {"id": {"type": "integer"}, "name": {"type": "string"}}},
             "$response.body#/items/*/name",
         ),
-        # An ARM `id` spells the full resource path; the segment is the `name`
+        # An ARM `id` holds the full resource path; the segment is the `name`
         (
             "string",
             {
@@ -16230,7 +16230,7 @@ def test_generic_key_is_forwarded_within_its_collection(ctx):
 
 
 def test_parent_key_named_after_collection_skips_full_path_name(ctx):
-    # Next to `displayName`, an AIP `name` spells the full resource path, not the segment the path takes.
+    # Next to `displayName`, an AIP `name` holds the full resource path, not the segment the path takes.
     item = {"type": "object", "properties": {"name": {"type": "string"}, "displayName": {"type": "string"}}}
     paths, components = _nested_collection("string", item)
     _, graph = analyze_dependencies(ctx, paths, components=components)

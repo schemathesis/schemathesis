@@ -161,7 +161,7 @@ class Slowdown:
     def apply(self, app: Flask, store: UserStore) -> None:
         seconds = self.seconds
 
-        # Every API request, including the router's own 404 and 405 answers; capability probes stay fast.
+        # Every API request, including the router's own 404 and 405 responses; capability probes stay fast.
         @app.before_request
         def delay_request() -> None:
             if request.path != "/openapi.json" and HEADER_NAME not in request.headers:
@@ -170,7 +170,7 @@ class Slowdown:
 
 @dataclass(slots=True)
 class FailAfterRequests:
-    # Server answers 500 once it served `count` API requests, so a failure limit ends the run after known work.
+    # Server returns 500 once it served `count` API requests, so a failure limit ends the run after known work.
     count: int
     priority: int = 0
 

@@ -117,7 +117,7 @@ def _suggested_schemas(
     for entry_index, entry_value in entries:
         if isinstance(entry_value, EntrySchema):
             schema = json.loads(entry_value.text)
-            # Valid cases take only values the declared schema admits too, so those are the ones to draw.
+            # Valid cases take only values the declared schema accepts too, so those are the ones to draw.
             if generation_mode.is_positive and isinstance(declared, dict):
                 schema = _within(declared, schema, validator_cls) or schema
             try:
@@ -863,7 +863,7 @@ def build_body_dictionary_overlay_strategy(
                 set(),
                 new_draws,
             )
-            # Other keywords judge the entries in place, e.g. `contains` on their array or `enum` on its parent.
+            # Other keywords check the entries in place, e.g. `contains` on their array or `enum` on its parent.
             if len(new_draws) > mark and not keeps_mode(substituted):
                 del new_draws[mark:]
             else:

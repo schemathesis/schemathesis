@@ -125,7 +125,7 @@ Argument-name conventions are recognized: `bookId`, `book_id`, `bookIds` all res
 
 ### 3. Learning from Response URLs
 
-While running tests, Schemathesis can also learn connections by observing URLs in responses. When a response carries a `Location` header that points to another operation in the schema, Schemathesis adds a link to that operation under the status code the response had.
+While running tests, Schemathesis can also learn connections by observing URLs in responses. When a response has a `Location` header that points to another operation in the schema, Schemathesis adds a link to that operation under the status code the response had.
 
 ```http
 POST /users -> 201 Created

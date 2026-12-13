@@ -45,7 +45,7 @@ docker run \
 
 ## Hooks
 
-A `hooks.py` file is how you customise Schemathesis — adding authentication, supplying realistic test data, filtering edge cases, or enabling coverage tracking. The image already has `SCHEMATHESIS_HOOKS=/app/hooks.py` set, so mounting your file there is all you need:
+A `hooks.py` file is how you customise Schemathesis: adding authentication, providing realistic test data, filtering edge cases, or enabling coverage tracking. The image already has `SCHEMATHESIS_HOOKS=/app/hooks.py` set, so mounting your file there is all you need:
 
 ```bash
 docker run \

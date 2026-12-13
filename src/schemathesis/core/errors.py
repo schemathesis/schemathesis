@@ -228,7 +228,7 @@ class InvalidSchema(SchemathesisError):
 class RemoteDocumentError(SchemathesisError):
     """Remote reference resolution failed.
 
-    This exception carries more context than the default one in `jsonschema`.
+    This exception has more context than the default one in `jsonschema`.
     """
 
 
@@ -374,7 +374,7 @@ class InvalidRegexPattern(InvalidSchema):
 
 
 class UnsupportedRegexPattern(InvalidRegexPattern):
-    """Raised when a valid pattern names constructs no value can be drawn from."""
+    """Raised when a valid pattern contains constructs no value can be drawn from."""
 
     @classmethod
     def from_pattern(cls, pattern: str) -> UnsupportedRegexPattern:

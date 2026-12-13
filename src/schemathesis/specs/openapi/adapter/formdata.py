@@ -33,7 +33,7 @@ def prepare_multipart_v2(
     def add_part(name: str, value: Any, is_file: bool) -> None:
         content_type = selected.get(name)
         for item in value if isinstance(value, list) else [value]:
-            # Only file fields carry a filename; servers read parts without one as plain form fields.
+            # Only file fields have a filename; servers read parts without one as plain form fields.
             filename = _filename(name, item) if is_file else None
             if content_type:
                 files.append((name, (filename, item, content_type)))
@@ -53,7 +53,7 @@ def prepare_multipart_v2(
 
 
 def _is_file_part(property_schema: object) -> bool:
-    """Whether a form property is sent as a file, carrying a filename in its `Content-Disposition`."""
+    """Whether a form property is sent as a file, with a filename in its `Content-Disposition`."""
     return any(_declares_file(schema) for schema in _alternatives(property_schema))
 
 
@@ -78,7 +78,7 @@ def _alternatives(property_schema: object) -> list[object]:
 def _declares_file(schema: object) -> bool:
     if not isinstance(schema, dict):
         return False
-    # OpenAPI 3.1 spells `format: binary` as `contentMediaType: application/octet-stream` and `format: byte` as
+    # OpenAPI 3.1 writes `format: binary` as `contentMediaType: application/octet-stream` and `format: byte` as
     # `contentEncoding: base64`. Any other media type annotates string content and stays a plain form field.
     return (
         schema.get("format") in ("binary", "base64")
@@ -88,7 +88,7 @@ def _declares_file(schema: object) -> bool:
 
 
 def _filename(name: str, value: object) -> str:
-    """Field name plus the extension of the file format `value` carries, so servers can pick a decoder."""
+    """Field name plus the extension of the file format `value` holds, so servers can pick a decoder."""
     data = value.data if isinstance(value, Binary) else value
     extension = file_extension(data) if isinstance(data, bytes) else None
     return f"{name}.{extension}" if extension else name

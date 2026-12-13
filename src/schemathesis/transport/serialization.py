@@ -177,11 +177,11 @@ def serialize_binary(value: Body) -> bytes:
         return value
     if isinstance(value, Binary):
         return value.data
-    # Non-bytes values use their JSON spelling rather than Python's, e.g. `true` and `null`.
+    # Non-bytes values use their JSON text rather than Python's, e.g. `true` and `null`.
     try:
         text = to_wire_text(value)
     except TypeError:
-        # Containers holding raw bytes have no JSON spelling
+        # Containers holding raw bytes have no JSON text form
         text = str(value)
     return text.encode(errors="ignore")
 
@@ -225,13 +225,13 @@ def serialize_xml_with_schema(value: Any, schema: JsonSchema, resource_name: str
     """
     if isinstance(value, bytes):
         return {"data": value}
-    # A body written as a boolean carries no XML metadata.
+    # A body written as a boolean has no XML metadata.
     definition: dict[str, Any] = schema if isinstance(schema, dict) else {}
     resolver = make_root_resolver(definition)
     if "$ref" in definition:
         resolver, definition = _resolve_xml_schema(resolver, definition)
     if isinstance(value, ((Binary, str))) and definition.get("format") in ("binary", "file"):
-        # Opaque payloads are already the wire representation and carry no XML structure to wrap.
+        # Opaque payloads are already the wire representation and have no XML structure to wrap.
         return {"data": value.data if isinstance(value, Binary) else value}
     # A payload schema without a reference has no name to infer
     tag = resource_name if resource_name is not None else DEFAULT_TAG_NAME
@@ -350,7 +350,7 @@ def _write_object(
 
     for child_name, value, property_schema, child_options, child_resolver in elements:
         node_type = child_options.get("nodeType")
-        # Text and CDATA nodes carry a scalar as this element's content, with no tag of their own
+        # Text and CDATA nodes hold a scalar as this element's content, with no tag of their own
         if node_type in ("text", "cdata") and not isinstance(value, (dict, list)):
             children_buffer.write(_escape_xml(value) if node_type == "text" else _cdata_section(value))
             continue

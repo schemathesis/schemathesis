@@ -32,7 +32,7 @@ class AuthHeaderLog:
 
 @dataclass(frozen=True, slots=True)
 class FeedbackSources:
-    """Runtime feedback signals that steer generation for one operation."""
+    """Runtime feedback signals that guide generation for one operation."""
 
     extra_data_source: ExtraDataSource | None = None
     error_feedback: ErrorFeedbackStore | None = None

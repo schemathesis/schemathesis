@@ -10,7 +10,7 @@ Resource still served after a successful `DELETE` removed it.
   DELETE  /items/7   204
   GET     /items/7   200  {"id": 7}
 
-A soft delete that keeps records readable should answer the deleted path with
-`404` or `410`.
+A soft delete that keeps records readable should respond to the deleted path
+with `404` or `410`.
 
 `--exclude-checks use_after_free` turns it off.

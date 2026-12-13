@@ -286,7 +286,7 @@ def test_filter_suggestions(ctx, criteria, expected):
     assert _suggestion(ctx, **criteria) == expected
 
 
-def test_unmatched_filter_carries_schema_terms_not_cli_spelling(ctx):
+def test_unmatched_filter_uses_schema_terms_not_cli_names(ctx):
     schema = ctx.openapi.load_schema(SUGGESTION_PATHS).exclude(name_regex="^ZZZ")
     assert schema.statistic.unmatched_filters == [
         UnmatchedFilter(

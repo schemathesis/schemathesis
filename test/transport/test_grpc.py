@@ -373,7 +373,7 @@ def test_http1_server_keeps_grpc_details_and_gives_a_protocol_hint(ctx, tmp_path
         "Failed parsing HTTP/2 (Expected SETTINGS frame as the first frame, got frame type "
     )
     suffix = ". The server does not support HTTP/2; use a gRPC endpoint"
-    # Older Python patch releases answer an HTTP/2 request with an error page and no status line.
+    # Older Python patch releases respond to an HTTP/2 request with an error page and no status line.
     assert str(exc_info.value) in {
         f"{prefix}80) (Trying to connect an http1.x server (HTTP status 505)){suffix}",
         f"{prefix}79){suffix}",

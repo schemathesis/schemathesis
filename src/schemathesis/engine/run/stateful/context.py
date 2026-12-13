@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from schemathesis.schemas import APIOperation
 
 # Refusals of one identical request in a row, all with the same status, that mark it a dead end.
-# A link is judged after as many answers, so a dead end never hides one from that judgement.
+# A link gets a score after this many responses, so a dead end found after as many sends never hides an unscored link.
 DEAD_END_SENDS = MIN_SAMPLES
 
 
@@ -64,7 +64,7 @@ class StatefulContext:
         self.metric_collector.reset()
 
     def record_request_outcome(self, key: tuple[str, int], status_code: int) -> None:
-        # Rate limiting and unavailability pass with time, whatever the request carries.
+        # Rate limiting and unavailability pass with time, whatever the request contains.
         if status_code in (429, 503):
             return
         if status_code < 400:
@@ -79,5 +79,5 @@ class StatefulContext:
     def is_dead_end(self, key: tuple[str, int]) -> bool:
         """Whether the API refused the latest sends of the request with the same error every time."""
         recorded = self.refusals.get(key)
-        # An operation that answers `405` is dropped as a whole once enough of its requests got that answer.
+        # An operation that responds with `405` is dropped as a whole once enough of its requests got that response.
         return recorded is not None and recorded[1] >= DEAD_END_SENDS and recorded[0] != 405

@@ -144,7 +144,7 @@ def _case_faults(
         if category is None:
             continue
         code, description = category
-        # WFC identifies a fault by code and context, so the context names the request's method and path.
+        # WFC identifies a fault by code and context, so the context contains the request's method and path.
         context = f"{sent_to} -> {description}"
         if (code, context) in seen:
             continue

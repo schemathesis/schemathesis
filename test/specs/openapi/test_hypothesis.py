@@ -393,7 +393,7 @@ def test_header_schema_dedupes_case_insensitive_duplicates(ctx, spec_required):
     assert len(seen) == len(properties), f"case-insensitive duplicates in headers schema: {sorted(properties)}"
     seen_required = {name.lower() for name in required}
     assert len(seen_required) == len(required), f"case-insensitive duplicates in required: {sorted(required)}"
-    # The security scheme demands the header, so it is required either way.
+    # The security scheme requires the header, so it is required either way.
     assert "authorization" in seen_required
 
 
@@ -637,8 +637,8 @@ def test_constrained_headers_are_valid(subschema):
             assert is_valid_header({"X-Foo": value}), repr(value)
 
 
-def test_header_length_floor_is_reachable():
-    # Trimming whitespace after the draw would shorten values below the length floor.
+def test_header_min_length_is_reachable():
+    # Trimming whitespace after the draw would shorten values below `minLength`.
     strategy = make_positive_strategy(
         {
             "type": "object",
@@ -866,7 +866,7 @@ def make_header_param(**kwargs):
 
 @pytest.mark.parametrize("subschema", [True, False], ids=["true", "false"])
 def test_boolean_header_schema(ctx, subschema):
-    # Open API 3.1 lets a parameter be written as a boolean, which claims every value or none.
+    # Open API 3.1 lets a parameter be written as a boolean, which matches every value or none.
     operation = ctx.openapi.load_operation(
         "GET /data",
         {
@@ -964,9 +964,9 @@ def test_declared_content_type_header_matches_the_sent_body(ctx, content):
         ({"enum": ["application/xml"]}, {"application/xml"}),
         ({"type": "string", "pattern": "^text/"}, {"text/plain"}),
     ],
-    ids=["media-type-excluded", "one-media-type-admitted"],
+    ids=["media-type-excluded", "one-media-type-allowed"],
 )
-def test_declared_content_type_header_keeps_values_its_schema_admits(ctx, header_schema, expected):
+def test_declared_content_type_header_keeps_values_its_schema_accepts(ctx, header_schema, expected):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
@@ -1553,7 +1553,7 @@ def test_float_format_snapping_steps_to_the_adjacent_single(bounds, expected):
     ids=["min", "max", "min-without-companion-bound", "max-without-companion-bound"],
 )
 def test_float_format_openapi_30_boolean_exclusive_bounds(ctx, schema, sign):
-    # OpenAPI 3.0 spells exclusive bounds as a boolean modifier: a `true` on a `format: float` bound must
+    # OpenAPI 3.0 writes exclusive bounds as a boolean modifier: a `true` on a `format: float` bound must
     # hold after float32 narrowing, and a `true` with no companion `minimum`/`maximum` must still generate.
     operation = ctx.openapi.load_operation(
         "GET /route",
@@ -1981,7 +1981,7 @@ def test_draft4_typed_integer_enum_stays_in_enum(ctx):
 
 
 def test_empty_enum_body_is_omitted(ctx):
-    # An empty enum canonicalizes to `false`; an optional body carrying it generates no value.
+    # An empty enum canonicalizes to `false`; an optional body with it generates no value.
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
@@ -2297,7 +2297,7 @@ def test_pattern_stricter_than_format_does_not_exhaust_generation(ctx, version):
         components={"schemas": {"Id": identifier}},
     )
 
-    # The format generator draws few values this pattern admits, so the pattern has to drive generation too.
+    # The format generator draws few values this pattern allows, so generation has to use the pattern too.
     @run_given(
         case=operation.as_strategy(generation_mode=GenerationMode.POSITIVE),
         max_examples=15,
@@ -2403,7 +2403,7 @@ def test_as_strategy_example_resolves_bundled_refs(tmp_path):
 
 
 def test_malformed_annotation_behind_a_reference_still_generates(ctx):
-    # An annotation cannot change which values the schema admits, and canonicalization drops it.
+    # An annotation cannot change which values the schema allows, and canonicalization drops it.
     operation = ctx.openapi.load_operation(
         "POST /probe",
         {
@@ -2425,7 +2425,7 @@ def test_malformed_annotation_behind_a_reference_still_generates(ctx):
 
 @pytest.mark.parametrize("version", ["3.0.0", "3.1.0"])
 def test_array_with_allof_of_multiple_contains(ctx, version):
-    # Filtering for several `contains` demands exhausts before both consts land, so each is placed:
+    # Filtering for several `contains` keywords exhausts before both consts land, so each is placed:
     # by the `contains` strategy under 3.1, by the converter's positional prefix under Draft 4.
     operation = ctx.openapi.load_operation(
         "POST /probe",
@@ -2662,7 +2662,7 @@ def test_optional_form_data(ctx):
     ],
 )
 def test_positive_form_fields_are_never_null(ctx, media_type, version, body):
-    # A form field has no spelling for null: the text "null" is a string.
+    # A form field has no text form for null: the text "null" is a string.
     operation = ctx.openapi.load_operation(
         "POST /form",
         {
@@ -2731,7 +2731,7 @@ def test_positive_form_bodies_without_type_are_objects(ctx, media_type, body):
     ids=["any-of", "type-list", "nullable", "enum", "ref"],
 )
 def test_positive_path_parameters_are_never_null(ctx, version, schema):
-    # A path segment has no spelling for null: the text "null" is a string.
+    # A path segment has no text form for null: the text "null" is a string.
     operation = ctx.openapi.load_operation(
         "GET /items/{a}",
         {
@@ -2837,7 +2837,7 @@ def test_date_format(data):
     datetime.datetime.strptime(case.body, "%Y-%m-%d")
 
 
-# Inside the generation buffer the floor is reached by repeating one element; past the buffer no example
+# Inside the generation buffer `minItems` is reached by repeating one element; past the buffer no example
 # exists at all, which is a schema error.
 @pytest.mark.parametrize("min_items", [20000, 100000], ids=["drawable", "schema-error"])
 @pytest.mark.snapshot(replace_reproduce_with=False)
@@ -2961,7 +2961,7 @@ def test_discriminator_default_mapping_branch_takes_unrouted_values(ctx, default
 def test_discriminator_default_mapping_unrouted_values_not_negative(ctx):
     operation = _pets_with_default_mapping(ctx, "OtherPet", {"type": "string"})
 
-    # Any string tag but Cat's routes to OtherPet, which accepts it; few negative draws carry such a tag.
+    # Any string tag but Cat's routes to OtherPet, which accepts it; few negative draws have such a tag.
     @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=50, derandomize=True)
     def inner(case):
         tag = case.body.get("petType") if isinstance(case.body, dict) else None
@@ -2993,7 +2993,7 @@ def test_apply_exclusions_drops_empty_required_when_all_filtered(location):
     assert "required" not in out
 
 
-def test_apply_exclusions_reachable_via_auth_supplied_required_header():
+def test_apply_exclusions_reachable_via_auth_provided_required_header():
     pset = OpenApiParameterSet(
         ParameterLocation.HEADER,
         [
@@ -3208,7 +3208,7 @@ def test_header_pattern_needing_only_excluded_characters_is_unsatisfiable(ctx):
                 {"const": "valid"},
             ]
         },
-        # The bound folds onto a grid point no float holds, which the schema reads as its neighbour.
+        # The bound rounds to a grid point no float holds, which the schema reads as its neighbour.
         {
             "type": "number",
             "multipleOf": 1e-20,
@@ -3250,7 +3250,7 @@ def test_positive_generation_respects_not_with_unicode_property_pattern(ctx, ver
         assert is_valid(case.body), case.body
 
 
-def test_cookie_value_barred_from_every_printable_character_is_empty(ctx):
+def test_cookie_value_excluded_from_every_printable_character_is_empty(ctx):
     operation = ctx.openapi.load_operation(
         "GET /data",
         {
@@ -3284,8 +3284,8 @@ def test_canonical_object_property_formats(ctx, version):
         assert is_valid(case.body), case.body
 
 
-def test_canonical_contains_demand_behind_a_branch_pointer(ctx):
-    # A demand one branch reaches through a pointer still has to draw from what the pointer names.
+def test_canonical_contains_keyword_behind_a_branch_pointer(ctx):
+    # A `contains` one branch reaches through a pointer still has to draw from what the pointer refers to.
     big = {"type": "integer", "minimum": 5}
     operation = ctx.openapi.load_operation(
         "POST /data",
@@ -3320,7 +3320,7 @@ BOUNDED_INTEGER = {"type": "integer", "minimum": 1, "maximum": 100}
 
 
 def _positive_values(schema, location, media_type, validator_cls, count=25, config=None):
-    # Both spellings need enough draws to show up.
+    # Both forms need enough draws to show up.
     return generate_many(
         make_positive_strategy(schema, "test", location, media_type, config or GenerationConfig(), validator_cls),
         count,
@@ -3329,7 +3329,7 @@ def _positive_values(schema, location, media_type, validator_cls, count=25, conf
 
 def test_integer_json_body_drawn_as_whole_float():
     # From draft 6 on a zero fractional part is an integer, so a server decoding `2.0` as a float
-    # alone rejects a value its own schema admits.
+    # alone rejects a value its own schema allows.
     values = _positive_values(
         BOUNDED_INTEGER, ParameterLocation.BODY, "application/json", jsonschema_rs.Draft202012Validator
     )
@@ -3353,7 +3353,7 @@ def test_integer_json_body_stays_whole_when_whole_floats_are_off():
 
 
 def test_integer_json_body_stays_whole_on_draft_4():
-    # Draft 4 reads a fractional spelling as a number, not an integer.
+    # Draft 4 reads a value written with a fraction as a number, not an integer.
     values = _positive_values(
         BOUNDED_INTEGER, ParameterLocation.BODY, "application/json", jsonschema_rs.Draft4Validator
     )
@@ -3381,7 +3381,7 @@ def test_integer_stays_whole_outside_a_json_body(location, media_type):
 
 
 def test_whole_float_never_misrepresents_a_large_integer():
-    # Past 2**53 no float spells the integer back, and the shifted value can leave the bounds.
+    # Past 2**53 no float represents the integer exactly, and the shifted value can leave the bounds.
     schema = {"type": "integer", "minimum": 2**53 + 1, "maximum": 2**53 + 1000}
     is_valid = jsonschema_rs.Draft202012Validator(schema).is_valid
 
@@ -3413,7 +3413,7 @@ def _body_operation(ctx, body_schema):
         },
         {"type": "number", "format": "float", "minimum": 1},
     ],
-    ids=["pattern-property-python-cannot-read", "barred-additional-properties", "float-format-inclusive-bound"],
+    ids=["pattern-property-python-cannot-read", "negated-additional-properties", "float-format-inclusive-bound"],
 )
 def test_body_draws_satisfy_schema(ctx, body_schema):
     operation = _body_operation(ctx, body_schema)
@@ -3436,7 +3436,7 @@ def test_body_draws_satisfy_schema(ctx, body_schema):
             "not": {"multipleOf": 0.5},
         },
     ],
-    ids=["object-wider-than-a-draw", "only-integer-in-range-is-barred"],
+    ids=["object-wider-than-a-draw", "only-integer-in-range-is-excluded"],
 )
 def test_body_nothing_can_be_drawn_for(ctx, body_schema):
     operation = _body_operation(ctx, body_schema)

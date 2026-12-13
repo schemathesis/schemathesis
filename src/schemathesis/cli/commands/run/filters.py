@@ -44,7 +44,7 @@ def validate_filter(
 
 _BY_VALUES = ("operation-id", "tag", "name", "method", "path")
 
-# Operations name their own attributes; these are the option spellings for them.
+# Operations name their own attributes; these are the option names for them.
 _ATTRIBUTE_OPTIONS = {"label": "name", "method": "method", "path": "path", "tag": "tag", "operation_id": "operation-id"}
 
 

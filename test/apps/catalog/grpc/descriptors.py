@@ -385,7 +385,7 @@ def all_types_descriptor_set() -> bytes:
         ".editions.Edition",
         ".google.protobuf.StringValue",
     ):
-        # Each method answers with its request message, so responses take every shape requests do.
+        # Each method returns its request message, so responses take every shape requests do.
         service.method.add(name=input_type.rsplit(".", 1)[1], input_type=input_type, output_type=input_type)
     return descriptor_pb2.FileDescriptorSet(file=[*well_known, legacy, editions, types]).SerializeToString()
 

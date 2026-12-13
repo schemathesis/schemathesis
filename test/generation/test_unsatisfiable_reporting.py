@@ -96,7 +96,7 @@ Nothing satisfies `minimum: 100` and `maximum: 10`"""
     ],
     ids=["a dead required property", "branches behind references", "an element no value fits", "an empty enum"],
 )
-def test_message_names_the_subschema_that_carries_the_conflict(ctx, body_schema, components, expected):
+def test_message_names_the_subschema_that_holds_the_conflict(ctx, body_schema, components, expected):
     assert body_message(ctx, body_schema, components).endswith(f"\n\n{expected}")
 
 
@@ -236,7 +236,7 @@ def test_message_names_the_branches_their_siblings_leave_empty(ctx, schema, expe
     ],
     ids=["the conflict is elsewhere", "every value matches more than one branch"],
 )
-def test_branches_are_not_named_when_they_admit_values(ctx, schema, expected):
+def test_branches_are_not_named_when_they_accept_values(ctx, schema, expected):
     assert body_detail(ctx, schema) == expected
 
 

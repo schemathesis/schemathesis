@@ -24,7 +24,7 @@ from schemathesis.reporting.crashes import (
     load_manifest,
 )
 
-# Windows `chmod` cannot revoke directory write access, so only POSIX can force a real refusal on demand.
+# Windows `chmod` cannot revoke directory write access, so only POSIX can force a real refusal in a test.
 requires_posix_permissions = pytest.mark.skipif(sys.platform == "win32", reason="Needs POSIX directory permissions")
 
 

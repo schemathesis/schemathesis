@@ -89,7 +89,7 @@ def from_schema(schema):
     return build(schema, draft=CANONICALIZE_DRAFT_BY_VALIDATOR[jsonschema_rs.Draft4Validator], formats={})
 
 
-def admits_a_value(schema):
+def accepts_a_value(schema):
     return (
         jsonschema_rs.canonicalize(
             schema, draft=CANONICALIZE_DRAFT_BY_VALIDATOR[jsonschema_rs.Draft4Validator]
@@ -159,7 +159,7 @@ def test_top_level_strategy(data, location, schema):
         (change_type, {"type": "string"}, ParameterLocation.QUERY, True),
         # Binary strings accept any bytes
         (change_type, {"type": "string", "format": "binary"}, ParameterLocation.BODY, True),
-        # Every value can spell a string
+        # Every value can be written as a string
         (negate_constraints, {"anyOf": [{}, {"type": "integer"}]}, ParameterLocation.BODY, True),
     ],
 )
@@ -245,7 +245,7 @@ def test_successful_mutations(data, mutation, schema):
     assert metadata is not None
     validate_schema(schema)
     new_instance = data.draw(from_schema(schema))
-    # An undeclared key can spell the removed property again; negative generation filters such values out.
+    # An undeclared key can repeat the removed property name; negative generation filters such values out.
     if mutation is remove_required_property and isinstance(new_instance, dict):
         assume(metadata.mutations[0].parameter not in new_instance)
     assert not validator.is_valid(new_instance)
@@ -587,7 +587,7 @@ ROOT_TARGET_ONLY = (MutationTargetDescriptor(walk=()),)
             },
         ),
     ],
-    ids=["header", "barred-min-properties", "non-empty-object"],
+    ids=["header", "negated-min-properties", "non-empty-object"],
 )
 def test_mutated_parameter_container_schema(location, keywords, expected):
     @run_given(
@@ -738,7 +738,7 @@ def test_no_unsatisfiable_schemas(data):
             target_descriptors=compute_mutation_targets(schema),
         )
     )
-    assert admits_a_value(mutated_schema)
+    assert accepts_a_value(mutated_schema)
 
 
 @given(data=st.data())
@@ -1096,7 +1096,7 @@ def _wire_readings(value):
     ],
 )
 def test_negative_parameter_value_is_invalid_as_sent(ctx, version, location, parameter_schema, allow_empty_value):
-    # A string that spells a value a sibling branch accepts is that value once it reaches the server.
+    # A string whose text is a value a sibling branch accepts is that value once it reaches the server.
     parameter = ctx.openapi.parameter(location.value, "value", parameter_schema)
     if allow_empty_value:
         parameter["allowEmptyValue"] = True
@@ -1107,7 +1107,7 @@ def test_negative_parameter_value_is_invalid_as_sent(ctx, version, location, par
         operation.schema.adapter.jsonschema_validator_cls,
     )
 
-    # Strings that spell an accepted value are a small slice of the negative space.
+    # Strings whose text is an accepted value are a small slice of the negative space.
     @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=100, derandomize=True)
     def test(case):
         container = case.get_container(location) or {}
@@ -1139,7 +1139,7 @@ def test_negative_parameter_behind_reference_is_invalid_as_sent(ctx, location, p
         {
             "parameters": [ctx.openapi.parameter(location, "value", parameter_schema)],
         },
-        # `pattern` applies once a mutation turns the integer into a string, so most such strings spell an integer.
+        # `pattern` applies once a mutation turns the integer into a string, so most such strings read as an integer.
         components={
             "schemas": {
                 "Limit": {"$ref": "#/components/schemas/Integer"},
@@ -1461,7 +1461,7 @@ def test_negative_body_respects_allow_extra_parameter_toggle(ctx):
     )
     schema.config.generation.update(allow_extra_parameters=False)
 
-    # Roughly one negative body in five carries an extra property; enough draws to surface it reliably.
+    # Roughly one negative body in five has an extra property; enough draws to surface it reliably.
     @run_given(case=schema["/items"]["POST"].as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=50)
     def test(case):
         if isinstance(case.body, dict):
@@ -1480,7 +1480,7 @@ def test_negative_body_respects_allow_extra_parameter_toggle(ctx):
 def test_prevent_unsatisfiable_schema(schema, new_type, expected):
     schema = deepclone(schema)
     prevent_unsatisfiable_schema(schema, new_type)
-    assert admits_a_value(schema)
+    assert accepts_a_value(schema)
     assert schema == expected
 
 
@@ -2208,7 +2208,7 @@ NEGATABLE_SCHEMAS = [
 
 @pytest.mark.parametrize(("schema", "expected"), NEGATABLE_SCHEMAS, ids=str)
 def test_can_negate(schema, expected):
-    # Repeated calls give the same answer.
+    # Repeated calls give the same result.
     assert [can_negate(schema), can_negate(schema)] == [expected, expected]
 
 
@@ -2321,7 +2321,7 @@ def test_plain_string_path_parameter_does_not_exhaust_generation(ctx):
 
 @pytest.mark.parametrize("subschema", [True, False], ids=["true", "false"])
 def test_boolean_header_schema(ctx, subschema):
-    # Open API 3.1 lets a header be written as a boolean, which claims every value or none. The second
+    # Open API 3.1 lets a header be written as a boolean, which matches every value or none. The second
     # header is what makes the whole set negatable, so the boolean one is reached at all.
     operation = ctx.openapi.load_operation(
         "GET /items",
@@ -2508,7 +2508,7 @@ def test_required_string_header_is_negated_by_omission(ctx, header_schema):
     assert set(cases) == {(GenerationMode.NEGATIVE, False)}
 
 
-def test_negative_body_stays_invalid_when_a_sibling_carries_a_format(ctx):
+def test_negative_body_stays_invalid_when_a_sibling_has_a_format(ctx):
     # A body the schema accepts must never ship as a negative case; the leak needs a few hundred draws to surface.
     schema = ctx.openapi.load_schema(
         {

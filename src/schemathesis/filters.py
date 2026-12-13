@@ -549,7 +549,7 @@ class DeclaredFilter:
     source: str
 
 
-# Labels and paths share long prefixes, so near-misses need a high bar; methods are a short closed set.
+# Labels and paths share long prefixes, so near-misses need a high similarity cutoff; methods are a short closed set.
 SUGGESTION_CUTOFF = 0.8
 METHOD_SUGGESTION_CUTOFF = 0.6
 
@@ -629,7 +629,7 @@ class FilterUsage:
         criterion = criteria[0]
         if criterion.is_regex:
             return None
-        # Operation labels share a method prefix, which alone clears a lower cutoff and suggests any of them.
+        # Operation labels share a method prefix, which alone passes a lower cutoff and suggests any of them.
         candidates = {
             candidate.lower(): candidate for candidate in sorted(self._candidates.get(criterion.attribute, ()))
         }

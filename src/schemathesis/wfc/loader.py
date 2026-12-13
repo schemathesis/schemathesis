@@ -73,7 +73,7 @@ def _apply_template(entry: Any, template: dict[str, Any]) -> Any:
 def load_from_dict(data: dict[str, Any]) -> list[AuthenticationInfo]:
     """Load a WFC authentication document from a parsed dictionary."""
     template = data.get("authTemplate")
-    # Shared login details live in the template, so entries are only complete once it is folded in.
+    # Shared login details live in the template, so entries are only complete once it is merged in.
     if isinstance(template, dict) and isinstance(data.get("auth"), list):
         data = {**data, "auth": [_apply_template(entry, template) for entry in data["auth"]]}
     try:

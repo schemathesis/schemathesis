@@ -7,7 +7,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from schemathesis.core.errors import InvalidSchema
 
-# Server variable names are literal, so `{v.x}` names one variable rather than an attribute lookup.
+# Server variable names are literal, so `{v.x}` refers to one variable rather than an attribute lookup.
 SERVER_VARIABLE = re.compile(r"\{([^{}]*)\}")
 
 

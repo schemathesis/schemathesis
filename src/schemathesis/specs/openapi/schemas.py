@@ -351,18 +351,18 @@ class OpenApiSchema(BaseSchema):
             validation_value = _validation_value(meta, location, value, current_hash)
             is_valid: bool | None
             if location == ParameterLocation.HEADER and coverage_scenario(case) in MEDIA_TYPE_PROBES:
-                # Headers cannot judge a Content-Type probe, which is negative through its media type.
+                # Headers cannot validate a Content-Type probe, which is negative through its media type.
                 is_valid = None
             else:
                 try:
                     is_valid = case._validate_component(location, validation_value, validator_cls)
                     if not is_valid and location != ParameterLocation.BODY and isinstance(validation_value, Mapping):
-                        # Parameters travel as text, so `"5"` written for an integer parameter reaches the server as `5`.
+                        # Parameters are sent as text, so `"5"` for an integer parameter reaches the server as `5`.
                         is_valid = case._validate_component(
                             location, read_from_wire(case.operation, location, validation_value), validator_cls
                         )
                 except jsonschema_rs.ValidationError:
-                    # A schema its own draft rejects cannot judge the value, so the generation-time mode stands.
+                    # A schema invalid under its own draft cannot validate the value, so the generation-time mode stays.
                     is_valid = None
             if location in meta.components and is_valid is not None:
                 new_mode = GenerationMode.POSITIVE if is_valid else GenerationMode.NEGATIVE

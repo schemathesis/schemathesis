@@ -67,7 +67,7 @@ def _timestamp(seconds: float) -> str:
 
 @dataclass(slots=True)
 class _Vulnerability:
-    """Failures of one check at one location, folded as they arrive so repeats do not accumulate."""
+    """Failures of one check at one location, merged as they arrive so repeats do not accumulate."""
 
     title: str
     summary: str

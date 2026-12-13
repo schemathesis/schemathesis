@@ -169,7 +169,7 @@ def test_http_only_options_refused(cli, tmp_path, snapshot_cli, option):
     (tmp_path / "auth.json").write_text(
         json.dumps({"auth": [{"name": "user", "fixedHeaders": [{"name": "authorization", "value": "Bearer token"}]}]})
     )
-    # Refused before connecting, so an unreachable target gets the same answer.
+    # Refused before connecting, so an unreachable target gets the same result.
     assert cli.run("grpc://127.0.0.1:1", option) == snapshot_cli
     assert not (tmp_path / "schemathesis-report").exists()
 
@@ -184,7 +184,7 @@ def test_remote_descriptor_set_extension_is_not_grpc(cli, snapshot_cli):
         (True, None, ("--tls-verify=false",), None),
         (True, None, ("--proxy=http://127.0.0.1:1",), None),
         (True, "api.binpb", ("--url=http://127.0.0.1:1",), None),
-        # A plaintext server answers reflection, so a refusal after loading would record calls.
+        # A plaintext server responds to reflection, so a refusal after loading would record calls.
         (
             False,
             None,
@@ -451,7 +451,7 @@ def test_get_user_status(ctx, cli, snapshot_cli, user_id, extra):
     )
 
 
-def test_replay_sends_supplied_credentials_in_place_of_masked_ones(ctx, cli):
+def test_replay_sends_provided_credentials_in_place_of_masked_ones(ctx, cli):
     server = ctx.grpc.apps.users()
     module = pinned_user(ctx, -1)
     headers = ["-H", "Authorization: Bearer secret", "-H", "token-bin: U0VDUkVU"]

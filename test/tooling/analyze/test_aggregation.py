@@ -271,7 +271,7 @@ def test_analyze_phase_timings_skip_missing_fields(tmp_path):
 
 
 def test_analyze_fuzz_scenario_uses_per_case_label(tmp_path):
-    # Fuzz scenarios carry the synthetic "Fuzz tests" label, so the per-case method and path pick the operation.
+    # Fuzz scenarios have the synthetic "Fuzz tests" label, so the per-case method and path pick the operation.
     payload = {
         "FuzzScenarioFinished": {
             "timestamp": 101.0,

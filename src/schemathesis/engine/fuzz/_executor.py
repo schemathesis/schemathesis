@@ -362,12 +362,12 @@ def _draw_case(
         return None
 
 
-# Workers share the record of sent inputs, so checking and claiming an input must not interleave.
+# Workers share the record of sent inputs, so checking an input and marking it as sent must not interleave.
 _SENT_INPUTS_LOCK = threading.Lock()
 
 
-def _claim_input(ctx: EngineContext, case: Case) -> bool:
-    """Claim an input for sending; `False` when it was already sent in this run."""
+def _mark_input_sent(ctx: EngineContext, case: Case) -> bool:
+    """Mark an input as sent; `False` when it was already sent in this run."""
     # Hooks may change the case before it is sent; it is identified by what was generated.
     key = hash(case)
     with _SENT_INPUTS_LOCK:
@@ -397,7 +397,7 @@ def _send_step(
     except TRANSPORT_ERRORS as exc:
         outage = ctx.detect_server_outage(exc)
         if outage and ctx.server.is_after_outage(exc):
-            # The outage stops the run, but the steps the server answered before it went away still get checked.
+            # The outage stops the run, but the steps the server responded to before it went away still get checked.
             recorder.forget_case(case_id=case.id)
             return None
         recorder.record_network_error(case_id=case.id, error=exc)
@@ -419,7 +419,7 @@ def _validate_scenario(
     check_context_cache: CheckContextCache,
     continue_on_failure_by_label: dict[str, bool],
 ) -> Status:
-    """Run all checks against every answered step; raises the first failure unless it may continue."""
+    """Run all checks against every step that got a response; raises the first failure unless it may continue."""
     # Every step is already sent, so a failure only ends the run after the remaining responses are checked.
     first_failure: FailureGroup | None = None
     # Checks record their probe requests into the same scenario.
@@ -622,7 +622,7 @@ def _run_forever_thread(
                 continue
             if link_overrides:
                 ctx.schema.label_link_values(case, link_overrides)
-            if plan.unique_inputs_by_label[operation.label] and not _claim_input(ctx, case):
+            if plan.unique_inputs_by_label[operation.label] and not _mark_input_sent(ctx, case):
                 # A failure is reported once, with the scenario that first sent the input.
                 skipped_duplicate = True
                 continue
@@ -650,7 +650,7 @@ def _run_forever_thread(
         # A draw Hypothesis rejects must not spend the one scenario allowed past the time limit.
         scenario_started.set()
         if not recorder.cases and ctx.has_to_stop:
-            # The run stopped before any request was answered, so there is no scenario to report.
+            # The run stopped before any request got a response, so there is no scenario to report.
             raise _StopFuzzing
         _start_scenario(
             scenario_cell,

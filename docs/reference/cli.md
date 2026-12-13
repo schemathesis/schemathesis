@@ -399,7 +399,7 @@ The following options control how Schemathesis makes network requests to the API
     **Type**: `String`  
     **Default**: `null`  
 
-    Name of the entry to use when the auth file defines several users. When omitted and the file lists more than one entry, Schemathesis tries each entry in document order per operation, moving on from the ones an operation rejects with `403`, and keeping the first entry the operation admits.
+    Name of the entry to use when the auth file defines several users. When omitted and the file lists more than one entry, Schemathesis tries each entry in document order per operation, moving on from the ones an operation rejects with `403`, and keeping the first entry the operation accepts.
 
     ```console
     $ st run openapi.yaml --auth-wfc ./market-auth.yaml --auth-wfc-user admin
@@ -979,7 +979,7 @@ $ st replay [OPTIONS] [PATH]
 
     **Type**: `String (multiple allowed)`  
 
-    Add custom HTTP headers to every replayed request, overriding headers from the config file. Use it to supply credentials that were masked in the crash file.
+    Add custom HTTP headers to every replayed request, overriding headers from the config file. Use it to provide credentials that were masked in the crash file.
 
     ```console
     $ st replay --header "Authorization: Bearer $TOKEN"
@@ -1024,7 +1024,7 @@ $ st replay [OPTIONS] [PATH]
 
 ## `explain`
 
-The `explain` command prints what a failure code means, the checks that report it, common causes and fixes, and how to allow or turn it off. Every failure in the output starts with its code, and reports carry it too: the `code` field in NDJSON and JSON, the `message` attribute in JUnit.
+The `explain` command prints what a failure code means, the checks that report it, common causes and fixes, and how to allow or turn it off. Every failure in the output starts with its code, and reports include it too: the `code` field in NDJSON and JSON, the `message` attribute in JUnit.
 
 ```console
 $ st explain [OPTIONS] [CODE]

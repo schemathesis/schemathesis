@@ -1858,7 +1858,7 @@ def test(case):
     testdir.runpytest().assert_outcomes(passed=1)
 
 
-def test_manual_target_steers_generation(testdir):
+def test_manual_target_guides_generation(testdir):
     # Only target-guided search hits one exact value in a wide range, and it needs about 100 examples to get there.
     testdir.make_test(
         """

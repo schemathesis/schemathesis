@@ -419,7 +419,7 @@ class FilterableRequestsAuth(_FilterChain, Protocol):
 
 
 def _has_useful_traceback(exc: Exception) -> bool:
-    # Built-in providers raise Schemathesis errors whose message already names the cause.
+    # Built-in providers raise Schemathesis errors whose message already states the cause.
     return not isinstance(exc, SchemathesisError)
 
 
@@ -627,14 +627,14 @@ def set_on_generated_case(
     case: Case,
     context: AuthContext,
     auth_storage: AuthStorage | None,
-    supplied: frozenset[tuple[ParameterLocation, str]] = frozenset(),
+    provided: frozenset[tuple[ParameterLocation, str]] = frozenset(),
 ) -> None:
     """Set authentication data on a generated case, dropping credentials generated for unused security requirements."""
     __tracebackhide__ = True
     generated = []
     for location, name in case.operation.schema.alternative_credentials(case.operation):
         container = case.get_container(location)
-        if (location, name) not in supplied and isinstance(container, MutableMapping) and name in container:
+        if (location, name) not in provided and isinstance(container, MutableMapping) and name in container:
             generated.append((location, name, container[name]))
     set_on_case(case, context, auth_storage)
     # Configured auth satisfies one security requirement; random credentials for the others can only get it rejected.
@@ -645,7 +645,7 @@ def set_on_generated_case(
 
 
 def drop_credentials_unused_with(case: Case, *, headers: Mapping[str, Any], cookies: Mapping[str, Any]) -> None:
-    """Drop generated credentials of security requirements other than the one explicit headers and cookies meet.
+    """Drop generated credentials of security requirements other than the one explicit headers and cookies satisfy.
 
     Explicit ones are configured headers, plus the `headers` and `cookies` passed to this call.
     """
@@ -781,7 +781,7 @@ def apply_configured_auth(case: Case) -> None:
 
 
 def refresh_auth(case: Case) -> None:
-    """Invalidate cached auth for `case` and re-apply it, so the next request carries a fresh token."""
+    """Invalidate cached auth for `case` and re-apply it, so the next request sends a fresh token."""
     # Concurrent callers share one refetch behind the provider's lock; invalidating only expires the cache.
     for provider in _iter_caching_providers(case):
         provider.invalidate()

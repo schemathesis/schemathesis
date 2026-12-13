@@ -35,9 +35,9 @@ Reproduce with:
 
 Unresponsive Operation
 
-10 of 10 requests failed while other operations answered; no further requests are sent to this operation
+10 of 10 requests failed while other operations responded; no further requests are sent to this operation
 
-    schemathesis.engine.errors.UnresponsiveOperationError: 10 of 10 requests failed while other operations answered; no further requests are sent to this operation
+    schemathesis.engine.errors.UnresponsiveOperationError: 10 of 10 requests failed while other operations responded; no further requests are sent to this operation
 
 Reproduce with:
 

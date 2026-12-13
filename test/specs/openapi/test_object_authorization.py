@@ -406,7 +406,7 @@ def test_linked_step(ctx, tmp_path, orders_by, listing, parent, parent_identity,
     assert _verdict(api, context, case) == (reported, probed)
 
 
-# Servers that let the client pick the id often answer a create with a bare acknowledgement.
+# Servers that let the client pick the id often respond to a create with a bare acknowledgement.
 def test_linked_step_that_sent_the_id(ctx, tmp_path, response_factory):
     api, schema = _app(ctx, tmp_path, "alice")
     step = schema["/api/orders"]["POST"].Case(body={"id": 1, "item": "book"})

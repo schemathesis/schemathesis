@@ -31,7 +31,7 @@ def test_narrow_suppress_health_check_keeps_stateful_suppression():
     ) == set(DEFAULT_STATE_MACHINE_SETTINGS.suppress_health_check)
 
 
-# Replaying saved scenarios re-sends requests a live API already answered differently.
+# Replaying saved scenarios re-sends requests a live API already responded to differently.
 @pytest.mark.parametrize(
     ("generation", "expected"),
     [

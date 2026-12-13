@@ -677,7 +677,7 @@ def test_optional_form_parameters(ctx):
 
 
 def test_ref_field(ctx):
-    # "$ref" here names a property, not a reference.
+    # "$ref" here is a property name, not a reference.
     operation = ctx.openapi.load_operation(
         "POST /body",
         {

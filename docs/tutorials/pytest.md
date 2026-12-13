@@ -98,7 +98,7 @@ FAILED test_api.py::test_api[POST /bookings] - + Exception Group Traceback (m...
 ========================= 1 failed, 2 passed in 1.40s ==========================
 ```
 
-The server answered 500, which is both a server error and a status code the schema does not document. The failing input has an empty `room_type`.
+The server responded with 500, which is both a server error and a status code the schema does not document. The failing input has an empty `room_type`.
 
 Run the `curl` command to reproduce it. The response body is `Internal Server Error`; the cause is in the server log. From `examples/booking`, run:
 

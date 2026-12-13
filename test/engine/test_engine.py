@@ -174,7 +174,7 @@ def test_wsgi_interactions(ctx):
 
 def test_empty_response_interaction(ctx):
     schema = ctx.openapi.load_app_schema(basic.empty())
-    # The endpoint answers 204 with no content.
+    # The endpoint returns 204 with no content.
     stream = EventStream(schema).execute()
     interactions = _scenario_interactions(stream)
     for interaction in interactions:
@@ -2280,7 +2280,7 @@ def test_links_inferred_from_location_headers(ctx, algorithms, expected):
 
 
 def test_stateful_learns_links_from_its_own_location_headers(ctx):
-    # Only a stateful step reaches an existing user, so only stateful responses carry the child `Location`.
+    # Only a stateful step reaches an existing user, so only stateful responses contain the child `Location`.
     app = ctx.openapi.make_flask_app(
         {
             "/users": {
@@ -2446,7 +2446,7 @@ def test_links_inferred_from_urls_in_response_bodies_after_empty_pages(ctx):
         return flask.jsonify({})
 
     schema = ctx.openapi.load_app_schema(app)
-    # More than 10 examples because the operation must answer more than 20 times.
+    # More than 10 examples because the operation must respond more than 20 times.
     stream = EventStream(
         schema,
         max_examples=25,
@@ -2611,7 +2611,7 @@ def test_max_time_stops_reserving_once_stateful_proves_idle(ctx):
 
 
 def test_max_time_stateful_suite_with_no_time_left_is_not_a_pass(ctx):
-    # A retry that starts with the budget already gone issues no request, so it vouches for nothing.
+    # A retry that starts with the budget already gone issues no request, so it proves nothing.
     app = ctx.openapi.make_flask_app(linked_users())
     handlers.register_linked_users_create(app)
 
@@ -2663,7 +2663,7 @@ def test_stateful_does_not_restart_suites_on_failures_from_earlier_turns(ctx):
     assert Status.FAILURE not in statuses[1:], statuses
 
 
-# Each planted 500 sits behind a value only a listing response carries, so generation cannot invent it.
+# Each planted 500 sits behind a value only a listing response contains, so generation cannot invent it.
 @pytest.mark.parametrize(
     "factory",
     [
@@ -2671,9 +2671,9 @@ def test_stateful_does_not_restart_suites_on_failures_from_earlier_turns(ctx):
         basic.undocumented_collection_with_planted_bug,
         basic.vocabulary_path_with_planted_bug,
     ],
-    ids=["id-only-the-listing-carries", "undocumented-collection", "vocabulary-path-parameter"],
+    ids=["id-only-the-listing-returns", "undocumented-collection", "vocabulary-path-parameter"],
 )
-def test_planted_bug_behind_a_value_only_the_listing_carries(ctx, factory):
+def test_planted_bug_behind_a_value_only_the_listing_returns(ctx, factory):
     schema = ctx.openapi.load_app_schema(factory())
     stream = EventStream(
         schema,

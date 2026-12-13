@@ -94,11 +94,11 @@ def recorder():
             TransitionScore(successes=MIN_SAMPLES - 1), DEFAULT_USE_PROBABILITY, id="below-min-samples-keeps-default"
         ),
         pytest.param(TransitionScore(successes=MIN_SAMPLES), 1.0, id="all-success"),
-        pytest.param(TransitionScore(failures=MIN_SAMPLES), MIN_PROBABILITY, id="all-failure-hits-floor"),
-        pytest.param(TransitionScore(failures=1000), MIN_PROBABILITY, id="floor-holds-at-large-counts"),
+        pytest.param(TransitionScore(failures=MIN_SAMPLES), MIN_PROBABILITY, id="all-failure-hits-minimum"),
+        pytest.param(TransitionScore(failures=1000), MIN_PROBABILITY, id="minimum-holds-at-large-counts"),
         pytest.param(TransitionScore(successes=8, failures=2), 0.8, id="mixed-empirical-ratio"),
         pytest.param(
-            TransitionScore(unattributed=MIN_SAMPLES), MIN_PROBABILITY, id="unattributed-without-success-hits-floor"
+            TransitionScore(unattributed=MIN_SAMPLES), MIN_PROBABILITY, id="unattributed-without-success-hits-minimum"
         ),
         pytest.param(
             TransitionScore(successes=MIN_SAMPLES, unattributed=50), 1.0, id="unattributed-after-success-ignored"

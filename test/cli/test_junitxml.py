@@ -208,7 +208,7 @@ def test_internal_error(ctx, cli, tmp_path, monkeypatch):
         "Test Execution Error",
         "error",
     )
-    # The traceback below carries machine-specific paths
+    # The traceback below contains machine-specific paths
     assert testcase[0].text.startswith("Runtime Error\n\nEngine crashed\n\n    Traceback (most recent call last):\n")
 
 

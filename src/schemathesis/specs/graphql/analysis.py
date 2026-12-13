@@ -35,7 +35,7 @@ class GraphQLAnalysis:
 
     @property
     def handles(self) -> set[Handle]:
-        """Producer handles that drive bundle creation."""
+        """Producer handles that lead to bundle creation."""
         if self._handles is None:
             self._handles = discover_handles(self.schema.client_schema, self.schema_index)
         return self._handles

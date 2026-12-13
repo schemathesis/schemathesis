@@ -325,7 +325,7 @@ class IgnoredAuth(Failure):
             severity=Severity.CRITICAL,
             weaknesses=weaknesses,
         )
-        # Which credentials the request carried when the API still let it through.
+        # Which credentials the request sent when the API still let it through.
         self.scenario = scenario
 
     @property
@@ -547,7 +547,7 @@ def labeled_command(command: str, label: str | None) -> str:
 
 def _format_response(response: Response, *, label: str | None, formatter: BlockFormatter, config: OutputConfig) -> str:
     suffix = f" ({label})" if label is not None else ""
-    # A transport-provided status line already carries its own message, so it ends without a colon.
+    # A transport-provided status line already includes its own message, so it ends without a colon.
     if response.status_line is not None:
         status_line = escape_nonprintable(response.status_line) + suffix
     else:

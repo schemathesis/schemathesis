@@ -483,7 +483,7 @@ def test_generated_binary_body(ctx, media_type, schema, body, expected):
 
 
 @pytest.mark.parametrize(("value", "expected"), [(True, b"true"), (False, b"false"), (None, b"null")])
-def test_text_plain_boolean_and_null_use_json_spelling(ctx, value, expected):
+def test_text_plain_boolean_and_null_use_json_text(ctx, value, expected):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
@@ -512,7 +512,7 @@ def test_text_plain_boolean_and_null_use_json_spelling(ctx, value, expected):
     ],
     ids=["true", "false", "null", "object", "bytes-in-list", "unencodable-character-dropped"],
 )
-def test_octet_stream_non_bytes_use_json_spelling(ctx, value, expected):
+def test_octet_stream_non_bytes_use_json_text(ctx, value, expected):
     operation = ctx.openapi.load_operation(
         "POST /test",
         {
@@ -568,7 +568,7 @@ def multipart_echo_schema(ctx):
 def test_wsgi_multipart_form_fields_reach_the_app(ctx):
     operation = multipart_echo_schema(ctx)["/upload"]["POST"]
     received = operation.Case(body={"key": "value"}, media_type="multipart/form-data").call().json()
-    # The raw body carries a randomly generated boundary, so only the parsed view is comparable.
+    # The raw body contains a randomly generated boundary, so only the parsed view is comparable.
     assert (received["mimetype"], received["has_boundary"], received["form"]) == (
         "multipart/form-data",
         True,
@@ -589,7 +589,7 @@ def test_wsgi_multipart_form_fields_reach_the_app(ctx):
     ],
     ids=["true", "false", "null", "float", "object", "list-with-object"],
 )
-def test_multipart_plain_fields_use_json_spellings(ctx, transport, value, expected):
+def test_multipart_plain_fields_use_json_text(ctx, transport, value, expected):
     app = multipart_echo_app(ctx)
     if transport == "wsgi":
         schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
@@ -599,7 +599,7 @@ def test_multipart_plain_fields_use_json_spellings(ctx, transport, value, expect
     assert case.call().json()["fields"] == {"key": expected}
 
 
-def test_explicit_multipart_content_type_header_carries_the_boundary(ctx):
+def test_explicit_multipart_content_type_header_contains_the_boundary(ctx):
     schema = ctx.openapi.load_app_schema(multipart_echo_app(ctx))
     case = schema["/upload"]["POST"].Case(body={"key": "value"}, media_type="multipart/form-data")
     received = case.call(headers={"Content-Type": "multipart/form-data"}).json()
@@ -2506,7 +2506,7 @@ def test_get_matching_serializers(media_type, expected):
     ids=["object", "array", "nested-object", "true", "null", "string"],
 )
 @pytest.mark.parametrize("transport", ["http", "wsgi"])
-def test_text_plain_body_spelled_as_json(ctx, transport, body, expected):
+def test_text_plain_body_written_as_json(ctx, transport, body, expected):
     app = ctx.openapi.make_flask_app(
         {
             "/echo": {
@@ -2530,7 +2530,7 @@ def test_text_plain_body_spelled_as_json(ctx, transport, body, expected):
 
 
 def test_serialize_xml_with_boolean_schema(ctx):
-    # Open API 3.1 lets a body be written as `true`, which carries no XML metadata.
+    # Open API 3.1 lets a body be written as `true`, which has no XML metadata.
     operation = ctx.openapi.load_operation(
         "POST /data",
         {
@@ -3452,7 +3452,7 @@ def _with_child(child):
         "node-type-none-referenced-object",
         "node-type-none-next-to-reference-is-default",
         "node-type-none-scalar-written-as-element",
-        "boolean-and-null-use-json-spelling",
+        "boolean-and-null-as-json-text",
         "referenced-property-schema",
         "referenced-array-items",
         "nested-schema-references",

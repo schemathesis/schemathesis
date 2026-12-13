@@ -14,7 +14,7 @@ class GrpcStatus(NamedTuple):
 
 
 # FAILED_PRECONDITION and OUT_OF_RANGE depend on system state, not on the data sent, so they are conflicts.
-# UNIMPLEMENTED answers calls to methods the server lacks or has disabled.
+# UNIMPLEMENTED is returned for calls to methods the server lacks or has disabled.
 GRPC_STATUSES: dict[int, GrpcStatus] = {
     0: GrpcStatus("OK", StatusClass.SUCCESS, CallOutcome.ACCEPTED),
     1: GrpcStatus("CANCELLED", StatusClass.CLIENT_ERROR, CallOutcome.UNINFORMATIVE),
@@ -36,7 +36,7 @@ GRPC_STATUSES: dict[int, GrpcStatus] = {
 }
 GRPC_STATUS_CODES_BY_NAME = {status.name: code for code, status in GRPC_STATUSES.items()}
 _CLASS_COUNTS = Counter(status.status_class for status in GRPC_STATUSES.values())
-# Only a class that exactly one status belongs to names it; several statuses are conflicts or internal errors.
+# A class maps to a status only when exactly one status belongs to it; several are conflicts or internal errors.
 GRPC_STATUS_CODES_BY_CLASS = {
     status.status_class: code for code, status in GRPC_STATUSES.items() if _CLASS_COUNTS[status.status_class] == 1
 }

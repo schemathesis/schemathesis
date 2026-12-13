@@ -160,7 +160,7 @@ def test_one_of_inputs_get_one_field(ctx, loader):
 
 
 def introspection_app(queries, status):
-    # Answers like a server predating `@oneOf`, which rejects the field in the introspection query.
+    # Responds like a server predating `@oneOf`, which rejects the field in the introspection query.
     schema = graphql.build_schema(ONE_OF_SCHEMA)
     app = Flask(__name__)
 

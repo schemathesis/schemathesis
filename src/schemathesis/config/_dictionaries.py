@@ -100,7 +100,7 @@ def _is_valid_graphql_name(name: str) -> bool:
 
 @dataclass(slots=True, frozen=True)
 class EntrySchema:
-    """A JSON Schema in place of a value: each use of the entry draws a value the schema admits."""
+    """A JSON Schema in place of a value: each use of the entry draws a value valid against the schema."""
 
     # Canonical JSON text, so that equal schemas are one entry.
     text: str
@@ -205,7 +205,7 @@ def source_bindings(definition: DictionaryDefinition) -> dict[str, ParameterDict
 def pair_groups(
     definitions: Iterable[DictionaryDefinition],
 ) -> list[tuple[DictionaryDefinition, tuple[DictionaryDefinition, ...]]]:
-    """Group dictionaries so each leader's entries carry the values of its followers in their `origin`."""
+    """Group dictionaries so each leader's entries include the values of its followers in their `origin`."""
     unique = list({definition.name: definition for definition in definitions}.values())
     grouped: set[str] = set()
     groups = []

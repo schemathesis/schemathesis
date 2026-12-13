@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from schemathesis.pytest.reporting import ReportWriter
     from schemathesis.reporting.allure import AllureWriter
 
-# Test report attribute carrying a worker's serialized records to the controller
+# Test report attribute holding a worker's serialized records to the controller
 _RECORDS_ATTRIBUTE = "_schemathesis_records"
 # Records a worker has not sent to the controller yet
 WORKER_OUTBOX_KEY: pytest.StashKey[WorkerOutbox] = pytest.StashKey()
@@ -54,7 +54,7 @@ SCHEMATHESIS_SEED_KEY = "schemathesis_seed"
 
 
 class _MimeProxy:
-    """Carries a mime-type string when replaying serialized attachment calls to the Allure writer."""
+    """Holds a mime-type string when replaying serialized attachment calls to the Allure writer."""
 
     __slots__ = ("mime_type",)
 

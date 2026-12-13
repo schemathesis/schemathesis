@@ -15,7 +15,7 @@ HEADER = """\
 Every failure Schemathesis reports starts with a code, such as `ST101`. `st explain <code>` prints the same
 information in the terminal.
 
-In Python, `case.call_and_validate()` raises a `FailureGroup`, and each failure in its `exceptions` carries the
+In Python, `case.call_and_validate()` raises a `FailureGroup`, and each failure in its `exceptions` has the
 code as `failure.code`. Match on the code, which stays the same across releases, rather than on failure classes.
 Hooks like `filter_failure` receive one failure: annotate it as `schemathesis.errors.Failure`.
 To ignore `ST103` and fail on everything else:

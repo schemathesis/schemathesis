@@ -36,7 +36,7 @@ Missing test data: 1 operation never returned data, preventing tests from reachi
 
   - Query.getBook
 
-💡 Supply argument values via a fuzz dictionary so queries can return data
+💡 Provide argument values via a fuzz dictionary so queries can return data
 
 =================================== SUMMARY ====================================
 

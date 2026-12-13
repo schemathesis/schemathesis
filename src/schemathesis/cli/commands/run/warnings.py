@@ -117,8 +117,8 @@ class PhaseResponses:
     operation: APIOperation | None
     warnings: WarningsConfig
     positive: StatusCodeStatistic
-    # Every status positive cases got, auth and rate-limit answers included.
-    answers: StatusCodeStatistic
+    # Every status positive cases got, auth and rate-limit responses included.
+    statuses: StatusCodeStatistic
     generated_positive: bool = False
     accepted: bool = False
     failed: bool = False
@@ -182,7 +182,7 @@ def takes_input(operation: APIOperation) -> bool:
 def auth_flow_suggestion(schema: BaseSchema) -> str | None:
     """Config that logs in through the sign-up and login operations the schema declares, if any."""
     flow = schema.auth_flow()
-    if flow is None or flow.is_supplied():
+    if flow is None or flow.is_provided():
         return None
     snippet = "\n".join(f"    {line}" for line in flow.config_lines())
     return (
@@ -220,7 +220,7 @@ def _add_by_label(messages: dict[str, set[str]], label: str | None, message: str
 
 
 def _add_by_group(messages: dict[str, dict[str, set[str]]], group: str | None, label: str | None, message: str) -> None:
-    # Missing deserializer warnings always carry an operation label and a media type group.
+    # Missing deserializer warnings always have an operation label and a media type group.
     assert group is not None
     _add_by_label(messages.setdefault(group, {}), label, message)
 
@@ -239,7 +239,7 @@ def any_positive_is_accepted(recorder: RecordedScenario) -> bool:
 
 
 def none_served(recorder: RecordedScenario) -> bool:
-    """Whether the server answered every request saying it does not serve the operation."""
+    """Whether the server responded to every request saying it does not serve the operation."""
     for interaction in recorder.interactions.values():
         if interaction.call_outcome is not CallOutcome.NOT_SERVED:
             return False
@@ -267,9 +267,9 @@ class WarningCollector:
     fails_on_auth: set[str]
     # Operations whose missing-test-data warning is configured with `fail-on`; a later success withdraws them.
     fails_on_missing_test_data: set[str]
-    # Warnings config of each operation with a valid-input rate, to judge the rate once the run is over.
+    # Warnings config of each operation with a valid-input rate, to check the rate once the run is over.
     valid_rate_warnings: dict[str, WarningsConfig]
-    # Positive responses per operation and phase, to judge rejections once the run is over.
+    # Positive responses per operation and phase, to check rejections once the run is over.
     phase_responses: dict[tuple[str, PhaseName], PhaseResponses]
     # Schema of an operation that lacked test data, to read its links once the run is over.
     schema: BaseSchema | None
@@ -294,7 +294,7 @@ class WarningCollector:
         # Read only now, since the stateful phase adds inferred links when it starts.
         if self.schema is not None:
             self.data.linked_operations = self.schema.operations_with_incoming_links()
-        # One scenario that served positive data clears the rejections of the phase's other scenarios.
+        # One scenario that served positive data cancels the rejection warning for the phase's other scenarios.
         for (label, _), responses in self.phase_responses.items():
             if responses.all_positive_are_rejected:
                 self._check_rejections(label, responses)
@@ -334,7 +334,7 @@ class WarningCollector:
     def _check_warnings(self, ctx: BaseExecutionContext, event: events.ScenarioFinished) -> None:
         if event.skip_warning is not None and event.label is not None:
             self._record_skip_warning(ctx, event)
-            # Synthetic skip scenarios carry no interactions to inspect.
+            # Synthetic skip scenarios have no interactions to inspect.
             return
 
         statistic = StatusCodeStatistic.from_recorder(event.recorder, ctx.classify_status)
@@ -387,10 +387,10 @@ class WarningCollector:
                     operation=operation,
                     warnings=warnings,
                     positive=StatusCodeStatistic(counts={}, total=0, classify_status=ctx.classify_status),
-                    answers=StatusCodeStatistic(counts={}, total=0, classify_status=ctx.classify_status),
+                    statuses=StatusCodeStatistic(counts={}, total=0, classify_status=ctx.classify_status),
                 )
             responses.positive.add(positive)
-            responses.answers.add(
+            responses.statuses.add(
                 StatusCodeStatistic.from_recorder(
                     event.recorder, ctx.classify_status, positive_only=True, keep_auth_and_rate_limits=True
                 )
@@ -438,7 +438,7 @@ class WarningCollector:
         operation = responses.operation
         warnings = responses.warnings
         positive = responses.positive
-        # Not gated on success, unlike the mismatch below: a wrong base URL 404s everything and fails other checks.
+        # Checked even on failures, unlike the mismatch below: a wrong base URL 404s everything and fails other checks.
         if (
             warnings.should_display(SchemathesisWarning.BASE_URL_MISMATCH)
             and positive.should_warn_about_missing_test_data()
@@ -457,7 +457,7 @@ class WarningCollector:
 
     def _check_never_accepted(self) -> None:
         """Warn about operations that never accepted a valid request and that no other warning explains."""
-        answers: dict[str, StatusCodeStatistic] = {}
+        statuses: dict[str, StatusCodeStatistic] = {}
         sources: dict[str, PhaseResponses] = {}
         failed: set[str] = set()
         for (label, _), responses in self.phase_responses.items():
@@ -465,12 +465,12 @@ class WarningCollector:
                 continue
             if responses.failed:
                 failed.add(label)
-            statistic = answers.get(label)
+            statistic = statuses.get(label)
             if statistic is None:
-                classify_status = responses.answers.classify_status
-                statistic = answers[label] = StatusCodeStatistic(counts={}, total=0, classify_status=classify_status)
+                classify_status = responses.statuses.classify_status
+                statistic = statuses[label] = StatusCodeStatistic(counts={}, total=0, classify_status=classify_status)
                 sources[label] = responses
-            statistic.add(responses.answers)
+            statistic.add(responses.statuses)
         explained = (
             {label for labels in self.data.missing_auth.values() for label in labels}
             | self.data.rate_limited
@@ -480,7 +480,7 @@ class WarningCollector:
             | self.data.not_served
             | self.data.method_not_allowed
         )
-        for label, statistic in answers.items():
+        for label, statistic in statuses.items():
             if label in failed or label in explained or not statistic.counts:
                 continue
             operation = sources[label].operation

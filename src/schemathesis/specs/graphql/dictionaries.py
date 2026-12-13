@@ -155,7 +155,7 @@ def _walk(
     context: _Context,
     path: tuple[str, ...],
 ) -> graphql.SelectionSetNode:
-    assert selection_set is not None, "the operation root and object-typed fields always carry a selection set"
+    assert selection_set is not None, "the operation root and object-typed fields always have a selection set"
     selections = list(selection_set.selections)
     for index, selection in enumerate(selection_set.selections):
         # Arguments inside inline fragments (interface/union selections) are not substituted.
@@ -276,7 +276,7 @@ def _scalar_node(
 def _schema_value(
     draw: DrawSchemaValue, schema: EntrySchema, entry_index: int, scalar_name: str, type_key: str
 ) -> EntryValue | None:
-    """A value the suggested schema admits, as the scalar takes it; `None` when there is none or it does not fit."""
+    """A value the suggested schema allows, as the scalar takes it; `None` when there is none or it does not fit."""
     try:
         strategy = build(json.loads(schema.text), draft=_SCHEMA_DRAFT, formats={})
     except InvalidSchema:

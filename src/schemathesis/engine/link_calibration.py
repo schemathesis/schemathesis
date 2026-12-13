@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 MIN_SAMPLES = 5
 # Optimistic prior for links with fewer than `MIN_SAMPLES` outcomes.
 DEFAULT_USE_PROBABILITY = 0.85
-# Floor that keeps failing links in exploration.
+# Minimum probability that keeps failing links in exploration.
 MIN_PROBABILITY = 0.05
 
 

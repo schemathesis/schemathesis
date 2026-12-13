@@ -7,7 +7,7 @@ from typing import Literal
 ConstantType = Literal["string", "integer", "float", "bytes"]
 ConstantValue = str | int | float | bytes
 
-# Per-type cap on pool size; keeps memory bounded when a source harvests thousands of literals.
+# Per-type cap on pool size; keeps memory bounded when a source collects thousands of literals.
 DEFAULT_CAP_PER_TYPE = 256
 
 

@@ -436,7 +436,7 @@ def _run_missing_test_data(cli, app, phases, **config):
 
 
 def test_missing_test_data_warning_withdrawn_by_later_phase(ctx, cli):
-    # The schema example names a resource the server lacks; generated values reach existing ones.
+    # The schema example refers to a resource the server lacks; generated values reach existing ones.
     app = ctx.openapi.make_flask_app(
         {
             "/items/{item_id}": {
@@ -873,7 +873,7 @@ def _erratic_books_schema():
 
 
 def test_low_valid_rate_for_graphql(ctx, cli, snapshot_cli):
-    # GraphQL answers 200 whether it served the query or only returned errors.
+    # GraphQL returns 200 whether it served the query or only returned errors.
     api = ctx.graphql.apps.from_schema(_erratic_books_schema())
 
     assert cli.run(api.schema_url, *LOW_VALID_RATE_ARGS, "--continue-on-failure") == snapshot_cli
@@ -1360,7 +1360,7 @@ def test_auth_flow_suggestion_placeholders(ctx, credential, payload):
 @pytest.mark.parametrize(
     "credentials", [("-H", "Authorization: Bearer expired"), ("--auth", "user:pass")], ids=["header", "basic-auth"]
 )
-def test_missing_auth_warning_keeps_generic_tip_when_credentials_are_supplied(ctx, cli, app_runner, credentials):
+def test_missing_auth_warning_keeps_generic_tip_when_credentials_are_provided(ctx, cli, app_runner, credentials):
     schema = ctx.openapi.build_schema(
         SIGN_UP_THEN_LOG_IN,
         components={"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}},

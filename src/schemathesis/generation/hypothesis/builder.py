@@ -213,7 +213,7 @@ def _resolve_settings(
             if not configured and not drops_database and profile_value != default_value:
                 overrides[item] = profile_value
     # Otherwise it is a CLI test under the skipped `ci` profile: without a @settings decorator,
-    # the @given settings carry nothing but that profile.
+    # the @given settings hold nothing but that profile.
     return hypothesis.settings(config.settings, **overrides)
 
 
@@ -329,7 +329,7 @@ def add_coverage(
 
 
 def _as_explicit_examples(cases: Iterable[Case]) -> list:
-    # Only carries the attached examples; Hypothesis never calls it.
+    # Only holds the attached examples; Hypothesis never calls it.
     def collector() -> None:
         raise NotImplementedError
 

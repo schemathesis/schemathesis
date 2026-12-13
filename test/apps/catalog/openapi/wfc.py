@@ -6,7 +6,7 @@ from test.apps.builders import build_schema, make_flask_app_from_schema
 from test.apps.runtime import OpenAPIApp
 
 WFC_TOKEN = "secret-token-123"
-# Requests a freshly issued token serves before it starts answering 401.
+# Requests a freshly issued token serves before it starts returning 401.
 TOKEN_USES = 1
 WFC_SESSION = "sess-abc"
 WFC_USERNAME = "alice"
@@ -59,7 +59,7 @@ def wfc_login_failing() -> OpenAPIApp:
 
 
 def wfc_login_starting_up() -> OpenAPIApp:
-    # Answers 503 to the first logins, like an auth server that comes up after the API.
+    # Returns 503 for the first logins, like an auth server that comes up after the API.
     spec = build_schema(_PROTECTED)
     app = make_flask_app_from_schema(spec)
     _register_protected(app)
@@ -235,7 +235,7 @@ def wfc_role_gated(deny_status: int = 403) -> OpenAPIApp:
 
 
 def wfc_expiring_token() -> OpenAPIApp:
-    """Login issues a token that dies after `TOKEN_USES` requests; re-login mints a fresh one."""
+    """Login issues a token that dies after `TOKEN_USES` requests; re-login issues a fresh one."""
     # Schema examples fix the request count, so the token expires however many cases a platform draws.
     spec = build_schema(
         {

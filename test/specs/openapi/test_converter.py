@@ -987,7 +987,7 @@ def test_nullable_keyword_enum_accepts_null_in_responses(nullable_keyword):
     ids=["no-enum", "enum-with-null"],
 )
 @pytest.mark.parametrize("nullable_keyword", ["nullable", "x-nullable"], ids=["openapi-3.0", "swagger-2.0"])
-def test_nullable_keyword_without_conflicting_enum_admits_null(schema, nullable_keyword):
+def test_nullable_keyword_without_conflicting_enum_allows_null(schema, nullable_keyword):
     assert to_json_schema({**schema, nullable_keyword: True}, nullable_keyword=nullable_keyword) == {
         "anyOf": [schema, {"type": "null"}]
     }
@@ -1000,7 +1000,7 @@ def test_non_nullable_type_enum_still_rejects_null():
 
 
 def test_discriminator_pin_reads_nullable_anyof_tag(ctx):
-    # OpenAPI 3.1 spells a nullable tag as `anyOf`, putting its literal one level below the property.
+    # OpenAPI 3.1 writes a nullable tag as `anyOf`, putting its literal one level below the property.
     schema = ctx.openapi.load_schema(
         {
             "/items": {
