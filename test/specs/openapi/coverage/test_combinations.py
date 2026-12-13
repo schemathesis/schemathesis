@@ -645,6 +645,63 @@ def test_length_violations_avoid_text_read_as_another_type(ctx_factory, location
 
 
 @pytest.mark.parametrize(
+    ("location", "schema", "scenario", "expected"),
+    [
+        (
+            ParameterLocation.QUERY,
+            {"type": ["boolean", "string"], "pattern": "^[a-zA-Z0-9_-]+$", "format": "email"},
+            CoverageScenario.INVALID_FORMAT,
+            ["A"],
+        ),
+        (
+            ParameterLocation.PATH,
+            {"type": ["integer", "string"], "format": "date"},
+            CoverageScenario.INVALID_FORMAT,
+            ["A"],
+        ),
+        (
+            ParameterLocation.QUERY,
+            {"type": ["boolean", "string"], "pattern": "^[a-z]+$", "minLength": 1},
+            CoverageScenario.INVALID_PATTERN,
+            ["A"],
+        ),
+        (
+            ParameterLocation.HEADER,
+            {"type": ["number", "string"], "pattern": "^[a-z]+$", "minLength": 2},
+            CoverageScenario.INVALID_PATTERN,
+            ["AA"],
+        ),
+        (
+            ParameterLocation.QUERY,
+            {"type": ["integer", "string"], "pattern": "^[0-9]+$", "format": "date"},
+            CoverageScenario.INVALID_FORMAT,
+            [],
+        ),
+        (
+            ParameterLocation.QUERY,
+            {"type": ["integer", "string"], "pattern": "^\\D$", "minLength": 1, "maxLength": 1},
+            CoverageScenario.INVALID_PATTERN,
+            [],
+        ),
+    ],
+    ids=[
+        "query-boolean-format",
+        "path-integer-format",
+        "query-boolean-pattern",
+        "header-number-pattern",
+        "query-integer-format-only-digits",
+        "query-integer-pattern-only-digits",
+    ],
+)
+def test_format_and_pattern_violations_avoid_text_read_as_another_declared_type(
+    ctx_factory, location, schema, scenario, expected
+):
+    # `0` breaks `format` or `pattern` as a string, yet a server reads it as `false` or `0`, both valid.
+    ctx = ctx_factory(location=location, generation_modes=[GenerationMode.NEGATIVE])
+    assert scenario_values(ctx, schema, scenario) == expected
+
+
+@pytest.mark.parametrize(
     ("location", "schema", "expected"),
     [
         (ParameterLocation.QUERY, {"type": "string", "not": {"type": "null"}}, []),
@@ -1595,30 +1652,32 @@ def test_negative_objects(nctx, schema, expected):
 
 
 SCHEMA_WITH_PATTERN = {"minLength": 2, "pattern": "^A{2}$"}
+# `00` would read as a number, which `pattern` does not constrain.
+NOT_AA = "\u00d7\U0010655c\x9b"
 
 
 @pytest.mark.parametrize(
     ("schema", "expected"),
     [
         # Top-level pattern
-        (SCHEMA_WITH_PATTERN, ["A", "00"]),
+        (SCHEMA_WITH_PATTERN, ["A", NOT_AA]),
         # Pattern inside properties
-        ({"properties": {"username": SCHEMA_WITH_PATTERN}}, [{"username": "A"}, {"username": "00"}]),
+        ({"properties": {"username": SCHEMA_WITH_PATTERN}}, [{"username": "A"}, {"username": NOT_AA}]),
         # Pattern inside items
-        ({"items": SCHEMA_WITH_PATTERN}, [["A"], ["00"]]),
+        ({"items": SCHEMA_WITH_PATTERN}, [["A"], [NOT_AA]]),
         # Pattern inside nested properties
         (
             {
                 "properties": {"user": {"properties": {"id": SCHEMA_WITH_PATTERN}}},
             },
-            [{"user": {"id": "A"}}, {"user": {"id": "00"}}],
+            [{"user": {"id": "A"}}, {"user": {"id": NOT_AA}}],
         ),
         # Pattern inside items of an array property
         (
             {
                 "properties": {"tags": {"items": SCHEMA_WITH_PATTERN}},
             },
-            [{"tags": ["A"]}, {"tags": ["00"]}],
+            [{"tags": ["A"]}, {"tags": [NOT_AA]}],
         ),
         # Multiple patterns in different locations
         (
@@ -1631,17 +1690,17 @@ SCHEMA_WITH_PATTERN = {"minLength": 2, "pattern": "^A{2}$"}
             },
             [
                 {"id": "A", "items": None},
-                {"id": "00", "items": None},
+                {"id": NOT_AA, "items": None},
                 {"id": None, "items": ["A"]},
-                {"id": None, "items": ["00"]},
+                {"id": None, "items": [NOT_AA]},
                 {"id": None, "items": None, "meta_": "A"},
-                {"id": None, "items": None, "meta_": "00"},
+                {"id": None, "items": None, "meta_": NOT_AA},
             ],
         ),
         # Pattern in combination with other keywords
-        ({"pattern": "^A{2}$", "minLength": 3, "maxLength": 20}, ["000", "AA", "a" * 21]),
+        ({"pattern": "^A{2}$", "minLength": 3, "maxLength": 20}, ["AAA", "AA", "a" * 21]),
         # Pattern inside allOf
-        ({"allOf": [SCHEMA_WITH_PATTERN, {"minLength": 5}]}, ["AA", "00000"]),
+        ({"allOf": [SCHEMA_WITH_PATTERN, {"minLength": 5}]}, ["AA", "AAAAA"]),
     ],
 )
 def test_negative_pattern(nctx, schema, expected):
@@ -1739,7 +1798,7 @@ def test_positive_not_metadata(ctx_factory, schema, expected):
         ),
         (
             {"type": "object", "propertyNames": {"pattern": "^[a-z]+$"}},
-            [0, 0.5, "true", "null", "AAA", ["null", "null"], {"": ""}],
+            [0, 0.5, "true", "null", "AAA", ["null", "null"], {"\x84": ""}],
         ),
         (
             {"type": "object", "propertyNames": {"minLength": 3}},
@@ -2044,7 +2103,7 @@ def test_negative_pattern_with_incompatible_length(nctx):
         "maxLength": 20,
         "pattern": "^[a-zA-Z]{4}-\\d{4,15}$",
     }
-    assert_covers_negative(nctx, schema, ["AAAA-", "a" * 21, "000000"])
+    assert_covers_negative(nctx, schema, ["AAAA-", "a" * 21, "AAAAAA"])
 
 
 def test_negative_multiple_types(nctx):

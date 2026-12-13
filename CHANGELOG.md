@@ -58,6 +58,7 @@
 - False positive `negative_data_rejection` in fuzzing for `multipleOf`, `minimum` and `maximum` beyond 2^53.
 - Coverage-phase internal error for Open API 3.0 unknown keywords holding `allOf`, `anyOf` or `oneOf` data.
 - Coverage-phase internal error for `multipleOf` with `minimum` or `maximum` at the largest float.
+- Coverage-phase `format` and `pattern` negative cases sending parameter text a server reads as valid.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
 - Missed `negative_data_rejection` failures for empty or malformed array and object headers and cookies.
 - Cookie values with `;`, spaces or quotes sent unencoded, splitting or dropping the cookie.

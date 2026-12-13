@@ -1861,8 +1861,10 @@ def _generate_oversized_string(ctx: CoverageContext, new_schema: dict[str, Any],
         return None
 
 
-def _not_read_as_valid(ctx: CoverageContext, schema: dict, length_schema: dict[str, Any], value: str) -> str | None:
-    """`value`, or another string fitting `length_schema` when a server reads `value` as valid for `schema`."""
+def _not_read_as_valid(
+    ctx: CoverageContext, schema: dict, replacement_schema: dict[str, Any], value: str
+) -> str | None:
+    """`value`, or a string valid for `replacement_schema` when a server reads `value` as valid for `schema`."""
     # A missing `type` or one besides `string` gives the server another way to read the text.
     if ctx.location == ParameterLocation.BODY or schema.get("type") == "string":
         return value
@@ -1871,9 +1873,9 @@ def _not_read_as_valid(ctx: CoverageContext, schema: dict, length_schema: dict[s
         return value
     # Parameter text has no type, so e.g. `0` breaks a string length limit yet reads as a valid `false` or `0`.
     plain = "A" * len(value)
-    if make_validator(length_schema, ctx.validator_cls).is_valid(plain) and not reads_as_valid(plain):
+    if make_validator(replacement_schema, ctx.validator_cls).is_valid(plain) and not reads_as_valid(plain):
         return plain
-    strategy = ctx.build_strategy(length_schema)
+    strategy = ctx.build_strategy(replacement_schema)
     if strategy is None:
         return None
     try:
@@ -4253,6 +4255,10 @@ def _negative_pattern(
             ctx.session.values[cache_key] = UNSATISFIABLE_RESULT
             raise
         ctx.session.values[cache_key] = value
+    length = {key: schema[key] for key in ("minLength", "maxLength") if key in schema}
+    value = _not_read_as_valid(ctx, schema, {"type": "string", **length, "not": {"pattern": pattern}}, value)
+    if value is None:
+        return
     yield NegativeValue(
         value,
         scenario=CoverageScenario.INVALID_PATTERN,
@@ -4470,35 +4476,32 @@ def _negative_format(
         )
     except (TypeError, ValueError):
         cache_key = None
-    if cache_key is not None:
-        cached = ctx.session.values.get(cache_key)
+    value: str
+    if cache_key is not None and (cached := ctx.session.values.get(cache_key)) is not MISSING:
         if cached is UNSATISFIABLE_RESULT:
             raise Unsatisfiable
-        if cached is not MISSING:
-            yield NegativeValue(
-                cached,
-                scenario=CoverageScenario.INVALID_FORMAT,
-                description=f"Value not matching the '{format}' format",
-                location=ctx.current_path,
-            )
-            return
-    if format == "hostname":
-        filter_fn = partial(_violates_hostname, session=ctx.session, validator_cls=validator_cls)
+        value = cached
     else:
-        filter_fn = partial(_violates_format, session=ctx.session, format=format, validator_cls=validator_cls)
-    try:
-        strategy = ctx.build_strategy(without_format)
-        if strategy is None:
-            raise Unsatisfiable
-        value: str = cached_draw(ctx.session, strategy.filter(filter_fn))
-    except Unsatisfiable:
+        if format == "hostname":
+            filter_fn = partial(_violates_hostname, session=ctx.session, validator_cls=validator_cls)
+        else:
+            filter_fn = partial(_violates_format, session=ctx.session, format=format, validator_cls=validator_cls)
+        try:
+            strategy = ctx.build_strategy(without_format)
+            if strategy is None:
+                raise Unsatisfiable
+            value = cached_draw(ctx.session, strategy.filter(filter_fn))
+        except Unsatisfiable:
+            if cache_key is not None:
+                ctx.session.values[cache_key] = UNSATISFIABLE_RESULT
+            raise
         if cache_key is not None:
-            ctx.session.values[cache_key] = UNSATISFIABLE_RESULT
-        raise
-    if cache_key is not None:
-        ctx.session.values[cache_key] = value
+            ctx.session.values[cache_key] = value
+    sent = _not_read_as_valid(ctx, schema, {**without_format, "not": {"format": format}}, value)
+    if sent is None:
+        return
     yield NegativeValue(
-        value,
+        sent,
         scenario=CoverageScenario.INVALID_FORMAT,
         description=f"Value not matching the '{format}' format",
         location=ctx.current_path,
