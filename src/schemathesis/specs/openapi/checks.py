@@ -24,6 +24,7 @@ from schemathesis.core.jsonschema import (
     maybe_resolve_bundled,
     property_schemas,
     resolve_bundled_ref,
+    resolve_bundled_root,
     schema_with_bundle,
     try_make_validator,
 )
@@ -717,7 +718,7 @@ def _type_mutations_become_valid_after_serialization(case: Case) -> bool:
             or component is None
             or not component.mode.is_negative
             or mutation.parameter is None
-            or not _type_mutation_is_valid_on_wire(case, location, mutation.parameter)
+            or not _type_mutation_is_valid_on_wire(case, location, mutation)
         ):
             return False
         locations.add(location)
@@ -726,11 +727,16 @@ def _type_mutations_become_valid_after_serialization(case: Case) -> bool:
     return not _has_other_negated_location(case, *locations)
 
 
-def _type_mutation_is_valid_on_wire(case: Case, location: ParameterLocation, name: str) -> bool:
+def _type_mutation_is_valid_on_wire(case: Case, location: ParameterLocation, mutation: Mutation) -> bool:
     from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
 
     case_container = case.get_container(location)
-    parameter = case.operation.get_parameter_set(location).get(name)
+    parameter_set = case.operation.get_parameter_set(location)
+    member = _query_object_member(mutation, parameter_set)
+    if member is not None:
+        return isinstance(case_container, Mapping) and _member_is_valid_on_wire(case, case_container, member)
+    name = str(mutation.parameter)
+    parameter = parameter_set.get(name)
     if not isinstance(case_container, Mapping) or name not in case_container:
         return False
     if not isinstance(parameter, OpenApiParameter):
@@ -748,6 +754,67 @@ def _type_mutation_is_valid_on_wire(case: Case, location: ParameterLocation, nam
         # `urlencode(doseq=True)` sends each dict key as a value: `{"5": "x"}` becomes `?page_size=5`.
         return any(_wire_value_matches_parameter(parameter, str(key)) for key in value)
     return False
+
+
+@dataclass
+class QueryObjectMember:
+    """A member of an object query parameter, which a mutation changed."""
+
+    parameter: OpenApiParameter
+    name: str
+    schema: JsonSchema
+
+    __slots__ = ("parameter", "name", "schema")
+
+
+def _query_object_member(mutation: Mutation, container: OpenApiParameterSet) -> QueryObjectMember | None:
+    # Mutations of a member are named after it, and their path starts at the parameter that holds it.
+    if len(mutation.path) != 2:
+        return None
+    parameter_name, name = (str(step) for step in mutation.path)
+    parameter = container.get(parameter_name)
+    if parameter is None or parameter.definition.get("in") != "query":
+        return None
+    return QueryObjectMember(parameter=parameter, name=name, schema=_member_schemas(parameter).get(name, {}))
+
+
+def _member_schemas(parameter: OpenApiParameter) -> dict[str, JsonSchema]:
+    schema = parameter.validation_schema
+    return property_schemas(resolve_bundled_root(schema)) if isinstance(schema, dict) else {}
+
+
+def sent_member_texts(parameter: OpenApiParameter, query: Mapping[str, object]) -> dict[str, object]:
+    """Values sent for the declared members of an object query parameter, by member name, as its style writes them."""
+    members = _member_schemas(parameter)
+    definition = parameter.definition
+    style = definition.get("style", "form")
+    if style == "deepObject":
+        sent = {name: query[f"{parameter.name}[{name}]"] for name in members if f"{parameter.name}[{name}]" in query}
+    elif definition.get("explode", style == "form"):
+        sent = {name: query[name] for name in members if name in query}
+    else:
+        items = str(query.get(parameter.name, "")).split(",")
+        sent = {name: text for name, text in zip(items[::2], items[1::2], strict=False) if name in members}
+    # Repeated names carry list values, and an empty list sends nothing.
+    return {
+        name: value[0] if isinstance(value, list) and len(value) == 1 else value
+        for name, value in sent.items()
+        if value != []
+    }
+
+
+def _member_is_valid_on_wire(case: Case, query: Mapping[str, object], member: QueryObjectMember) -> bool:
+    """Whether the text sent for an object member satisfies the member schema."""
+    sent = sent_member_texts(member.parameter, query)
+    # A member that is not sent has no value to be invalid.
+    if member.name not in sent:
+        return True
+    text = sent[member.name]
+    if not isinstance(text, (str, int, float)):
+        return False
+    validator = try_make_validator(member.schema, _get_openapi_schema(case).adapter.jsonschema_validator_cls)
+    # A malformed schema leaves validity unknown, so nothing is reported.
+    return validator is None or sent_text_is_valid(str(text), validator.is_valid, parameter_types(member.schema))
 
 
 def _path_array_becomes_valid_after_serialization(case: Case) -> bool:
@@ -1556,7 +1623,9 @@ def _negates_declared_parameter(
         # Undeclared members are sent as top-level query parameters, which servers read like any other extra one
         if parameter is not None and sends_members_as_query_parameters(parameter.definition):
             return False
-    if not _allows_container_type(properties.get(mutation.parameter, {})):
+    member = _query_object_member(mutation, container)
+    schema = member.schema if member is not None else properties.get(mutation.parameter, {})
+    if not _allows_container_type(schema):
         return True
     # Other types arrive as a string that reads as a one-element array, and an empty value is sent as no value.
     return mutation.operator != OperatorKind.CHANGE_TYPE and "required" not in mutation.keywords

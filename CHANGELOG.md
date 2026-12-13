@@ -80,6 +80,7 @@
 - False positive `negative_data_rejection` for undeclared properties of exploded `form` query objects.
 - Inferred links never passing a whole response body, such as a bare string ID.
 - Invalid positive coverage arrays for `contains` with `maxContains` and a `$ref` inside `contains`.
+- Missed `negative_data_rejection` failures for invalid members of `form` or `deepObject` query objects.
 - Error feedback misreading ASP.NET JSON conversion errors and FluentValidation length ranges.
 - Missed `negative_data_rejection` failures for missing required array or object headers and cookies.
 
