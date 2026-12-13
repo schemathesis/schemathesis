@@ -38,6 +38,7 @@
 - Raw traceback or unsatisfiable generation for parameters with a non-string `name`, e.g. `true`.
 - Internal error during cache replay for operations with an invalid definition or unresolvable `$ref`.
 - Raw traceback at load for response schemas with malformed `properties` or `type`.
+- Raw traceback at load for malformed properties in response `allOf` branches, e.g. `null`.
 - Crash in `st fuzz` and unclear errors on `generation.max-examples` below 1 in configuration.
 - False schema error for `uniqueItems` arrays whose `prefixItems` already meet `contains`.
 - `Unsupported type: 'Binary'` error for `format: binary` with `not`, e.g. negative numeric path parameters.

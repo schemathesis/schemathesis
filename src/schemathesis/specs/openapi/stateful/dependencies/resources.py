@@ -431,19 +431,24 @@ def _named_after_path(schema: Mapping[str, Any], parent_ref: str | None) -> bool
     )
 
 
-def _recover_ref_from_allof(*, branches: list[dict], pointer: str, resolver: Resolver) -> str | None:
+def _recover_ref_from_allof(*, branches: list[object], pointer: str, resolver: Resolver) -> str | None:
     """`$ref` of the property at `pointer` in the allOf branch declaring it, as canonicalization inlines references."""
     segments = [s for s in pointer.strip("/").split("/") if s]
 
     for branch in branches:
+        if not isinstance(branch, dict):
+            continue
         _, resolved_branch = maybe_resolve_with_resolver(branch, resolver)
         properties = resolved_branch.get("properties", {})
 
-        if segments[-1] in properties:
+        if isinstance(properties, dict) and segments[-1] in properties:
             original_properties = branch.get("properties", {})
             if segments[-1] in original_properties:
                 prop_schema = original_properties[segments[-1]]
-                return prop_schema.get("$ref") or prop_schema.get("items", {}).get("$ref")
+                if not isinstance(prop_schema, dict):
+                    return None
+                items = prop_schema.get("items")
+                return prop_schema.get("$ref") or (items.get("$ref") if isinstance(items, dict) else None)
 
     return None
 
