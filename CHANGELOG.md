@@ -38,6 +38,7 @@
 - Missing repeated header values in HAR reports.
 - Spurious `Failed to generate test cases` error for some arrays combining `prefixItems` with `contains`.
 - False positive `negative_data_rejection` in fuzzing for `multipleOf`, `minimum` and `maximum` beyond 2^53.
+- Coverage-phase internal error for Open API 3.0 unknown keywords holding `allOf`, `anyOf` or `oneOf` data.
 - Coverage-phase internal error for `multipleOf` with `minimum` or `maximum` at the largest float.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
 - Coverage-phase negative cases for parameters with `not` sending text the server reads as valid.

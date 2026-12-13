@@ -3714,6 +3714,18 @@ def test_boolean_branch_in_draft4_component_generates_values(ctx):
     assert bodies == [{"a": 0}, {"a": 2**63}]
 
 
+@pytest.mark.parametrize("value", [None, 5], ids=["null", "number"])
+@pytest.mark.parametrize("keyword", ["allOf", "anyOf", "oneOf"])
+def test_unknown_keyword_holding_combinator_name_in_draft4(ctx, keyword, value):
+    # Unknown keywords hold arbitrary data, not schemas.
+    with_unknown = body_operation(ctx, {"type": "string", "meta": {keyword: value}})
+    plain = body_operation(ctx, {"type": "string"})
+
+    assert [case.body for case in iter_cases(with_unknown, GenerationMode.POSITIVE)] == [
+        case.body for case in iter_cases(plain, GenerationMode.POSITIVE)
+    ]
+
+
 def test_avoid_testing_unexpected_methods(ctx):
     raw_schema = {
         "/foo": {

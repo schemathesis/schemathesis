@@ -1547,7 +1547,13 @@ def _prepared(value: Any, *, draft4: bool = False, drop: frozenset[str] = frozen
             result["enum"] = [sub]
             changed = True
             continue
-        if draft4 and key in ("anyOf", "oneOf", "allOf") and any(isinstance(branch, bool) for branch in sub):
+        if (
+            draft4
+            and key in ("anyOf", "oneOf", "allOf")
+            # Under an unknown keyword the value is data, not a list of schemas.
+            and isinstance(sub, list)
+            and any(isinstance(branch, bool) for branch in sub)
+        ):
             # Draft 4 has no boolean schemas either.
             sub = [{} if branch is True else {"not": {}} if branch is False else branch for branch in sub]
             changed = True
