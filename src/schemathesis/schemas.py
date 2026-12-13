@@ -703,6 +703,9 @@ class BaseSchema(Mapping):
         """Return resolvable (target, overrides) link candidates from a response; empty for specs without links."""
         return []
 
+    def label_link_values(self, case: Case, overrides: dict[str, Any]) -> None:
+        """Mark `case` negative where values from a link candidate's `overrides` break the schema."""
+
     def record_link_outcome(
         self,
         *,

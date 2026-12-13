@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import jsonschema_rs
 from hypothesis import strategies as st
@@ -25,7 +25,7 @@ from schemathesis.generation.case import Case
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.hypothesis import add_database_key
 from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema
-from schemathesis.generation.meta import ComponentInfo, TestPhase
+from schemathesis.generation.meta import CaseMetadata, ComponentInfo, TestPhase
 from schemathesis.generation.stateful.control import TransitionController, UnbuildableOperationFound
 from schemathesis.generation.stateful.state_machine import (
     APIStateMachine,
@@ -411,9 +411,39 @@ def _label_invalid_link_parameters(case: Case, overrides: dict[ContainerName, di
             continue
         if not meta.is_negative_at(location):
             meta.link_violations |= {location}
-        meta.components[location] = ComponentInfo(mode=GenerationMode.NEGATIVE)
-        meta.update_validated_hash(location, case._hash_container(case.get_container(location)))
-        meta.generation.mode = GenerationMode.NEGATIVE
+        _mark_negative(case, meta, location)
+
+
+def label_invalid_link_body(case: Case) -> None:
+    """Mark the step negative when a link sends a whole request body its schema rejects."""
+    meta = case._meta
+    if meta is None:
+        return
+    body = case.operation.get_body_for_media_type(case.media_type)
+    if body is None or body.get_validator().is_valid(case.body):
+        return
+    meta.link_violations |= {ParameterLocation.BODY}
+    _mark_negative(case, meta, ParameterLocation.BODY)
+
+
+def label_invalid_link_values(case: Case, overrides: dict[str, Any]) -> None:
+    """Mark the step negative when parameters or a whole body a link supplied break the schema."""
+    parameters: dict[ContainerName, dict[str, object]] = {
+        location.container_name: overrides[location.container_name]
+        for location in CONCRETE_LOCATIONS
+        if location.container_name in overrides
+    }
+    _label_invalid_link_parameters(case, parameters)
+    body = overrides.get("body", NOT_SET)
+    # A merged body is labelled when it is applied.
+    if body is not NOT_SET and not isinstance(body, LinkedBody):
+        label_invalid_link_body(case)
+
+
+def _mark_negative(case: Case, meta: CaseMetadata, location: ParameterLocation) -> None:
+    meta.components[location] = ComponentInfo(mode=GenerationMode.NEGATIVE)
+    meta.update_validated_hash(location, case._hash_container(case.get_container(location)))
+    meta.generation.mode = GenerationMode.NEGATIVE
 
 
 def _are_valid_parameter_values(

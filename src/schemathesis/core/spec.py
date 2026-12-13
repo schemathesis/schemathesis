@@ -197,6 +197,8 @@ class ApiSchema(SchemaMetadata, Protocol):
         excluded_labels: set[str],
     ) -> list[tuple[APIOperation, dict[str, Any]]]: ...  # pragma: no cover
 
+    def label_link_values(self, case: Case, overrides: dict[str, Any]) -> None: ...  # pragma: no cover
+
     def compute_fuzz_operation_weights(self, operations: list[APIOperation]) -> dict[str, int]: ...  # pragma: no cover
 
     def record_link_outcome(

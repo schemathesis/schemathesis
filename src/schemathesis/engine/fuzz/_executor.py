@@ -620,6 +620,8 @@ def _run_forever_thread(
             )
             if case is None:
                 continue
+            if link_overrides:
+                ctx.schema.label_link_values(case, link_overrides)
             if plan.unique_inputs_by_label[operation.label] and not _claim_input(ctx, case):
                 # A failure is reported once, with the scenario that first sent the input.
                 skipped_duplicate = True
