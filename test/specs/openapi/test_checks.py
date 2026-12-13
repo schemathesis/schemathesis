@@ -1140,6 +1140,83 @@ def test_negative_data_rejection_passes_for_rejection_status_codes(
     _assert_rejection(case, response, reported=reported)
 
 
+@pytest.mark.parametrize(
+    ("style", "explode", "member", "reported"),
+    [
+        ("form", True, "false", True),
+        ("form", True, "5", False),
+        ("form", False, "false", True),
+        ("form", False, "5", False),
+        ("deepObject", True, "false", True),
+        ("deepObject", True, "5", False),
+        ("deepObject", True, ["5"], False),
+        ("deepObject", True, ["5", "6"], True),
+        ("form", True, {"x": "1"}, False),
+    ],
+    ids=[
+        "form-exploded-invalid",
+        "form-exploded-reads-as-valid",
+        "form-invalid",
+        "form-reads-as-valid",
+        "deep-object-invalid",
+        "deep-object-reads-as-valid",
+        "deep-object-one-item-reads-as-valid",
+        "deep-object-repeated",
+        "form-exploded-object-not-sent",
+    ],
+)
+def test_negative_data_rejection_on_invalid_member_of_query_object(ctx, style, explode, member, reported):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "parameters": [
+                        {
+                            "name": "filter",
+                            "in": "query",
+                            "style": style,
+                            "explode": explode,
+                            "schema": {
+                                "type": "object",
+                                "properties": {"a": {"type": "integer"}},
+                                "required": ["a"],
+                            },
+                        }
+                    ]
+                }
+            }
+        },
+    )
+
+    # Accepts any query, like a server that does not validate it
+    @app.route("/items")
+    def items():
+        return jsonify({})
+
+    operation = ctx.openapi.load_app_schema(app)["/items"]["GET"]
+    case = operation.Case(
+        _meta=build_metadata(
+            query=GenerationMode.NEGATIVE,
+            generation_modes=[GenerationMode.NEGATIVE],
+            mutations=(
+                Mutation(
+                    path=("filter", "a"),
+                    parameter_location=ParameterLocation.QUERY,
+                    schema_pointer="/properties/filter/properties/a",
+                    channel=MutationChannel.SCHEMA,
+                    operator=OperatorKind.CHANGE_TYPE,
+                    keywords=("type",),
+                    parameter="a",
+                    original_value="integer",
+                    new_value="string",
+                ),
+            ),
+        ),
+        query=operation.get_parameter_serializer("query")({"filter": {"a": member}}),
+    )
+    _assert_rejection(case, case.call(), reported=reported)
+
+
 def test_negative_data_rejection_on_additional_properties(response_factory, sample_schema):
     # See GH-2312
     response = response_factory.requests()
