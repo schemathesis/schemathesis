@@ -80,7 +80,6 @@ XFAIL_SCHEMAS: dict[str, str] = {
     "jsbeautifyrc-nested.json": "external $ref",
     "ksp-avc.json": "external $ref",
     "ksp-ckan.json": "external $ref",
-    "kya.json": "conjunction over unions past the canonicalization ceiling",
     "lazygit.json": "external $ref",
     "lsdlschema.json": "external $ref",
     "markdownlint.json": "external $ref",
