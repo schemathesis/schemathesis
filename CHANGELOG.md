@@ -24,6 +24,7 @@
 - `HTTP/` prefix in `http_version` of `httpx` and `httpx2` responses, doubled in HAR reports.
 - Crash on zero or negative rate limits, e.g. `--rate-limit=0/s`.
 - False positive `negative_data_rejection` for parameters typed as string and boolean or number with length limits.
+- Reproduction commands sending a file instead of request bodies starting with `@`.
 - Error feedback ignoring marshmallow `Unknown field.` rejections.
 - Internal error on invalid values in `[dictionaries.<name>.parameters]`, such as TOML dates.
 - Error feedback ignoring Fastify type errors like `body/age must be integer`.

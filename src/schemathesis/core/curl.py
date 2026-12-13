@@ -63,7 +63,9 @@ def generate(
             body = str(body)
 
         escaped_body = _escape_and_quote(body, warnings, "Request body")
-        command += f" -d {escaped_body}"
+        # `-d` reads a value starting with `@` as a file name
+        option = "--data-raw" if body.startswith("@") else "-d"
+        command += f" {option} {escaped_body}"
 
     if not verify:
         command += " --insecure"
