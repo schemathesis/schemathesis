@@ -1873,7 +1873,9 @@ def _not_read_as_valid(ctx: CoverageContext, schema: dict, length_schema: dict[s
     plain = "A" * len(value)
     if make_validator(length_schema, ctx.validator_cls).is_valid(plain) and not reads_as_valid(plain):
         return plain
-    strategy = ctx.build_strategy(length_schema) or st.nothing()
+    strategy = ctx.build_strategy(length_schema)
+    if strategy is None:
+        return None
     try:
         return ctx.generate_from(strategy.filter(lambda candidate: not reads_as_valid(candidate)))
     except Unsatisfiable:
