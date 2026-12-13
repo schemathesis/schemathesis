@@ -77,7 +77,7 @@ from schemathesis.specs.openapi._auth_retry import (
     send_probe,
     set_auth_for_case,
 )
-from schemathesis.specs.openapi.serialization import COLLECTION_FORMAT_DELIMITERS
+from schemathesis.specs.openapi.serialization import COLLECTION_FORMAT_DELIMITERS, sends_members_as_query_parameters
 from schemathesis.specs.openapi.utils import (
     coerce_wire_string,
     declared_methods,
@@ -1518,7 +1518,8 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
             if _has_serialization_sensitive_types(properties, container):
                 # Wire-serialized arrays and objects can't be re-validated, so only mutation metadata can tell.
                 if isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)) and any(
-                    _negates_declared_parameter(mutation, location, properties) for mutation in phase_data.mutations
+                    _negates_declared_parameter(mutation, location, properties, container)
+                    for mutation in phase_data.mutations
                 ):
                     return False
                 # Coverage negates one parameter at a time; a scalar one reaches the wire as generated.
@@ -1564,11 +1565,19 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
 
 
 def _negates_declared_parameter(
-    mutation: Mutation, location: ParameterLocation, properties: Mapping[str, JsonSchema]
+    mutation: Mutation,
+    location: ParameterLocation,
+    properties: Mapping[str, JsonSchema],
+    container: OpenApiParameterSet,
 ) -> bool:
     """Whether `mutation` invalidates a declared parameter in a way that survives wire serialization."""
     if mutation.parameter_location != location or mutation.parameter is None:
         return False
+    if mutation.keywords == ("additionalProperties",):
+        parameter = container.get(mutation.parameter)
+        # Undeclared members are sent as top-level query parameters, which servers read like any other extra one
+        if parameter is not None and sends_members_as_query_parameters(parameter.definition):
+            return False
     if not _allows_container_type(properties.get(mutation.parameter, {})):
         return True
     # Other types arrive as a string that reads as a one-element array, and an empty value is sent as no value.

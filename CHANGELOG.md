@@ -54,6 +54,7 @@
 - `RecursionError` during negative data generation for schemas whose `$ref` chain refers back to itself.
 - Unmasked credentials from `requests` auth objects in reproduction commands and reports.
 - Invalid positive values for `oneOf` or `not` around strings with `pattern` and `maxLength` or `minLength`.
+- False positive `negative_data_rejection` for undeclared properties of exploded `form` query objects.
 - Inferred links never passing a whole response body, such as a bare string ID.
 - Error feedback misreading ASP.NET JSON conversion errors and FluentValidation length ranges.
 
