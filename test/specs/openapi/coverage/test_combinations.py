@@ -582,6 +582,24 @@ def test_negative_maxlength_emitted_with_unsatisfiable_pattern(nctx):
             CoverageScenario.STRING_ABOVE_MAX_LENGTH,
             ["000"],
         ),
+        (
+            ParameterLocation.QUERY,
+            {"maxLength": 3},
+            CoverageScenario.STRING_ABOVE_MAX_LENGTH,
+            ["AAAA"],
+        ),
+        (
+            ParameterLocation.QUERY,
+            {"minLength": 5},
+            CoverageScenario.STRING_BELOW_MIN_LENGTH,
+            ["AAAA"],
+        ),
+        (
+            ParameterLocation.HEADER,
+            {"maxLength": 3},
+            CoverageScenario.STRING_ABOVE_MAX_LENGTH,
+            ["AAAA"],
+        ),
     ],
     ids=[
         "query-boolean-max-length",
@@ -593,9 +611,12 @@ def test_negative_maxlength_emitted_with_unsatisfiable_pattern(nctx):
         "query-boolean-digit-pattern",
         "query-boolean-only-boolean-texts",
         "query-boolean-text-not-a-boolean",
+        "query-untyped-max-length",
+        "query-untyped-min-length",
+        "header-untyped-max-length",
     ],
 )
-def test_length_violations_avoid_text_read_as_another_declared_type(ctx_factory, location, schema, scenario, expected):
+def test_length_violations_avoid_text_read_as_another_type(ctx_factory, location, schema, scenario, expected):
     # `0` breaks a string length limit, yet a server reads it as `false` or `0`, both valid.
     ctx = ctx_factory(location=location, generation_modes=[GenerationMode.NEGATIVE])
     assert scenario_values(ctx, schema, scenario) == expected
@@ -1692,7 +1713,7 @@ def test_positive_not_metadata(ctx_factory, schema, expected):
     [
         (
             {"type": "object", "propertyNames": {"maxLength": 3}},
-            [0, 0.5, "true", "null", "AAA", ["null", "null"], {"0000": ""}],
+            [0, 0.5, "true", "null", "AAA", ["null", "null"], {"AAAA": ""}],
         ),
         (
             {"type": "object", "propertyNames": {"pattern": "^[a-z]+$"}},
@@ -1700,7 +1721,7 @@ def test_positive_not_metadata(ctx_factory, schema, expected):
         ),
         (
             {"type": "object", "propertyNames": {"minLength": 3}},
-            [0, 0.5, "true", "null", "AAA", ["null", "null"], {"00": ""}],
+            [0, 0.5, "true", "null", "AAA", ["null", "null"], {"AA": ""}],
         ),
     ],
 )
@@ -2071,7 +2092,7 @@ def test_positive_multiple_types(pctx):
                 ]
             },
             # `aaaaaaaaaaa` is the synthesized maxLength violation when the merged allOf can't satisfy length-11.
-            ["00000000000", "aaaaaaaaaaa"],
+            ["AAAAAAAAAAA", "aaaaaaaaaaa"],
         ),
         (
             {
