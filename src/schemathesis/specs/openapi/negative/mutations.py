@@ -811,6 +811,9 @@ def is_negatable_keyword(key: str, value: Any, *, location: ParameterLocation, a
         return value != []
     if key in ANNOTATION_KEYWORDS or key == BUNDLE_STORAGE_KEY:
         return False
+    if key == "nullable":
+        # `nullable: true` becomes a `null` alternative when the schema is read; what is left constrains nothing.
+        return False
     if location.is_in_header and key == "format" and value in PLAIN_HEADER_FORMATS:
         # Any string satisfies the header schema, so a value outside the injected format is still valid.
         return False

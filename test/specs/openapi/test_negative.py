@@ -2477,6 +2477,7 @@ def test_unnegatable_path_falls_back_to_positive(ctx):
         pytest.param({"anyOf": [{"type": "integer"}, {}]}, "3.1.0", id="empty-branch"),
         pytest.param({"anyOf": [{"type": "integer"}, True]}, "3.1.0", id="true-branch"),
         pytest.param({"properties": {"x": {"minLength": 1}}}, "3.0.2", id="untyped-object-min-length-one-property"),
+        pytest.param({"type": "string", "nullable": False}, "3.0.2", id="not-nullable"),
     ],
 )
 def test_path_schema_leaves_nothing_to_negate(ctx, path_schema, version):
