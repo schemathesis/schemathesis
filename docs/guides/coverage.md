@@ -105,13 +105,7 @@ Add `badge` to the coverage formats to write an SVG badge with one coverage figu
 uvx --with tracecov schemathesis run https://api.example.com/openapi.json --coverage-format=html,badge
 ```
 
-The badge is written to `./schema-coverage-badge.svg` and shows keyword coverage. Pick another metric or label in `tracecov.toml`:
-
-```toml
-[reports.badge]
-metric = "operations"
-label = "API Coverage"
-```
+The badge is written to `./schema-coverage-badge.svg` and shows keyword coverage. To pick another metric or label, set `metric` and `label` under [`[reports.badge]`](https://docs.tracecov.sh/reference/configuration/#reportsbadge) in `tracecov.toml`.
 
 To publish the badge from GitHub Actions, see the [TraceCov badge guide](https://docs.tracecov.sh/integration/badge/).
 
