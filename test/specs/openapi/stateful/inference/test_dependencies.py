@@ -9316,6 +9316,58 @@ def test_body_composition_with_boolean_branch_does_not_crash(ctx):
     assert bindings.get(("body", "category_id")) == ("Category", "id"), bindings
 
 
+USER_ID_LINK = [
+    "#/paths/~1users/post",
+    "201",
+    {
+        "operationRef": "#/paths/~1users~1{id}/get",
+        "x-schemathesis": {"is_inferred": True},
+        "parameters": {"path.id": "$response.body#/id"},
+    },
+]
+
+
+@pytest.mark.parametrize(
+    ("response_schema", "expected"),
+    [
+        ({"type": "object", "properties": 1}, [USER_ID_LINK]),
+        ({"type": "object", "properties": {"id": None}}, [USER_ID_LINK]),
+        ({"allOf": [{"type": "object", "properties": 1}]}, [USER_ID_LINK]),
+        ({"type": "object", "properties": {"data": 1}}, [USER_ID_LINK]),
+        ({"type": "object", "properties": {"data": True}}, []),
+        ({"type": None, "properties": {}}, [USER_ID_LINK]),
+        ({"type": "object", "properties": {"id": {"type": 1}}}, [USER_ID_LINK]),
+    ],
+    ids=[
+        "properties-integer",
+        "property-null",
+        "all-of-properties-integer",
+        "envelope-field-integer",
+        "envelope-field-boolean",
+        "type-null",
+        "property-type-integer",
+    ],
+)
+def test_response_schema_with_non_mapping_keyword(ctx, response_schema, expected):
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/users": {
+                "post": {
+                    "responses": {"201": {"content": {"application/json": {"schema": response_schema}}}},
+                }
+            },
+            "/users/{id}": {
+                "get": {
+                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+        },
+    )
+    assert inferred_links(graph) == expected
+
+
 @pytest.mark.parametrize(
     ["composition", "boolean_schema"],
     [

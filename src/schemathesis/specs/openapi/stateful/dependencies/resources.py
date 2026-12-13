@@ -203,13 +203,19 @@ def iter_resources_from_response(
     # Envelopes like `{data: {...}}` or `{result: {...}, status: ..., time: ...}`
     pointer = None
     properties = resolved.get("properties", {})
+    if not isinstance(properties, dict):
+        properties = {}
     wrapper_field = _envelope_wrapper_field(properties)
     # Next to metadata, referenced lists are pagination wrappers handled below; property-less objects have no fields
-    if wrapper_field is not None and (
-        len(properties) == 1
-        or not (
-            _is_referenced_array(properties[wrapper_field], current_resolver)
-            or _is_object_without_properties(properties[wrapper_field], current_resolver)
+    if (
+        wrapper_field is not None
+        and isinstance(properties[wrapper_field], dict)
+        and (
+            len(properties) == 1
+            or not (
+                _is_referenced_array(properties[wrapper_field], current_resolver)
+                or _is_object_without_properties(properties[wrapper_field], current_resolver)
+            )
         )
     ):
         pointer = f"/{wrapper_field}"
@@ -731,7 +737,9 @@ def _collect_inherited_properties(
     properties: Properties = {}
     own = schema.get("properties")
     if isinstance(own, dict):
-        properties.update((name, (resolver, subschema)) for name, subschema in own.items())
+        properties.update(
+            (name, (resolver, subschema)) for name, subschema in own.items() if isinstance(subschema, (dict, bool))
+        )
     branches = schema.get("allOf")
     if not isinstance(branches, list):
         return properties, frozenset()

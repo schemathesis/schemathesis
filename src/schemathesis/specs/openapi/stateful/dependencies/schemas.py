@@ -97,7 +97,7 @@ def resolve_all_refs_inner(
                 ]
             elif isinstance(value, dict):
                 schema[key] = resolve_all_refs_inner(value, resolve=resolve, flattened=flattened)
-        if key in SCHEMA_OBJECT_KEYS:
+        if key in SCHEMA_OBJECT_KEYS and isinstance(value, dict):
             schema[key] = {
                 k: resolve_all_refs_inner(v, resolve=resolve, flattened=flattened) if isinstance(v, dict) else v
                 for k, v in value.items()
