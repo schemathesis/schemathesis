@@ -36,9 +36,12 @@ if TYPE_CHECKING:
     from schemathesis.schemas import APIOperation
 
 
-def parse_request_retries(value: int | dict | None) -> int | None:
+def parse_request_retries(value: int | float | dict | None) -> int | None:
     if value is None:
         return None
+    # The schema accepts whole floats like `2.0` as integers, but TOML keeps them apart
+    if isinstance(value, float) or (isinstance(value, dict) and isinstance(value["max-attempts"], float)):
+        raise ConfigError("'request-retries' must be a non-negative integer")
     if isinstance(value, int):
         return value
     # schema guarantees key exists
