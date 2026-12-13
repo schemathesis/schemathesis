@@ -44,6 +44,7 @@
 - False positive `negative_data_rejection` in the coverage phase for numeric bounds and `multipleOf` beyond 2^53.
 - Invalid or altered check failure titles containing quotes or escape characters in VCR cassettes.
 - `RecursionError` during negative data generation for schemas whose `$ref` chain refers back to itself.
+- Raw traceback at load for response schemas with a non-string `$ref` inside `allOf`, e.g. `$ref: 1`.
 - Unmasked credentials from `requests` auth objects in reproduction commands and reports.
 - Invalid positive values for `oneOf` or `not` around strings with `pattern` and `maxLength` or `minLength`.
 - Error feedback misreading ASP.NET JSON conversion errors and FluentValidation length ranges.

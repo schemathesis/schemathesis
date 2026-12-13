@@ -76,7 +76,10 @@ def resolve_all_refs_inner(
         return schema
 
     reference = schema.get("$ref")
-    if reference is not None:
+    if reference is not None and not isinstance(reference, str):
+        # A non-string `$ref` refers to nothing
+        del schema["$ref"]
+    elif reference is not None:
         resolved = resolve(reference)
         if len(schema) == 1 or (len(schema) == 2 and BUNDLE_STORAGE_KEY in schema):
             return resolved
