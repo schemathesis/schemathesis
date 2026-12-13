@@ -733,6 +733,52 @@ def test_negative_data_rejection_reports_scalar_query_mutation_beside_array_para
         negative_data_rejection(check_context(), response_factory.requests(), case)
 
 
+OBJECT_PARAMETER = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
+ARRAY_PARAMETER = {"type": "array", "items": {"type": "integer"}}
+
+
+@pytest.mark.parametrize(
+    ("location", "schema", "sent", "reported"),
+    [
+        (ParameterLocation.HEADER, OBJECT_PARAMETER, {}, True),
+        (ParameterLocation.HEADER, ARRAY_PARAMETER, {}, True),
+        (ParameterLocation.COOKIE, OBJECT_PARAMETER, {}, True),
+        (ParameterLocation.COOKIE, ARRAY_PARAMETER, {}, True),
+        (ParameterLocation.HEADER, OBJECT_PARAMETER, {"x-filter": "a,1"}, False),
+        (ParameterLocation.HEADER, ARRAY_PARAMETER, {"x-filter": "1"}, False),
+    ],
+    ids=[
+        "missing-object-header",
+        "missing-array-header",
+        "missing-object-cookie",
+        "missing-array-cookie",
+        "object-header-in-other-case",
+        "array-header-in-other-case",
+    ],
+)
+def test_negative_data_rejection_missing_required_container_parameter(
+    ctx, app_runner, location, schema, sent, reported
+):
+    app = Flask(__name__)
+    app.add_url_rule("/items", "items", lambda: ("", 200))
+    operation = ctx.openapi.load_operation(
+        "GET /items", {"parameters": [ctx.openapi.parameter(location.value, "X-Filter", schema)]}
+    )
+    case = operation.Case(
+        _meta=build_metadata(
+            headers=GenerationMode.NEGATIVE if location == ParameterLocation.HEADER else None,
+            cookies=GenerationMode.NEGATIVE if location == ParameterLocation.COOKIE else None,
+            generation_modes=[GenerationMode.NEGATIVE],
+            parameter_location=location,
+            mutations=(_mutation(OperatorKind.NEGATE_CONSTRAINTS, ("required",), "X-Filter", location),),
+        ),
+        headers=sent if location == ParameterLocation.HEADER else None,
+        cookies=sent if location == ParameterLocation.COOKIE else None,
+    )
+    response = case.call(base_url=app_runner.openapi_url(app, path=""))
+    _assert_rejection(case, response, reported=reported)
+
+
 @pytest.mark.parametrize(
     ("declared_type", "value", "hinted"),
     [

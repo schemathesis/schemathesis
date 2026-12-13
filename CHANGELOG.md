@@ -79,6 +79,7 @@
 - Inferred links never passing a whole response body, such as a bare string ID.
 - Invalid positive coverage arrays for `contains` with `maxContains` and a `$ref` inside `contains`.
 - Error feedback misreading ASP.NET JSON conversion errors and FluentValidation length ranges.
+- Missed `negative_data_rejection` failures for missing required array or object headers and cookies.
 
 ## [4.35.3](https://github.com/schemathesis/schemathesis/compare/v4.35.2...v4.35.3) - 2026-12-09
 
