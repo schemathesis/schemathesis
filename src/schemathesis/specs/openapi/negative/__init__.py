@@ -258,6 +258,13 @@ def _strip_binary(value: Any) -> Any:
     return value
 
 
+def _sent_array_separator(definition: JsonSchemaObject, location: ParameterLocation) -> str | None:
+    # Exploded label-style arrays join items with `.`, which is never percent-encoded.
+    if definition.get("style") == "label" and definition.get("explode", False):
+        return "."
+    return array_separator(definition, location)
+
+
 def _array_reads_as_valid(
     item: object, separator: str | None, schema: JsonSchema, is_valid: Callable[[object], bool]
 ) -> bool:
@@ -338,7 +345,7 @@ def negative_schema(
         schemas_by_parameter = property_schemas(container)
         types_by_parameter = {name: parameter_types(subschema) for name, subschema in schemas_by_parameter.items()}
         separators_by_array_parameter = {
-            parameter.name: array_separator(parameter.definition, parameter.location)
+            parameter.name: _sent_array_separator(parameter.definition, parameter.location)
             for parameter in parameters
             if "array" in types_by_parameter.get(parameter.name, [])
         }
