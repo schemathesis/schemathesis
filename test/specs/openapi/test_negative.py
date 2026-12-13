@@ -1166,6 +1166,7 @@ def test_negative_parameter_behind_reference_is_invalid_as_sent(ctx, location, p
 
 INTEGER_ARRAY = {"type": "array", "items": {"type": "integer"}, "maxItems": 3}
 BOOLEAN_ARRAY = {"type": "array", "items": {"type": "boolean"}, "maxItems": 3}
+STRING_ARRAY = {"type": "array", "items": {"type": "string"}, "maxItems": 3}
 
 
 def _array_wire_readings(value, separator, item_validator, prefix):
@@ -1187,6 +1188,7 @@ def _array_wire_readings(value, separator, item_validator, prefix):
         ("query", {"explode": False}, INTEGER_ARRAY, ","),
         ("query", {"style": "pipeDelimited", "explode": False}, INTEGER_ARRAY, "|"),
         ("query", {"style": "spaceDelimited", "explode": False}, BOOLEAN_ARRAY, " "),
+        ("query", {"style": "pipeDelimited", "explode": False}, STRING_ARRAY, "|"),
         ("header", {}, INTEGER_ARRAY, ","),
     ],
     ids=[
@@ -1196,6 +1198,7 @@ def _array_wire_readings(value, separator, item_validator, prefix):
         "query-form",
         "query-pipe-delimited",
         "query-space-delimited",
+        "query-pipe-delimited-strings",
         "header",
     ],
 )

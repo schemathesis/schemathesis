@@ -21,8 +21,9 @@ from schemathesis.core.jsonschema import (
     STANDARD_FORMATS,
     VALIDATED_FORMATS_BY_DRAFT,
     property_schemas,
+    resolve_bundled_root,
 )
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, as_object_schema
 from schemathesis.core.media_types import is_json, is_json_sequence
 from schemathesis.core.mutations import MutationMetadata, OperatorKind
 from schemathesis.core.parameters import ParameterLocation
@@ -269,9 +270,10 @@ def _array_reads_as_valid(
     item: object, separator: str | None, schema: JsonSchema, is_valid: Callable[[object], bool]
 ) -> bool:
     items = item if isinstance(item, list) else [] if item is None else [item]
-    if any(isinstance(element, (dict, list)) for element in items):
+    if separator is None and any(isinstance(element, (dict, list)) for element in items):
         return False
-    texts = [to_wire_string(element) for element in items]
+    # Joined items go out as text, an object or array among them as JSON.
+    texts = [to_wire_text(element) for element in items]
     if separator is not None:
         texts = separator.join(texts).split(separator)
     return (texts in ([], [""]) and is_valid([])) or wire_items_are_valid(texts, is_valid, schema)
@@ -351,14 +353,19 @@ def negative_schema(
         }
 
     def parameter_reads_as_valid(name: str | int, item: object, validator: jsonschema_rs.Validator) -> bool:
-        if item is not None and not isinstance(item, (str, int, float, list)):
-            return False
         key = str(name)
         types = types_by_parameter.get(key, [])
 
         def is_valid(reading: object) -> bool:
             return validator.is_valid({name: reading})
 
+        if item is not None and not isinstance(item, (str, int, float, list)):
+            # Only a parameter declared as an array sends an object, as one item written as JSON.
+            return (
+                key in separators_by_array_parameter
+                and resolve_bundled_root(as_object_schema(schemas_by_parameter[key])).get("type") == "array"
+                and _array_reads_as_valid(item, separators_by_array_parameter[key], schemas_by_parameter[key], is_valid)
+            )
         if not isinstance(item, list) and sent_text_is_valid(to_wire_string(item), is_valid, types):
             return True
         # Serialization reshapes a value for a container: `0` for an array goes out as `[0]`, for an object as `{"": 0}`.
