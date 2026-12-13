@@ -61,13 +61,17 @@ class VcrWriter:
                 sanitized = dict(headers)
                 sanitize_headers(sanitized, config=sanitization)
                 for name, values in sanitized.items():
-                    stream.write(f'      "{name}":\n')
+                    stream.write("      ")
+                    write_double_quoted(stream, name)
+                    stream.write(":\n")
                     write_header_values(values)
         else:
 
             def write_headers(headers: Headers) -> None:
                 for name, values in headers.items():
-                    stream.write(f'      "{name}":\n')
+                    stream.write("      ")
+                    write_double_quoted(stream, name)
+                    stream.write(":\n")
                     write_header_values(values)
 
         def write_checks(checks: list[CheckNode]) -> None:
@@ -93,7 +97,7 @@ class VcrWriter:
             def write_response_body(response: Response) -> None:
                 if response.encoded_body is not None:
                     stream.write(
-                        f"    body:\n      encoding: '{response.encoding}'\n      base64_string: '{response.encoded_body}'"
+                        f"    body:\n      encoding: '{_escape_single_quoted(str(response.encoding))}'\n      base64_string: '{response.encoded_body}'"
                     )
         else:
 
@@ -107,7 +111,7 @@ class VcrWriter:
                 if response.content is not None:
                     encoding = response.encoding or "utf8"
                     string = response.text_lossy()
-                    stream.write(f"    body:\n      encoding: '{encoding}'\n      string: ")
+                    stream.write(f"    body:\n      encoding: '{_escape_single_quoted(encoding)}'\n      string: ")
                     write_double_quoted(stream, string)
 
         for case_id, interaction in recorder.interactions.items():

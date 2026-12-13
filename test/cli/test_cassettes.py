@@ -192,6 +192,35 @@ def test_cassette_uri_with_single_quote(ctx, cli, cassette_path):
     ] == ["api/o'brien"]
 
 
+@pytest.mark.parametrize("args", [(), ("--report-preserve-bytes",)], ids=("plain", "base64"))
+def test_cassette_response_with_quotes_in_charset_and_header_names(ctx, cli, cassette_path, args):
+    app = ctx.openapi.make_flask_app({"/api/text": {"get": {}}})
+
+    @app.route("/api/text")
+    def text_body():
+        response = flask.Response(b"hi", content_type="text/plain; charset=utf'8")
+        response.headers['X-Double"Quote'] = "1"
+        response.headers["X-Back\\Slash"] = "2"
+        return response
+
+    cli.run_openapi_app(
+        app,
+        f"--report-vcr-path={cassette_path}",
+        "--max-examples=1",
+        "--phases=fuzzing",
+        "--mode=positive",
+        *args,
+    )
+    assert [
+        (
+            interaction["response"]["body"]["encoding"],
+            interaction["response"]["headers"]['x-double"quote'],
+            interaction["response"]["headers"]["x-back\\slash"],
+        )
+        for interaction in load_cassette(cassette_path)["http_interactions"]
+    ] == [("utf'8", ["1"], ["2"])]
+
+
 def test_vcr_keeps_check_failure_titles(ctx, cli, cassette_path):
     title = "both ' and \"\n"
     hooks = ctx.write_pymodule(
