@@ -62,6 +62,8 @@ jobs:
 
 The action posts a schema coverage summary as a pull request comment, which needs `pull-requests: write`; `contents: read` keeps `actions/checkout` working, since a `permissions` block sets every permission it does not list to `none`. The action waits 2 seconds for the schema by default; raise it with the `wait-for-schema` input if the API takes longer to start. See the [action's inputs](https://github.com/schemathesis/action/blob/v3/action.yml) for the rest.
 
+`coverage-badge: 'true'` also writes an SVG [coverage badge](coverage.md#coverage-badge) for your README. The [action's README](https://github.com/schemathesis/action#coverage-badge) shows how to publish it.
+
 The JUnit report is written to `schemathesis-report/junit-<timestamp>.xml` by default. The `upload-artifact` step above uploads the entire `schemathesis-report/` directory, which captures this file regardless of the timestamp in its name.
 
 Allure reports are also supported — see [Allure Integration](allure.md).
