@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Collection, Container, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 import jsonschema_rs
 from hypothesis import event, note, reject
@@ -173,6 +173,9 @@ def openapi_cases(
         },
         body_is_generated=body is NOT_SET,
     )
+    if generation_mode.is_negative and negated is None and phase != TestPhase.STATEFUL:
+        # No location can hold a negated value, so reject before drawing any value.
+        _reject_without_negated_values(generation_config)
 
     pairs = _dictionary_pairs(operation, generation_config)
     entries = draw_paired_entries(draw(uniform_randoms()), pairs) if pairs else {}
@@ -231,9 +234,7 @@ def openapi_cases(
         and phase != TestPhase.STATEFUL
         and not any_negated_values([query_, cookies_, headers_, path_parameters_, body_])
     ):
-        if generation_config.modes == [GenerationMode.NEGATIVE]:
-            raise SkipTest("Impossible to generate negative test cases")
-        reject()
+        _reject_without_negated_values(generation_config)
 
     effective_generation_mode, phase_data = _describe_generation(
         generation_mode, phase, (query_, cookies_, headers_, path_parameters_, body_)
@@ -283,6 +284,12 @@ def openapi_cases(
         written = {name for name in declared if name in after and after[name] is not before[name]}
         log.record(operation.label, written=written, kept=set(declared) - written)
     return instance
+
+
+def _reject_without_negated_values(generation_config: GenerationConfig) -> NoReturn:
+    if generation_config.modes == [GenerationMode.NEGATIVE]:
+        raise SkipTest("Impossible to generate negative test cases")
+    reject()
 
 
 def _mode_for(
