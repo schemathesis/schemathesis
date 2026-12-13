@@ -6,7 +6,7 @@
       "PostTag": {
         "operationRef": "#/paths/~1tags~1bulk/post",
         "requestBody": [
-          "$response.body#/"
+          "$response.body#"
         ],
         "x-schemathesis": {
           "is_inferred": true,

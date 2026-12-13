@@ -36,6 +36,7 @@ from schemathesis.specs.openapi.stateful.dependencies.naming import (
     strip_version_prefix,
     trailing_path_parameter,
 )
+from schemathesis.specs.openapi.stateful.dependencies.schemas import ROOT_POINTER
 from schemathesis.specs.openapi.stateful.links import SCHEMATHESIS_LINK_EXTENSION
 
 
@@ -1004,7 +1005,8 @@ def item_pointer(base: str, cardinality: Cardinality) -> str:
     """Pointer to one item at `base`, any element when `base` holds a collection."""
     if cardinality == Cardinality.MANY:
         return base.rstrip("/") + "/*"
-    return base
+    # The whole body is the empty pointer; `/` names a property called "".
+    return "" if base == ROOT_POINTER else base
 
 
 def extend_pointer(base: str, field: str, parent_cardinality: Cardinality) -> str:
