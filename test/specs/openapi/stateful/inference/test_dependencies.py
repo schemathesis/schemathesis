@@ -12666,6 +12666,40 @@ def test_integer_body_field_named_after_collection_takes_its_key(ctx, collection
     ] == [(f"#/paths/~1{listing}/get", {field: "$response.body#/*/pk"}) for listing, field in expected]
 
 
+@pytest.mark.parametrize(
+    "created",
+    [component_ref("Missing"), {"type": "array", "items": component_ref("Missing")}],
+    ids=["object", "list-items"],
+)
+def test_integer_body_field_named_after_collection_takes_its_key_when_response_does_not_resolve(ctx, created):
+    paths = {
+        **operation("get", "/parts", "200", {"type": "array", "items": component_ref("Part")}),
+        **operation("get", "/supplierparts", "200", {"type": "array", "items": component_ref("SupplierPart")}),
+        **operation_with_body(
+            "post",
+            "/order-lines/{id}",
+            "201",
+            {"type": "object", "properties": {"part": {"type": "integer", "title": "Supplier Part"}}},
+            created,
+            parameters=[path_param("id")],
+        ),
+    }
+
+    _, graph = analyze_dependencies(ctx, paths, components={"schemas": {"Part": NAMED, "SupplierPart": NAMED}})
+
+    assert inferred_links(graph) == [
+        [
+            "#/paths/~1supplierparts/get",
+            "200",
+            {
+                "operationRef": "#/paths/~1order-lines~1{id}/post",
+                "requestBody": {"part": "$response.body#/*/pk"},
+                "x-schemathesis": {"is_inferred": True, "merge_body": True},
+            },
+        ]
+    ]
+
+
 def issue_and_pull_paths(field):
     # Issues and pull requests share `{index}` by name, but an issue's index is not a pull request's.
     repository = [path_param("owner"), path_param("repo")]

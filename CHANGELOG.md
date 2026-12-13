@@ -40,6 +40,7 @@
 - `Unsupported type: 'Binary'` error for `format: binary` with `not`, e.g. negative numeric path parameters.
 - `Cannot generate an array with N demanded elements` error for unsatisfiable `uniqueItems` with `minContains`.
 - Malformed XML request bodies when namespace URIs contain ampersands.
+- Internal error during stateful link inference caused by an unresolvable `$ref` in a response schema.
 - False "invalid link definitions" error for embedded `{$response.body}` or `{$request.body}` expressions.
 - Missing responses and reproduction commands for `ctx.send` requests in failure output, e.g. from `call_and_validate`.
 - Missing repeated header values in HAR reports.
