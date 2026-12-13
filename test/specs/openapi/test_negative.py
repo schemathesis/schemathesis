@@ -1168,8 +1168,8 @@ INTEGER_ARRAY = {"type": "array", "items": {"type": "integer"}, "maxItems": 3}
 BOOLEAN_ARRAY = {"type": "array", "items": {"type": "boolean"}, "maxItems": 3}
 
 
-def _array_wire_readings(value, separator, item_validator):
-    text = "" if value is None else _wire_readings(value)[0]
+def _array_wire_readings(value, separator, item_validator, prefix):
+    text = "" if value is None else _wire_readings(value)[0].removeprefix(prefix)
     parts = text.split(separator) if separator else [text]
     items = [
         next((reading for reading in _wire_readings(part) if item_validator.is_valid(reading)), part) for part in parts
@@ -1182,13 +1182,22 @@ def _array_wire_readings(value, separator, item_validator):
     ("location", "extra", "parameter_schema", "separator"),
     [
         ("path", {}, INTEGER_ARRAY, ","),
+        ("path", {"style": "label", "explode": True}, INTEGER_ARRAY, "."),
         ("query", {}, INTEGER_ARRAY, None),
         ("query", {"explode": False}, INTEGER_ARRAY, ","),
         ("query", {"style": "pipeDelimited", "explode": False}, INTEGER_ARRAY, "|"),
         ("query", {"style": "spaceDelimited", "explode": False}, BOOLEAN_ARRAY, " "),
         ("header", {}, INTEGER_ARRAY, ","),
     ],
-    ids=["path-simple", "query-form-exploded", "query-form", "query-pipe-delimited", "query-space-delimited", "header"],
+    ids=[
+        "path-simple",
+        "path-label-exploded",
+        "query-form-exploded",
+        "query-form",
+        "query-pipe-delimited",
+        "query-space-delimited",
+        "header",
+    ],
 )
 def test_negative_array_parameter_is_invalid_as_sent(ctx, location, extra, parameter_schema, separator):
     # Servers split the sent text into items: `0` for an integer array path parameter is `/items/0`, read as `[0]`.
@@ -1197,6 +1206,7 @@ def test_negative_array_parameter_is_invalid_as_sent(ctx, location, extra, param
     operation = ctx.openapi.load_operation(f"GET {path}", {"parameters": [parameter]})
     validator = make_validator(parameter_schema, operation.schema.adapter.jsonschema_validator_cls)
     item_validator = make_validator(parameter_schema["items"], operation.schema.adapter.jsonschema_validator_cls)
+    prefix = "." if extra.get("style") == "label" else ""
     valid_as_sent = []
 
     @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=100, derandomize=True)
@@ -1206,11 +1216,32 @@ def test_negative_array_parameter_is_invalid_as_sent(ctx, location, extra, param
             return
         value = (case.get_container(ParameterLocation(location)) or {}).get("value", [])
         if not isinstance(value, (dict, list)) and any(
-            validator.is_valid(reading) for reading in _array_wire_readings(value, separator, item_validator)
+            validator.is_valid(reading) for reading in _array_wire_readings(value, separator, item_validator, prefix)
         ):
             valid_as_sent.append(value)
 
     assert valid_as_sent == []
+
+
+@pytest.mark.hypothesis_nested
+@pytest.mark.parametrize(
+    ("extra", "prefix"),
+    [({"style": "label", "explode": False}, "."), ({"style": "matrix", "explode": True}, ";value=")],
+    ids=["label", "matrix-exploded"],
+)
+def test_negative_array_path_parameter_keeps_decimal_items(ctx, extra, prefix):
+    # Only exploded label style splits items on `.`; elsewhere `0.0` stays one non-integer item.
+    parameter = {**ctx.openapi.parameter("path", "value", INTEGER_ARRAY), **extra}
+    operation = ctx.openapi.load_operation("GET /items/{value}", {"parameters": [parameter]})
+    decimals = []
+
+    @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=100, derandomize=True)
+    def test(case):
+        item = str(case.path_parameters.get("value", "")).removeprefix(prefix)
+        if re.fullmatch(r"-?\d+\.\d+", item):
+            decimals.append(item)
+
+    assert decimals != []
 
 
 INTEGER_MEMBER_OBJECT = {"type": "object", "properties": {"a": {"type": "integer"}}}
