@@ -1641,3 +1641,22 @@ def test_swagger_body_parameters_share_converted_schemas_across_other_bundled_pa
     first, second = (operation.body[0] for operation in operations if operation.method == "post")
 
     assert first.optimized_schema is second.optimized_schema
+
+
+@pytest.mark.parametrize(
+    ("version", "definition"),
+    [
+        ("2.0", {"parameters": [{"name": "body", "in": "body", "required": True, "schema": None}]}),
+        ("3.0.2", {"requestBody": {"required": True, "content": {"application/json": {"schema": None}}}}),
+    ],
+    ids=["swagger-body-parameter", "openapi-request-body"],
+)
+def test_null_body_schema_generates_bodies(ctx, version, definition):
+    operation = ctx.openapi.load_operation("PUT /x", definition, version=version)
+    bodies = []
+
+    @run_given(case=operation.as_strategy(), max_examples=1)
+    def test(case):
+        bodies.append(case.body)
+
+    assert len(bodies) == 1
