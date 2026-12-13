@@ -36,6 +36,7 @@
 - False positive `negative_data_rejection` in fuzzing for `multipleOf`, `minimum` and `maximum` beyond 2^53.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
 - Coverage-phase negative cases for parameters with `not` sending text the server reads as valid.
+- Unmasked form and multipart request body fields like `password` in reproduction commands.
 - Internal error for form body properties whose `anyOf` or `oneOf` branches are all `type: null`.
 - Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.
 - Spurious `Failed to generate test cases` error for some `allOf` schemas combining a `$ref` with conditionals.

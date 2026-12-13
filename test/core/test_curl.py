@@ -222,6 +222,32 @@ def test_as_curl_command_sanitizes_json_body(ctx, body, expected):
 
 
 @pytest.mark.parametrize(
+    ("media_type", "expected"),
+    [
+        ("application/x-www-form-urlencoded", "-d 'email=a%40b.c&password=%5BFiltered%5D'"),
+        ("multipart/form-data", '\\r\\nContent-Disposition: form-data; name="password"\\r\\n\\r\\n[Filtered]\\r\\n'),
+    ],
+    ids=["urlencoded", "multipart"],
+)
+def test_as_curl_command_sanitizes_form_body(ctx, media_type, expected):
+    operation = ctx.openapi.load_operation(
+        "POST /sign-in",
+        {
+            "requestBody": ctx.openapi.request_body(
+                {"type": "object", "properties": {"email": {"type": "string"}, "password": {"type": "string"}}},
+                media_type=media_type,
+            ),
+        },
+    )
+    body = {"email": "a@b.c", "password": "hunter2"}
+    case = operation.Case(body=body, media_type=media_type)
+    command = case.as_curl_command()
+    assert "hunter2" not in command
+    assert expected in command
+    assert case.body == body
+
+
+@pytest.mark.parametrize(
     ("case_kwargs", "headers", "sanitization", "expected"),
     [
         ({"cookies": {"sessionid": "abc", "lang": "en"}}, None, {}, "sessionid=[Filtered]; lang=en"),
