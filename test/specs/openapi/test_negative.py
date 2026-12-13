@@ -1164,6 +1164,96 @@ def test_negative_parameter_behind_reference_is_invalid_as_sent(ctx, location, p
     assert valid_as_sent == []
 
 
+INTEGER_ARRAY = {"type": "array", "items": {"type": "integer"}, "maxItems": 3}
+BOOLEAN_ARRAY = {"type": "array", "items": {"type": "boolean"}, "maxItems": 3}
+
+
+def _array_wire_readings(value, separator, item_validator):
+    text = "" if value is None else _wire_readings(value)[0]
+    parts = text.split(separator) if separator else [text]
+    items = [
+        next((reading for reading in _wire_readings(part) if item_validator.is_valid(reading)), part) for part in parts
+    ]
+    return [items, []] if text == "" else [items]
+
+
+@pytest.mark.hypothesis_nested
+@pytest.mark.parametrize(
+    ("location", "extra", "parameter_schema", "separator"),
+    [
+        ("path", {}, INTEGER_ARRAY, ","),
+        ("query", {}, INTEGER_ARRAY, None),
+        ("query", {"explode": False}, INTEGER_ARRAY, ","),
+        ("query", {"style": "pipeDelimited", "explode": False}, INTEGER_ARRAY, "|"),
+        ("query", {"style": "spaceDelimited", "explode": False}, BOOLEAN_ARRAY, " "),
+        ("header", {}, INTEGER_ARRAY, ","),
+    ],
+    ids=["path-simple", "query-form-exploded", "query-form", "query-pipe-delimited", "query-space-delimited", "header"],
+)
+def test_negative_array_parameter_is_invalid_as_sent(ctx, location, extra, parameter_schema, separator):
+    # Servers split the sent text into items: `0` for an integer array path parameter is `/items/0`, read as `[0]`.
+    parameter = {**ctx.openapi.parameter(location, "value", parameter_schema), **extra}
+    path = "/items/{value}" if location == "path" else "/items"
+    operation = ctx.openapi.load_operation(f"GET {path}", {"parameters": [parameter]})
+    validator = make_validator(parameter_schema, operation.schema.adapter.jsonschema_validator_cls)
+    item_validator = make_validator(parameter_schema["items"], operation.schema.adapter.jsonschema_validator_cls)
+    valid_as_sent = []
+
+    @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=100, derandomize=True)
+    def test(case):
+        mutations = case.meta.phase.data.mutations
+        if not any(mutation.schema_pointer.startswith("/properties/value") for mutation in mutations):
+            return
+        value = (case.get_container(ParameterLocation(location)) or {}).get("value", [])
+        if not isinstance(value, (dict, list)) and any(
+            validator.is_valid(reading) for reading in _array_wire_readings(value, separator, item_validator)
+        ):
+            valid_as_sent.append(value)
+
+    assert valid_as_sent == []
+
+
+INTEGER_MEMBER_OBJECT = {"type": "object", "properties": {"a": {"type": "integer"}}}
+
+
+def _object_members_as_sent(container, extra):
+    if extra.get("style") == "deepObject":
+        return {key[len("value[") : -1]: item for key, item in container.items() if key.startswith("value[")}
+    parts = unquote(str(container.get("value", ""))).split(",")
+    return dict(zip(parts[::2], parts[1::2], strict=True)) if len(parts) % 2 == 0 else {}
+
+
+@pytest.mark.hypothesis_nested
+@pytest.mark.parametrize(
+    ("location", "extra"),
+    [
+        ("query", {"explode": False}),
+        ("query", {"style": "deepObject", "explode": True}),
+        ("path", {}),
+        ("header", {}),
+    ],
+    ids=["query-form", "query-deep-object", "path-simple", "header"],
+)
+def test_negative_object_parameter_is_invalid_as_sent(ctx, location, extra):
+    # A non-object goes out under an empty key: `5` for a path object is `/items/,5`, read as `{"": "5"}`.
+    parameter = {**ctx.openapi.parameter(location, "value", INTEGER_MEMBER_OBJECT), **extra}
+    path = "/items/{value}" if location == "path" else "/items"
+    operation = ctx.openapi.load_operation(f"GET {path}", {"parameters": [parameter]})
+    validator = make_validator(INTEGER_MEMBER_OBJECT, operation.schema.adapter.jsonschema_validator_cls)
+    valid_as_sent = []
+
+    @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=100, derandomize=True)
+    def test(case):
+        mutations = case.meta.phase.data.mutations
+        if not any(mutation.schema_pointer.startswith("/properties/value") for mutation in mutations):
+            return
+        members = _object_members_as_sent(case.get_container(ParameterLocation(location)) or {}, extra)
+        if list(members) == [""] and not isinstance(members[""], (dict, list)) and validator.is_valid(members):
+            valid_as_sent.append(members)
+
+    assert valid_as_sent == []
+
+
 @pytest.mark.hypothesis_nested
 def test_negative_query_does_not_negate_annotation_keywords(ctx):
     annotation_keywords = {"default", "title", "description", "deprecated", "$comment", "readOnly", "writeOnly"}

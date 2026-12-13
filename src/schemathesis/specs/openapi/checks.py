@@ -4,7 +4,7 @@ import enum
 import http.client
 import json
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from email.parser import BytesParser
 from email.policy import HTTP
@@ -24,11 +24,10 @@ from schemathesis.core.jsonschema import (
     maybe_resolve_bundled,
     property_schemas,
     resolve_bundled_ref,
-    resolve_bundled_root,
     schema_with_bundle,
     try_make_validator,
 )
-from schemathesis.core.jsonschema.types import JsonSchema, as_object_schema
+from schemathesis.core.jsonschema.types import JsonSchema
 from schemathesis.core.mutations import Mutation, OperatorKind, render_mutations
 from schemathesis.core.parameters import (
     CONCRETE_LOCATIONS,
@@ -79,12 +78,14 @@ from schemathesis.specs.openapi._auth_retry import (
 )
 from schemathesis.specs.openapi.serialization import COLLECTION_FORMAT_DELIMITERS
 from schemathesis.specs.openapi.utils import (
+    array_separator,
     coerce_wire_string,
     declared_methods,
     numeric_wire_value_is_valid,
     parameter_types,
     reads_as_null,
     sent_text_is_valid,
+    wire_items_are_valid,
 )
 from schemathesis.transport.prepare import prepare_path, replaces_body
 from schemathesis.transport.serialization import contains_binary
@@ -412,38 +413,13 @@ def _text_body_is_valid_as_sent(case: Case, media_type: str) -> bool:
         return True
 
 
-_QUERY_ARRAY_SEPARATORS = {"form": ",", "pipeDelimited": "|", "spaceDelimited": " "}
-_SPLIT_LOCATIONS = (ParameterLocation.QUERY, ParameterLocation.PATH, ParameterLocation.HEADER)
-
-
-def _array_separator(parameter: OpenApiParameter) -> str | None:
-    """The text joining items of an array parameter sent as one value, if any."""
-    definition = parameter.definition
-    location = parameter.location
-    if "type" in definition:
-        # Swagger 2.0 joins items with `collectionFormat`; nested arrays are split twice.
-        items = definition.get("items")
-        if location in _SPLIT_LOCATIONS and not (isinstance(items, dict) and items.get("type") == "array"):
-            return COLLECTION_FORMAT_DELIMITERS.get(definition.get("collectionFormat", "csv"))
-        return None
-    if location == ParameterLocation.HEADER:
-        return ","
-    if location == ParameterLocation.PATH and definition.get("style", "simple") == "simple":
-        return ","
-    if location == ParameterLocation.QUERY:
-        style = definition.get("style", "form")
-        if not definition.get("explode", style == "form"):
-            return _QUERY_ARRAY_SEPARATORS.get(style)
-    return None
-
-
 def _has_array_misread_by_splitting(case: Case) -> bool:
     """Whether an array sent as one value, split on its separator as servers read it, violates the schema."""
     from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
 
     for parameter in case.operation.iter_parameters():
         assert isinstance(parameter, OpenApiParameter)
-        separator = _array_separator(parameter)
+        separator = array_separator(parameter.definition, parameter.location)
         container = case.get_container(parameter.location)
         if separator is None or not isinstance(container, Mapping):
             continue
@@ -455,20 +431,9 @@ def _has_array_misread_by_splitting(case: Case) -> bool:
             validator = parameter.get_validator()
         except Exception:
             continue
-        if not _wire_items_are_valid(str(value).split(separator), validator.is_valid, schema):
+        if not wire_items_are_valid(str(value).split(separator), validator.is_valid, schema):
             return True
     return False
-
-
-def _wire_items_are_valid(items: list[str], is_valid: Callable[[object], bool], schema: JsonSchema) -> bool:
-    if is_valid(items):
-        return True
-    # Items arrive as text, so `18` is the wire form of `[18]` for an integer array.
-    resolved = resolve_bundled_root(as_object_schema(schema))
-    item_types = parameter_types(schema_with_bundle(resolved.get("items", {}), resolved))
-    coerced = [coerce_wire_string(item, item_types) for item in items]
-    numbers = [value for value in coerced if value is not None]
-    return len(numbers) == len(coerced) and numeric_wire_value_is_valid(numbers, is_valid)
 
 
 def _is_unnamed_form_body(case: Case) -> bool:
@@ -815,7 +780,7 @@ def _path_array_becomes_valid_after_serialization(case: Case) -> bool:
         except Exception:
             return True
         # `unquote` and splitting an empty string keep `str` subclasses, which the validator rejects.
-        if _wire_items_are_valid(unquote(str(value)).split(","), validator.is_valid, schema):
+        if wire_items_are_valid(unquote(str(value)).split(","), validator.is_valid, schema):
             return True
 
     return False

@@ -11,11 +11,25 @@ from packaging import version
 
 from schemathesis.core import string_to_boolean
 from schemathesis.core.errors import InvalidSchema
-from schemathesis.core.jsonschema import BUNDLE_STORAGE_KEY, make_validator, resolve_bundled_ref
-from schemathesis.core.jsonschema.types import ALL_TYPES, JsonSchema, get_type, to_json_type_name
+from schemathesis.core.jsonschema import (
+    BUNDLE_STORAGE_KEY,
+    make_validator,
+    resolve_bundled_ref,
+    resolve_bundled_root,
+    schema_with_bundle,
+)
+from schemathesis.core.jsonschema.types import (
+    ALL_TYPES,
+    JsonSchema,
+    JsonSchemaObject,
+    as_object_schema,
+    get_type,
+    to_json_type_name,
+)
+from schemathesis.core.parameters import ParameterLocation
+from schemathesis.specs.openapi.serialization import COLLECTION_FORMAT_DELIMITERS
 
 if TYPE_CHECKING:
-    from schemathesis.core.parameters import ParameterLocation
     from schemathesis.schemas import APIOperation
 
 _NUMERIC_PREFIX = re.compile(r"\d+(?:\.\d+)*")
@@ -119,6 +133,40 @@ def sent_text_is_valid(text: str, is_valid: Callable[[object], bool], expected_t
         return True
     coerced = coerce_wire_string(text, expected_types)
     return coerced is not None and numeric_wire_value_is_valid(coerced, is_valid)
+
+
+_QUERY_ARRAY_SEPARATORS = {"form": ",", "pipeDelimited": "|", "spaceDelimited": " "}
+_SPLIT_LOCATIONS = (ParameterLocation.QUERY, ParameterLocation.PATH, ParameterLocation.HEADER)
+
+
+def array_separator(definition: JsonSchemaObject, location: ParameterLocation) -> str | None:
+    """The text joining items of an array parameter sent as one value, if any."""
+    if "type" in definition:
+        # Swagger 2.0 joins items with `collectionFormat`; nested arrays are split twice.
+        items = definition.get("items")
+        if location in _SPLIT_LOCATIONS and not (isinstance(items, dict) and items.get("type") == "array"):
+            return COLLECTION_FORMAT_DELIMITERS.get(definition.get("collectionFormat", "csv"))
+        return None
+    if location == ParameterLocation.HEADER:
+        return ","
+    if location == ParameterLocation.PATH and definition.get("style", "simple") == "simple":
+        return ","
+    if location == ParameterLocation.QUERY:
+        style = definition.get("style", "form")
+        if not definition.get("explode", style == "form"):
+            return _QUERY_ARRAY_SEPARATORS.get(style)
+    return None
+
+
+def wire_items_are_valid(items: list[str], is_valid: Callable[[object], bool], schema: JsonSchema) -> bool:
+    if is_valid(items):
+        return True
+    # Items arrive as text, so `18` is the wire form of `[18]` for an integer array.
+    resolved = resolve_bundled_root(as_object_schema(schema))
+    item_types = parameter_types(schema_with_bundle(resolved.get("items", {}), resolved))
+    coerced = [coerce_wire_string(item, item_types) for item in items]
+    numbers = [value for value in coerced if value is not None]
+    return len(numbers) == len(coerced) and numeric_wire_value_is_valid(numbers, is_valid)
 
 
 @dataclass(frozen=True)
