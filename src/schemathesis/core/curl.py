@@ -6,7 +6,7 @@ from shlex import quote
 from typing import TYPE_CHECKING, Any
 
 from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER
-from schemathesis.core.shell import escape_for_shell, has_non_printable
+from schemathesis.core.shell import detect_shell, escape_for_shell, has_non_printable, quote_printable
 
 if TYPE_CHECKING:
     from requests.models import CaseInsensitiveDict
@@ -30,7 +30,7 @@ def _escape_and_quote(value: str, warnings: list[str], ctx: str) -> str:
         elif escape_result.needs_warning:
             warnings.append(f"{ctx} was truncated for shell display.")
         return escape_result.escaped_value
-    return quote(value)
+    return quote_printable(value, detect_shell())
 
 
 def generate(

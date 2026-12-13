@@ -26,6 +26,7 @@
 - Error feedback ignoring marshmallow `Unknown field.` rejections.
 - Error feedback ignoring Fastify type errors like `body/age must be integer`.
 - Internal error when a `from-operation` dictionary's source operation has an invalid definition or unresolvable `$ref`.
+- Broken reproduction commands in fish for headers and bodies containing backslashes.
 - Internal error or stopped run when a `before_call` hook fails while a `from-operation` dictionary loads.
 - Internal error during cache replay for operations with an invalid definition or unresolvable `$ref`.
 - False schema error for `uniqueItems` arrays whose `prefixItems` already meet `contains`.
