@@ -11,7 +11,7 @@ from schemathesis.config import SanitizationConfig
 from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER, media_types
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.mutations import OperatorKind
-from schemathesis.core.output.sanitization import sanitize_headers, sanitize_url, sanitize_value
+from schemathesis.core.output.sanitization import is_sensitive_key, sanitize_headers, sanitize_url, sanitize_value
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import TEMPLATE_PLACEHOLDER, deepclone, to_wire_string, to_wire_text
 from schemathesis.core.transport import USER_AGENT
@@ -240,6 +240,11 @@ def prepare_request(
         if isinstance(kwargs.get("json"), (dict, list)):
             kwargs["json"] = deepclone(kwargs["json"])
             sanitize_value(kwargs["json"], config=config)
+        if isinstance(kwargs.get("data"), Mapping):
+            kwargs["data"] = deepclone(dict(kwargs["data"]))
+            sanitize_value(kwargs["data"], config=config)
+        if kwargs.get("files"):
+            kwargs["files"] = _sanitize_multipart_files(kwargs["files"], config=config)
 
     request = requests.Request(**kwargs).prepare()
     # Auth objects run inside `prepare()` and may add credentials to headers or the URL.
@@ -249,6 +254,18 @@ def prepare_request(
         sanitize_headers(request.headers, config=config)
     _normalize_multipart_boundary(request)
     return request
+
+
+def _sanitize_multipart_files(
+    files: list[tuple[str, tuple[Any, ...]]], *, config: SanitizationConfig
+) -> list[tuple[str, tuple[Any, ...]]]:
+    """Multipart parts with the content of sensitive fields replaced; filenames and content types are kept."""
+    return [
+        (name, (part[0], config.replacement, *part[2:]))
+        if is_sensitive_key(name, keys_to_sanitize=config.keys_to_sanitize, sensitive_markers=config.sensitive_markers)
+        else (name, part)
+        for name, part in files
+    ]
 
 
 # Matches the `boundary` parameter of a `Content-Type` value, quoted or bare.
