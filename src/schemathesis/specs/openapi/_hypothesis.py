@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Container
+from collections.abc import Collection, Container, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -67,6 +67,7 @@ from schemathesis.resources import PoolDraw, SemanticDraw
 from schemathesis.schemas import APIOperation
 from schemathesis.specs.openapi.adapter.parameters import (
     OpenApiBody,
+    OpenApiParameter,
     OpenApiParameterSet,
     build_constants_overlay_strategy,
     collect_object_properties,
@@ -1262,6 +1263,7 @@ def make_positive_strategy(
     name_to_uri: dict[str, str] | None = None,
     validation_schema: JsonSchema | None = None,
     target_descriptors: tuple | None = None,
+    parameters: Sequence[OpenApiParameter] = (),
 ) -> st.SearchStrategy:
     """Strategy for generating values that fit the schema."""
     schema = snapped_float32_clone(schema)
@@ -1328,6 +1330,7 @@ def make_negative_strategy(
     name_to_uri: dict[str, str] | None = None,
     validation_schema: JsonSchema | None = None,
     target_descriptors: tuple | None = None,
+    parameters: Sequence[OpenApiParameter] = (),
 ) -> st.SearchStrategy:
     custom_formats = _build_custom_formats(generation_config, GenerationMode.NEGATIVE)
     return st.deferred(
@@ -1342,6 +1345,7 @@ def make_negative_strategy(
             validation_schema=validation_schema,
             name_to_uri=name_to_uri,
             target_descriptors=target_descriptors,
+            parameters=parameters,
         )
     )
 

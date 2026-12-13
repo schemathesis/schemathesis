@@ -40,6 +40,7 @@
 - False "invalid link definitions" error for embedded `{$response.body}` or `{$request.body}` expressions.
 - Missing responses and reproduction commands for `ctx.send` requests in failure output, e.g. from `call_and_validate`.
 - Missing repeated header values in HAR reports.
+- Fuzzing-phase negative cases for array and object parameters that a server reads as valid.
 - Spurious `Failed to generate test cases` error for some arrays combining `prefixItems` or `items` with `contains`.
 - False positive `negative_data_rejection` in fuzzing for `multipleOf`, `minimum` and `maximum` beyond 2^53.
 - Coverage-phase internal error for `multipleOf` with `minimum` or `maximum` at the largest float.

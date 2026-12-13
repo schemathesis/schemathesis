@@ -2832,6 +2832,7 @@ class OpenApiParameterSet(ParameterSet):
             operation.schema.adapter.jsonschema_validator_cls,
             self.name_to_uri,
             validation_schema=validation_schema,
+            parameters=self.items,
         )
         if strategy is EMPTY_STRATEGY:
             return strategy
