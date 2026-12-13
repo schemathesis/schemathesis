@@ -811,6 +811,36 @@ def sent_member_texts(parameter: OpenApiParameter, query: Mapping[str, object]) 
     }
 
 
+def _query_object_misses_required_member(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
+    """Whether a required or sent object query parameter reaches the wire without one of its required members."""
+    definition = parameter.definition
+    schema = parameter.validation_schema
+    # `content` parameters have no `schema` and are sent as one encoded value
+    if (
+        definition.get("in") != "query"
+        or not isinstance(definition.get("schema"), dict)
+        or not isinstance(schema, dict)
+    ):
+        return False
+    required = resolve_bundled_root(schema).get("required")
+    if parameter_types(schema) != ["object"] or not isinstance(required, list):
+        return False
+    if definition.get("style", "form") == "form" and definition.get("explode", True):
+        if not sends_members_as_query_parameters(definition):
+            return False
+        # Members are sent as top-level parameters, so an absent object reads the same as one without members
+        is_sent = False
+    else:
+        is_sent = any(
+            key.startswith(f"{parameter.name}[") or (key == parameter.name and query[key] not in ("", []))
+            for key in query
+        )
+    if not (is_sent or parameter.is_required):
+        return False
+    sent = sent_member_texts(parameter, query)
+    return any(name not in sent for name in required)
+
+
 def _member_is_valid_on_wire(case: Case, query: Mapping[str, object], member: QueryObjectMember) -> bool:
     """Whether the text sent for an object member satisfies the member schema."""
     sent = sent_member_texts(member.parameter, query)
@@ -1575,6 +1605,8 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
                     if _allows_container_type(properties.get(parameter.name, {}))
                     and isinstance(text := _sent_value(value, parameter.name, location), str)
                 ):
+                    return False
+                if any(_query_object_misses_required_member(parameter, value) for parameter in container):
                     return False
                 # Wire-serialized arrays and objects can't be re-validated, so only mutation metadata can tell.
                 if isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)) and any(
