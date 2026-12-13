@@ -110,7 +110,7 @@ class OperationLookup:
                     path_item=resolved_path_item,
                 )
                 operation_id = definition.get("operationId")
-                if operation_id is not None:
+                if isinstance(operation_id, str):
                     operations_by_id[operation_id] = entry
                 operations_by_reference[operation_reference(path, method)] = entry
         self._operations_by_id = operations_by_id
@@ -140,7 +140,7 @@ class OperationLookup:
         operations_by_reference.setdefault(operation_reference(path, method), entry)
         operations_by_id = self._get_operations_by_id()
         operation_id = definition.get("operationId") if isinstance(definition, Mapping) else None
-        if operation_id is not None:
+        if isinstance(operation_id, str):
             operations_by_id.setdefault(operation_id, entry)
         return entry
 

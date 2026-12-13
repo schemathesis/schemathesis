@@ -322,6 +322,25 @@ def test_non_object_path_item(ctx, path_item):
     assert schema.find_operation_by_path("GET", "/things").label == "GET /things"
 
 
+@pytest.mark.parametrize("operation_id", [[], {}], ids=["list", "object"])
+def test_non_string_operation_id(ctx, operation_id):
+    schema = ctx.openapi.load_schema(
+        {
+            "/things": {
+                "get": {
+                    "operationId": "get_things",
+                    "responses": {"200": {"description": "OK", "links": {"Broken": {"operationId": operation_id}}}},
+                },
+                "post": {"operationId": operation_id},
+            }
+        }
+    )
+    assert (schema.statistic.operations.selected, schema.statistic.transitions.selected) == (2, 0)
+    assert schema.find_operation_by_id("get_things").label == "GET /things"
+    assert schema.find_operation_by_reference("#/paths/%7E1things/post").label == "POST /things"
+    schema.analysis.inject_links()
+
+
 SELF_DOCUMENTED_PATHS = {
     "/openapi.json": {"get": {"responses": {"200": {"description": "OK"}}}},
     "/users": {"get": {"responses": {"200": {"description": "OK"}}}},
