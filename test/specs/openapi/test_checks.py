@@ -779,6 +779,68 @@ def test_negative_data_rejection_missing_required_container_parameter(
     _assert_rejection(case, response, reported=reported)
 
 
+_REQUIRED_MUTATION = (OperatorKind.NEGATE_CONSTRAINTS, ("required",))
+_CHANGE_TYPE_MUTATION = (OperatorKind.CHANGE_TYPE, ("type",))
+
+
+@pytest.mark.parametrize(
+    ("location", "schema", "sent", "mutation", "reported"),
+    [
+        (ParameterLocation.HEADER, OBJECT_PARAMETER, "", _REQUIRED_MUTATION, True),
+        (ParameterLocation.HEADER, OBJECT_PARAMETER, ",VF1g", _CHANGE_TYPE_MUTATION, True),
+        (ParameterLocation.HEADER, OBJECT_PARAMETER, "a", _CHANGE_TYPE_MUTATION, True),
+        (ParameterLocation.HEADER, {**ARRAY_PARAMETER, "minItems": 1}, "", _REQUIRED_MUTATION, True),
+        (ParameterLocation.HEADER, ARRAY_PARAMETER, "t", _CHANGE_TYPE_MUTATION, True),
+        (ParameterLocation.COOKIE, OBJECT_PARAMETER, "", _REQUIRED_MUTATION, True),
+        (ParameterLocation.COOKIE, OBJECT_PARAMETER, "=VF1g", _CHANGE_TYPE_MUTATION, True),
+        (ParameterLocation.COOKIE, OBJECT_PARAMETER, "VF1g", _CHANGE_TYPE_MUTATION, True),
+        (
+            ParameterLocation.HEADER,
+            {"type": "object", "properties": {"a": {"type": "integer"}}},
+            "foo,bar",
+            _CHANGE_TYPE_MUTATION,
+            False,
+        ),
+        (ParameterLocation.HEADER, ARRAY_PARAMETER, "", _REQUIRED_MUTATION, False),
+        (ParameterLocation.COOKIE, OBJECT_PARAMETER, "a=1", _CHANGE_TYPE_MUTATION, False),
+        (ParameterLocation.HEADER, {"anyOf": [OBJECT_PARAMETER]}, "a,1", _CHANGE_TYPE_MUTATION, False),
+    ],
+    ids=[
+        "empty-object-header",
+        "retyped-object-header",
+        "odd-object-header",
+        "empty-array-header",
+        "retyped-array-header",
+        "empty-object-cookie",
+        "retyped-object-cookie",
+        "unpaired-object-cookie",
+        "extra-property-header",
+        "empty-array-header-without-min-items",
+        "object-cookie",
+        "untyped-object-header",
+    ],
+)
+def test_negative_data_rejection_container_parameter_value(ctx, app_runner, location, schema, sent, mutation, reported):
+    app = Flask(__name__)
+    app.add_url_rule("/items", "items", lambda: ("", 200))
+    operation = ctx.openapi.load_operation(
+        "GET /items", {"parameters": [ctx.openapi.parameter(location.value, "X-Filter", schema)]}
+    )
+    case = operation.Case(
+        _meta=build_metadata(
+            headers=GenerationMode.NEGATIVE if location == ParameterLocation.HEADER else None,
+            cookies=GenerationMode.NEGATIVE if location == ParameterLocation.COOKIE else None,
+            generation_modes=[GenerationMode.NEGATIVE],
+            parameter_location=location,
+            mutations=(_mutation(*mutation, "X-Filter", location),),
+        ),
+        headers={"x-filter": sent} if location == ParameterLocation.HEADER else None,
+        cookies={"X-Filter": sent} if location == ParameterLocation.COOKIE else None,
+    )
+    response = case.call(base_url=app_runner.openapi_url(app, path=""))
+    _assert_rejection(case, response, reported=reported)
+
+
 @pytest.mark.parametrize(
     ("declared_type", "value", "hinted"),
     [
@@ -6321,6 +6383,13 @@ def test_negative_data_rejection_single_parameter(
             "a,b",
             None,
             id="path-array-invalid-pattern",
+        ),
+        pytest.param(
+            ParameterLocation.HEADER,
+            {"type": "object", "properties": {"a": {"type": "integer", "multipleOf": 0}}},
+            "a,x",
+            OperatorKind.CHANGE_TYPE,
+            id="header-object-zero-multiple-of",
         ),
         pytest.param(
             ParameterLocation.PATH,

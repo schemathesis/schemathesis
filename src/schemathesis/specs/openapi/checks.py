@@ -24,10 +24,11 @@ from schemathesis.core.jsonschema import (
     maybe_resolve_bundled,
     property_schemas,
     resolve_bundled_ref,
+    resolve_bundled_root,
     schema_with_bundle,
     try_make_validator,
 )
-from schemathesis.core.jsonschema.types import JsonSchema
+from schemathesis.core.jsonschema.types import JsonSchema, as_object_schema
 from schemathesis.core.mutations import Mutation, OperatorKind, render_mutations
 from schemathesis.core.parameters import (
     CONCRETE_LOCATIONS,
@@ -281,17 +282,25 @@ def _parse_json_header_value(value: str) -> object:
         return value
 
 
+def _object_pairs_from_text(value: str, *, explode: bool) -> list[list[str]] | None:
+    """Key-value pairs of an object sent as `k=v,k=v` when exploded and `k,v,k,v` otherwise, if they all pair up."""
+    if explode:
+        pairs = [item.split("=", 1) for item in value.split(",")]
+    else:
+        items = value.split(",")
+        pairs = [items[i : i + 2] for i in range(0, len(items), 2)]
+    if any(len(pair) != 2 for pair in pairs):
+        return None
+    return pairs
+
+
 def _coerce_header_value(value: str, schema: dict[str, Any], *, explode: bool = False) -> Any:
     types = get_type(schema)
 
     # OpenAPI 3 headers use `simple` style: `k=v,k=v` when exploded, `k,v,k,v` otherwise.
     if "object" in types and "type" in schema:
-        if explode:
-            pairs = [item.split("=", 1) for item in value.split(",")]
-        else:
-            items = value.split(",")
-            pairs = [items[i : i + 2] for i in range(0, len(items), 2)]
-        if any(len(pair) != 2 for pair in pairs):
+        pairs = _object_pairs_from_text(value, explode=explode)
+        if pairs is None:
             return value
         properties = schema.get("properties") or {}
         additional = schema.get("additionalProperties")
@@ -1492,6 +1501,13 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
                     for parameter in container
                 ):
                     return False
+                if location != ParameterLocation.QUERY and any(
+                    not _sent_text_reads_as_valid(parameter, text)
+                    for parameter in container
+                    if _allows_container_type(properties.get(parameter.name, {}))
+                    and isinstance(text := _sent_value(value, parameter.name, location), str)
+                ):
+                    return False
                 # Wire-serialized arrays and objects can't be re-validated, so only mutation metadata can tell.
                 if isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)) and any(
                     _negates_declared_parameter(mutation, location, properties, container)
@@ -1558,6 +1574,55 @@ def _negates_declared_parameter(
         return True
     # Other types arrive as a string that reads as a one-element array, and an empty value is sent as no value.
     return mutation.operator != OperatorKind.CHANGE_TYPE and "required" not in mutation.keywords
+
+
+def _sent_value(container: Mapping[str, object], name: str, location: ParameterLocation) -> object:
+    if location == ParameterLocation.HEADER:
+        return next((item for key, item in container.items() if key.lower() == name.lower()), None)
+    return container.get(name)
+
+
+def _sent_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
+    """Whether a server splitting `text`, sent for a header or cookie admitting arrays or objects, gets a valid value."""
+    schema = parameter.validation_schema
+    resolved = resolve_bundled_root(as_object_schema(schema))
+    types = parameter_types(schema)
+    try:
+        is_valid = parameter.get_validator().is_valid
+    except Exception:
+        return True
+    # Without a top-level `type`, e.g. under `anyOf`, the item and property schemas to read the text with are unknown.
+    if "type" not in resolved or sent_text_is_valid(text, is_valid, types):
+        return True
+    separator = array_separator(parameter.definition, parameter.location)
+    if (
+        "array" in types
+        and separator is not None
+        and wire_items_are_valid(text.split(separator) if text else [], is_valid, schema)
+    ):
+        return True
+    if "object" not in types:
+        return False
+    style = parameter.definition.get("style", "form" if parameter.location == ParameterLocation.COOKIE else "simple")
+    return is_valid(_object_from_text(text, resolved, explode=parameter.definition.get("explode", style == "form")))
+
+
+def _object_from_text(text: str, schema: dict[str, Any], *, explode: bool) -> dict[str, object] | None:
+    """An object sent as one text, as a server reads it."""
+    if not text:
+        return {}
+    pairs = _object_pairs_from_text(text, explode=explode)
+    if pairs is None:
+        return None
+    properties = property_schemas(schema)
+    additional = schema.get("additionalProperties")
+    fallback = schema_with_bundle(additional, schema) if isinstance(additional, dict) else {}
+    reading: dict[str, object] = {}
+    for key, item in pairs:
+        types = parameter_types(properties.get(key, fallback))
+        coerced = None if "string" in types else coerce_wire_string(item, types)
+        reading[key] = item if coerced is None else coerced
+    return reading
 
 
 def _boolean_from_wire_spelling(

@@ -53,6 +53,7 @@
 - Coverage-phase internal error for Open API 3.0 unknown keywords holding `allOf`, `anyOf` or `oneOf` data.
 - Coverage-phase internal error for `multipleOf` with `minimum` or `maximum` at the largest float.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
+- Missed `negative_data_rejection` failures for empty or malformed array and object headers and cookies.
 - Cookie values with `;`, spaces or quotes sent unencoded, splitting or dropping the cookie.
 - Coverage-phase negative cases for parameters with `not` sending text the server reads as valid.
 - Unmasked form and multipart request body fields like `password` in reproduction commands.
