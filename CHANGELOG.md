@@ -42,6 +42,7 @@
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
 - Coverage-phase negative cases for parameters with `not` sending text the server reads as valid.
 - Unmasked form and multipart request body fields like `password` in reproduction commands.
+- Raw traceback for parameters whose `content` media type has a non-object `schema`, e.g. `null`.
 - Internal error for form body properties whose `anyOf` or `oneOf` branches are all `type: null`.
 - Open API links rejected as invalid when a qualified parameter name contains dots, e.g. `query.filter.name`.
 - Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.

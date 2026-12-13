@@ -4139,6 +4139,24 @@ def test_reference_to_non_object_response_schema(ctx, response_schema):
     assert schema.raw_schema["paths"]["/items"]["get"] == response("200", response_schema)
 
 
+@pytest.mark.parametrize("parameter_schema", [None, []], ids=["null", "array"])
+def test_content_parameter_with_non_object_schema(ctx, parameter_schema):
+    schema = ctx.openapi.load_schema(
+        {
+            "/items": {
+                "get": {
+                    "parameters": [
+                        {"name": "id", "in": "query", "content": {"application/json": {"schema": parameter_schema}}}
+                    ],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        }
+    )
+
+    schema.as_state_machine()
+
+
 def test_nested_fk_under_digit_named_property_links_into_object_body(ctx):
     warehouse_id = {"type": "object", "properties": {"warehouse_id": {"type": "string"}}, "required": ["warehouse_id"]}
     paths = {
