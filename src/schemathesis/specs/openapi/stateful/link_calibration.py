@@ -50,7 +50,8 @@ def record_link_outcome(
         or response.status_code >= 500
     ):
         return
-    if step_input.case.meta is not None and step_input.case.meta.generation.mode.is_negative:
+    meta = step_input.case.meta
+    if meta is not None and meta.generation.mode.is_negative and not meta.is_negative_only_through_links():
         return
 
     status = response.status_code

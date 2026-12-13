@@ -973,6 +973,8 @@ def _openapi_negative_data_rejection(ctx: CheckContext, response: Response, case
 
     if (
         meta.generation.mode.is_negative
+        # A link value is data the API produced or the user wrote, not a deliberate violation.
+        and not meta.is_negative_only_through_links()
         and not case.operation.schema.is_response_status_expected(response, config.expected_statuses or [])
         and not has_only_additional_properties_in_non_body_parameters(case)
         and not _body_negation_becomes_valid_after_serialization(response, case)

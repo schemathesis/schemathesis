@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import jsonschema_rs
 from hypothesis import strategies as st
 from hypothesis.stateful import RULE_MARKER, Bundle, Rule
 
@@ -15,7 +16,7 @@ from schemathesis.core.errors import (
     RefResolutionError,
     SerializationNotPossible,
 )
-from schemathesis.core.parameters import ParameterLocation
+from schemathesis.core.parameters import CONCRETE_LOCATIONS, ContainerName, ParameterLocation
 from schemathesis.core.result import Ok
 from schemathesis.core.transforms import UNRESOLVABLE
 from schemathesis.engine.link_calibration import DEFAULT_USE_PROBABILITY, LinkCalibrationState
@@ -24,7 +25,7 @@ from schemathesis.generation.case import Case
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.hypothesis import add_database_key
 from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema
-from schemathesis.generation.meta import TestPhase
+from schemathesis.generation.meta import ComponentInfo, TestPhase
 from schemathesis.generation.stateful.control import TransitionController, UnbuildableOperationFound
 from schemathesis.generation.stateful.state_machine import (
     APIStateMachine,
@@ -40,6 +41,7 @@ from schemathesis.schemas import APIOperation
 from schemathesis.specs.openapi.stateful.dependencies.inputs import is_optional_body_field
 from schemathesis.specs.openapi.stateful.link_values import plan_link_values
 from schemathesis.specs.openapi.stateful.links import OpenApiLink
+from schemathesis.specs.openapi.utils import read_from_wire
 
 if TYPE_CHECKING:
     from schemathesis.core.jsonschema.types import JsonValue
@@ -388,6 +390,7 @@ def into_step_input(
                 ),
                 target,
             )
+            _label_invalid_link_parameters(case, plan.overrides)
             if plan.merged_body is not NOT_SET:
                 LinkedBody(plan.merged_body).apply(case)
             return StepInput(case=case, transition=transition, applied_parameters=plan.applied_parameters)
@@ -397,6 +400,42 @@ def into_step_input(
     return builder
 
 
+def _label_invalid_link_parameters(case: Case, overrides: dict[ContainerName, dict[str, object]]) -> None:
+    """Mark the step negative when a link sends a parameter value its schema rejects."""
+    meta = case._meta
+    if meta is None:
+        return
+    for location in CONCRETE_LOCATIONS:
+        values = overrides.get(location.container_name)
+        if not values or _are_valid_parameter_values(case.operation, location, values):
+            continue
+        if not meta.is_negative_at(location):
+            meta.link_violations |= {location}
+        meta.components[location] = ComponentInfo(mode=GenerationMode.NEGATIVE)
+        meta.update_validated_hash(location, case._hash_container(case.get_container(location)))
+        meta.generation.mode = GenerationMode.NEGATIVE
+
+
+def _are_valid_parameter_values(
+    operation: APIOperation, location: ParameterLocation, values: dict[str, object]
+) -> bool:
+    container = operation.get_parameter_set(location)
+    # Parameters travel as text, so `"5"` from a response header reaches an integer parameter as `5`.
+    from_wire = read_from_wire(operation, location, values)
+    for name, value in values.items():
+        parameter = container.get(name)
+        if parameter is None:
+            continue
+        try:
+            validator = parameter.get_validator()
+        except jsonschema_rs.ValidationError:
+            # A schema its own draft rejects cannot judge the value.
+            continue
+        if not validator.is_valid(value) and not validator.is_valid(from_wire[name]):
+            return False
+    return True
+
+
 @dataclass(frozen=True, slots=True)
 class LinkedBody:
     """Request body values a link sets on top of a generated body."""
@@ -404,9 +443,14 @@ class LinkedBody:
     value: JsonValue
 
     def apply(self, case: Case) -> Case:
+        was_negative = case._meta is not None and case._meta.is_negative_at(ParameterLocation.BODY)
         case.body = merge_link_body(case.body, self.value)
-        if case._meta is not None:
-            case._meta.constants_draws = prune_overwritten_body_constants(case._meta.constants_draws, case.body)
+        # Reading `meta` revalidates the merged body.
+        meta = case.meta
+        if meta is not None:
+            meta.constants_draws = prune_overwritten_body_constants(meta.constants_draws, case.body)
+            if not was_negative and meta.is_negative_at(ParameterLocation.BODY):
+                meta.link_violations |= {ParameterLocation.BODY}
         return case
 
 

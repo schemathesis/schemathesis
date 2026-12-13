@@ -31,6 +31,7 @@
 - Error feedback ignoring Fastify type errors like `body/age must be integer`.
 - Invalid VCR cassettes when a response charset or header name contains quotes.
 - `request-timeout = 0` in configuration accepted instead of reported as out of range.
+- False positive `positive_data_acceptance` when a link fills a parameter with a value its schema rejects.
 - Internal error when a `from-operation` dictionary's source operation has an invalid definition or unresolvable `$ref`.
 - Broken reproduction commands in fish for headers and bodies containing backslashes.
 - Internal error or stopped run when a `before_call` hook fails while a `from-operation` dictionary loads.

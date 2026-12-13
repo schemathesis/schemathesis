@@ -632,6 +632,122 @@ def test_inferred_link_passes_a_scalar_response_body(ctx, stop_event):
     } == {"created-user"}
 
 
+def _linked_item_app(ctx, *, links, item_id_schema, lenient=False):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "responses": {
+                        "200": {
+                            "description": "OK",
+                            "content": {
+                                "application/json": {
+                                    "schema": {"type": "object", "properties": {"id": {"type": "number"}}}
+                                }
+                            },
+                            **links,
+                        },
+                        "400": {"description": "Bad request"},
+                    }
+                }
+            },
+            "/items/{itemId}": {
+                "get": {
+                    "operationId": "getItem",
+                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": item_id_schema}],
+                    "responses": {"200": {"description": "OK"}, "400": {"description": "Bad request"}},
+                }
+            },
+        }
+    )
+
+    @app.route("/items", methods=["GET"])
+    def list_items():
+        return jsonify({"id": 1.5})
+
+    @app.route("/items/<item_id>", methods=["GET"])
+    def get_item(item_id):
+        if not lenient and not item_id.lstrip("-").isdigit():
+            return jsonify({"detail": "Bad request"}), 400
+        return jsonify({})
+
+    return app
+
+
+def _run_linked_item_app(stop_event, schema):
+    return collect_result(
+        stateful.execute(
+            engine=EngineContext(schema=schema, stop_event=stop_event),
+            phase=Phase(name=PhaseName.STATEFUL_TESTING, is_enabled=True),
+        )
+    )
+
+
+def _linked_item_ids(result):
+    return {
+        node.value.path_parameters["itemId"]
+        for event in result.events
+        if isinstance(event, events.ScenarioFinished)
+        for node in event.recorder.cases.values()
+        if node.value.path == "/items/{itemId}" and node.is_transition_applied
+    }
+
+
+LINKED_ITEM_CONFIG = {
+    "seed": 1,
+    "checks": {"enabled": False, "positive_data_acceptance": {"enabled": True}},
+    "generation": {"mode": "positive", "max-examples": 10, "database": "none"},
+}
+
+
+def _get_item_link(**parameters):
+    return {
+        "links": {"GetItem": {"operationId": "getItem", "parameters": {"itemId": "$response.body#/id", **parameters}}}
+    }
+
+
+@pytest.mark.parametrize(
+    "links",
+    [{}, _get_item_link(), _get_item_link(**{"query.tag": "$response.body#/id"})],
+    ids=["inferred", "explicit", "explicit-with-undeclared-parameter"],
+)
+def test_link_value_violating_parameter_schema_is_not_positive_data(ctx, stop_event, links):
+    app = _linked_item_app(ctx, links=links, item_id_schema={"type": "integer"})
+    schema = ctx.openapi.load_app_schema(app, config=schemathesis.Config.from_dict(LINKED_ITEM_CONFIG))
+    result = _run_linked_item_app(stop_event, schema)
+    assert _linked_item_ids(result) == {1.5}
+    assert (result.failures, result.errors) == ([], [])
+
+
+def test_link_value_violating_parameter_schema_is_not_negative_data(ctx, stop_event):
+    app = _linked_item_app(ctx, links={}, item_id_schema={"type": "integer"}, lenient=True)
+    config = {**LINKED_ITEM_CONFIG, "checks": {"enabled": False, "negative_data_rejection": {"enabled": True}}}
+    schema = ctx.openapi.load_app_schema(app, config=schemathesis.Config.from_dict(config))
+    result = _run_linked_item_app(stop_event, schema)
+    assert _linked_item_ids(result) == {1.5}
+    assert (result.failures, result.errors) == ([], [])
+
+
+def test_link_value_for_parameter_with_invalid_schema_reports_schema_error(ctx, stop_event):
+    app = _linked_item_app(ctx, links=_get_item_link(), item_id_schema={"type": "integer", "minimum": "x"})
+    schema = ctx.openapi.load_app_schema(app, config=schemathesis.Config.from_dict(LINKED_ITEM_CONFIG))
+    result = _run_linked_item_app(stop_event, schema)
+    assert [str(error.value).splitlines()[0] for error in result.errors] == ["Invalid Parameter Object at index 0"]
+
+
+def test_link_value_on_case_without_metadata(ctx, stop_event):
+    app = _linked_item_app(ctx, links=_get_item_link(), item_id_schema={"type": "integer"})
+    schema = ctx.openapi.load_app_schema(app, config=schemathesis.Config.from_dict(LINKED_ITEM_CONFIG))
+
+    @schema.hook
+    def before_generate_case(context, strategy):
+        return strategy.map(lambda case: case.operation.Case(path_parameters=case.path_parameters, query=case.query))
+
+    result = _run_linked_item_app(stop_event, schema)
+    assert _linked_item_ids(result) == {1.5}
+    assert (result.failures, result.errors) == ([], [])
+
+
 def test_custom_headers(engine_factory):
     headers = {"X-Foo": "Bar"}
     engine = engine_factory(CustomHeadersCheck(expected=headers), max_examples=1, headers=headers)
