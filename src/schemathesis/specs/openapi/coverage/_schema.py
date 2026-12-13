@@ -3988,6 +3988,13 @@ def _negative_enum(
             # Integer values satisfy `type: number` in JSON Schema.
             if entry_type == "integer" and "number" in declared_types:
                 continue
+            # Draft 6 and later read whole floats like `1.0` as integers.
+            if (
+                entry_type == "number"
+                and "integer" in declared_types
+                and make_validator({"type": "integer"}, ctx.validator_cls).is_valid(entry)
+            ):
+                continue
             # A parameter entry is sent as text the server may read as valid, e.g. `"1"` as `true`.
             if reads_as_valid(entry):
                 continue
