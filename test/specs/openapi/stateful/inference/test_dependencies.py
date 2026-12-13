@@ -16530,3 +16530,41 @@ def test_server_assigned_key_with_boolean_body_variant(ctx):
     request_body["content"] = {"application/octet-stream": {"schema": True}, **request_body["content"]}
     _, graph = analyze_dependencies(ctx, paths, version="3.1.0", components=components)
     assert inferred_links(graph) == [item_to_create("id", {"order_id": "$response.body#/order_id"})]
+
+
+@pytest.mark.parametrize(
+    "response_schema",
+    [
+        {"type": "object", "properties": {"id": {"type": "string"}}, "allOf": [{"$ref": 1}]},
+        {"allOf": [{"$ref": 1}, {"type": "object", "properties": {"id": {"type": "string"}}}]},
+    ],
+    ids=["all-of-sibling", "all-of-branch"],
+)
+def test_response_schema_with_non_string_ref(ctx, response_schema):
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/users": {
+                "post": {
+                    "responses": {"201": {"content": {"application/json": {"schema": response_schema}}}},
+                }
+            },
+            "/users/{id}": {
+                "get": {
+                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+        },
+    )
+    assert inferred_links(graph) == [
+        [
+            "#/paths/~1users/post",
+            "201",
+            {
+                "operationRef": "#/paths/~1users~1{id}/get",
+                "x-schemathesis": {"is_inferred": True},
+                "parameters": {"path.id": "$response.body#/id"},
+            },
+        ]
+    ]
