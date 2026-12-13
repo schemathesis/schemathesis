@@ -6,6 +6,8 @@ from functools import partial
 from typing import Any
 from urllib.parse import quote
 
+import jsonschema_rs
+
 from schemathesis.core import media_types
 from schemathesis.core.jsonschema import (
     maybe_resolve_bundled,
@@ -56,9 +58,17 @@ def _compose(functions: list[Callable | None]) -> Callable | None:
     return composed
 
 
+def name_as_written(name: object) -> str:
+    """A parameter name in its JSON spelling, as the document writes it."""
+    # YAML 1.1 turns `on` into `true` and numeric names into numbers
+    if not isinstance(name, str):
+        return jsonschema_rs.canonical.json.to_string(name)
+    return name
+
+
 def _serialize_openapi3(definitions: DefinitionList) -> Generator[Callable | None, None, None]:
     for definition in definitions:
-        name = definition["name"]
+        name = name_as_written(definition["name"])
         if "content" in definition:
             if definition["in"] == "querystring":
                 yield from _serialize_querystring_openapi3(name, definition["content"])
@@ -406,7 +416,7 @@ def _serialize_cookie_openapi3(
 
 def _serialize_swagger2(definitions: DefinitionList) -> Generator[Callable | None, None, None]:
     for definition in definitions:
-        name = definition["name"]
+        name = name_as_written(definition["name"])
         location = definition["in"]
         collection_format = definition.get("collectionFormat", "csv")
         type_ = definition.get("type")

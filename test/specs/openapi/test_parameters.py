@@ -1130,19 +1130,62 @@ paths:
     assert {key for keys in received for key in keys} == {"on"}
 
 
-def test_non_string_parameter_name(ctx):
+@pytest.mark.parametrize(
+    ("version", "location", "container"),
+    [
+        ("3.0.2", "query", "query"),
+        ("3.0.2", "header", "headers"),
+        ("3.0.2", "cookie", "cookies"),
+        ("2.0", "header", "headers"),
+    ],
+    ids=["query", "header", "cookie", "swagger-2.0-header"],
+)
+def test_non_string_parameter_name(ctx, version, location, container):
     # Specs converted from YAML 1.1 carry `name: on` as the JSON boolean `true`; the name reaches
     # the wire as text either way.
-    operation = ctx.openapi.load_operation(
-        "GET /foo",
-        {
-            "parameters": [ctx.openapi.parameter("query", True, {"type": "string"})],
-        },
-    )
+    if version == "2.0":
+        parameter = {"name": True, "in": location, "required": True, "type": "string"}
+    else:
+        parameter = ctx.openapi.parameter(location, True, {"type": "string"})
+    operation = ctx.openapi.load_operation("GET /foo", {"parameters": [parameter]}, version=version)
 
     @run_given(case=operation.as_strategy(), max_examples=1)
     def test(case):
-        assert set(case.query) == {"true"}
+        assert "true" in getattr(case, container)
+
+
+@pytest.mark.parametrize(
+    ("version", "name", "location", "container", "spelled"),
+    [
+        ("3.0.2", True, "header", "headers", "true"),
+        ("3.0.2", [], "header", "headers", "[]"),
+        ("2.0", True, "header", "headers", "true"),
+        ("2.0", [], "query", "query", "[]"),
+    ],
+    ids=["header-true", "header-list", "swagger-2.0-header-true", "swagger-2.0-query-list"],
+)
+def test_non_string_parameter_name_with_array_value(ctx, version, name, location, container, spelled):
+    items = {"type": "integer", "enum": [1]}
+    if version == "2.0":
+        parameter = {
+            "name": name,
+            "in": location,
+            "required": True,
+            "type": "array",
+            "items": items,
+            "minItems": 2,
+            "maxItems": 2,
+            "collectionFormat": "pipes",
+        }
+    else:
+        parameter = ctx.openapi.parameter(
+            location, name, {"type": "array", "items": items, "minItems": 2, "maxItems": 2}
+        )
+    operation = ctx.openapi.load_operation("GET /foo", {"parameters": [parameter]}, version=version)
+
+    @run_given(case=operation.as_strategy(), max_examples=1)
+    def test(case):
+        assert getattr(case, container)[spelled] in ("1,1", "1|1")
 
 
 @pytest.mark.parametrize("location", ["query", "body"])

@@ -29,6 +29,7 @@
 - Invalid VCR cassettes when a response charset or header name contains quotes.
 - Internal error when a `from-operation` dictionary's source operation has an invalid definition or unresolvable `$ref`.
 - Internal error or stopped run when a `before_call` hook fails while a `from-operation` dictionary loads.
+- Raw traceback or unsatisfiable generation for parameters with a non-string `name`, e.g. `true`.
 - Internal error during cache replay for operations with an invalid definition or unresolvable `$ref`.
 - Raw traceback at load for response schemas with malformed `properties` or `type`.
 - False schema error for `uniqueItems` arrays whose `prefixItems` already meet `contains`.
