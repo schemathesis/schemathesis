@@ -323,8 +323,9 @@ class OperationLoader:
                         usage.record(self._filter_context)
                     if is_selected:
                         statistic.operations.selected += 1
-                        if "operationId" in definition:
-                            selected_operations_by_id.add(definition["operationId"])
+                        operation_id = definition.get("operationId")
+                        if isinstance(operation_id, str):
+                            selected_operations_by_id.add(operation_id)
                         selected_operations_by_path.add((method, path))
                     responses = definition.get("responses", {})
                     if not isinstance(responses, dict):
@@ -353,7 +354,8 @@ class OperationLoader:
                 return False
 
             if "operationId" in link:
-                return link["operationId"] in selected_operations_by_id
+                operation_id = link["operationId"]
+                return isinstance(operation_id, str) and operation_id in selected_operations_by_id
             try:
                 resolve_reference(root_resolver, link["operationRef"])
                 path, method = parse_operation_reference(link["operationRef"])

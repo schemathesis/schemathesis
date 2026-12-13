@@ -40,6 +40,7 @@
 - Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.
 - Spurious `Failed to generate test cases` error for some `allOf` schemas combining a `$ref` with conditionals.
 - Invalid coverage phase values for objects requiring a property whose schema is `not: {}`.
+- Raw traceback at load for operations or links with a non-string `operationId`.
 - `st replay` not re-running class-based custom checks, reporting them as unavailable.
 - False positive `negative_data_rejection` in the coverage phase for numeric bounds and `multipleOf` beyond 2^53.
 - Invalid or altered check failure titles containing quotes or escape characters in VCR cassettes.
