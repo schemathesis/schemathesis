@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection, Container, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, cast
 
 import jsonschema_rs
@@ -1281,6 +1281,9 @@ def _canonical_strategy(
     """Strategy for a fully modeled document; raises `UnsupportedSchema` when the schema is not one."""
     # Header rules are about characters, so they become the alphabet; length and pattern keywords keep working.
     alphabet = alphabet_for(location, generation_config)
+    if media_types.is_multipart(media_type):
+        # Part names are quoted strings where servers disagree on whether `\` escapes, so no encoding of it survives.
+        alphabet = replace(alphabet, exclude_name_characters="\\")
     if location is not None and location.is_in_header:
         formats = _build_header_formats(generation_config, GenerationMode.POSITIVE)
     else:

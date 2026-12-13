@@ -52,6 +52,7 @@
 - `workers` written as a float, e.g. `2.0`, silently replaced by the automatic count.
 - False positive `positive_data_acceptance` when a link with `merge_body: false` provides a body the schema rejects.
 - Missing repeated header values in HAR reports.
+- Multipart field names with `\` reaching the server altered or without a name.
 - Fuzzing-phase negative cases for array and object parameters that a server reads as valid.
 - Spurious `Failed to generate test cases` error for some arrays combining `prefixItems` or `items` with `contains`.
 - False positive `negative_data_rejection` in fuzzing for `multipleOf`, `minimum` and `maximum` beyond 2^53.
