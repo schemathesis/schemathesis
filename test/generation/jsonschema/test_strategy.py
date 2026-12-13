@@ -284,6 +284,21 @@ CANONICAL_ARRAY_SCHEMAS = [
         "contains": {"properties": {"a": {}}, "additionalProperties": {"type": "integer"}},
         "maxContains": 1,
     },
+    {
+        "type": "array",
+        "items": {"patternProperties": {"^a": {"type": "null"}}},
+        "contains": {"additionalProperties": {"const": None}, "patternProperties": {"^[bc]$": {"type": "null"}}},
+        "minContains": 0,
+        "maxContains": 0,
+    },
+    # Nor what the element schema admits outside the demand.
+    {
+        "type": "array",
+        "items": {"additionalProperties": {"const": None}, "patternProperties": {"^[bc]$": {"type": "null"}}},
+        "contains": {"not": {"patternProperties": {"^a": {"type": "null"}}}},
+        "minContains": 0,
+        "maxContains": 1,
+    },
     # Nor can it tell whether two positions share a value, so a repeat is still tried.
     {
         "type": "array",
@@ -1183,6 +1198,16 @@ CANONICAL_CASES = [
                 {"if": {"type": "null"}, "else": {"patternProperties": {"^a": {"type": "null"}}}},
             ],
             "$defs": {"item": {"allOf": [{"properties": {"a": {}}, "additionalProperties": {"const": None}}]}},
+        },
+        (),
+    ),
+    (
+        {
+            "allOf": [{"$ref": "#/$defs/item"}, {"oneOf": [{"$ref": "#/$defs/tagged"}, {"type": "string"}]}],
+            "$defs": {
+                "item": {"patternProperties": {"^a": {"type": "null"}}},
+                "tagged": {"additionalProperties": {"const": None}, "patternProperties": {"^[bc]$": {"type": "null"}}},
+            },
         },
         (),
     ),

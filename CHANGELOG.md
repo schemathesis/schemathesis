@@ -32,13 +32,13 @@
 - Malformed XML request bodies when namespace URIs contain ampersands.
 - Missing responses and reproduction commands for `ctx.send` requests in failure output, e.g. from `call_and_validate`.
 - Missing repeated header values in HAR reports.
-- Spurious `Failed to generate test cases` error for some arrays combining `prefixItems` with `contains`.
+- Spurious `Failed to generate test cases` error for some arrays combining `prefixItems` or `items` with `contains`.
 - False positive `negative_data_rejection` in fuzzing for `multipleOf`, `minimum` and `maximum` beyond 2^53.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
 - Coverage-phase negative cases for parameters with `not` sending text the server reads as valid.
 - Internal error for form body properties whose `anyOf` or `oneOf` branches are all `type: null`.
 - Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.
-- Spurious `Failed to generate test cases` error for some `allOf` schemas combining a `$ref` with conditionals.
+- Spurious `Failed to generate test cases` error for some `allOf` schemas combining a `$ref` with conditionals or `oneOf`.
 - Invalid coverage phase values for objects requiring a property whose schema is `not: {}`.
 - `st replay` not re-running class-based custom checks, reporting them as unavailable.
 - False positive `negative_data_rejection` in the coverage phase for numeric bounds and `multipleOf` beyond 2^53.
