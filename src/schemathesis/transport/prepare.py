@@ -69,6 +69,9 @@ def _is_scalar(value: object) -> bool:
 
 # RFC 6265 cookie-octets, minus `%` so an encoded value decodes back unambiguously.
 _COOKIE_SAFE_CHARACTERS = "".join(chr(code) for code in range(0x21, 0x7F) if chr(code) not in '",;\\%')
+# Characters outside RFC 6265 cookie-octets that servers read as a delimiter or drop the cookie over.
+# `,` stays: `form` style puts it between items.
+_COOKIE_UNSAFE_CHARACTER = re.compile(r'[\x00-\x20\x7f";\\]')
 
 
 def prepare_cookies(cookies: dict[str, Any]) -> dict[str, Any]:
@@ -109,11 +112,17 @@ def serialize_cookies(case: Case) -> dict[str, Any] | None:
     if not cookies:
         return cookies
     cookies = spell_scalars(serialize_containers(case, cookies, ParameterLocation.COOKIE))
+    return {name: _encode_cookie_value(case.cookies.get(name), value) for name, value in cookies.items()}
+
+
+def _encode_cookie_value(original: object, value: object) -> object:
     # Containers the schema has no style for, such as undeclared cookies, go as percent-encoded JSON text
-    return {
-        name: quote(to_wire_text(value), safe=_COOKIE_SAFE_CHARACTERS) if isinstance(value, (dict, list)) else value
-        for name, value in cookies.items()
-    }
+    if isinstance(value, (dict, list)):
+        return quote(to_wire_text(value), safe=_COOKIE_SAFE_CHARACTERS)
+    # Serialized containers keep the delimiters their style puts between items
+    if isinstance(original, str) and _COOKIE_UNSAFE_CHARACTER.search(original):
+        return quote(original, safe=_COOKIE_SAFE_CHARACTERS + ",")
+    return value
 
 
 def get_exclude_headers(case: Case) -> list[str]:

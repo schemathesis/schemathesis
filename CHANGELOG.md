@@ -44,6 +44,7 @@
 - False positive `negative_data_rejection` in fuzzing for `multipleOf`, `minimum` and `maximum` beyond 2^53.
 - Coverage-phase internal error for `multipleOf` with `minimum` or `maximum` at the largest float.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
+- Cookie values with `;`, spaces or quotes sent unencoded, splitting or dropping the cookie.
 - Coverage-phase negative cases for parameters with `not` sending text the server reads as valid.
 - Unmasked form and multipart request body fields like `password` in reproduction commands.
 - Raw traceback for parameters whose `content` media type has a non-object `schema`, e.g. `null`.

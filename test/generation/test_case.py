@@ -900,13 +900,21 @@ def test_call_overrides(ctx, echo_app, arg):
 
 
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])
-def test_call_percent_encodes_non_latin1_cookies(ctx, echo_app, transport):
+def test_call_percent_encodes_unsafe_cookie_values(ctx, echo_app, transport):
     if transport == "requests":
         schema = ctx.openapi.load_app_schema(echo_app)
     else:
         schema = schemathesis.openapi.from_wsgi("/openapi.json", echo_app)
-    case = schema["/users"]["GET"].Case(cookies={"ascii": "a%b", "wide": "k,╯°□°%"})
-    assert case.call().json()["cookies"] == {"ascii": "a%b", "wide": "k%2C%E2%95%AF%C2%B0%E2%96%A1%C2%B0%25"}
+    case = schema["/users"]["GET"].Case(
+        cookies={"ascii": "a%b", "wide": "k,╯°□°%", "delimiter": "x; admin=1", "space": "a b%", "items": "1,2"}
+    )
+    assert case.call().json()["cookies"] == {
+        "ascii": "a%b",
+        "wide": "k%2C%E2%95%AF%C2%B0%E2%96%A1%C2%B0%25",
+        "delimiter": "x%3B%20admin=1",
+        "space": "a%20b%25",
+        "items": "1,2",
+    }
 
 
 @pytest.mark.parametrize(
