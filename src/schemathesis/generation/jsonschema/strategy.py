@@ -1716,7 +1716,8 @@ def _string(view: jsonschema_rs.canonical.StringView, ctx: StrategyContext) -> S
     ]
     if barred_by:
         matches_barred = make_validator({"anyOf": barred_by}, _VALIDATOR_BY_CANONICALIZE_DRAFT[ctx.root.draft]).is_valid
-        strategy = strategy.filter(lambda value: not matches_barred(value))
+        # A binary payload carries bytes rather than a JSON string, so no text facet bars it.
+        strategy = strategy.filter(lambda value: contains_binary(value) or not matches_barred(value))
     return strategy
 
 

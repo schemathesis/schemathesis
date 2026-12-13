@@ -31,6 +31,7 @@
 - Internal error or stopped run when a `before_call` hook fails while a `from-operation` dictionary loads.
 - Internal error during cache replay for operations with an invalid definition or unresolvable `$ref`.
 - False schema error for `uniqueItems` arrays whose `prefixItems` already meet `contains`.
+- `Unsupported type: 'Binary'` error for `format: binary` with `not`, e.g. negative numeric path parameters.
 - Malformed XML request bodies when namespace URIs contain ampersands.
 - False "invalid link definitions" error for embedded `{$response.body}` or `{$request.body}` expressions.
 - Missing responses and reproduction commands for `ctx.send` requests in failure output, e.g. from `call_and_validate`.

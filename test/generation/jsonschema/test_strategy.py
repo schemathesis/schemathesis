@@ -2465,6 +2465,17 @@ def test_canonical_string_format_binary():
         assert isinstance(value, Binary), value
 
 
+@pytest.mark.parametrize("excluded", [{"pattern": "^a"}, {"format": "email"}], ids=["pattern", "format"])
+def test_canonical_string_format_binary_with_excluded_text(excluded):
+    built = _canonical_strategy(
+        {"type": "string", "format": "binary", "not": excluded}, GenerationConfig(), jsonschema_rs.Draft4Validator
+    )
+
+    @run_given(built, max_examples=25)
+    def test(value):
+        assert isinstance(value, Binary), value
+
+
 def test_canonical_format_drops_values_over_the_length_bound():
     # A format generator ignores length, so the bound is filtered: 32-character date-times must all be discarded.
     schema = {"type": "string", "format": "date-time", "maxLength": 25}
