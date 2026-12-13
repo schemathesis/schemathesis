@@ -591,6 +591,47 @@ def test_operation_without_generatable_data_is_reported_by_name(ctx, stop_event,
     )
 
 
+def test_inferred_link_passes_a_scalar_response_body(ctx, stop_event):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/users": {
+                "post": {
+                    **_body(NAMED),
+                    "responses": {
+                        "201": {
+                            "description": "Created",
+                            "content": {"application/json": {"schema": {"type": "string"}}},
+                        }
+                    },
+                }
+            },
+            "/users/{userId}": {
+                "get": {
+                    "parameters": [{"name": "userId", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+        }
+    )
+
+    @app.route("/users", methods=["POST"])
+    def create():
+        return jsonify("created-user"), 201
+
+    @app.route("/users/<user_id>", methods=["GET"])
+    def read(user_id):
+        return jsonify({"id": user_id})
+
+    result = _run_items_app(ctx, app, stop_event, max_examples=10)
+    assert {
+        node.value.path_parameters["userId"]
+        for event in result.events
+        if isinstance(event, events.ScenarioFinished)
+        for node in event.recorder.cases.values()
+        if node.value.method == "GET" and node.is_transition_applied
+    } == {"created-user"}
+
+
 def test_custom_headers(engine_factory):
     headers = {"X-Foo": "Bar"}
     engine = engine_factory(CustomHeadersCheck(expected=headers), max_examples=1, headers=headers)
