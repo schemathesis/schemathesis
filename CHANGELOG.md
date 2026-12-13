@@ -100,9 +100,9 @@
 ### :racing_car: Performance
 
 - Up to 32% faster generation of objects with undeclared properties.
-- Up to 200x faster `st fuzz` startup on operations where nothing can be negated.
+- Up to 2x faster negative data generation on schemas with operations where nothing can be negated.
 - Up to 15x faster VCR cassette writing for JSON response bodies.
-- Up to 44x faster `st fuzz` startup on operations with `nullable: false` parameters.
+- Up to 30% faster negative data generation on schemas with `nullable: false` parameters.
 - Up to 27% faster generation of free-form values, such as `additionalProperties: true`.
 
 ## [4.35.3](https://github.com/schemathesis/schemathesis/compare/v4.35.2...v4.35.3) - 2026-12-09
