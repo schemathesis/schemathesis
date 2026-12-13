@@ -189,6 +189,15 @@ def iter_decoded_pointer_segments(pointer: str) -> Iterator[str]:
     return map(decode_pointer, pointer.split("/")[1:])
 
 
+def _array_index(token: str | int) -> int | None:
+    """RFC 6901 array index: `0` or digits without a leading zero; signs, padding and `-` resolve nothing."""
+    if isinstance(token, int):
+        return token
+    if is_array_index(token) and (token == "0" or not token.startswith("0")):
+        return int(token)
+    return None
+
+
 def resolve_pointer(document: object, pointer: str) -> object | Unresolvable:
     """Adapted from `serde_json` (https://github.com/serde-rs/json/blob/master/src/value/mod.rs#L751)."""
     if not pointer:
@@ -207,10 +216,10 @@ def resolve_path(document: object, path: Iterable[str | int]) -> object | Unreso
             if target is UNRESOLVABLE:
                 return UNRESOLVABLE
         elif isinstance(target, list):
-            try:
-                target = target[int(token)]
-            except (IndexError, ValueError):
+            index = _array_index(token)
+            if index is None or index >= len(target):
                 return UNRESOLVABLE
+            target = target[index]
         else:
             return UNRESOLVABLE
     return target
@@ -246,8 +255,8 @@ def _resolve_all(target: object, segments: list[str]) -> list[object] | Unresolv
             return UNRESOLVABLE
         return _resolve_all(target[head], rest)
     if isinstance(target, list):
-        try:
-            return _resolve_all(target[int(head)], rest)
-        except (IndexError, ValueError):
+        index = _array_index(head)
+        if index is None or index >= len(target):
             return UNRESOLVABLE
+        return _resolve_all(target[index], rest)
     return UNRESOLVABLE

@@ -31,6 +31,7 @@
 - False schema error for `uniqueItems` arrays whose `prefixItems` already meet `contains`.
 - Malformed XML request bodies when namespace URIs contain ampersands.
 - Missing responses and reproduction commands for `ctx.send` requests in failure output, e.g. from `call_and_validate`.
+- Link values resolving non-standard JSON Pointer array indices like `-1` or `01` to array elements.
 - Missing repeated header values in HAR reports.
 - Spurious `Failed to generate test cases` error for some arrays combining `prefixItems` with `contains`.
 - False positive `negative_data_rejection` in fuzzing for `multipleOf`, `minimum` and `maximum` beyond 2^53.

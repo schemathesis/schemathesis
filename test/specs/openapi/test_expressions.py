@@ -91,6 +91,10 @@ def output(case, response):
         ("spam_{$response.header.X-Response}", "spam_Y"),
         ("spam_{$response.header.x-response}", "spam_Y"),
         ("$response.body#/foo/0", "bar"),
+        ("$response.body#/foo/-1", UNRESOLVABLE),
+        ("$response.body#/foo/01", UNRESOLVABLE),
+        ("$response.body#/foo/+1", UNRESOLVABLE),
+        ("$response.body#/foo/ 1", UNRESOLVABLE),
         ("$response.body#/g|h", 4),
         (42, 42),
         ("$response.body", DOCUMENT),
@@ -292,6 +296,7 @@ def wildcard_output(case, response_factory):
         ("$response.body#/data/*/tags/*", expressions.MultiMatch([1, 2, 3])),
         ("$response.body#/empty/*", UNRESOLVABLE),
         ("$response.body#/missing", UNRESOLVABLE),
+        ("$response.body#/data/*/tags/-1", UNRESOLVABLE),
         ("$method", "PUT"),
     ],
     ids=[
@@ -302,6 +307,7 @@ def wildcard_output(case, response_factory):
         "nested-wildcard-multimatch",
         "empty-fan-out-unresolvable",
         "structural-failure",
+        "negative-index-after-wildcard",
         "literal-expression-passthrough",
     ],
 )
