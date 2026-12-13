@@ -1516,6 +1516,17 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
             properties = property_schemas(schema)
 
             if _has_serialization_sensitive_types(properties, container):
+                # No header or cookie value reads as absent, while an empty query array or object is sent as nothing.
+                if location != ParameterLocation.QUERY and any(
+                    parameter.is_required
+                    and not (
+                        _has_header(value, parameter.name)
+                        if location == ParameterLocation.HEADER
+                        else parameter.name in value
+                    )
+                    for parameter in container
+                ):
+                    return False
                 # Wire-serialized arrays and objects can't be re-validated, so only mutation metadata can tell.
                 if isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)) and any(
                     _negates_declared_parameter(mutation, location, properties) for mutation in phase_data.mutations
