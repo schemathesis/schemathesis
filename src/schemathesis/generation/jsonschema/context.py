@@ -28,14 +28,23 @@ class Alphabet:
     min_name_length: int = 0
     # Characters allowed in generated keys, when keys have stricter rules than values.
     name_characters: str | None = None
+    # Characters generated keys never contain, on top of `exclude_characters`.
+    exclude_name_characters: str = ""
 
     def as_strategy(self) -> SearchStrategy[str]:
         return _characters(self.allow_x00, self.codec, self.max_codepoint, self.exclude_characters)
 
     def names_as_strategy(self) -> SearchStrategy[str]:
         if self.name_characters is None:
-            return self.as_strategy()
+            return _characters(
+                self.allow_x00, self.codec, self.max_codepoint, self.exclude_characters + self.exclude_name_characters
+            )
         return _sampled(self.name_characters)
+
+    def allows_name(self, name: str) -> bool:
+        return len(name) >= self.min_name_length and not any(
+            character in name for character in self.exclude_name_characters
+        )
 
 
 @lru_cache

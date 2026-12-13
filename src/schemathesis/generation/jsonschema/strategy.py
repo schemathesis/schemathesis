@@ -1406,21 +1406,25 @@ def _extra_entries(
 
 def _extra_names(view: jsonschema_rs.canonical.ObjectView, ctx: StrategyContext) -> SearchStrategy[str]:
     """Names for keys the schema does not list."""
-    minimum = ctx.alphabet.min_name_length
+    alphabet = ctx.alphabet
     if view.property_names is not None:
         # Python `re` and the validator's engine disagree on constructs like `\d` (Unicode here, ASCII there),
         # so a drawn name is checked before it becomes a key.
         is_valid = _validator(view.property_names)
-        named = from_schema(view.property_names, ctx).map(_key).filter(is_valid)
-        return named if not minimum else named.filter(lambda name: len(name) >= minimum)
+        return _allowed_names(from_schema(view.property_names, ctx).map(_key).filter(is_valid), alphabet)
     # Random text rarely matches a `patternProperties` regex, so the patterns also generate key names.
-    sources = [_text(ctx, characters=ctx.alphabet.names_as_strategy(), min_size=minimum)]
+    sources = [_text(ctx, characters=alphabet.names_as_strategy(), min_size=alphabet.min_name_length)]
     for pattern in view.pattern_properties:
         compiled = _compiled_pattern(pattern)
         if compiled is not None:
-            drawn = _from_pattern(compiled, ctx).filter(matches_pattern(pattern))
-            sources.append(drawn if not minimum else drawn.filter(lambda name: len(name) >= minimum))
+            sources.append(_allowed_names(_from_pattern(compiled, ctx).filter(matches_pattern(pattern)), alphabet))
     return st.one_of(sources)
+
+
+def _allowed_names(names: SearchStrategy[str], alphabet: Alphabet) -> SearchStrategy[str]:
+    if not alphabet.min_name_length and not alphabet.exclude_name_characters:
+        return names
+    return names.filter(alphabet.allows_name)
 
 
 def _values_by_name(
