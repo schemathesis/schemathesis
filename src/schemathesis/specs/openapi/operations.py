@@ -204,7 +204,7 @@ class OperationLoader:
         schema = self.schema
         paths = schema._get_paths()
         if paths is None:
-            if parse_spec_version(schema.specification.version) < _V3_1:
+            if "paths" in schema.raw_schema or parse_spec_version(schema.specification.version) < _V3_1:
                 yield self._into_err(KeyError("paths"), None, None)
             return
 

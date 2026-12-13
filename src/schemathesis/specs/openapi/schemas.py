@@ -580,9 +580,8 @@ class OpenApiSchema(BaseSchema):
 
     def _get_paths(self) -> Mapping[str, Any] | None:
         paths = self.raw_schema.get("paths")
-        if paths is None:
+        if not isinstance(paths, Mapping):
             return None
-        assert isinstance(paths, Mapping)
         return cast(Mapping[str, Any], paths)
 
     @override

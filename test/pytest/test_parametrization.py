@@ -464,8 +464,8 @@ def test_(request, case):
 """,
     )
     result = testdir.runpytest()
-    result.assert_outcomes(errors=1)
-    result.stdout.re_match_lines([r".*Error during collection$"])
+    result.assert_outcomes(failed=1)
+    result.stdout.re_match_lines([r"E   schemathesis.core.errors.InvalidSchema: Invalid schema definition$"])
 
 
 def test_invalid_schema_with_parametrize(ctx, testdir):
