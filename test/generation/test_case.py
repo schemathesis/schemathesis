@@ -923,8 +923,11 @@ def test_call_percent_encodes_unsafe_cookie_values(ctx, echo_app, transport):
         ({"type": "object"}, True, {"k": "v", "n": 1}, "k=v,n=1"),
         ({"type": "object"}, False, {"k": "v", "n": 1}, "k,v,n,1"),
         ({"type": "array"}, False, ["x", True], "x,true"),
+        ({"type": "object"}, True, {"k": "a;b", "n": "c d"}, "k=a%3Bb,n=c%20d"),
+        ({"type": "object"}, False, {"k": "a;b", "n": 'q"r'}, "k,a%3Bb,n,q%22r"),
+        ({"type": "array"}, False, ["a;b", "c d", 'q"r'], "a%3Bb,c%20d,q%22r"),
     ],
-    ids=["object-explode", "object", "array"],
+    ids=["object-explode", "object", "array", "object-explode-unsafe", "object-unsafe", "array-unsafe"],
 )
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])
 def test_call_serializes_container_cookie_values(ctx, transport, schema, explode, value, expected):
@@ -948,6 +951,39 @@ def test_call_serializes_container_cookie_values(ctx, transport, schema, explode
         loaded = schemathesis.openapi.from_wsgi("/openapi.json", app)
     case = loaded["/cookies"]["GET"].Case(cookies={"p": value, "plain": "kept"})
     assert case.call().json() == {"p": expected, "plain": "kept"}
+
+
+UNSAFE_ITEMS = {"type": "array", "items": {"enum": ["a;b"]}, "minItems": 2, "maxItems": 2}
+UNSAFE_PROPERTY = {
+    "type": "object",
+    "properties": {"k": {"enum": ["a;b"]}},
+    "required": ["k"],
+    "additionalProperties": False,
+}
+
+
+@pytest.mark.parametrize(
+    ("version", "parameter", "expected"),
+    [
+        ("3.0.2", {"explode": False, "schema": UNSAFE_ITEMS}, "p=a%3Bb,a%3Bb"),
+        ("3.0.2", {"schema": UNSAFE_PROPERTY}, "p=k=a%3Bb"),
+        ("3.2.0", {"style": "cookie", "schema": UNSAFE_ITEMS}, "p=a%3Bb; p=a%3Bb"),
+    ],
+    ids=["array", "object-explode", "cookie-style-array-explode"],
+)
+def test_call_encodes_generated_container_cookie_items(ctx, version, parameter, expected):
+    app = ctx.openapi.make_flask_app(
+        {"/cookies": {"get": {"parameters": [{"name": "p", "in": "cookie", "required": True, **parameter}]}}},
+        version=version,
+    )
+
+    @app.route("/cookies")
+    def cookies():
+        return flask.request.headers["Cookie"]
+
+    operation = ctx.openapi.load_app_schema(app)["/cookies"]["GET"]
+    [case] = generate_many(operation.as_strategy(), 1)
+    assert case.call().text == expected
 
 
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])

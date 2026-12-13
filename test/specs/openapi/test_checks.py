@@ -842,6 +842,31 @@ def test_negative_data_rejection_container_parameter_value(ctx, app_runner, loca
 
 
 @pytest.mark.parametrize(
+    ("schema", "value"),
+    [(ARRAY_PARAMETER, ["t", "u"]), (OBJECT_PARAMETER, {"a": "t"})],
+    ids=["array", "object"],
+)
+def test_negative_data_rejection_serialized_container_cookie(ctx, app_runner, schema, value):
+    # Generated cases hold cookie values in their serialized form.
+    app = Flask(__name__)
+    app.add_url_rule("/items", "items", lambda: ("", 200))
+    operation = ctx.openapi.load_operation(
+        "GET /items", {"parameters": [ctx.openapi.parameter("cookie", "X-Filter", schema)]}
+    )
+    case = operation.Case(
+        _meta=build_metadata(
+            cookies=GenerationMode.NEGATIVE,
+            generation_modes=[GenerationMode.NEGATIVE],
+            parameter_location=ParameterLocation.COOKIE,
+            mutations=(_mutation(*_CHANGE_TYPE_MUTATION, "X-Filter", ParameterLocation.COOKIE),),
+        ),
+        cookies=operation.get_parameter_serializer("cookie")({"X-Filter": value}),
+    )
+    response = case.call(base_url=app_runner.openapi_url(app, path=""))
+    _assert_rejection(case, response, reported=True)
+
+
+@pytest.mark.parametrize(
     ("declared_type", "value", "hinted"),
     [
         ("integer", "42", True),
