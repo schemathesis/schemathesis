@@ -90,11 +90,15 @@ def tokenize(expression: str) -> TokenGenerator:
             move()
 
     stop_symbols = {"$", ".", "{", "}", "#"}
+    # `#` starts a pointer or an extractor only inside an expression; elsewhere it is literal text
+    literal_stop_symbols = stop_symbols - {"#"}
+    in_expression = False
 
     while not is_eol():
         if current_symbol() == "$":
             start = cursor
             move_until(lambda: is_eol() or current_symbol() in stop_symbols)
+            in_expression = True
             yield Token.variable(expression[start:cursor], cursor - 1)
         elif current_symbol() == ".":
             yield Token.dot(cursor)
@@ -103,14 +107,19 @@ def tokenize(expression: str) -> TokenGenerator:
             yield Token.lbracket(cursor)
             move()
         elif current_symbol() == "}":
+            in_expression = False
             yield Token.rbracket(cursor)
             move()
-        elif current_symbol() == "#":
+        elif current_symbol() == "#" and in_expression:
             start = cursor
             # A `}` ends the pointer even though pointers allow it, to support `{$request.body#/a}_{$request.body#/b}`
             move_until(lambda: is_eol() or current_symbol() == "}")
             yield Token.pointer(expression[start:cursor], cursor - 1)
-        else:
+        elif in_expression:
             start = cursor
             move_until(lambda: is_eol() or current_symbol() in stop_symbols)
+            yield Token.string(expression[start:cursor], cursor - 1)
+        else:
+            start = cursor
+            move_until(lambda: is_eol() or current_symbol() in literal_stop_symbols)
             yield Token.string(expression[start:cursor], cursor - 1)
