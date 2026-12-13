@@ -25,7 +25,7 @@ from schemathesis.core.jsonschema.types import JsonSchemaObject
 from schemathesis.core.output.sanitization import sanitize_url
 from schemathesis.core.parameters import RAW_QUERY_STRING_KEY, ParameterLocation, RawQueryString, split_delimited_query
 from schemathesis.core.rate_limit import ratelimit
-from schemathesis.core.transforms import merge_at, to_wire_text
+from schemathesis.core.transforms import merge_at, query_value_as_sent, to_wire_text
 from schemathesis.core.transport import (
     STREAM_CUT_SHORT_ATTRIBUTE,
     Response,
@@ -108,6 +108,7 @@ def prepare_query(case: Case) -> dict[str, Any] | str | None:
     raw_query = None
     if isinstance(params, Mapping):
         params = scalars_as_json_text(serialize_containers(case, dict(params), ParameterLocation.QUERY))
+        params = {key: query_value_as_sent(value) for key, value in params.items()}
         marker_value = params.get(RAW_QUERY_STRING_KEY)
         if isinstance(marker_value, RawQueryString):
             raw_query = str(params.pop(RAW_QUERY_STRING_KEY))
@@ -116,9 +117,6 @@ def prepare_query(case: Case) -> dict[str, Any] | str | None:
             raw_query = delimited_raw if raw_query is None else _merge_query_components(raw_query, delimited_raw)
     if raw_query is not None:
         return _merge_query_components(raw_query, params)
-    if isinstance(params, dict):
-        # Empty objects are sent as empty strings, so the parameters are still present in the query string
-        params = {key: "" if value == {} else value for key, value in params.items()}
     return params
 
 

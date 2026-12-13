@@ -8,7 +8,7 @@ import jsonschema_rs
 import pytest
 import requests
 from _pytest.main import ExitCode
-from flask import jsonify
+from flask import jsonify, request
 from hypothesis import HealthCheck, Phase, assume, given, settings
 from hypothesis import strategies as st
 from hypothesis.errors import NoSuchExample
@@ -1286,6 +1286,47 @@ def test_negative_object_parameter_is_invalid_as_sent(ctx, location, extra):
             valid_as_sent.append(members)
 
     assert valid_as_sent == []
+
+
+def _array_as_received(arguments):
+    return [arguments.getlist("value")]
+
+
+def _object_as_received(arguments):
+    members = arguments.to_dict()
+    return [{**members, "a": reading} for reading in _wire_readings(members["a"])] if "a" in members else [members]
+
+
+@pytest.mark.hypothesis_nested
+@pytest.mark.parametrize(
+    ("parameter_schema", "read"),
+    [
+        ({"type": "array", "items": {"type": "string"}, "maxItems": 3}, _array_as_received),
+        (INTEGER_MEMBER_OBJECT, _object_as_received),
+    ],
+    ids=["array", "object"],
+)
+def test_negative_exploded_query_is_invalid_as_received(ctx, parameter_schema, read):
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"parameters": [ctx.openapi.parameter("query", "value", parameter_schema)]}}}
+    )
+    received = []
+
+    @app.route("/items")
+    def items():
+        received.append(read(request.args))
+        return jsonify({})
+
+    operation = schemathesis.openapi.from_wsgi("/openapi.json", app)["/items"]["GET"]
+    validator = make_validator(parameter_schema, operation.schema.adapter.jsonschema_validator_cls)
+
+    @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=100, derandomize=True)
+    def test(case):
+        if any(mutation.schema_pointer.startswith("/properties/value") for mutation in case.meta.phase.data.mutations):
+            case.call()
+
+    assert received
+    assert [readings for readings in received if any(validator.is_valid(reading) for reading in readings)] == []
 
 
 @pytest.mark.hypothesis_nested

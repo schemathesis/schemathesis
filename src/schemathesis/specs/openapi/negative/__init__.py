@@ -27,7 +27,7 @@ from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, Jso
 from schemathesis.core.media_types import is_json, is_json_sequence
 from schemathesis.core.mutations import MutationMetadata, OperatorKind
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.core.transforms import deepclone, to_wire_string, to_wire_text
+from schemathesis.core.transforms import deepclone, query_value_as_sent, to_wire_string, to_wire_text
 from schemathesis.generation.hypothesis import uniform_randoms
 from schemathesis.generation.jsonschema.builder import build
 from schemathesis.generation.jsonschema.context import Alphabet, FormatLengths
@@ -355,6 +355,13 @@ def negative_schema(
     def parameter_reads_as_valid(name: str | int, item: object, validator: jsonschema_rs.Validator) -> bool:
         key = str(name)
         types = types_by_parameter.get(key, [])
+        # Without a style that joins items or splits members, the value goes out as the transport writes it.
+        if (
+            location == ParameterLocation.QUERY
+            and separators_by_array_parameter.get(key) is None
+            and "object" not in types
+        ):
+            item = query_value_as_sent(item)
 
         def is_valid(reading: object) -> bool:
             return validator.is_valid({name: reading})
