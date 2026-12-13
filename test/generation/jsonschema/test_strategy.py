@@ -2327,6 +2327,14 @@ UNSATISFIABLE_ARRAY_SCHEMAS = [
         "uniqueItems": True,
         "minItems": 3,
     },
+    # Only `[]` meets both `items` and `contains`, and `uniqueItems` admits it once.
+    {
+        "type": "array",
+        "items": {"type": "array", "items": {"type": "array", "minItems": 1}},
+        "uniqueItems": True,
+        "contains": {"type": "array", "prefixItems": [{"type": "null"}]},
+        "minContains": 2,
+    },
     # Every position must match the pattern and one must not; behind a reference this survives canonicalization.
     {
         "$defs": {"tag": {"type": "string", "pattern": "^a+$", "maxLength": 8}},

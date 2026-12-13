@@ -947,6 +947,9 @@ def _repeated(placement: _Placement, ctx: StrategyContext, *, unique: bool) -> S
     try:
         repeated.validate()
     except InvalidArgument as exc:
+        if unique and "distinct elements" in str(exc):
+            # The demand admits fewer distinct values than `uniqueItems` needs, so this layout admits nothing.
+            return st.nothing()
         # No looser strategy to filter here: the demand is for more elements than Hypothesis draws
         # in one value, and an array shorter than `minContains` would not clear the schema.
         raise InvalidSchema(f"Cannot generate an array with {count} demanded elements") from exc
