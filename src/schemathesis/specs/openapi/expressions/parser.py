@@ -60,6 +60,8 @@ def _parse_request(tokens: lexer.TokenGenerator, expr: str) -> nodes.BodyRequest
         extractor = take_extractor(tokens, expr, parameter.end)
         return nodes.NonBodyRequest(location.value, parameter.value, extractor)
     if location.value == "body":
+        if expr[location.end + 1 :].startswith("}"):
+            return nodes.BodyRequest()
         try:
             token = next(tokens)
             if token.is_pointer:
@@ -80,6 +82,8 @@ def _parse_response(tokens: lexer.TokenGenerator, expr: str) -> nodes.HeaderResp
         extractor = take_extractor(tokens, expr, parameter.end)
         return nodes.HeaderResponse(parameter.value, extractor=extractor)
     if location.value == "body":
+        if expr[location.end + 1 :].startswith("}"):
+            return nodes.BodyResponse()
         try:
             token = next(tokens)
             if token.is_pointer:

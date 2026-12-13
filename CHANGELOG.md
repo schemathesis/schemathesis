@@ -32,6 +32,7 @@
 - Internal error during cache replay for operations with an invalid definition or unresolvable `$ref`.
 - False schema error for `uniqueItems` arrays whose `prefixItems` already meet `contains`.
 - Malformed XML request bodies when namespace URIs contain ampersands.
+- False "invalid link definitions" error for embedded `{$response.body}` or `{$request.body}` expressions.
 - Missing responses and reproduction commands for `ctx.send` requests in failure output, e.g. from `call_and_validate`.
 - Missing repeated header values in HAR reports.
 - Spurious `Failed to generate test cases` error for some arrays combining `prefixItems` with `contains`.
