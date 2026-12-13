@@ -231,6 +231,9 @@ CONFIGS = {
     "common.incorrect-request-timeout-negative": """
         request-timeout = -1
     """,
+    "common.incorrect-request-timeout-zero": """
+        request-timeout = 0
+    """,
     "common.incorrect-request-timeout": """
         request-timeout = "not a number"
     """,
