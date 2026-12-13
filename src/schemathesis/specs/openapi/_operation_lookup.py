@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -28,7 +28,7 @@ class OperationLookupEntry:
     scope: str
     resolver: Resolver
     definition: OperationObject
-    shared_parameters: tuple[dict[str, Any], ...]
+    shared_parameters: Sequence[dict[str, Any]]
     path_item: Mapping[str, Any] | None
 
 
@@ -96,7 +96,7 @@ class OperationLookup:
             scope = resolved_resolver.base_uri
             if not isinstance(resolved_path_item, dict):
                 continue
-            shared_parameters = tuple(resolved_path_item.get("parameters", []))
+            shared_parameters = resolved_path_item.get("parameters", [])
             for method, definition in iter_path_item_operations(resolved_path_item):
                 if not is_parsable_operation(definition):
                     continue
@@ -125,7 +125,7 @@ class OperationLookup:
         path, method = parse_operation_reference(reference)
         parent_ref, _ = split_operation_reference(reference)
         _, path_item = resolve_reference(self.schema.root_resolver, parent_ref)
-        shared_parameters = tuple(path_item.get("parameters", []))
+        shared_parameters = path_item.get("parameters", [])
         entry = OperationLookupEntry(
             path=path,
             method=cast("HttpMethodSchema", method),

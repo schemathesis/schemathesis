@@ -305,6 +305,20 @@ def test_paths_object_vendor_extension(ctx, version, extension):
     assert schema.find_operation_by_path("GET", "/things").label == "GET /things"
 
 
+@pytest.mark.parametrize("parameters", [None, 42, "invalid"])
+def test_non_list_path_item_parameters(ctx, parameters):
+    schema = ctx.openapi.load_schema(
+        {
+            "/things": {"parameters": parameters, "get": {"operationId": "get_things"}},
+            "/users": {"get": {"operationId": "get_users"}},
+        }
+    )
+    schema.analysis.inject_links()
+    with pytest.raises(InvalidSchema, match="Path item 'parameters' must be a list of parameter objects"):
+        schema.find_operation_by_id("get_things")
+    assert schema.find_operation_by_id("get_users").label == "GET /users"
+
+
 @pytest.mark.parametrize("path_item", ["invalid", None, 42, []])
 def test_non_object_path_item(ctx, path_item):
     schema = ctx.openapi.load_schema(
