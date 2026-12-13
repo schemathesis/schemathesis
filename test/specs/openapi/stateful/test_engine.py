@@ -1735,6 +1735,95 @@ def test_inferred_body_link_sends_a_listed_value(ctx, stop_event, media_type):
     assert "planted-code" in sent
 
 
+@pytest.mark.parametrize(
+    ("item_id_schema", "accepted_types", "expected_errors"),
+    [
+        ({"type": "integer"}, (int,), []),
+        # A schema its own draft rejects cannot judge the linked body, so the step stays positive.
+        ({"type": "integer", "minimum": "abc"}, (int, float), ["Invalid `requestBody` definition"]),
+    ],
+    ids=["valid-schema", "schema-its-draft-rejects"],
+)
+def test_link_whole_body_violating_schema_is_not_positive_data(
+    ctx, stop_event, item_id_schema, accepted_types, expected_errors
+):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "responses": {
+                        "200": {
+                            "description": "OK",
+                            "content": {
+                                "application/json": {
+                                    "schema": {"type": "object", "properties": {"id": {"type": "number"}}}
+                                }
+                            },
+                            "links": {
+                                "CreateOrder": {
+                                    "operationId": "createOrder",
+                                    "requestBody": {"itemId": "$response.body#/id"},
+                                    "x-schemathesis": {"merge_body": False},
+                                }
+                            },
+                        }
+                    }
+                }
+            },
+            "/orders": {
+                "post": {
+                    "operationId": "createOrder",
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"itemId": item_id_schema},
+                            "required": ["itemId"],
+                            "additionalProperties": False,
+                        }
+                    ),
+                    "responses": {"201": {"description": "Created"}, "400": {"description": "Bad request"}},
+                }
+            },
+        }
+    )
+
+    @app.route("/items", methods=["GET"])
+    def list_items():
+        return jsonify({"id": 1.5})
+
+    @app.route("/orders", methods=["POST"])
+    def create_order():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) != {"itemId"} or type(body["itemId"]) not in accepted_types:
+            return jsonify({"detail": "Bad request"}), 400
+        return jsonify({}), 201
+
+    config = schemathesis.Config.from_dict(
+        {
+            "seed": 1,
+            "checks": {"enabled": False, "positive_data_acceptance": {"enabled": True}},
+            "generation": {"mode": "positive", "max-examples": 10, "database": "none"},
+        }
+    )
+    schema = ctx.openapi.load_app_schema(app, config=config)
+    result = collect_result(
+        stateful.execute(
+            engine=EngineContext(schema=schema, stop_event=stop_event),
+            phase=Phase(name=PhaseName.STATEFUL_TESTING, is_enabled=True),
+        )
+    )
+
+    assert {
+        json.dumps(node.value.body)
+        for event in result.events
+        if isinstance(event, events.ScenarioFinished)
+        for node in event.recorder.cases.values()
+        if node.value.path == "/orders" and node.is_transition_applied
+    } == {'{"itemId": 1.5}'}
+    assert result.failures == []
+    assert [str(error.value).splitlines()[0] for error in result.errors] == expected_errors
+
+
 def test_inferred_form_body_link_sends_credentials_from_unique_producer(ctx, stop_event):
     application = {
         "type": "object",
