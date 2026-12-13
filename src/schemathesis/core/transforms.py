@@ -59,6 +59,16 @@ def to_wire_text(value: object) -> str:
     return to_wire_string(value)
 
 
+def query_value_as_sent(value: object) -> object:
+    """A query value that no style serialized, with objects and nested arrays written as JSON text."""
+    if isinstance(value, dict):
+        # An empty object goes as an empty value, so the parameter stays in the query string
+        return to_wire_text(value) if value else ""
+    if isinstance(value, list):
+        return [to_wire_text(item) if isinstance(item, (dict, list)) else item for item in value]
+    return value
+
+
 def whole_float_as_integer(value: object) -> object:
     """`2.0` as `2`: JSON reads both as one integer, but as text, e.g. in a path or query, they differ."""
     if isinstance(value, float) and value.is_integer():

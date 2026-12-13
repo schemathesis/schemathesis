@@ -2399,6 +2399,28 @@ def test_empty_object_query_value_sent_as_empty_string_over_requests_and_wsgi(ct
     ]
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ({"a": "x", "b": "y"}, [("q", '{"a": "x", "b": "y"}')]),
+        ([{"a": 1}, "z"], [("q", '{"a": 1}'), ("q", "z")]),
+        ([[1, 2]], [("q", "[1, 2]")]),
+    ],
+    ids=["object", "object-item", "array-item"],
+)
+def test_container_query_value_sent_as_json_text_over_requests_and_wsgi(ctx, value, expected):
+    api = ctx.openapi.apps.success()
+    for schema in (
+        schemathesis.openapi.from_url(api.schema_url),
+        schemathesis.openapi.from_wsgi("/openapi.json", api.wsgi_app),
+    ):
+        schema["/api/success"]["GET"].Case(query={"q": value}).call()
+    assert [parse_qsl(request.raw_query) for request in api.requests if request.path == "/api/success"] == [
+        expected,
+        expected,
+    ]
+
+
 @pytest.mark.filterwarnings("error")
 def test_multipart_examples_serialization(ctx, cli, app_runner, snapshot_cli):
     paths = {

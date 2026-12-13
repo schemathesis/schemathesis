@@ -2925,7 +2925,7 @@ def test_query_without_constraints_negative(ctx):
             False,
             [
                 "http://127.0.0.1/foo?q=",
-                "http://127.0.0.1/foo?q=null&q=null",
+                "http://127.0.0.1/foo?q=%5B%22null%22%2C+%22null%22%5D",
                 "http://127.0.0.1/foo?q=AAA",
                 "http://127.0.0.1/foo?q=null",
                 "http://127.0.0.1/foo?q=true",
@@ -2939,7 +2939,7 @@ def test_query_without_constraints_negative(ctx):
             [
                 "http://127.0.0.1/foo",
                 "http://127.0.0.1/foo?q=",
-                "http://127.0.0.1/foo?q=null&q=null",
+                "http://127.0.0.1/foo?q=%5B%22null%22%2C+%22null%22%5D",
                 "http://127.0.0.1/foo?q=AAA",
                 "http://127.0.0.1/foo?q=null",
                 "http://127.0.0.1/foo?q=true",
