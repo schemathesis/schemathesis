@@ -31,7 +31,8 @@ if TYPE_CHECKING:
     from schemathesis.core.jsonschema.types import JsonSchema, JsonValue
 
 
-# Returned for a schema that admits no value; callers check its identity, so no unrelated strategy has to build first.
+# Returned for a schema with no valid values; callers compare by identity, so no other strategy needs building to check
+# it.
 EMPTY_STRATEGY: SearchStrategy = st.nothing()
 
 
@@ -44,7 +45,7 @@ def build(
     alphabet: Alphabet | None = None,
     whole_floats: bool = False,
 ) -> SearchStrategy[JsonValue]:
-    """Values the schema admits; `UnsupportedSchema` when this engine does not fully model it."""
+    """Values valid against the schema; raises `UnsupportedSchema` when this engine does not support it fully."""
     alphabet = alphabet if alphabet is not None else Alphabet()
     try:
         schema_key = schema_cache_key(schema)
@@ -91,7 +92,7 @@ def _build(
     schema_key: tuple[str, ...] | None = None,
     whole_floats: bool = False,
 ) -> SearchStrategy[JsonValue]:
-    # The canonical form answers to the schema and draft alone, so a differing alphabet or format map reuses it.
+    # The canonical form depends only on the schema and draft, so other alphabets or format maps reuse it.
     canonical_key = (schema_key, draft) if schema_key is not None else None
     canonical_schema: jsonschema_rs.CanonicalSchema
     if canonical_key is not None and (cached_form := canonical_form_cache.get(canonical_key)) is not MISSING:
@@ -117,10 +118,10 @@ def _build(
             canonical_form_cache[canonical_key] = canonical_schema
     if canonical_schema.kind is canonical.CanonicalKind.RAW:
         raise UnsupportedSchema.from_reason(f"this schema:\n\n{_displayed(canonical_schema)}")
-    # Spelled out so the caller reports an unsatisfiable schema; no other engine gets a say.
+    # Return the empty strategy so the caller reports an unsatisfiable schema; no other engine tries.
     if canonical_schema.satisfiability() is canonical.Satisfiability.NO:
         return EMPTY_STRATEGY
-    # Draft 4 alone reads a fractional spelling as a number rather than an integer.
+    # Only Draft 4 treats `1.0` as a number and not an integer.
     context = StrategyContext(
         root=canonical_schema,
         alphabet=alphabet,
@@ -128,23 +129,23 @@ def _build(
         format_lengths=format_lengths,
         whole_floats=whole_floats and draft >= 6,
     )
-    # Folding an `allOf` canonicalizes again, so a rejected schema and both spellings of
-    # "not modeled here" can arrive from this block too.
+    # Merging an `allOf` canonicalizes again, so schema errors and unsupported-schema errors can come from this block
+    # too.
     with _reported():
         strategy = from_schema(canonical_schema, context)
         if not context.cyclic:
             return strategy
-        # Cycle targets build lazily, so the rest builds here, where an unsupported node can still reroute the schema.
-        # Hypothesis also spots here a cycle whose every value would have to be infinitely deep.
+        # Recursive targets build lazily, so the rest builds here, where an unsupported schema can still be reported.
+        # Hypothesis also detects here a cycle where every value would be infinitely deep.
         empty = strategy.is_empty
-    # Spelling it out keeps the caller reporting an unsatisfiable schema, where a strategy that
-    # only fails on a draw would surface as whatever Hypothesis raises first.
+    # The empty strategy makes the caller report an unsatisfiable schema; a strategy that fails only on a draw would
+    # raise some other Hypothesis error.
     return EMPTY_STRATEGY if empty else strategy
 
 
 @contextmanager
 def _reported() -> Generator[None]:
-    """Canonicalization failures, as the errors reported against the operation."""
+    """Convert canonicalization failures into errors reported for the operation."""
     try:
         yield
     except jsonschema_rs.ValidationError as exc:

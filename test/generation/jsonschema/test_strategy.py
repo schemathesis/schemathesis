@@ -291,7 +291,7 @@ CANONICAL_ARRAY_SCHEMAS = [
         "minContains": 0,
         "maxContains": 0,
     },
-    # Nor what the element schema admits outside the demand.
+    # Nor values `items` accepts that `contains` rejects.
     {
         "type": "array",
         "items": {"additionalProperties": {"const": None}, "patternProperties": {"^[bc]$": {"type": "null"}}},
@@ -2327,7 +2327,7 @@ UNSATISFIABLE_ARRAY_SCHEMAS = [
         "uniqueItems": True,
         "minItems": 3,
     },
-    # Only `[]` meets both `items` and `contains`, and `uniqueItems` admits it once.
+    # Only `[]` is valid against both `items` and `contains`, and `uniqueItems` allows it once.
     {
         "type": "array",
         "items": {"type": "array", "items": {"type": "array", "minItems": 1}},
