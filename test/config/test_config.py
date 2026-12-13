@@ -917,8 +917,8 @@ def test_workers_auto_uses_available_cpus():
     assert (config.projects.default.workers, override.workers) == (get_workers_count(), get_workers_count())
 
 
-@pytest.mark.parametrize("workers", [0, -1])
-def test_workers_below_one(workers):
+@pytest.mark.parametrize("workers", [0, -1, 2.0])
+def test_workers_invalid(workers):
     with pytest.raises(ConfigError) as exc:
         SchemathesisConfig.from_str(f"workers = {workers}")
     assert str(exc.value) == (
