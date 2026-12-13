@@ -55,6 +55,7 @@
 - Unmasked credentials from `requests` auth objects in reproduction commands and reports.
 - Invalid positive values for `oneOf` or `not` around strings with `pattern` and `maxLength` or `minLength`.
 - Inferred links never passing a whole response body, such as a bare string ID.
+- Invalid positive coverage arrays for `contains` with `maxContains` and a `$ref` inside `contains`.
 - Error feedback misreading ASP.NET JSON conversion errors and FluentValidation length ranges.
 
 ## [4.35.3](https://github.com/schemathesis/schemathesis/compare/v4.35.2...v4.35.3) - 2026-12-09

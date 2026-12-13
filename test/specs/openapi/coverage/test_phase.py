@@ -1180,6 +1180,37 @@ def test_positive_arrays_honor_contains(ctx, body):
     collect_coverage_cases(ctx, body, positive=True, version="3.1.0")
 
 
+CONTAINS_WITH_REFERENCE = {
+    "type": "object",
+    "properties": {"a": {"type": "null"}},
+    "additionalProperties": {"$ref": "#/components/schemas/Item"},
+    "patternProperties": {"^a": {"type": "null"}},
+}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"type": "array", "prefixItems": [{"type": "null"}, {}], "contains": CONTAINS_WITH_REFERENCE, "maxContains": 1},
+        {
+            "type": "object",
+            "properties": {
+                "a": {
+                    "type": "array",
+                    "prefixItems": [{"type": "null"}, {}],
+                    "contains": CONTAINS_WITH_REFERENCE,
+                    "maxContains": 1,
+                }
+            },
+        },
+    ],
+    ids=["max-contains", "nested"],
+)
+def test_positive_arrays_honor_contains_with_references(ctx, body):
+    operation = body_operation(ctx, body, version="3.1.0", components={"schemas": {"Item": {"type": "null"}}})
+    assert_bodies(operation, GenerationMode.POSITIVE, valid=True)
+
+
 @pytest.mark.parametrize(
     "pattern",
     [
