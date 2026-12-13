@@ -67,6 +67,7 @@ from schemathesis.specs.openapi.adapter.validators import ensure_object
 from schemathesis.specs.openapi.converter import permit_forbidden_properties, to_json_schema
 from schemathesis.specs.openapi.formats import HEADER_FORMAT, STRING_FORMATS
 from schemathesis.specs.openapi.headers import KNOWN_HEADER_FORMATS
+from schemathesis.specs.openapi.serialization import name_as_written
 from schemathesis.specs.openapi.utils import parameter_types
 from schemathesis.transport.serialization import Binary, quote_all, quote_generated
 
@@ -1476,11 +1477,7 @@ class OpenApiParameter(OpenApiComponent):
 
     @property
     def name(self) -> str:
-        name = self.definition["name"]
-        # YAML 1.1 turns `on` into `true` and numeric names into numbers; JSON spelling matches the document
-        if not isinstance(name, str):
-            return jsonschema_rs.canonical.json.to_string(name)
-        return name
+        return name_as_written(self.definition["name"])
 
     @property
     def location(self) -> ParameterLocation:
@@ -2348,7 +2345,7 @@ def iter_parameters_v2(
         if not isinstance(location, str):
             continue
         if location in HEADER_LOCATIONS:
-            check_header_name(parameter["name"])
+            check_header_name(name_as_written(parameter["name"]))
 
         if location == "formData":
             form_parameters.append(parameter)
@@ -2433,7 +2430,7 @@ def iter_parameters_v3(
                 raise InvalidSchema("OpenAPI 3.2 does not allow `query` and `querystring` parameters together")
             seen_query = True
         if location in HEADER_LOCATIONS:
-            check_header_name(parameter["name"])
+            check_header_name(name_as_written(parameter["name"]))
 
         yield OpenApiParameter.from_definition(definition=parameter, name_to_uri=name_to_uri, adapter=adapter)
 
