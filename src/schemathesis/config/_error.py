@@ -301,6 +301,15 @@ def _format_min_properties_error(error: ValidationError) -> str:
     return error.message  # pragma: no cover
 
 
+def invalid_workers_message(value: object) -> str:
+    return (
+        f"Invalid value for 'workers': {_format_value(value)}\n\n"
+        f"Expected either:\n"
+        f"  - A positive integer (e.g., workers = 4)\n"
+        f'  - The string "auto" for automatic detection (workers = "auto")'
+    )
+
+
 def _format_anyof_error(error: ValidationError, replaced: dict[InstancePath, object]) -> str:
     if list(error.schema_path) == ["$defs", "OperationConfig", "anyOf"]:
         section = path_to_section_name(error.instance_path)
@@ -309,12 +318,7 @@ def _format_anyof_error(error: ValidationError, replaced: dict[InstancePath, obj
             "Please specify at least one include or exclude filter property (e.g., include-path, exclude-tag, etc.)."
         )
     elif list(error.schema_path) == ["properties", "workers", "anyOf"]:
-        return (
-            f"Invalid value for 'workers': {_format_value(_original_instance(error, replaced))}\n\n"
-            f"Expected either:\n"
-            f"  - A positive integer (e.g., workers = 4)\n"
-            f'  - The string "auto" for automatic detection (workers = "auto")'
-        )
+        return invalid_workers_message(_original_instance(error, replaced))
     assert isinstance(error.kind, ValidationErrorKind.AnyOf)
     assert error.kind.context is not None
     return _format_no_matching_branch(error, error.kind.context, replaced)

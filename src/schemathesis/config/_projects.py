@@ -13,7 +13,7 @@ from schemathesis.config._checks import ChecksConfig
 from schemathesis.config._dictionaries import DictionaryDefinition
 from schemathesis.config._diff_base import DiffBase
 from schemathesis.config._env import resolve, resolve_nested
-from schemathesis.config._error import ConfigError
+from schemathesis.config._error import ConfigError, invalid_workers_message
 from schemathesis.config._fuzz import FuzzConfig
 from schemathesis.config._generation import GenerationConfig
 from schemathesis.config._health_check import HealthCheck
@@ -165,6 +165,9 @@ class ProjectConfig(DiffBase):
         hooks.load_from_env()
         for path in [hooks_] if isinstance(hooks_, str) else hooks_ or []:
             hooks.load_from_path(path)
+        # The schema accepts whole floats like `2.0` as integers, but TOML keeps them apart
+        if isinstance(workers, float):
+            raise ConfigError(invalid_workers_message(workers))
         if isinstance(workers, int):
             self.workers = workers
         else:

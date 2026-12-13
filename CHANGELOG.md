@@ -43,6 +43,7 @@
 - Internal error during stateful link inference caused by an unresolvable `$ref` in a response schema.
 - False "invalid link definitions" error for embedded `{$response.body}` or `{$request.body}` expressions.
 - Missing responses and reproduction commands for `ctx.send` requests in failure output, e.g. from `call_and_validate`.
+- `workers` written as a float, e.g. `2.0`, silently replaced by the automatic count.
 - Missing repeated header values in HAR reports.
 - Spurious `Failed to generate test cases` error for some arrays combining `prefixItems` or `items` with `contains`.
 - False positive `negative_data_rejection` in fuzzing for `multipleOf`, `minimum` and `maximum` beyond 2^53.
