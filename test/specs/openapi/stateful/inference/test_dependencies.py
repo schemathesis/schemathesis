@@ -9386,6 +9386,55 @@ def test_response_schema_with_non_mapping_keyword(ctx, response_schema, expected
     assert inferred_links(graph) == expected
 
 
+def item_link(pointer):
+    return [
+        "#/paths/~1items/post",
+        "201",
+        {
+            "operationRef": "#/paths/~1items~1{id}/get",
+            "x-schemathesis": {"is_inferred": True},
+            "parameters": {"path.id": f"$response.body#{pointer}"},
+        },
+    ]
+
+
+ITEMS_WITH_ID = {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}}}}
+
+
+@pytest.mark.parametrize(
+    ("response_schema", "expected"),
+    [
+        ({"allOf": [{"type": "object", "properties": {"items": None}}]}, [item_link("/items/id")]),
+        ({"allOf": [{"type": "object", "properties": {"items": []}}]}, [item_link("/items/id")]),
+        ({"allOf": [{"type": "object", "properties": {"items": {"type": "array", "items": None}}}]}, []),
+        (
+            {"allOf": [{"properties": 1}, {"type": "object", "properties": {"items": ITEMS_WITH_ID}}]},
+            [item_link("/items/*/id")],
+        ),
+        ({"allOf": [1, {"type": "object", "properties": {"items": None}}]}, [item_link("/items/id")]),
+    ],
+    ids=["property-null", "property-array", "property-items-null", "branch-properties-integer", "branch-integer"],
+)
+def test_response_all_of_with_non_mapping_wrapper_property(ctx, response_schema, expected):
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/items": {
+                "post": {
+                    "responses": {"201": {"content": {"application/json": {"schema": response_schema}}}},
+                }
+            },
+            "/items/{id}": {
+                "get": {
+                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+        },
+    )
+    assert inferred_links(graph) == expected
+
+
 @pytest.mark.parametrize(
     ["composition", "boolean_schema"],
     [
