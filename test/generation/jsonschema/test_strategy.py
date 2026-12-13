@@ -2863,6 +2863,57 @@ def test_array_with_undrawable_items_and_min_items_declines():
         _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
 
 
+# Items must be a boolean and an array at once, so the only valid array is `[]`.
+UNDRAWABLE_RECURSIVE_ITEMS = {"allOf": [{"type": "boolean"}, {"$ref": "#/$defs/item"}]}
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {
+            "type": "object",
+            "additionalProperties": {"$ref": "#/$defs/item"},
+            "$defs": {"item": {"type": "array", "items": UNDRAWABLE_RECURSIVE_ITEMS, "maxItems": 1}},
+        },
+        {
+            "type": "array",
+            "items": {"$ref": "#/$defs/item"},
+            "maxItems": 2,
+            "$defs": {"item": {"type": "array", "items": UNDRAWABLE_RECURSIVE_ITEMS, "maxItems": 1}},
+        },
+        {
+            "type": "object",
+            "additionalProperties": {"$ref": "#/$defs/item"},
+            "$defs": {
+                "item": {"type": "array", "items": UNDRAWABLE_RECURSIVE_ITEMS, "maxItems": 1, "uniqueItems": True}
+            },
+        },
+        {
+            "type": "object",
+            "additionalProperties": {"$ref": "#/$defs/item"},
+            "$defs": {
+                "item": {
+                    "type": "array",
+                    "prefixItems": [{"type": "integer"}],
+                    "items": UNDRAWABLE_RECURSIVE_ITEMS,
+                    "maxItems": 2,
+                }
+            },
+        },
+    ],
+    ids=["additional-properties", "items", "unique-items", "prefix-items"],
+)
+def test_recursive_array_with_undrawable_items_is_drawn_without_them(schema):
+    built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
+    is_valid = jsonschema_rs.Draft202012Validator(schema).is_valid
+
+    @run_given(built, max_examples=25)
+    def test(value):
+        assert is_valid(value), value
+
+    find(built, lambda value: len(value) > 0, settings=settings(max_examples=1000, database=None))
+
+
 @pytest.mark.parametrize(
     "schema",
     [

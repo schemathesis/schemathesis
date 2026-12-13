@@ -530,6 +530,8 @@ def _array(
         # Every item above the minimum adds another nesting level.
         leaf = _sized_list(element, view.distinctness, {"min_size": min_size, "max_size": min_size})
     drawn = _leaf_when_deep(_sized_list(element, view.distinctness, kwargs), leaf)
+    if kwargs and ctx.building_cycle:
+        drawn = _ListsOrEmpty(element, drawn)
     if all_distinct:
         return drawn
     if min_size > MAX_DRAWN_ARRAY_ITEMS and (max_items is None or max_items >= min_size):
@@ -537,6 +539,26 @@ def _array(
         # stays small.
         return st.one_of(element.map(lambda item: _copies(item, min_size)), drawn)
     return drawn
+
+
+class _ListsOrEmpty(st.SearchStrategy):
+    """Lists from `lists`, or only `[]` when no item can be drawn."""
+
+    # In a recursive schema, whether an item can be drawn is known only once the whole cycle is built, and `st.lists`
+    # with a positive `max_size` raises on an empty item strategy instead of generating `[]`.
+
+    def __init__(self, items: SearchStrategy[JsonValue], lists: SearchStrategy[JsonValue]) -> None:
+        super().__init__()
+        self.items = items
+        self.lists = lists
+
+    def calc_is_empty(self, recur: Callable[[SearchStrategy], bool]) -> bool:
+        return recur(self.lists)
+
+    def do_draw(self, data: ConjectureData) -> JsonValue:
+        if self.items.is_empty:
+            return []
+        return data.draw(self.lists)
 
 
 def _sized_list(
@@ -722,6 +744,8 @@ def _arrays_for_layout(
     if nests and min_size != kwargs.get("max_size"):
         # Every tail item above the minimum adds another nesting level.
         drawn = _LeafWhenDeep(drawn, st.lists(tail, unique_by=unique_by, min_size=min_size, max_size=min_size))
+    if max_items is not None and ctx.building_cycle:
+        drawn = _ListsOrEmpty(tail, drawn)
     parts.append(drawn)
     return _concatenated(parts, unique=all_distinct, checked=layout.exact_counts, schema=schema)
 
