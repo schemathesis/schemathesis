@@ -448,15 +448,18 @@ class WrongLinkTypeMismatch:
 class WrongBodyLinkParserAttributed:
     # The only link feeds the integer `id` into the string `name` body field; server returns 422 blaming `name`.
     priority: int = 1
+    merge_body: bool = True
 
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.wrong_body_link_type_mismatch = True
+        store.config.merge_body = self.merge_body
         post_links = app.config["schema"]["paths"]["/users"]["post"]["responses"]["201"]["links"]
         post_links.clear()
         post_links["UpdateUser"] = {
             "operationId": "updateUser",
             "parameters": {"userId": "$response.body#/id"},
             "requestBody": {"name": "$response.body#/id"},
+            "x-schemathesis": {"merge_body": self.merge_body},
         }
 
 

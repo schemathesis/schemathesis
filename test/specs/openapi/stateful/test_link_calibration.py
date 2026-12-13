@@ -299,6 +299,9 @@ def test_record_link_outcome_ignores_unattributed_observations(
         pytest.param(WrongLinkTypeMismatch(), True, id="wrong-link-status-fallback-drops"),
         pytest.param(WrongLinkParserAttributed(), True, id="wrong-link-parser-attributed-drops"),
         pytest.param(WrongBodyLinkParserAttributed(), True, id="wrong-body-link-parser-attributed-drops"),
+        pytest.param(
+            WrongBodyLinkParserAttributed(merge_body=False), True, id="wrong-whole-body-link-parser-attributed-drops"
+        ),
         pytest.param(ParserBlamesUnrelated(), False, id="parser-mismatch-stays-default"),
         pytest.param(CorrectLinkPlainTextRejection(), False, id="correct-link-unexplained-400-stays-default"),
     ],

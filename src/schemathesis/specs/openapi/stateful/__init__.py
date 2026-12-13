@@ -391,6 +391,8 @@ def into_step_input(
                 target,
             )
             _label_invalid_link_parameters(case, plan.overrides)
+            if plan.body is not NOT_SET:
+                label_invalid_link_body(case)
             if plan.merged_body is not NOT_SET:
                 LinkedBody(plan.merged_body).apply(case)
             return StepInput(case=case, transition=transition, applied_parameters=plan.applied_parameters)
@@ -420,7 +422,13 @@ def label_invalid_link_body(case: Case) -> None:
     if meta is None:
         return
     body = case.operation.get_body_for_media_type(case.media_type)
-    if body is None or body.get_validator().is_valid(case.body):
+    if body is None:
+        return
+    try:
+        if body.get_validator().is_valid(case.body):
+            return
+    except jsonschema_rs.ValidationError:
+        # A schema its own draft rejects cannot judge the value.
         return
     meta.link_violations |= {ParameterLocation.BODY}
     _mark_negative(case, meta, ParameterLocation.BODY)
