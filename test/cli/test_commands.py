@@ -505,6 +505,18 @@ def test_schema_without_required_paths(ctx, cli, snapshot_cli, version):
     assert cli.run_openapi_app(app) == snapshot_cli
 
 
+@pytest.mark.parametrize(
+    ("version", "paths"),
+    [("2.0", []), ("3.0.2", 1), ("3.1.0", "a")],
+    ids=["swagger-2.0-list", "openapi-3.0-integer", "openapi-3.1-string"],
+)
+def test_schema_with_non_mapping_paths(ctx, cli, snapshot_cli, version, paths):
+    schema = ctx.openapi.build_schema({}, version=version)
+    schema["paths"] = paths
+    app = ctx.openapi.make_flask_app_from_schema(schema)
+    assert cli.run_openapi_app(app) == snapshot_cli
+
+
 def test_yaml_schema_file_without_version(cli, snapshot_cli, tmp_path):
     schema_path = tmp_path / "schema.yaml"
     schema_path.write_text("paths: {}\n")

@@ -124,7 +124,7 @@ class InferenceState:
             canonicalization_cache={},
             response_resource_cache={},
             nested_fk_cache={},
-            item_collections=naming.item_collections(schema.raw_schema.get("paths") or {}),
+            item_collections=naming.item_collections(schema._get_paths() or {}),
             field_types_cache={},
         )
 
