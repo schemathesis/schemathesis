@@ -30,6 +30,7 @@
 - Internal error on invalid values in `[dictionaries.<name>.parameters]`, such as TOML dates.
 - Error feedback ignoring Fastify type errors like `body/age must be integer`.
 - Invalid VCR cassettes when a response charset or header name contains quotes.
+- `request-timeout = 0` in configuration accepted instead of reported as out of range.
 - Internal error when a `from-operation` dictionary's source operation has an invalid definition or unresolvable `$ref`.
 - Broken reproduction commands in fish for headers and bodies containing backslashes.
 - Internal error or stopped run when a `before_call` hook fails while a `from-operation` dictionary loads.

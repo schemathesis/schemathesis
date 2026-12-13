@@ -198,7 +198,7 @@
     },
     "request-timeout": {
       "type": "number",
-      "minimum": 0
+      "exclusiveMinimum": 0
     },
     "request-retries": {
       "$ref": "#/$defs/RequestRetriesConfig"
@@ -1191,7 +1191,7 @@
         },
         "request-timeout": {
           "type": "number",
-          "minimum": 0
+          "exclusiveMinimum": 0
         },
         "request-retries": {
           "$ref": "#/$defs/RequestRetriesConfig"
@@ -1346,7 +1346,7 @@
         },
         "request-timeout": {
           "type": "number",
-          "minimum": 0
+          "exclusiveMinimum": 0
         },
         "request-retries": {
           "$ref": "#/$defs/RequestRetriesConfig"
