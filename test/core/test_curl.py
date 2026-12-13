@@ -107,6 +107,13 @@ def test_non_utf_8_body(curl):
     curl.assert_valid(command)
 
 
+def test_body_starting_with_at_sign_is_sent_literally(curl):
+    case = schema["/users"]["GET"].Case(body="@etc-passwd", media_type="text/plain")
+    command = case.as_curl_command()
+    assert command == "curl -X GET -H 'Content-Type: text/plain' --data-raw @etc-passwd http://localhost/users"
+    curl.assert_valid(command)
+
+
 def test_json_payload(curl):
     schema = schemathesis.openapi.from_dict(users.crud_asgi().spec)
     case = schema["/users/"]["POST"].Case(body={"foo": 42}, media_type="application/json")
