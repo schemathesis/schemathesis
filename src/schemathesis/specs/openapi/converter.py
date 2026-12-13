@@ -70,7 +70,9 @@ def to_json_schema(
         nullable_keyword=nullable_keyword,
         is_response_schema=is_response_schema,
         update_quantifiers=update_quantifiers,
-        exact_definitions=_exact_definitions(schema) if update_quantifiers else frozenset(),
+        exact_definitions=_exact_definitions(schema)
+        if update_quantifiers and isinstance(schema, dict)
+        else frozenset(),
         upgrade_legacy_exclusive_bounds=upgrade_legacy_exclusive_bounds,
         convert_prefix_items=convert_prefix_items,
         convert_if_then_else=convert_if_then_else,
