@@ -2141,15 +2141,7 @@ def _hashable(value: object) -> object:
 
 def extract_parameter_schema_v3(parameter: Mapping[str, Any]) -> JsonSchema:
     if "schema" in parameter:
-        if not isinstance(parameter["schema"], (dict, bool)):
-            raise InvalidSchema(
-                INVALID_SCHEMA_MESSAGE.format(
-                    location=parameter.get("in", ""),
-                    name=parameter.get("name", "<UNKNOWN>"),
-                    schema=parameter["schema"],
-                ),
-            )
-        return _with_empty_value(parameter["schema"], parameter)
+        return _with_empty_value(_ensure_schema(parameter["schema"], parameter), parameter)
     # https://github.com/OAI/OpenAPI-Specification/blob/master/versions/3.0.3.md#fixed-fields-10
     # > The map MUST only contain one entry.
     try:
@@ -2166,7 +2158,19 @@ def extract_parameter_schema_v3(parameter: Mapping[str, Any]) -> JsonSchema:
         raise InvalidSchema(EMPTY_CONTENT_MESSAGE.format(location=location, name=name))
     media_type, media_type_object = next(iter(content.items()))
     ensure_object(media_type_object, f"Media type `{media_type}` for {location} parameter `{name}`")
-    return _with_empty_value(media_type_object.get("schema", {}), parameter)
+    return _with_empty_value(_ensure_schema(media_type_object.get("schema", {}), parameter), parameter)
+
+
+def _ensure_schema(schema: object, parameter: Mapping[str, Any]) -> JsonSchema:
+    if not isinstance(schema, (dict, bool)):
+        raise InvalidSchema(
+            INVALID_SCHEMA_MESSAGE.format(
+                location=parameter.get("in", ""),
+                name=parameter.get("name", "<UNKNOWN>"),
+                schema=schema,
+            ),
+        )
+    return schema
 
 
 def _with_empty_value(schema: JsonSchema, parameter: Mapping[str, Any]) -> JsonSchema:

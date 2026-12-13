@@ -812,8 +812,12 @@ def test_empty_parameter_content(ctx, version, location):
             {"schema": 5},
             "Can not generate data for query parameter `a`! Its schema should be an object or boolean, got 5",
         ),
+        (
+            {"content": {"application/json": {"schema": None}}},
+            "Can not generate data for query parameter `a`! Its schema should be an object or boolean, got None",
+        ),
     ],
-    ids=["media-type", "schema"],
+    ids=["media-type", "schema", "media-type-schema"],
 )
 def test_non_object_parameter_schema(ctx, parameter, message):
     operation = ctx.openapi.load_operation(
