@@ -96,6 +96,7 @@
 
 ### :racing_car: Performance
 
+- Up to 32% faster generation of objects with undeclared properties.
 - Up to 200x faster `st fuzz` startup on operations where nothing can be negated.
 - Up to 15x faster VCR cassette writing for JSON response bodies.
 

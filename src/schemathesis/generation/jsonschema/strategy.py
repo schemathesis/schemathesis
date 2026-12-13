@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import lru_cache, partial
 from itertools import chain
+from operator import itemgetter
 from typing import TYPE_CHECKING, NamedTuple, TypedDict, TypeGuard, TypeVar, cast
 
 import jsonschema_rs
@@ -1407,7 +1408,8 @@ class _ExtraEntries(st.SearchStrategy):
         super().__init__()
         self.entries = entries
         self.low = low
-        self.collected = st.lists(entries, unique_by=lambda entry: entry[0], min_size=low, max_size=high).map(dict)
+        # Unique by `itemgetter(0)`, so a repeated key is rejected before its value is generated.
+        self.collected = st.lists(entries, unique_by=itemgetter(0), min_size=low, max_size=high).map(dict)
 
     def calc_is_empty(self, recur: Callable[[SearchStrategy], bool]) -> bool:
         # No key can be generated; with a minimum that is an error, otherwise there are no extra keys.
