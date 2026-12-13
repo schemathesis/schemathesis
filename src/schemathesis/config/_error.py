@@ -336,6 +336,8 @@ def _format_no_matching_branch(
         branch_type = branch.get("type")
         if isinstance(branch_type, str):
             branch_phrases = [_TYPE_PHRASES[branch_type]]
+        elif isinstance(branch_type, list):
+            branch_phrases = [_TYPE_PHRASES[name] for name in branch_type]
         else:
             values = branch["enum"] if "enum" in branch else [branch["const"]]
             assert isinstance(values, list)

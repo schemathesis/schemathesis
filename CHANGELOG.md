@@ -24,6 +24,7 @@
 - Crash on zero or negative rate limits, e.g. `--rate-limit=0/s`.
 - False positive `negative_data_rejection` for parameters typed as string and boolean or number with length limits.
 - Error feedback ignoring marshmallow `Unknown field.` rejections.
+- Internal error on invalid values in `[dictionaries.<name>.parameters]`, such as TOML dates.
 - Error feedback ignoring Fastify type errors like `body/age must be integer`.
 - Internal error when a `from-operation` dictionary's source operation has an invalid definition or unresolvable `$ref`.
 - Internal error or stopped run when a `before_call` hook fails while a `from-operation` dictionary loads.
