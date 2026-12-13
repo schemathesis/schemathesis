@@ -372,10 +372,17 @@ def make_api_key_schema(definition: dict[str, Any], *, required: bool, **kwargs:
     return {"name": definition["name"], "required": required, "in": definition["in"], **kwargs}
 
 
+def _declared_security_requirements(schema: Mapping[str, Any], operation: Mapping[str, Any]) -> list[object]:
+    requirements = operation.get("security", schema.get("security", []))
+    if not isinstance(requirements, list):
+        raise InvalidSchema("`security` must be a list of security requirement objects")
+    return requirements
+
+
 def _iter_security_requirements(
     schema: Mapping[str, Any], operation: Mapping[str, Any]
 ) -> Iterator[Mapping[str, list[str]]]:
-    for requirement in operation.get("security", schema.get("security", [])):
+    for requirement in _declared_security_requirements(schema, operation):
         if isinstance(requirement, dict):
             yield requirement
 
@@ -393,10 +400,7 @@ def get_unconditional_security_schemes(schema: Mapping[str, Any], operation: Map
 
 
 def has_optional_auth(schema: Mapping[str, Any], operation: Mapping[str, Any]) -> bool:
-    requirements = operation.get("security", schema.get("security", []))
-    if not isinstance(requirements, list):
-        raise InvalidSchema("`security` must be a list of security requirement objects")
-    return {} in requirements
+    return {} in _declared_security_requirements(schema, operation)
 
 
 def effective_security_requirements(operation: APIOperation, raw_schema: Mapping[str, Any]) -> SecurityRequirements:

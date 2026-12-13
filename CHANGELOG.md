@@ -45,6 +45,7 @@
 - Invalid or altered check failure titles containing quotes or escape characters in VCR cassettes.
 - `RecursionError` during negative data generation for schemas whose `$ref` chain refers back to itself.
 - Unmasked credentials from `requests` auth objects in reproduction commands and reports.
+- Raw traceback for operations or schemas whose `security` is not a list, e.g. `true`.
 - Invalid positive values for `oneOf` or `not` around strings with `pattern` and `maxLength` or `minLength`.
 - Error feedback misreading ASP.NET JSON conversion errors and FluentValidation length ranges.
 

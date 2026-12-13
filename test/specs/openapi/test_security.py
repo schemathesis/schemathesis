@@ -6,6 +6,7 @@ from flask import jsonify, request
 
 import schemathesis
 from schemathesis.config._auth import AuthConfig
+from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.jsonschema.resolver import make_root_resolver
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.examples import generate_many
@@ -220,6 +221,21 @@ def test_without_security_parameters(ctx, with_security_parameters):
 def test_undefined_security_scheme_is_ignored(ctx, version):
     operation = ctx.openapi.load_operation("GET /users", {"security": [{"undefined_scheme": []}]}, version=version)
     assert not list(operation.security.iter_parameters())
+
+
+@pytest.mark.parametrize("version", ["2.0", "3.0.2"])
+@pytest.mark.parametrize("location", ["operation", "top-level"])
+@pytest.mark.parametrize("security", [True, None], ids=["boolean", "null"])
+def test_non_list_security_requirements(ctx, version, location, security):
+    operation = {"responses": {"200": {"description": "OK"}}}
+    kwargs = {}
+    if location == "operation":
+        operation["security"] = security
+    else:
+        kwargs["security"] = security
+    schema = ctx.openapi.load_schema({"/users": {"get": operation}}, version=version, **kwargs)
+    with pytest.raises(InvalidSchema, match="Invalid `security` definition"):
+        schema["/users"]["GET"]
 
 
 def test_invalid_security_requirement_types_are_ignored(ctx):
