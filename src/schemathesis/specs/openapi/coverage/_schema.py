@@ -1863,8 +1863,8 @@ def _generate_oversized_string(ctx: CoverageContext, new_schema: dict[str, Any],
 
 def _not_read_as_valid(ctx: CoverageContext, schema: dict, length_schema: dict[str, Any], value: str) -> str | None:
     """`value`, or another string fitting `length_schema` when a server reads `value` as valid for `schema`."""
-    # Only a declared type besides `string` gives the server another way to read the text.
-    if ctx.location == ParameterLocation.BODY or not isinstance(schema.get("type"), list):
+    # A missing `type` or one besides `string` gives the server another way to read the text.
+    if ctx.location == ParameterLocation.BODY or schema.get("type") == "string":
         return value
     reads_as_valid = _reads_as_valid(ctx, schema)
     if not reads_as_valid(value):
