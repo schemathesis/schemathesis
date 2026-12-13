@@ -1399,6 +1399,89 @@ def test_negative_data_rejection_on_additional_properties_of_object_parameter(ct
     _assert_rejection(case, case.call(), reported=reported)
 
 
+_FILTER_DROPPED = _mutation(OperatorKind.VALUE_VIOLATOR, ("required",), parameter="filter")
+_FILTER_RETYPED = _mutation(OperatorKind.CHANGE_TYPE, ("type",), parameter="filter")
+_FILTER_MEMBER_DROPPED = Mutation(
+    path=("filter",),
+    parameter_location=ParameterLocation.QUERY,
+    schema_pointer="/properties/filter",
+    channel=MutationChannel.SCHEMA,
+    operator=OperatorKind.NEGATE_CONSTRAINTS,
+    keywords=("required",),
+    parameter="a",
+    original_value=None,
+    new_value=None,
+)
+
+
+@pytest.mark.parametrize(
+    ("style", "explode", "required", "mutation", "query", "reported"),
+    [
+        ("form", True, True, _FILTER_DROPPED, {}, True),
+        ("form", True, True, _FILTER_RETYPED, {"filter": ""}, True),
+        ("form", True, True, _FILTER_MEMBER_DROPPED, {"filter": {"b": "x"}}, True),
+        ("form", True, False, _FILTER_MEMBER_DROPPED, {"filter": {"b": "x"}}, False),
+        ("form", False, True, _FILTER_RETYPED, {"filter": ""}, True),
+        ("form", False, True, _FILTER_MEMBER_DROPPED, {"filter": {"b": "x"}}, True),
+        ("form", False, False, _FILTER_MEMBER_DROPPED, {"filter": {"b": "x"}}, True),
+        ("deepObject", True, True, _FILTER_DROPPED, {}, True),
+        ("deepObject", True, True, _FILTER_MEMBER_DROPPED, {"filter": {"b": "x"}}, True),
+    ],
+    ids=[
+        "form-exploded-dropped",
+        "form-exploded-retyped",
+        "form-exploded-member-dropped",
+        "form-exploded-optional-reads-as-absent",
+        "form-retyped",
+        "form-member-dropped",
+        "form-optional-member-dropped",
+        "deep-object-dropped",
+        "deep-object-member-dropped",
+    ],
+)
+def test_negative_data_rejection_on_query_object_without_required_member(
+    ctx, style, explode, required, mutation, query, reported
+):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "parameters": [
+                        {
+                            "name": "filter",
+                            "in": "query",
+                            "required": required,
+                            "style": style,
+                            "explode": explode,
+                            "schema": {
+                                "type": "object",
+                                "properties": {"a": {"type": "integer"}},
+                                "required": ["a"],
+                            },
+                        }
+                    ]
+                }
+            }
+        },
+    )
+
+    # Accepts any query, like a server that does not validate it
+    @app.route("/items")
+    def items():
+        return jsonify({})
+
+    operation = ctx.openapi.load_app_schema(app)["/items"]["GET"]
+    case = operation.Case(
+        _meta=build_metadata(
+            query=GenerationMode.NEGATIVE,
+            generation_modes=[GenerationMode.NEGATIVE],
+            mutations=(mutation,),
+        ),
+        query=operation.get_parameter_serializer("query")(query),
+    )
+    _assert_rejection(case, case.call(), reported=reported)
+
+
 _QUERY_TYPE_MUTATION = _mutation(OperatorKind.CHANGE_TYPE, ("type",), parameter="key")
 _HEADER_KEY_MUTATION = _mutation(
     OperatorKind.NEGATE_CONSTRAINTS, ("minimum",), parameter="X-Key", location=ParameterLocation.HEADER

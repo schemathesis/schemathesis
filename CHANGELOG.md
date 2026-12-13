@@ -78,6 +78,7 @@
 - Raw traceback at load for response schemas with a non-string `$ref` inside `allOf`, e.g. `$ref: 1`.
 - Unmasked credentials from `requests` auth objects in reproduction commands and reports.
 - Raw traceback for operations or schemas whose `security` is not a list, e.g. `true`.
+- Missed `negative_data_rejection` failures for missing or retyped required query objects.
 - Invalid positive values for `oneOf` or `not` around strings with `pattern` and `maxLength` or `minLength`.
 - False positive `negative_data_rejection` for undeclared properties of exploded `form` query objects.
 - Inferred links never passing a whole response body, such as a bare string ID.
