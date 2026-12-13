@@ -83,7 +83,7 @@ from .operations import (
     resolve_path_item,
 )
 from .serialization import _build_urlencoded_serializer
-from .stateful import LinkedBody, collect_transitions, create_state_machine
+from .stateful import LinkedBody, collect_transitions, create_state_machine, label_invalid_link_values
 from .utils import PathTemplate, compile_path_template, parse_spec_version, read_from_wire
 from .validation import validate_documented_response
 
@@ -516,6 +516,10 @@ class OpenApiSchema(BaseSchema):
             operations_by_label=operations_by_label,
             excluded_labels=excluded_labels,
         )
+
+    @override
+    def label_link_values(self, case: Case, overrides: dict[str, Any]) -> None:
+        label_invalid_link_values(case, overrides)
 
     @override
     def iter_schema_warnings(self) -> list[SchemaWarning]:
