@@ -16,6 +16,7 @@ from hypothesis.errors import Flaky, FlakyStrategyDefinition, Unsatisfiable, Uns
 from hypothesis.strategies import one_of, sampled_from
 from urllib3.exceptions import InsecureRequestWarning
 
+from schemathesis.config import ConfigError
 from schemathesis.core.control import SkipTest
 from schemathesis.core.failures import FailureGroup
 from schemathesis.core.result import Ok
@@ -242,7 +243,11 @@ def _run_forever(
         generation_modes_by_label=generation_modes_by_label,
         event_queue=event_queue,
     )
-    plan = build_fuzz_plan(ctx, operations=active_operations)
+    try:
+        plan = build_fuzz_plan(ctx, operations=active_operations)
+    except ConfigError as exc:
+        yield _suite_error(exc)
+        return
     scenario_started = threading.Event()
     threads = [
         threading.Thread(

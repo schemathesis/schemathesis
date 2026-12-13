@@ -15,9 +15,14 @@ from schemathesis.config._diff_base import DiffBase
 from schemathesis.config._env import resolve, resolve_nested
 from schemathesis.config._error import ConfigError
 from schemathesis.config._fuzz import FuzzConfig
-from schemathesis.config._generation import GenerationConfig
+from schemathesis.config._generation import GenerationConfig, validate_max_examples
 from schemathesis.config._health_check import HealthCheck
-from schemathesis.config._operations import OperationConfig, OperationsConfig, parse_request_retries
+from schemathesis.config._operations import (
+    OperationConfig,
+    OperationsConfig,
+    parse_request_retries,
+    validate_request_timeout,
+)
 from schemathesis.config._output import OutputConfig
 from schemathesis.config._parameters import load_parameters
 from schemathesis.config._phases import PhasesConfig
@@ -181,7 +186,7 @@ class ProjectConfig(DiffBase):
         self._rate_limit = rate_limit
         self.max_redirects = max_redirects
         self.max_stream_events = max_stream_events
-        self.request_timeout = request_timeout
+        self.request_timeout = validate_request_timeout(request_timeout, section="root")
         self.request_retries = request_retries
         self.request_cert = request_cert
         self.request_cert_key = request_cert_key
@@ -277,6 +282,7 @@ class ProjectConfig(DiffBase):
         suppress_health_check: list[HealthCheck] | None = None,
         warnings: WarningsConfig | None = None,
     ) -> None:
+        request_timeout = validate_request_timeout(request_timeout, section="root")
         if base_url is not None:
             _validate_base_url(base_url)
             self.base_url = base_url
@@ -574,6 +580,8 @@ class ProjectConfig(DiffBase):
         kwargs: dict[str, Any] = {}
 
         if config.max_examples is not None:
+            # Checked here and not on load, since phases that ignore the limit accept any integer
+            validate_max_examples(config.max_examples)
             kwargs["max_examples"] = config.max_examples
         phases = set(hypothesis.Phase) - {hypothesis.Phase.explain}
         if config.no_shrink:

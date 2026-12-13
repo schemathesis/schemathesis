@@ -332,7 +332,7 @@ class OperationConfig(DiffBase):
         self._rate_limit = rate_limit
         self.max_redirects = max_redirects
         self.max_stream_events = max_stream_events
-        self.request_timeout = request_timeout
+        self.request_timeout = validate_request_timeout(request_timeout, section="[operations]")
         self.request_retries = request_retries
         self.request_cert = request_cert
         self.request_cert_key = request_cert_key
@@ -408,3 +408,11 @@ class OperationConfig(DiffBase):
             phases=PhasesConfig.from_dict(data.get("phases", {}), dictionaries=dictionaries),
             generation=GenerationConfig.from_dict(data.get("generation", {}), dictionaries=dictionaries),
         )._mark_source_keys(data)
+
+
+def validate_request_timeout(value: float | int | None, *, section: str) -> float | int | None:
+    if isinstance(value, (int, float)) and value <= 0:
+        raise ConfigError.from_out_of_range(
+            section=section, name="request-timeout", value=value, predicate="Must be greater than", bound=0
+        )
+    return value

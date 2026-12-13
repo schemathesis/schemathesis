@@ -47,6 +47,10 @@ class ConfigError(SchemathesisError):
         )
 
     @classmethod
+    def from_out_of_range(cls, *, section: str, name: str, value: object, predicate: str, bound: object) -> ConfigError:
+        return cls(_format_range_error(section=section, name=name, value=value, predicate=predicate, bound=bound))
+
+    @classmethod
     def from_invalid_type(cls, *, section: str, name: str, value: object, expected: str) -> ConfigError:
         return cls(
             f"Error in {section} section:\n  Type error:\n\n"
@@ -93,9 +97,14 @@ def _format_bound_error(error: ValidationError, predicate: str) -> str:
     assert error.instance_path
     section = path_to_section_name(error.instance_path[:-1])
     prop_name = error.instance_path[-1]
+    return _format_range_error(
+        section=section, name=str(prop_name), value=error.instance, predicate=predicate, bound=error.kind.value
+    )
+
+
+def _format_range_error(*, section: str, name: str, value: object, predicate: str, bound: object) -> str:
     return (
-        f"Error in {section} section:\n  Value out of range:\n\n"
-        f"  - '{prop_name}' -> {predicate} {error.kind.value}, but got {error.instance}."
+        f"Error in {section} section:\n  Value out of range:\n\n  - '{name}' -> {predicate} {bound}, but got {value}."
     )
 
 

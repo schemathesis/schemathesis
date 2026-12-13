@@ -160,17 +160,16 @@ class GenerationConfig(DiffBase):
         unique_inputs: bool | None = None,
         exclude_header_characters: str | None = None,
     ) -> None:
+        # Validate everything before the first assignment, so a rejected update changes nothing
         if modes is not None:
-            self.modes = [_to_generation_mode(mode) for mode in modes]
-            self._mark_source_keys(("modes",))
-        if max_examples is not None:
-            if not isinstance(max_examples, int) or isinstance(max_examples, bool):
-                raise ConfigError.from_invalid_type(
-                    section="[generation]", name="max-examples", value=max_examples, expected="an integer"
-                )
-            self.max_examples = max_examples
-            self._mark_source_keys(("max_examples",))
+            modes = [_to_generation_mode(mode) for mode in modes]
+        if max_examples is not None and (not isinstance(max_examples, int) or isinstance(max_examples, bool)):
+            raise ConfigError.from_invalid_type(
+                section="[generation]", name="max-examples", value=max_examples, expected="an integer"
+            )
         self._apply(
+            modes=modes,
+            max_examples=max_examples,
             no_shrink=no_shrink,
             deterministic=deterministic,
             allow_x00=allow_x00,
@@ -196,6 +195,13 @@ class GenerationConfig(DiffBase):
             merged_dictionaries.update(config.dictionaries)
         merged.dictionaries = merged_dictionaries
         return merged
+
+
+def validate_max_examples(value: int) -> None:
+    if isinstance(value, (int, float)) and value < 1:
+        raise ConfigError.from_out_of_range(
+            section="[generation]", name="max-examples", value=value, predicate="Must be at least", bound=1
+        )
 
 
 def _to_generation_mode(value: GenerationMode | str) -> GenerationMode:

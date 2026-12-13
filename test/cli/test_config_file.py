@@ -481,3 +481,109 @@ def test_request_timeout_from_cli_overrides_config(cli, ctx):
     )
 
     assert "Read timed out after 0.01 seconds" in result.stdout, result.stdout
+
+
+@pytest.fixture
+def pets_app(ctx):
+    example = {"name": "q", "in": "query", "schema": {"type": "string"}, "example": "known"}
+    ok = {"200": {"description": "OK"}}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/cats": {
+                "get": {
+                    "parameters": [example],
+                    "responses": {"200": {"description": "OK", "links": {"dogs": {"operationId": "listDogs"}}}},
+                }
+            },
+            "/dogs": {"get": {"operationId": "listDogs", "parameters": [example], "responses": ok}},
+        }
+    )
+    app.add_url_rule("/cats", "cats", lambda: jsonify([]))
+    app.add_url_rule("/dogs", "dogs", lambda: jsonify([]))
+    return app
+
+
+def max_examples(value, phase=None):
+    generation = {"generation": {"max-examples": value}}
+    return generation if phase is None else {"phases": {phase: generation}}
+
+
+@pytest.mark.parametrize("value", [0, -5, 25])
+@pytest.mark.parametrize(
+    "scope",
+    [
+        lambda value: max_examples(value, "examples"),
+        max_examples,
+        lambda value: max_examples(value, "fuzzing"),
+        lambda value: {"operations": [{"include-path": "/cats", **max_examples(value)}]},
+        lambda value: {"operations": [{"include-path": "/cats", **max_examples(value, "examples")}]},
+    ],
+    ids=["examples", "generation", "disabled-phase", "operation", "operation-examples"],
+)
+def test_examples_phase_ignores_max_examples(cli, pets_app, scope, value):
+    result = cli.run_openapi_app(pets_app, "--phases=examples", "--mode=positive", config=scope(value))
+    assert result.exit_code == 0, result.stdout
+    assert "2 generated, 2 passed" in result.stdout
+
+
+@pytest.mark.parametrize("phase", ["fuzzing", "stateful"])
+@pytest.mark.parametrize("value", [0, -1])
+def test_non_positive_max_examples_is_a_configuration_error(cli, pets_app, phase, value):
+    result = cli.run_openapi_app(pets_app, f"--phases={phase}", config=max_examples(value))
+    assert result.exit_code == 1, result.stdout
+    assert "Configuration Error" in result.stdout
+    assert f"'max-examples' -> Must be at least 1, but got {value}." in result.stdout
+    assert "No test cases were generated" in result.stdout
+    assert "Traceback" not in result.stdout
+
+
+def test_non_positive_max_examples_in_fuzz_command(cli, pets_app, app_runner):
+    result = cli.main("fuzz", app_runner.openapi_url(pets_app), "--max-time=1", config=max_examples(0))
+    assert result.exit_code == 2, result.stdout
+    assert "'max-examples' -> Must be at least 1, but got 0." in result.stdout
+    assert "Traceback" not in result.stdout
+
+
+def test_non_positive_max_examples_keeps_phases_that_ignore_it(cli, pets_app):
+    result = cli.run_openapi_app(pets_app, "--phases=examples,fuzzing", "--mode=positive", config=max_examples(0))
+    assert result.exit_code == 1, result.stdout
+    assert "2 generated, 2 passed" in result.stdout
+    assert "'max-examples' -> Must be at least 1, but got 0." in result.stdout
+    assert "Traceback" not in result.stdout
+
+
+def test_non_positive_max_examples_affects_only_its_operation(cli, pets_app):
+    config = {**max_examples(2), "operations": [{"include-path": "/cats", **max_examples(0)}]}
+    result = cli.run_openapi_app(pets_app, "--phases=fuzzing", "--mode=positive", config=config)
+    assert result.exit_code == 1, result.stdout
+    assert "1 passed" in result.stdout
+    assert "Configuration Error: 1" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {**max_examples(0), **max_examples(2, "fuzzing")},
+        {**max_examples(0), "operations": [{"include-path-regex": "cats|dogs", **max_examples(2)}]},
+        {**max_examples(2), **max_examples(0, "examples")},
+    ],
+    ids=["phase", "operation", "examples"],
+)
+def test_effective_positive_max_examples_in_fuzzing(cli, pets_app, config):
+    result = cli.run_openapi_app(pets_app, "--phases=fuzzing", "--mode=positive", config=config)
+    assert result.exit_code == 0, result.stdout
+    assert "4 generated, 4 passed" in result.stdout
+
+
+def test_zero_request_timeout_in_config(cli, pets_app):
+    result = cli.run_openapi_app(pets_app, config={"request-timeout": 0})
+    assert result.exit_code == 2
+    assert "The loaded configuration is incorrect" in result.stdout
+    assert "'request-timeout' -> Must be greater than 0, but got 0." in result.stdout
+
+
+@pytest.mark.parametrize("option", ["--max-examples", "--request-timeout"])
+def test_non_positive_limits_from_cli(cli, pets_app, option):
+    result = cli.run_openapi_app(pets_app, f"{option}=0")
+    assert result.exit_code == 2
+    assert f"Invalid value for '{option}'" in result.stderr

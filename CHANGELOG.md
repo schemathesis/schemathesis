@@ -21,6 +21,8 @@
 
 ### :bug: Fixed
 
+- Unclear errors in fuzzing and stateful phases and a crash in `st fuzz` on non-positive `generation.max-examples` in configuration.
+- Zero `request-timeout` in configuration being accepted, unlike `--request-timeout=0`.
 - `HTTP/` prefix in `http_version` of `httpx` and `httpx2` responses, doubled in HAR reports.
 - Crash on zero or negative rate limits, e.g. `--rate-limit=0/s`.
 - False positive `negative_data_rejection` for parameters typed as string and boolean or number with length limits.
