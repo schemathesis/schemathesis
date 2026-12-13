@@ -4,16 +4,17 @@
 
 ### :rocket: Added
 
-- Error feedback from serde, `validator` and `garde` errors in axum and actix-web APIs.
-- Error feedback from kin-openapi request validation errors, as sent by oapi-codegen middlewares.
-- Coverage phase probes for server errors on an `Accept` header naming a media type the operation does not produce.
-- Instances of class-based checks in `call_and_validate` and `validate_response`, e.g. `checks=[MyCheck(limit=5)]`.
-- Error feedback from Ecto changeset and dry-validation messages.
-- Error feedback from zod 4 validation errors, including Hono's `zValidator` responses.
-- `label` argument for `ctx.send`, naming the request in failure output.
-- Internal error files with environment details and traceback for bug reports.
 - Configuration in `pyproject.toml` under `[tool.schemathesis]`.
-- Error feedback from Go `encoding/json` decoding errors and Echo's `message` envelope.
+- Instances of class-based checks in `call_and_validate` and `validate_response`, e.g. `checks=[MyCheck(limit=5)]`.
+- `label` argument for `ctx.send`, naming the request in failure output.
+- Coverage phase probes for server errors on an `Accept` header naming a media type the operation does not produce.
+- Internal error files with environment details and traceback for bug reports.
+- Error feedback from more frameworks and validators:
+  - serde, `validator` and `garde` errors in axum and actix-web APIs.
+  - kin-openapi request validation errors, as sent by oapi-codegen middlewares.
+  - Go `encoding/json` decoding errors and Echo's `message` envelope.
+  - zod 4 validation errors, including Hono's `zValidator` responses.
+  - Ecto changeset and dry-validation messages.
 
 ### :wrench: Changed
 
@@ -21,89 +22,92 @@
 
 ### :bug: Fixed
 
-- `HTTP/` prefix in `http_version` of `httpx` and `httpx2` responses, doubled in HAR reports.
-- Crash on zero or negative rate limits, e.g. `--rate-limit=0/s`.
-- Crash in WSGI tests on cookies set to `None`.
-- Raw traceback on schemas whose `paths` is not an object, e.g. `paths: []`.
-- Fuzzing-phase negative cases for exploded query objects with nested members that a server reads as valid.
-- False positive `negative_data_rejection` for parameters typed as string and boolean or number with length limits.
-- False positive `negative_data_rejection` in the coverage phase for parameters with length limits and no `type`.
-- Reproduction commands sending a file instead of request bodies starting with `@`.
-- Error feedback ignoring marshmallow `Unknown field.` rejections.
-- Internal error on invalid values in `[dictionaries.<name>.parameters]`, such as TOML dates.
-- Error feedback ignoring Fastify type errors like `body/age must be integer`.
-- Invalid VCR cassettes when a response charset or header name contains quotes.
-- Objects and nested arrays in query parameters sent as their keys or Python text.
-- `request-timeout = 0` in configuration accepted instead of reported as out of range.
-- False positive `positive_data_acceptance` when a link fills a parameter with a value its schema rejects.
-- Internal error when a `from-operation` dictionary's source operation has an invalid definition or unresolvable `$ref`.
-- Broken reproduction commands in fish for headers and bodies containing backslashes.
-- Internal error or stopped run when a `before_call` hook fails while a `from-operation` dictionary loads.
-- Raw traceback or unsatisfiable generation for parameters with a non-string `name`, e.g. `true`.
-- Internal error during cache replay for operations with an invalid definition or unresolvable `$ref`.
-- Raw traceback at load for response schemas with malformed `properties` or `type`.
-- Raw traceback at load for malformed properties in response `allOf` branches, e.g. `null`.
-- Crash in `st fuzz` and unclear errors on `generation.max-examples` below 1 in configuration.
-- False schema error for `uniqueItems` arrays whose `prefixItems` already meet `contains`.
-- `Unsupported type: 'Binary'` error for `format: binary` with `not`, e.g. negative numeric path parameters.
-- `Cannot generate an array with N demanded elements` error for unsatisfiable `uniqueItems` with `minContains`.
-- Malformed XML request bodies when namespace URIs contain ampersands.
-- Runtime error for recursive arrays with `maxItems` whose `items` no value can satisfy.
-- False positive `negative_data_rejection` in the coverage phase for integer `enum` or `const` with whole floats.
-- Internal error during stateful link inference caused by an unresolvable `$ref` in a response schema.
-- False "invalid link definitions" error for embedded `{$response.body}` or `{$request.body}` expressions.
-- Missing responses and reproduction commands for `ctx.send` requests in failure output, e.g. from `call_and_validate`.
-- `workers` written as a float, e.g. `2.0`, silently replaced by the automatic count.
-- False positive `positive_data_acceptance` when a link with `merge_body: false` provides a body the schema rejects.
-- Missing repeated header values in HAR reports.
-- Multipart field names with `\` reaching the server altered or without a name.
-- Fuzzing-phase negative cases for array and object parameters that a server reads as valid.
-- Spurious `Failed to generate test cases` error for some arrays combining `prefixItems` or `items` with `contains`.
-- False positive `negative_data_rejection` in fuzzing for `multipleOf`, `minimum` and `maximum` beyond 2^53.
-- Coverage-phase internal error for Open API 3.0 unknown keywords holding `allOf`, `anyOf` or `oneOf` data.
-- Coverage-phase internal error for `multipleOf` with `minimum` or `maximum` at the largest float.
-- Coverage-phase `format` and `pattern` negative cases sending parameter text a server reads as valid.
-- Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
-- Missed `negative_data_rejection` failures for empty or malformed array and object headers and cookies.
-- Cookie values, including array and object items, with `;`, spaces or quotes sent unencoded.
-- Coverage-phase negative cases for parameters with `not` sending text the server reads as valid.
-- Unmasked form and multipart request body fields like `password` in reproduction commands.
-- Raw traceback for parameters whose `content` media type has a non-object `schema`, e.g. `null`.
-- Internal error for form body properties whose `anyOf` or `oneOf` branches are all `type: null`.
-- Malformed or empty JUnit XML reports when an operation path contains characters that XML does not allow.
-- Open API links rejected as invalid when a qualified parameter name contains dots, e.g. `query.filter.name`.
-- Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.
-- Spurious `Failed to generate test cases` error for some `allOf` schemas combining a `$ref` with conditionals or `oneOf`.
-- Invalid coverage phase values for objects requiring a property whose schema is `not: {}`.
-- Raw traceback at load for operations or links with a non-string `operationId`.
-- `st replay` not re-running class-based custom checks, reporting them as unavailable.
-- False positive `positive_data_acceptance` in `st fuzz` when a link provides values the schema rejects.
-- Link values with a literal `#` truncated or rejected as invalid link definitions.
-- Raw traceback for `request-retries` written as a float, e.g. `2.0`.
-- False positive `negative_data_rejection` in the coverage phase for numeric bounds and `multipleOf` beyond 2^53.
+#### Schema loading
+
+- Raw traceback at load for malformed documents: `paths` not an object, non-string `operationId`, `security` not a list.
 - Raw traceback on malformed security schemes, e.g. `null` or a non-string `in` or `scheme`.
-- Invalid or altered check failure titles containing quotes or escape characters in VCR cassettes.
-- Internal error in stateful testing for path items whose `parameters` is not a list.
+- Raw traceback at load for malformed response schemas: `properties`, `type`, `allOf` branches, non-string `$ref`.
+- Raw traceback for parameters whose `content` media type has a non-object `schema`, e.g. `null`.
+- Raw traceback or unsatisfiable generation for parameters with a non-string `name`, e.g. `true`.
+
+#### Negative testing
+
+- False positive `negative_data_rejection` for array, object and exploded query object parameters a server reads as valid.
+- False positive `negative_data_rejection` for coverage-phase `format`, `pattern` and `not` values a server reads as valid.
+- False positive `negative_data_rejection` for parameters with length limits and no `type`, or a string union `type`.
+- False positive `negative_data_rejection` for integer `enum` or `const` with whole floats.
+- False positive `negative_data_rejection` for `multipleOf`, `minimum` and `maximum` beyond 2^53.
+- Missed `negative_data_rejection` failures for missing, empty or malformed array and object headers and cookies.
+- Missed `negative_data_rejection` failures for missing or retyped required query objects and invalid `form` or `deepObject` members.
 - `RecursionError` during negative data generation for schemas whose `$ref` chain refers back to itself.
-- Raw traceback at load for response schemas with a non-string `$ref` inside `allOf`, e.g. `$ref: 1`.
-- Unmasked credentials from `requests` auth objects in reproduction commands and reports.
-- Raw traceback for operations or schemas whose `security` is not a list, e.g. `true`.
-- Missed `negative_data_rejection` failures for missing or retyped required query objects.
+- `Unsupported type: 'Binary'` error for `format: binary` with `not`, e.g. negative numeric path parameters.
+
+#### Data generation
+
+- Spurious `Failed to generate test cases` error for some arrays with `contains` and `allOf` schemas with a `$ref`.
+- `Cannot generate an array with N demanded elements` error for unsatisfiable `uniqueItems` with `minContains`.
+- False schema error for `uniqueItems` arrays whose `prefixItems` already meet `contains`.
+- Runtime error for recursive arrays with `maxItems` whose `items` no value can satisfy.
 - Invalid positive values for `oneOf` or `not` around strings with `pattern` and `maxLength` or `minLength`.
-- False positive `negative_data_rejection` for undeclared properties of exploded `form` query objects.
+- Internal error for form body properties whose `anyOf` or `oneOf` branches are all `type: null`.
+
+#### Coverage phase
+
+- Internal error for Open API 3.0 unknown keywords holding `allOf`, `anyOf` or `oneOf` data.
+- Internal error for `multipleOf` with `minimum` or `maximum` at the largest float.
+- Invalid values for objects requiring a property whose schema is `not: {}`.
+- Invalid positive arrays for `contains` with `maxContains` and a `$ref` inside `contains`.
+
+#### Request serialization
+
+- Objects and nested arrays in query parameters sent as their keys or Python text.
+- Cookie values, including array and object items, with `;`, spaces or quotes sent unencoded.
+- Multipart field names with `\` reaching the server altered or without a name.
+- Malformed XML request bodies when namespace URIs contain ampersands.
+- Crash in WSGI tests on cookies set to `None`.
+
+#### Links and stateful testing
+
+- False positive `positive_data_acceptance` when a link provides a parameter or body the schema rejects.
+- Open API links rejected as invalid for embedded `{$response.body}` expressions, a literal `#` or dotted names like `query.filter.name`.
 - Inferred links never passing a whole response body, such as a bare string ID.
-- Invalid positive coverage arrays for `contains` with `maxContains` and a `$ref` inside `contains`.
-- Missed `negative_data_rejection` failures for invalid members of `form` or `deepObject` query objects.
-- Error feedback misreading ASP.NET JSON conversion errors and FluentValidation length ranges.
-- Missed `negative_data_rejection` failures for missing required array or object headers and cookies.
+- Internal error during stateful link inference caused by an unresolvable `$ref` in a response schema.
+- Internal error in stateful testing for path items whose `parameters` is not a list.
+
+#### Responses, reports and reproduction commands
+
+- Repeated headers like `Set-Cookie` merged in `httpx` and `httpx2` responses or missing from HAR reports.
+- `HTTP/` prefix in `http_version` of `httpx` and `httpx2` responses, doubled in HAR reports.
+- Invalid VCR cassettes for quotes in response charsets, header names or check failure titles.
+- Malformed or empty JUnit XML reports when an operation path contains characters that XML does not allow.
+- Missing responses and reproduction commands for `ctx.send` requests in failure output, e.g. from `call_and_validate`.
+- Reproduction commands sending a file instead of request bodies starting with `@`.
+- Broken reproduction commands in fish for headers and bodies containing backslashes.
+- Unmasked form and multipart fields like `password` and `requests` auth credentials in reproduction commands and reports.
+
+#### Error feedback
+
+- Ignored marshmallow `Unknown field.` rejections and Fastify type errors like `body/age must be integer`.
+- Misplaced django-ninja body fields and ignored Pydantic email errors.
+- Misread ASP.NET JSON conversion errors and FluentValidation length ranges.
+
+#### CLI and configuration
+
+- Crash on zero or negative rate limits, e.g. `--rate-limit=0/s`.
+- Out-of-range or float values like `request-timeout = 0`, `workers = 2.0` or `request-retries = 2.0` accepted or crashing.
+- Crash in `st fuzz` and unclear errors on `generation.max-examples` below 1 in configuration.
+- Internal error on invalid values in `[dictionaries.<name>.parameters]`, such as TOML dates.
+- Internal error or stopped run for `from-operation` dictionaries with an invalid source operation or failing `before_call` hook.
+- Internal error during cache replay for operations with an invalid definition or unresolvable `$ref`.
+- `st replay` not re-running class-based custom checks, reporting them as unavailable.
 
 ### :racing_car: Performance
 
-- Up to 32% faster generation of objects with undeclared properties.
 - Up to 2x faster negative data generation on schemas with operations where nothing can be negated.
-- Up to 15x faster VCR cassette writing for JSON response bodies.
 - Up to 30% faster negative data generation on schemas with `nullable: false` parameters.
+- Up to 32% faster generation of objects with undeclared properties.
 - Up to 27% faster generation of free-form values, such as `additionalProperties: true`.
+- Up to 15x faster VCR cassette writing for JSON response bodies.
 
 ## [4.35.3](https://github.com/schemathesis/schemathesis/compare/v4.35.2...v4.35.3) - 2026-12-09
 
