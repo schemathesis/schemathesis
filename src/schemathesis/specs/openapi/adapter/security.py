@@ -351,16 +351,22 @@ def iter_bearer_token_parameters(operation: APIOperation) -> Iterator[SecurityPa
 
 def _security_parameter(definition: dict[str, Any], scheme_type: str) -> SecurityParameter:
     definition[ORIGINAL_SECURITY_TYPE_KEY] = scheme_type
+    location = definition["in"]
     return SecurityParameter(
         name=definition["name"],
-        location=_IN_TO_CREDENTIAL_LOCATION.get(definition["in"], ParameterLocation.UNKNOWN),
+        location=_IN_TO_CREDENTIAL_LOCATION.get(location, ParameterLocation.UNKNOWN)
+        if isinstance(location, str)
+        else ParameterLocation.UNKNOWN,
         scheme_type=scheme_type,
         definition=definition,
     )
 
 
 def make_auth_header_schema(definition: dict[str, Any]) -> dict[str, str]:
-    schema = definition.get("scheme", "basic").lower()
+    schema = definition.get("scheme", "basic")
+    if not isinstance(schema, str):
+        schema = "basic"
+    schema = schema.lower()
     return {"type": "string", "format": f"_{schema}_auth"}
 
 
@@ -427,8 +433,10 @@ def has_effective_optional_auth(operation: APIOperation, raw_schema: Mapping[str
 
 def extract_security_definitions_v2(schema: Mapping[str, Any], resolver: Resolver) -> Mapping[str, Any]:
     definitions = schema.get("securityDefinitions", {})
-    # Swagger 2.0 schemas are not validated; a `securityDefinitions` that is not an object defines nothing
-    return definitions if isinstance(definitions, Mapping) else {}
+    # Swagger 2.0 schemas are not validated; a `securityDefinitions` or definition that is not an object defines nothing
+    if not isinstance(definitions, Mapping):
+        return {}
+    return {key: definition for key, definition in definitions.items() if isinstance(definition, Mapping)}
 
 
 def extract_security_definitions_v3(schema: Mapping[str, Any], resolver: Resolver) -> Mapping[str, Any]:
@@ -437,7 +445,11 @@ def extract_security_definitions_v3(schema: Mapping[str, Any], resolver: Resolve
     security_schemes = components.get("securitySchemes", {})
     ensure_object(security_schemes, "`components.securitySchemes`")
     resolver, security_schemes = maybe_resolve_with_resolver(security_schemes, resolver)
-    return {key: maybe_resolve_with_resolver(value, resolver)[1] for key, value in security_schemes.items()}
+    definitions = {}
+    for key, value in security_schemes.items():
+        ensure_object(value, f"`components.securitySchemes.{key}`")
+        definitions[key] = maybe_resolve_with_resolver(value, resolver)[1]
+    return definitions
 
 
 class SecuritySchemes(Mapping[str, Mapping[str, Any]]):

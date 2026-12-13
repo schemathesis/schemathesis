@@ -53,6 +53,7 @@
 - `st replay` not re-running class-based custom checks, reporting them as unavailable.
 - Link values with a literal `#` truncated or rejected as invalid link definitions.
 - False positive `negative_data_rejection` in the coverage phase for numeric bounds and `multipleOf` beyond 2^53.
+- Raw traceback on malformed security schemes, e.g. `null` or a non-string `in` or `scheme`.
 - Invalid or altered check failure titles containing quotes or escape characters in VCR cassettes.
 - `RecursionError` during negative data generation for schemas whose `$ref` chain refers back to itself.
 - Raw traceback at load for response schemas with a non-string `$ref` inside `allOf`, e.g. `$ref: 1`.

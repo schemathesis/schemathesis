@@ -1484,8 +1484,11 @@ class OpenApiParameter(OpenApiComponent):
 
     @property
     def location(self) -> ParameterLocation:
+        location = self.definition.get("in")
+        if not isinstance(location, str):
+            return ParameterLocation.UNKNOWN
         # A dict lookup is faster than `ParameterLocation(value)`
-        return _IN_TO_LOCATION.get(self.definition.get("in"), ParameterLocation.UNKNOWN)
+        return _IN_TO_LOCATION.get(location, ParameterLocation.UNKNOWN)
 
     @property
     def wire_bounds(self) -> dict[str, int]:
