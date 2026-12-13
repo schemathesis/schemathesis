@@ -147,7 +147,9 @@ def _render(test_cases: list[_TestCase]) -> str:
         suites, "testsuite", {"name": "schemathesis", "hostname": platform.node(), **counts, "time": time}
     )
     for case in test_cases:
-        element = ElementTree.SubElement(suite, "testcase", {"name": case.name, "time": f"{case.elapsed_sec:.6f}"})
+        element = ElementTree.SubElement(
+            suite, "testcase", {"name": _escape_illegal_characters(case.name), "time": f"{case.elapsed_sec:.6f}"}
+        )
         _append_outcomes(element, "failure", case.failures)
         _append_outcomes(element, "error", case.errors)
         _append_outcomes(element, "skipped", case.skipped)
