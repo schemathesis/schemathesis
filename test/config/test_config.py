@@ -195,6 +195,10 @@ CONFIGS = {
     "common.incorrect-health-check": """
         suppress-health-check = ["wrong value", "data_too_large"]
     """,
+    "common.incorrect-max-examples-zero": """
+        [generation]
+        max-examples = 0
+    """,
     "common.incorrect-origin-with-base-url": """
         base-url = "https://api.example.com/api"
         origin = "https://api.example.com"
