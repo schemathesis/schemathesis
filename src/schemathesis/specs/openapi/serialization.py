@@ -59,7 +59,7 @@ def _compose(functions: list[Callable | None]) -> Callable | None:
 
 
 def name_as_written(name: object) -> str:
-    """A parameter name in its JSON spelling, as the document writes it."""
+    """A parameter name as the document writes it, in JSON."""
     # YAML 1.1 turns `on` into `true` and numeric names into numbers
     if not isinstance(name, str):
         return jsonschema_rs.canonical.json.to_string(name)

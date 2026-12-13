@@ -21,11 +21,12 @@ class Alphabet:
     codec: str | None = "utf-8"
     max_codepoint: int | None = None
     exclude_characters: str = ""
-    # Whether a drawn string may open or close with whitespace; header values cannot. Applied as a filter on each leaf.
+    # Whether a generated string may start or end with whitespace; header values cannot. Applied as a filter on each
+    # string strategy.
     allow_surrounding_whitespace: bool = True
-    # Shortest name a drawn key may carry; header names cannot be empty.
+    # Minimum length of a generated key; header names cannot be empty.
     min_name_length: int = 0
-    # Characters a drawn key may carry, where a key answers to a narrower grammar than a value.
+    # Characters allowed in generated keys, when keys have stricter rules than values.
     name_characters: str | None = None
 
     def as_strategy(self) -> SearchStrategy[str]:
@@ -61,11 +62,11 @@ def _characters(
 
 @dataclass(frozen=True, slots=True)
 class FormatLengths:
-    """What the caller knows about the lengths one format generator reaches."""
+    """The lengths one format generator can produce."""
 
     shortest: int
     longest: int
-    # Values inside a narrower window, where the generator can be pointed at one.
+    # A generator limited to a length range, when the format supports it.
     within: Callable[[int, float], SearchStrategy[str] | None] | None = None
 
 
@@ -73,7 +74,7 @@ class FormatLengths:
 class StrategyContext:
     """Shared configuration threaded through `from_schema`."""
 
-    # The document `#` names; it is not one of its own definitions.
+    # The whole document, which `#` refers to.
     root: jsonschema_rs.CanonicalSchema
     alphabet: Alphabet = field(default_factory=Alphabet)
     # Values for `format`, by name. Names absent here are annotations and do not constrain generation.
@@ -81,20 +82,20 @@ class StrategyContext:
     # What each generator above reaches, where the caller knows it.
     format_lengths: dict[str, FormatLengths] = field(default_factory=dict)
     cache: dict[jsonschema_rs.CanonicalSchema, _Node] = field(default_factory=dict)
-    # Placeholders for the pointer targets being built, by URI.
+    # Placeholders for `$ref` targets being built, by URI.
     pending: dict[str, SearchStrategy] = field(default_factory=dict)
-    # Whether a pointer led back into a value still being built.
+    # Whether a `$ref` pointed back to a schema still being built.
     cyclic: bool = False
-    # Pointer targets followed while folding an `allOf`, so a cyclic one stops unrolling.
-    following: set[str] = field(default_factory=set)
-    # Placeholders for the `allOf` intersections being built, so one met again stops there.
-    folding: dict[jsonschema_rs.CanonicalSchema, SearchStrategy] = field(default_factory=dict)
-    # Schemas whose complement is being built, so a bar reaching back is spotted.
-    complementing: set[jsonschema_rs.CanonicalSchema] = field(default_factory=set)
-    # Whether an integer may be drawn spelled as a float, which only a JSON carrier keeps apart.
+    # `$ref` targets resolved while merging an `allOf`, so a recursive one is not expanded again.
+    followed_refs: set[str] = field(default_factory=set)
+    # Placeholders for merged `allOf` schemas being built, so reaching one again stops there.
+    merging: dict[jsonschema_rs.CanonicalSchema, SearchStrategy] = field(default_factory=dict)
+    # Schemas under `not` whose negation is being built, so a `not` that reaches itself again is detected.
+    negating: set[jsonschema_rs.CanonicalSchema] = field(default_factory=set)
+    # Whether integers may be generated as whole floats like `2.0`; only JSON keeps `2` and `2.0` apart.
     whole_floats: bool = False
 
     @property
     def building_cycle(self) -> bool:
-        """Whether a placeholder stands for something still being built, which `is_empty` would force too early."""
-        return bool(self.pending or self.folding)
+        """Whether a placeholder stands for a strategy still being built, so `is_empty` must not be called yet."""
+        return bool(self.pending or self.merging)

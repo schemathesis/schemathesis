@@ -1155,7 +1155,7 @@ def test_non_string_parameter_name(ctx, version, location, container):
 
 
 @pytest.mark.parametrize(
-    ("version", "name", "location", "container", "spelled"),
+    ("version", "name", "location", "container", "written"),
     [
         ("3.0.2", True, "header", "headers", "true"),
         ("3.0.2", [], "header", "headers", "[]"),
@@ -1164,7 +1164,7 @@ def test_non_string_parameter_name(ctx, version, location, container):
     ],
     ids=["header-true", "header-list", "swagger-2.0-header-true", "swagger-2.0-query-list"],
 )
-def test_non_string_parameter_name_with_array_value(ctx, version, name, location, container, spelled):
+def test_non_string_parameter_name_with_array_value(ctx, version, name, location, container, written):
     items = {"type": "integer", "enum": [1]}
     if version == "2.0":
         parameter = {
@@ -1185,7 +1185,7 @@ def test_non_string_parameter_name_with_array_value(ctx, version, name, location
 
     @run_given(case=operation.as_strategy(), max_examples=1)
     def test(case):
-        assert getattr(case, container)[spelled] in ("1,1", "1|1")
+        assert getattr(case, container)[written] in ("1,1", "1|1")
 
 
 @pytest.mark.parametrize("location", ["query", "body"])
