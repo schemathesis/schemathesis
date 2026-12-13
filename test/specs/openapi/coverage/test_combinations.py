@@ -4347,8 +4347,20 @@ def test_positive_flipped_from_not_is_judged_by_the_operation_draft(pctx):
         {"type": "number", "exclusiveMinimum": 1e30, "multipleOf": 0.5},
         {"type": "number", "exclusiveMaximum": -1e30, "multipleOf": 0.3},
         {"type": "number", "minimum": 2**60, "maximum": 2**61, "multipleOf": 1 / 3},
+        {"type": "number", "maximum": -1.7976931348623157e308, "multipleOf": 0.5},
+        {"type": "number", "minimum": 1.7976931348623157e308, "multipleOf": 0.5},
+        {"type": "number", "maximum": -1.7976931348623157e308, "multipleOf": 0.1},
     ],
-    ids=["maximum", "minimum", "exclusive-minimum-half-step", "exclusive-maximum-decimal-step", "no-float-nearby"],
+    ids=[
+        "maximum",
+        "minimum",
+        "exclusive-minimum-half-step",
+        "exclusive-maximum-decimal-step",
+        "no-float-nearby",
+        "maximum-at-largest-float",
+        "minimum-at-largest-float",
+        "maximum-at-largest-float-decimal-step",
+    ],
 )
 def test_positive_number_multiples_past_decimal_precision(ctx_factory, schema):
     ctx = ctx_factory(validator_cls=jsonschema_rs.Draft202012Validator, generation_modes=[GenerationMode.POSITIVE])

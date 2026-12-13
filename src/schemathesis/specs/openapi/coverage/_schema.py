@@ -3415,7 +3415,10 @@ def _spelled_multiple(candidate: Fraction, step: Fraction, *, going_up: bool) ->
             return None if isinstance(number, float) else number
         if json_number(number) == candidate:
             return number
-        edge = json_number(nextafter(number, inf if going_up else -inf))
+        next_float = nextafter(number, inf if going_up else -inf)
+        if isinf(next_float):
+            return None
+        edge = json_number(next_float)
         quotient, remainder = divmod(edge, step)
         candidate = edge if remainder == 0 else step * (quotient + 1 if going_up else quotient)
     return integer_candidate
