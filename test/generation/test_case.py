@@ -906,7 +906,14 @@ def test_call_percent_encodes_unsafe_cookie_values(ctx, echo_app, transport):
     else:
         schema = schemathesis.openapi.from_wsgi("/openapi.json", echo_app)
     case = schema["/users"]["GET"].Case(
-        cookies={"ascii": "a%b", "wide": "k,╯°□°%", "delimiter": "x; admin=1", "space": "a b%", "items": "1,2"}
+        cookies={
+            "ascii": "a%b",
+            "wide": "k,╯°□°%",
+            "delimiter": "x; admin=1",
+            "space": "a b%",
+            "items": "1,2",
+            "absent": None,
+        }
     )
     assert case.call().json()["cookies"] == {
         "ascii": "a%b",
@@ -914,6 +921,7 @@ def test_call_percent_encodes_unsafe_cookie_values(ctx, echo_app, transport):
         "delimiter": "x%3B%20admin=1",
         "space": "a%20b%25",
         "items": "1,2",
+        "absent": "",
     }
 
 

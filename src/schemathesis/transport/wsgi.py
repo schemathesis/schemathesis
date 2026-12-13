@@ -283,7 +283,8 @@ def cookie_handler(client: werkzeug.Client, cookies: dict[str, Any] | None) -> G
         yield
     else:
         for key, value in cookies.items():
-            client.set_cookie(key=key, value=value, domain="localhost")
+            # A `None` cookie goes with an empty value, as other transports send it.
+            client.set_cookie(key=key, value="" if value is None else value, domain="localhost")
         yield
         for key in cookies:
             client.delete_cookie(key=key, domain="localhost")

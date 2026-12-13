@@ -23,6 +23,7 @@
 
 - `HTTP/` prefix in `http_version` of `httpx` and `httpx2` responses, doubled in HAR reports.
 - Crash on zero or negative rate limits, e.g. `--rate-limit=0/s`.
+- Crash in WSGI tests on cookies set to `None`.
 - Raw traceback on schemas whose `paths` is not an object, e.g. `paths: []`.
 - False positive `negative_data_rejection` for parameters typed as string and boolean or number with length limits.
 - False positive `negative_data_rejection` in the coverage phase for parameters with length limits and no `type`.
