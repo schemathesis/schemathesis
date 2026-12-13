@@ -53,6 +53,7 @@
 - Unmasked form and multipart request body fields like `password` in reproduction commands.
 - Raw traceback for parameters whose `content` media type has a non-object `schema`, e.g. `null`.
 - Internal error for form body properties whose `anyOf` or `oneOf` branches are all `type: null`.
+- Malformed or empty JUnit XML reports when an operation path contains characters that XML does not allow.
 - Open API links rejected as invalid when a qualified parameter name contains dots, e.g. `query.filter.name`.
 - Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.
 - Spurious `Failed to generate test cases` error for some `allOf` schemas combining a `$ref` with conditionals or `oneOf`.
