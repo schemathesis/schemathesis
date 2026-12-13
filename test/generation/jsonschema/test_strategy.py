@@ -2242,7 +2242,7 @@ def test_typed_group_checks(type_name, accepted, rejected):
 
 def test_arbitrary_json_repr_stays_cheap():
     # Hypothesis renders the strategy on error paths, and a nested unrestricted JSON value doubles that per level.
-    assert len(repr(strategy._anything_for(Alphabet()).strategy)) < 30_000
+    assert len(repr(strategy._anything_for(Alphabet()))) < 30_000
 
 
 def test_canonical_typed_group_keeps_the_type():

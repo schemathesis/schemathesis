@@ -2124,18 +2124,65 @@ def _anything(ctx: StrategyContext) -> SearchStrategy[JsonValue]:
 
 @lru_cache
 def _anything_for(alphabet: Alphabet) -> SearchStrategy[JsonValue]:
-    # Any JSON value, with small containers to keep draws cheap. Building this recursive strategy is expensive and
-    # depends only on the alphabet, so it is cached.
+    # Depends only on the alphabet, so it is cached.
     text = _surrounding_whitespace_check(st.text(alphabet=alphabet.as_strategy()), alphabet)
-    return st.recursive(
+    scalar = (
         st.none()
         | st.booleans()
         | st.integers()
         | st.floats(allow_nan=False, allow_infinity=False).map(lambda x: x or 0.0)
-        | text,
-        lambda children: st.lists(children, max_size=3) | st.dictionaries(text, children, max_size=3),
-        max_leaves=5,
+        | text
     )
+    return _SmallJson(scalar, text)
+
+
+# Scalars in one value for an unconstrained schema.
+_SMALL_JSON_LEAVES = 5
+# Items in one array or object.
+_SMALL_JSON_ITEMS = 3
+# Nesting levels below the top value.
+_SMALL_JSON_LEVELS = 3
+# Chance to add one more item: an average of 1.5 items per container.
+_SMALL_JSON_MORE = 0.69
+
+
+class _SmallJson(st.SearchStrategy):
+    """Any JSON value with small containers and at most `_SMALL_JSON_LEAVES` scalars, to keep draws cheap."""
+
+    # Containers stop growing once the scalar budget is spent, so no draw is discarded for being too large.
+
+    def __init__(self, scalar: SearchStrategy[JsonValue], key: SearchStrategy[str]) -> None:
+        super().__init__()
+        self.scalar = scalar
+        self.key = key
+
+    def calc_is_empty(self, recur: Callable[[SearchStrategy], bool]) -> bool:
+        return False
+
+    def do_draw(self, data: ConjectureData) -> JsonValue:
+        return self._draw(data, _SMALL_JSON_LEVELS, [_SMALL_JSON_LEAVES])
+
+    def _draw(self, data: ConjectureData, levels: int, budget: list[int]) -> JsonValue:
+        # A scalar, or an array or an object at one of `levels` levels, all equally likely; items take a lower level.
+        choice = data.draw_integer(0, 2 * levels) if levels else 0
+        if choice == 0:
+            budget[0] -= 1
+            return data.draw(self.scalar)
+        level = (choice + 1) // 2
+        if choice % 2:
+            items: list[JsonValue] = []
+            while len(items) < _SMALL_JSON_ITEMS and budget[0] > 0 and data.draw_boolean(_SMALL_JSON_MORE):
+                items.append(self._draw(data, level - 1, budget))
+            return items
+        entries: dict[str, JsonValue] = {}
+        # A repeated key adds nothing; each item gets one try.
+        for _ in range(_SMALL_JSON_ITEMS):
+            if budget[0] == 0 or not data.draw_boolean(_SMALL_JSON_MORE):
+                break
+            key = data.draw(self.key)
+            if key not in entries:
+                entries[key] = self._draw(data, level - 1, budget)
+        return entries
 
 
 def _text(ctx: StrategyContext, *, characters: SearchStrategy[str] | None = None, **kwargs: int) -> SearchStrategy[str]:
