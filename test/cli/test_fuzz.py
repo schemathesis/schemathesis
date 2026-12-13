@@ -95,20 +95,22 @@ def test_fuzz_operations_summary_accounts_for_failure_limit(ctx, cli, app_runner
     assert "Failure limit reached" in reasons, result.stdout
 
 
-# A step left unanswered when the failure limit stops the scenario never had a chance to run checks.
-def test_fuzz_operations_summary_unanswered_step_is_skipped_by_failure_limit(ctx, response_factory):
+# A step left without a response when the failure limit stops the scenario never had a chance to run checks.
+def test_fuzz_operations_summary_step_without_response_is_skipped_by_failure_limit(ctx, response_factory):
     ok = {"get": {"responses": {"200": {"description": "OK"}}}}
-    schema = ctx.openapi.load_schema({"/answered": ok, "/unanswered": ok})
-    answered = schema["/answered"]["GET"].Case()
-    unanswered = schema["/unanswered"]["GET"].Case()
+    schema = ctx.openapi.load_schema({"/with_response": ok, "/without_response": ok})
+    with_response = schema["/with_response"]["GET"].Case()
+    without_response = schema["/without_response"]["GET"].Case()
     recorder = ScenarioRecorder(label=FUZZ_TESTS_LABEL)
-    recorder.record_case(parent_id=None, case=answered, transition=None, is_transition_applied=False)
+    recorder.record_case(parent_id=None, case=with_response, transition=None, is_transition_applied=False)
     recorder.record_response(
-        case_id=answered.id,
-        response=response_factory.core(content_type=None, url="http://127.0.0.1/answered"),
+        case_id=with_response.id,
+        response=response_factory.core(content_type=None, url="http://127.0.0.1/with_response"),
     )
-    recorder.record_check_success(name="not_a_server_error", case_id=answered.id)
-    recorder.record_case(parent_id=answered.id, case=unanswered, transition=None, is_transition_applied=False)
+    recorder.record_check_success(name="not_a_server_error", case_id=with_response.id)
+    recorder.record_case(
+        parent_id=with_response.id, case=without_response, transition=None, is_transition_applied=False
+    )
     statistic = Statistic()
     statistic.on_scenario_finished(recorder, failure_label=lambda case: case.operation.label)
     api_statistic = ApiStatistic()

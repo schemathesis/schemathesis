@@ -39,9 +39,9 @@ from schemathesis.transport.prepare import (
     prepare_headers,
     prepare_url,
     replaces_body,
+    scalars_as_json_text,
     serialize_containers,
     serialize_cookies,
-    spell_scalars,
 )
 from schemathesis.transport.serialization import (
     Binary,
@@ -107,7 +107,7 @@ def prepare_query(case: Case) -> dict[str, Any] | str | None:
     params: dict[str, Any] | str | None = case.query
     raw_query = None
     if isinstance(params, Mapping):
-        params = spell_scalars(serialize_containers(case, dict(params), ParameterLocation.QUERY))
+        params = scalars_as_json_text(serialize_containers(case, dict(params), ParameterLocation.QUERY))
         marker_value = params.get(RAW_QUERY_STRING_KEY)
         if isinstance(marker_value, RawQueryString):
             raw_query = str(params.pop(RAW_QUERY_STRING_KEY))
@@ -440,7 +440,7 @@ def validate_vanilla_requests_kwargs(data: dict[str, Any], declared_base_url: st
             f"{suggestion}"
             f'    schema.config.update(base_url="{example}")\n'
             f"You can also pass `base_url` to `Case.{method_name}`.\n"
-            f"If you use the ASGI integration, please supply your test client "
+            f"If you use the ASGI integration, please provide your test client "
             f"as the `session` argument to `call`.\nURL: {url}"
         )
 
@@ -499,7 +499,7 @@ def _prepare_form_data(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _prepare_form_value(item: Body) -> object:
-    # Plain fields are text, so non-string values use their JSON spelling rather than Python's, e.g. `true`.
+    # Plain fields are text, so non-string values use their JSON text rather than Python's, e.g. `true`.
     if isinstance(item, (bool, dict, list)) or item is None:
         return to_wire_text(item)
     if _should_coerce_to_bytes(item):
@@ -690,7 +690,7 @@ def _serialize_part_value(
         return value, content_type
     main, sub = media_types.parse(content_type)
     if main == "multipart" and isinstance(value, Mapping):
-        # A nested multipart document needs its own boundary, which the part content-type carries.
+        # A nested multipart document needs its own boundary, which is set in the part content-type.
         boundary = choose_boundary()
         fields = [
             (name, item)

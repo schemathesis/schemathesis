@@ -246,7 +246,7 @@ class CaseMetadata:
     constants_draws: tuple[ConstantDraw, ...] = ()
     # Pre-serialization containers: coverage stringifies query/path values, but revalidation checks the typed form.
     raw_containers: dict[ParameterLocation, Any] = field(default_factory=dict)
-    # Locations that break the schema only through values a stateful link supplied.
+    # Locations that break the schema only through values a stateful link provided.
     link_violations: frozenset[ParameterLocation] = frozenset()
 
     # Dirty tracking for revalidation
@@ -274,7 +274,7 @@ class CaseMetadata:
         return component is not None and component.mode.is_negative
 
     def is_negative_only_through_links(self) -> bool:
-        """Whether every schema violation comes from values a stateful link supplied."""
+        """Whether every schema violation comes from values a stateful link provided."""
         negative = {location for location, info in self.components.items() if info.mode.is_negative}
         return bool(negative) and negative <= self.link_violations
 

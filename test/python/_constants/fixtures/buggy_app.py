@@ -1,6 +1,6 @@
 from flask import Flask, abort, jsonify, request
 
-# No string strategy produces this high-entropy value; reaching the bug requires harvesting it from source.
+# No string strategy produces this high-entropy value; reaching the bug requires collecting it from source.
 UNLOCK_CODE = "a3f9c1e7b5d24680"
 LINKED_CODE = "linked_override_value"
 

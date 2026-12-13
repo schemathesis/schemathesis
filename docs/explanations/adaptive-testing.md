@@ -25,7 +25,7 @@ Most learning happens in Examples and Coverage; Fuzzing and Stateful pick it up 
 
 ## Worked example
 
-A schema declares `POST /events` with a `scheduled_at` field typed as a plain `string` with no `format`. The first case sends a random string; the server returns Spring's default 400 envelope carrying a Jackson error:
+A schema declares `POST /events` with a `scheduled_at` field typed as a plain `string` with no `format`. The first case sends a random string; the server returns Spring's default 400 envelope containing a Jackson error:
 
 ```json
 {
@@ -65,7 +65,7 @@ enabled = false
 
 This switches off constraint learning for the whole run, not only for the fuzzing phase.
 
-## Carrying observations between runs
+## Keeping observations between runs
 
 Schemathesis keeps a per-project [cache](../reference/configuration.md#cache) of discoveries: rejected requests that produced error-feedback observations, operations that need authentication beyond what the spec declares, and operations that return `405 Method Not Allowed`. On the next run it replays the cached requests during setup and keeps the observations the server still confirms, so learned constraints apply from the start of the run. The CLI shows how many requests were replayed in the `Cache:` row. Disable the cache with `cache.enabled = false`, or delete its directory to start from scratch.
 

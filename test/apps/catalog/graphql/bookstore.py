@@ -20,7 +20,7 @@ logging.getLogger("werkzeug").setLevel(logging.CRITICAL)
 
 
 class _SpacedJson:
-    # Keep spaced JSON separators; the GraphQL library's default spelling varies by version.
+    # Keep spaced JSON separators; the GraphQL library's default formatting varies by version.
     def encode_json(self, data: object) -> str:
         return json.dumps(data)
 
@@ -533,7 +533,7 @@ def coverage_inputs() -> GraphQLApp:
 
 
 def lenient() -> GraphQLApp:
-    # Answers every operation with data and no errors, as a server that skips document validation would.
+    # Responds to every operation with data and no errors, as a server that skips document validation would.
     schema = _make_coverage_inputs()
     app = Flask("test_app")
 
@@ -564,7 +564,7 @@ def from_schema(schema: strawberry.Schema, *, framework: Literal["flask", "fasta
 
 
 def canned_response(payload: object, *, status_code: int = 200) -> GraphQLApp:
-    # Answers every query with `payload`, which lets a test send data no conforming server would.
+    # Responds to every query with `payload`, which lets a test send data no conforming server would.
     app = Flask("test_app")
 
     @app.route("/graphql", methods=["POST"])
@@ -728,7 +728,7 @@ def _make_parents_with_children() -> strawberry.Schema:
 
 
 class _RequestErrorStatusView(_View):
-    # Like Apollo Server, a request that fails before execution gets status 400; its errors carry no `path`.
+    # Like Apollo Server, a request that fails before execution gets status 400; its errors have no `path`.
     def dispatch_request(self) -> Response | str:
         response = super().dispatch_request()
         # The GraphiQL page comes as a string.

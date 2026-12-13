@@ -2924,7 +2924,7 @@ def test_coverage_sends_a_captured_child_under_the_parent_it_was_created_under(c
             extra_data_source=data_source,
         )
     )
-    # The base cases carry the captured pair; only a boundary mutation of `parent_pk` moves away from it.
+    # The base cases hold the captured pair; only a boundary mutation of `parent_pk` moves away from it.
     base = [case.path_parameters for case in cases if case._meta.phase.data.scenario.value.endswith("object")]
     assert base, "the coverage phase produced no base case"
     assert all(path == {"parent_pk": "2", "id": "4"} for path in base), base

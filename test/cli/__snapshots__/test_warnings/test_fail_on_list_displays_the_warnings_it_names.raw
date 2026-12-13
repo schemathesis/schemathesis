@@ -26,7 +26,7 @@ Low valid-input rate: 1 operation accepted few of the requests sent to it, leavi
 
   - GET /orders/{orderId} (fuzzing): 10% accepted (1/10, 9 not found)
 
-💡 Most requests addressed resources that do not exist; supply identifiers via examples or a dictionary
+💡 Most requests addressed resources that do not exist; provide identifiers via examples or a dictionary
 
 =================================== SUMMARY ====================================
 

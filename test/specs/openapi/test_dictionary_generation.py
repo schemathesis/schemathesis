@@ -248,7 +248,7 @@ def test_negative_mode_applies_dictionary_to_unmutated_parameters(ctx):
 
     assert short_value_in_negative_case, (
         "expected schema-violating dictionary entry to fire on un-mutated parameter `r` "
-        "while `q` carried the negative mutation"
+        "while `q` had the negative mutation"
     )
 
 
@@ -319,7 +319,7 @@ def test_positive_mode_filters_out_schema_violating_entries(ctx):
 
 
 @pytest.mark.hypothesis_nested
-def test_overlay_does_not_admit_schema_invalid_entries_when_schema_view_is_missing(ctx):
+def test_overlay_does_not_accept_schema_invalid_entries_when_schema_view_is_missing(ctx):
     # Missing parameter-schema view must keep dict entries out of positive-mode cases.
     schema = _load_schema_with_dictionaries(
         ctx,
@@ -407,7 +407,7 @@ def test_unexpected_property_feedback_does_not_leak_invalid_dict_entries_into_po
 
 
 def test_resolve_parameter_bindings_respects_caller_provided_properties(ctx):
-    # Bindings only cover parameters present in the caller-supplied `properties` view.
+    # Bindings only cover parameters present in the caller-provided `properties` view.
     schema = _load_schema_with_dictionaries(
         ctx,
         {
@@ -1241,7 +1241,7 @@ def test_body_binding_drops_descendant_mutations_under_overwrite(ctx):
 
     assert overwrites_seen > 0, "scenario never produced a /user overwrite"
     assert saw_sibling_mutation, (
-        "no sibling mutation observed in any overwrite case; absence-of-user-mutation could be vacuous"
+        "no sibling mutation observed in any overwrite case; absence-of-user-mutation could pass trivially"
     )
 
 
@@ -1364,7 +1364,7 @@ def test_body_binding_drops_indexed_mutation_under_wildcard_overwrite(ctx):
 
     assert overwrites_seen > 0, "scenario never produced a /items/* overwrite"
     assert saw_sibling_mutation, (
-        "no sibling mutation observed in any overwrite case; absence-of-items-mutation could be vacuous"
+        "no sibling mutation observed in any overwrite case; absence-of-items-mutation could pass trivially"
     )
 
 
@@ -1699,7 +1699,7 @@ def test_suggested_schemas_are_narrowed_to_the_declared_schema(ctx):
     assert all(re.fullmatch("VC-[0-9]{1,2}", query) for query in _queries(operation, max_examples=20))
 
 
-def test_suggested_schema_draws_carry_the_value_sent(ctx):
+def test_suggested_schema_draws_keep_the_value_sent(ctx):
     operation = ctx.openapi.load_operation("GET /items", _PATHS_ONE_STRING["/items"]["get"])
     always_suggest(operation, _ONE_VOUCHER, parameter="query.q")
     draws = {draw for case in generate_many(operation.as_strategy(), 5) for draw in case._meta.dictionary_draws}

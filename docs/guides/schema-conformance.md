@@ -63,7 +63,7 @@ These methods validate the response body against the schema for the returned sta
 
 ## 3. Validate request data
 
-Catch malformed test data before it reaches the API. Every parameter of an operation - request body, query, path, header, cookie - carries `validate()` and `is_valid()`:
+Catch malformed test data before it reaches the API. Every parameter of an operation - request body, query, path, header, cookie - has `validate()` and `is_valid()`:
 
 ```python
 def test_request_data(api_schema):

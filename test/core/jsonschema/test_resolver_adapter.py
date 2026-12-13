@@ -98,7 +98,7 @@ def test_in_memory_schema_keeps_a_urn_location():
     ("reference", "message"),
     [
         ("#/definitions/missing", "^Pointer '/definitions/missing' does not exist\n"),
-        # The OS spells this one: "byte" on POSIX, "character" on Windows.
+        # This wording depends on the OS: "byte" on POSIX, "character" on Windows.
         ("file\x00.json", "^embedded null (byte|character)\n"),
     ],
     ids=["missing-pointer", "null-byte"],

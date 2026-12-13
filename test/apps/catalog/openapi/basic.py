@@ -298,7 +298,7 @@ def success_and_basic() -> OpenAPIApp:
 
 
 def schema_unavailable(failures: int = 1) -> OpenAPIApp:
-    """The first `failures` schema fetches answer 503, like a service that is still starting."""
+    """The first `failures` schema fetches return 503, like a service that is still starting."""
     spec = build_schema(schemas.success())
     app = make_flask_app_from_schema(spec)
     handlers.register_success(app)
@@ -380,7 +380,7 @@ def kitchen_sink() -> OpenAPIApp:
 
 
 def collection_with_planted_bug() -> OpenAPIApp:
-    """The listing carries the only token that reaches the planted 500; generated ones are rejected."""
+    """The listing contains the only token that reaches the planted 500; generated ones are rejected."""
     token = "b7e2a41c9f3d4c8a92e51d6f0a7c3b58"
     entry = {"type": "object", "properties": {"token": {"type": "string"}}}
     spec = build_schema(
@@ -420,7 +420,7 @@ def collection_with_planted_bug() -> OpenAPIApp:
 
 
 def undocumented_collection_with_planted_bug() -> OpenAPIApp:
-    """The listing names the only tag the search accepts, and the spec declares no response shape."""
+    """The listing contains the only tag the search accepts, and the spec declares no response shape."""
     tag = "aurora-borealis-7"
     spec = build_schema(
         {
@@ -449,7 +449,7 @@ def undocumented_collection_with_planted_bug() -> OpenAPIApp:
 
 
 def vocabulary_path_with_planted_bug() -> OpenAPIApp:
-    """The listing names the only genre the catalog accepts; the schema declares no response shape."""
+    """The listing contains the only genre the catalog accepts; the schema declares no response shape."""
     genre = "post-bop"
     spec = build_schema(
         {

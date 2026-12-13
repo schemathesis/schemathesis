@@ -95,7 +95,7 @@ def _get_hypothesis_settings_kwargs_override(settings: hypothesis.settings) -> d
     """Settings to override so they match the API state machine defaults."""
     kwargs: dict[str, Any] = {}
     hypothesis_default = hypothesis.settings.get_profile("default")
-    # Replaying saved scenarios re-sends requests whose answers have since changed
+    # Replaying saved scenarios re-sends requests whose responses have since changed
     kwargs["phases"] = [phase for phase in settings.phases if phase is not hypothesis.Phase.reuse]
     if settings.deadline == hypothesis_default.deadline:
         kwargs["deadline"] = DEFAULT_STATE_MACHINE_SETTINGS.deadline
@@ -247,7 +247,7 @@ def _unresponsive_operation_error(exc: TransportError, *, case: Case, engine: En
     health = engine.health.operations[case.operation.label]
     total = health.completed + health.transport_failures
     error = UnresponsiveOperationError(
-        f"{health.transport_failures} of {total} requests failed while other operations answered; "
+        f"{health.transport_failures} of {total} requests failed while other operations responded; "
         "no further requests are sent to this operation"
     )
     transport_kwargs = engine.get_transport_kwargs(operation=case.operation)
@@ -351,7 +351,7 @@ def _absorb_transport_failure(
     ctx: StatefulContext,
     event_queue: queue.Queue,
 ) -> NoReturn:
-    """Skip the step, reporting its operation's first timeout and again once the operation stops answering."""
+    """Skip the step, reporting its operation's first timeout and again once the operation stops responding."""
     label = case.operation.label
     if engine.health.mark_unresponsive(label):
         ctx.mark_timeout_reported(label)
@@ -502,7 +502,7 @@ def _close_suite_early(engine: EngineContext, event_queue: queue.Queue, suite_st
         )
         return True
     if engine.has_reached_time_limit:
-        # No scenario ran, so there is nothing this suite can vouch for.
+        # No scenario ran, so this suite has no result to report.
         event_queue.put(events.SuiteFinished(id=suite_started.id, phase=PhaseName.STATEFUL_TESTING, status=Status.SKIP))
         return True
     return False
@@ -564,7 +564,7 @@ def _run_step(
             exc, case=case, engine=engine, ctx=ctx, state=state, event_queue=event_queue
         )
         ctx.current_step_status = Status.ERROR
-        # Replaying the scenario against an API that stopped answering would only wait out more timeouts.
+        # Replaying the scenario against an API that stopped responding would only wait out more timeouts.
         if outage or (network_error is not None and network_error.reason is not None):
             raise ServerWentAway from None
         raise

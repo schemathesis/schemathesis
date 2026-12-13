@@ -26,7 +26,7 @@ Unsupported regex patterns: 1 operation with regex patterns Schemathesis cannot 
   - POST /items
     No value can be generated for `(?<=a+)b`
 
-💡 Supply examples for these operations, or narrow the pattern
+💡 Provide examples for these operations, or narrow the pattern
 
 =================================== SUMMARY ====================================
 

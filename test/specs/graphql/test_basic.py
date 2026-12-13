@@ -452,7 +452,7 @@ def test_schema_violation(ctx, error_message):
 
 
 def test_schema_violation_from_classification(ctx):
-    # Servers that label the error say so in a language the message text cannot be relied on to carry.
+    # Servers that label the error say so in a language the message text cannot be relied on to include.
     case = _books_schema(ctx)["Query"]["getBooks"].Case()
     payload = {
         "data": None,
@@ -1093,8 +1093,8 @@ def test_validate_graphql_response_accepts_empty_errors(ctx):
     assert validate_graphql_response(case, {"data": {"addBook": None}, "errors": []}) is None
 
 
-# A 5xx is reported by its status, so its body is not judged as GraphQL.
-def test_non_json_response_body_is_judged_only_below_500(ctx, response_factory):
+# A 5xx is reported by its status, so its body is not checked as GraphQL.
+def test_non_json_response_body_is_checked_only_below_500(ctx, response_factory):
     case = _books_schema(ctx)["Mutation"]["addBook"].Case()
     server_error = response_factory.requests(status_code=500, content=b"oops", content_type="text/plain")
     assert response_schema_conformance(check_context(), server_error, case) is None

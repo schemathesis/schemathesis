@@ -285,7 +285,7 @@ def test_crash_file_stores_structured_case(cli, ctx, tmp_path):
 
     crash = json.loads(_crash_files(crash_cache_dir(tmp_path))[0].read_text())
     step = crash["sequence"][0]
-    # The raw wire body can carry secrets, so only the structured case body is persisted.
+    # The raw wire body can contain secrets, so only the structured case body is persisted.
     assert "body" not in step
     # The generated body value varies, so assert its shape; the rest of the structured case is fixed.
     assert step["case_body"]["encoding"] == "json"

@@ -62,7 +62,7 @@ from schemathesis.specs.openapi.coverage._schema import (
     HashSet,
     _to_hashable_key_with_json_parts,
     cover_schema_iter,
-    drop_negatives_any_draft_admits,
+    drop_negatives_any_draft_accepts,
 )
 from schemathesis.specs.openapi.coverage._wire import stringify_value
 from schemathesis.specs.openapi.error_feedback import apply_adjustments
@@ -138,7 +138,7 @@ class Template:
         self._optional_query = optional_query
         self._json_encoded = json_encoded
         self._listed_path_values = listed_path_values
-        # Declared `Content-Type` header name and the body media types its schema admits.
+        # Declared `Content-Type` header name and the body media types its schema accepts.
         self._content_type_header: tuple[str, frozenset[str]] | None = None
         # A required body that never produced a value, or a required parameter without a positive
         # value, leaves no valid positive request; a fallback-negative body forbids stacking a
@@ -173,22 +173,22 @@ class Template:
         self._components[location] = ComponentInfo(mode=self._mode_for(location, container))
 
     def _mode_for(self, location: ParameterLocation, container: dict[str, Any]) -> GenerationMode:
-        """The mode a location carries, given the values its container currently holds."""
+        """The mode of a location, given the values its container currently holds."""
         modes = self._parameter_modes.get(location, {})
         if any(modes.get(name) == GenerationMode.NEGATIVE for name in container):
             return GenerationMode.NEGATIVE
         return GenerationMode.POSITIVE
 
-    def pin_content_type(self, name: str, admitted: frozenset[str]) -> None:
-        self._content_type_header = (name, admitted)
+    def pin_content_type(self, name: str, allowed_media_types: frozenset[str]) -> None:
+        self._content_type_header = (name, allowed_media_types)
 
     def _headers_for(self, media_type: str) -> dict[str, Any] | None:
-        """Headers whose pinned `Content-Type` names `media_type`, or `None` when they stay as they are."""
+        """Headers whose pinned `Content-Type` is `media_type`, or `None` when they stay as they are."""
         if self._content_type_header is None:
             return None
-        name, admitted = self._content_type_header
+        name, allowed_media_types = self._content_type_header
         headers = self._template.get("headers")
-        if media_type not in admitted or not isinstance(headers, dict) or name not in headers:
+        if media_type not in allowed_media_types or not isinstance(headers, dict) or name not in headers:
             return None
         return {**headers, name: media_type}
 
@@ -224,7 +224,7 @@ class Template:
                 if query_component is None or query_component.mode == GenerationMode.POSITIVE:
                     omittable = self._optional_query
                 else:
-                    # A negative case still carries the template's positive `null` for parameters it does not target.
+                    # A negative case still keeps the template's positive `null` for parameters it does not target.
                     template_query = self._template.get("query", {})
                     query_modes = self._parameter_modes.get(ParameterLocation.QUERY, {})
                     omittable = frozenset(
@@ -303,7 +303,7 @@ class Dedup(Enum):
     REQUEST = auto()
     # Keyed only by requests the negative stream sent; positives never block it.
     NEGATIVE_SET = auto()
-    # Same disciplines, but keyed by the built case's wire form, where header spellings
+    # Same rules, but keyed by the built case's wire form, where header names
     # differing only in casing collapse into one header.
     WIRE_REQUEST = auto()
     WIRE_NEGATIVE_SET = auto()
@@ -355,7 +355,7 @@ class CaseEmitter:
         raw: dict[str, Any],
         initial_hashes: dict[ParameterLocation, int],
     ) -> CaseMetadata:
-        # Typed parameter containers survive so revalidation judges the schema level, not the wire form.
+        # Typed parameter containers are kept so revalidation checks the schema level, not the wire form.
         raw_containers: dict[ParameterLocation, Any] = {
             location: value
             for name, value in raw.items()
@@ -363,7 +363,7 @@ class CaseEmitter:
             and location in components
             and location != ParameterLocation.BODY
         }
-        # Draws/misses narrowed to the slots this request actually carries, so the pool is not misattributed.
+        # Draws/misses narrowed to the slots this request actually contains, so the pool is not misattributed.
         meta = CaseMetadata(
             generation=generation,
             components=components,
@@ -633,7 +633,7 @@ def _generate_coverage_values_from_custom_strategy(
 
 
 def _generate_raw_body_coverage_values(body: OpenApiBody) -> list[tuple[str, GeneratedValue]]:
-    """Values from a custom media type strategy, or a file sample when the media type names a file format."""
+    """Values from a custom media type strategy, or a file sample when the media type is a file format."""
     values = list(_generate_coverage_values_from_custom_strategy(body.media_type))
     if values:
         return values
@@ -690,7 +690,7 @@ def _generate_multipart_body_from_custom_strategies(
 
 
 def _first_positive_body(run: CoverageRun, body: OpenApiBody) -> object:
-    """The first body the positive coverage walk yields, or None when the schema admits none."""
+    """The first body the positive coverage walk yields, or None when the schema accepts none."""
     value = _first_positive_value(
         run,
         as_object_schema(body.unoptimized_schema),
@@ -710,7 +710,7 @@ def _filter_draws_for_case(
 
     Coverage variants can omit an optional resource-bound slot or replace it with a mutated
     value; in either case the pool was not consumed for that slot in this specific case, so
-    the draw shouldn't carry over into the analyzer's per-case stats.
+    the draw shouldn't count in the analyzer's per-case stats.
 
     Operates on the pre-serialization `raw` view so the comparison is a plain ``==`` against
     the original pool value — no URL-quoting or stringification reversal needed.
@@ -830,14 +830,14 @@ def _first_positive_value(
     is_required: bool,
     media_type: tuple[str, str] | None = None,
 ) -> GeneratedValue | None:
-    """The first value the positive coverage walk yields, or None when the schema admits none."""
+    """The first value the positive coverage walk yields, or None when the schema accepts none."""
     context = _coverage_context(
         run, schema, location, [GenerationMode.POSITIVE], is_required=is_required, media_type=media_type
     )
-    return next(_carried_values(context, cover_schema_iter(context, schema)), None)
+    return next(_representable_values(context, cover_schema_iter(context, schema)), None)
 
 
-def _carried_values(
+def _representable_values(
     context: CoverageContext, values: Generator[GeneratedValue, None, None]
 ) -> Generator[GeneratedValue, None, None]:
     """Header values without characters the user excluded; other locations as they are."""
@@ -929,9 +929,9 @@ def _seed_parameters(run: CoverageRun) -> None:
             is_required=parameter.is_required,
             media_type=_json_media_type(parameter),
         )
-        gen = _carried_values(context, cover_schema_iter(context, schema))
+        gen = _representable_values(context, cover_schema_iter(context, schema))
         if parameter.wire_bounds:
-            gen = _drop_negatives_the_schema_admits(gen, parameter.without_wire_bounds(schema), validator_cls)
+            gen = _drop_negatives_the_schema_accepts(gen, parameter.without_wire_bounds(schema), validator_cls)
         if GenerationMode.POSITIVE not in generation_modes and not _is_content_type_header(location, name):
             # Cases aimed at other parts of the request still need a valid value here.
             positive = _first_positive_value(
@@ -946,15 +946,15 @@ def _seed_parameters(run: CoverageRun) -> None:
         # header parameter — otherwise body cases inherit a fuzzed CT (often empty) and ship bodies
         # that downstream tools can't dispatch. CT-mutation variants still flow through the iterator.
         if _is_content_type_header(location, name) and operation.body:
-            admitted = [
+            accepted = [
                 alternative.media_type
                 for alternative in operation.body
-                if parameter.admits(alternative.media_type, validator_cls)
+                if parameter.accepts(alternative.media_type, validator_cls)
             ]
-            if admitted:
-                template.pin_content_type(name, frozenset(admitted))
+            if accepted:
+                template.pin_content_type(name, frozenset(accepted))
                 value = GeneratedValue.with_positive(
-                    value=admitted[0],
+                    value=accepted[0],
                     scenario=CoverageScenario.VALID_STRING,
                     description="Valid Content-Type pinned to body media type",
                 )
@@ -1027,7 +1027,7 @@ def _container_without_wire_bounds(
     return {**schema, "properties": {**properties, **declared}}
 
 
-def _drop_negatives_the_schema_admits(
+def _drop_negatives_the_schema_accepts(
     values: Generator[GeneratedValue, None, None],
     schema: JsonSchemaObject,
     validator_cls: type[jsonschema_rs.Validator],
@@ -1136,7 +1136,7 @@ def _body_cases(run: CoverageRun) -> Generator[Case, None, None]:
         body_ctx = _coverage_context(
             run, schema, ParameterLocation.BODY, generation_modes, is_required=body.is_required, media_type=media_type
         )
-        gen = drop_negatives_any_draft_admits(body_ctx, schema, cover_schema_iter(body_ctx, schema))
+        gen = drop_negatives_any_draft_accepts(body_ctx, schema, cover_schema_iter(body_ctx, schema))
         value = next(gen, NOT_SET)
         if isinstance(value, NotSet):
             continue
@@ -1183,7 +1183,7 @@ def _body_cases(run: CoverageRun) -> Generator[Case, None, None]:
 
 def _emit_body_case(run: CoverageRun, value: GeneratedValue, media_type: str, elapsed: float) -> Case | None:
     data = run.template.with_body(value=value, media_type=media_type)
-    # The known spelling describes the generated value, not one the wire serialization replaced.
+    # The known JSON text describes the generated value, not one the wire serialization replaced.
     body_canonical = value.canonical if data.kwargs.get("body") is value.value else None
     return run.emitter.emit(
         data,
@@ -1222,8 +1222,8 @@ def _parameter_mutations(run: CoverageRun) -> Generator[Case, None, None]:
     generators = run.generators
     for (location, name), gen in generators.items():
         iterator = iter(gen)
-        # CT-mutation cases test Content-Type validation, not body validation; carrying the
-        # template's body would conflate the two sweeps (matches the missing-CT special-case below).
+        # CT-mutation cases test Content-Type validation, not body validation; keeping the
+        # template's body would mix the two kinds of cases (matches the missing-CT special-case below).
         is_content_type_mutation = _is_content_type_header(location, name)
         while True:
             instant = Instant()
@@ -1475,12 +1475,12 @@ def _missing_required(run: CoverageRun) -> Generator[Case, None, None]:
             )
             if case is not None:
                 yield case
-    if template.has_required_body and not all(_admits_empty_sequence(body) for body in operation.body):
+    if template.has_required_body and not all(_allows_empty_sequence(body) for body in operation.body):
         yield from _missing_body(run)
 
 
-def _admits_empty_sequence(body: OpenApiBody) -> bool:
-    """Whether a JSON sequence body admits no records, which travel as no content, the same as no body at all."""
+def _allows_empty_sequence(body: OpenApiBody) -> bool:
+    """Whether a JSON sequence body allows no records, which travel as no content, the same as no body at all."""
     if not media_types.is_json_sequence(body.media_type):
         return False
     try:
@@ -1592,7 +1592,7 @@ def _container_combinations(run: CoverageRun) -> Generator[Case, None, None]:
                 subschema,
             )
             if _declared is not None:
-                iterator = _drop_negatives_the_schema_admits(iterator, _declared, validator_cls)
+                iterator = _drop_negatives_the_schema_accepts(iterator, _declared, validator_cls)
             while True:
                 instant = Instant()
                 try:
@@ -1774,7 +1774,7 @@ def iter_coverage_cases(
     _seed_parameters(run)
     if operation.has_skipped_required_body:
         # No body can be built, so every request is body-less; omitting the required body is the
-        # only mutation this operation isolates, and any other one would be judged on the body.
+        # only mutation this operation isolates, and any other one would be checked against the body.
         if GenerationMode.NEGATIVE in generation_modes:
             yield from _missing_body(run)
         return

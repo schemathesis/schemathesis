@@ -222,7 +222,7 @@ def test_detect_missing_deserializers_with_malformed_media_type(ctx):
         "json-sequence-without-item-schema",
     ],
 )
-def test_detect_missing_deserializers_judges_each_media_type_separately(ctx, content, expected):
+def test_detect_missing_deserializers_checks_each_media_type_separately(ctx, content, expected):
     operation = ctx.openapi.load_operation(
         "GET /users", {"responses": {"200": {"description": "Success", "content": content}}}
     )

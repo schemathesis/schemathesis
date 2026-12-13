@@ -246,7 +246,7 @@ def response_headers_conformance(ctx: CheckContext, response: Response, case: Ca
             if header.is_required:
                 missing_headers.append(name)
             continue
-        # A header whose schema names a missing component has nothing to validate against.
+        # A header whose schema refers to a missing component has nothing to validate against.
         if header.unresolvable_reference is not None:
             continue
         if header.is_json:
@@ -307,7 +307,7 @@ def _coerce_header_value(value: str, schema: dict[str, Any], *, explode: bool = 
         fallback = additional if isinstance(additional, dict) else {}
         return {key: _coerce_header_value(item, properties.get(key, fallback)) for key, item in pairs}
 
-    # An untyped schema also admits arrays, but its header value is not a delimited list.
+    # An untyped schema also allows arrays, but its header value is not a delimited list.
     if "array" in types and "type" in schema:
         # Swagger 2.0 joins items with `collectionFormat` (default `csv`); each split item is coerced against `items`.
         collection_format = schema.get("collectionFormat", "csv")
@@ -350,7 +350,7 @@ def _declared_parameters_are_valid(case: Case, location: ParameterLocation) -> b
     validator_cls = case.operation.schema.adapter.jsonschema_validator_cls
     try:
         declared = {
-            name: _boolean_from_wire_spelling(item, properties.get(name, {}), validator_cls)
+            name: _boolean_from_wire_text(item, properties.get(name, {}), validator_cls)
             for name, item in value.items()
             if name in container
         }
@@ -361,7 +361,7 @@ def _declared_parameters_are_valid(case: Case, location: ParameterLocation) -> b
 
 
 def _has_other_negated_location(case: Case, *locations: ParameterLocation) -> bool:
-    """Whether a location outside `locations` carries a negation the server could act on."""
+    """Whether a location outside `locations` has a negation the server could act on."""
     meta = case.meta
     assert meta is not None
     for other in PARAMETER_LOCATIONS:
@@ -472,7 +472,7 @@ def _unnamed_form_body_is_valid_as_sent(case: Case, media_type: str) -> bool:
 
 
 def _parts_body_is_valid_as_sent(response: Response, case: Case, media_type: str) -> bool:
-    """Whether a body sent as unnamed parts, e.g. `multipart/mixed`, carried no parts while the schema admits none."""
+    """Whether a body sent as unnamed parts, e.g. `multipart/mixed`, sent no parts while the schema allows none."""
     if not media_types.is_positional_multipart(media_type):
         return False
     request = response.request
@@ -537,7 +537,7 @@ def _form_body_is_valid_as_sent(response: Response, case: Case, media_type: str)
                 (reading for reading in readings if not _has_errors_at(validator, {**sent, name: reading}, name)),
                 readings[0],
             )
-        return validator.is_valid(_fold_bracketed_names(sent, properties, validator_cls, alternative.optimized_schema))
+        return validator.is_valid(_merge_bracketed_names(sent, properties, validator_cls, alternative.optimized_schema))
     except Exception:
         # Schemas the validator cannot read - can't tell whether the sent body is valid
         return False
@@ -594,7 +594,7 @@ def _body_negation_is_only_forbidden_property(case: Case) -> bool:
     if not meta.is_negative_at(ParameterLocation.BODY):
         return False
 
-    # Another negative component carries its own expectation, so the check still applies.
+    # Another negative component has its own expectation, so the check still applies.
     if _has_other_negated_location(case, ParameterLocation.BODY):
         return False
 
@@ -803,7 +803,7 @@ def sent_member_texts(parameter: OpenApiParameter, query: Mapping[str, object]) 
     else:
         items = str(query.get(parameter.name, "")).split(",")
         sent = {name: text for name, text in zip(items[::2], items[1::2], strict=False) if name in members}
-    # Repeated names carry list values, and an empty list sends nothing.
+    # Repeated names hold list values, and an empty list sends nothing.
     return {
         name: value[0] if isinstance(value, list) and len(value) == 1 else value
         for name, value in sent.items()
@@ -961,23 +961,23 @@ def _query_as_sent(
         form = properties.get(querystring)
         bundle = container_schema.get(BUNDLE_STORAGE_KEY)
         inner = resolve_bundled_ref(form, bundle).get("properties", {}) if isinstance(form, dict) else {}
-        return {querystring: _fold_bracketed_names(sent, inner, validator_cls, container_schema)}
-    return _fold_bracketed_names(sent, properties, validator_cls, container_schema)
+        return {querystring: _merge_bracketed_names(sent, inner, validator_cls, container_schema)}
+    return _merge_bracketed_names(sent, properties, validator_cls, container_schema)
 
 
-def _fold_bracketed_names(
+def _merge_bracketed_names(
     values: dict[str, object],
     properties: Mapping[str, JsonSchema],
     validator_cls: type[jsonschema_rs.Validator],
     root_schema: JsonSchema,
 ) -> dict[str, object]:
     """Read `name[key]` back into the object property `name`, as `deepObject` sends each member under such a name."""
-    folded: dict[str, object] = {}
+    merged: dict[str, object] = {}
     for wire_name, value in values.items():
         member = _deep_object_member(wire_name, properties)
         if member is not None:
             name, key = member
-            members = folded.setdefault(name, {})
+            members = merged.setdefault(name, {})
             if isinstance(members, dict):
                 if isinstance(value, list):
                     # Servers read one of the repeated values.
@@ -989,8 +989,8 @@ def _fold_bracketed_names(
                     value = fitting[0] if fitting else value
                 members[key] = value
                 continue
-        folded[wire_name] = value
-    return folded
+        merged[wire_name] = value
+    return merged
 
 
 def _deep_object_member(wire_name: str, properties: Mapping[str, JsonSchema]) -> tuple[str, str] | None:
@@ -1106,7 +1106,7 @@ def _openapi_negative_data_rejection(ctx: CheckContext, response: Response, case
                 if phase.data.parameter:
                     names = [phase.data.parameter]
                 elif location is None:
-                    # Each rendered line names its own location, so a flat list of names would mislead.
+                    # Each rendered line shows its own location, so a flat list of names would mislead.
                     names = []
                 else:
                     names = list(dict.fromkeys(m.parameter for m in phase.data.mutations if m.parameter))
@@ -1350,7 +1350,7 @@ def _accepted_negative_data_hint(case: Case) -> str | None:
     return _type_conversion_hint(case, resolve_path(body, first.path), str(first.original_value))
 
 
-# Statuses a credential-granting operation may answer to a well-formed request carrying credentials that do not exist.
+# Statuses a credential-granting operation may return for a well-formed request with credentials that do not exist.
 CREDENTIAL_REJECTION_STATUSES = frozenset({400, 422})
 
 
@@ -1371,15 +1371,15 @@ def _token_urls(operation: APIOperation) -> Iterator[str]:
 
 
 def _grants_credentials(operation: APIOperation) -> bool:
-    """Whether this operation mints credentials, per the schema's own `tokenUrl` or a configured dynamic-auth path."""
+    """Whether this operation issues credentials, per the schema's own `tokenUrl` or a configured dynamic-auth path."""
     for token_url in _token_urls(operation):
         path = urlparse(token_url).path
-        # An empty token URL yields no path, which would otherwise normalize to "/" and claim a root operation.
+        # An empty token URL yields no path, which would otherwise normalize to "/" and match a root operation.
         if not path:
             continue
         if not path.startswith("/"):
             path = f"/{path}"
-        # `operation.path` carries no `basePath`, so a prefixed token URL matches on a segment boundary.
+        # `operation.path` does not include `basePath`, so a prefixed token URL matches on a segment boundary.
         if path == operation.path or path.endswith(f"/{operation.path.lstrip('/')}"):
             return True
     return False
@@ -1465,7 +1465,7 @@ def missing_required_header(ctx: CheckContext, response: Response, case: Case) -
 
 
 def _targets_generated_resource(ctx: CheckContext, operation: APIOperation) -> bool:
-    """Whether the resource this request targets was drawn rather than supplied by the user."""
+    """Whether the resource this request targets was drawn rather than provided by the user."""
     if "{" not in operation.path:
         return False
     pinned = ctx.internals.override.path_parameters if ctx.internals.override is not None else {}
@@ -1487,12 +1487,12 @@ def unsupported_method(ctx: CheckContext, response: Response, case: Case) -> boo
     data = meta.phase.data
     if data.scenario == CoverageScenario.UNSPECIFIED_HTTP_METHOD:
         if response.status_code != 405:
-            # Drawn path ids rarely exist, and routing answers 404 before method dispatch can answer 405.
+            # Drawn path ids rarely exist, and routing returns 404 before method dispatch can return 405.
             if response.status_code == 404 and _targets_generated_resource(ctx, case.operation):
                 return None
             from schemathesis.specs.openapi.adapter.security import declares_security
 
-            # Most frameworks authenticate before method dispatch, so protected operations answer 401/403 instead.
+            # Most frameworks authenticate before method dispatch, so protected operations return 401/403 instead.
             if response.status_code in AUTH_REJECTION_STATUSES and declares_security(case.operation):
                 return None
             # Rate limiters usually run as middleware ahead of routing and throttle every method alike.
@@ -1627,7 +1627,7 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
 
             try:
                 value_without_additional_properties = {
-                    k: _boolean_from_wire_spelling(v, properties.get(k, {}), validator_cls)
+                    k: _boolean_from_wire_text(v, properties.get(k, {}), validator_cls)
                     for k, v in value.items()
                     if k in container
                 }
@@ -1685,7 +1685,7 @@ def _sent_value(container: Mapping[str, object], name: str, location: ParameterL
 
 
 def _sent_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
-    """Whether a server splitting `text`, sent for a header or cookie admitting arrays or objects, gets a valid value."""
+    """Whether a server splitting `text`, sent for a header or cookie that allows arrays or objects, gets a valid value."""
     schema = parameter.validation_schema
     resolved = resolve_bundled_root(as_object_schema(schema))
     types = parameter_types(schema)
@@ -1719,19 +1719,17 @@ def _object_from_text(text: str, schema: dict[str, Any], *, explode: bool) -> di
     properties = property_schemas(schema)
     additional = schema.get("additionalProperties")
     fallback = schema_with_bundle(additional, schema) if isinstance(additional, dict) else {}
-    reading: dict[str, object] = {}
+    parsed: dict[str, object] = {}
     for key, item in pairs:
         types = parameter_types(properties.get(key, fallback))
         coerced = None if "string" in types else coerce_wire_string(item, types)
-        reading[key] = item if coerced is None else coerced
-    return reading
+        parsed[key] = item if coerced is None else coerced
+    return parsed
 
 
-def _boolean_from_wire_spelling(
-    value: object, schema: JsonSchema, validator_cls: type[jsonschema_rs.Validator]
-) -> object:
-    """Booleans reach the check spelled as the wire sends them, so read spellings like `true`, `0`, or `yes` back."""
-    # A schema that admits strings may also admit booleans, e.g. through `allowEmptyValue`; a valid string stays one.
+def _boolean_from_wire_text(value: object, schema: JsonSchema, validator_cls: type[jsonschema_rs.Validator]) -> object:
+    """Booleans reach the check as the text the wire sends, so read text like `true`, `0`, or `yes` back."""
+    # A schema that allows strings may also allow booleans, e.g. through `allowEmptyValue`; a valid string stays one.
     if (
         isinstance(value, str)
         and "boolean" in get_type(schema)
@@ -1742,14 +1740,14 @@ def _boolean_from_wire_spelling(
 
 
 def _has_serialization_sensitive_types(properties: Mapping[str, JsonSchema], container: OpenApiParameterSet) -> bool:
-    """Whether a declared parameter admits arrays or objects, which are sent as strings the original schema rejects."""
+    """Whether a declared parameter allows arrays or objects, which are sent as strings the original schema rejects."""
     return any(
         _allows_container_type(prop_schema) for prop_name, prop_schema in properties.items() if prop_name in container
     )
 
 
 def _allows_container_type(schema: JsonSchema) -> bool:
-    """Whether a parameter schema admits arrays or objects."""
+    """Whether a parameter schema allows arrays or objects."""
     types = parameter_types(schema)
     return "array" in types or "object" in types
 

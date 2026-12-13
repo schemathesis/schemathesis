@@ -42,7 +42,7 @@ class RawQueryString(str):
     __slots__ = ()
 
 
-# Carries raw query string payloads for OpenAPI 3.2 `in: querystring`.
+# Holds raw query string payloads for OpenAPI 3.2 `in: querystring`.
 RAW_QUERY_STRING_KEY = "x-schemathesis-raw-query-string"
 
 
@@ -139,7 +139,7 @@ CONCRETE_LOCATIONS = (
     ParameterLocation.HEADER,
     ParameterLocation.COOKIE,
 )
-# Every location a case carries values in.
+# Every location where a case holds values.
 PARAMETER_LOCATIONS = (*CONCRETE_LOCATIONS, ParameterLocation.BODY)
 # Locations where an undeclared property reaches the server as extra data.
 EXTRA_PROPERTY_LOCATIONS = frozenset(

@@ -44,7 +44,7 @@ _RESTLER_ACCEPTED_BODIES = [
     for version in RESTLER_VERSIONS
 ]
 
-# Owner, its accepted bodies, and the lower-priority parsers that may claim some of them too.
+# Owner, its accepted bodies, and the lower-priority parsers that may match some of them too.
 _OWNERSHIP = [
     (AjvParser, _AJV_ACCEPTED_BODIES, {DRFParser, SpringParser}),
     (AspNetParser, _ASPNET_ACCEPTED_BODIES, {DRFParser}),
@@ -63,23 +63,23 @@ _OWNERSHIP = [
 ]
 
 
-def _claimants(body):
+def _matching_parsers(body):
     return {parser for parser in PARSERS.get_all() if parser().can_parse(body=body)}
 
 
 @pytest.mark.parametrize(
-    ("owner", "body", "lower_claimants"),
+    ("owner", "body", "lower_matching_parsers"),
     [
-        pytest.param(owner, body.values[0], lower_claimants, id=f"{owner.__name__}-{body.id}")
-        for owner, bodies, lower_claimants in _OWNERSHIP
+        pytest.param(owner, body.values[0], lower_matching_parsers, id=f"{owner.__name__}-{body.id}")
+        for owner, bodies, lower_matching_parsers in _OWNERSHIP
         for body in bodies
     ],
 )
-def test_accepted_body_is_claimed_by_its_owner_first(owner, body, lower_claimants):
-    claimants = _claimants(body)
-    assert owner in claimants
-    assert claimants - {owner} <= lower_claimants
-    assert all(parser.priority < owner.priority for parser in lower_claimants)
+def test_accepted_body_is_matched_by_its_owner_first(owner, body, lower_matching_parsers):
+    matching_parsers = _matching_parsers(body)
+    assert owner in matching_parsers
+    assert matching_parsers - {owner} <= lower_matching_parsers
+    assert all(parser.priority < owner.priority for parser in lower_matching_parsers)
 
 
 @pytest.mark.parametrize(
@@ -91,7 +91,7 @@ def test_accepted_body_is_claimed_by_its_owner_first(owner, body, lower_claimant
         (RailsParser, DRFParser, {"email": ["can't be blank"], "name": ["is too short (minimum is 2 characters)"]}),
         (ZodParser, SpringParser, _ZOD_INVALID_STRING_EMAIL),
         (ZodParser, DRFParser, _ZOD_INVALID_STRING_EMAIL),
-        # Bodies that carry both `keyword` and `code` could match either parser; priority picks AJV.
+        # Bodies that contain both `keyword` and `code` could match either parser; priority picks AJV.
         (
             AjvParser,
             ZodParser,
@@ -111,7 +111,7 @@ def test_accepted_body_is_claimed_by_its_owner_first(owner, body, lower_claimant
     ],
     ids=["aspnet-drf", "laravel-drf", "marshmallow-drf", "rails-drf", "zod-spring", "zod-drf", "ajv-zod"],
 )
-def test_priority_settles_a_body_two_parsers_claim(owner, other, body):
+def test_priority_settles_a_body_two_parsers_match(owner, other, body):
     assert owner().can_parse(body=body) is True
     assert other().can_parse(body=body) is True
     assert owner.priority > other.priority

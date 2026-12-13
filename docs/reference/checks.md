@@ -308,8 +308,8 @@ List exactly the methods this resource supports in `Allow`
 
 !!! note "Coverage phase"
     Uses the `OPTIONS` request the coverage phase already sends, so it costs no extra calls.
-    It is skipped if `OPTIONS` is removed from [`phases.coverage.unexpected-methods`](configuration.md#phasescoverageunexpected-methods) or if the response carries no `Allow` header.
-    When `OPTIONS` is answered with `405`, only undocumented methods in `Allow` are reported.
+    It is skipped if `OPTIONS` is removed from [`phases.coverage.unexpected-methods`](configuration.md#phasescoverageunexpected-methods) or if the response has no `Allow` header.
+    When the response to `OPTIONS` is `405`, only undocumented methods in `Allow` are reported.
 
 ---
 
@@ -361,7 +361,7 @@ Failure codes: [ST401](failures.md#st401).
 
 Verifies authentication is properly enforced. When an operation declares authentication, Schemathesis tests whether the API accepts requests without credentials or with invalid credentials.
 
-`401`, `403`, or a redirect to another page, such as a sign-in page, counts as enforcement. Test cases with invalid path parameters are not judged, as they may miss the operation's route entirely.
+`401`, `403`, or a redirect to another page, such as a sign-in page, counts as enforcement. Test cases with invalid path parameters are not checked, as they may miss the operation's route entirely.
 
 ```text
 - ST401 API accepts requests without authentication
@@ -372,9 +372,9 @@ Expected 401 or 403, got `200 OK` for `GET /protected-resource`
 !!! warning "Additional requests"
     For each operation, this check sends one request without credentials and one with invalid credentials per security scheme, until the operation rejects them once.
 
-The check gives no verdict when an explicitly configured `Authorization` header (e.g. `-H 'Authorization: ...'`) carries credentials the schema's security schemes do not declare: the probes cannot remove them, so a successful response proves nothing. While such a header is configured, an API that ignores the declared scheme entirely is not reported for that operation.
+The check gives no verdict when an explicitly configured `Authorization` header (e.g. `-H 'Authorization: ...'`) contains credentials the schema's security schemes do not declare: the probes cannot remove them, so a successful response proves nothing. While such a header is configured, an API that ignores the declared scheme entirely is not reported for that operation.
 
-For gRPC, a successful call that carried `authorization` metadata is resent once per method without it, and must fail with `UNAUTHENTICATED` or `PERMISSION_DENIED`.
+For gRPC, a successful call that included `authorization` metadata is resent once per method without it, and must fail with `UNAUTHENTICATED` or `PERMISSION_DENIED`.
 
 ### `object_level_authorization`
 

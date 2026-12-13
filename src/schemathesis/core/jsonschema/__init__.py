@@ -288,7 +288,7 @@ def _build_validator(
 def make_validator(schema: JsonSchema, validator_cls: type) -> jsonschema_rs.Validator:
     """Build a validator with project-wide kwargs: format/pattern checks and Draft 4 supplements."""
     schema, uri, registry = _detach_bundle(schema, validator_cls)
-    # The URI names one bundle, so the schema can be keyed before its references are rewritten to point there.
+    # The URI identifies one bundle, so the schema can be keyed before its references are rewritten to point there.
     try:
         cache_key: tuple[str, str | None, type] | None = (
             jsonschema_rs.canonical.json.to_string(schema),

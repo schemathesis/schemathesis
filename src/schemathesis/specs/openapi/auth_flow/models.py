@@ -9,7 +9,7 @@ class AuthFlowSpec:
     login_operation: str
     login_path: str
     login_media_type: str
-    # Login body properties that carry credentials, sorted by name.
+    # Login body properties that hold credentials, sorted by name.
     credentials: tuple[str, ...]
     # JSON Pointer to the token in the login response body.
     token_pointer: str

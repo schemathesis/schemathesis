@@ -4,10 +4,9 @@ Stdout:
 ST204  Wrong response to undeclared method
 checks unsupported_method
 
-Undeclared method answered with a status other than 405, or with 405 and no
-`Allow` header.
+Undeclared method got a status other than 405, or 405 with no `Allow` header.
 
-Servers and routers may answer before the app sees the request: Jetty sends
+Servers and routers may respond before the app sees the request: Jetty sends
 `501` for `PATCH`, Express sends `404`. To stop probing such methods on a path,
 narrow the list of methods Schemathesis sends there, or set
 `phases.coverage.unexpected-methods` for the whole API:

@@ -71,7 +71,7 @@ if TYPE_CHECKING:
 JsonT = TypeVar("JsonT", bound="JsonValue")
 T = TypeVar("T")
 
-# Upper bound on properties drawn beyond the ones the schema names.
+# Upper bound on properties drawn beyond the ones the schema declares.
 _EXTRA_KEYS = 5
 
 
@@ -928,7 +928,7 @@ def _accepts_all(rule: jsonschema_rs.CanonicalSchema, items: jsonschema_rs.Canon
     """Whether the rule accepts every value `items` accepts."""
     if items is None:
         return isinstance(rule.view(), canonical.TrueView)
-    # An unknown answer counts as "no", which is the safe answer for layouts.
+    # An unknown result counts as "no", which is the safe choice for layouts.
     return rule.covers(items) is canonical.Containment.YES
 
 
@@ -969,7 +969,7 @@ def _rule_matches(placement: _RulePlacement, ctx: StrategyContext, *, unique: bo
             return st.nothing()
         # `minContains` asks for more items than Hypothesis can generate in one value, and a shorter array would be
         # invalid.
-        raise InvalidSchema(f"Cannot generate an array with {count} demanded elements") from exc
+        raise InvalidSchema(f"Cannot generate an array with {count} required elements") from exc
     return repeated
 
 

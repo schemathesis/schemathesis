@@ -96,14 +96,14 @@ def _programmatic_auth(schema):
 
 
 @pytest.mark.parametrize(
-    "supply",
+    "provide",
     [_configure_scheme, _programmatic_auth, lambda schema: {"headers": {"Authorization": "Bearer token-0"}}],
     ids=["openapi-scheme", "programmatic", "header"],
 )
-def test_bootstrap_skipped_when_auth_is_supplied(ctx, supply):
+def test_bootstrap_skipped_when_auth_is_provided(ctx, provide):
     api = ctx.openapi.apps.sign_up_and_login()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = _run(schema, **supply(schema))
+    stream = _run(schema, **provide(schema))
     assert (_bootstrap(stream).status, stream.find_all(events.ScenarioStarted, phase=PhaseName.SETUP)) == (
         Status.SKIP,
         [],
@@ -138,7 +138,7 @@ def test_signed_up_session_recovers_after_a_test_ends_it(ctx, behavior):
 def test_signed_up_session_needs_no_login_beyond_setup(ctx):
     api = ctx.openapi.apps.sign_up_and_login()
     _run(schemathesis.openapi.from_url(api.schema_url))
-    # Token refreshes are sent without the User-Agent that test cases carry.
+    # Token refreshes are sent without the User-Agent that test cases send.
     assert [
         request.headers.get("User-Agent")
         for request in api.requests

@@ -418,7 +418,7 @@ SECURITY_REQUIRED_CASES = [
     SECURITY_REQUIRED_CASES,
     ids=["single", "combined", "alternatives", "shared-and-alternative"],
 )
-def test_only_schemes_demanded_by_every_alternative_are_required(ctx, version, security, expected):
+def test_only_schemes_in_every_alternative_are_required(ctx, version, security, expected):
     operation = _schema_with_security(ctx, version, security)["/test"]["GET"]
     assert {
         parameter.name: parameter.definition["required"] for parameter in operation.security.iter_parameters()
@@ -1175,7 +1175,7 @@ def test_no_alternative_credentials_with_call_headers(ctx, source):
     ],
     ids=["unrelated-header", "malformed-requirement", "mutual-tls-alternative"],
 )
-def test_alternative_credentials_kept_unless_call_headers_meet_a_requirement(ctx, security, headers, expected):
+def test_alternative_credentials_kept_unless_call_headers_satisfy_a_requirement(ctx, security, headers, expected):
     app, api_keys = _api_key_or_bearer_app(ctx, security)
     schema = ctx.openapi.load_app_schema(app)
 

@@ -26,7 +26,7 @@ Missing test data: 1 operation repeatedly returned 404 Not Found, preventing tes
 
   - GET /users/{user_id}
 
-💡 Enable the `stateful` phase so declared links can supply real identifiers
+💡 Enable the `stateful` phase so declared links can provide real identifiers
 
 =================================== SUMMARY ====================================
 

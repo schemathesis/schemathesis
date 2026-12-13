@@ -49,7 +49,7 @@ def resolve_all_refs(schema: JsonSchemaObject, flattened: FlattenCache) -> dict[
         if ref in resolved_cache:
             return resolved_cache[ref]
         if ref in in_flight:
-            # Cycle: deeper levels repeat property names that the enclosing level already carries
+            # Cycle: deeper levels repeat property names that the enclosing level already has
             return {}
         key = ref.split("/")[-1]
         in_flight.add(ref)
@@ -134,7 +134,7 @@ def canonicalize(
 
 
 def _combine_branch_values(existing: Any, incoming: Any, flattened: FlattenCache) -> Any:
-    # Dicts merge, so a later branch keeps sub-fields the base only sketched; earlier branches win on plain keywords.
+    # Dicts merge, so a later branch keeps sub-fields the base only outlined; earlier branches win on plain keywords.
     if isinstance(existing, dict) and isinstance(incoming, dict):
         return _flatten_all_of({"allOf": [existing, incoming]}, flattened)
     return existing if existing is not None else incoming
@@ -327,7 +327,7 @@ def unwrap_schema(schema: Mapping[str, Any], path: str, parent_ref: str | None, 
                     else:
                         ref = resolved.get("$ref") or nested_properties.get("$ref") or ref
                     unwrapped_resolver, resolved = maybe_resolve_with_resolver(resolved, unwrapped_resolver)
-                    # Every list element carries its own tagged resource.
+                    # Every list element has its own tagged resource.
                     pointer += f"/*/{encode_pointer(external_tag_)}"
 
         return UnwrappedSchema(pointer=pointer, schema=resolved, ref=ref, resolver=unwrapped_resolver)

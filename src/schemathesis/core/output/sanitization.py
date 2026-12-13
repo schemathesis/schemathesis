@@ -78,7 +78,7 @@ def _sanitize_cookie_header(value: object, config: SanitizationConfig) -> str:
     for index, pair in enumerate(pairs):
         name, separator, _ = pair.partition("=")
         if not separator:
-            # Empty segments, e.g. after a trailing `;`, carry no value
+            # Empty segments, e.g. after a trailing `;`, hold no value
             if pair.strip():
                 return config.replacement
         elif is_sensitive_key(
@@ -108,7 +108,7 @@ def _sanitize_set_cookie_header(value: object, config: SanitizationConfig) -> st
     return value
 
 
-# Headers carrying cookies are masked per cookie name, whatever the configured keys say about the header name
+# Headers containing cookies are masked per cookie name, whatever the configured keys say about the header name
 _COOKIE_SANITIZERS: dict[str, Callable[[object, SanitizationConfig], str]] = {
     "cookie": _sanitize_cookie_header,
     "set-cookie": _sanitize_set_cookie_header,
@@ -135,7 +135,7 @@ def sanitize_text(text: str, *, config: SanitizationConfig) -> str:
 
 
 def sanitized(url: str | None, sanitization_config: SanitizationConfig) -> str | None:
-    # The schema location may be a file path; only URLs can carry credentials.
+    # The schema location may be a file path; only URLs can contain credentials.
     if url is None or not sanitization_config.enabled or not url.startswith(("http://", "https://")):
         return url
     return sanitize_url(url, config=sanitization_config)

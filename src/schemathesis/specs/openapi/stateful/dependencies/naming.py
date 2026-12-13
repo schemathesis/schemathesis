@@ -8,7 +8,7 @@ from typing import TypeAlias
 
 from schemathesis.core.text import to_pascal_case
 
-# Prefixes like `item_id` name no resource type, so these parameters take the resource from the path
+# Prefixes like `item_id` refer to no resource type, so these parameters take the resource from the path
 GENERIC_PREFIXES = frozenset({"item", "resource", "object", "entity"})
 
 
@@ -34,7 +34,7 @@ def _is_version_segment(segment: str) -> bool:
 
 
 def _resource_segments(path: str) -> list[str]:
-    # Version segments name no resource wherever they appear (`/books/v1/{title}` is a book collection).
+    # Version segments refer to no resource wherever they appear (`/books/v1/{title}` is a book collection).
     return [s for s in path.split("/") if s and not _is_version_segment(s)]
 
 
@@ -181,7 +181,7 @@ def from_parameter(parameter: str, path: str, *, body_field: bool = False, query
     if lower in BARE_IDENTIFIER_NAMES and f"{{{parameter}}}" in path:
         return from_path(strip_version_prefix(path), parameter_name=parameter)
 
-    # `userid` splits only when its prefix names the path's resource; body fields need no `{parameter}` in the path
+    # `userid` splits only when its prefix refers to the path's resource; body fields need no `{parameter}` in the path
     if body_field or f"{{{parameter}}}" in path:
         prefix_lower = _concatenated_prefix(parameter, path, body_field=body_field)
         if prefix_lower is not None:
@@ -230,7 +230,7 @@ def from_path(path: str, parameter_name: str | None = None) -> str | None:
     non_param_segments = [s for s in segments if "{" not in s]
     if non_param_segments:
         last_segment = non_param_segments[-1]
-        # `self`, `me` and `current` name an instance of the parent collection
+        # `self`, `me` and `current` refer to an instance of the parent collection
         if last_segment.lower() in ("self", "me", "current") and len(non_param_segments) > 1:
             last_segment = non_param_segments[-2]
         singular = to_singular(last_segment)

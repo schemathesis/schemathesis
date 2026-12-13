@@ -21,7 +21,7 @@ def assert_links_work(response_factory, location, results, schema):
             operation = schema.find_operation_by_reference(result["operationRef"])
         else:
             operation = schema.find_operation_by_id(result["operationId"])
-        # Each link carries exactly the path parameters the Location fills, with their values.
+        # Each link has exactly the path parameters the Location fills, with their values.
         expected = {
             template[1:-1]: segment
             for template, segment in zip(operation.path.split("/"), location_segments, strict=False)

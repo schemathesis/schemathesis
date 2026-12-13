@@ -157,7 +157,7 @@ schema = schemathesis.openapi.from_wsgi("/schema/?format=json", application)
 
 The `?format=json` is drf-spectacular's content negotiation; without it the view returns YAML, which Schemathesis also accepts.
 
-`ALLOWED_HOSTS` has to admit the host the in-process client uses for the schema and for every generated request - `localhost` for WSGI, `testserver` for ASGI - or Django's `CommonMiddleware` answers every request with `400 Bad Request`. Loading names the rejected host:
+`ALLOWED_HOSTS` has to allow the host the in-process client uses for the schema and for every generated request - `localhost` for WSGI, `testserver` for ASGI - or Django's `CommonMiddleware` responds to every request with `400 Bad Request`. Loading names the rejected host:
 
 ```
 Failed to load schema due to client error (HTTP 400 Bad Request)
@@ -228,7 +228,7 @@ The decorated function returns what to inspect: a module, an application instanc
 
 ASGI lifespan is handled for you: loading a schema with `from_asgi` starts the application's lifespan, every generated call reuses it, and shutdown runs at interpreter exit. You do not need a custom client to get startup and shutdown events.
 
-Use one when requests need to share state that Schemathesis does not manage: a cookie jar carried across cases, a fixed header set, or a connection the surrounding test owns. Create the client once in a module-scoped fixture and pass it to every call:
+Use one when requests need to share state that Schemathesis does not manage: a cookie jar kept across cases, a fixed header set, or a connection the surrounding test owns. Create the client once in a module-scoped fixture and pass it to every call:
 
 ```python
 import pytest

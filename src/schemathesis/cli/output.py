@@ -62,7 +62,7 @@ def style(text: str, **kwargs: Any) -> str:
 class Indent:
     """Shift a renderable right by `left` columns, keeping `right` columns free for wrapping.
 
-    Lines carry no trailing whitespace, so output piped to a file or CI log has no padding to the console width.
+    Lines have no trailing whitespace, so output piped to a file or CI log has no padding to the console width.
     """
 
     renderable: RenderableType

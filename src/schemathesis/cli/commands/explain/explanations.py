@@ -139,7 +139,7 @@ EXPLANATIONS: dict[str, Explanation] = {
         notes="""
             Schemathesis sends requests that match the schema, so the server's message type is stricter than its
             descriptor, e.g. a custom `bytes` type with a fixed length. Declare the constraint, or validate in the
-            handler and answer `INVALID_ARGUMENT`. Recognized on Go, Node and synchronous Python servers; on
+            handler and return `INVALID_ARGUMENT`. Recognized on Go, Node and synchronous Python servers; on
             others, the same failure is ST101.
         """,
     ),
@@ -167,7 +167,7 @@ EXPLANATIONS: dict[str, Explanation] = {
     "ST202": Explanation(
         summary="Schema-valid request rejected.",
         notes="""
-            A `Hint:` line names undeclared properties the body carried. A rejection the schema can't express,
+            A `Hint:` line names undeclared properties the body contained. A rejection the schema can't express,
             such as an unknown id or a cross-field rule, can be allowed for the operation:
         """,
         tuning=("positive_data_acceptance", "422"),
@@ -182,9 +182,9 @@ EXPLANATIONS: dict[str, Explanation] = {
         tuning=("missing_required_header", "428"),
     ),
     "ST204": Explanation(
-        summary="Undeclared method answered with a status other than 405, or with 405 and no `Allow` header.",
+        summary="Undeclared method got a status other than 405, or 405 with no `Allow` header.",
         notes="""
-            Servers and routers may answer before the app sees the request: Jetty sends `501` for `PATCH`,
+            Servers and routers may respond before the app sees the request: Jetty sends `501` for `PATCH`,
             Express sends `404`. To stop probing such methods on a path, narrow the list of methods
             Schemathesis sends there, or set `phases.coverage.unexpected-methods` for the whole API:
         """,
@@ -225,7 +225,7 @@ EXPLANATIONS: dict[str, Explanation] = {
             DELETE  /items/7   204
             GET     /items/7   200  {"id": 7}
         """,
-        notes="A soft delete that keeps records readable should answer the deleted path with `404` or `410`.",
+        notes="A soft delete that keeps records readable should respond to the deleted path with `404` or `410`.",
     ),
     "ST302": Explanation(
         summary="404 for a resource that an earlier successful `POST` created.",
@@ -243,7 +243,7 @@ EXPLANATIONS: dict[str, Explanation] = {
         summary="Request with missing or invalid credentials accepted on an operation that requires authentication.",
         notes="""
             After a `2xx`, Schemathesis resends the request without credentials and with invalid ones. A public
-            operation needs `security: []` in the schema. For gRPC, a successful call that carried `authorization`
+            operation needs `security: []` in the schema. For gRPC, a successful call that included `authorization`
             metadata is resent without it and must fail with `UNAUTHENTICATED` or `PERMISSION_DENIED`.
         """,
     ),
@@ -255,7 +255,7 @@ EXPLANATIONS: dict[str, Explanation] = {
             GET  /orders/1   as bob     200  {"id": 1, "item": "book"}
         """,
         notes="""
-            Check that the caller owns the object, and answer `403` or `404` otherwise. An object shared by
+            Check that the caller owns the object, and return `403` or `404` otherwise. An object shared by
             design, such as a team resource, can be skipped for that operation:
         """,
         block="""

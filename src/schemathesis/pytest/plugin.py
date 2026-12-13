@@ -535,7 +535,7 @@ def _open_writers(schema: SchemaMetadata, pytest_config: pytest.Config) -> list[
 
 
 def _writers_key(schema: SchemaMetadata) -> int:
-    # Per-test clones share the report config, whose id names their reports; the entry keeps it alive and the id unique.
+    # Per-test clones share the report config, whose id tags their reports; the entry keeps it alive and the id unique.
     return id(schema.config)
 
 

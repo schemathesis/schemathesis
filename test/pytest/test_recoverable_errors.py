@@ -55,7 +55,7 @@ def test_(case):
             r".*test_\[GET /bar\] SUBPASSED",
             # Operation-level error
             r".*test_\[POST /bar\] SUBFAILED",
-            # pytest 8 headings carry no subtest label
+            # pytest 8 headings have no subtest label
             r"_+ test_( \(label='/foo'\))? _+",
             r"_+ test_( \(label='POST /bar'\))? _+",
             # The error in both failing cases

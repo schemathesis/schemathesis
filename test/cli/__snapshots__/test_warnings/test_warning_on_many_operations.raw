@@ -23,11 +23,11 @@ Schemathesis dev
 
 Missing test data: 4 operations repeatedly returned 404 Not Found, preventing tests from reaching your API's core logic
 
-No links point to these operations - nothing in the schema appears to supply the data they need (2 operations):
+No links point to these operations - nothing in the schema appears to provide the data they need (2 operations):
   - GET /api/custom_format
   - GET /api/multiple_failures
 
-💡 Schemathesis found no operation that creates this data - create it outside the test run and supply the identifiers in your config file
+💡 Schemathesis found no operation that creates this data - create it outside the test run and provide the identifiers in your config file
 
 These operations declare no parameters, so an empty request was all there was to send (2 operations):
   - GET /api/failure

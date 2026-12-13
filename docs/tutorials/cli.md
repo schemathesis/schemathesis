@@ -79,7 +79,7 @@ Seed: 82422991785393504163937752414868088611
 
 The test case ID, counts, and seed differ between runs; the `POST /bookings` failure does not.
 
-The missing test data warning concerns `GET /bookings/{booking_id}`. Schemathesis reuses booking IDs from successful `POST /bookings` responses, but this bug makes almost every booking request fail, so lookups get random IDs and answer `404`. The warning disappears once the bug is fixed. See [Warnings](../reference/warnings.md) for other ways to supply real IDs.
+The missing test data warning concerns `GET /bookings/{booking_id}`. Schemathesis reuses booking IDs from successful `POST /bookings` responses, but this bug makes almost every booking request fail, so lookups get random IDs and return `404`. The warning disappears once the bug is fixed. See [Warnings](../reference/warnings.md) for other ways to supply real IDs.
 
 Run the `curl` command from the failure. The response body is `Internal Server Error`: FastAPI does not send exception details to clients. The cause is in the server log:
 
@@ -108,7 +108,7 @@ uvx schemathesis run http://127.0.0.1:8080/openapi.json \
   --report junit
 ```
 
-This writes `schemathesis-report/junit-<timestamp>.xml`, for example `junit-20260925T111221Z.xml`, with one test case per API operation plus one for the stateful tests. Failed operations carry the failure message and the `curl` command to reproduce it. Pass `--report-junit-path junit.xml` for a fixed file name. See [CI/CD Integration](../guides/cicd.md) for pipeline examples.
+This writes `schemathesis-report/junit-<timestamp>.xml`, for example `junit-20260925T111221Z.xml`, with one test case per API operation plus one for the stateful tests. Failed operations include the failure message and the `curl` command to reproduce it. Pass `--report-junit-path junit.xml` for a fixed file name. See [CI/CD Integration](../guides/cicd.md) for pipeline examples.
 
 Other formats include VCR cassettes (`--report vcr`) and HAR files (`--report har`) for inspecting the HTTP traffic.
 

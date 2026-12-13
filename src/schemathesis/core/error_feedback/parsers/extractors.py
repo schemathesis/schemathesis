@@ -41,8 +41,8 @@ def location_for_parameter(operation: APIOperation, parameter_path: ParameterPat
 
 
 def location_for_name(operation: APIOperation, name: str, case: Case) -> ParameterLocation | None:
-    """Where the request carries `name`, or `None` when the sent body lacks it and no parameter declares it."""
-    # A field the sent body carries belongs to the body; otherwise one named like a declared parameter belongs there.
+    """Where the request sends `name`, or `None` when the sent body lacks it and no parameter declares it."""
+    # A field the sent body contains belongs to the body; otherwise one named like a declared parameter belongs there.
     if (
         location_for_method(operation.method) is ParameterLocation.BODY
         and isinstance(case.body, dict)

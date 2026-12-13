@@ -248,7 +248,7 @@ def test_engine_run_attaches_token_after_inference(ctx):
 
     token = f"Bearer {VALID_TOKEN}"
     credentials = [request.headers.get("Authorization") for request in api.requests if request.path == "/protected"]
-    # The first request carrying the token is the retry that confirms it; every request after it needs the token too.
+    # The first request with the token is the retry that confirms it; every request after it needs the token too.
     after_inference = credentials[credentials.index(token) + 1 :]
     assert after_inference
     assert set(after_inference) == {token}, credentials
@@ -268,7 +268,7 @@ def test_engine_run_keeps_hook_authorization_header_after_inference(ctx):
 
     token = f"Bearer {VALID_TOKEN}"
     credentials = [request.headers.get("Authorization") for request in api.requests if request.path == "/protected"]
-    # Only the retry that confirms the inferred scheme carries the configured credentials.
+    # Only the retry that confirms the inferred scheme sends the configured credentials.
     assert credentials.count(token) == 1
     assert set(credentials) - {token} == {"Bearer user-token"}, credentials
 

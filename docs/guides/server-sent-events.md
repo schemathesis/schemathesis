@@ -100,7 +100,7 @@ Each event must match exactly one branch. Using a discriminator field with `cons
 
 ## Embedded payloads
 
-When a `data` field carries a serialized payload, describe it with `contentMediaType` and `contentSchema`:
+When a `data` field contains a serialized payload, describe it with `contentMediaType` and `contentSchema`:
 
 ```yaml
 itemSchema:

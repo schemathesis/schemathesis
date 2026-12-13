@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from schemathesis.specs.grpc.schemas import GrpcSchema
 
 RESOURCE_CONSUMER_VERBS = ("Get", "Update", "Delete")
-# A long-running create answers with an operation, whose `name` is not the resource name.
+# A long-running create responds with an operation, whose `name` is not the resource name.
 LONG_RUNNING_OPERATION = "google.longrunning.Operation"
 
 
@@ -123,7 +123,7 @@ def response_value(operation: APIOperation, response: Response, field: str) -> s
     except message.DecodeError:
         return ""
     value = getattr(decoded, field)
-    # Proto2 strings that are not valid UTF-8 decode as bytes, which no request can carry as a string.
+    # Proto2 strings that are not valid UTF-8 decode as bytes, which no request can send as a string.
     return value if isinstance(value, str) else ""
 
 
@@ -155,7 +155,7 @@ def link_candidates(
     operations_by_label: dict[str, APIOperation],
     excluded_labels: set[str],
 ) -> list[tuple[APIOperation, dict[str, Body | LinkedValue]]]:
-    """Methods that `links` lead to from the response of `case`, each with a body carrying the linked value."""
+    """Methods that `links` lead to from the response of `case`, each with a body containing the linked value."""
     candidates: list[tuple[APIOperation, dict[str, Body | LinkedValue]]] = []
     for link in links:
         target = operations_by_label.get(link.target)

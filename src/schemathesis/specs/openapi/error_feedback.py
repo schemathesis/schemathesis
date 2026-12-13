@@ -241,7 +241,7 @@ def _ensure_required_in_object(obj: dict[str, Any], leaf: str) -> None:
 
     prop = properties.get(leaf)
     if not isinstance(prop, dict):
-        # Absent or a boolean schema: the server demands a real value, so install a non-blank string.
+        # Absent or a boolean schema: the server requires a real value, so install a non-blank string.
         properties[leaf] = {"type": "string", "minLength": 1}
     elif "string" in get_type(prop):
         # Tighten strings only; never coerce a declared non-string type.
@@ -720,7 +720,7 @@ class UnexpectedPropertyAdjustment:
             return schema
 
         for observation in observations:
-            # Unexpected-property observations always carry a one-name path.
+            # Unexpected-property observations always have a one-name path.
             assert observation.parameter_path
             name = observation.parameter_path[0]
             assert isinstance(name, str)

@@ -44,7 +44,7 @@ SEED_SCHEMA: JsonSchemaObject = {
     },
     "required": ["name"],
 }
-# Examples load `externalValue` over the network, and a drawn URL may point at a real host that never answers.
+# Examples load `externalValue` over the network, and a drawn URL may point at a real host that never responds.
 EXTERNAL_VALUE = "http://127.0.0.1:1/example.json"
 # A drawn media type names no serializer; these do.
 MEDIA_TYPES = (
@@ -176,7 +176,7 @@ SCHEMA_LIST_KEYWORDS = ("allOf", "anyOf", "oneOf", "prefixItems")
 KEY_SLACK = 3
 MAX_ITEMS = 2
 MAX_LENGTH = 12
-# The document also carries `paths`, `webhooks` and its definition container.
+# The document also has `paths`, `webhooks` and its definition container.
 ROOT_KEY_SLACK = 8
 MAX_PATH_ITEMS = 2
 MAX_WEBHOOKS = 1
@@ -292,7 +292,7 @@ def _operation(
     result = dict(operation)
     named = [_named(parameter, f"p{index}") for index, parameter in enumerate(parameters)]
     if spec.body_as_parameter:
-        # Swagger 2.0 writes a body as a parameter, and `formData` claims the same slot.
+        # Swagger 2.0 writes a body as a parameter, and `formData` takes the same slot.
         if not any(parameter.get("in") == "formData" for parameter in named):
             named.append({**request_body, "name": "body", "in": "body", "required": True})
     else:
@@ -303,7 +303,7 @@ def _operation(
 
 
 def _named(parameter: dict[str, Any], name: str) -> dict[str, Any]:
-    # A drawn name is arbitrary text, which no path template can carry and no header may be empty.
+    # A drawn name is arbitrary text, which no path template can hold and no header may be empty.
     result = {**parameter, "name": name}
     if result.get("in") == "path":
         result["required"] = True
@@ -328,7 +328,7 @@ def _items(entries: list[Entry]) -> dict[str, dict[str, Any]]:
         item = entry.item
         shared = item.get("parameters")
         if isinstance(shared, list):
-            # A reference carries nothing to name.
+            # A reference has nothing to name.
             item = {
                 **item,
                 "parameters": [
@@ -455,7 +455,7 @@ HOSTILE_PATHS: dict[str, dict[str, JsonValue]] = {
 }
 
 
-# Operation nodes that carry nothing an adapter can read, spliced beside a healthy operation.
+# Operation nodes that hold nothing an adapter can read, spliced beside a healthy operation.
 UNPARSABLE_OPERATIONS: dict[str, dict[str, JsonValue]] = {
     "empty_operation": {"/empty": {"get": {}}},
     "scalar_operation": {"/scalar": {"get": "text"}},
@@ -464,7 +464,7 @@ UNPARSABLE_OPERATIONS: dict[str, dict[str, JsonValue]] = {
 
 
 def _hostile_document(version: str, hostile: dict[str, JsonValue]) -> dict[str, Any]:
-    """The smallest document a version accepts, carrying one healthy operation beside a hostile entry."""
+    """The smallest document a version accepts, holding one healthy operation beside a hostile entry."""
     # The hostile entry is the subject here, so a drawn envelope around it would only cost time.
     root = {"swagger": "2.0"} if version == "2.0" else {"openapi": f"{version}.0"}
     healthy = {"/healthy": {"get": _OK_RESPONSES}}
@@ -515,7 +515,7 @@ def _walker_labels(schema: OpenApiSchema) -> dict[str, list[str]]:
 
 
 def _assert_walkers_agree(schema: OpenApiSchema) -> int:
-    """Assert every walk over `paths` reaches the same operations, and answer how many."""
+    """Assert every walk over `paths` reaches the same operations, and return how many."""
     labels = _walker_labels(schema)
     assert labels == dict.fromkeys(labels, labels["get_all_operations"])
     total = len(labels["get_all_operations"])

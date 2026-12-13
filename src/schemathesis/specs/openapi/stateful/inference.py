@@ -130,7 +130,7 @@ class LinkInferencer:
             return None
         exact, parameters = match
         if not parameters:
-            # A link without parameters carries no data
+            # A link without parameters has no data
             return None
         matches = MatchList(exact=exact, inexact=[], parameters=parameters)
 
@@ -148,7 +148,7 @@ class LinkInferencer:
     ) -> dict:
         link = operation.to_link_base()
 
-        # The observed value may be an absolute URL and may or may not carry the base path
+        # The observed value may be an absolute URL and may or may not include the base path
         prefix = "^(?:https?://[^/]+)?"
         base_path = self._base_path.rstrip("/")
         if base_path:
@@ -232,7 +232,7 @@ class LinkInferencer:
                 # Inference runs again on every `--max-time` cycle with the same observations
                 if link in links.values():
                     continue
-                # Several observed URLs may land in the same response, so names must not collide
+                # Several observed URLs may appear in the same response, so names must not collide
                 links[f"X-Inferred-Link-{len(links)}"] = link
                 injected += 1
         return injected

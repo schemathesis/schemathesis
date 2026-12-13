@@ -784,7 +784,7 @@ def test_sse_metadata_only_blocks_are_not_validated_as_events():
     case.validate_response(response, checks=[response_schema_conformance])
 
 
-def test_sse_last_event_id_carry_over_satisfies_required_id():
+def test_sse_last_event_id_passed_on_satisfies_required_id():
     item_schema = {
         "type": "object",
         "properties": {

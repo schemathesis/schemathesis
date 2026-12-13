@@ -11,7 +11,7 @@ from test.apps.runtime import CapturedRequest, OpenAPIApp
 
 
 def with_default_responses(paths: dict[str, Any] | None) -> dict[str, Any] | None:
-    # An operation without `responses` gets a single 200, so a test spells out only the responses it is about.
+    # An operation without `responses` gets a single 200, so a test lists only the responses it is about.
     if paths is None:
         return None
     return {
@@ -112,7 +112,7 @@ _HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 
 
 def make_permissive_flask_app(schema: dict[str, Any]) -> Flask:
-    # Answers 200 to any unmatched path, so CLI-behavior tests get no 404 noise from generated requests.
+    # Returns 200 for any unmatched path, so CLI-behavior tests get no 404 noise from generated requests.
     app = make_flask_app_from_schema(schema)
 
     @app.route("/<path:_unused>", methods=_HTTP_METHODS)

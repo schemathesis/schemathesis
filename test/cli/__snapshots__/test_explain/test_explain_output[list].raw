@@ -46,7 +46,7 @@ Response validation (ST1xx)
   ST117  Response does not decode as the declared message
          gRPC response or status details that do not decode as the declared
          message.
-  ST118  Response carries fields the schema does not declare
+  ST118  Response has fields the schema does not declare
          gRPC response with fields its message, as the server reflects it, does
          not declare.
   ST119  Server could not decode the request
@@ -65,8 +65,8 @@ Input handling (ST2xx)
   ST203  Missing required header accepted
          Request without a required header parameter accepted.
   ST204  Wrong response to undeclared method
-         Undeclared method answered with a status other than 405, or with 405
-         and no `Allow` header.
+         Undeclared method got a status other than 405, or 405 with no `Allow`
+         header.
   ST205  Allow header mismatch
          `Allow` in the `OPTIONS` response lists different methods than the
          schema declares for the path.

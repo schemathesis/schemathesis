@@ -860,7 +860,7 @@ def test_pydantic_parser_emits_one_observation_per_detail_entry(ctx, case_factor
             {"type": "missing", "loc": ["body", "item", "name"], "msg": "Field required"},
             {"item": {}},
             [(("item", "name"), ObservationKind.MUST_NOT_BE_BLANK, None)],
-            id="sent-body-carries-segment",
+            id="sent-body-contains-segment",
         ),
     ],
 )

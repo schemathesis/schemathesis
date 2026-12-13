@@ -23,15 +23,15 @@ Schemathesis dev
 
 Missing test data: 3 operations repeatedly returned 404 Not Found, preventing tests from reaching your API's core logic
 
-No links point to this operation - POST /orders appears to supply the data it needs:
+No links point to this operation - POST /orders appears to provide the data it needs:
   - GET /orders/{orderId}/receipt
 
-💡 Add a link from POST /orders, or supply the identifiers it returns in your config file
+💡 Add a link from POST /orders, or provide the identifiers it returns in your config file
 
-No links point to this operation - nothing in the schema appears to supply the data it needs:
+No links point to this operation - nothing in the schema appears to provide the data it needs:
   - GET /invoices/{invoiceId}
 
-💡 Schemathesis found no operation that creates this data - create it outside the test run and supply the identifiers in your config file
+💡 Schemathesis found no operation that creates this data - create it outside the test run and provide the identifiers in your config file
 
 This operation declares no parameters, so an empty request was all there was to send:
   - GET /status

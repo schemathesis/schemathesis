@@ -417,7 +417,7 @@ def _make_items_app(ctx, get_params):
 
 
 def test_examples_phase_merges_pool_with_schema_examples(cli, snapshot_cli, ctx):
-    # `filter` has an example that keeps the phase active; only the pool supplies the real `id`.
+    # `filter` has an example that keeps the phase active; only the pool provides the real `id`.
     get_params = [
         _path_param("id"),
         ctx.openapi.parameter("query", "filter", {"type": "string", "example": "active"}, required=None),
@@ -1311,7 +1311,7 @@ def test_pool_reuses_created_identifiers(cli, ctx, booking_properties, parameter
 
     requested = {call.path for call in api.calls_under("/bookings/", method="GET")}
     created = {f"/bookings/{key}" for key in bookings}
-    # Only item responses carry the name, so nothing captures one to reuse.
+    # Only item responses contain the name, so nothing captures one to reuse.
     if item_properties is None:
         assert requested & created, f"No created booking requested: {requested}"
     misplaced = {f"/bookings/{booking_id}" for booking_id in booking_ids} - created
@@ -1614,7 +1614,7 @@ def test_examples_phase_keeps_example_fields_around_nested_captured_id(cli, ctx,
     ],
     ids=["inline", "ref", "captured-id-not-allowed"],
 )
-def test_examples_phase_fills_captured_id_into_example_that_supplies_required_fields(cli, ctx, body_schema, expected):
+def test_examples_phase_fills_captured_id_into_example_that_provides_required_fields(cli, ctx, body_schema, expected):
     app = ctx.openapi.make_flask_app(
         {
             "/groups": {

@@ -1548,7 +1548,7 @@ def test_negative_data_rejection_form_fields_sent_as_text(ctx, cli, app_runner, 
     )
 
 
-_BOOLEAN_QUERY_SPELLINGS = ("", "null", "y", "yes", "t", "true", "on", "1", "n", "no", "f", "false", "off", "0")
+_BOOLEAN_QUERY_FORMS = ("", "null", "y", "yes", "t", "true", "on", "1", "n", "no", "f", "false", "off", "0")
 
 
 @pytest.mark.parametrize(
@@ -1592,7 +1592,7 @@ def test_negative_data_rejection_nullable_query_values_sent_as_text(
             if name == "full_size" and not server_checks_full_size:
                 continue
             value = request.args.get(name)
-            if value is not None and value.lower() not in _BOOLEAN_QUERY_SPELLINGS:
+            if value is not None and value.lower() not in _BOOLEAN_QUERY_FORMS:
                 return jsonify({"error": f"invalid {name}"}), 400
         return jsonify({"ok": True}), 200
 
@@ -1743,7 +1743,7 @@ def test_positive_data_acceptance_empty_exploded_object_query_no_false_positive(
 
 
 def test_positive_data_acceptance_additional_properties_hint(ctx, cli, snapshot_cli):
-    # Without `additionalProperties: false`, generated bodies may carry extra keys, and the failure message hints at it.
+    # Without `additionalProperties: false`, generated bodies may have extra keys, and the failure message hints at it.
     app = ctx.openapi.make_flask_app(
         {
             "/session": {
@@ -2271,7 +2271,7 @@ def test_response_schema_conformance_large_pattern(ctx, cli, snapshot_cli):
 
 
 def test_alternative_security_requirements_should_not_trigger_negative_data_rejection(ctx, cli, snapshot_cli):
-    # OpenAPI OR-s security alternatives, so dropping one credential is fine while another one is supplied.
+    # OpenAPI OR-s security alternatives, so dropping one credential is fine while another one is provided.
     app = ctx.openapi.make_flask_app(
         {
             "/me": {

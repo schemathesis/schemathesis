@@ -139,7 +139,7 @@ def schemathesis(ctx: click.Context, config_file: str | None) -> None:
             click.echo(
                 f"\nAn attempt to import the module {formatted_module_name} failed because it could not be found."
             )
-            click.echo("\nEnsure the module name is correctly spelled and reachable from the current directory.")
+            click.echo("\nEnsure the module name is correct and reachable from the current directory.")
         else:
             click.echo(f"\nAn error occurred while importing the module {formatted_module_name}. Traceback:")
             message = format_exception(cause, with_traceback=True, skip_frames=1)

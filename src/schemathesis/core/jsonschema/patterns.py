@@ -139,7 +139,7 @@ _UNICODE_PROPERTY_RAW_MAP: dict[str, str] = {
     "Hangul": _HANGUL_CLASS,
 }
 # Script classes are the blocks the validating engine agrees are part of a script, not the whole of
-# it, so complementing one would admit characters the script still claims.
+# it, so negating one would accept characters that still belong to the script.
 _PARTIAL_SCRIPT_CLASSES = frozenset({"Greek", "Cyrillic", "Han", "Hiragana", "Katakana", "Hangul"})
 # Single-letter shorthand (`\pL`, `\pN`, ...) raw equivalents.
 _UNICODE_SHORTHAND_RAW_MAP: dict[str, str] = {
@@ -185,9 +185,9 @@ def _merged(intervals: list[_Interval]) -> list[_Interval]:
     return out
 
 
-def _complemented(intervals: list[_Interval]) -> list[_Interval]:
-    # Surrogates join the set being complemented, so no gap can carry one: no JSON string holds them,
-    # and Hypothesis turns them down as literals.
+def _negated_intervals(intervals: list[_Interval]) -> list[_Interval]:
+    # Surrogates join the set being negated, so no gap can contain one: no JSON string holds them,
+    # and Hypothesis rejects them as literals.
     out: list[_Interval] = []
     cursor = 0
     for low, high in _merged([*intervals, _SURROGATES]):
@@ -203,16 +203,16 @@ def _serialize_intervals(intervals: list[_Interval]) -> str:
     return "".join(_serialize_range(low, high) for low, high in _merged(intervals))
 
 
-def _complement_class(raw: str) -> str:
-    """Raw class contents admitting every codepoint `raw` turns down."""
+def _negated_class(raw: str) -> str:
+    """Raw class contents accepting every codepoint `raw` rejects."""
     intervals = _class_intervals(f"[{raw}]")
-    # Every class this is called with is spelled as literals and ranges, so it reads back as one set.
+    # Every class this is called with is written as literals and ranges, so it reads back as one set.
     assert intervals is not None, raw
-    return _serialize_intervals(_complemented(intervals))
+    return _serialize_intervals(_negated_intervals(intervals))
 
 
 def _class_intervals(cls: str) -> list[_Interval] | None:
-    """The codepoints a flat `[...]` admits, or `None` when it names something beyond literals and ranges."""
+    """The codepoints a flat `[...]` accepts, or `None` when it contains something beyond literals and ranges."""
     parsed = _parse_regex(cls)
     if parsed is None or len(parsed) != 1:
         return None
@@ -232,7 +232,7 @@ def _class_intervals(cls: str) -> list[_Interval] | None:
             intervals.append(item_value)
         else:
             return None
-    return _complemented(intervals) if negated else _merged(intervals)
+    return _negated_intervals(intervals) if negated else _merged(intervals)
 
 
 def _serialize_range(low: int, high: int) -> str:
@@ -257,15 +257,15 @@ def _inline_unicode_in_classes(pattern: str) -> str | None:
         ch = pattern[i]
         if ch == "\\" and i + 1 < n:
             next_ch = pattern[i + 1]
-            # `[^contents]` cannot compose with sibling class members, so the complement is spelled out.
+            # `[^contents]` cannot combine with sibling class members, so the negated class is written out.
             if in_class and next_ch == "P" and i + 2 < n and pattern[i + 2] == "{":
                 end = pattern.find("}", i + 3)
                 name = pattern[i + 3 : end] if end != -1 else ""
                 raw = None if name in _PARTIAL_SCRIPT_CLASSES else _UNICODE_PROPERTY_RAW_MAP.get(name)
-                # An unknown name, or one standing for part of a script, has nothing to turn inside out.
+                # An unknown name, or one standing for part of a script, cannot be negated.
                 if raw is None:
                     return None
-                out.append(_complement_class(raw))
+                out.append(_negated_class(raw))
                 i = end + 1
                 continue
             if in_class and next_ch == "P":
@@ -286,7 +286,7 @@ def _inline_unicode_in_classes(pattern: str) -> str | None:
                         out.append(raw)
                         i += 3
                         continue
-            # `\x{...}` is how PCRE spells a codepoint; Python wants a fixed-width escape.
+            # `\x{...}` is how PCRE writes a codepoint; Python wants a fixed-width escape.
             if next_ch == "x" and pattern[i + 2 : i + 3] == "{":
                 end = pattern.find("}", i + 3)
                 digits = pattern[i + 3 : end] if end != -1 else ""
@@ -358,7 +358,7 @@ def _inline_unicode_in_classes(pattern: str) -> str | None:
 
 def _strip_group_names(pattern: str) -> str:
     """Named groups as plain ones, leaving lookbehind and literal text alone."""
-    # Some engine refuses each spelling of a group name, and names constrain nothing, so dropping them is safe.
+    # Some engine rejects each way of writing a group name, and names constrain nothing, so dropping them is safe.
     out: list[str] = []
     in_class = False
     i = 0
@@ -378,7 +378,7 @@ def _strip_group_names(pattern: str) -> str:
             name_start = -1
             if pattern.startswith("(?P<", i):
                 name_start = i + 4
-            # `(?<=` and `(?<!` open a lookbehind, which names no group.
+            # `(?<=` and `(?<!` open a lookbehind, which defines no group.
             elif pattern.startswith("(?<", i) and pattern[i + 3 : i + 4] not in ("=", "!"):
                 name_start = i + 3
             if name_start != -1:
@@ -492,7 +492,7 @@ MAXREPEAT = sre_parse.MAXREPEAT
 # sre_parse AST node `(opcode, value)`; `value` depends on the opcode, a tagged union Python types cannot express.
 _Node: TypeAlias = tuple[int, Any]
 
-# Specific value shapes for opcodes that carry structured data
+# Specific value shapes for opcodes that hold structured data
 _RepeatValue: TypeAlias = tuple[int, int, list[_Node]]
 _SubpatternValue: TypeAlias = tuple[int | None, int, int, list[_Node]]
 _BranchValue: TypeAlias = tuple[None, list[list[_Node]]]
@@ -510,8 +510,8 @@ def compile_ecma_pattern(pattern: str) -> re.Pattern[str] | None:
 
 @lru_cache(maxsize=256)
 def anchor_end_of_string(pattern: str) -> str:
-    r"""`pattern` with its closing `$` spelled `\Z`, the end of the string the validator means."""
-    # Python's `$` also matches before a final newline, which only a closing `$` lets a drawn value carry.
+    r"""`pattern` with its closing `$` written as `\Z`, the end of the string the validator means."""
+    # Python's `$` also matches before a final newline, which only a closing `$` lets a drawn value contain.
     try:
         parsed = sre_parse.parse(pattern)
     except (re.error, InternalError):
@@ -588,7 +588,7 @@ def _is_position_dependent(nodes: list[_Node]) -> bool:
 
 @lru_cache
 def matches_every_string(pattern: str) -> bool:
-    """True if every string contains a match, so no value can violate `pattern`; unknown constructs answer False."""
+    """True if every string contains a match, so no value can violate `pattern`; unknown constructs return False."""
     parsed = _parse_regex(pattern)
     if parsed is None or _is_position_dependent(parsed):
         return False
@@ -1112,7 +1112,7 @@ def _distribute_multi(
 ) -> list[_Node] | None:
     """Distribute a length budget across the quantified parts; the caller adds any anchors."""
     if any(op in POSSESSIVE_REPEATS for op, _ in parts):
-        # A possessive part gives no characters back, so a rewritten count would admit strings the pattern rejects.
+        # A possessive part gives no characters back, so a rewritten count would accept strings the pattern rejects.
         return None
     fixed_length = 0
     quantifier_bounds = []
@@ -1327,7 +1327,7 @@ def _cover_needed_counts(
 
 
 def _matches_anything(value: list[_Node]) -> bool:
-    """True for a class pairing a category with its complement, which matches any character."""
+    """True for a class pairing a category with its negation, which matches any character."""
     return value in (
         [(sre.CATEGORY, sre.CATEGORY_WORD), (sre.CATEGORY, sre.CATEGORY_NOT_WORD)],
         [(sre.CATEGORY, sre.CATEGORY_SPACE), (sre.CATEGORY, sre.CATEGORY_NOT_SPACE)],
@@ -1627,10 +1627,10 @@ _MAX_ANALYSED_LENGTH = 4096
 
 def _length_analysis_limit(min_length: int | None, max_length: int | None) -> int | None:
     """The highest length worth walking for this window, or `None` when the window is out of reach."""
-    ceiling = min_length if max_length is None else max_length
-    if ceiling is None or ceiling > _MAX_ANALYSED_LENGTH:
+    highest = min_length if max_length is None else max_length
+    if highest is None or highest > _MAX_ANALYSED_LENGTH:
         return None
-    return ceiling
+    return highest
 
 
 def _window_mask(min_length: int | None, max_length: int | None, limit: int) -> int:
@@ -1690,11 +1690,11 @@ def _repeat_lengths(inner: int, min_repeat: int, max_repeat: int, limit: int) ->
 
 
 def _node_lengths(node: _Node, limit: int) -> int | None:
-    """Lengths a single node can match, or `None` when it names something the walk cannot follow."""
+    """Lengths a single node can match, or `None` when it contains something the walk cannot follow."""
     op, value = node
     if op in (LITERAL, NOT_LITERAL, IN, sre.ANY):
         return 0b10
-    # Anchors and lookarounds match no characters; ignoring their demands only admits more lengths.
+    # Anchors and lookarounds match no characters; ignoring their conditions only allows more lengths.
     if op in (sre.AT, sre.ASSERT, sre.ASSERT_NOT):
         return 0b1
     if op == sre.SUBPATTERN:
@@ -1808,7 +1808,7 @@ def _restrict_node(node: _Node, length: int, limit: int) -> list[_Node] | None:
             if restricted is not None:
                 return [(sre.BRANCH, (None, [restricted]))]
         return None
-    # A possessive part gives no characters back, so a rewritten count would admit strings the pattern rejects.
+    # A possessive part gives no characters back, so a rewritten count would accept strings the pattern rejects.
     if op in REPEATS and op not in POSSESSIVE_REPEATS:
         return _restrict_repeat(value, length, limit)
     return None
@@ -1823,7 +1823,7 @@ def _restrict_repeat(value: _RepeatValue, length: int, limit: int) -> list[_Node
         return [] if inner == 0 and min_repeat == 0 else None
     lowest = (inner & -inner).bit_length() - 1
     highest = inner.bit_length() - 1
-    # Empty repetitions add no text, so dropping them is exact unless they carry anchors or lookarounds.
+    # Empty repetitions add no text, so dropping them is exact unless they contain anchors or lookarounds.
     if lowest == 0 and min_repeat > 0 and _is_position_dependent(body):
         return None
     if length == 0:
@@ -1845,12 +1845,12 @@ def _restrict_repeat(value: _RepeatValue, length: int, limit: int) -> list[_Node
     return parts
 
 
-# Characters tried, in order, for each position of a witness string.
-_WITNESS_CHARACTERS = string.ascii_lowercase + string.printable
+# Characters tried, in order, for each position of an example string.
+_EXAMPLE_CHARACTERS = string.ascii_lowercase + string.printable
 
 
-def _witness(nodes: list[_Node]) -> str:
-    """One string spelled by pinned nodes, skipping zero-width checks; a class no tried character fits leaves it short."""
+def _example_string(nodes: list[_Node]) -> str:
+    """A match of pinned nodes, skipping zero-width checks; a class no tried character fits leaves it short."""
     parts = []
     for node in nodes:
         op, value = node
@@ -1858,13 +1858,13 @@ def _witness(nodes: list[_Node]) -> str:
             parts.append(chr(value))
         elif op in (NOT_LITERAL, IN, sre.ANY):
             compiled = re.compile(_serialize([node]))
-            parts.append(next((character for character in _WITNESS_CHARACTERS if compiled.fullmatch(character)), ""))
+            parts.append(next((character for character in _EXAMPLE_CHARACTERS if compiled.fullmatch(character)), ""))
         elif op == sre.SUBPATTERN:
-            parts.append(_witness(list(value[3])))
+            parts.append(_example_string(list(value[3])))
         elif op == sre.BRANCH:
-            parts.append(_witness(list(value[1][0])))
+            parts.append(_example_string(list(value[1][0])))
         elif op in REPEATS:
-            parts.append(_witness(list(value[2])) * value[0])
+            parts.append(_example_string(list(value[2])) * value[0])
     return "".join(parts)
 
 
@@ -1892,7 +1892,7 @@ def pin_pattern_length(pattern: str, min_length: int | None, max_length: int | N
         updated = _serialize(restricted, global_flags=parsed.state.flags & ~_DEFAULT_FLAGS)
         compiled = re.compile(updated)
         # Anchors and lookarounds may reject every string of the pinned shape, so keep it only once one passes.
-        if _is_position_dependent(nodes) and compiled.fullmatch(_witness(restricted)) is None:
+        if _is_position_dependent(nodes) and compiled.fullmatch(_example_string(restricted)) is None:
             return pattern
         return updated
     except (re.error, InternalError):
@@ -1903,7 +1903,7 @@ _ANY_TEXT: _Node = (sre.MAX_REPEAT, (0, MAXREPEAT, [(sre.ANY, None)]))
 
 
 def extend_unanchored_ends(pattern: str) -> str:
-    """Spell out the text a string may carry around a match of `pattern`; anchored ends stay closed."""
+    """Write out the text a string may contain around a match of `pattern`; anchored ends stay closed."""
     parsed = sre_parse.parse(pattern)
     nodes = list(parsed)
     if not nodes or nodes[0] not in (_AT_BEGINNING, (sre.AT, sre.AT_BEGINNING_STRING)):

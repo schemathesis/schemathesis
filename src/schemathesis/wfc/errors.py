@@ -20,7 +20,7 @@ class WFCLoginError(WFCError):
 
 
 class WFCLoginUnavailable(WFCLoginError):
-    """Login endpoint could not be reached or answered that it cannot serve yet."""
+    """Login endpoint could not be reached or responded that it cannot serve yet."""
 
 
 class WFCTokenExtractionError(WFCError):

@@ -190,7 +190,7 @@ def test_fuzz_skips_operation_with_unresolvable_required_body(ctx):
 
 
 def test_fuzz_wsgi_app_without_error_feedback_and_response_data(ctx):
-    # A WSGI app supplies source constants; the fuzz run draws them alongside disabled feedback sources.
+    # A WSGI app provides source constants; the fuzz run draws them alongside disabled feedback sources.
     api = ctx.openapi.apps.success()
     config = SchemathesisConfig.from_dict(
         {"phases": {"fuzzing": {"error-feedback": {"enabled": False}, "extra-data-sources": {"responses": False}}}}
@@ -597,7 +597,7 @@ def test_fuzz_link_body_sent_with_undeclared_media_type(ctx):
 
         return strategy.map(to_text)
 
-    # The server rejects a text body, and a body the schema cannot judge keeps the case positive.
+    # The server rejects a text body, and a body the schema cannot validate keeps the case positive.
     assert _fuzz_linked_steps(ctx, link=CREATE_ORDER_LINK, is_linked=_sends_order_body, hook=before_generate_case) == (
         True,
         {("positive_data_acceptance", Status.FAILURE)},

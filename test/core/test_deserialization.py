@@ -72,7 +72,7 @@ def test_deserialize_yaml(value, expected):
         pytest.param(
             b'id: 1\n\ndata: {"x": 1}\n\n',
             [{"event": "message", "id": "1", "data": '{"x": 1}'}],
-            id="last-event-id-carry-over",
+            id="last-event-id-kept-for-next-event",
         ),
         pytest.param(
             b"event:\ndata: hello\n\n",

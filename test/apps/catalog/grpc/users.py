@@ -89,7 +89,7 @@ class GrpcServer:
     client_key_path: Path | None = None
     # Connected from the port once the server stops, so connections are refused and no other server takes the port.
     held_port: socket.socket | None = None
-    # A socket that is only bound gets no answer on macOS instead of a refusal, so the held port connects here.
+    # A socket that is only bound gets no response on macOS instead of a refusal, so the held port connects here.
     held_port_peer: socket.socket | None = None
 
     def stop(self) -> None:
@@ -248,14 +248,14 @@ def users(
     port: int = 0,
     on_get_user: Callable[[int, grpc.Server], object] | None = None,
 ) -> GrpcApp:
-    """`pkg.Users/GetUser` answers `u<id>`; a negative id fails, 13 is slow, 503 is a server-sent UNAVAILABLE.
+    """`pkg.Users/GetUser` returns `u<id>`; a negative id fails, 13 is slow, 503 is a server-sent UNAVAILABLE.
 
     `on_get_user` sees each id first. 404 is NOT_FOUND, 499 is CANCELLED, 504 is DEADLINE_EXCEEDED sent at once,
-    17 answers with undecodable bytes, 413 with a 5 MiB name, and 422 fails in the request deserializer.
-    `x-undeclared-field` metadata adds field 99, which `pkg.User` does not declare, to the answer.
-    `pkg.Admin/Reset` answers with `u<id>` packed into `response`, or, for a negative id, with a
+    17 returns undecodable bytes, 413 a 5 MiB name, and 422 fails in the request deserializer.
+    `x-undeclared-field` metadata adds field 99, which `pkg.User` does not declare, to the response.
+    `pkg.Admin/Reset` returns `u<id>` packed into `response`, or, for a negative id, a
     `google.rpc.ErrorInfo` detail, a type clients do not know, in `error`.
-    Reflection refuses calls carrying `x-deny` metadata, and lists `undescribed_services` but answers them with NOT_FOUND.
+    Reflection refuses calls with `x-deny` metadata, and lists `undescribed_services` but returns NOT_FOUND for them.
     Without `reflection_imports`, a symbol lookup returns only its file, and imports come by file name.
     Reflection cannot describe `unserved_files` and leaves them out of symbol lookups; it describes `emptied_files`
     in symbol lookups as files that define nothing.
@@ -291,7 +291,7 @@ def users(
 
     def parse_request(payload: bytes) -> int:
         user_id = request_class.FromString(payload).user_id
-        # The gRPC library answers INTERNAL itself when the request deserializer fails.
+        # The gRPC library returns INTERNAL itself when the request deserializer fails.
         if user_id == 422:
             raise ValueError("invalid user id")
         return user_id
@@ -333,10 +333,10 @@ def users(
             context.abort(grpc.StatusCode.UNAUTHENTICATED, "missing credentials")
         context.send_initial_metadata((("x-served-by", "users"),))
         context.set_trailing_metadata((("x-trace-bin", b"\x00\x01"),))
-        answer = user_class(name=f"u{user_id}").SerializeToString()
+        response = user_class(name=f"u{user_id}").SerializeToString()
         if any(item.key == "x-undeclared-field" for item in context.invocation_metadata()):
-            answer += b"\x98\x06\x01"
-        return answer
+            response += b"\x98\x06\x01"
+        return response
 
     def create_account(payload: bytes, context: grpc.ServicerContext) -> bytes:
         record("CreateAccount", context)
@@ -475,12 +475,12 @@ def _start(server: grpc.Server, descriptor_set: bytes, calls: list[GrpcCall]) ->
     return GrpcApp(server=server, port=port, calls=calls, reflection_calls=[], descriptor_set=descriptor_set)
 
 
-class AnswerEmpty(grpc.GenericRpcHandler):
+class EmptyResponseHandler(grpc.GenericRpcHandler):
     def __init__(self, calls: list[GrpcCall]) -> None:
         self.calls = calls
 
     def service(self, handler_call_details):
-        def answer(payload: bytes, context: grpc.ServicerContext) -> bytes:
+        def respond(payload: bytes, context: grpc.ServicerContext) -> bytes:
             self.calls.append(
                 GrpcCall(
                     method=handler_call_details.method.rsplit("/", 1)[1],
@@ -492,22 +492,22 @@ class AnswerEmpty(grpc.GenericRpcHandler):
             )
             return b""
 
-        return grpc.unary_unary_rpc_method_handler(answer)
+        return grpc.unary_unary_rpc_method_handler(respond)
 
 
 def side_effects() -> GrpcApp:
-    """Every `store.Store` method answers an empty message; calls are recorded in arrival order."""
+    """Every `store.Store` method returns an empty message; calls are recorded in arrival order."""
     calls: list[GrpcCall] = []
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=4))
-    server.add_generic_rpc_handlers((AnswerEmpty(calls),))
+    server.add_generic_rpc_handlers((EmptyResponseHandler(calls),))
     return _start(server, side_effects_descriptor_set(), calls)
 
 
 def library(*, fixed: bool = False) -> GrpcApp:
     """`library.Library` with two bugs that only real values from earlier responses reach.
 
-    `CreateBook` answers `books/<random hex>`, or INVALID_ARGUMENT without a title; `GetBook` fails on a created name
-    (answers the book when `fixed`) and answers NOT_FOUND otherwise.
+    `CreateBook` returns `books/<random hex>`, or INVALID_ARGUMENT without a title; `GetBook` fails on a created name
+    (returns the book when `fixed`) and returns NOT_FOUND otherwise.
     `ListBooks` pages through two books; a page token it issued fails, any other non-empty token is INVALID_ARGUMENT.
     """
     pool = load_pool(library_descriptor_set())
@@ -564,8 +564,8 @@ def library(*, fixed: bool = False) -> GrpcApp:
 def envelope() -> GrpcApp:
     """`types.Types/Envelope` reads `first.extra` without a presence check, as a careless handler would.
 
-    It answers with an empty `types.Envelope`. `types.Types/WellKnown` echoes the request, or, with
-    `x-details: invalid-duration` metadata, answers with a duration JSON cannot express.
+    It returns an empty `types.Envelope`. `types.Types/WellKnown` echoes the request, or, with
+    `x-details: invalid-duration` metadata, returns a duration JSON cannot express.
     Reflection describes `types.Types`.
     """
     pool = load_pool(all_types_descriptor_set())

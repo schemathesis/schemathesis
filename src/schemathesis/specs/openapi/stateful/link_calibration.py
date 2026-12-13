@@ -18,7 +18,7 @@ def _is_link_attributed(
     observations: tuple[Observation, ...],
     applied_parameters: list[tuple[ParameterLocation, str | None]],
 ) -> bool:
-    """True if an observation names a parameter the link wrote; `(location, None)` matches any body observation."""
+    """True if an observation refers to a parameter the link wrote; `(location, None)` matches any body observation."""
     if not observations or not applied_parameters:
         return False
     for location, name in applied_parameters:

@@ -1228,7 +1228,7 @@ def two_failing_operations(ctx):
     return app
 
 
-# Each operation's two failures arrive with one response, so every tick carries a count badge.
+# Each operation's two failures arrive with one response, so every tick has a count badge.
 # Responses are stamped at the epoch, so every failure is found at the run's start however slow the machine is.
 def test_html_report_timeline_quiet_tail(ctx, cli, app_runner, report_dir, monkeypatch):
     monkeypatch.setattr("schemathesis.engine.recorder.time", SimpleNamespace(time=lambda: 0.0))

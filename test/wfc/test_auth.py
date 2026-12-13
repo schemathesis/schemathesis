@@ -419,7 +419,7 @@ def _redirect_login_app(ctx) -> Flask:
 
 
 def test_wfc_http_login_redirect_yields_cookies(ctx):
-    # Form-login servers answer a successful sign-in with a redirect carrying the session cookie.
+    # Form-login servers respond to a successful sign-in with a redirect that sets the session cookie.
     operation = ctx.openapi.load_app_schema(_redirect_login_app(ctx))["/api/protected"]["GET"]
     provider = _provider_for(_login(expectCookies=True))
     context = AuthContext(operation=operation, app=None)
@@ -559,7 +559,7 @@ def test_wfc_login_redirect_without_location_yields_cookies(ctx, location):
     app = ctx.openapi.make_flask_app({"/api/protected": {"get": {}}})
     inner = app.wsgi_app
 
-    # Werkzeug refuses to emit a Location that URL parsing rejects, so the login answer is written raw.
+    # Werkzeug refuses to emit a Location that URL parsing rejects, so the login response is written raw.
     def wsgi_app(environ, start_response):
         if environ["PATH_INFO"] != "/api/login":
             return inner(environ, start_response)
@@ -1244,7 +1244,7 @@ def test_escalation_walks_the_chain_on_401(cli, ctx, tmp_path):
 
 
 def test_denials_count_against_the_identity_that_was_sent(cli, ctx, tmp_path):
-    # Coverage cases carry their identity from generation, so many refusals of one user arrive at once.
+    # Coverage cases get their identity at generation, so many refusals of one user arrive at once.
     api = ctx.openapi.apps.wfc_role_gated()
     auth = _write(
         tmp_path,
@@ -1278,7 +1278,7 @@ def test_content_type_probe_refusal_does_not_move_the_identity(cli, ctx, tmp_pat
 
 
 def test_denial_caused_by_request_data_does_not_cost_an_operation_its_identity(cli, ctx, tmp_path):
-    # A server may answer 403 for what a request carries, whoever sends it.
+    # A server may return 403 for what a request contains, whoever sends it.
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -1587,11 +1587,11 @@ def test_apply_as_strips_login_credentials(ctx, tmp_path, login):
     assert (dict(probe.headers), probe.query, probe.cookies) == ({"Authorization": "ApiKey bob"}, {}, {})
 
 
-def test_probe_is_claimed_once(ctx, tmp_path):
+def test_each_probe_runs_once(ctx, tmp_path):
     provider = escalating_provider(_peer_schema(ctx, tmp_path))
     key = ("GET /api/orders/{id}", "Order", "bob")
 
-    assert [provider.claim_probe(key), provider.claim_probe(key)] == [True, False]
+    assert [provider.mark_probed(key), provider.mark_probed(key)] == [True, False]
 
 
 def test_unknown_peer_is_rejected(ctx, tmp_path):

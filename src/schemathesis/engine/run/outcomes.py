@@ -24,7 +24,7 @@ class OperationRequests:
 
     counts: dict[str, dict[PhaseName, int]] = field(default_factory=dict)
 
-    def fold(self, event: events.EngineEvent) -> None:
+    def record(self, event: events.EngineEvent) -> None:
         """Add the requests of a finished scenario."""
         if not isinstance(event, events.ScenarioFinished):
             return
@@ -77,7 +77,7 @@ def positive_call_outcomes(recorder: RecordedScenario) -> ValidRate:
 
 
 def _is_not_a_refusal(status_class: StatusClass, call_outcome: CallOutcome) -> bool:
-    """Whether a client error leaves the data unjudged, e.g. a cancelled gRPC call or a conflict told by the body."""
+    """Whether a client error leaves the data unchecked, e.g. a cancelled gRPC call or a conflict told by the body."""
     if not status_class.is_client_error:
         return False
     if call_outcome is CallOutcome.UNREACHABLE:
@@ -92,10 +92,10 @@ def aggregate_status_codes(
     positive_only: bool = False,
     keep_auth_and_rate_limits: bool = False,
 ) -> dict[int, int]:
-    """Count the status codes the operation answered with, skipping requests with an undeclared method.
+    """Count the status codes the operation responded with, skipping requests with an undeclared method.
 
     Those reach another operation or none. With `positive_only`, responses to cases meant to be rejected are left out,
-    and so are client errors that leave the data unjudged; `keep_auth_and_rate_limits` keeps auth and 429 answers.
+    and so are client errors that leave the data unchecked; `keep_auth_and_rate_limits` keeps auth and 429 responses.
     """
     counts: dict[int, int] = {}
 

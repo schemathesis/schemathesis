@@ -170,7 +170,7 @@ def _print_compact_block(console: Console, crash: CrashFile, outcome: ReplayOutc
     console.print(_header_line(label=_operation_label(crash), outcome=outcome))
 
     if not outcome.check_outcomes:
-        # A case that could not be evaluated carries a single explanation instead of per-check verdicts.
+        # A case that could not be evaluated has a single explanation instead of per-check verdicts.
         if outcome.status is ReplayStatus.ERRORED:
             console.print()
             console.print(Text(f"    {outcome.error_message or 'replay aborted'}", style="magenta"))

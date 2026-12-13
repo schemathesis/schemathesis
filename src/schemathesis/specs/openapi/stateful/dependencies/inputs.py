@@ -291,7 +291,7 @@ def _iter_suffix_matches(
             types=candidate_resource.types,
         )
         # Every object of a framework that keys on `pk` declares one, so a bare `{id}` cannot tell `BuildItem` from
-        # `BomItem` by it; `{part_pk}` names its resource itself.
+        # `BomItem` by it; `{part_pk}` refers to its resource itself.
         if matched_field is not None and (
             matched_field != "pk" or naming.normalize_for_matching(parameter_name) not in ("id", "ids", "identifier")
         ):
@@ -515,7 +515,7 @@ def _resolve_body_dependencies(
             continue
 
         if resource_name is None and _is_scalar(subschema):
-            # A field carrying no identifier suffix may still name the collection listing its
+            # A field without an identifier suffix may still refer to the collection listing its
             # accepted values (`country` <- `GET /countries`). The producer is confirmed later.
             deferred.named_scalars.append((naming.to_pascal_case(property_name), property_name, subschema))
 
@@ -527,7 +527,7 @@ def _resolve_body_dependencies(
         ]
 
         if len(candidates) > 1:
-            # An update writes the resource its path addresses, whatever its parents carry
+            # An update writes the resource its path addresses, whatever its parents hold
             candidates = [candidate for candidate in candidates if candidate.name == updated_resource]
         # Ambiguous when several resources have this field
         if len(candidates) != 1:
@@ -582,7 +582,7 @@ def _extract_nested_body_fk_fields(
     items = _array_items(schema, scan.bundled)
     children: list[tuple[str | int, Any]]
     if isinstance(items, dict):
-        # Items of a top-level array body carry FK fields like nested array items: `[{"groupId": ...}]`.
+        # Items of a top-level array body have FK fields like nested array items: `[{"groupId": ...}]`.
         children = [(0, items)]
     else:
         properties, _ = _flatten_composition(schema, scan.bundled)
@@ -940,7 +940,7 @@ def _string_identifier_for(slot: InputSlot) -> str | None:
 def rebind_inherited_suffix_matches(operations: OperationMap, resources: ResourceMap) -> None:
     """Re-resolve suffix matches that hold only through a field inherited via `allOf`.
 
-    An inherited `ReservationTransaction.id` does not identify a reservation: the resource the parameter names wins if
+    An inherited `ReservationTransaction.id` does not identify a reservation: the parameter's resource is used if
     the API refers to it, otherwise a field named after the parameter (`ReservationDetailProperties.reservationId`).
     """
     produced = _produced_resource_names(operations)
@@ -996,7 +996,7 @@ def rebind_suffix_matches_to_other_resources(
                 for output in operation.outputs
                 if output.path_parameter == input_slot.parameter_name and output.resource is input_slot.resource
             ]
-            # Values reaching a key whose parent other scopes key too would carry that parent across scopes; the key
+            # Values reaching a key whose parent other scopes key too would pass that parent across scopes; the key
             # stays, and a bodyless `PUT` to it confirms the new resource as well
             if input_slot.parameter_location == ParameterLocation.PATH and served.crosses_scopes(
                 operation.path, input_slot.parameter_name
@@ -1050,7 +1050,7 @@ class _Served:
     def crosses_scopes(self, path: str, parameter: str) -> bool:
         """Whether a parent key of `{parameter}` in `path` sits under other parent keys elsewhere.
 
-        A runner listed under `/orgs/{org}/runner-groups/{runner_group_id}` would carry an org's group into
+        A runner listed under `/orgs/{org}/runner-groups/{runner_group_id}` would pass an org's group into
         `/enterprises/{enterprise}/runner-groups/{runner_group_id}/runners/{runner_id}`.
         """
         parents = path.split(f"{{{parameter}}}", 1)[0].split("/")
@@ -1129,7 +1129,7 @@ def _replacement_for_other_resource(
         placeholder = f"{{{parameter_name}}}"
         item_path = operation.path[: operation.path.find(placeholder) + len(placeholder)]
         item_returns = served.items.get(item_path, set())
-        # `runner` keys `/actions/runners/{runner_id}`; `actions` names no item
+        # `runner` keys `/actions/runners/{runner_id}`; `actions` refers to no item
         accepted.update(naming.collection_words(item_path, served.item_collections)[:1])
     if not served.as_other_resource(input_slot.resource.name, input_slot.resource_field, resource_name, accepted):
         return None
@@ -1189,7 +1189,7 @@ def _prefer_string_identifier(
     parameter_schema: JsonSchema,
     parameter_types: list[str],
 ) -> str:
-    # A string parameter carries the resource's string identifier (`uuid`), not a numeric one (`id`), unless its
+    # A string parameter holds the resource's string identifier (`uuid`), not a numeric one (`id`), unless its
     # name matches the field exactly or its `pattern` / `format` rules a UUID out.
     if (
         parameter_types != ["string"]
@@ -1590,7 +1590,7 @@ def disambiguate_path_suffix_matches(operations: OperationMap, resources: Resour
 def bind_item_parameters_to_collections(
     operations: OperationMap, path_parameter_types: dict[str, dict[str, list[str]]]
 ) -> None:
-    """Bind `/things/{id}` path parameters to the resource `GET /things` lists when nothing else can supply the id."""
+    """Bind `/things/{id}` path parameters to the resource `GET /things` lists when nothing else can provide the id."""
     listed: dict[str, dict[str, ResourceDefinition]] = {}
     # Collection names each resource is listed under; a shape listed by `/groups` and `/domains` alike is generic.
     listed_under: dict[str, set[str]] = {}
@@ -1620,7 +1620,7 @@ def bind_item_parameters_to_collections(
             index = segments.index(placeholder)
             if index < 2 or segments[index - 1].startswith("{"):
                 continue
-            # `{warehouse}` under `/warehouses` names a listed warehouse, so a slot nothing fills takes its identifier
+            # `{warehouse}` under `/warehouses` is a listed warehouse, so a slot nothing fills takes its identifier
             # `/apis/{api}/{version}` keys one resource by two segments, which no single listed field matches
             names_collection = (
                 (
@@ -1717,7 +1717,7 @@ def _listed_field(
 
 def _is_segment_identifier(resource: ResourceDefinition, identifier: str, parameter_types: list[str]) -> bool:
     # The value must fit the parameter, and full resource paths are not segments: an ARM resource's `id` (next to
-    # `name` and `type`) and an AIP resource's `name` (next to `displayName`) spell the whole path
+    # `name` and `type`) and an AIP resource's `name` (next to `displayName`) hold the whole path
     accepted = set(parameter_types or ["string"])
     if "integer" in accepted:
         accepted.add("number")
@@ -1835,7 +1835,7 @@ def bind_id_fields_to_returned_resources(operations: OperationMap) -> None:
             candidates = list(returned.get(match.group(1), {}).values())
             if len(candidates) != 1 or "id" not in candidates[0].fields:
                 continue
-            # The prefix must name the resource, or one generic association schema would take every `*Id` field.
+            # The prefix must refer to the resource, or one generic association schema would take every `*Id` field.
             stem = naming.normalize_for_matching(candidates[0].name).removesuffix("response")
             if not naming.normalize_for_matching(match.group(1)).endswith(stem):
                 continue
@@ -1958,7 +1958,7 @@ def bind_parent_keys_to_item_fields(schema: OpenApiSchema, operations: Operation
 def _nested_items(
     parameter_name: str, resource_name: str, path: str, item_collections: frozenset[str]
 ) -> tuple[str, ...]:
-    # `{id}` in `/options/{id}/entry/{entrypk}` names an option, never the `OptionEntry` listed under it.
+    # `{id}` in `/options/{id}/entry/{entrypk}` refers to an option, never the `OptionEntry` listed under it.
     if parameter_name.lower() not in _BARE_KEYS:
         return ()
     own = naming.normalize_for_matching(resource_name)
@@ -1981,7 +1981,7 @@ def _fits_path_parameter(field_types: set[str], parameter: OpenApiParameter) -> 
     declared_types = declared_parameter_types(parameter)
     if field_types & set(declared_types):
         return True
-    # A plain string segment carries a number as is; a `format` or `pattern` (`uuid`) rules numbers out.
+    # A plain string segment accepts a number as is; a `format` or `pattern` (`uuid`) rules numbers out.
     parameter_schema = _parameter_schema(parameter)
     return (
         declared_types == ["string"]
@@ -2023,7 +2023,7 @@ def try_merge_input_resource(
             continue
 
         param_name = input_slot.parameter_name
-        # A nested body field (`recipient/clientId`) already names its own target, not the producer's resource.
+        # A nested body field (`recipient/clientId`) already refers to its own target, not the producer's resource.
         if not isinstance(param_name, str) or "/" in param_name:
             continue
 

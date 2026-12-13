@@ -301,7 +301,7 @@ def _from_descriptor_set(
             added.add(file.name)
             pool.Add(file)
 
-    # Files pulled in for their message types carry services of other APIs.
+    # Files pulled in for their message types also define services of other APIs.
     imported = {dependency for file in descriptor_set.file for dependency in file.dependency}
     # Imported files of a top-level package belong to the same API. Files without a package all share the empty one.
     packages = {file.package for file in descriptor_set.file if file.name not in imported} - {""}

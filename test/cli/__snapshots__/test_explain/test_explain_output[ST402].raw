@@ -10,7 +10,7 @@ One user's object returned to another user who should not see it.
   GET  /orders/1   as alice   200  {"id": 1, "item": "book"}
   GET  /orders/1   as bob     200  {"id": 1, "item": "book"}
 
-Check that the caller owns the object, and answer `403` or `404` otherwise. An
+Check that the caller owns the object, and return `403` or `404` otherwise. An
 object shared by design, such as a team resource, can be skipped for that
 operation:
 

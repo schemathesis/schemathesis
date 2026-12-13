@@ -156,7 +156,7 @@ def _send(case, base_url, headers):
 @pytest.mark.parametrize("send", [_call, _send])
 @pytest.mark.parametrize("redirects", [False, True], ids=["direct", "same-host-redirect"])
 @pytest.mark.parametrize("enforces_auth", [True, False], ids=["enforces-auth", "ignores-auth"])
-def test_validate_response_probes_the_server_that_answered(ctx, app_runner, enforces_auth, redirects, send):
+def test_validate_response_probes_the_server_that_responded(ctx, app_runner, enforces_auth, redirects, send):
     app = ctx.openapi.make_flask_app(
         {
             "/items/{item_id}": {
@@ -341,7 +341,7 @@ def test_remove_auth_from_case(ctx, key, parameters):
         ("session=abc", "session", None),
         # Other cookies stay; only the security one is stripped
         ("session=abc; other=xyz", "session", "other=xyz"),
-        # An unparsable header is dropped, so the retry carries no auth cookie
+        # An unparsable header is dropped, so the retry has no auth cookie
         ("session=a; $=b", "session", None),
     ],
     ids=["only-param", "mixed", "unparsable"],
@@ -465,7 +465,7 @@ def _api_with_basic_auth(*, missing=401, invalid=401, documented=(200, 401)):
     return app
 
 
-# Frameworks whose first authentication scheme offers no challenge answer 403 instead of 401.
+# Frameworks whose first authentication scheme offers no challenge return 403 instead of 401.
 def test_forbidden_response_counts_as_enforced_auth():
     app = _api_with_basic_auth(missing=403, invalid=403, documented=(200, 401, 403))
     schema = schemathesis.openapi.from_asgi("/openapi.json", app)

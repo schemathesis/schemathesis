@@ -63,7 +63,7 @@ ExtractSecurityDefinitions = Callable[[Mapping[str, Any], "Resolver"], Mapping[s
 
 
 class SchemaVocabulary(Protocol):
-    """JSON Schema dialect of one specification version: how nullability is spelled and which validator matches."""
+    """JSON Schema dialect of one specification version: how nullability is written and which validator matches."""
 
     # `x-nullable` in Open API 2.0, `nullable` in 3.x
     nullable_keyword: str

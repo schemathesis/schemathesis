@@ -411,7 +411,7 @@ class CacheRunMetrics:
 
 @dataclass(slots=True)
 class RunSummary:
-    """End-of-run summary carried on `EngineFinished.payload`."""
+    """End-of-run summary stored in `EngineFinished.payload`."""
 
     cache: CacheRunMetrics = field(default_factory=CacheRunMetrics)
     # Number of successful reactive-auth-refresh recoveries this run.

@@ -55,8 +55,8 @@ def prepare_headers(case: Case, headers: dict[str, str] | None = None) -> CaseIn
     return default_headers
 
 
-def spell_scalars(values: dict[str, Any]) -> dict[str, Any]:
-    """Booleans and numbers spelled as the wire does, e.g. `True` -> "true"."""
+def scalars_as_json_text(values: dict[str, Any]) -> dict[str, Any]:
+    """Booleans and numbers written as their JSON text, e.g. `True` -> "true"."""
     if all(type(value) is str or not _is_scalar(value) for value in values.values()):
         return values
     return {name: to_wire_string(value) if _is_scalar(value) else value for name, value in values.items()}
@@ -111,7 +111,7 @@ def serialize_cookies(case: Case) -> dict[str, Any] | None:
     cookies = case.cookies
     if not cookies:
         return cookies
-    cookies = spell_scalars(serialize_containers(case, cookies, ParameterLocation.COOKIE))
+    cookies = scalars_as_json_text(serialize_containers(case, cookies, ParameterLocation.COOKIE))
     return {name: _encode_cookie_value(case.cookies.get(name), value) for name, value in cookies.items()}
 
 
@@ -189,7 +189,7 @@ def normalize_base_url(base_url: str | None, host: str = "localhost") -> str | N
 
 
 def _client_host(app: object) -> str:
-    """`Host` that requests to `app` carry."""
+    """`Host` that requests to `app` send."""
     from schemathesis.python import asgi, wsgi
     from schemathesis.transport import is_asgi_app
 
@@ -245,7 +245,7 @@ def prepare_request(
                 sanitize_value(kwargs["params"], config=config)
             elif isinstance(kwargs["params"], str):
                 kwargs["params"] = _sanitize_query_string(kwargs["params"], config=config)
-        # A JSON body can be rooted at a dict or a list; both may carry sensitive values.
+        # A JSON body can be rooted at a dict or a list; both may contain sensitive values.
         if isinstance(kwargs.get("json"), (dict, list)):
             kwargs["json"] = deepclone(kwargs["json"])
             sanitize_value(kwargs["json"], config=config)

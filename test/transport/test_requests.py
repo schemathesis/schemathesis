@@ -72,13 +72,13 @@ def test_request_retries_reconnect_until_exhausted(post_case):
 
 
 def test_failed_resend_raises_the_original_error(post_case):
-    def answer_once_then_die(connection, listener):
+    def respond_once_then_die(connection, listener):
         connection.recv(65536)
         connection.sendall(KEEP_ALIVE_OK)
         connection.recv(65536)
         listener.close()
 
-    port, accepted = serve_tcp(answer_once_then_die)
+    port, accepted = serve_tcp(respond_once_then_die)
     with requests.Session() as session:
         assert post_case.call(base_url=f"http://127.0.0.1:{port}", session=session).status_code == 200
         with pytest.raises(requests.ConnectionError) as exc_info:

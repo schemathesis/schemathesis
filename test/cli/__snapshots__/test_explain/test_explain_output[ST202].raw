@@ -6,7 +6,7 @@ checks positive_data_acceptance
 
 Schema-valid request rejected.
 
-A `Hint:` line names undeclared properties the body carried. A rejection the
+A `Hint:` line names undeclared properties the body contained. A rejection the
 schema can't express, such as an unknown id or a cross-field rule, can be
 allowed for the operation:
 

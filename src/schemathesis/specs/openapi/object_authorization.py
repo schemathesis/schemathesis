@@ -75,7 +75,7 @@ def _probe(read: _OwnerRead, peer: str, resource: str, value: object, source_lis
     case = read.case
     if source_listing is not None and not _unlisted_for(read, source_listing, peer, value):
         return
-    if not read.provider.claim_probe(("read", case.operation.label, resource, peer)):
+    if not read.provider.mark_probed(("read", case.operation.label, resource, peer)):
         return
     peer_case = apply_as(case, read.provider.provider_for(peer), peer)
     peer_response = send_probe(read.ctx, case, peer_case)
@@ -98,7 +98,7 @@ def _probe(read: _OwnerRead, peer: str, resource: str, value: object, source_lis
 def _unlisted_for(read: _OwnerRead, listing: Case, peer: str, value: object) -> bool:
     """Whether `peer`'s copy of the list the owner took `value` from leaves it out, making it the owner's."""
     # Each value is listed once per peer, so a value the peer sees does not use up the operation's probe.
-    if not read.provider.claim_probe(("listed", read.case.operation.label, str(value), peer)):
+    if not read.provider.mark_probed(("listed", read.case.operation.label, str(value), peer)):
         return False
     return not value_paths(_json_body(read.send_as(listing, peer)), value)
 
@@ -119,7 +119,7 @@ def _leaks(read: _OwnerRead, peer: str, peer_response: Response, value: object) 
 
 
 def _drawn_values(read: _OwnerRead) -> Iterator[tuple[str, object, Case | None]]:
-    """Values the pool supplied from the owner's earlier requests, with the list they came from, if any."""
+    """Values the pool provided from the owner's earlier requests, with the list they came from, if any."""
     case = read.case
     assert case.meta is not None
     for draw in case.meta.pool_draws:
@@ -259,7 +259,7 @@ def _scalars(body: object, path: JsonPath = ()) -> Iterator[tuple[JsonPath, obje
 
 
 def is_equivalent(owner: object, peer: object, value: object, schema: JsonSchemaObject) -> bool:
-    """Whether `peer` is the same object as `owner`, judged on the fields the schema describes."""
+    """Whether `peer` is the same object as `owner`, compared on the fields the schema describes."""
     shared_id = value_paths(owner, value) & value_paths(peer, value)
     if not shared_id:
         return False

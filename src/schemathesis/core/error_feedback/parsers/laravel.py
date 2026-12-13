@@ -134,7 +134,7 @@ def _extract_errors(body: object) -> LaravelShape | None:
         return None
     if not isinstance(body.get("message"), str):
         return None
-    # ASP.NET ProblemDetails carries these markers; Laravel envelopes lack them.
+    # ASP.NET ProblemDetails contains these markers; Laravel envelopes lack them.
     if "type" in body or "title" in body or "status" in body:
         return None
     errors = body.get("errors")

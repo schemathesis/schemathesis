@@ -151,23 +151,23 @@ def _replace_zero_with_nonzero(x: float) -> float:
     return x or 0.0
 
 
-def _judges(schema: JsonSchema, ctx: CoverageContext) -> list[jsonschema_rs.Validator]:
+def _draft_validators(schema: JsonSchema, ctx: CoverageContext) -> list[jsonschema_rs.Validator]:
     """The operation's draft, plus the latest draft for the assertions it adds (`const`, formats); each that loads."""
     full_schema: JsonSchema = schema
     if isinstance(schema, dict) and BUNDLE_STORAGE_KEY in ctx.root_schema and BUNDLE_STORAGE_KEY not in schema:
         full_schema = {**schema, BUNDLE_STORAGE_KEY: ctx.root_schema[BUNDLE_STORAGE_KEY]}
     latest = jsonschema_rs.validator_cls_for(full_schema)
-    judges: list[jsonschema_rs.Validator] = []
+    validators: list[jsonschema_rs.Validator] = []
     for validator_cls in dict.fromkeys((ctx.validator_cls, latest)):
         try:
-            judges.append(make_validator(_spelled_for(full_schema, validator_cls, ctx), validator_cls))
+            validators.append(make_validator(_schema_for_draft(full_schema, validator_cls, ctx), validator_cls))
         except Exception:
             continue
-    return judges
+    return validators
 
 
-def _spelled_for(schema: JsonSchema, validator_cls: type, ctx: CoverageContext) -> JsonSchema:
-    """The schema as values are drawn for this draft: Draft 4 reads `const` only once it is spelled as `enum`."""
+def _schema_for_draft(schema: JsonSchema, validator_cls: type, ctx: CoverageContext) -> JsonSchema:
+    """The schema as values are drawn for this draft: Draft 4 reads `const` only when it is written as `enum`."""
     if validator_cls is not jsonschema_rs.Draft4Validator or not isinstance(schema, dict):
         return schema
     bundle = schema.get(BUNDLE_STORAGE_KEY)
@@ -177,16 +177,16 @@ def _spelled_for(schema: JsonSchema, validator_cls: type, ctx: CoverageContext) 
     return {**_prepared(rest, draft4=True), BUNDLE_STORAGE_KEY: _ready_bundle(ctx.session, bundle, None, True)}
 
 
-def _admitted(value: Any, schema: JsonSchema, ctx: CoverageContext, *, unjudged: bool) -> bool:
-    """Whether every judge that loads admits the value; `unjudged` answers when none does."""
-    judges = _judges(schema, ctx)
-    if not judges:
-        return unjudged
-    return all(judge.is_valid(value) for judge in judges)
+def _is_accepted(value: Any, schema: JsonSchema, ctx: CoverageContext, *, when_unchecked: bool) -> bool:
+    """Whether every validator that loads accepts the value; `when_unchecked` is the result when none loads."""
+    validators = _draft_validators(schema, ctx)
+    if not validators:
+        return when_unchecked
+    return all(validator.is_valid(value) for validator in validators)
 
 
 def _extra_property_schema(schema: JsonSchemaObject) -> JsonSchema:
-    """What a property no other keyword names has to satisfy."""
+    """What a property that no other keyword refers to has to satisfy."""
     # `additionalProperties` evaluates every such name, leaving nothing for `unevaluatedProperties`.
     if "additionalProperties" in schema:
         return schema["additionalProperties"]
@@ -199,11 +199,11 @@ def _is_strictly_valid(value: Any, schema: dict[str, Any], ctx: CoverageContext)
     # Bytes go out as strings, so a schema whose `type` rules strings out cannot take them.
     if isinstance(value, bytes) and declared_type is not None:
         return "string" in (declared_type if isinstance(declared_type, list) else [declared_type])
-    return contains_binary(value) or _admitted(value, schema, ctx, unjudged=False)
+    return contains_binary(value) or _is_accepted(value, schema, ctx, when_unchecked=False)
 
 
 def _without_forbidden_keys(value: Any, schema: dict[str, Any]) -> Any:
-    # Response-shaped examples may carry `readOnly` keys that request schemas forbid; dropping them saves the example.
+    # Response-shaped examples may contain `readOnly` keys that request schemas forbid; dropping them saves the example.
     if not isinstance(value, dict):
         return NOT_SET
     properties = schema.get("properties")
@@ -247,9 +247,9 @@ ANNOTATION_KEYWORDS = frozenset(
 )
 NEGATIVE_MODE_MAX_LENGTH_WITH_PATTERN = 100
 NEGATIVE_MODE_MAX_ITEMS = 15
-# Levels of one object graph that may merge the same base before the walk stops unfolding it.
+# Levels of one object graph that may merge the same base before the walk stops expanding it.
 SHARED_BASE_REUSE_LIMIT = 3
-# Largest object still drawn whole; free values past this overrun the buffer before the floor is met.
+# Largest object still drawn whole; free values past this overrun the buffer before `minProperties` is reached.
 MAX_DRAWN_OBJECT_PROPERTIES = 64
 FLOAT_STRATEGY: st.SearchStrategy = st.floats(allow_nan=False, allow_infinity=False).map(_replace_zero_with_nonzero)
 NUMERIC_STRATEGY: st.SearchStrategy = st.integers() | FLOAT_STRATEGY
@@ -342,7 +342,7 @@ class GeneratedValue:
     parameter: str | None
     location: str | None
     deduplication_key: tuple | None = None
-    # Canonical JSON of `value` at yield time, so enclosing values can spell themselves without serializing it again.
+    # Canonical JSON of `value` at yield time, so enclosing values can build their JSON without serializing it again.
     canonical: str | None = None
 
     @classmethod
@@ -444,7 +444,7 @@ def _from_regex_within(
     alphabet: Alphabet,
     refine: Callable[[st.SearchStrategy[str]], st.SearchStrategy[str]],
 ) -> st.SearchStrategy[str]:
-    """Refined full matches drawn from the alphabet, or from any character when the alphabet bars every match."""
+    """Refined full matches drawn from the alphabet, or from any character when the alphabet excludes every match."""
     # Unwrapped, since a lazy alphabet builds Unicode-wide regex classes twice; Hypothesis leaves this helper untyped.
     alphabet_strategy = unwrap_strategies(alphabet.as_strategy())  # type: ignore[no-untyped-call]
     # Validate the strategy that is drawn from, so it is built once.
@@ -566,9 +566,9 @@ class CoverageContext:
         self.update_pattern = update_pattern
         self.alphabet = alphabet if alphabet is not None else Alphabet()
         self._resolver = _resolver
-        # Shared with derived contexts: every context over this document answers with the same token.
+        # Shared with derived contexts: every context over this document returns the same token.
         self._root_token_cell: list[object] = _root_token_cell if _root_token_cell is not None else [None]
-        # Also shared: which references name a schema that points nowhere, answered once per document.
+        # Also shared: which references name a schema that points nowhere, computed once per document.
         self._leaf_reference_cache: dict[str, bool] = _leaf_reference_cache if _leaf_reference_cache is not None else {}
         self.allow_extra_parameters = allow_extra_parameters
         self.wire = WireSemantics(
@@ -654,7 +654,7 @@ class CoverageContext:
         """Whether to stop at this open reference: once any cycle is on its second pass, open references stop.
 
         Two passes give negatives the schema at the back-pointer, and one cycle at a time keeps walks additive.
-        A reference whose target names no other reference stays open up to a fixed number of levels.
+        A reference whose target refers to no other reference stays open up to a fixed number of levels.
         """
         counters = self.expanding if counters is None else counters
         depth = counters.get(reference, 0)
@@ -663,7 +663,7 @@ class CoverageContext:
         return depth >= SHARED_BASE_REUSE_LIMIT or not self._points_nowhere(reference)
 
     def _points_nowhere(self, reference: str) -> bool:
-        """Whether what this reference names carries no reference of its own."""
+        """Whether the target of this reference contains no reference of its own."""
         cached = self._leaf_reference_cache.get(reference)
         if cached is None:
             try:
@@ -729,11 +729,11 @@ class CoverageContext:
         if wider is None:
             return None
         strategy = self._build(wider, draft)
-        judge = _judge(schema, self)
-        if strategy is None or judge is None:
+        is_valid_value = _validity_check(schema, self)
+        if strategy is None or is_valid_value is None:
             return None
-        # The wider form admits values the schema rules out, so the validator has the last word.
-        return strategy.filter(judge)
+        # The wider form allows values the schema rejects, so the validator decides.
+        return strategy.filter(is_valid_value)
 
     def _build(self, schema: JsonSchema, draft: int) -> st.SearchStrategy | None:
         # A definition the draft rejects, the caller's or a rewrite, leaves this branch uncovered; the run goes on.
@@ -774,8 +774,8 @@ class CoverageContext:
             candidate = self._generate_from_schema_inner(described)
         except (InvalidArgument, Unsatisfiable):
             return NOT_SET
-        judge = _judge(schema, self)
-        if judge is None or not judge(candidate):
+        is_valid_value = _validity_check(schema, self)
+        if is_valid_value is None or not is_valid_value(candidate):
             return NOT_SET
         return candidate
 
@@ -794,7 +794,7 @@ class CoverageContext:
         except (TypeError, ValueError):
             cache_key = None
         cached = MISSING if cache_key is None else self.session.distinct_elements.get(cache_key)
-        # Draw again only when the set is too short for this floor yet met the one it was drawn for.
+        # Draw again only when the set is too short for this length but reached the length it was drawn for.
         if isinstance(cached, tuple) and (len(cached[0]) >= length or len(cached[0]) < cached[1]):
             elements = cached[0]
         else:
@@ -809,7 +809,7 @@ class CoverageContext:
     def _draw_distinct(self, batch: st.SearchStrategy[list[JsonValue]], length: int) -> list[JsonValue]:
         """Up to this many distinct elements from batches of draws; fewer when the domain runs out."""
         needed = -(-length // MAX_DRAWN_ARRAY_ITEMS)
-        # Draws overlap, so twice the batches the floor needs to start with.
+        # Draws overlap, so start with twice the batches this length needs.
         budget = 2 * needed
         elements: dict[object, JsonValue] = {}
         while True:
@@ -930,7 +930,7 @@ class CoverageContext:
         if value is not NOT_SET:
             return value
         # Shortcuts ignore combinators that can narrow the value, so such schemas are built whole.
-        if not any(key in schema for key in _FOLDED_KEYS):
+        if not any(key in schema for key in _BRANCHING_KEYS):
             value = self._try_shortcut(schema, keys)
             if value is not NOT_SET:
                 return value
@@ -940,7 +940,7 @@ class CoverageContext:
         described = _prepared(schema, drop=_CONDITIONAL_KEYS)
         if described is schema:
             return NOT_SET
-        # Values drawn from the rest of the schema usually clear its `not` / `if` guards and stay small.
+        # Values drawn from the rest of the schema usually pass its `not` / `if` guards and stay small.
         return self._generate_around_conditionals(schema, described)
 
     def _try_spec_value(self, schema: JsonSchemaObject) -> Any:
@@ -988,7 +988,7 @@ class CoverageContext:
             return NOT_SET
         items = schema.get("items", True)
         max_items = schema.get("maxItems")
-        # Positional or `contains` elements are not interchangeable, and a ceiling under the floor admits no length.
+        # Positional or `contains` elements are not interchangeable, and a maximum below the minimum allows no length.
         if not (
             (items is True or isinstance(items, dict))
             and "contains" not in schema
@@ -1064,8 +1064,8 @@ class CoverageContext:
     def _try_enum(self, schema: JsonSchemaObject) -> Any:
         if "enum" not in schema:
             return NOT_SET
-        judge = _judge(schema, self)
-        enum_values = [v for v in schema["enum"] if judge is None or judge(v)]
+        is_valid_value = _validity_check(schema, self)
+        enum_values = [v for v in schema["enum"] if is_valid_value is None or is_valid_value(v)]
         if not enum_values:
             raise Unsatisfiable
         return cached_draw(self.session, st.sampled_from(enum_values))
@@ -1088,7 +1088,7 @@ class CoverageContext:
             pattern_min, pattern_max = pattern_length_bounds(pattern)
             if max_length is not None and max_length < pattern_min:
                 raise Unsatisfiable
-            # Draws never reach a floor above the pattern's own sizes, so the length gets computed.
+            # Draws never reach a `minLength` above the pattern's own sizes, so the length gets computed.
             doomed = min_length is not None and min_length > pattern_min
             if min_length is not None and (
                 (pattern_max is not None and min_length > pattern_max)
@@ -1147,7 +1147,7 @@ class CoverageContext:
             and "object" in get_type(schema)
         ):
             return NOT_SET
-        # Synthesized names need any name admitted with one value schema, and a ceiling at or above the floor.
+        # Synthesized names need any name allowed with one value schema, and `maxProperties` >= `minProperties`.
         max_properties = schema.get("maxProperties")
         if not (
             _extra_property_schema(schema) is not False
@@ -1172,8 +1172,8 @@ class CoverageContext:
         items = schema["items"]
         min_items = schema.get("minItems", 0)
         if "enum" in items:
-            judge = _judge(items, self)
-            enum_values = [v for v in items["enum"] if judge is None or judge(v)]
+            is_valid_value = _validity_check(items, self)
+            enum_values = [v for v in items["enum"] if is_valid_value is None or is_valid_value(v)]
             if not enum_values:
                 # Nothing matches, so only an empty array can conform.
                 if min_items:
@@ -1316,7 +1316,7 @@ def _ready_bundle(
     update_pattern: Callable[[str, int | None, int | None], str] | None,
     draft4: bool,
 ) -> dict[str, Any]:
-    """The bundled definitions with pattern rewrites and draft spellings already applied."""
+    """The bundled definitions with pattern rewrites and draft-specific forms already applied."""
     key = (id(bundle), id(update_pattern), draft4)
     cached = session.ready_bundles.get(key)
     if cached is not MISSING:
@@ -1368,7 +1368,7 @@ _MAX_INLINE_KEY = 512
 
 
 def _digest(serialized: str) -> str | bytes:
-    # Keys only answer membership, so long forms become a 128-bit hash; short ones are cheaper kept inline.
+    # Keys are only used for membership checks, so long forms become a 128-bit hash; short ones are cheaper kept inline.
     if len(serialized) <= _MAX_INLINE_KEY:
         return serialized
     return blake2b(serialized.encode(), digest_size=16).digest()
@@ -1411,7 +1411,7 @@ def _key_from_canonical(value: object, canonical: str | None) -> tuple:
 
 
 def _serialized_entries(value: dict) -> list[tuple[str, str]] | None:
-    """The `"key":value` spellings of a string-keyed object, in canonical JSON order."""
+    """The `"key":value` JSON texts of a string-keyed object, in canonical JSON order."""
     if not all(type(key) is str for key in value):
         return None
     try:
@@ -1424,7 +1424,7 @@ def _serialized_entries(value: dict) -> list[tuple[str, str]] | None:
         return None
 
 
-class _ObjectSpelling:
+class _TemplateObjectJson:
     """Canonical JSON of a template object with one entry replaced, built from pre-serialized entries."""
 
     __slots__ = ("_template", "_entries", "_serialized", "_name", "_frame")
@@ -1433,7 +1433,7 @@ class _ObjectSpelling:
         self._template = template
         self._entries: list[tuple[str, str]] | None = None
         self._serialized = False
-        # The spelling before and after the value of the entry named last; callers vary one entry at a time.
+        # The JSON text before and after the value of the last replaced entry; callers vary one entry at a time.
         self._name: str | None = None
         self._frame = ("", "")
 
@@ -1520,16 +1520,16 @@ _NAMED_SCHEMAS = frozenset(
 )
 
 
-def _judge(schema: JsonSchema, ctx: CoverageContext) -> Callable[[Any], bool] | None:
-    """Whether the schema admits a value, or `None` where nothing can check it."""
-    judges = _judges(schema, ctx)
-    if not judges:
+def _validity_check(schema: JsonSchema, ctx: CoverageContext) -> Callable[[Any], bool] | None:
+    """Whether the schema accepts a value, or `None` where nothing can check it."""
+    validators = _draft_validators(schema, ctx)
+    if not validators:
         return None
-    return lambda value: all(judge.is_valid(value) for judge in judges)
+    return lambda value: all(validator.is_valid(value) for validator in validators)
 
 
 def _prepared(value: Any, *, draft4: bool = False, drop: frozenset[str] = frozenset()) -> Any:
-    """`value` without the dropped keywords, and without spellings Draft 4 rejects."""
+    """`value` without the dropped keywords, and without forms Draft 4 rejects."""
     if isinstance(value, list):
         items = [_prepared(item, draft4=draft4, drop=drop) for item in value]
         return value if all(new is old for new, old in zip(items, value, strict=True)) else items
@@ -1538,7 +1538,7 @@ def _prepared(value: Any, *, draft4: bool = False, drop: frozenset[str] = frozen
     result: dict[str, Any] = {}
     changed = False
     for key, sub in value.items():
-        # Draft 4 spells "nothing is required" as the absent keyword and rejects the empty list.
+        # Draft 4 writes "nothing is required" as the absent keyword and rejects the empty list.
         if key in drop or (draft4 and key == "required" and sub == []):
             changed = True
             continue
@@ -1580,51 +1580,51 @@ def _without_conditionals(schema: JsonSchemaObject) -> JsonSchemaObject | None:
     return None if base is schema else base
 
 
-# Single-subschema keywords whose two copies fold into one; two `contains` each need their own item, so they stay out.
+# Single-subschema keywords whose two copies merge into one; two `contains` each need their own item, so they stay out.
 _CHILD_SLOTS = frozenset({"items", "additionalProperties", "propertyNames", "additionalItems"})
 _TIGHTEST_LOWER = frozenset({"minLength", "minItems", "minProperties", "minimum", "exclusiveMinimum"})
 _TIGHTEST_UPPER = frozenset({"maxLength", "maxItems", "maxProperties", "maximum", "exclusiveMaximum"})
 
 
-def _merge_all_of(schema: JsonSchemaObject, *, judge_inherited_names: bool = False) -> JsonSchemaObject | None:
-    """`allOf` folded into the schema around it, or `None` when a branch cannot be folded.
+def _merge_all_of(schema: JsonSchemaObject, *, check_inherited_names: bool = False) -> JsonSchemaObject | None:
+    """`allOf` merged into the schema around it, or `None` when a branch cannot be merged.
 
-    With `judge_inherited_names`, a branch's `additionalProperties` judges names siblings declare; else the fold stops.
+    With `check_inherited_names`, a branch's `additionalProperties` checks names siblings declare; else the merge stops.
     """
     branches = schema.get("allOf")
     if not isinstance(branches, list):
         return None
     outer = _without_unused_contains_bounds({key: value for key, value in schema.items() if key != "allOf"})
     merged = dict(outer)
-    folded_branches = [outer]
+    merged_branches = [outer]
     for branch in branches:
         if isinstance(branch, dict) and "allOf" in branch:
-            folded = _merge_all_of(branch, judge_inherited_names=judge_inherited_names)
-            if folded is None:
+            merged_branch = _merge_all_of(branch, check_inherited_names=check_inherited_names)
+            if merged_branch is None:
                 return None
-            branch = folded
+            branch = merged_branch
         if not isinstance(branch, dict):
             return None
         branch = _without_unused_contains_bounds(branch)
-        folded_branches.append(branch)
+        merged_branches.append(branch)
         for key, value in branch.items():
             if not _merge_keyword(merged, key, value):
                 return None
     prefix_items = merged.get("prefixItems")
     if prefix_items is not None and any(
-        "items" in branch and branch.get("prefixItems") != prefix_items for branch in folded_branches
+        "items" in branch and branch.get("prefixItems") != prefix_items for branch in merged_branches
     ):
-        # Beside `prefixItems`, `items` skips the prefix positions, which a branch with another prefix still judges.
+        # Beside `prefixItems`, `items` skips the prefix positions, which a branch with another prefix still checks.
         return None
-    if any(key in branch for branch in folded_branches[1:] for key in ("unevaluatedProperties", "unevaluatedItems")):
+    if any(key in branch for branch in merged_branches[1:] for key in ("unevaluatedProperties", "unevaluatedItems")):
         # Inside a branch, these see only what that branch evaluates, not the names or items its siblings declare.
         return None
     for flag, bound in (("exclusiveMinimum", "minimum"), ("exclusiveMaximum", "maximum")):
         # A Draft 4 boolean flag applies only to the bound in its own branch; the merged bound may come from another.
-        if len({branch.get(flag) is True for branch in folded_branches if bound in branch or flag in branch}) > 1:
+        if len({branch.get(flag) is True for branch in merged_branches if bound in branch or flag in branch}) > 1:
             return None
     contains_bounds = {
-        (branch.get("minContains", 1), branch.get("maxContains")) for branch in folded_branches if "contains" in branch
+        (branch.get("minContains", 1), branch.get("maxContains")) for branch in merged_branches if "contains" in branch
     }
     if len(contains_bounds) > 1:
         # Each `contains` counts its matches against the bounds beside it; one merged pair cannot hold both counts.
@@ -1633,39 +1633,39 @@ def _merge_all_of(schema: JsonSchemaObject, *, judge_inherited_names: bool = Fal
         # The branches leave no type or no value in common, so nothing satisfies all of them.
         return {"not": {}}
     if merged.get("not") == {}:
-        # A branch rejects every value, so the keywords folded in around it cannot make one fit.
+        # A branch rejects every value, so the keywords merged in around it cannot make one fit.
         return {"not": {}}
     if _requires_an_impossible_name(merged):
-        # Requiring a name whose merged schema admits nothing leaves no object to satisfy the fold.
+        # Requiring a name whose merged schema accepts nothing leaves no object to satisfy the merge.
         return {"not": {}}
     if "$ref" in merged and any(key != "$ref" and key not in ANNOTATION_KEYWORDS for key in merged):
-        # An unresolved reference overrides keywords folded in beside it, dropping their constraints.
+        # An unresolved reference overrides keywords merged in beside it, dropping their constraints.
         return None
     if any(
         branch.get("additionalProperties", True) is not True
-        and any(other is not branch and other.get("patternProperties") for other in folded_branches)
-        for branch in folded_branches
+        and any(other is not branch and other.get("patternProperties") for other in merged_branches)
+        for branch in merged_branches
     ):
-        # A branch judging the names it does not match would stop judging the ones another branch's patterns match.
+        # A branch checking the names it does not match would stop checking the ones another branch's patterns match.
         return None
     merged_names = set(merged.get("properties", {}))
-    for branch in folded_branches:
+    for branch in merged_branches:
         extra = branch.get("additionalProperties")
-        # A branch's `additionalProperties` still judges names its siblings declare; merging property sets skips that.
+        # A branch's `additionalProperties` still checks names its siblings declare; merging property sets skips that.
         if isinstance(extra, dict) and extra and (inherited := merged_names - set(branch.get("properties", {}))):
-            if not judge_inherited_names or branch.get("patternProperties"):
+            if not check_inherited_names or branch.get("patternProperties"):
                 return None
             properties = dict(merged["properties"])
             for name in sorted(inherited):
-                judged = _merge_all_of({"allOf": [properties[name], extra]}, judge_inherited_names=True)
-                if judged is None:
+                merged_property = _merge_all_of({"allOf": [properties[name], extra]}, check_inherited_names=True)
+                if merged_property is None:
                     return None
-                properties[name] = judged
+                properties[name] = merged_property
             merged["properties"] = properties
             merged_names = set(properties)
             if _requires_an_impossible_name(merged):
                 return {"not": {}}
-    if not _restrict_closed_properties(merged, folded_branches):
+    if not _restrict_closed_properties(merged, merged_branches):
         # A branch forbidding extras leaves no room for a name another branch requires.
         return {"not": {}}
     # Keyword order sets the coverage walk order; sort so it ignores which branch each keyword came from.
@@ -1680,7 +1680,7 @@ def _without_unused_contains_bounds(schema: JsonSchemaObject) -> JsonSchemaObjec
 
 
 def _requires_an_impossible_name(merged: dict[str, Any]) -> bool:
-    """Whether the fold requires a name whose merged schema admits no value."""
+    """Whether the merge requires a name whose merged schema accepts no value."""
     required = merged.get("required")
     properties = merged.get("properties")
     if not isinstance(required, list) or not isinstance(properties, dict):
@@ -1706,7 +1706,7 @@ def _restrict_closed_properties(merged: dict[str, Any], branches: list[JsonSchem
 
 
 def _merge_keyword(merged: dict[str, Any], key: str, value: Any) -> bool:
-    """Add one keyword to the merged schema; `False` when the two spellings cannot be folded into one."""
+    """Add one keyword to the merged schema; `False` when the two values cannot be merged into one."""
     current = merged.get(key, NOT_SET)
     if key in ("const", "enum"):
         _merge_allowed_values(merged, key, value)
@@ -1724,17 +1724,17 @@ def _merge_keyword(merged: dict[str, Any], key: str, value: Any) -> bool:
         properties = dict(current)
         for name, sub_schema in value.items():
             if name in properties:
-                folded = _merge_all_of({"allOf": [properties[name], sub_schema]})
-                if folded is None:
+                merged_property = _merge_all_of({"allOf": [properties[name], sub_schema]})
+                if merged_property is None:
                     return False
-                properties[name] = folded
+                properties[name] = merged_property
             else:
                 properties[name] = sub_schema
         merged[key] = properties
     elif key in _CHILD_SLOTS and isinstance(current, dict) and isinstance(value, dict):
         merged[key] = {"allOf": [current, value]}
     elif current != value and key not in ANNOTATION_KEYWORDS:
-        # Two values for one keyword, e.g. two formats, both hold; folding would keep only one.
+        # Two values for one keyword, e.g. two formats, both hold; merging would keep only one.
         return False
     return True
 
@@ -1778,7 +1778,7 @@ def _intersect_types(current: Any, value: Any) -> Any:
     current_types = current if isinstance(current, list) else [current]
     value_types = value if isinstance(value, list) else [value]
     shared = [name for name in current_types if name in value_types]
-    # Every integer is a number, so naming both still admits the integers.
+    # Every integer is a number, so listing both still allows the integers.
     if "integer" not in shared and (
         ("integer" in current_types and "number" in value_types)
         or ("number" in current_types and "integer" in value_types)
@@ -1819,14 +1819,14 @@ def _resolve_sub_schema(ctx: CoverageContext, sub: JsonSchema) -> JsonSchema:
         return sub
 
 
-def _branch_as_judged(ctx: CoverageContext, branch: JsonSchema) -> JsonSchema:
-    """The form of a branch its judges load: as written when a draft may ignore keywords beside `$ref`."""
+def _branch_as_validated(ctx: CoverageContext, branch: JsonSchema) -> JsonSchema:
+    """The form of a branch its validators load: as written when a draft may ignore keywords beside `$ref`."""
     if (
         isinstance(branch, dict)
         and "$ref" in branch
         and any(key not in ("$ref", "properties", "required") and key not in ANNOTATION_KEYWORDS for key in branch)
     ):
-        # Keywords beside `$ref`, except the discriminator pin, count only in some drafts; judges read them as written.
+        # Keywords beside `$ref`, except the discriminator pin, count only in some drafts; validators read them as is.
         return branch
     return _resolve_sub_schema(ctx, branch)
 
@@ -1937,28 +1937,28 @@ def _ensure_contains_bounds(ctx: CoverageContext, value: list, schema: JsonSchem
     return result
 
 
-_FOLDED_KEYS = ("allOf", "anyOf", "oneOf")
+_BRANCHING_KEYS = ("allOf", "anyOf", "oneOf")
 
 
 @dataclass(frozen=True)
 class _Leaf:
-    """One choice of branches at a node, folded with the keywords beside its combinators."""
+    """One choice of branches at a node, merged with the keywords beside its combinators."""
 
-    # `None` when the choice has no single flat spelling; `conjunction` still describes it.
+    # `None` when the choice has no single flat form; `conjunction` still describes it.
     schema: JsonSchemaObject | None
     conjunction: JsonSchemaObject
     one_of: int | None
     references: tuple[str, ...]
 
 
-def _fold(schema: JsonSchema, ctx: CoverageContext) -> list[_Leaf] | None:
-    """The node as one leaf per `anyOf` x `oneOf` choice, `allOf` folded in; `None` without combinators."""
-    if not isinstance(schema, dict) or not any(key in schema for key in _FOLDED_KEYS):
+def _combinator_leaves(schema: JsonSchema, ctx: CoverageContext) -> list[_Leaf] | None:
+    """The node as one leaf per `anyOf` x `oneOf` choice, `allOf` merged in; `None` without combinators."""
+    if not isinstance(schema, dict) or not any(key in schema for key in _BRANCHING_KEYS):
         return None
-    if any(key in schema and not isinstance(schema[key], list) for key in _FOLDED_KEYS):
+    if any(key in schema and not isinstance(schema[key], list) for key in _BRANCHING_KEYS):
         # A combinator that is not a list parses as nothing, and a draw from it says so.
         return [_Leaf(None, schema, None, ())]
-    described = {key: value for key, value in schema.items() if key not in _FOLDED_KEYS}
+    described = {key: value for key, value in schema.items() if key not in _BRANCHING_KEYS}
     all_of = schema.get("allOf")
     choices: list[tuple[int | None, list[tuple[JsonSchema, str | None]]]] = [(None, [])]
     for key in ("anyOf", "oneOf"):
@@ -2011,15 +2011,15 @@ def _positive_for_leaves(
     one_of = schema.get("oneOf")
     exclusivity = None
     if isinstance(one_of, list):
-        exclusivity = [_judges(_branch_as_judged(ctx, branch), ctx) for branch in one_of]
+        exclusivity = [_draft_validators(_branch_as_validated(ctx, branch), ctx) for branch in one_of]
     any_yielded = False
     any_shared = False
     for leaf in leaves:
-        flat = leaf.schema if leaf.schema is not None else _merge_all_of(leaf.conjunction, judge_inherited_names=True)
+        flat = leaf.schema if leaf.schema is not None else _merge_all_of(leaf.conjunction, check_inherited_names=True)
         if flat is not None and flat != {"not": {}}:
             values = cover_schema_iter(ctx, flat)
         else:
-            # No single flat spelling (two `pattern`s, two `format`s): one conforming value rather than none.
+            # No single flat form (two `pattern`s, two `format`s): one conforming value rather than none.
             values = _drawn_positive(ctx, leaf.conjunction)
         fallback = None
         yielded = False
@@ -2049,9 +2049,9 @@ def _positive_for_leaves(
 
 
 def _exclusive_positive(ctx: CoverageContext, schema: JsonSchemaObject) -> Generator[GeneratedValue, None, None]:
-    """One value the whole node admits, found among values that break a single `oneOf` branch."""
-    judges = _judges(schema, ctx)
-    if not judges:
+    """One value the whole node accepts, found among values that break a single `oneOf` branch."""
+    validators = _draft_validators(schema, ctx)
+    if not validators:
         return
     # A recursive schema reaches the same node many times, and a search that finds nothing walks every branch.
     cache_key = (
@@ -2067,7 +2067,7 @@ def _exclusive_positive(ctx: CoverageContext, schema: JsonSchemaObject) -> Gener
     )
     value = ctx.session.values.get(cache_key)
     if value is MISSING:
-        value = _search_exclusive(ctx, schema, judges)
+        value = _search_exclusive(ctx, schema, validators)
         ctx.session.values[cache_key] = value
     if value is not UNSATISFIABLE_RESULT:
         yield PositiveValue(
@@ -2077,25 +2077,29 @@ def _exclusive_positive(ctx: CoverageContext, schema: JsonSchemaObject) -> Gener
         )
 
 
-def _search_exclusive(ctx: CoverageContext, schema: JsonSchemaObject, judges: list[jsonschema_rs.Validator]) -> object:
+def _search_exclusive(
+    ctx: CoverageContext, schema: JsonSchemaObject, validators: list[jsonschema_rs.Validator]
+) -> object:
     negative = ctx.with_negative()
     for branch in schema["oneOf"]:
         # A value that breaks one branch can still satisfy exactly one sibling.
         for generated in cover_schema_iter(negative, branch):
-            if not contains_binary(generated.value) and all(judge.is_valid(generated.value) for judge in judges):
+            if not contains_binary(generated.value) and all(
+                validator.is_valid(generated.value) for validator in validators
+            ):
                 return generated.value
     return UNSATISFIABLE_RESULT
 
 
 def _matches_another_branch(value: Any, index: int, branches: list[list[jsonschema_rs.Validator]]) -> bool:
-    """Whether some other branch admits the value under any draft that reads it."""
+    """Whether some other branch accepts the value under any draft that reads it."""
     if contains_binary(value):
         return False
-    for branch_index, judges in enumerate(branches):
+    for branch_index, branch_validators in enumerate(branches):
         if branch_index == index:
             continue
-        # A branch nothing can check may admit anything; counting it keeps exclusivity conservative.
-        if not judges or any(judge.is_valid(value) for judge in judges):
+        # A branch nothing can check may accept anything; counting it keeps exclusivity conservative.
+        if not branch_validators or any(validator.is_valid(value) for validator in branch_validators):
             return True
     return False
 
@@ -2109,8 +2113,8 @@ def _drawn_positive(ctx: CoverageContext, schema: JsonSchemaObject) -> Generator
         pass
 
 
-def _fold_pattern_properties_into_declared(schema: JsonSchemaObject) -> JsonSchemaObject:
-    """Declared properties conjoined with the `patternProperties` entries matching their name."""
+def _merge_pattern_properties_into_declared(schema: JsonSchemaObject) -> JsonSchemaObject:
+    """Declared properties combined with the `patternProperties` entries matching their name."""
     properties = schema.get("properties")
     pattern_properties = schema.get("patternProperties")
     if not isinstance(properties, dict) or not isinstance(pattern_properties, dict):
@@ -2121,20 +2125,20 @@ def _fold_pattern_properties_into_declared(schema: JsonSchemaObject) -> JsonSche
             compiled.append((re.compile(pattern), sub_schema))
         except re.error:
             continue
-    folded = {}
+    merged_properties = {}
     for name, sub_schema in properties.items():
         matching = [pattern_sub for regex, pattern_sub in compiled if regex.search(name) and pattern_sub is not True]
         if not matching or sub_schema is False:
-            folded[name] = sub_schema
+            merged_properties[name] = sub_schema
         elif any(pattern_sub is False for pattern_sub in matching):
-            folded[name] = {"not": {}}
+            merged_properties[name] = {"not": {}}
         else:
             conjuncts = [branch for branch in (sub_schema, *matching) if branch is not True]
             merged = _merge_all_of({"allOf": conjuncts})
-            folded[name] = merged if merged is not None else {"allOf": conjuncts}
-    if folded == properties:
+            merged_properties[name] = merged if merged is not None else {"allOf": conjuncts}
+    if merged_properties == properties:
         return schema
-    return {**schema, "properties": folded}
+    return {**schema, "properties": merged_properties}
 
 
 def _cover_positive_for_type(
@@ -2145,7 +2149,7 @@ def _cover_positive_for_type(
         return
 
     if ty == "object" or ty is None:
-        schema = _fold_pattern_properties_into_declared(schema)
+        schema = _merge_pattern_properties_into_declared(schema)
 
     if ty == "object" or ty == "array":
         template_schema = _get_template_schema(schema, ty, ctx)
@@ -2163,9 +2167,9 @@ def _cover_positive_for_type(
     enum = schema.get("enum", NOT_SET)
     const = schema.get("const", NOT_SET)
     if enum is not NOT_SET:
-        judge = _judge(schema, ctx)
+        is_valid_value = _validity_check(schema, ctx)
         for value in enum:
-            if (judge is None or judge(value)) and _is_representable(value, ctx, declared=True):
+            if (is_valid_value is None or is_valid_value(value)) and _is_representable(value, ctx, declared=True):
                 yield PositiveValue(value, scenario=CoverageScenario.ENUM_VALUE, description="Enum value")
     elif const is not NOT_SET:
         if _is_valid_with_formats(const, schema, ctx) and _is_representable(const, ctx, declared=True):
@@ -2173,7 +2177,7 @@ def _cover_positive_for_type(
     elif ty is not None or _implies_object_type(schema) or _implies_array_type(schema):
         yield from _positive_for_describing_keywords(ctx, schema, ty, template)
     if "not" in schema and isinstance(schema["not"], (dict, bool)):
-        # A value breaking the `not` subschema is positive only if it meets the outer schema's other keywords.
+        # A value breaking the `not` subschema is positive only if it satisfies the outer schema's other keywords.
         nctx = ctx.with_negative()
         for generated in cover_schema_iter(nctx, schema["not"]):
             if _is_valid_with_formats(generated.value, schema, ctx):
@@ -2267,8 +2271,8 @@ def _pick_property_name(schema: dict, existing_keys: set[str], ctx: CoverageCont
     return next((candidate for candidate in _UNEXPECTED_PROPERTY_KEYS[1:] if is_additional(candidate)), None)
 
 
-def _admits_property_name(ctx: CoverageContext, schema: JsonSchemaObject, name: str) -> bool:
-    """Whether `propertyNames` lets the object carry `name`."""
+def _allows_property_name(ctx: CoverageContext, schema: JsonSchemaObject, name: str) -> bool:
+    """Whether `propertyNames` allows `name` in the object."""
     property_names = schema.get("propertyNames")
     # Draft 4 validators ignore `propertyNames`, so it constrains nothing there.
     if property_names is None or ctx.validator_cls is jsonschema_rs.Draft4Validator:
@@ -2291,7 +2295,7 @@ def _negative_format_for_declared_types(
         yield from _negative_format(ctx, schema, value)
 
 
-def _admits_number(schema: dict) -> bool:
+def _allows_number(schema: dict) -> bool:
     types = get_type(schema)
     return "number" in types or "integer" in types
 
@@ -2299,8 +2303,8 @@ def _admits_number(schema: dict) -> bool:
 def _negative_maximum(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
 ) -> Generator[GeneratedValue, None, None]:
-    # Numeric bounds constrain nothing when the schema admits no number.
-    if not _admits_number(schema):
+    # Numeric bounds constrain nothing when the schema allows no number.
+    if not _allows_number(schema):
         return
     # A bound the schema declares beyond the width of its integer format is still the bound to step past.
     value = schema.get(DECLARED_MAXIMUM_KEY, value)
@@ -2320,7 +2324,7 @@ def _negative_maximum(
 def _negative_minimum(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
 ) -> Generator[GeneratedValue, None, None]:
-    if not _admits_number(schema):
+    if not _allows_number(schema):
         return
     # A bound the schema declares beyond the width of its integer format is still the bound to step past.
     value = schema.get(DECLARED_MINIMUM_KEY, value)
@@ -2340,7 +2344,7 @@ def _negative_minimum(
 def _negative_exclusive_maximum(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
 ) -> Generator[GeneratedValue, None, None]:
-    if isinstance(value, bool) or not _admits_number(schema):
+    if isinstance(value, bool) or not _allows_number(schema):
         return
     if isinstance(value, int):
         value = _read_as_double_at_or_past(value, going_up=True)
@@ -2357,7 +2361,7 @@ def _negative_exclusive_minimum(
 ) -> Generator[GeneratedValue, None, None]:
     if not seen.insert(value):
         return
-    if isinstance(value, bool) or not _admits_number(schema):
+    if isinstance(value, bool) or not _allows_number(schema):
         return
     if isinstance(value, int):
         value = _read_as_double_at_or_past(value, going_up=False)
@@ -2605,13 +2609,13 @@ def _negative_all_of(
         yield from cover_schema_iter(nctx.at(0), value[0], seen)
     else:
         with _ignore_unfixable():
-            folded = _merge_all_of(schema)
-            # An unfoldable `allOf` would loop if recursed on whole, so walk its branches.
-            if folded is None:
+            merged = _merge_all_of(schema)
+            # An `allOf` that cannot be merged would loop if recursed on whole, so walk its branches.
+            if merged is None:
                 for idx, sub in enumerate(value):
                     yield from cover_schema_iter(nctx.at(idx), sub, seen)
             else:
-                yield from cover_schema_iter(nctx, folded, seen)
+                yield from cover_schema_iter(nctx, merged, seen)
 
 
 def _branches_to_negate(branches: list[JsonSchema]) -> list[tuple[int, JsonSchema]]:
@@ -2632,17 +2636,19 @@ def _negative_any_of(
     types = parameter_types(schema)
 
     def is_valid(instance: Any) -> bool:
-        return any(branch.is_valid(instance) for judge in validators for branch in judge)
+        return any(branch.is_valid(instance) for branch_validators in validators for branch in branch_validators)
 
     for idx, sub_schema in _branches_to_negate(value):
         for generated in cover_schema_iter(nctx.at(idx), sub_schema, seen):
             # A negative for this branch may be a positive for another.
             if not contains_binary(generated.value) and any(
-                is_valid_for_others(ctx, generated.value, idx, judge, resolved_schemas, stringify_body_fields)
-                for judge in validators
+                is_valid_for_others(
+                    ctx, generated.value, idx, branch_validators, resolved_schemas, stringify_body_fields
+                )
+                for branch_validators in validators
             ):
                 continue
-            # A parameter value is judged as the server reads its text, e.g. `null` as null or `0.5` as a string.
+            # A parameter value is checked as the server reads its text, e.g. `null` as null or `0.5` as a string.
             if _sent_as_valid(ctx, generated.value, is_valid, types):
                 continue
             yield generated
@@ -2657,15 +2663,17 @@ def _negative_one_of(
     types = parameter_types(schema)
 
     def is_valid(instance: object) -> bool:
-        return any(sum(branch.is_valid(instance) for branch in judge) == 1 for judge in validators)
+        return any(
+            sum(branch.is_valid(instance) for branch in branch_validators) == 1 for branch_validators in validators
+        )
 
     for idx, sub_schema in _branches_to_negate(value):
         for generated in cover_schema_iter(nctx.at(idx), sub_schema, seen):
             # Binary values cannot be validated, so they count as matching no other branch.
             if contains_binary(generated.value) or all(
-                is_invalid_for_oneOf(generated.value, idx, judge) for judge in validators
+                is_invalid_for_oneOf(generated.value, idx, branch_validators) for branch_validators in validators
             ):
-                # A parameter value is judged as the server reads its text, e.g. `0` as a string.
+                # A parameter value is checked as the server reads its text, e.g. `0` as a string.
                 if _sent_as_valid(ctx, generated.value, is_valid, types):
                     continue
                 yield generated
@@ -2678,11 +2686,11 @@ def _negative_not(
         return
     # Values valid for the inner schema are invalid for the outer one, and are reported by the `not` they violate.
     pctx = ctx.with_positive()
-    # A `not` admitting everything rejects every value, so the description names no match.
+    # A `not` allowing everything rejects every value, so the description mentions no match.
     description = "Value is not allowed" if value == {} or value is True else "Value matches the 'not' schema"
     reads_as_valid = _reads_as_valid(ctx, schema)
     for generated in cover_schema_iter(pctx, value, seen):
-        # A parameter value travels as text the server may read as valid, e.g. `null` as the string "null".
+        # A parameter value is sent as text the server may read as valid, e.g. `null` as the string "null".
         if reads_as_valid(generated.value):
             continue
         yield NegativeValue(
@@ -2696,7 +2704,7 @@ def _negative_not(
 _ALL_TYPES = ("null", "boolean", "string", "number", "array", "object")
 
 
-def _admits_every_type(schema: JsonSchemaObject) -> bool:
+def _allows_every_type(schema: JsonSchemaObject) -> bool:
     # For JSON values, a keyword constrains only its own type; without `type`, every other type passes untouched.
     return (
         "type" not in schema
@@ -2764,7 +2772,7 @@ def cover_schema_iter(
         and ctx.location == ParameterLocation.BODY
         and not ctx.wire.form_body()
         and not ctx.wire.xml_body()
-        and _admits_every_type(schema)
+        and _allows_every_type(schema)
     ):
         types = list(_ALL_TYPES)
     else:
@@ -2772,7 +2780,7 @@ def cover_schema_iter(
     schema = push_examples_to_properties(schema)
     if not isinstance(types, list):
         types = [types]  # type: ignore[unreachable]
-    leaves = _fold(schema, ctx) if GenerationMode.POSITIVE in ctx.generation_modes else None
+    leaves = _combinator_leaves(schema, ctx) if GenerationMode.POSITIVE in ctx.generation_modes else None
     if leaves is not None:
         allow_negative_fallback = GenerationMode.NEGATIVE in ctx.generation_modes
         with _ignore_unfixable():
@@ -2884,9 +2892,9 @@ def cover_schema_iter(
                         )
 
 
-def _admitted_types(ctx: CoverageContext, schema: JsonSchema) -> list[str]:
-    """Types every part of `schema` allows, reading `allOf` parts and references through."""
-    admitted = ALL_TYPES
+def _accepted_types(ctx: CoverageContext, schema: JsonSchema) -> list[str]:
+    """Types every part of `schema` allows, following `allOf` parts and references."""
+    accepted = ALL_TYPES
     pending = [schema]
     references: list[str] = []
     while pending:
@@ -2897,10 +2905,10 @@ def _admitted_types(ctx: CoverageContext, schema: JsonSchema) -> list[str]:
                 pending.append(ctx.resolve_ref(node["$ref"]))
             continue
         node_types = parameter_types(node)
-        admitted = [name for name in admitted if name in node_types]
+        accepted = [name for name in accepted if name in node_types]
         if isinstance(node, dict):
             pending.extend(node.get("allOf", []))
-    return admitted
+    return accepted
 
 
 def is_valid_for_others(
@@ -2917,10 +2925,10 @@ def is_valid_for_others(
             continue
         if validator.is_valid(value):
             return True
-        # Form values travel as str(); a branch without a declared type accepts any string vacuously, so it can't count.
+        # Form values travel as str(); a branch without a declared type accepts any string, so it can't count.
         if will_be_serialized_to_string and not isinstance(value, str) and schemas is not None:
-            admitted = _admitted_types(ctx, schemas[vidx])
-            if "string" in admitted and admitted != ANY_TYPE and validator.is_valid(str(value)):
+            accepted_types = _accepted_types(ctx, schemas[vidx])
+            if "string" in accepted_types and accepted_types != ANY_TYPE and validator.is_valid(str(value)):
                 return True
     return False
 
@@ -2964,9 +2972,9 @@ def _positive_for_describing_keywords(
 
 
 def _is_representable(value: Any, ctx: CoverageContext, *, declared: bool = False) -> bool:
-    """Whether the location can carry this value, e.g. without blanking a path segment."""
+    """Whether the location can hold this value, e.g. without blanking a path segment."""
     if isinstance(value, dict) and ctx.location == ParameterLocation.PATH:
-        # The path filter would judge a dict by its `repr`; only an empty object is unrepresentable in a path.
+        # The path filter would check a dict by its `repr`; only an empty object is unrepresentable in a path.
         return bool(value)
     return ctx.wire.representable(value, declared=declared)
 
@@ -2974,7 +2982,7 @@ def _is_representable(value: Any, ctx: CoverageContext, *, declared: bool = Fals
 def _drop_invalid_for_location(
     cases: Generator[GeneratedValue, None, None], ctx: CoverageContext
 ) -> Generator[GeneratedValue, None, None]:
-    """Drop containers the location cannot carry, e.g. ones whose rendering blanks a path segment."""
+    """Drop containers the location cannot hold, e.g. ones whose rendering blanks a path segment."""
     for case in cases:
         if _is_representable(case.value, ctx):
             yield case
@@ -2993,8 +3001,8 @@ def _filter_against_conditionals(
 
 
 def _is_valid_with_formats(value: object, schema: JsonSchemaObject, ctx: CoverageContext) -> bool:
-    """Whether the schema admits the value, passing a value nothing can check."""
-    return _admitted(value, schema, ctx, unjudged=True)
+    """Whether the schema accepts the value, passing a value nothing can check."""
+    return _is_accepted(value, schema, ctx, when_unchecked=True)
 
 
 def _make_branch_validators(
@@ -3002,43 +3010,43 @@ def _make_branch_validators(
 ) -> list[list[jsonschema_rs.Validator]]:
     """Validators for each branch, once per draft reading them; only the operation's draft is required to load."""
     bundle = ctx.root_schema.get(BUNDLE_STORAGE_KEY)
-    judges: list[list[jsonschema_rs.Validator]] = []
+    validators: list[list[jsonschema_rs.Validator]] = []
     for draft in _branch_drafts(schemas, ctx):
         try:
-            judges.append([make_validator(_with_bundle(schema, bundle, draft, ctx), draft) for schema in schemas])
+            validators.append([make_validator(_with_bundle(schema, bundle, draft, ctx), draft) for schema in schemas])
         except Exception:
             if strict and draft is ctx.validator_cls:
                 raise
-    return judges
+    return validators
 
 
-def drop_negatives_any_draft_admits(
+def drop_negatives_any_draft_accepts(
     ctx: CoverageContext, schema: JsonSchema, values: Iterator[GeneratedValue]
 ) -> Generator[GeneratedValue, None, None]:
-    """Negatives a judge of any draft rejects; a value one reading admits is a valid request under it."""
-    judges = [judge for (judge,) in _make_branch_validators([schema], ctx, strict=False)]
+    """Negatives a validator of any draft rejects; a value one draft accepts is a valid request under it."""
+    validators = [validator for (validator,) in _make_branch_validators([schema], ctx, strict=False)]
     is_sent_as_sequence = ctx.wire.json_sequence_body()
     for value in values:
         if value.generation_mode == GenerationMode.NEGATIVE and (
-            any(_admitted_by_any(judges, reading) for reading in json_sequence_readings(value.value))
+            any(_accepted_by_any(validators, reading) for reading in json_sequence_readings(value.value))
             if is_sent_as_sequence
-            else _admitted_by_any(judges, value.value)
+            else _accepted_by_any(validators, value.value)
         ):
             continue
         yield value
 
 
-def _admitted_by_any(judges: list[jsonschema_rs.Validator], value: Any) -> bool:
-    """Whether a judge admits the value; a binary payload is never judged."""
-    # Validation stops at the first violation, so judging first spares most values a full walk for binary payloads.
+def _accepted_by_any(validators: list[jsonschema_rs.Validator], value: Any) -> bool:
+    """Whether a validator accepts the value; a binary payload is never checked."""
+    # Validation stops at the first violation, so validating first spares most values a full walk for binary payloads.
     try:
-        admitted = any(judge.is_valid(value) for judge in judges)
+        accepted = any(validator.is_valid(value) for validator in validators)
     except ValueError:
-        # Binary a judge reaches cannot be validated.
+        # Binary data a validator reaches cannot be validated.
         if contains_binary(value):
             return False
         raise
-    return admitted and not contains_binary(value)
+    return accepted and not contains_binary(value)
 
 
 def _branch_drafts(schemas: list[JsonSchema], ctx: CoverageContext) -> dict[type, None]:
@@ -3160,7 +3168,7 @@ _FAST_PATH_KEYS = frozenset({"properties", "required", "type"})
 
 
 # An untyped schema covers these keywords positively in one pass or per combinator branch, not per type.
-_SINGLE_PASS_KEYWORDS = ("enum", "const", "not", *_FOLDED_KEYS)
+_SINGLE_PASS_KEYWORDS = ("enum", "const", "not", *_BRANCHING_KEYS)
 
 _OBJECT_ONLY_KEYWORDS = ("properties", "required", "patternProperties", "propertyNames", "dependencies")
 
@@ -3260,15 +3268,15 @@ _SPEC_HINT_KEYS = frozenset({"example", "examples", "default"})
 # Past 16-bit length prefixes and TEXT-sized columns, which servers often assume without declaring `maxLength`.
 OVERSIZED_STRING_LENGTH = 2**16 + 1
 OVERSIZED_STRING = "a" * OVERSIZED_STRING_LENGTH
-# Deduplication spelling; not valid JSON, so it matches no other value and keeps every enclosing key short.
-OVERSIZED_STRING_SPELLING = "<oversized>"
+# Deduplication key; not valid JSON, so it matches no other value and keeps every enclosing key short.
+OVERSIZED_STRING_KEY = "<oversized>"
 LARGE_NUMBER = 2**63
 
 
 def _spec_hint_values(
     schema: JsonSchemaObject, accepts: Callable[[Any], bool], seen: HashSet
 ) -> Generator[GeneratedValue, None, None]:
-    """The `example`, `examples` and `default` values `accepts` admits, each one not yet in `seen`."""
+    """The `example`, `examples` and `default` values `accepts` allows, each one not yet in `seen`."""
     # A sentinel keeps falsy and `null` hints distinct from absent keys.
     example = schema.get("example", NOT_SET)
     examples = schema.get("examples")
@@ -3405,16 +3413,16 @@ def _positive_string(ctx: CoverageContext, schema: JsonSchemaObject) -> Generato
             OVERSIZED_STRING,
             scenario=CoverageScenario.OVERSIZED_STRING,
             description="String longer than common implicit limits",
-            canonical=OVERSIZED_STRING_SPELLING,
+            canonical=OVERSIZED_STRING_KEY,
         )
 
 
 def _as_number(value: Fraction) -> int | float:
-    """A rational as JSON spells it: an integer where it is whole, since past 2**53 a float may not be able to."""
+    """A rational as JSON writes it: an integer where it is whole, since past 2**53 a float may not be able to."""
     return int(value) if value.denominator == 1 else float(value)
 
 
-def _spelled_multiple(candidate: Fraction, step: Fraction, *, going_up: bool) -> int | float | None:
+def _float_exact_multiple(candidate: Fraction, step: Fraction, *, going_up: bool) -> int | float | None:
     """The candidate where a float reads back as it exactly, else the nearest multiple past it one does."""
     integer_step = step.numerator
     integer_candidate = (ceil(candidate / integer_step) if going_up else floor(candidate / integer_step)) * integer_step
@@ -3439,13 +3447,13 @@ def closest_multiple_greater_than(y: int | float, x: int | float) -> int | float
         return y if y % x == 0 else y + x - y % x
     step = json_number(x)
     quotient, remainder = divmod(json_number(y), step)
-    return _spelled_multiple(json_number(y) if remainder == 0 else step * (quotient + 1), step, going_up=True)
+    return _float_exact_multiple(json_number(y) if remainder == 0 else step * (quotient + 1), step, going_up=True)
 
 
 def _shift_by_multiple(value: int | float, step: int | float, *, direction: int) -> int | float | None:
     if isinstance(value, int) and isinstance(step, int):
         return value + direction * step
-    return _spelled_multiple(
+    return _float_exact_multiple(
         json_number(value) + direction * json_number(step), json_number(step), going_up=direction > 0
     )
 
@@ -3454,7 +3462,7 @@ def _largest_multiple_within(value: int | float, step: int | float) -> int | flo
     if isinstance(value, int) and isinstance(step, int):
         return value - (value % step)
     rational, rational_step = json_number(value), json_number(step)
-    return _spelled_multiple(rational - rational % rational_step, rational_step, going_up=False)
+    return _float_exact_multiple(rational - rational % rational_step, rational_step, going_up=False)
 
 
 def _adjust_numeric_bound(
@@ -3709,8 +3717,8 @@ def _positive_array(
     ):
         length = min_items or 1
         item_schema = schema["items"]
-        judge = _judge(item_schema, ctx)
-        enum_values = [v for v in item_schema["enum"] if judge is None or judge(v)]
+        is_valid_value = _validity_check(item_schema, ctx)
+        enum_values = [v for v in item_schema["enum"] if is_valid_value is None or is_valid_value(v)]
         if schema.get("uniqueItems") and length > 1:
             for i, variant in enumerate(enum_values):
                 others = [enum_values[j] for j in range(len(enum_values)) if j != i]
@@ -3868,13 +3876,13 @@ def _iter_positive_object(
                 description="Object with only required properties",
             )
     seen = HashSet()
-    spelling = _ObjectSpelling(template)
+    object_json = _TemplateObjectJson(template)
     max_properties = schema.get("maxProperties")
     for name, sub_schema in properties.items():
         # A property the template left out adds a key, which the size window may not have room for.
         if name not in template and isinstance(max_properties, int) and len(template) + 1 > max_properties:
             continue
-        if not _admits_property_name(ctx, schema, name):
+        if not _allows_property_name(ctx, schema, name):
             continue
         # Seed only present values; seeding `None` would drop real `null` cases for nullable optionals.
         if name in template:
@@ -3887,7 +3895,7 @@ def _iter_positive_object(
                     {**template, name: new.value},
                     scenario=_nested_scenario(new, CoverageScenario.VALID_OBJECT),
                     description=f"Object with valid '{name}' value: {new.description}",
-                    canonical=spelling.with_entry(name, canonical),
+                    canonical=object_json.with_entry(name, canonical),
                 )
         seen.clear()
     additional_properties = schema.get("additionalProperties")
@@ -3906,7 +3914,7 @@ def _iter_positive_object(
                     {**template, additional_key: new.value},
                     scenario=CoverageScenario.OBJECT_ADDITIONAL_PROPERTY,
                     description=f"Object with additional property: {new.description}",
-                    canonical=spelling.with_entry(additional_key, canonical),
+                    canonical=object_json.with_entry(additional_key, canonical),
                 )
 
 
@@ -3980,7 +3988,7 @@ def _negative_enum(
             # Integer values satisfy `type: number` in JSON Schema.
             if entry_type == "integer" and "number" in declared_types:
                 continue
-            # A parameter entry travels as text the server may read as valid, e.g. `"1"` as `true`.
+            # A parameter entry is sent as text the server may read as valid, e.g. `"1"` as `true`.
             if reads_as_valid(entry):
                 continue
             if not ctx.wire.representable(entry) or not seen.insert(entry):
@@ -4059,7 +4067,7 @@ def _negative_property_names(
     nctx = ctx.with_negative()
     for value in cover_schema_iter(nctx, property_names_schema):
         bad_key = value.value
-        # JSON object keys are always strings; non-string negatives can't be carried on the wire.
+        # JSON object keys are always strings; non-string negatives can't be sent on the wire.
         if not isinstance(bad_key, str) or bad_key in template:
             continue
         candidate = {**template, bad_key: ""}
@@ -4096,7 +4104,7 @@ def _negative_array_for_conflicting_type(
     array_schema = {**schema, "type": "array"}
     reads_as_valid = _reads_as_valid(ctx, schema)
     for value in _cover_positive_for_type(ctx.with_positive(), array_schema, "array"):
-        # A parameter array travels as text the server may read as valid, e.g. `[""]` as an empty header.
+        # A parameter array is sent as text the server may read as valid, e.g. `[""]` as an empty header.
         if reads_as_valid(value.value):
             continue
         if value.generation_mode == GenerationMode.POSITIVE:
@@ -4118,9 +4126,9 @@ def _negative_items(
         if prefix is None:
             # The leading positions cannot be filled soundly, so an `items` value has nowhere to sit.
             return
-        reads_back_valid = _sent_text_judge(ctx, schema)
+        reads_back_valid = _sent_text_check(ctx, schema)
         for negative in _negative_array_items(ctx, value, prefix=prefix, min_items=min_items):
-            # A parameter array travels as text, which a non-array `type` may accept, e.g. `[0]` as the string "0".
+            # A parameter array is sent as text, which a non-array `type` may accept, e.g. `[0]` as the string "0".
             if not reads_back_valid(negative.value):
                 yield negative
     elif isinstance(value, list):
@@ -4203,7 +4211,7 @@ def _negative_pattern(
         compiled = re.compile(pattern)
     except re.error:
         return
-    # Every string contains a match, so no value violates the pattern; skip the doomed search.
+    # Every string contains a match, so no value violates the pattern; skip a search that cannot succeed.
     if matches_every_string(pattern):
         return
     # No length fits the window, or none short of the generation buffer, so there is no string to violate it with.
@@ -4262,7 +4270,7 @@ def _reads_as_multiple_past_safe_range(value: int | float, multiple_of: int | fl
 def _negative_multiple_of(
     ctx: CoverageContext, schema: dict, multiple_of: int | float, seen: HashSet
 ) -> Generator[GeneratedValue, None, None]:
-    # Only numbers violate `multipleOf`; pin the numeric type so a sibling like `pattern` cannot steer the draw.
+    # Only numbers violate `multipleOf`; pin the numeric type so a sibling like `pattern` cannot affect the draw.
     types = get_type(schema)
     pinned = "number" if "number" in types else "integer" if "integer" in types else None
     if pinned is None:
@@ -4281,7 +4289,7 @@ def _negative_multiple_of(
         )
 
 
-def _sent_text_judge(ctx: CoverageContext, schema: JsonSchemaObject) -> Callable[[Any], bool]:
+def _sent_text_check(ctx: CoverageContext, schema: JsonSchemaObject) -> Callable[[Any], bool]:
     """Whether the server reads an array value's single text as valid, e.g. a path array joined with commas."""
     # A body array stays an array, and a query array travels as repeated parameters the server reads as one list.
     if ctx.location in (ParameterLocation.BODY, ParameterLocation.QUERY):
@@ -4290,12 +4298,12 @@ def _sent_text_judge(ctx: CoverageContext, schema: JsonSchemaObject) -> Callable
 
 
 def _reads_as_valid(ctx: CoverageContext, schema: JsonSchema) -> Callable[[Any], bool]:
-    """Whether a server reads one of a value's wire texts as valid under any draft's reading of the schema."""
-    judges = [judge for (judge,) in _make_branch_validators([schema], ctx, strict=False)]
+    """Whether a server reads one of a value's wire texts as valid under any draft that reads the schema."""
+    validators = [validator for (validator,) in _make_branch_validators([schema], ctx, strict=False)]
     types = parameter_types(schema)
 
     def is_valid(instance: Any) -> bool:
-        return any(judge.is_valid(instance) for judge in judges)
+        return any(validator.is_valid(instance) for validator in validators)
 
     return lambda value: _sent_as_valid(ctx, value, is_valid, types)
 
@@ -4310,7 +4318,7 @@ def _negative_unique_items(
 ) -> Generator[GeneratedValue, None, None]:
     if not unique_items:
         return
-    reads_back_valid = _sent_text_judge(ctx, schema)
+    reads_back_valid = _sent_text_check(ctx, schema)
     unique = jsonify_python_specific_types(
         ctx.generate_from_schema({**schema, "type": "array", "minItems": 1, "maxItems": 1})
     )
@@ -4639,7 +4647,7 @@ def _negative_type(
         for ty in ("integer", "number", "string"):
             if ty in strategies:
                 restrict(ty, _is_not_boolean_coercible)
-    # An object's text always carries `{`, which no path segment may hold, so the path filter rejects every one.
+    # An object's text always contains `{`, which no path segment may hold, so the path filter rejects every one.
     if ctx.wire.url_part() or ctx.location == ParameterLocation.PATH:
         strategies.pop("object", None)
     # In urlencoded forms, null, arrays and objects serialize to nothing.

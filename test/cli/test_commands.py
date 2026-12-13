@@ -811,7 +811,7 @@ def test_max_time_reports_unreached_operations(ctx, cli, snapshot_cli):
 
 @pytest.fixture
 def raw_http_server(ctx):
-    # Serves the schema, then answers every other request with `reply`, for responses no framework would send.
+    # Serves the schema, then responds to every other request with `reply`, for responses no framework would send.
     schema = json.dumps(ctx.openapi.build_schema(SUCCESS_PATHS)).encode()
     listeners = []
 
@@ -1045,7 +1045,7 @@ def test_server_that_times_out_connections(ctx, cli):
     with socket.create_server(("127.0.0.1", 0), backlog=0) as server:
         port = server.getsockname()[1]
         pending = []
-        # The OS decides how many connections the queue holds, so fill it until an attempt goes unanswered.
+        # The OS decides how many connections the queue holds, so fill it until an attempt gets no response.
         for _ in range(100):
             connection = socket.socket()
             connection.settimeout(0.1)
@@ -2634,7 +2634,7 @@ def test_graphql_auth_wfc(ctx, cli, tmp_path):
     api = ctx.graphql.apps.books()
     headers = []
 
-    # Schema introspection and capability probes carry no auth.
+    # Schema introspection and capability probes send no auth.
     @api.wsgi_app.before_request
     def capture():
         if request.method == "POST" and "__schema" not in request.get_data(as_text=True):
@@ -3067,7 +3067,7 @@ def test_unresolvable_reference_in_response_schema(ctx, cli, snapshot_cli):
 
 
 def test_required_body_with_unresolvable_reference(ctx, cli, snapshot_cli):
-    # With no body schema, omitting the body is the only request the operation can be judged on.
+    # With no body schema, omitting the body is the only request the operation can be checked on.
     app = ctx.openapi.make_flask_app(
         {
             "/things": {
@@ -3090,7 +3090,7 @@ def test_required_body_with_unresolvable_reference(ctx, cli, snapshot_cli):
 
 @pytest.mark.parametrize("version", ["2.0", "3.0.2", "3.1.0"])
 def test_array_form_items_tuple_in_request_body(ctx, cli, version):
-    # Pydantic v1 spells tuples as `items: [...]` even in Open API 3.1 schemas.
+    # Pydantic v1 writes tuples as `items: [...]` even in Open API 3.1 schemas.
     prefix = "#/definitions" if version == "2.0" else "#/components/schemas"
     definitions = {
         "Config": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]},
@@ -4227,7 +4227,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODE = os.environ["CRASH_MODE"]
-# Distinct bodies answered before a large one may crash the server; the outage report lists each body once.
+# Distinct bodies that got a response before a large one may crash the server; the outage report lists each body once.
 CRASH_AFTER = int(os.environ.get("CRASH_AFTER", "0"))
 ADDRESS = ("127.0.0.1", int(os.environ["PORT"]))
 SCHEMA = {
@@ -4283,7 +4283,7 @@ SCHEMA = {
     },
 }
 KILLED = False
-ANSWERED = set()
+RESPONDED = set()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -4307,13 +4307,13 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             body = None
         size = body.get("size") if isinstance(body, dict) else None
-        if KILLED or len(ANSWERED) < CRASH_AFTER or not isinstance(size, int) or size <= 50000:
-            ANSWERED.add(payload)
+        if KILLED or len(RESPONDED) < CRASH_AFTER or not isinstance(size, int) or size <= 50000:
+            RESPONDED.add(payload)
             self.send_json(201, {"id": 1})
             return
         KILLED = True
         if MODE not in ("reset", "proxy"):
-            # Stop listening before answering: the next request is refused, never queued.
+            # Stop listening before responding: the next request is refused, never queued.
             stop_listening(self.server)
         self.send_json(201, {"id": 1})
         if MODE == "refuse":
@@ -4403,7 +4403,7 @@ def test_server_stops_accepting_connections_in_generated_phases(subprocess_runne
     )
     assert result == snapshot_cli
     assert "🚫 server stopped responding" in result.stdout.partition("ERRORS")[0]
-    # Requests the dead server never answered say nothing about the API.
+    # Requests the dead server never responded to say nothing about the API.
     assert "errored" not in result.stdout.partition("Test cases:\n")[2], result.stdout
     # Generated bodies differ across Python versions; the listed request must still be the one that crashed it.
     assert int(re.findall(r"""'\{"size": (\d+)\}'""", result.stdout.split("before it went away:")[1])[0]) > 50000
@@ -4473,7 +4473,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/data":
             self.send(200, SCHEMA)
             return
-        # Stop listening before answering: the next request is refused, never queued.
+        # Stop listening before responding: the next request is refused, never queued.
         stop_listening(self.server)
         threading.Thread(target=self.server.shutdown).start()
         self.send(500, b"{}")
@@ -4498,7 +4498,7 @@ threading.Event().wait()
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-def test_fuzz_reports_failure_answered_right_before_the_server_went_away(subprocess_runner, cli):
+def test_fuzz_reports_failure_received_right_before_the_server_went_away(subprocess_runner, cli):
     port = subprocess_runner.run_app(ERROR_THEN_GONE_SERVER)
     result = cli.main(
         "fuzz",
@@ -4537,7 +4537,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(SCHEMA)
             return
         if self.path.startswith("/data"):
-            # Stop listening before answering: the next request is refused, never queued.
+            # Stop listening before responding: the next request is refused, never queued.
             stop_listening(self.server)
             threading.Thread(target=self.server.shutdown).start()
         self.send_json({"ok": True})
@@ -4565,8 +4565,8 @@ threading.Event().wait()
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
 @pytest.mark.snapshot(replace_reproduce_with=False)
-def test_answered_case_survives_a_refused_check_request(subprocess_runner, cli, snapshot_cli):
-    # `ignored_auth` sends its own request after the case is answered; a refusal there must not drop the operation.
+def test_case_with_response_survives_a_refused_check_request(subprocess_runner, cli, snapshot_cli):
+    # `ignored_auth` sends its own request after the case gets a response; a refusal there must not drop the operation.
     port = subprocess_runner.run_app(ONE_SHOT_SERVER)
     assert (
         cli.run(
@@ -4612,7 +4612,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.path.startswith("/first"):
             self.send_json({"ok": True})
             return
-        # Stop listening before answering: the next request is refused, never queued.
+        # Stop listening before responding: the next request is refused, never queued.
         stop_listening(self.server)
         self.send_json({"ok": True})
         os._exit(1)
@@ -4703,7 +4703,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"ok": True})
             return
         if self.path.startswith("/kill") and not killed.is_set():
-            # Stop listening before answering: the next request is refused, never queued. The slow request
+            # Stop listening before responding: the next request is refused, never queued. The slow request
             # is served by then, so the outage cannot reset it while it still waits to be accepted.
             slow_started.wait(timeout=10)
             if not PROXY:
@@ -4782,7 +4782,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 MODE = os.environ["RESET_MODE"]
-# Killed by its very first request, the server never answers one that could prove it was up.
+# Killed by its very first request, the server never responds to one that could prove it was up.
 PATHS = ["/reset"] if MODE == "kill" else ["/ok", "/reset"]
 SCHEMA = {
     "openapi": "3.0.0",
@@ -4821,7 +4821,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 reset(self.connection)
             if MODE == "busy" and RESETS == 2:
-                # Single-threaded: new connections wait in the backlog, unanswered, while the worker restarts.
+                # Single-threaded: new connections wait in the backlog, with no response, while the worker restarts.
                 time.sleep(5)
             return
         body = json.dumps(SCHEMA if path == "/openapi.json" else {}).encode()
@@ -4871,7 +4871,7 @@ def run_resetting_server(subprocess_runner, mode, **env):
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.parametrize("mode", ["alive", "busy"], ids=["still-answering", "still-holding-connections"])
+@pytest.mark.parametrize("mode", ["alive", "busy"], ids=["still-responding", "still-holding-connections"])
 def test_reset_by_a_live_server_is_not_an_outage(subprocess_runner, cli, snapshot_cli, mode):
     port = run_resetting_server(subprocess_runner, mode)
     assert cli.run(f"http://127.0.0.1:{port}/openapi.json", "--phases=examples,fuzzing") == snapshot_cli
@@ -5484,7 +5484,7 @@ def test_stateful_step_rejected_for_unresponsive_operation_is_not_counted(ctx, c
             "--generation-deterministic",
             "--phases=stateful",
             "--checks=not_a_server_error",
-            # Only the hanging operation gets a short timeout, so a slow runner never times out the answering one.
+            # Only the hanging operation gets a short timeout, so a slow runner never times out the responding one.
             config={"operations": [{"include-name": "GET /users/{userId}", "request-timeout": 0.2}]},
         )
         == snapshot_cli
@@ -5508,7 +5508,7 @@ def test_stateful_step_skipped_as_already_passed_is_not_counted(ctx, cli, snapsh
     )
 
 
-# Every repeated stateful pass folds into the single block reported at the end.
+# Every repeated stateful pass is merged into the single block reported at the end.
 @pytest.mark.snapshot(replace_cycle_metrics=True)
 def test_max_time_repeats_stateful_phase(ctx, cli, snapshot_cli):
     api = ctx.openapi.apps.linked_users()

@@ -212,7 +212,7 @@ def test_hooks_combination(ctx):
 
     strategy = schema["/api/custom_format"]["GET"].as_strategy()
 
-    # Both filters together admit ~0.15% of the unconstrained strings; a random draw sequence sometimes finds none.
+    # Both filters together accept ~0.15% of the unconstrained strings; a random draw sequence sometimes finds none.
     @run_given(case=strategy, max_examples=3, derandomize=True)
     def test(case):
         assert case.query["id"].isdigit()

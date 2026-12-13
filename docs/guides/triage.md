@@ -1,6 +1,6 @@
 # Triaging Failures
 
-A first run surfaces everything at once: schema gaps, setup you have not supplied yet, and deliberate probes. Most findings are real, but few teams fix all of them on day one. Decide what is in scope, then work through the rest.
+A first run surfaces everything at once: schema gaps, setup you have not provided yet, and deliberate probes. Most findings are real, but few teams fix all of them on day one. Decide what is in scope, then work through the rest.
 
 Every failure starts with a code, such as `ST103`. Run `st explain ST103` for what it means and how to allow or turn it off, or see all codes in [Failure Codes](../reference/failures.md).
 
@@ -13,7 +13,7 @@ Every failure starts with a code, such as `ST103`. Run `st explain ST103` for wh
 
 Do this before pointing Schemathesis at anything whose data you care about.
 
-The [coverage phase](../explanations/data-generation.md#coverage-phase) probes each documented path with the methods it does *not* declare, to confirm your API answers `405 Method Not Allowed`. A path documented only with `GET` also receives `DELETE`, `PATCH`, `PUT`, `POST`, `TRACE`, `OPTIONS` and `QUERY`.
+The [coverage phase](../explanations/data-generation.md#coverage-phase) probes each documented path with the methods it does *not* declare, to confirm your API responds with `405 Method Not Allowed`. A path documented only with `GET` also receives `DELETE`, `PATCH`, `PUT`, `POST`, `TRACE`, `OPTIONS` and `QUERY`.
 
 !!! danger "Disabling the check does not stop the requests"
 
@@ -74,7 +74,7 @@ response_schema_conformance.validate-formats = false
 
 *Trades:* `format` stops being asserted everywhere — a malformed `uuid` or `email` passes too, and a `oneOf` that leans on `format` to pick a branch may resolve differently.
 
-**Missing credentials.** When your schema declares a security scheme and you supply no token, Schemathesis generates values for it. Every protected operation answers `401`, surfacing as undocumented status codes and `ignored_auth` failures, and everything behind the auth wall stays untested. Supply real credentials, then stop generating them:
+**Missing credentials.** When your schema declares a security scheme and you provide no token, Schemathesis generates values for it. Every protected operation responds with `401`, surfacing as undocumented status codes and `ignored_auth` failures, and everything behind the auth wall stays untested. Provide real credentials, then stop generating them:
 
 ```toml
 [generation]
@@ -165,7 +165,7 @@ Every later run reports those failures and exits `0`; a new one still fails the 
 
 **The settings have no effect**: Schemathesis reads `schemathesis.toml` from the current directory or the nearest parent directory. Run from there, or pass the file explicitly: `uvx schemathesis --config-file path/to/schemathesis.toml run ...`.
 
-**Every operation still fails with `401`**: `with-security-parameters = false` only stops generating credentials; it does not supply them. Configure real ones as described in [Authentication](auth.md).
+**Every operation still fails with `401`**: `with-security-parameters = false` only stops generating credentials; it does not provide them. Configure real ones as described in [Authentication](auth.md).
 
 ## What's Next
 

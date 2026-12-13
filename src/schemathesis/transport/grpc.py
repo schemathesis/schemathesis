@@ -74,8 +74,8 @@ class GrpcTransport(BaseTransport["requests.Session"]):
     def __init__(self) -> None:
         super().__init__()
         self._channels: dict[ChannelKey, grpc.Channel] = {}
-        # Channels the server answered on; a call dropped on any other one cannot be shown to have reached it.
-        self._answered: set[grpc.Channel] = set()
+        # Channels the server responded on; a call dropped on any other one cannot be shown to have reached it.
+        self._responded: set[grpc.Channel] = set()
         self._lock = threading.Lock()
         # Coverage cases go out only in media types the transport can encode.
         self.serializer(MEDIA_TYPE)(serialize_message)
@@ -143,7 +143,7 @@ class GrpcTransport(BaseTransport["requests.Session"]):
         )
         with ratelimit(config.rate_limit_for(operation=case.operation), config.base_url):
             content, outcome, elapsed = retry_on_transport_errors(attempt, retries)
-        self._answered.add(channel)
+        self._responded.add(channel)
         return _to_response(
             outcome,
             content,
@@ -210,7 +210,7 @@ class GrpcTransport(BaseTransport["requests.Session"]):
                     address=address,
                     tls=tls,
                     base_url=base_url,
-                    answered=channel in self._answered,
+                    responded=channel in self._responded,
                 )
                 raise requests.exceptions.ConnectionError(cause, request=request) from cause
             return b"", outcome, elapsed
@@ -229,7 +229,7 @@ def _to_response(
     code = outcome.code()
     details = outcome.details() or ""
     if content is None:
-        # A unary call answers with exactly one message, so clients turn an OK without one into an error.
+        # A unary call responds with exactly one message, so clients turn an OK without one into an error.
         code = grpc.StatusCode.INTERNAL
         details = NO_RESPONSE_MESSAGE
         content = b""
@@ -265,7 +265,7 @@ def _content_renderer(
         return partial(_render_message, output_type)
     if "grpc-status-details-bin" in headers:
         details = base64.b64decode(headers["grpc-status-details-bin"][0])
-        # An error carries no message, so its status details show in its place.
+        # An error has no message, so its status details show in its place.
         return lambda _: _render_message(status_pb2.Status.DESCRIPTOR, details)
     return None
 
@@ -342,14 +342,14 @@ def accepts_tls(address: str) -> bool:
     return True
 
 
-def _unavailable_error(details: str, *, address: str, tls: bool, base_url: str, answered: bool) -> OSError:
+def _unavailable_error(details: str, *, address: str, tls: bool, base_url: str, responded: bool) -> OSError:
     """Why a call to a server that is not there failed, as the network error `requests` would wrap."""
     failed_to_connect = "failed to connect" in details.lower()
     if any(marker in details for marker in TLS_FAILURE_MARKERS):
         return ConnectionError(TLS_FAILED.format(address=address, details=details))
-    # Once the server has answered, a call that did not fail on reconnecting reached it and may be
+    # Once the server has responded, a call that did not fail on reconnecting reached it and may be
     # what brought it down; gRPC's own message is the only sign of a call retried on a new connection.
-    if answered and not failed_to_connect:
+    if responded and not failed_to_connect:
         return ConnectionAbortedError(f"Connection aborted. {details}")
     # A port proxy accepts the connection even when the server behind it is gone, then resets it.
     if failed_to_connect and "connection reset by peer" in details.lower():
@@ -361,7 +361,7 @@ def _unavailable_error(details: str, *, address: str, tls: bool, base_url: str, 
 
 def connection_configuration_hint(address: str, tls: bool, details: str) -> str | None:
     normalized = details.lower()
-    # A server without HTTP/2 answers the connection preface with an HTTP/1 response.
+    # A server without HTTP/2 responds to the connection preface with an HTTP/1 response.
     if "trying to connect an http1.x server" in normalized:
         return GRPC_EXPECTED
     # A plaintext connection to a server that speaks TLS closes without a handshake error.
@@ -370,7 +370,7 @@ def connection_configuration_hint(address: str, tls: bool, details: str) -> str 
     # A server that requires a client certificate closes the connection right after the handshake.
     if tls and any(closed in normalized for closed in CLOSED_CONNECTION_DETAILS) and accepts_tls(address):
         return MTLS_EXPECTED
-    # Any other server that is not TLS and answers with something other than HTTP/2 speaks another protocol.
+    # Any other server that is not TLS and responds with something other than HTTP/2 speaks another protocol.
     if "expected settings frame as the first frame" in normalized:
         return GRPC_EXPECTED
     return None

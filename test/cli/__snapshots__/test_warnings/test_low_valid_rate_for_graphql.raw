@@ -43,7 +43,7 @@ Low valid-input rate: 1 operation accepted few of the requests sent to it, leavi
 
   - Query.getBook (fuzzing): 10% accepted (1/10, 9 rejected)
 
-💡 Most requests came back with errors; supply argument values via a fuzz dictionary
+💡 Most requests came back with errors; provide argument values via a fuzz dictionary
 
 =================================== SUMMARY ====================================
 

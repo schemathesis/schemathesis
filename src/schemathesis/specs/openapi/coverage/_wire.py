@@ -77,9 +77,9 @@ class WireSemantics:
     excluded_characters: str = ""
 
     def representable(self, value: Any, *, declared: bool = False) -> bool:
-        """Whether this location can carry the value.
+        """Whether this location can hold the value.
 
-        A `declared` value comes verbatim from the schema; its `/` means `%2F`, so paths judge its encoded form.
+        A `declared` value comes verbatim from the schema; its `/` means `%2F`, so paths check its encoded form.
         """
         if self.location in HEADER_LOCATIONS:
             if isinstance(value, str):
@@ -159,7 +159,7 @@ class WireSemantics:
         return value
 
     def observed(self, value: Any) -> str:
-        """What the server parses back once the value travels as text."""
+        """What the server parses back once the value is sent as text."""
         # An XML null serializes to an empty element, which reads back as "".
         if self.media_type is not None and is_xml_parts(self.media_type) and value is None:
             return ""
@@ -168,7 +168,7 @@ class WireSemantics:
         return str(value)
 
     def sent_texts(self, value: Any) -> list[str]:
-        """The texts a server reads for a parameter value that travels as text, one per repeated query item."""
+        """The texts a server reads for a parameter value that is sent as text, one per repeated query item."""
         if self.location == ParameterLocation.BODY or not self.serializes_to_string():
             return []
         if self.location in HEADER_LOCATIONS:

@@ -114,7 +114,7 @@ def test_negative_cases_keep_structured_values_for_known_headers(ctx, name, patt
             ],
         },
     )
-    # Only about half the cases carry a structured value, so fewer draws can miss all of them.
+    # Only about half the cases have a structured value, so fewer draws can miss all of them.
     values = [
         case.headers.get(name)
         for case in generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 30)

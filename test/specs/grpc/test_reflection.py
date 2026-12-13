@@ -290,7 +290,7 @@ def test_unknown_fields_fail_for_reflection_schemas(ctx, response_factory, label
     response = response_factory.grpc(content=content)
     with pytest.raises(UndeclaredGrpcFields) as exc_info:
         operation.validate_response(response, case=operation.Case(body={}))
-    assert exc_info.value.message == f"The response carries fields that {message}"
+    assert exc_info.value.message == f"The response has fields that {message}"
 
 
 # Extensions can be declared in files that reflection does not return.
@@ -323,7 +323,7 @@ def test_unknown_fields_fail_on_every_protobuf_runtime(ctx, implementation):
         text=True,
         check=True,
     )
-    assert result.stdout == "UndeclaredGrpcFields\nThe response carries fields that `pkg.User` does not declare: `99`\n"
+    assert result.stdout == "UndeclaredGrpcFields\nThe response has fields that `pkg.User` does not declare: `99`\n"
 
 
 def test_unknown_fields_report_once_per_operation(ctx, response_factory):

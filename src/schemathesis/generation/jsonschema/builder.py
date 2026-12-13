@@ -105,7 +105,7 @@ def _build(
                     draft=draft,
                     pattern_options=FANCY_REGEX_OPTIONS,
                     # Draft 2020-12 treats `format` as an annotation and drops it, which would leave a
-                    # `format`-carrying schema generating arbitrary strings on this path.
+                    # schema with `format` generating arbitrary strings on this path.
                     validate_formats=True,
                 )
             except ValueError as exc:

@@ -23,7 +23,7 @@ from schemathesis.engine.health import (
         (8, 2, pytest.approx(0.8)),
         (0, 10, MIN_USE_PROBABILITY),
     ],
-    ids=["below-min-samples", "at-min-samples", "above-min-samples", "floor"],
+    ids=["below-min-samples", "at-min-samples", "above-min-samples", "minimum"],
 )
 def test_use_probability(completed, transport_failures, expected):
     assert OperationHealth(completed=completed, transport_failures=transport_failures).use_probability == expected
@@ -46,7 +46,7 @@ def test_timeout_override_threshold(failure_count, expected):
     assert state.timeout_override("op") == expected
 
 
-# A fast answer does not mean the inputs that hung stopped hanging.
+# A fast response does not mean the inputs that hung stopped hanging.
 def test_timeout_override_stays_after_completion():
     state = HealthState()
     state.record_transport_failure(operation_label="op", now=10.0)
@@ -97,7 +97,7 @@ def test_abort_reason_fires_after_silence(operations):
     assert state.abort_reason(now=42.0) is not None
 
 
-def test_abort_reason_none_while_other_operations_answer():
+def test_abort_reason_none_while_other_operations_respond():
     state = HealthState()
     state.record_completion(operation_label="healthy", now=35.0)
     for index in range(PHASE_FATAL_FAILURES):
@@ -105,8 +105,8 @@ def test_abort_reason_none_while_other_operations_answer():
     assert state.abort_reason(now=42.0) is None
 
 
-# A slow cold start must not abort before the API had a full window to answer.
-def test_abort_reason_waits_a_full_window_when_nothing_answered_yet():
+# A slow cold start must not abort before the API had a full window to respond.
+def test_abort_reason_waits_a_full_window_when_nothing_responded_yet():
     state = HealthState()
     for index in range(PHASE_FATAL_FAILURES):
         state.record_transport_failure(operation_label="POST /users", now=10.0 + index)
@@ -132,13 +132,13 @@ def test_abort_reason_message_format():
     state.record_transport_failure(operation_label="POST /b", now=42.0)
     state.record_transport_failure(operation_label="POST /a", now=45.0)
     assert state.abort_reason(now=45.5) == (
-        "API stopped responding: no answers for 45.5s, 3 requests failed in the last 30s\n"
+        "API stopped responding: no responses for 45.5s, 3 requests failed in the last 30s\n"
         "  - POST /a (2 failed, last 0.5s ago)\n"
         "  - POST /b (1 failed, last 3.5s ago)"
     )
 
 
-def test_operation_becomes_unresponsive_once_most_requests_hang_while_others_answer():
+def test_operation_becomes_unresponsive_once_most_requests_hang_while_others_respond():
     state = HealthState()
     for index in range(UNRESPONSIVE_MIN_FAILURES):
         state.record_transport_failure(operation_label="GET /hangs", now=10.0 + index)
@@ -149,7 +149,7 @@ def test_operation_becomes_unresponsive_once_most_requests_hang_while_others_ans
     assert not state.is_unresponsive("GET /healthy")
 
 
-def test_operation_that_mostly_answers_stays_responsive():
+def test_operation_that_mostly_responds_stays_responsive():
     state = HealthState()
     for index in range(UNRESPONSIVE_MIN_FAILURES):
         state.record_transport_failure(operation_label="GET /items/{id}", now=10.0 + index)
@@ -159,8 +159,8 @@ def test_operation_that_mostly_answers_stays_responsive():
     assert not state.is_unresponsive("GET /items/{id}")
 
 
-# Nothing answering is a dead API, which aborts the phase instead of dropping operations one by one.
-def test_operation_is_not_unresponsive_when_nothing_answers():
+# An API that never responds is dead, which aborts the phase instead of dropping operations one by one.
+def test_operation_is_not_unresponsive_when_nothing_responds():
     state = HealthState()
     state.record_completion(operation_label="GET /healthy", now=1.0)
     for index in range(UNRESPONSIVE_MIN_FAILURES):

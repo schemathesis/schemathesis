@@ -56,7 +56,7 @@ class FeedbackPipeline:
                 context=DeserializationContext(operation=operation, case=case),
             )
         except NotImplementedError:
-            # Plain text has no built-in deserializer; some servers answer with the exception text as the whole body.
+            # Plain text has no built-in deserializer; some servers respond with the exception text as the whole body.
             if not is_plain_text(content_type):
                 return ()
             body = response.text_lossy()

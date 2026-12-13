@@ -437,7 +437,7 @@ def build_crashes_from_recorder(
 
         meta_dict = case.meta.to_dict() if case.meta is not None else None
         if meta_dict is not None and enabled:
-            # Typed copies of the case's parameters carry the same credentials as the case itself.
+            # Typed copies of the case's parameters contain the same credentials as the case itself.
             raw_containers = deepclone(meta_dict["raw_containers"])
             for location, container in raw_containers.items():
                 if location == ParameterLocation.HEADER.name and isinstance(container, dict):
@@ -455,7 +455,7 @@ def build_crashes_from_recorder(
         case_cookies = dict(case.cookies)
         sanitize_mapping(case_cookies)
         case_body = case.body
-        # A JSON body can be rooted at a dict or a list; both may carry sensitive values.
+        # A JSON body can be rooted at a dict or a list; both may contain sensitive values.
         if isinstance(case_body, (dict, list)):
             case_body = deepclone(case_body)
             if enabled:

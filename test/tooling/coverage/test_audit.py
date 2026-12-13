@@ -393,7 +393,7 @@ def test_audit_schema_records_rss_jumps_per_operation(ctx):
 
 
 def test_clear_all_drains_known_caches(ctx):
-    # Audit workers must not carry per-schema cache state into the next task.
+    # Audit workers must not keep per-schema cache state for the next task.
     raw = ctx.openapi.build_schema(_PATHS)
     audit_schema(raw, api="t", corpus="external", phase=PhaseName.COVERAGE)
     audit_schema(raw, api="t", corpus="external", phase=PhaseName.FUZZING)

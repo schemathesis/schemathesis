@@ -347,7 +347,7 @@ def _use_after_free_state_machine(ctx):
 
     class StateMachine(schema.as_state_machine()):
         def setup(self):
-            # Answers pick each step's bundle; replays against a changed server would look like inconsistent generation.
+            # Responses pick each step's bundle; replays on a changed server would look like inconsistent generation.
             store.reset()
 
     return StateMachine
@@ -1088,7 +1088,7 @@ def test_explicit_hypothesis_default_max_steps(ctx):
     assert [len(event.recorder.cases) for event in engine if isinstance(event, events.ScenarioFinished)][-1] == 45
 
 
-def test_stateful_harvest_flows_into_pool(ctx):
+def test_stateful_collected_values_flow_into_pool(ctx):
     api = ctx.openapi.apps.stateful_users()
     config = schemathesis.Config()
     config.projects.override.phases.stateful.inference.algorithms = []
@@ -1739,7 +1739,7 @@ def test_inferred_body_link_sends_a_listed_value(ctx, stop_event, media_type):
     ("item_id_schema", "accepted_types", "expected_errors"),
     [
         ({"type": "integer"}, (int,), []),
-        # A schema its own draft rejects cannot judge the linked body, so the step stays positive.
+        # A schema invalid under its own draft cannot validate the linked body, so the step stays positive.
         ({"type": "integer", "minimum": "abc"}, (int, float), ["Invalid `requestBody` definition"]),
     ],
     ids=["valid-schema", "schema-its-draft-rejects"],

@@ -170,7 +170,7 @@ def test_security_credentials_propagate(ctx):
     schema = schemathesis.openapi.from_url(api.schema_url)
     EventStream(schema, max_examples=3, headers={"X-API-Key": "secret"}, auth=("user", "pass")).execute()
 
-    # Engine also drives auth-omitted negatives; require at least one positive carry per scheme.
+    # Engine also sends auth-omitted negatives; require at least one positive call with credentials per scheme.
     assert any(call.headers.get("X-Api-Key") == "secret" for call in api.calls_to("/api/private/api-key"))
     assert any(call.headers.get("Authorization") == "Basic dXNlcjpwYXNz" for call in api.calls_to("/api/private/basic"))
 
@@ -770,7 +770,7 @@ def test_array_response_header_unknown_collection_format_passthrough():
     assert _coerce_header_value("a,b", schema) == "a,b"
 
 
-def test_and_security_carries_both_credentials(ctx):
+def test_and_security_sends_both_credentials(ctx):
     # `security: [{api_key: [], basic_auth: []}]` requires both schemes on a single request.
     app = ctx.openapi.make_flask_app(
         {

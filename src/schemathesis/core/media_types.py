@@ -141,7 +141,7 @@ def is_sse(value: str | None) -> bool:
 
 
 def is_json_sequence(value: str | None) -> bool:
-    """Detect JSON Lines and JSON Text Sequences, which carry one JSON value per line or record."""
+    """Detect JSON Lines and JSON Text Sequences, which hold one JSON value per line or record."""
     if value is None:
         return False
     try:

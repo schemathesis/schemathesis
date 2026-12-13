@@ -72,7 +72,7 @@ def _error_markers(errors: list[GraphQLFormattedError]) -> list[str]:
     ]
 
 
-# `code` values for a request refused over its credentials, as servers that keep HTTP 200 for every answer send them.
+# `code` values for a request refused over its credentials, as servers that keep HTTP 200 for every response send them.
 AUTH_ERROR_MARKERS = {"UNAUTHENTICATED": StatusClass.UNAUTHENTICATED, "FORBIDDEN": StatusClass.FORBIDDEN}
 
 
@@ -90,7 +90,7 @@ def auth_rejection(errors: list[GraphQLFormattedError]) -> StatusClass | None:
 def is_client_error(payload: dict) -> bool:
     """Whether the server refused the query itself, e.g. over missing required arguments or wrong types.
 
-    Error labels decide when present, a server-side one outweighing any rejection; otherwise resolver errors carry
+    Error labels decide when present, a server-side one overriding any rejection; otherwise resolver errors have
     a `path` or partial `data`.
     """
     errors = payload.get("errors")
@@ -185,7 +185,7 @@ JsonObject = dict[str, object]
 TYPENAME_FIELD = "__typename"
 # Directives that leave deferred fields and streamed items out of the initial payload.
 INCREMENTAL_DELIVERY_DIRECTIVES = frozenset({"defer", "stream"})
-# JSON types that serialize each built-in scalar; custom scalars can carry anything.
+# JSON types that serialize each built-in scalar; custom scalars can hold anything.
 BUILTIN_SCALAR_TYPES: dict[graphql.GraphQLScalarType, tuple[type, ...]] = {
     graphql.GraphQLInt: (int, float),
     graphql.GraphQLFloat: (int, float),

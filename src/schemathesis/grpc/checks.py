@@ -53,7 +53,7 @@ class UndeclaredGrpcFields(Failure):
 
     code = "ST118"
     checks = ("response_schema_conformance",)
-    kind_title = "Response carries fields the schema does not declare"
+    kind_title = "Response has fields the schema does not declare"
 
     @property
     def _unique_key(self) -> str:

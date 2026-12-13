@@ -24,8 +24,8 @@ Warnings appear in your CLI output and don't stop test execution but indicate ar
 | `dictionary_mismatch` | Most entries of a dictionary fail the schema of the parameter they are bound to | Fix the entries, or bind the dictionary to a matching parameter |
 | `timeout_units` | `request-timeout` or `max_response_time` is 1000 seconds or more | Give the value in seconds |
 | `unsupported_field` | A gRPC request message has a `google.protobuf.Any` field | Fill the field with a `map_body` hook |
-| `not_served` | Every request to an operation got an answer that the server does not serve it | Point `--url` at the server that serves it, or exclude it |
-| `low_valid_rate` (opt-in) | An operation accepted only a small share of the requests sent to it | Supply real identifiers, or align the schema with the constraints the API enforces |
+| `not_served` | Every request to an operation got a response saying the server does not serve it | Point `--url` at the server that serves it, or exclude it |
+| `low_valid_rate` (opt-in) | An operation accepted only a small share of the requests sent to it | Provide real identifiers, or align the schema with the constraints the API enforces |
 
 ## Available Warnings
 
@@ -82,9 +82,9 @@ include-name = "GET /users/{user_id}"
 parameters = { user_id = 42 }
 ```
 
-For an operation no link points at, the warning names the operation that appears to supply its data. That comes from the inferred dependency graph, so it reports what the schema shows, not what the API can do.
+For an operation no link points at, the warning names the operation that appears to provide its data. That comes from the inferred dependency graph, so it reports what the schema shows, not what the API can do.
 
-For GraphQL, the trigger is a response body rather than a status code: the warning fires when no positive request for an operation ever came back with `data`. Supply argument values via a [fuzz dictionary](../guides/fuzz-dictionary.md) so queries can return data.
+For GraphQL, the trigger is a response body rather than a status code: the warning fires when no positive request for an operation ever came back with `data`. Provide argument values via a [fuzz dictionary](../guides/fuzz-dictionary.md) so queries can return data.
 
 ### `validation_mismatch`
 
@@ -166,7 +166,7 @@ Constant reuse skipped: 1 registered source could not be scanned
 💡 Check that each `@schemathesis.python.constants` source returns your app or modules
 ```
 
-**Trigger**: A source registered with `@schemathesis.python.constants` either raised while running or resolved to nothing importable, so no literals could be harvested from it.
+**Trigger**: A source registered with `@schemathesis.python.constants` either raised while running or resolved to nothing importable, so no literals could be collected from it.
 
 This fires only for explicitly registered sources — automatic extraction from an app loaded via `from_asgi`/`from_wsgi` stays silent when it simply finds no reusable values. Common causes: the source raises at call time, or names a module that fails to import. A source that resolves to real modules with no reusable literals is not reported.
 
@@ -217,7 +217,7 @@ Rate limited: 1 operation mostly returned 429 Too Many Requests, leaving the log
 
 **Trigger**: At least 90% of requests to an operation returned HTTP 429.
 
-The rate limiter answered instead of the API, so the run passes without reaching the operation's logic. These responses are not counted as data rejections, so [`validation_mismatch`](#validation_mismatch) stays silent for them. Set [`rate-limit`](configuration.md#rate-limit) to the rate the API allows, or raise the server's limit for the test client.
+The rate limiter responded instead of the API, so the run passes without reaching the operation's logic. These responses are not counted as data rejections, so [`validation_mismatch`](#validation_mismatch) stays silent for them. Set [`rate-limit`](configuration.md#rate-limit) to the rate the API allows, or raise the server's limit for the test client.
 
 ### `dictionary_mismatch`
 
@@ -229,7 +229,7 @@ Dictionary mismatch: 1 dictionary binding with entries that mostly fail the boun
 💡 Fix the entries, or bind the dictionary to a parameter whose schema they match
 ```
 
-**Trigger**: More than half of the entries a [fuzz dictionary](../guides/fuzz-dictionary.md) supplies to a parameter fail that parameter's schema. Reported once per dictionary and parameter, before any request is sent.
+**Trigger**: More than half of the entries a [fuzz dictionary](../guides/fuzz-dictionary.md) provides to a parameter fail that parameter's schema. Reported once per dictionary and parameter, before any request is sent.
 
 Positive cases use only the entries that match the schema, so such a dictionary is barely used and the run does not say why. A dictionary meant for negative testing mismatches on purpose; leave `dictionary_mismatch` out of `display` under `[warnings]` to silence it.
 
@@ -275,7 +275,7 @@ Low valid-input rate: 1 operation accepted few of the requests sent to it, leavi
 
   - GET /orders/{orderId} (fuzzing): 10% accepted (1/10, 9 not found)
 
-💡 Most requests addressed resources that do not exist; supply identifiers via examples or a dictionary
+💡 Most requests addressed resources that do not exist; provide identifiers via examples or a dictionary
 ```
 
 **Trigger**: An operation received at least 10 positive requests in a phase, accepted at least one of them, and accepted fewer than 20%. The rate is reported per phase, since an operation can be reachable from a schema example and not from generated data. Below 10 requests the share accepted is noise rather than a rate, so nothing is reported.
@@ -284,13 +284,13 @@ An operation where almost every request is turned away has exercised the request
 
 The counts distinguish three causes, which need different fixes:
 
-- **Not found** - the requests were well-formed but addressed resources that do not exist. Supply real identifiers through `parameters` in an `[[operations]]` section, schema examples, or a [fuzz dictionary](../guides/fuzz-dictionary.md).
+- **Not found** - the requests were well-formed but addressed resources that do not exist. Provide real identifiers through `parameters` in an `[[operations]]` section, schema examples, or a [fuzz dictionary](../guides/fuzz-dictionary.md).
 - **Conflicts** - the requests were well-formed but clashed with the current state of a resource (`409`), usually a value that must be unique and that Schemathesis had already sent in an earlier case. Neither the schema nor the data is at fault. If the conflicts hide logic you need tested, a [`before_call`](hooks.md) hook can give unique fields fresh values.
 - **Rejected** - the API refused the data itself, so the schema is likely missing constraints the API enforces.
 
-Authentication failures, rate limiting (`429`), and server errors are excluded from the rate, since none says anything about whether the data was acceptable. If many requests are rate-limited, set [`rate-limit`](configuration.md#rate-limit) so they get answered.
+Authentication failures, rate limiting (`429`), and server errors are excluded from the rate, since none says anything about whether the data was acceptable. If many requests are rate-limited, set [`rate-limit`](configuration.md#rate-limit) so they get responses.
 
-For GraphQL, the status code carries no such answer, so a request counts as accepted when the response carries `data` and no `errors`.
+For GraphQL, the status code does not show this, so a request counts as accepted when the response has `data` and no `errors`.
 
 This warning is **opt-in**: it is not displayed unless you enable it by name.
 

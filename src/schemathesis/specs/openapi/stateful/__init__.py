@@ -428,14 +428,14 @@ def label_invalid_link_body(case: Case) -> None:
         if body.get_validator().is_valid(case.body):
             return
     except jsonschema_rs.ValidationError:
-        # A schema its own draft rejects cannot judge the value.
+        # A schema invalid under its own draft cannot validate the value.
         return
     meta.link_violations |= {ParameterLocation.BODY}
     _mark_negative(case, meta, ParameterLocation.BODY)
 
 
 def label_invalid_link_values(case: Case, overrides: dict[str, Any]) -> None:
-    """Mark the step negative when parameters or a whole body a link supplied break the schema."""
+    """Mark the step negative when parameters or a whole body that a link provided break the schema."""
     parameters: dict[ContainerName, dict[str, object]] = {
         location.container_name: overrides[location.container_name]
         for location in CONCRETE_LOCATIONS
@@ -458,7 +458,7 @@ def _are_valid_parameter_values(
     operation: APIOperation, location: ParameterLocation, values: dict[str, object]
 ) -> bool:
     container = operation.get_parameter_set(location)
-    # Parameters travel as text, so `"5"` from a response header reaches an integer parameter as `5`.
+    # Parameters are sent as text, so `"5"` from a response header reaches an integer parameter as `5`.
     from_wire = read_from_wire(operation, location, values)
     for name, value in values.items():
         parameter = container.get(name)
@@ -467,7 +467,7 @@ def _are_valid_parameter_values(
         try:
             validator = parameter.get_validator()
         except jsonschema_rs.ValidationError:
-            # A schema its own draft rejects cannot judge the value.
+            # A schema that is invalid under its own draft cannot validate the value.
             continue
         if not validator.is_valid(value) and not validator.is_valid(from_wire[name]):
             return False

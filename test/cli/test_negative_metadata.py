@@ -115,7 +115,7 @@ def test_text_plain_with_query_negative_still_fails(ctx, cli, snapshot_cli):
     ids=["no-credentials", "with-credentials"],
 )
 def test_removed_auth_parameter_not_reapplied(ctx, credentials, max_examples):
-    # The server answers 401 without Authorization; a removal mutation must keep it absent even with credentials.
+    # The server returns 401 without Authorization; a removal mutation must keep it absent even with credentials.
     api = ctx.openapi.apps.basic()
     schema = schemathesis.openapi.from_url(api.schema_url)
     schema.config.seed = 42

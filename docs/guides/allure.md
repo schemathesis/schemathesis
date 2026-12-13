@@ -61,7 +61,7 @@ CLI and pytest reports use the same statuses:
 | `broken` | Configuration, network, or user code raised an error |
 | `skipped` | pytest or Schemathesis skipped the test |
 
-Each result carries these labels:
+Each result has these labels:
 
 | Label | Value |
 |---|---|
@@ -138,7 +138,7 @@ allure generate allure-results -o allure-report
 allure open allure-report
 ```
 
-JUnit XML carries less detail than the native format: the labels and per-test-case steps described above are not included.
+JUnit XML has less detail than the native format: the labels and per-test-case steps described above are not included.
 
 ## Troubleshooting
 

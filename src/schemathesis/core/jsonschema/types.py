@@ -21,7 +21,7 @@ def get_type(schema: JsonSchema) -> list[str]:
 
 
 def as_object_schema(schema: JsonSchema) -> JsonSchemaObject:
-    """A schema written as `true` / `false` spelled as the equivalent object schema."""
+    """A schema written as `true` / `false`, rewritten as the equivalent object schema."""
     if isinstance(schema, bool):
         return {} if schema else {"not": {}}
     return schema

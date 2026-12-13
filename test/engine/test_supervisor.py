@@ -34,7 +34,7 @@ from test.utils import EventStream
             SchedulingDirective.RUN,
             None,
         ),
-        # One non-405 response cancels the streak for good, so operations answering 400 on some inputs stay queued.
+        # One non-405 response cancels the streak for good, so operations returning 400 on some inputs stay queued.
         (
             ((200, False), *((405, False) for _ in range(METHOD_NOT_ALLOWED_THRESHOLD * 5))),
             SchedulingDirective.RUN,
@@ -130,7 +130,7 @@ def method_not_allowed_schema(ctx):
 
 
 def unimplemented_schema(ctx):
-    # The server leaves `Scalars` unimplemented, so it answers UNIMPLEMENTED.
+    # The server leaves `Scalars` unimplemented, so it returns UNIMPLEMENTED.
     return load(ctx.grpc.apps.envelope()).include(name=["types.Types/Scalars", "types.Types/Envelope"])
 
 

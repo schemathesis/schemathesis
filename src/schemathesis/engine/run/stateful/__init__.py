@@ -60,7 +60,7 @@ def execute(engine: EngineContext, phase: Phase) -> events.EventGenerator:
         with closing(relay_events(event_queue, [thread], timeout=EVENT_QUEUE_TIMEOUT)) as worker_events:
             for event in worker_events:
                 progress.is_executed = True
-                _fold_event(engine, event, progress)
+                _record_event(engine, event, progress)
                 yield event
     except KeyboardInterrupt:
         # Tell the engine thread to stop before `finally` joins it
@@ -85,7 +85,7 @@ def execute(engine: EngineContext, phase: Phase) -> events.EventGenerator:
     yield events.PhaseFinished(phase=phase, status=progress.final_status(phase), payload=None)
 
 
-def _fold_event(engine: EngineContext, event: events.EngineEvent, progress: PhaseProgress) -> None:
+def _record_event(engine: EngineContext, event: events.EngineEvent, progress: PhaseProgress) -> None:
     # ERROR and INTERRUPTED are terminal; later events must not override them
     if (
         isinstance(event, events.SuiteFinished)

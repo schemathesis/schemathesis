@@ -29,7 +29,7 @@ class GenerationConfig(DiffBase):
     allow_x00: bool
     # Allow generating unexpected parameters in generated requests
     allow_extra_parameters: bool
-    # Allow spelling integers in JSON bodies as floats (`2.0`)
+    # Allow writing integers in JSON bodies as floats (`2.0`)
     allow_whole_floats: bool
     # Generate strings using the given codec
     codec: str | None

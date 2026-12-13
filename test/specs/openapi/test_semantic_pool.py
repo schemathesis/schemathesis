@@ -754,7 +754,7 @@ def test_pooled_response_value_reaches_consumer_parameter(
     assert (sent in values) is reaches
 
 
-# A pool supplied after an operation already generated data still feeds its parameters.
+# A pool provided after an operation already generated data still feeds its parameters.
 def test_parameter_strategy_follows_the_current_semantic_pool(ctx, case_factory, response_factory):
     email = {"type": "string", "format": "email"}
     producer = ctx.openapi.response({"type": "object", "properties": {"email": email}})
@@ -2178,7 +2178,7 @@ def test_semantic_overlay_drops_overwritten_constant_provenance():
 
 
 def test_walker_recurses_into_arrays_of_objects():
-    # Collection endpoints answer with a list of resources; their fields are the pool's main source.
+    # Collection endpoints respond with a list of resources; their fields are the pool's main source.
     schema = {
         "type": "array",
         "items": {"type": "object", "properties": {"email": {"type": "string", "format": "email"}}},
@@ -2200,7 +2200,7 @@ def test_walker_caps_items_ingested_per_array():
 
 
 def test_walker_ingests_scalar_arrays_under_the_singular_name():
-    # A collection answers `{"projects": [...]}` and the next path consumes one as `{project}`.
+    # A collection returns `{"projects": [...]}` and the next path consumes one as `{project}`.
     schema = {"type": "object", "properties": {"projects": {"type": "array", "items": {"type": "string"}}}}
     assert list(iter_ingestion_leaves(schema, {"projects": ["paper", "velocity"]})) == [
         IngestionLeaf("string", None, None, "project", "paper"),
@@ -2209,7 +2209,7 @@ def test_walker_ingests_scalar_arrays_under_the_singular_name():
 
 
 def test_schemaless_walker_recurses_into_arrays():
-    # Specs that declare no response schema still answer with collections; the walk is all we have.
+    # Specs that declare no response schema still respond with collections; the walk is all we have.
     body = [{"region": "Europe", "demonym": "Norwegian"}, {"region": "Asia", "demonym": "Thai"}]
     assert list(iter_ingestion_leaves(None, body)) == [
         IngestionLeaf("string", None, None, "region", "Europe"),

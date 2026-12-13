@@ -297,7 +297,7 @@ def _iter_patterns(schema: Any) -> Iterator[str]:
 
 @dataclass(slots=True)
 class UnresolvableReferenceWarning(SchemaWarning):
-    """Part of an operation skipped because its schema names a missing component."""
+    """Part of an operation skipped because its schema refers to a missing component."""
 
     operation_label: str | None
     """Label of the operation (e.g., 'GET /users')."""

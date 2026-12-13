@@ -466,7 +466,7 @@ def test_custom_media_type_strategy_in_coverage_phase(ctx):
     # GH-3345
     content = {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}
     cases = _pdf_upload_coverage_cases(ctx, content, [], list(GenerationMode))
-    # Coverage also omits the required body entirely, which carries no payload to check.
+    # Coverage also omits the required body entirely, which has no payload to check.
     assert {case.body for case in cases} - {NOT_SET} == {b"%PDF-1.4"}
 
 

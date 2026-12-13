@@ -118,7 +118,7 @@ def _get_pool_combos(
         )
         if variants:
             container = location.container_name
-            # Examples-phase combos carry no pool draws.
+            # Examples-phase combos have no pool draws.
             per_location.append([{container: variant.overlay} for variant in variants])
 
     for body in operation.body:
@@ -131,7 +131,7 @@ def _get_pool_combos(
             schema=body_schema,
         )
         if variants:
-            # Overlays for array items carry single fields, never a complete array body.
+            # Overlays for array items hold single fields, never a complete array body.
             object_variants = [v for v in variants if isinstance(v.overlay, dict)]
             if object_variants:
                 per_location.append(
@@ -181,7 +181,7 @@ def get_strategies_from_examples(
         for container, map_func in maps.items():
             value = getattr(case, container)
             setattr(case, container, map_func(value))
-        # Spec examples hold Python values; booleans and nulls need the JSON spelling other phases send.
+        # Spec examples hold Python values; booleans and nulls need the JSON form other phases send.
         case.query = jsonify_query_parameters(case.query, optional_query)
         case.path_parameters = jsonify_python_specific_types(case.path_parameters)
         if case._meta is not None:
@@ -196,7 +196,7 @@ def get_strategies_from_examples(
     schema_combos = list(produce_combinations(schema_examples))
 
     extra_data_source = feedback.extra_data_source
-    # An example or a drawn body supplies the fields a captured body leaves out; the merged body is checked.
+    # An example or a drawn body provides the fields a captured body leaves out; the merged body is checked.
     pool_combos = (
         _get_pool_combos(operation, extra_data_source) if isinstance(extra_data_source, OpenApiExtraDataSource) else []
     )
@@ -672,7 +672,7 @@ def _unpack_example_object(
             pass
     elif "serializedValue" in example:
         serialized = example["serializedValue"]
-        # Only a body's serialized form is the whole payload: a parameter's also carries its name and delimiters,
+        # Only a body's serialized form is the whole payload: a parameter's also includes its name and delimiters,
         # and a multipart one needs its boundary declared in a header
         if media_type is None or not isinstance(serialized, str) or media_types.is_multipart(media_type):
             return
@@ -853,7 +853,7 @@ def _deep_merge(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]
     return result
 
 
-# Failures that adding an omitted value can clear; anything else stands however the rest is filled in.
+# Failures that adding an omitted value can clear; anything else remains however the rest is filled in.
 _COMPLETABLE_ERROR_KINDS = frozenset({"required", "anyOf", "oneOf"})
 
 
@@ -1012,7 +1012,7 @@ def _yield_examples_per_branch(
     resolver: Resolver,
     current_path: tuple[str, ...],
 ) -> Generator[Any, None, None]:
-    # Identify which properties are claimed by at least one branch
+    # Identify which properties are used by at least one branch
     branch_prop_sets: list[set[str]] = []
     for branch in branches:
         props = set(branch.get("properties", {}).keys())
@@ -1022,14 +1022,12 @@ def _yield_examples_per_branch(
     all_branch_props: set[str] = set().union(*branch_prop_sets)
 
     for branch_idx, branch in enumerate(branches):
-        branch_claimed = branch_prop_sets[branch_idx]
+        branch_names = branch_prop_sets[branch_idx]
         branch_own = branch.get("properties", {})
 
-        # Active: parent properties shared (not claimed by any branch) OR claimed by this branch
+        # Active: parent properties shared (not used by any branch) OR used by this branch
         active: dict[str, Any] = {
-            name: sub
-            for name, sub in parent_properties.items()
-            if name not in all_branch_props or name in branch_claimed
+            name: sub for name, sub in parent_properties.items() if name not in all_branch_props or name in branch_names
         }
         # Add branch-only properties (defined in the branch, not in parent)
         for name, sub in branch_own.items():
@@ -1130,7 +1128,7 @@ def extract_from_schema(
             yield [value] * length
 
     else:
-        # A purely composed schema carries its property examples inside each alternative
+        # A purely composed schema holds its property examples inside each alternative
         for keyword in ("oneOf", "anyOf"):
             for branch in schema.get(keyword, []):
                 if not isinstance(branch, dict):
@@ -1148,7 +1146,7 @@ def _generate_single_example(
     generation_config: GenerationConfig,
     validator_cls: type[jsonschema_rs.Validator],
 ) -> Any:
-    # A schema with no values to draw from contributes nothing rather than a value it does not admit.
+    # A schema with no values to draw from contributes nothing rather than a value it does not accept.
     formats = _build_custom_formats(generation_config, GenerationMode.POSITIVE)
     try:
         strategy = build(

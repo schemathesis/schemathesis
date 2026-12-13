@@ -204,7 +204,7 @@ def test_dropped_connection_is_reported(app_runner):
     assert (load.error.startswith("`GET /api/parents` request failed: "), load.requests) == (True, 1)
 
 
-# A proxy or login page can answer with HTML instead of the API's JSON.
+# A proxy or login page can respond with HTML instead of the API's JSON.
 @pytest.mark.parametrize(
     ("status", "error"),
     [(200, "`GET /api/parents` returned a response that is not JSON"), (502, "`GET /api/parents` returned 502")],
@@ -535,7 +535,7 @@ def test_graphql_child_entries_remember_parent(ctx):
             "`Query.children` returned errors: Unknown parent `9`",
             1,
         ),
-        # The server answers a query that fails validation with status 400.
+        # The server returns status 400 for a query that fails validation.
         (
             {"from-operation": "Query.parents", "query": "{ parents { name } }", "pointer": "/data"},
             "`Query.parents` returned 400: Cannot query field 'name' on type 'Parent'.",

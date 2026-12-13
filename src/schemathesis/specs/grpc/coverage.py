@@ -107,7 +107,7 @@ def iter_coverage_cases(
 
 
 class _Values:
-    """Values that the JSON Schema of a message admits, so they also satisfy its validation rules."""
+    """Values that the JSON Schema of a message allows, so they also satisfy its validation rules."""
 
     __slots__ = ("schema", "definitions", "alphabet", "constraints", "validators", "smallest_values", "building")
 
@@ -249,7 +249,7 @@ class _Values:
 
     def _variants(self, field: FieldDescriptor, schema: JsonSchemaObject) -> Iterator[Variant]:
         if map_entry(field) is not None:
-            # Without a map the rules admit, the case fails them and is left out.
+            # Without a map the rules allow, the case fails them and is left out.
             entry = next((entry for entry in self._entries(schema) if self.is_valid(schema, entry)), None)
             yield CoverageScenario.VALID_OBJECT, "One default entry in `{}`", entry, entry
             yield from self._boundary_variants(field, schema)
@@ -364,7 +364,7 @@ class _Values:
 
 
 def _bounds(schema: JsonSchemaObject) -> tuple[int | float, ...]:
-    """The lowest and the highest number the range keywords of a number schema admit."""
+    """The lowest and the highest number the range keywords of a number schema allow."""
     kind = schema.get("type")
     if kind not in ("integer", "number"):
         return ()
@@ -421,7 +421,7 @@ def _required_variants(schema: JsonSchemaObject) -> Iterator[list[str]]:
     choices = []
     for group in schema.get("allOf", ()):
         branches = group["oneOf"]
-        # A oneof that may stay unset admits a branch with none of its members.
+        # A oneof that may stay unset allows a branch with none of its members.
         if all("required" in branch for branch in branches):
             choices.append([branch["required"][0] for branch in branches])
     for selected in itertools.product(*choices):

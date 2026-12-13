@@ -86,7 +86,7 @@ def _render_mutation_value(value: JsonValue, *, bare: bool) -> str:
 def _render_mutation_description(mutation: Mutation) -> str:
     """Render a single mutation as `violates <keywords> [at <pointer>] [(was X[, became Y])]`."""
     if mutation.operator == OperatorKind.SYNTAX_FUZZING:
-        # Random bytes violate no keyword, so the operator alone carries the message.
+        # Random bytes violate no keyword, so the message names only the operator.
         return "Invalid syntax: random bytes"
     keywords = ", ".join(f"`{k}`" for k in mutation.keywords)
     message = f"violates {keywords}"

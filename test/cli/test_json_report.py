@@ -169,7 +169,7 @@ def test_fuzz_report(ctx, cli, json_path):
     api = ctx.openapi.apps.success()
     cli.main("fuzz", api.schema_url, f"--report-json-path={json_path}", "--max-time=1")
     report = load_report(json_path)
-    # `st fuzz` has no phase concept, so the key is present but carries nothing.
+    # `st fuzz` has no phase concept, so the key is present but empty.
     assert report["phases"] is None
     assert report["complete"] is True
     assert report["operations"]["selected"] == 1

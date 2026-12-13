@@ -111,7 +111,7 @@ def _render_kin_openapi(violations: list[Violation]) -> object:
 
 
 def _render_ajv(violations: list[Violation]) -> object:
-    # Structured `keyword` and `params.limit` carry the size bounds.
+    # Structured `keyword` and `params.limit` hold the size bounds.
     return {
         "errors": [
             {

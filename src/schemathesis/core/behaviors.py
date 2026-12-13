@@ -46,7 +46,7 @@ class Exchange:
 
     case: Case
     response: Response
-    # Declared query parameters the request carried.
+    # Declared query parameters the request sent.
     query_parameters: frozenset[str]
 
 
@@ -264,7 +264,7 @@ class BehaviorCensus:
             return 0 if alphabet is None else sum(len(features) for features in alphabet._features.values())
 
     def was_accepted(self, operation_label: str) -> bool:
-        """Whether the operation has answered with a 2xx."""
+        """Whether the operation has responded with a 2xx."""
         with self._lock:
             alphabet = self._alphabets.get(operation_label)
             return alphabet is not None and any(

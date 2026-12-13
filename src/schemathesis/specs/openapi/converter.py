@@ -158,7 +158,7 @@ def _to_json_schema(
     if not isinstance(schema.get("examples", []), list):
         # Anything but a list holds no examples to read.
         del schema["examples"]
-    # Narrowing a pattern drops values its schema admits, which widens an enclosing `not` or `oneOf`.
+    # Narrowing a pattern drops values its schema allows, which widens an enclosing `not` or `oneOf`.
     if update_quantifiers and not is_exact:
         update_pattern_in_schema(schema)
     # Some schemas put a boolean `required` on the property itself
@@ -319,7 +319,7 @@ def _pin_discriminator_property(
     if not property_name:
         return
     explicit_mapping: dict[str, object] = discriminator.get("mapping") or {}
-    # Several values may map to one schema, given by its name or a URI ending in it; an empty value carries no tag
+    # Several values may map to one schema, given by its name or a URI ending in it; an empty value has no tag
     name_to_values: dict[str, list[str]] = {}
     for value, target in explicit_mapping.items():
         if not isinstance(target, str):
@@ -388,7 +388,7 @@ def _pin_discriminator_property(
                 if value and isinstance(target, str) and get_implicit_discriminator_value(target) != default_name
             )
             if routed:
-                # The default branch takes an absent tag and every value no other branch claims
+                # The default branch takes an absent tag and every value no other branch matches
                 pin = {"properties": {property_name: {"not": {"enum": sorted(routed)}}}}
                 items[default_index] = {"allOf": [items[default_index], pin]}
 
@@ -446,7 +446,7 @@ def _tag_literals(schema: JsonSchema | None) -> set[str] | None:
     enum = schema.get("enum")
     if isinstance(enum, list):
         return {value for value in enum if isinstance(value, str)} or None
-    # A nullable tag is spelled as a union in OpenAPI 3.1, putting its literals one level down.
+    # A nullable tag is written as a union in OpenAPI 3.1, putting its literals one level down.
     for keyword in ("anyOf", "oneOf"):
         variants = schema.get(keyword)
         if not isinstance(variants, list):
@@ -580,7 +580,7 @@ def _restrict_integer_format(schema: dict[str, Any]) -> None:
 
 
 def _normalize_enum(schema: dict[str, Any]) -> None:
-    # Draft 4 rejects an empty `enum` or one with equal members; both have an equivalent valid spelling.
+    # Draft 4 rejects an empty `enum` or one with equal members; both have an equivalent valid form.
     enum = schema.get("enum")
     if not isinstance(enum, list):
         return
@@ -623,7 +623,7 @@ def _upgrade_legacy_exclusive_bounds(schema: dict[str, Any]) -> None:
 
 
 def _upgrade_legacy_tuple_items(schema: dict[str, Any]) -> None:
-    # Draft 2020-12 spells a tuple as `prefixItems` and the schema for the rest as `items`.
+    # Draft 2020-12 writes a tuple as `prefixItems` and the schema for the rest as `items`.
     items = schema.get("items")
     if not isinstance(items, list) or "prefixItems" in schema:
         return
@@ -674,7 +674,7 @@ IN_ITEM = frozenset(
         "prefixItems",
     )
 )
-# Subschemas whose rejected values matter too, so narrowing them changes what the enclosing schema admits.
+# Subschemas whose rejected values matter too, so narrowing them changes what the enclosing schema allows.
 EXACT_KEYWORDS = frozenset(("if", "not", "oneOf"))
 IN_CHILD = frozenset(
     (

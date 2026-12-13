@@ -587,9 +587,9 @@ class BaseSchema(Mapping):
         return set()
 
     def resource_producers(self) -> dict[str, set[str]]:
-        """For every operation that consumes a resource, the operations that appear to supply it.
+        """For every operation that consumes a resource, the operations that appear to produce it.
 
-        Absent means the operation consumes nothing, or the spec infers no resources; empty means nothing supplies it.
+        Absent means the operation consumes nothing, or the spec infers no resources; empty means nothing produces it.
         """
         return {}
 
@@ -643,7 +643,7 @@ class BaseSchema(Mapping):
         raise NotImplementedError
 
     def parse_rejection(self, operation: APIOperation, case: Case, response: Response) -> tuple[Observation, ...]:
-        """Field-level observations a rejection carries outside its body, e.g. gRPC status details. Default: none."""
+        """Field-level observations a rejection includes outside its body, e.g. gRPC status details. Default: none."""
         return ()
 
     def record_runtime_observations(
@@ -742,7 +742,7 @@ class BaseSchema(Mapping):
         return []
 
     def find_unsatisfiable_parameter(self, operation: APIOperation) -> UnsatisfiableParameter | None:
-        """Return the first parameter of `operation` that admits no value, if the spec can tell."""
+        """Return the first parameter of `operation` that accepts no value, if the spec can tell."""
         return None
 
     def find_slow_parameter(self, operation: APIOperation, reason: HealthCheck) -> SlowParameter | None:
@@ -769,7 +769,7 @@ class BaseSchema(Mapping):
         """Raise a failure if spec conventions flag the response as a server error, e.g. GraphQL 200 with `errors`."""
 
     def evaluate_auth(self, ctx: CheckContext, response: Response, case: Case) -> bool | None:
-        """Raise a failure if the operation answers without the credentials the request carried.
+        """Raise a failure if the operation responds successfully without the credentials the request sent.
 
         The default skips the check; specs that can tell whether credentials are enforced override it.
         """
@@ -777,7 +777,7 @@ class BaseSchema(Mapping):
 
     def server_error(self, case: Case, response: Response) -> ServerError:
         """The failure an error status reports; specs with status names or error origins, e.g. gRPC, override it."""
-        # Checks also accept responses of other HTTP clients, which never carry one
+        # Checks also accept responses of other HTTP clients, which never have one
         exception = getattr(response, "app_exception", None)
         if exception is None:
             crash = parse_crash(response.content)
@@ -813,7 +813,7 @@ class BaseSchema(Mapping):
         return http_status_class(status_code)
 
     def status_code_for(self, status_class: StatusClass) -> int:
-        """The status code the protocol answers with for a status class only one code stands for."""
+        """The status code the protocol responds with for a status class only one code stands for."""
         return HTTP_STATUS_CODES_BY_CLASS[status_class]
 
     def response_status_code(self, response: Response) -> int:
@@ -844,16 +844,16 @@ class BaseSchema(Mapping):
         return hash((request.method, request.url, headers, request.body))
 
     def classify_call_outcome(self, case: Case, response: Response) -> CallOutcome:
-        """Decide what the API did with a request carrying positive test data."""
+        """Decide what the API did with a request containing positive test data."""
         outcome = dispatch_classify_call_outcome(self, case, response)
         if outcome is not None:
             return outcome
         return self.default_call_outcome(case, response)
 
     def default_call_outcome(self, case: Case, response: Response) -> CallOutcome:
-        """Decide what the API did with a request carrying positive test data, judging by status code.
+        """Decide what the API did with a request containing positive test data, based on the status code.
 
-        Specs that answer 200 regardless of the outcome (e.g. GraphQL) override this to read the body.
+        Specs that respond with 200 regardless of the outcome (e.g. GraphQL) override this to read the body.
         """
         status_code = response.status_code
         if 200 <= status_code < 300:
@@ -901,7 +901,7 @@ class BaseSchema(Mapping):
 
         Args:
             generation_mode: Whether to generate positive or negative test data.
-            feedback: Runtime signals that steer generation; defaults to constants extracted for this schema.
+            feedback: Runtime signals that guide generation; defaults to constants extracted for this schema.
             hooks: Hooks applied to each generated case.
             auth_storage: Authentication applied to each generated case.
             path_parameters: Fixed path parameters; missing ones are generated.
@@ -979,7 +979,7 @@ class APIOperationMap(Mapping):
 
         Args:
             generation_mode: Whether to generate positive or negative test data.
-            feedback: Runtime signals that steer generation; defaults to constants extracted for this schema.
+            feedback: Runtime signals that guide generation; defaults to constants extracted for this schema.
             hooks: Hooks applied to each generated case.
             auth_storage: Authentication applied to each generated case.
             path_parameters: Fixed path parameters; missing ones are generated.
@@ -1237,7 +1237,7 @@ class APIOperation(Generic[P, R, S, SchemaT]):
 
         Args:
             generation_mode: Whether to generate positive or negative test data.
-            feedback: Runtime signals that steer generation; defaults to constants extracted for this schema.
+            feedback: Runtime signals that guide generation; defaults to constants extracted for this schema.
             hooks: Hooks applied to each generated case.
             auth_storage: Authentication applied to each generated case.
             path_parameters: Fixed path parameters; missing ones are generated.

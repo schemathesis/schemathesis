@@ -37,7 +37,7 @@ Real-world defects uncovered by Schemathesis’ property-based testing engine.
 | [Firezone](https://github.com/firezone/firezone/pull/15023) | 💥 Server Crashes | A null address on a CIDR, IP or DNS resource returned 500 instead of 422. |
 | [OmniRoute](https://github.com/diegosouzapw/OmniRoute/pull/5925) | 💥 Server Crashes | `TRACE`, `TRACK` and `CONNECT` requests returned 500 on every route instead of 405. |
 | [Formance Ledger](https://github.com/formancehq/ledger/pull/1606) | 💥 Server Crashes | Reading numscripts or prepared queries of a missing ledger returned 500 instead of 404. |
-| [vLLM](https://github.com/vllm-project/vllm/issues/52088) | 💥 Server Crashes | `POST /v1/messages` returned 500 when `stop_sequences` carried more than four items. |
+| [vLLM](https://github.com/vllm-project/vllm/issues/52088) | 💥 Server Crashes | `POST /v1/messages` returned 500 when `stop_sequences` contained more than four items. |
 | [vLLM](https://github.com/vllm-project/vllm/pull/53433) | 💥 Server Crashes | A control character in `bad_words` that tokenized to nothing returned 500 instead of a validation error. |
 | [vLLM](https://github.com/vllm-project/vllm/issues/54116) | 💥 Server Crashes | `POST /inference/v1/generate` returned 500 for unserializable `ec_transfer_params`. |
 | [Formbricks](https://github.com/formbricks/formbricks/pull/9501) | 💥 Server Crashes | A NULL byte in v3 list filters or page cursors returned 500 instead of 400. |
@@ -49,7 +49,7 @@ Real-world defects uncovered by Schemathesis’ property-based testing engine.
 | [Goa](https://github.com/goadesign/goa/issues/2840) | 📋 Schema Violations | The framework's default error responses — 400, 408, 500, 503, 504 — never reach the generated document. |
 | [TypeSpec](https://github.com/microsoft/typespec/issues/11747) | 📋 Schema Violations | The SSE emitter produced an unsatisfiable `oneOf` branch, so a conforming validator rejected every frame. |
 | [Huma](https://github.com/danielgtaylor/huma/issues/1042) | 💥 Server Crashes | `uniqueItems` validation ran before type casting, crashing the server thread on certain primitive inputs. |
-| [CivetWeb](https://github.com/civetweb/civetweb/issues/1422) | 🔗 Integration Issues | Unsupported HTTP methods answered 400 instead of 405. |
+| [CivetWeb](https://github.com/civetweb/civetweb/issues/1422) | 🔗 Integration Issues | Unsupported HTTP methods returned 400 instead of 405. |
 | [API Platform](https://github.com/api-platform/core/issues/3450) | 💥 Server Crashes | A large `page` value returned 500 — the offset overflowed into a float where an integer was required. |
 | [Horse](https://github.com/HashLoad/horse/issues/500) | 🔗 Integration Issues | 405 responses omitted the `Allow` header required by RFC 9110. |
 | [Vert.x OpenAPI](https://github.com/eclipse-vertx/vertx-openapi/issues/124) | 💥 Server Crashes | Query parameters were percent-decoded twice during validation, so `%25` reached the handler as a 500. |

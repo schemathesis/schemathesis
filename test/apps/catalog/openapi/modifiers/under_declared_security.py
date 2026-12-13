@@ -45,7 +45,7 @@ class DocumentResponseStatus:
 
 @dataclass(slots=True)
 class RotateTokenOnLogin:
-    """Serve `POST /login` outside the spec; each call mints a new token and revokes the previous one."""
+    """Serve `POST /login` outside the spec; each call issues a new token and revokes the previous one."""
 
     priority: int = 0
 

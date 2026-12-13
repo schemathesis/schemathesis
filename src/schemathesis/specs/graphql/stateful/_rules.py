@@ -226,7 +226,7 @@ def _bundle_substituter(
 ) -> Callable[[graphql.OperationDefinitionNode, Random], graphql.OperationDefinitionNode]:
     """Build the `mutate_ast` callback that swaps strategy-generated id literals with bundle values.
 
-    `sent` holds the handles whose bundle values the last built query carries.
+    `sent` holds the handles whose bundle values the last built query contains.
     """
     bundle_values = {consumed[argument]: bundle_args[argument] for argument in bundle_args}
 
@@ -258,7 +258,7 @@ def _draw_case(
 def _linked_ids(
     machine: Any, consumed: dict[str, Handle], bundle_args: dict[str, Any], sent: set[Handle], parent_id: str | None
 ) -> dict[str, ExtractedParam]:
-    """Arguments carrying an id from the parent step's response, with where in that response it is."""
+    """Arguments holding an id from the parent step's response, with where in that response it is."""
     linked = {}
     for argument, value in bundle_args.items():
         key = (consumed[argument], value)

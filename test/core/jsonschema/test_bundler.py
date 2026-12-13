@@ -837,7 +837,7 @@ def test_unbundle_path_names_the_referenced_document(uri, expected):
     assert unbundle_path([BUNDLE_STORAGE_KEY, "schema000001"], {"schema000001": uri}) == [expected]
 
 
-def test_bundle_spells_out_a_root_reference_beside_its_siblings():
+def test_bundle_writes_out_a_root_reference_beside_its_siblings():
     resolver = make_root_resolver(DEFINITIONS)
     assert bundle({"$ref": "#/definitions/User", "description": "A user"}, resolver).schema == {
         "description": "A user",
@@ -880,7 +880,7 @@ def test_unbundle_path_decodes_pointer_escaping():
     ],
 )
 def test_bundle_resolves_reference_by_declared_id(keyword, name, reference):
-    # A subschema that names itself is reachable by that name in-document, with nothing fetched.
+    # A subschema that declares its own URI is reachable by that name in-document, with nothing fetched.
     resolver = make_root_resolver({"definitions": {"Text": {keyword: name, "type": "string"}}})
     assert Bundler().bundle({"$ref": reference}, resolver).schema == {"type": "string"}
 
@@ -899,7 +899,7 @@ def test_bundle_resolves_reference_by_declared_id(keyword, name, reference):
     ids=["next-to-document", "subdirectory", "inside-another-resource", "beside-another-resource"],
 )
 def test_bundle_resolves_reference_by_relative_id_against_document_location(tmp_path, definitions, reference):
-    # No file exists at the referenced location: the target is the subschema the document names that way.
+    # No file exists at the referenced location: the target is the subschema the document identifies that way.
     resolver = make_root_resolver({"definitions": definitions}, location=str(tmp_path / "openapi.json"))
     assert Bundler().bundle({"$ref": reference}, resolver).schema == {"type": "string"}
 

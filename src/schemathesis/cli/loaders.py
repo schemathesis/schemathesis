@@ -116,7 +116,7 @@ def _event_stream(
     try:
         schema = load_schema(location=location, config=config)
         _refuse_unsupported_reports(config, schema.specification)
-        # An explicitly configured base URL carries its own path, so the origin only applies without one.
+        # An explicitly configured base URL includes its own path, so the origin only applies without one.
         if schema.config.origin is not None and schema.config.base_url is None:
             schema.config.base_url = schema.config.origin.rstrip("/") + schema.base_path.rstrip("/")
         # Schemas select operations through a `FilterSet` combining config file filters and CLI options, not the config.

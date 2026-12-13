@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from schemathesis.generation.case import Case
 
 
-def _is_admitted(status_code: int) -> bool:
+def _is_accepted(status_code: int) -> bool:
     """Whether the response proves the request got past authorization; only a served response does.
 
     A rejected payload or a missing resource is decided before the role check and must not settle the assignment.
@@ -35,7 +35,7 @@ class _AnonymousAuthProvider:
 
 
 class EscalatingAuthProvider:
-    """Try each identity in document order, moving on from the ones an operation refuses until one is admitted."""
+    """Try each identity in document order, moving on from the ones an operation refuses until one is accepted."""
 
     __slots__ = (
         "providers",
@@ -64,13 +64,13 @@ class EscalatingAuthProvider:
         self.providers = [providers[0], _AnonymousAuthProvider(), *providers[1:]]
         self.names = [names[0], ANONYMOUS, *names[1:]]
         self._assigned: dict[str, int] = {}
-        # Operations that have been admitted keep their identity for the rest of the run.
+        # Operations that have accepted an identity keep their identity for the rest of the run.
         self._settled: set[str] = set()
         # An API may create its accounts mid-run, so a 401 before any credentials are known to work is not final.
         self._accounts_proven = False
         # Earliest identity each operation refused with a 401 before then.
         self._refused_early: dict[str, int] = {}
-        # Operations that answered a 401, so a success on them means the credentials were checked.
+        # Operations that responded with a 401, so a success on them means the credentials were checked.
         self._checks_credentials: set[str] = set()
         self._lock = threading.Lock()
         # Identities that must not see each other's objects.
@@ -87,7 +87,7 @@ class EscalatingAuthProvider:
     def provider_for(self, name: str) -> AuthProvider:
         return self.providers[self.names.index(name)]
 
-    def claim_probe(self, key: tuple[str, ...]) -> bool:
+    def mark_probed(self, key: tuple[str, ...]) -> bool:
         """Whether `key` is probed for the first time in this run."""
         with self._lock:
             if key in self._probed:
@@ -104,7 +104,7 @@ class EscalatingAuthProvider:
         self.providers[index].set(case, data, context)
 
     def record(self, label: str, identity: str | None, status_code: int) -> None:
-        """Fold one response, sent as `identity`, into the assignment for `label`."""
+        """Update the assignment for `label` with one response, sent as `identity`."""
         if self._pinned is not None:
             return
         # Anonymous cases and cases with credentials left out on purpose are untagged; both went without credentials.
@@ -117,26 +117,26 @@ class EscalatingAuthProvider:
             if (
                 not self._accounts_proven
                 and self.names[sent] != ANONYMOUS
-                and (status_code == 403 or (_is_admitted(status_code) and label in self._checks_credentials))
+                and (status_code == 403 or (_is_accepted(status_code) and label in self._checks_credentials))
             ):
                 self._accounts_proven = True
                 self._retry_refused_early()
             if label in self._settled:
                 return
-            if _is_admitted(status_code):
+            if _is_accepted(status_code):
                 self._settled.add(label)
                 return
             # Both say the identity cannot do this operation; a 401 here already survived a token refresh and replay.
             if status_code not in AUTH_REJECTION_STATUSES:
                 return
             current = self._assigned.get(label, 0)
-            # Cases may carry an identity picked before earlier responses moved the assignment on.
+            # Cases may have an identity picked before earlier responses moved the assignment on.
             if sent != current:
                 return
             if status_code == 401 and not self._accounts_proven and self.names[sent] != ANONYMOUS:
                 self._refused_early.setdefault(label, sent)
             # One denial is enough: an operation may get only a couple of requests, below any higher threshold.
-            # A server may also deny a request for the data it carries, so after the last identity the walk starts over.
+            # A server may also deny a request for its data, so after the last identity the walk starts over.
             self._assigned[label] = (current + 1) % len(self.providers)
 
     def _retry_refused_early(self) -> None:

@@ -131,7 +131,7 @@ def analyze(schema: OpenApiSchema) -> DependencyGraph:
             field = naming.find_matching_field(
                 parameter=parameter_name, resource=owner.name, fields=owner.fields, types=owner.types
             )
-            # `{project_key}` under `/project-members` names a project, not the member's `key`.
+            # `{project_key}` under `/project-members` refers to a project, not the member's `key`.
             if field is None or not naming.parameter_names_resource_field(
                 parameter=parameter_name, field=field, resource=owner.name
             ):
@@ -181,7 +181,7 @@ def analyze(schema: OpenApiSchema) -> DependencyGraph:
             )
             bound.add(property_name)
 
-    # Integer fields named after a listed collection take its key (`Part.pk`) when the response, title or path names it
+    # Integer fields named after a listed collection take its key (`Part.pk`) when the response, title or path has it
     collections = _listed_collections(operations)
     for label, bindings in deferred.items():
         node = operations[label]
@@ -242,10 +242,10 @@ def analyze(schema: OpenApiSchema) -> DependencyGraph:
     # Prefer same-module variants for spec-suffixed duplicates (`Group` / `Group1`).
     disambiguate_module_variants(operations, resources)
 
-    # Steer path slots away from cross-module suffix-match hits (`KeyDateResource` -> `ResourceItem`).
+    # Keep path slots away from cross-module suffix-match hits (`KeyDateResource` -> `ResourceItem`).
     disambiguate_path_suffix_matches(operations, resources)
 
-    # Bind `/things/{id}` to what `GET /things` lists when nothing else can supply the id (`partition_id`, `{name}`).
+    # Bind `/things/{id}` to what `GET /things` lists when nothing else can provide the id (`partition_id`, `{name}`).
     bind_item_parameters_to_collections(operations, path_parameter_types)
 
     # A bare id `POST /things` returns is what `/things/{id}` takes, whatever each response names its schema.
@@ -257,7 +257,7 @@ def analyze(schema: OpenApiSchema) -> DependencyGraph:
     # `fromAirportId` names what responses return under `fromAirport` (`AirportResponse.id`).
     bind_id_fields_to_returned_resources(operations)
 
-    # `{id}` in `/options/{id}/entry` keys `/options/{id}`; items carry an unproduced parent's key (`warehouseId`)
+    # `{id}` in `/options/{id}/entry` keys `/options/{id}`; items hold an unproduced parent's key (`warehouseId`)
     bind_parent_keys(schema, operations)
 
     # Bind update fields to values only the item `GET` returns (`version`); unbind those whose `enum` rejects them
@@ -346,7 +346,7 @@ def _collection_named_by(
             name for name in collections if _starts_with_word(referenced, name) and name not in own
         ]
         return resources[max(related, key=lambda name: (name == referenced, len(name)))] if related else None
-    # Its title names one of them: `part` titled "Supplier Part".
+    # Its title refers to one of them: `part` titled "Supplier Part".
     title = field_schema.get("title")
     if isinstance(title, str):
         normalized_title = naming.normalize_for_matching(title.replace(" ", ""))

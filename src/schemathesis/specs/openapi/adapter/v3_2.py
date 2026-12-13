@@ -48,7 +48,7 @@ extract_stream_schema: ExtractSchemaForMediaType = partial(
     merge_ref_siblings=True,
 )
 validate_schema: ValidateSchema = validators.validate_v3_2
-# Open API 3.2 security requirements may name a scheme by URI reference
+# Open API 3.2 security requirements may refer to a scheme by URI reference
 extract_security_parameters: ExtractSecurityParameters = security.extract_security_parameters_v3_2
 extract_security_definitions: ExtractSecurityDefinitions = security.extract_security_definitions_v3_2
 

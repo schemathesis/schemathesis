@@ -226,7 +226,7 @@ class DependencyGraph:
                                         output_slot=output_slot,
                                         consumer=consumer,
                                     )
-                                    # `Rule.TemplateName` beside `Rule.Name` names a template, not the rule.
+                                    # `Rule.TemplateName` beside `Rule.Name` refers to a template, not the rule.
                                     or (
                                         any(normalize_for_matching(f) == "name" for f in output_slot.resource.fields)
                                         and all(
@@ -878,7 +878,7 @@ def _confirmed_input(producer: OperationNode, output_slot: OutputSlot) -> InputS
 
 
 def _takes_confirmed_value(input_slot: InputSlot, confirmed: InputSlot) -> bool:
-    # The confirmed request value is a single scalar key, and a name never stands in for an identifier.
+    # The confirmed request value is a single scalar key, and a name is never used as an identifier.
     if input_slot.echoes_response:
         return False
     field = input_slot.resource_field
@@ -950,7 +950,7 @@ def _names_identifier(field: str, resource_name: str) -> bool:
 def _name_takes_source(
     *, parameter: str, location: ParameterLocation, field: str, output_slot: OutputSlot, consumer: OperationNode
 ) -> bool:
-    """Whether a `*_name` query or header parameter names the resource or response field holding `field`."""
+    """Whether a `*_name` query or header parameter refers to the resource or response field holding `field`."""
     if location == ParameterLocation.HEADER:
         # A call returning the item sets its own name, even under a vendor prefix: `X-Registry-Name`.
         if any(output.resource is output_slot.resource for output in consumer.outputs):
@@ -1005,7 +1005,7 @@ def item_pointer(base: str, cardinality: Cardinality) -> str:
     """Pointer to one item at `base`, any element when `base` holds a collection."""
     if cardinality == Cardinality.MANY:
         return base.rstrip("/") + "/*"
-    # The whole body is the empty pointer; `/` names a property called "".
+    # The whole body is the empty pointer; `/` refers to a property called "".
     return "" if base == ROOT_POINTER else base
 
 
@@ -1097,9 +1097,9 @@ class DeferredBindings:
 
     # Nested-body FK lookups whose target resource was not registered yet.
     nested_fks: list[tuple[str, str, BodyPath, bool]]
-    # Scalar body fields that may name the collection listing their values (`country` <- `GET /countries`).
+    # Scalar body fields that may refer to the collection listing their values (`country` <- `GET /countries`).
     named_scalars: list[tuple[str, str, JsonSchema]]
-    # Query parameters that may name the collection listing their values (`?part=` <- `GET /parts`).
+    # Query parameters that may refer to the collection listing their values (`?part=` <- `GET /parts`).
     named_query_parameters: list[tuple[str, JsonSchema]]
     # Required scalar body fields.
     body_fields: list[tuple[str, JsonSchema]]
@@ -1163,7 +1163,7 @@ class InputSlot:
         """Whether this input accepts values of `value_types`: a UUID parameter takes only strings."""
         if self.takes_uuid and "string" not in value_types:
             return False
-        # Parameters travel as text: an identifier is a string or a number, never an object or array.
+        # Parameters are sent as text: an identifier is a string or a number, never an object or array.
         # A link sends an existing identifier, which is never `null`.
         if self.parameter_location != ParameterLocation.BODY:
             return not SCALAR_TYPES.isdisjoint(value_types)
@@ -1202,7 +1202,7 @@ class OutputSlot:
     # Envelope field identifying the resource when the resource itself declares no identifier
     # (`/bookingid` in `{bookingid: 1, booking: {...}}`).
     identifier_pointer: str | None = None
-    # Whether only the operation path names the resource, as no `$ref` declares it
+    # Whether only the operation path refers to the resource, as no `$ref` declares it
     named_after_path: bool = False
     # Types a bare identifier declares (`integer` for a created id); empty for other outputs
     value_types: frozenset[str] = frozenset()
@@ -1392,7 +1392,7 @@ def _consumers_under(
 
 
 def _keys_different_items(producer: OperationNode, consumer: OperationNode, parameter: str) -> bool:
-    """Whether `{parameter}` sits under different parents, so each operation names a different item with it.
+    """Whether `{parameter}` sits under different parents, so each operation refers to a different item with it.
 
     `/warehouses/{name}` and `/warehouses/{warehouse}/shelves/{name}/bins` share `{name}` for a warehouse and a shelf.
     """
@@ -1409,7 +1409,7 @@ _GENERIC_KEYS = frozenset({"id", "ids", "pk", "uuid", "guid", "uid", "name"})
 
 
 def _keys_different_collections(producer: OperationNode, consumer: OperationNode, parameter: str) -> bool:
-    """Whether a generic `{parameter}` follows different collections, so each operation names a different item with it.
+    """Whether a generic `{parameter}` follows different collections, so each operation means a different item by it.
 
     `/customers/{id}` and `/orders/{id}` share `{id}`, but one is a customer and the other an order.
     """
@@ -1462,7 +1462,7 @@ def _keys_same_collection(
         if _same_collection(producer_collection, consumer_collection):
             return True
     else:
-        # Only a parameter names the item: it fits when one collection holds such items or under that one's parent
+        # Only a parameter refers to the item: it fits when one collection holds such items or under that one's parent
         parent = consumer_collection.rsplit("/", 1)[0]
         if f"{path_shape(producer_path)}/".startswith(f"{parent}/") or all(
             other is None or _same_collection(other, consumer_collection)
@@ -1506,7 +1506,7 @@ def _same_parents(producer_path: str, consumer_path: str) -> bool:
     """Whether two paths may address the same item: equal static segments, and parameters at the same places.
 
     A parameter's label must match unless one side leaves it bare: `/teams/{team}/invoices/{id}` and
-    `/{owner}/invoices/{id}` may name one team, `/slots/{slot}/...` and `/instances/{instance}/...` do not.
+    `/{owner}/invoices/{id}` may refer to one team, `/slots/{slot}/...` and `/instances/{instance}/...` do not.
     """
     producer_segments = _labeled_segments(producer_path)
     consumer_segments = _labeled_segments(consumer_path)

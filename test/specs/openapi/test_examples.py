@@ -275,7 +275,7 @@ def test_examples_phase_keeps_examples_when_schema_too_malformed_to_validate(ctx
 
 
 def test_examples_phase_skips_properties_it_cannot_generate(ctx):
-    # Barring the whole document has no form to draw from, so that property contributes nothing.
+    # Negating the whole document has no form to draw from, so that property contributes nothing.
     undrawable = {"not": {"$ref": "#"}}
     operation = ctx.openapi.load_operation(
         "POST /r",
@@ -2222,7 +2222,7 @@ def test_yaml_example_with_binary_tag(tmp_path):
 
 
 def test_schema_level_body_example_dropped_when_the_rest_cannot_be_drawn(ctx):
-    # The omitted field has no value the schema admits, so there is nothing to finish the example with.
+    # The omitted field has no value the schema allows, so there is nothing to finish the example with.
     operation = _json_body_operation(
         ctx,
         {
@@ -2327,7 +2327,7 @@ def test_schema_level_body_example_behind_alias_ref_in_examples_phase(ctx, versi
 
 
 def test_schema_level_body_example_completed_at_nested_level(ctx):
-    # The missing required field sits under a property the example does supply, so the merge has to go deep.
+    # The missing required field sits under a property the example does provide, so the merge has to go deep.
     operation = _json_body_operation(
         ctx,
         {"$ref": "#/components/schemas/envelope"},
@@ -3765,7 +3765,7 @@ def test_property_examples_under_composition(ctx, body_schema, expected):
     ids=["examples-as-object", "required-as-boolean"],
 )
 def test_all_of_with_wrongly_typed_keywords(ctx, body_schema, expected):
-    # Real-world schemas carry `examples` / `required` with the wrong type, which must not abort the operation.
+    # Real-world schemas have `examples` / `required` with the wrong type, which must not abort the operation.
     assert _extract_json_body_examples(ctx, body_schema) == expected
 
 
@@ -3865,7 +3865,7 @@ def test_discriminated_branches_with_all_of_inheritance(ctx):
 
 
 def test_oas31_ref_sibling_example_in_body_properties(ctx):
-    # Open API 3.1 applies `$ref` siblings, so a sibling `example` supplies the value.
+    # Open API 3.1 applies `$ref` siblings, so a sibling `example` provides the value.
     extracted = _extract_json_body_examples(
         ctx,
         {"$ref": "#/components/schemas/FooResponse"},
@@ -4385,7 +4385,7 @@ def test_parameter_example_with_wrong_type_is_not_yielded(ctx):
 
 
 def test_assembled_body_violating_allof_additional_properties_is_not_yielded(ctx):
-    # The `allOf` member's `additionalProperties: false` rejects the outer properties that carry examples.
+    # The `allOf` member's `additionalProperties: false` rejects the outer properties that have examples.
     operation = ctx.openapi.load_operation(
         "PATCH /gateways",
         {
@@ -4560,7 +4560,7 @@ def test_pool_injected_body_with_multiple_media_types_does_not_crash(ctx):
 
 
 def test_generated_property_with_recursive_ref(ctx):
-    # The generated sibling carries an unresolvable self-reference; extraction must still produce the example.
+    # The generated sibling has an unresolvable self-reference; extraction must still produce the example.
     operation = _json_body_operation(
         ctx,
         {
@@ -4596,7 +4596,7 @@ def test_generated_property_with_recursive_ref(ctx):
 
 
 def test_self_referencing_optional_property(ctx):
-    # A cut cycle carries no example, so the property is left out rather than filled with `null`.
+    # A cut cycle has no example, so the property is left out rather than filled with `null`.
     operation = _json_body_operation(
         ctx,
         {"$ref": "#/components/schemas/Node"},
@@ -4989,7 +4989,7 @@ def test_discriminated_branches_with_nullable_tag_without_enum(ctx):
 
 
 def test_discriminated_branch_with_empty_mapping_value(ctx):
-    # An empty tag carries no information, so that branch keeps the examples it declares.
+    # An empty tag has no information, so that branch keeps the examples it declares.
     operation = _json_body_operation(
         ctx,
         {
@@ -5059,7 +5059,7 @@ def test_x_example_in_openapi_3_parameter_schema(ctx):
 
 
 def test_x_examples_in_openapi_3_parameters(ctx):
-    # Real-world 3.0 specs carry `x-examples` on parameters, same as the accepted `x-example`.
+    # Real-world 3.0 specs have `x-examples` on parameters, same as the accepted `x-example`.
     operation = ctx.openapi.load_operation(
         "GET /test/{id}",
         {

@@ -120,7 +120,7 @@ _FIELD_ERROR_NAME = re.compile(r"on field '([^']+)':")
 _DEFAULT_MESSAGE_MARKER = "default message ["
 
 
-# Error arrays, and the keys of their entries, that carry a user-facing message.
+# Error arrays, and the keys of their entries, that hold a user-facing message.
 _CARRIER_ARRAY_KEYS = ("fieldErrors", "errors", "subErrors")
 _CARRIER_ITEM_KEYS = ("message", "defaultMessage")
 
@@ -214,7 +214,7 @@ def _emit_field_errors(operation: APIOperation, text: str) -> Iterable[Observati
 def _emit(operation: APIOperation, field: str, message: str) -> list[Observation]:
     if not field:
         return []
-    # Spring envelopes carry no location: use the declared parameter with this name, else the body.
+    # Spring envelopes include no location: use the declared parameter with this name, else the body.
     if field in operation.path_parameters:
         location = ParameterLocation.PATH
     elif field in operation.query:
@@ -241,7 +241,7 @@ class SpringParser:
     priority = 10
 
     def can_parse(self, *, body: object) -> bool:
-        # An unhandled validation exception is answered with its text as the whole body.
+        # An unhandled validation exception gets a response with its text as the whole body.
         if isinstance(body, str):
             return _FIELD_ERROR_MARKER in body
         if not isinstance(body, dict):

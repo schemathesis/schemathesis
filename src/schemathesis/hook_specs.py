@@ -249,10 +249,10 @@ def after_call(context: HookContext, case: Case, response: Response) -> None:
 
 @all_scopes
 def classify_call_outcome(context: HookContext, case: Case, response: Response) -> CallOutcome | None:
-    """Decide what the API did with a request, or return `None` to judge by status code.
+    """Decide what the API did with a request, or return `None` to decide by status code.
 
     Use cases:
-     - APIs that answer business-rule refusals, like a duplicate name, with 400 and tell them apart in the body.
+     - APIs that respond to business-rule refusals, like a duplicate name, with 400 and tell them apart in the body.
     """
 
 

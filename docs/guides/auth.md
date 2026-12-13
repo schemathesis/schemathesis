@@ -40,13 +40,13 @@ Schemathesis recognizes the pair when:
 - a `POST` path ends in a login word such as `login`, `token` or `auth`, and its body shares at least two credential fields with the sign-up body, one of them a password,
 - the login response declares a token field such as `access_token` or `accessToken`, and the schema has a bearer or API key security scheme.
 
-Each run signs up with new credentials and fills every field of the sign-up body, optional ones included. If a field offers an administrator value such as `ADMIN`, Schemathesis picks it, so operations reserved for administrators get tested too. Schemathesis sends the token to every operation that requires the security scheme. If an operation declares no security but answers 401 or 403, Schemathesis retries it with the token and keeps sending it when that works.
+Each run signs up with new credentials and fills every field of the sign-up body, optional ones included. If a field offers an administrator value such as `ADMIN`, Schemathesis picks it, so operations reserved for administrators get tested too. Schemathesis sends the token to every operation that requires the security scheme. If an operation declares no security but responds with 401 or 403, Schemathesis retries it with the token and keeps sending it when that works.
 
 When testing the login operation itself, about half of the valid requests use the new account's credentials. These logins succeed, so the operations that consume their tokens, such as token refresh and logout, get tested too.
 
 Logins that set a session cookie are not detected; configure them with [Declarative Dynamic Authentication](#declarative-dynamic-authentication).
 
-Credentials you supply turn sign-up off: credentials in the `[auth]` section of `schemathesis.toml`, `--auth`, an `Authorization` or API key header, or an auth provider registered in Python. Other headers don't affect it.
+Credentials you provide turn sign-up off: credentials in the `[auth]` section of `schemathesis.toml`, `--auth`, an `Authorization` or API key header, or an auth provider registered in Python. Other headers don't affect it.
 
 To test only the public operations without creating accounts, turn sign-up off:
 
@@ -55,7 +55,7 @@ To test only the public operations without creating accounts, turn sign-up off:
 auto-signup = false
 ```
 
-If sign-up or login fails, Schemathesis reports why and tests without authentication. The failure alone doesn't fail the run. If the server keeps rejecting the generated account, supply credentials with one of the methods below:
+If sign-up or login fails, Schemathesis reports why and tests without authentication. The failure alone doesn't fail the run. If the server keeps rejecting the generated account, provide credentials with one of the methods below:
 
 ```
  🚫  Auth: POST /auth/register failed: 400 {"error": "phone can't be blank"}; continuing without authentication
@@ -178,7 +178,7 @@ extract_from = "header"
 extract_selector = "X-Auth-Token"
 ```
 
-For form logins that answer with `Set-Cookie`, name the cookie and Schemathesis sends it back as a cookie, without its attributes:
+For form logins that respond with `Set-Cookie`, name the cookie and Schemathesis sends it back as a cookie, without its attributes:
 
 ```toml
 [auth.dynamic.openapi.SessionCookie]
@@ -203,7 +203,7 @@ Works the same way for `apiKey` schemes — Schemathesis reads the parameter nam
 
 ### Tokens That Expire
 
-Expired tokens need no extra configuration: Schemathesis logs in again on `401`, and the summary reports `Re-authenticated N times`. If the API answers an expired token with another status, add it to `retry_on`. If a `401` can also mean something your checks need to see, turn the retry off:
+Expired tokens need no extra configuration: Schemathesis logs in again on `401`, and the summary reports `Re-authenticated N times`. If the API responds to an expired token with another status, add it to `retry_on`. If a `401` can also mean something your checks need to see, turn the retry off:
 
 ```toml
 [auth.dynamic.openapi.BearerAuth]
@@ -291,7 +291,7 @@ The `[auth.wfc]` keys in `schemathesis.toml` do support `${VAR}`, so `path = "${
 | `refresh_interval` | — | `300` | Seconds before re-running the login flow |
 | `peers` | — | unset | At least two users whose objects must stay private to each other; see [Testing Object-Level Authorization](object-level-authorization.md) |
 
-If the document lists several users and `user` is unset, Schemathesis chooses an identity per operation. It starts with the first user, and each time the operation answers `401` or `403` it moves on: next to sending no credentials, then to the remaining users in document order. Once the operation answers with a `2xx` or `3xx` status, it keeps that identity for the rest of the run. Set `user` to send one identity with every request.
+If the document lists several users and `user` is unset, Schemathesis chooses an identity per operation. It starts with the first user, and each time the operation responds with `401` or `403` it moves on: next to sending no credentials, then to the remaining users in document order. Once the operation responds with a `2xx` or `3xx` status, it keeps that identity for the rest of the run. Set `user` to send one identity with every request.
 
 ## Custom Login Flows
 

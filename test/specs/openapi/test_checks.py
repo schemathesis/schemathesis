@@ -545,7 +545,7 @@ _BOOLEAN_PARAMETER_LOCATIONS = [ParameterLocation.QUERY, ParameterLocation.HEADE
 
 @pytest.mark.parametrize("location", _BOOLEAN_PARAMETER_LOCATIONS, ids=["query", "header", "cookie"])
 def test_negative_data_rejection_ignores_extras_next_to_boolean_wire_value(ctx, response_factory, location):
-    # Booleans reach the check already spelled as the wire sends them.
+    # Booleans reach the check already as the text the wire sends.
     case = _boolean_parameter_case(ctx, location, "false")
     assert has_only_additional_properties_in_non_body_parameters(case) is True
     assert negative_data_rejection(check_context(), response_factory.requests(), case) is None
@@ -636,7 +636,7 @@ def test_negative_data_rejection_reports_scalar_parameter_behind_reference(ctx, 
 
 
 def test_negative_data_rejection_ignores_extras_next_to_allow_empty_value_string(ctx, response_factory):
-    # "0" is a valid string even under `allowEmptyValue`, which also admits non-string types.
+    # "0" is a valid string even under `allowEmptyValue`, which also allows non-string types.
     operation = ctx.openapi.load_operation(
         "GET /test",
         {
@@ -1180,9 +1180,9 @@ def test_additional_properties_hint_follows_response_attribution(ctx, response_f
     ("status_code", "reported"),
     [
         pytest.param(405, False, id="405-method-not-allowed-passes"),
-        # Uniqueness checks (duplicate email etc.) can answer 409 before the server reads the mutated field.
+        # Uniqueness checks (duplicate email etc.) can return 409 before the server reads the mutated field.
         pytest.param(409, False, id="409-conflict-passes"),
-        # A throttle refuses the request without judging its data.
+        # A throttle refuses the request without checking its data.
         pytest.param(429, False, id="429-too-many-requests-passes"),
         pytest.param(200, True, id="200-still-flagged"),
     ],
@@ -1542,7 +1542,7 @@ def _wire_identical_schema(ctx, header_schema, **kwargs):
 
 
 def test_negative_data_rejection_keeps_checking_when_another_location_sends_an_array(ctx, response_factory):
-    # Repeated keys carry arrays, so what the server read back cannot be compared to the schema.
+    # Repeated keys hold arrays, so what the server read back cannot be compared to the schema.
     schema = _wire_identical_schema(ctx, {"type": "array", "items": {"type": "string"}})
     case = _wire_identical_case(schema, {"X-Other": ["a"]})
     with pytest.raises(AcceptedNegativeData):
@@ -1917,7 +1917,7 @@ def test_negative_data_rejection_blank_numeric_query(ctx, response_factory, decl
     ids=[
         "integer-sent-as-string",
         "blank-optional-before-sent",
-        "boolean-spelling",
+        "boolean-text",
         "valid-integer",
         "unsent-before-sent",
         "repeated",
@@ -2276,9 +2276,9 @@ def test_negative_data_rejection_validates_repeated_query_with_allowed_empty_val
         "nested-inf",
         "nested-negative-infinity",
         "nested-overflow",
-        "boolean-spelling-element",
-        "nested-boolean-spelling",
-        "nested-unknown-boolean-spelling",
+        "boolean-text-element",
+        "nested-boolean-text",
+        "nested-unknown-boolean-text",
     ],
 )
 def test_negative_data_rejection_validates_scalar_query_by_sent_values(
@@ -2372,9 +2372,9 @@ def test_negative_data_rejection_validates_optional_query_omitted_on_the_wire(
 @pytest.mark.parametrize(
     ("authority", "reported"),
     [("0", False), (0, False), ("yes", False), ("enabled", True)],
-    ids=["zero-text", "zero-integer", "yes", "unknown-spelling"],
+    ids=["zero-text", "zero-integer", "yes", "unknown-text"],
 )
-def test_negative_data_rejection_validates_boolean_spelling_beside_another_mutation(
+def test_negative_data_rejection_validates_boolean_text_beside_another_mutation(
     ctx, response_factory, authority, reported
 ):
     operation = ctx.openapi.load_operation(
@@ -2569,9 +2569,9 @@ def test_negative_data_rejection_validates_null_text_for_nullable_query(
 @pytest.mark.parametrize(
     ("value", "reported"),
     [("yes", False), ("0", False), ("True", False), ("enabled", True)],
-    ids=["yes", "zero", "capitalized", "unknown-spelling"],
+    ids=["yes", "zero", "capitalized", "unknown-text"],
 )
-def test_negative_data_rejection_validates_boolean_spelling_in_headers_and_cookies(
+def test_negative_data_rejection_validates_boolean_text_in_headers_and_cookies(
     ctx, response_factory, location, value, reported
 ):
     operation = ctx.openapi.load_operation(
@@ -2698,7 +2698,7 @@ def test_negative_data_rejection_validates_serialized_query_with_typed_values(
         ({"type": "integer"}, False, "\u0665"),
         ({"type": "boolean"}, False, "enabled"),
     ],
-    ids=["text", "omitted-required", "underscore", "whitespace", "non-ascii-digit", "unknown-boolean-spelling"],
+    ids=["text", "omitted-required", "underscore", "whitespace", "non-ascii-digit", "unknown-boolean-text"],
 )
 def test_negative_data_rejection_reports_invalid_serialized_query(
     ctx, response_factory, parameter_schema, required, value
@@ -3105,7 +3105,7 @@ def test_negative_data_rejection_validates_body_sent_as_text(ctx, response_facto
         ({"flag": "true"}, {"X-Mode": "bad"}, False),
         ({"flag": "maybe"}, None, False),
     ],
-    ids=["boolean-spelling", "invalid-header-after-valid-query", "invalid-boolean"],
+    ids=["boolean-text", "invalid-header-after-valid-query", "invalid-boolean"],
 )
 def test_body_negation_becomes_valid_after_serialization_reads_other_locations_as_sent(
     ctx, response_factory, query, headers, expected
@@ -3240,7 +3240,7 @@ def test_negative_data_rejection_accepts_form_fields_valid_as_sent(ctx, media_ty
 
 
 def test_negative_data_rejection_accepts_form_scalars_declared_with_media_type_parameters(ctx):
-    # Generated cases carry the media type without the declared `; charset=utf-8`.
+    # Generated cases have the media type without the declared `; charset=utf-8`.
     operation = _load_form_operation(ctx, f"{URLENCODED}; charset=utf-8")
     case = operation.Case(
         _meta=build_metadata(body=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
@@ -3638,7 +3638,7 @@ def test_positive_data_acceptance(
 
 
 def test_positive_data_acceptance_passes_for_rate_limiting(response_factory, sample_schema):
-    # A throttle refuses the request without judging its data.
+    # A throttle refuses the request without checking its data.
     case = sample_schema["/test"]["POST"].Case(_meta=build_metadata())
     assert positive_data_acceptance(check_context(), response_factory.requests(status_code=429), case) is None
 
@@ -5103,7 +5103,7 @@ def test_response_schema_conformance_discriminator_whole_file_ref(ctx, tmp_path,
 
 
 def test_response_schema_conformance_discriminator_ignores_nameless_reference(ctx, response_factory):
-    # A reference to an `$id` ending in `/` carries no implicit name, so it adds no known value.
+    # A reference to an `$id` ending in `/` has no implicit name, so it adds no known value.
     operation = ctx.openapi.load_operation(
         "GET /pets",
         {
@@ -6271,8 +6271,8 @@ def test_positive_data_acceptance_configured_dynamic_auth_path(ctx, response_fac
         positive_data_acceptance(check_context(), response, other)
 
 
-def test_positive_data_acceptance_token_url_carries_base_path(ctx, response_factory):
-    # Swagger 2.0 states the token URL with `basePath`, which operation paths do not carry.
+def test_positive_data_acceptance_token_url_includes_base_path(ctx, response_factory):
+    # Swagger 2.0 states the token URL with `basePath`, which operation paths do not include.
     operation = ctx.openapi.load_operation(
         "POST /token",
         version="2.0",
@@ -6484,7 +6484,7 @@ PAGE_SIZE = {"type": "integer", "minimum": 1, "maximum": 100}
         pytest.param(
             ParameterLocation.PATH, {"type": "integer"}, "%2B1", True, False, id="path_string_numeric_serialization"
         ),
-        # Already-encoded path values are judged by the string they carry.
+        # Already-encoded path values are checked by the string they hold.
         pytest.param(
             ParameterLocation.PATH,
             {"type": "string", "minLength": 1},

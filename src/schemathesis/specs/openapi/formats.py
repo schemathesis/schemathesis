@@ -71,7 +71,7 @@ def register_string_format(name: str, strategy: st.SearchStrategy) -> None:
     if not isinstance(strategy, SearchStrategy):
         raise TypeError(f"strategy must be of type {SearchStrategy}, not {type(strategy)}")
 
-    # Wrap bytes in `Binary` so a user-provided format can carry binary data through generation
+    # Wrap bytes in `Binary` so a user-provided format can pass binary data through generation
     def wrap_bytes(value: bytes | str | Binary) -> Binary | str:
         if isinstance(value, bytes):
             return Binary(value)
@@ -200,7 +200,7 @@ def _rfc3339_strategies() -> dict[str, st.SearchStrategy[str]]:
 
     hour = number(0, 23, 2)
     minute = number(0, 59, 2)
-    # `60` is only admitted at a leap second, which the surrounding date decides.
+    # `60` is only valid at a leap second, which the surrounding date decides.
     second = number(0, 59, 2)
     secfrac = st.text(alphabet=string.digits, min_size=1, max_size=6).map(".".__add__)
     numoffset = st.builds("{}{}:{}".format, st.sampled_from("+-"), hour, minute)
@@ -212,7 +212,7 @@ def _rfc3339_strategies() -> dict[str, st.SearchStrategy[str]]:
     return {
         "date-fullyear": number(0, 9999, 4),
         "date-month": number(1, 12, 2),
-        # The upper bound varies by month, and this production carries no month to consult.
+        # The upper bound varies by month, and this rule has no month to check.
         "date-mday": number(1, 28, 2),
         "time-hour": hour,
         "time-minute": minute,
@@ -299,7 +299,7 @@ def regex_values(alphabet: st.SearchStrategy[str]) -> st.SearchStrategy[str]:
 
 
 def json_pointer_values(alphabet: st.SearchStrategy[str]) -> st.SearchStrategy[str]:
-    """JSON pointers over the character set in force; tokens escape `~` before `/`, or `~1` would become `~01`."""
+    """JSON pointers over the character set in use; tokens escape `~` before `/`, or `~1` would become `~01`."""
     from hypothesis import strategies as st
 
     # Bounded: downstream length filters would discard most draws of unbounded tokens.
@@ -319,7 +319,7 @@ def relative_json_pointer_values(alphabet: st.SearchStrategy[str]) -> st.SearchS
 
 
 def get_alphabet_format_strategies() -> dict[str, Callable[[st.SearchStrategy[str]], st.SearchStrategy[str]]]:
-    """Formats whose values are built from the character set in force rather than fixed up front."""
+    """Formats whose values are built from the character set in use rather than fixed up front."""
     return {
         "regex": regex_values,
         "json-pointer": json_pointer_values,
@@ -439,7 +439,7 @@ def _length_targets(name: str, min_length: int, max_length: float, renderable: t
     """The lengths to build for, at the ends of what the window and the format share."""
     shortest, longest = renderable
     bottom = max(min_length, shortest)
-    # Building longer than the plain generator already reaches only pays where the floor leaves no choice.
+    # Build values longer than the plain generator reaches only when `minLength` requires them.
     drawn_longest = FORMAT_LENGTHS[name][1]
     top = min(max_length, longest if bottom > drawn_longest else drawn_longest)
     if bottom > top:
@@ -451,7 +451,7 @@ def email_values_within(min_length: int, max_length: float) -> st.SearchStrategy
     """Email addresses whose length lands inside the window, or `None` when none can."""
     from hypothesis import strategies as st
 
-    # The domain carries the length: a local part is capped at 64 characters, a domain is not.
+    # The domain makes up the length: a local part is capped at 64 characters, a domain is not.
     branches = [
         st.builds(
             "{}@{}".format,
@@ -500,7 +500,7 @@ FORMAT_NARROWERS: dict[str, Callable[[int, float], st.SearchStrategy[str] | None
 
 
 def format_lengths_for(formats: dict[str, st.SearchStrategy]) -> dict[str, FormatLengths]:
-    """What is known about the lengths in `formats`, skipping every name with a caller-supplied generator."""
+    """What is known about the lengths in `formats`, skipping every name with a caller-provided generator."""
     defaults = get_default_format_strategies()
     return _format_lengths(frozenset(name for name in FORMAT_LENGTHS if formats.get(name) is defaults.get(name)))
 
@@ -546,7 +546,7 @@ def get_default_format_strategies() -> dict[str, st.SearchStrategy]:
         "binary": st.one_of(st.sampled_from(list(FILE_SAMPLES.values())), st.binary()).map(Binary),
         "byte": st.binary().map(lambda x: b64encode(x).decode()),
         "duration": duration_values(),
-        # `st.uuids` supplies the entropy; a drawn integer biases toward zero, so examples would show all zeros.
+        # `st.uuids` provides the randomness; a drawn integer biases toward zero, so examples would show all zeros.
         "uuid": st.builds(
             lambda drawn, version: str(uuid.UUID(int=drawn.int, version=version)),
             st.uuids(),
@@ -563,11 +563,11 @@ def get_default_format_strategies() -> dict[str, st.SearchStrategy]:
 
 
 def header_alphabet(generation_config: GenerationConfig) -> Alphabet:
-    """Characters and shape a header name or value may carry, under the caller's generation settings."""
+    """Characters and shape a header name or value may contain, under the caller's generation settings."""
     excluded = generation_config.exclude_header_characters
     if excluded is None:
         excluded = DEFAULT_HEADER_EXCLUDE_CHARACTERS
-    # A codec the user asked for wins; the default one is widened to everything a header may carry.
+    # A codec the user asked for wins; the default one is widened to everything a header may contain.
     codec = generation_config.codec if generation_config.codec not in (None, "utf-8") else "ascii"
     return Alphabet(
         allow_x00=generation_config.allow_x00,
@@ -585,7 +585,7 @@ COOKIE_EXCLUDE_CHARACTERS = "".join(chr(code) for code in range(0x21)) + '",;\\'
 
 
 def cookie_alphabet(generation_config: GenerationConfig) -> Alphabet:
-    """Characters a cookie name or value may carry, under the caller's generation settings."""
+    """Characters a cookie name or value may contain, under the caller's generation settings."""
     excluded = generation_config.exclude_header_characters or ""
     return Alphabet(
         allow_x00=False,
@@ -598,7 +598,7 @@ def cookie_alphabet(generation_config: GenerationConfig) -> Alphabet:
 
 
 def alphabet_for(location: ParameterLocation | None, generation_config: GenerationConfig) -> Alphabet:
-    """Characters a value sent in `location` may carry, under the caller's generation settings."""
+    """Characters a value sent in `location` may contain, under the caller's generation settings."""
     if location == ParameterLocation.COOKIE:
         return cookie_alphabet(generation_config)
     if location == ParameterLocation.HEADER:

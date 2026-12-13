@@ -211,7 +211,7 @@ class JsonSchemaError(Failure):
         else:
             validation_message = _shorten_instance(self._raw_message, self.instance, self._config or OutputConfig())
             name_to_uri = self._name_to_uri
-            # A message that spells out a subschema (e.g. under `not`) names references as the schema below does.
+            # A message that includes a subschema (e.g. under `not`) shows references as the schema below does.
             if name_to_uri and REFERENCE_TO_BUNDLE_PREFIX in validation_message:
                 validation_message = BUNDLED_REFERENCE.sub(
                     lambda match: unbundle_reference(match.group(0), name_to_uri), validation_message
@@ -274,7 +274,7 @@ def _find_resource(node: object, uri: str, base: str) -> list[str | int] | None:
 
 
 def _shorten_instance(message: str, instance: object, config: OutputConfig) -> str:
-    # The validator message spells out the whole rejected value on one line, however large.
+    # The validator message includes the whole rejected value on one line, however large.
     if not config.truncation.enabled:
         return message
     rendered = json.dumps(instance, separators=(",", ":"), ensure_ascii=False)

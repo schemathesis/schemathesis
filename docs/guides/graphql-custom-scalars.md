@@ -32,7 +32,7 @@ Every federated subgraph exposes `_entities` and `_service`. They belong to the 
 rather than to your API, so Schemathesis leaves them out and tests the subgraph's own `Query` and `Mutation`
 fields without extra configuration.
 
-To test `_entities` anyway, select it explicitly and register a strategy for the `_Any` scalar. `_Any` carries
+To test `_entities` anyway, select it explicitly and register a strategy for the `_Any` scalar. `_Any` contains
 an entity representation - an object with `__typename` plus that entity's `@key` fields - so a generic object
 strategy makes the resolver fail on nearly every call:
 

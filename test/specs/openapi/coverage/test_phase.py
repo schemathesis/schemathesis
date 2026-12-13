@@ -459,7 +459,7 @@ def test_optional_parameter_without_a_positive_value_stays_out_of_positive_cases
 
 
 def test_optional_parameter_without_a_positive_value_keeps_later_parameters(ctx):
-    # No header can carry a "-", so the header has no positive value and is left out.
+    # No header can hold a "-", so the header has no positive value and is left out.
     parameters = [
         ctx.openapi.parameter("header", "X-Dash", {"type": "string", "pattern": "^-$"}, required=None),
         ctx.openapi.parameter("query", "q", {"type": "integer", "enum": [1]}),
@@ -591,7 +591,7 @@ RECORD = {"type": "object", "properties": {"id": {"type": "integer"}}, "required
     ids=["jsonl", "json-seq", "min-items", "with-json", "yaml-binary-schema"],
 )
 def test_missing_json_sequence_body_is_the_empty_stream(ctx, content, expected):
-    # An empty sequence serializes to no content, so a missing body is a valid request when the schema admits it.
+    # An empty sequence serializes to no content, so a missing body is a valid request when the schema allows it.
     operation = ctx.openapi.load_operation(
         "POST /items",
         {"requestBody": {"required": True, "content": content}},
@@ -623,7 +623,7 @@ def test_required_form_body_positive_cases_are_never_empty(ctx, media_type):
     ids=["any-of", "type-list", "nullable"],
 )
 def test_positive_form_fields_are_never_null(ctx, media_type, version, field):
-    # A form field has no spelling for null: the text "null" is a string.
+    # A form field has no text form for null: the text "null" is a string.
     operation = body_operation(
         ctx, {"type": "object", "properties": {"a": field}}, media_type=media_type, version=version
     )
@@ -640,7 +640,7 @@ def test_positive_form_fields_are_never_null(ctx, media_type, version, field):
     ids=["any-of", "type-list", "nullable"],
 )
 def test_positive_path_parameters_are_never_null(ctx, version, schema):
-    # A path segment has no spelling for null: the text "null" is a string.
+    # A path segment has no text form for null: the text "null" is a string.
     operation = ctx.openapi.load_operation(
         "GET /items/{a}",
         {
@@ -1348,7 +1348,7 @@ def test_positive_strings_match_lookahead_patterns_of_other_shapes(ctx, pattern)
     ids=["items-first", "prefix-first", "any-of"],
 )
 def test_positive_arrays_keep_sibling_items_beside_prefix_items(ctx, body):
-    # An `items` branch still judges the positions a sibling branch's `prefixItems` names.
+    # An `items` branch still checks the positions a sibling branch's `prefixItems` lists.
     assert collect_coverage_cases(ctx, body, positive=True, version="3.1.0")
 
 
@@ -1724,7 +1724,7 @@ def test_no_redundant_type_violations_for_enum_string_property_in_multipart(ctx)
     )
 
 
-def test_below_min_items_negative_emitted_when_array_schema_carries_examples(ctx):
+def test_below_min_items_negative_emitted_when_array_schema_has_examples(ctx):
     # Array schemas with `minItems > 0` and a sibling `examples` (or `example`/`default`)
     # must still emit an empty-array negative — generation used to short-circuit on the
     # spec-declared example and skip the constraint-violating shape.
@@ -2471,8 +2471,8 @@ def test_incorrect_headers_with_enum(ctx):
 
 
 @pytest.mark.parametrize("location", ["header", "cookie"])
-def test_incorrect_type_is_not_spelled_as_enum_value_on_the_wire(ctx, location):
-    # Booleans, nulls and arrays travel as `true`, `null` and `null,null`, which these enums accept.
+def test_incorrect_type_is_not_sent_as_enum_value_on_the_wire(ctx, location):
+    # Booleans, nulls and arrays are sent as `true`, `null` and `null,null`, which these enums accept.
     schema = build_schema(
         ctx,
         [
@@ -2607,8 +2607,8 @@ def test_array_constraints(ctx, schema, expected):
     ("fmt", "min_length", "max_length"),
     [("email", 200, 254), ("uri", 100, 2083), ("date-time", 26, 30)],
 )
-def test_format_value_built_for_a_length_floor_above_it(ctx, fmt, min_length, max_length):
-    # Without one, every length the window admits is out of reach and the operation gets no
+def test_format_value_built_for_a_min_length_above_it(ctx, fmt, min_length, max_length):
+    # Without one, every length the window allows is out of reach and the operation gets no
     # positive case at all.
     operation = build_operation(
         ctx,
@@ -2684,7 +2684,7 @@ def test_string_with_format(ctx):
     ids=["uuid", "uuid-grouped", "dashes-anywhere", "unanchored", "non-hex"],
 )
 def test_negative_uuid_format_under_pattern(ctx, pattern, violates_format):
-    # Only a pattern admitting non-UUIDs leaves room for a value that breaks the format alone.
+    # Only a pattern allowing non-UUIDs leaves room for a value that breaks the format alone.
     body = {"type": "object", "properties": {"id": {"type": "string", "format": "uuid", "pattern": pattern}}}
     uuid_validator = jsonschema_rs.validator_for({"format": "uuid"}, validate_formats=True)
     values = [
@@ -3073,7 +3073,7 @@ def test_null_inside_query_array_is_sent(ctx):
 
 
 def test_optional_null_header_is_sent(ctx):
-    # A header carries no "absent value" convention worth guessing at; only the query string gets the omission.
+    # A header has no "absent value" convention worth guessing at; only the query string gets the omission.
     operation = build_operation(
         ctx,
         parameters=[ctx.openapi.parameter("header", "X-Limit", {"type": "null"}, required=False)],
@@ -3684,7 +3684,7 @@ def test_content_type_probe_does_not_hide_plain_server_error(ctx, cli):
             "application/xml",
             AcceptServerError,
             "`Accept: application/xml` returned 500, expected 406 Not Acceptable\n\n"
-            "Answer `Accept` values the operation cannot satisfy with 406, or ignore them",
+            "Respond with 406 to `Accept` values the operation cannot satisfy, or ignore them",
         ),
     ],
     ids=["malformed-multipart", "malformed", "unsupported", "malformed-accept", "unsatisfiable-accept"],
@@ -4342,7 +4342,7 @@ def test_no_missing_header_duplication(ctx):
     ids=["api-key", "http-auth"],
 )
 def test_security_scheme_does_not_shadow_declared_header(ctx, declared, security_scheme):
-    # Header names are case-insensitive, so a credential spelled differently would replace the generated value.
+    # Header names are case-insensitive, so a credential in a different case would replace the generated value.
     schema = schemathesis.openapi.from_dict(
         build_schema(
             ctx,
@@ -4358,7 +4358,7 @@ def test_security_scheme_does_not_shadow_declared_header(ctx, declared, security
 
 
 def test_path_item_header_does_not_shadow_operation_header(ctx):
-    # Header names are case-insensitive, so a path-level spelling would replace the operation's generated value.
+    # Header names are case-insensitive, so a path-level header in another case would replace the operation's value.
     schema = ctx.openapi.load_schema(
         {
             "/foo": {
@@ -4507,7 +4507,7 @@ def test_additional_properties_without_type_positive(ctx):
 
 
 def test_items_without_type_positive(ctx):
-    # Swagger 2.0 schemas commonly omit `type: array` on properties carrying only `items`
+    # Swagger 2.0 schemas commonly omit `type: array` on properties having only `items`
     # (clearblade.com et al.). Without an array-typed positive case, the items sub-schema
     # never gets a valid value and referenced definitions stay uncovered.
     operation = body_operation(
@@ -4597,7 +4597,7 @@ def test_negative_additional_property_value_avoids_pattern_properties(ctx):
 def test_negative_type_drops_false_negatives_against_loose_ref_target(ctx):
     # Property's schema is `$ref` + sibling `type: object`. Draft 4 ignores siblings of `$ref`,
     # so the validator only enforces the bare ref target — which has no `type`. Type-mutations
-    # against the silenced sibling pass the target vacuously and must not be emitted.
+    # against the silenced sibling pass the target trivially and must not be emitted.
     operation = body_operation(
         ctx,
         {
@@ -4719,7 +4719,7 @@ def test_positive_body_generated_when_required_excludes_forbidden_properties(ctx
 
 
 def test_positive_body_omits_property_forbidden_by_all_of_sibling(ctx):
-    # A property carrying an `example` stays out of the body when another `allOf` branch marks it `readOnly`.
+    # A property with an `example` stays out of the body when another `allOf` branch marks it `readOnly`.
     operation = body_operation(
         ctx,
         {
@@ -4867,7 +4867,7 @@ def test_positive_number_multiple_above_large_minimum(ctx):
     assert_bodies(operation, GenerationMode.POSITIVE, valid=True, source=collect_cases)
 
 
-# A keyword constrains only its own type, so a schema without `type` admits values of every other type too.
+# A keyword constrains only its own type, so a schema without `type` allows values of every other type too.
 @pytest.mark.parametrize(
     "schema",
     [
@@ -5023,7 +5023,7 @@ def test_negative_body_for_any_of_with_only_a_false_branch(ctx, app_runner):
     ]
 
 
-def test_negative_bodies_when_a_required_property_admits_nothing(ctx, app_runner):
+def test_negative_bodies_when_a_required_property_accepts_nothing(ctx, app_runner):
     raw_schema = build_schema(
         ctx,
         body={"type": "object", "required": ["a"], "properties": {"a": {"not": {}}, "b": {"type": "string"}}},
@@ -5053,7 +5053,7 @@ def test_negative_bodies_when_a_required_property_admits_nothing(ctx, app_runner
     ]
 
 
-def test_no_item_negatives_when_items_admit_everything(ctx, app_runner):
+def test_no_item_negatives_when_items_accept_everything(ctx, app_runner):
     raw_schema = build_schema(ctx, body={"type": "array", "items": True, "maxItems": 1}, version="3.1.0")
     cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.NEGATIVE)
     assert described_bodies(cases) == [
@@ -5254,7 +5254,7 @@ def test_no_short_header_value_when_pattern_needs_non_latin_characters(ctx, app_
     ],
     ids=["array-default", "array-examples", "array-enum", "object-default"],
 )
-def test_positive_header_containers_skip_hints_the_wire_cannot_carry(ctx, location, schema):
+def test_positive_header_containers_skip_hints_the_wire_cannot_hold(ctx, location, schema):
     operation = build_operation(ctx, parameters=[ctx.openapi.parameter(location, "X-Key", schema)], method="get")
     run_positive_test(operation, assert_requests_call)
 
@@ -5400,7 +5400,7 @@ def test_oneof_no_required_disambiguator_does_not_yield_ambiguous_empty(ctx):
 
 def test_anyof_discriminator_branch_required_propagated(ctx):
     # anyOf branches discriminated by a `type` enum. The branch with type=A also requires
-    # `priority`. A positive body claiming type=A must include priority.
+    # `priority`. A positive body with type=A must include priority.
     operation = body_operation(
         ctx,
         {
@@ -5834,7 +5834,7 @@ def test_xml_none_property_mutation_filtered_when_schema_accepts_empty_string(ct
     ids=["unconstrained", "min-length-zero", "min-length-two", "max-length-one", "max-length-zero", "enum", "const"],
 )
 def test_xml_positive_string_lengths(ctx, name_schema, lengths):
-    # The empty string is only avoided where the schema still admits a non-empty one.
+    # The empty string is only avoided where the schema still allows a non-empty one.
     operation = body_operation(
         ctx,
         {"type": "object", "properties": {"name": name_schema}, "required": ["name"]},
@@ -5912,7 +5912,7 @@ def test_query_method_excluded_from_unexpected_when_defined(ctx):
     ids=["uuid-v7", "date-calendar", "date-digits"],
 )
 def test_negative_format_under_a_pattern_tailored_to_it(ctx, fmt, pattern, violates_format):
-    # A pattern admitting only valid values leaves no room for a value that breaks the format alone.
+    # A pattern allowing only valid values leaves no room for a value that breaks the format alone.
     body = {"type": "object", "properties": {"value": {"type": "string", "format": fmt, "pattern": pattern}}}
     format_validator = jsonschema_rs.validator_for({"format": fmt}, validate_formats=True)
     values = [
@@ -5966,7 +5966,7 @@ def test_duration_format_generates_required_query_positive_cases(ctx, version):
     assert cases
 
 
-def test_positive_body_covers_nested_enum_under_an_unfoldable_all_of(ctx):
+def test_positive_body_covers_nested_enum_under_an_all_of_that_cannot_be_merged(ctx):
     operation = body_operation(
         ctx,
         {"$ref": "#/components/schemas/Payload"},
@@ -5996,8 +5996,8 @@ def test_positive_body_covers_nested_enum_under_an_unfoldable_all_of(ctx):
     } == {"Succeeded", "Failed"}
 
 
-def test_positive_body_drawn_whole_when_an_inherited_property_cannot_be_folded(ctx):
-    # No single spelling carries both patterns, so `code` is drawn against them together.
+def test_positive_body_drawn_whole_when_an_inherited_property_cannot_be_merged(ctx):
+    # No single pattern combines both, so `code` is drawn against them together.
     operation = body_operation(
         ctx,
         {"$ref": "#/components/schemas/Payload"},
@@ -6024,7 +6024,7 @@ def test_positive_body_drawn_whole_when_an_inherited_property_cannot_be_folded(c
     ]
 
 
-def test_no_positive_body_when_an_inherited_required_property_admits_nothing(ctx):
+def test_no_positive_body_when_an_inherited_required_property_accepts_nothing(ctx):
     # `code` has to be a string and an integer at once, so no object fits.
     operation = body_operation(
         ctx,
@@ -6066,7 +6066,7 @@ def test_reference_cycle_through_an_all_of_branch(ctx, branches):
 
 @pytest.mark.parametrize("combinator", ["oneOf", "anyOf"], ids=["one-of", "any-of"])
 def test_reference_cycle_through_a_combinator_branch(ctx, combinator):
-    # A branch resolved before the walk carries no `$ref` for the cycle guard to count.
+    # A branch resolved before the walk has no `$ref` for the cycle guard to count.
     operation = body_operation(
         ctx,
         {"$ref": "#/components/schemas/Block"},
@@ -6122,7 +6122,7 @@ def test_positive_body_descends_past_a_second_use_of_a_shared_base(ctx):
 
 
 def test_positive_body_descends_past_a_third_use_of_a_shared_base(ctx):
-    # A base carrying no `$ref` of its own cannot recur, so a third nesting level leaves the walk below it intact.
+    # A base with no `$ref` of its own cannot recur, so a third nesting level leaves the walk below it intact.
     operation = body_operation(
         ctx,
         {
@@ -6158,7 +6158,7 @@ def test_negative_only_mode_emits_required_and_optional_combinations(ctx):
     )
 
     def combination_queries(*modes):
-        # Combinations carry the required parameter and leave out at least one optional one.
+        # Combinations include the required parameter and leave out at least one optional one.
         return [
             case.query
             for case in iter_cases(operation, *modes)
@@ -6173,7 +6173,7 @@ def test_negative_only_mode_emits_required_and_optional_combinations(ctx):
 
 
 def test_negative_combinations_are_invalid_under_the_declared_parameter_schema(ctx):
-    # An unanchored pattern admits any string, so a length-bounded rewrite of it must not leak into negatives.
+    # An unanchored pattern allows any string, so a length-bounded rewrite of it must not leak into negatives.
     declared = {"type": "string", "pattern": "[a-z]*", "maxLength": 8}
     operation = build_operation(
         ctx,
@@ -6381,8 +6381,8 @@ def test_missing_required_body_case_sends_no_content_type(ctx):
     assert "Content-Type" not in prepared.headers
 
 
-def test_missing_body_case_clears_the_content_type_negation_it_drops(ctx):
-    # The body-less request never sends the mutated `Content-Type`, so its headers carry no negation.
+def test_missing_body_case_removes_the_content_type_negation_it_drops(ctx):
+    # The body-less request never sends the mutated `Content-Type`, so its headers contain no negation.
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
@@ -6403,7 +6403,7 @@ def test_missing_body_case_clears_the_content_type_negation_it_drops(ctx):
 
 
 def test_missing_required_body_case_accepts_unsupported_media_type(ctx, response_factory):
-    # A body-less request carries no `Content-Type`, so 415 is a conformant rejection.
+    # A body-less request has no `Content-Type`, so 415 is a conformant rejection.
     operation = body_operation(ctx, BODY_WITH_REQUIRED_PROPERTY)
     (case,) = _missing_body_cases(operation)
 
@@ -7113,7 +7113,7 @@ def test_negative_const_emits_value_with_type_mismatch_for_keyword_coverage(ctx)
 
 
 def test_negative_int64_boundary_below_minimum_is_invalid(ctx):
-    # Integers just below the implied int64 minimum must be judged invalid, not rounded onto the bound.
+    # Integers just below the implied int64 minimum must be treated as invalid, not rounded onto the bound.
     operation = body_operation(ctx, {"type": "integer", "format": "int64", "maximum": 100})
 
     cases = iter_cases(operation, GenerationMode.NEGATIVE)
@@ -7292,7 +7292,7 @@ def test_coverage_negative_string_property_xml_not_wire_identical(ctx):
                 )
 
 
-# Boundary values here match two branches, yet values only one branch admits exist and must be sent.
+# Boundary values here match two branches, yet values only one branch accepts exist and must be sent.
 @pytest.mark.parametrize(
     ("schema", "components"),
     [
@@ -7618,7 +7618,7 @@ def test_negative_data_rejection_no_false_positive_for_nullable_binary_multipart
     ],
 )
 def test_negative_multipart_array_items_skip_values_another_branch_accepts_as_text(ctx, text_branch, expected):
-    # Each array item travels as its own text part, so `4` arrives as "4" and matches the text branch.
+    # Each array item is sent as its own text part, so `4` arrives as "4" and matches the text branch.
     items = {"anyOf": [{"type": "integer", "minimum": 5}, text_branch]}
     operation = body_operation(
         ctx,
@@ -8033,7 +8033,7 @@ def _negative_scalar_values(operation, name):
     ids=["plain", "all-of", "ref-to-all-of"],
 )
 def test_coverage_form_array_property_skips_scalars_sent_like_a_valid_one_item_array(ctx, media_type, expected, field):
-    # A form field carries `0` exactly as it carries `[0]`, so the server cannot tell them apart.
+    # A form field sends `0` exactly as it sends `[0]`, so the server cannot tell them apart.
     operation = body_operation(
         ctx,
         {"type": "object", "properties": {"f": field}, "required": ["f"]},
@@ -8061,7 +8061,7 @@ def test_coverage_form_string_array_property_skips_scalars_sent_like_a_valid_one
 def test_coverage_array_above_max_items_with_draft_mismatch_sibling(ctx):
     # When a sibling keyword breaks the auto-detected validator (e.g. `exclusiveMinimum: true`),
     # the `ARRAY_ABOVE_MAX_ITEMS` mutation must still produce a body whose target array exceeds
-    # maxItems — spec-supplied examples whose arrays fit within bounds must not slip through.
+    # maxItems - spec-provided examples whose arrays fit within bounds must not slip through.
     operation = build_operation(
         ctx,
         request_body={
@@ -8227,7 +8227,7 @@ def test_wildcard_consumes_picks_concrete_media_type(ctx, consumes):
         case.media_type for case in iter_cases(operation, GenerationMode.POSITIVE) if case.body is not NOT_SET
     }
     assert "*/*" not in media_types, f"Wildcard leaked into Content-Type: {media_types}"
-    assert media_types, "expected at least one body-carrying case"
+    assert media_types, "expected at least one case with a body"
     concrete = [m for m in consumes if m != "*/*"]
     if concrete:
         assert media_types <= set(concrete), f"Unexpected media types: {media_types}"
@@ -8267,7 +8267,7 @@ def test_multipart_body_with_binary_ref_completes_coverage(ctx):
 
 def test_explicit_content_type_header_does_not_collide_with_body_coverage(ctx):
     # When CT is declared as an explicit header parameter, body cases must keep CT pinned to the
-    # body's media type, and CT-mutation cases must not also carry a body (the two sweeps are independent).
+    # body's media type, and CT-mutation cases must not also have a body (the two kinds of cases are independent).
     operation = body_operation(
         ctx,
         {"type": "object", "properties": {"email": {"type": "string"}}},
@@ -8299,12 +8299,12 @@ def test_explicit_content_type_header_does_not_collide_with_body_coverage(ctx):
     assert body_cases_cts == {"application/json"}, f"expected body cases pinned to JSON, got {body_cases_cts}"
     assert ct_mutation_bodies, "expected Content-Type mutation cases to be generated"
     assert all(b is NOT_SET for b in ct_mutation_bodies), (
-        f"CT-mutation cases should not carry a body, got: {ct_mutation_bodies}"
+        f"CT-mutation cases should not have a body, got: {ct_mutation_bodies}"
     )
 
 
 def test_content_type_header_keeps_declared_value_when_body_media_type_conflicts(ctx):
-    # A declared Content-Type header must keep a value its own schema admits, even when the body media type differs.
+    # A declared Content-Type header must keep a value its own schema accepts, even when the body media type differs.
     operation = body_operation(
         ctx,
         {"type": "string", "format": "binary"},
@@ -8326,8 +8326,8 @@ def test_content_type_header_keeps_declared_value_when_body_media_type_conflicts
     assert values == {"application/x-tar"}
 
 
-def test_content_type_header_pins_to_a_declared_body_media_type_it_admits(ctx):
-    # With several bodies declared, the pinned value names one of them rather than any string the header allows.
+def test_content_type_header_pins_to_a_declared_body_media_type_it_accepts(ctx):
+    # With several bodies declared, the pinned value is one of them rather than any string the header allows.
     operation = build_operation(
         ctx,
         parameters=[
@@ -8486,7 +8486,7 @@ def _discriminator_positive_bodies(operation):
     ],
 )
 def test_discriminator_pin_uses_branch_value_when_available(ctx, tag_keyword, expected_tags):
-    # const/enum on the branch supplies the literal tag; absence falls back to the schema name.
+    # const/enum on the branch provides the literal tag; absence falls back to the schema name.
     operation = body_operation(
         ctx,
         {
@@ -8650,7 +8650,7 @@ def test_coverage_parameter_negatives_survive_unserializable_body_media_type(ctx
 
 
 def test_negative_coverage_violates_maximum_wider_than_int64_range(ctx):
-    # `maximum` above the `format: int64` ceiling still has to be exceeded, or the bound is never tested.
+    # `maximum` above the `format: int64` maximum still has to be exceeded, or the bound is never tested.
     operation = body_operation(
         ctx,
         {
@@ -8691,8 +8691,8 @@ def test_coverage_recursive_body_is_generated(ctx):
 
 
 def test_coverage_recursion_around_a_node_that_cannot_be_built(ctx):
-    # Two formats at once is a conjunction neither generator spells, so the only values left are the
-    # ones `minProperties` alone admits — the pointer around it must not derail them.
+    # Two formats at once is a combination neither generator produces, so the only values left are the
+    # ones `minProperties` alone allows - the pointer around it must not derail them.
     operation = body_operation(
         ctx,
         {"$ref": "#/components/schemas/Node"},
@@ -8741,9 +8741,9 @@ def test_mutually_recursive_pointers_do_not_multiply_the_walk(ctx):
     assert len(iter_cases(operation, GenerationMode.NEGATIVE)) < 1000
 
 
-def test_pointer_reached_twice_still_carries_what_it_names(ctx):
-    # The envelope pointer reappears below itself, and a nested value that ignores what it names
-    # is one nothing can accept - the position has to be built from both, not judged after.
+def test_pointer_reached_twice_still_contains_what_it_refers_to(ctx):
+    # The envelope pointer reappears below itself, and a nested value that ignores what it refers to
+    # is one nothing can accept - the position has to be built from both, not checked after.
     operation = body_operation(
         ctx,
         {"$ref": "#/components/schemas/Connection"},
@@ -8956,7 +8956,7 @@ def test_empty_array_query_parameter_yields_no_duplicate_requests(ctx):
 
 
 def test_body_and_parameter_cases_yield_no_duplicate_requests(ctx):
-    # The body case already carries the template's empty header, so the header's own positive repeats it.
+    # The body case already contains the template's empty header, so the header's own positive repeats it.
     operation = body_operation(
         ctx,
         {
@@ -9573,7 +9573,7 @@ def test_boolean_parameter_schema(ctx, location, boolean_schema):
         ("cookie", [2, 0.5, None, "AAA", [None, None], {}]),
     ],
 )
-def test_boolean_parameter_type_negatives_are_not_boolean_spellings(ctx, location, expected):
+def test_boolean_parameter_type_negatives_are_not_boolean_literals(ctx, location, expected):
     # Servers read text such as `0` or `true` sent for a boolean parameter as a valid boolean.
     operation = build_operation(
         ctx,
@@ -9680,7 +9680,7 @@ QUERY_PARAMETERS_ALLOWING_EMPTY = [
 def test_empty_query_value_is_negative_only_when_the_schema_forbids_it(
     ctx, parameter, scenario, empty_value, violates_schema
 ):
-    # An empty value serializes to nothing, so generation avoids it — but the published schema may still admit it.
+    # An empty value serializes to nothing, so generation avoids it - but the published schema may still allow it.
     operation = build_operation(ctx, parameters=[parameter], method="get")
 
     matching = [
@@ -9713,7 +9713,7 @@ def test_string_query_parameter_beside_another_branch_has_no_negatives_valid_as_
 
 @pytest.mark.parametrize("location", ["header", "cookie"])
 def test_nullable_string_parameter_has_no_negatives_valid_as_text(ctx, location):
-    # A list of nulls travels as the text `null,null`, which is a valid string.
+    # A list of nulls is sent as the text `null,null`, which is a valid string.
     parameter = ctx.openapi.parameter(location, "q", {"type": "string", "nullable": True})
     operation = build_operation(ctx, parameters=[parameter], method="get")
 
@@ -9726,7 +9726,7 @@ def test_nullable_string_parameter_has_no_negatives_valid_as_text(ctx, location)
 
 @pytest.mark.parametrize(("location", "path"), [("header", "/foo"), ("cookie", "/foo"), ("path", "/foo/{q}")])
 def test_string_parameter_with_items_has_no_array_negatives_valid_as_text(ctx, location, path):
-    # Arrays travel as text, which is a valid string, e.g. `[0]` as "0" or `[{}]` as "".
+    # Arrays are sent as text, which is a valid string, e.g. `[0]` as "0" or `[{}]` as "".
     schema = {"type": "string", "items": {"type": "string", "pattern": "^a=.+"}}
     parameter = ctx.openapi.parameter(location, "q", schema)
     operation = build_operation(ctx, parameters=[parameter], path=path, method="get")
@@ -10077,7 +10077,7 @@ def test_negative_bodies_survive_invalid_keyword_behind_ref_in_any_of(ctx):
     ]
 
 
-def test_positive_arrays_meet_contains_the_openapi_30_validator_ignores(ctx):
+def test_positive_arrays_satisfy_contains_the_openapi_30_validator_ignores(ctx):
     # Draft 4 has no `contains`, yet a server reading it still expects a matching element.
     body = {
         "type": "array",
@@ -10203,7 +10203,7 @@ def test_coverage_bodies_match_their_mode(ctx, version, body):
             {"source": collect_cases},
             id="positive_body_with_sibling_oneof_required_via_ref",
         ),
-        # The branch judges the outer schema's own properties as additional.
+        # The branch checks the outer schema's own properties as additional.
         pytest.param(
             GenerationMode.POSITIVE,
             {"$ref": "#/components/schemas/Outer"},
@@ -10224,9 +10224,9 @@ def test_coverage_bodies_match_their_mode(ctx, version, body):
                 }
             },
             {},
-            id="all_of_branch_judging_outer_properties_as_additional",
+            id="all_of_branch_checking_outer_properties_as_additional",
         ),
-        # A branch left as a bare reference cannot carry its siblings' constraints.
+        # A branch left as a bare reference cannot include its siblings' constraints.
         pytest.param(
             GenerationMode.POSITIVE,
             {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Outer"}}},
@@ -10702,7 +10702,7 @@ def test_coverage_bodies_match_their_mode(ctx, version, body):
             {},
             id="minlength_maxlength_negative_skipped_for_integer_type",
         ),
-        # `additionalProperties: false` beside `allOf` judges the branch's own property names too.
+        # `additionalProperties: false` beside `allOf` checks the branch's own property names too.
         pytest.param(
             GenerationMode.POSITIVE,
             {"type": "object", "additionalProperties": False, "allOf": [{"$ref": "#/components/schemas/Inner"}]},
@@ -10790,7 +10790,7 @@ def test_additional_property_name_skips_a_declared_one(ctx):
 
 
 def test_no_unexpected_property_when_every_candidate_name_matches_a_property_pattern(ctx):
-    # A name matching `patternProperties` is judged by that pattern, so it cannot break `additionalProperties: false`.
+    # A name matching `patternProperties` is checked by that pattern, so it cannot break `additionalProperties: false`.
     body = {"type": "object", "patternProperties": {"property": {"type": "string"}}, "additionalProperties": False}
     operation = body_operation(ctx, body)
     assert assert_bodies(operation, GenerationMode.NEGATIVE, valid=False, source=collect_cases) == [
@@ -10855,7 +10855,7 @@ def test_negative_bodies_for_formats_with_narrow_violations(ctx, body, expected)
     assert assert_bodies(operation, GenerationMode.NEGATIVE, valid=False, source=collect_cases) == expected
 
 
-def test_no_invalid_format_query_value_when_its_pattern_has_no_python_spelling(ctx):
+def test_no_invalid_format_query_value_when_its_pattern_has_no_python_equivalent(ctx):
     parameter = ctx.openapi.parameter("query", "q", {"type": "string", "format": "date", "pattern": "\\p{Tibetan}"})
     operation = build_operation(ctx, parameters=[parameter], method="get", version="3.1.0")
     assert [case.query for case in collect_cases(operation, GenerationMode.NEGATIVE)] == [{}] * 12
@@ -10903,7 +10903,7 @@ def test_negative_query_value_past_the_generation_buffer(ctx):
     ],
     ids=["path-pattern-with-literal-slash", "header-pattern-requiring-a-colon"],
 )
-def test_no_positive_case_when_the_pattern_needs_characters_the_location_cannot_carry(ctx, location, pattern, path):
+def test_no_positive_case_when_the_pattern_needs_characters_the_location_cannot_hold(ctx, location, pattern, path):
     schema = {"type": "string", "pattern": pattern, "minLength": 1, "maxLength": 1024}
     operation = build_operation(ctx, parameters=[ctx.openapi.parameter(location, "p", schema)], method="get", path=path)
     with pytest.raises(pytest.fail.Exception, match="generated no cases"):
@@ -10926,7 +10926,7 @@ def test_no_positive_case_when_the_pattern_needs_characters_the_location_cannot_
             ],
         ),
     ],
-    ids=["pinned-to-the-media-type-the-header-admits", "declared-value-kept"],
+    ids=["pinned-to-the-media-type-the-header-accepts", "declared-value-kept"],
 )
 def test_positive_content_type_header_parameter_follows_the_body_media_types(ctx, header_schema, expected):
     operation = build_operation(
@@ -11035,7 +11035,7 @@ def test_positive_optional_combinations_describe_only_sent_headers(ctx, headers,
     ] == expected
 
 
-def test_no_positive_case_when_the_required_body_admits_nothing(ctx):
+def test_no_positive_case_when_the_required_body_accepts_nothing(ctx):
     operation = build_operation(
         ctx,
         parameters=[ctx.openapi.parameter("query", "q", {"type": "integer", "minimum": 1})],
@@ -11086,7 +11086,7 @@ def test_negative_query_array_with_items_the_validator_cannot_load(ctx):
     assert targeted_values(operation, GenerationMode.NEGATIVE, "query", "ids") == [[], "AAA", "null", "false", "0"]
 
 
-def test_content_type_header_parameter_pinned_to_the_body_media_type_when_its_schema_cannot_judge(ctx):
+def test_content_type_header_parameter_pinned_to_the_body_media_type_when_its_schema_cannot_check(ctx):
     operation = build_operation(
         ctx,
         parameters=[ctx.openapi.parameter("header", "Content-Type", True)],
@@ -11645,7 +11645,7 @@ def test_form_body_with_a_false_any_of_branch(ctx):
 
 
 def test_positive_body_drawn_past_a_double_negation(ctx):
-    # The generator cannot follow `not: {not: ...}`, so it draws from the wider schema and keeps what the validator admits.
+    # The generator cannot follow `not: {not: ...}`, so it draws from the wider schema and keeps valid values.
     body = {
         "type": "object",
         "properties": {"a": {"type": "string", "maxLength": 3, "not": {"not": {"minLength": 2}}}},
@@ -11763,7 +11763,7 @@ def test_negative_bodies_are_rejected_under_every_draft(ctx):
     document = json.loads(
         json.dumps({"$ref": "#/$defs/Expr", "$defs": CQL2_LIKE}).replace("#/components/schemas/", "#/$defs/")
     )
-    judges = [
+    validators = [
         body_validator(operation, validator_cls=jsonschema_rs.Draft4Validator),
         jsonschema_rs.Draft202012Validator(document),
     ]
@@ -11771,7 +11771,7 @@ def test_negative_bodies_are_rejected_under_every_draft(ctx):
     bodies = [case.body for case in iter_cases(operation, GenerationMode.NEGATIVE) if case.body is not NOT_SET]
 
     assert bodies, "No negative bodies generated"
-    assert [value for value in bodies if any(judge.is_valid(value) for judge in judges)] == []
+    assert [value for value in bodies if any(validator.is_valid(value) for validator in validators)] == []
 
 
 def test_coverage_pattern_with_identity_escape_in_query(ctx):

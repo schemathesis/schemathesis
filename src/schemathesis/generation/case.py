@@ -582,7 +582,7 @@ class Case(Generic[OperationT]):
             operation=self.operation, phase=phase.value if phase is not None else None
         )
         run_checks = run_checks_for(self.operation.schema)
-        # Checks that re-send the request must reach the server that answered, even when the schema names none.
+        # Checks that re-send the request must reach the server that responded, even when the schema names none.
         if (
             sent_base_url is not None
             and self.operation.app is None

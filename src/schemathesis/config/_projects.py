@@ -611,7 +611,7 @@ class ProjectConfig(DiffBase):
         )
 
     def named_project_title(self, title: str | None) -> str | None:
-        """Return `title` when it names a `[[project]]` block."""
+        """Return `title` when it is the name of a `[[project]]` block."""
         if title is not None and title in self._get_parent().projects.named:
             return title
         return None

@@ -424,7 +424,7 @@ def positive_numeric_gate_planted_bug() -> OpenAPIApp:
 
 
 def unrecognized_property_planted_bug() -> OpenAPIApp:
-    # Body and query each carry a declared name the server rejects, plus three positive-integer gates, so the
+    # Body and query each contain a declared name the server rejects, plus three positive-integer gates, so the
     # planted 500 needs both property removal and numeric-bound adjustments.
     spec = build_schema(
         {
@@ -790,7 +790,7 @@ def jackson_enum_planted_bug() -> OpenAPIApp:
     return OpenAPIApp(spec=spec, server=app, kind="flask")
 
 
-# Query parameters the server requires but the spec does not; Spring answers `MissingServletRequestParameterException`.
+# Query parameters the server requires but the spec does not; Spring returns `MissingServletRequestParameterException`.
 # Several, so observations cross the calibration threshold during coverage.
 MISSING_QUERY_PARAMS: tuple[str, ...] = ("lat", "lon", "raioMaximo")
 
@@ -971,7 +971,7 @@ def _commit_date_body_schema(*, example: object | None = None, examples: dict[st
 
 
 def commit_date_with_example() -> OpenAPIApp:
-    """POST /events whose body schema carries a single `dd-MM-yyyy` example that fails the date format the server enforces."""
+    """POST /events whose body schema has one `dd-MM-yyyy` example that fails the date format the server enforces."""
     return flask_app(
         {
             "/events": {
@@ -986,7 +986,7 @@ def commit_date_with_example() -> OpenAPIApp:
 
 
 def commit_date_with_property_example() -> OpenAPIApp:
-    """POST /events whose `commitDate` property carries a per-property `example` that fails the date format."""
+    """POST /events whose `commitDate` property has a per-property `example` that fails the date format."""
     return flask_app(
         {
             "/events": {
@@ -1136,7 +1136,7 @@ def token_with_examples() -> OpenAPIApp:
 
 
 def endlessly_novel_feedback() -> OpenAPIApp:
-    # Every rejection names a field the parsers have never seen, so no pass is ever the last one.
+    # Every rejection refers to a field the parsers have never seen, so no pass is ever the last one.
     spec = build_schema(
         {
             "/users": {

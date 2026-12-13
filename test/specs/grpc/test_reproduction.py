@@ -81,7 +81,7 @@ def test_reproduction_command(tmp_path, base_url, verify, config, body, expected
     path = write_descriptor_set(tmp_path, users_descriptor_set())
     schema = schemathesis.grpc.from_path(path, config=SchemathesisConfig.from_dict(config))
     case = schema["pkg.Users"]["GetUser"].Case(body=body, headers={"X-Request-Id": "r1"})
-    # Headers as the sent request carries them, `content-length` included.
+    # Headers as the sent request has them, `content-length` included.
     headers = {
         "x-request-id": "r1",
         "Authorization": "Bearer secret",

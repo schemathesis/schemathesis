@@ -503,7 +503,7 @@ def test_build_auth_provider_applies_bearer_token_schemes(auth_operation, scheme
     assert case.headers["Authorization"] == "Bearer my-token"
 
 
-def test_build_auth_provider_carries_configured_retry_on():
+def test_build_auth_provider_keeps_configured_retry_on():
     config = DynamicTokenAuthConfig(path="/api/auth", extract_selector="/access_token", retry_on=[401, 419])
     provider = build_auth_provider(config, {"type": "http", "scheme": "bearer"})
     assert provider.retry_on == [401, 419]
@@ -1398,7 +1398,7 @@ def test_failed_reactive_refresh_keeps_last_token(ctx, cli, app_runner):
     assert sent == ["Bearer t"] * 10
 
 
-# An API that answers 401 for unknown ids keeps answering 401 after a successful re-login: credentials are fine.
+# An API that returns 401 for unknown ids keeps returning 401 after a successful re-login: credentials are fine.
 def test_401_after_successful_relogin_is_not_invalidated_credentials(ctx, cli, app_runner):
     app = ctx.openapi.make_flask_app(
         {

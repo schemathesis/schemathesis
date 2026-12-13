@@ -718,7 +718,7 @@ def test_case_without_metadata_no_crash(ctx):
         },
     )
 
-    # Cases built by users carry no metadata.
+    # Cases built by users have no metadata.
     case = operation.Case(
         body={"id": "test"},
         media_type="application/json",

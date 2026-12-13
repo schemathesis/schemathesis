@@ -298,7 +298,7 @@ def test_dicts_always_invalid_as_path_parameters(value):
     ids=["query", "header", "body"],
 )
 def test_negative_type_string_for_integer_is_non_empty(ctx_factory, location):
-    # A blank value may read as absent, so the string-type negative must carry text of its own.
+    # A blank value may read as absent, so the string-type negative must contain text of its own.
     ctx = ctx_factory(generation_modes=[GenerationMode.NEGATIVE], location=location)
     values = cover_schema(ctx, {"type": "integer", "format": "int32"})
     assert "AAA" in values, f"{location}: no non-empty string-type negative; got {values!r}"
@@ -616,7 +616,7 @@ def test_length_violations_avoid_text_read_as_another_declared_type(ctx_factory,
     ids=["query-null", "query-boolean", "query-untyped", "header", "path", "query-integer", "query-enum", "body"],
 )
 def test_not_negatives_avoid_text_read_as_valid(ctx_factory, location, schema, expected):
-    # `null` or `true` travel as the text "null" or "true", a valid string.
+    # `null` or `true` are sent as the text "null" or "true", a valid string.
     ctx = ctx_factory(location=location, generation_modes=[GenerationMode.NEGATIVE])
     assert scenario_values(ctx, schema, CoverageScenario.MATCHES_NOT_SCHEMA) == expected
 
@@ -1721,7 +1721,7 @@ def test_negative_property_names(ctx_factory, schema, expected):
             "propertyNames": {"minLength": 3},
         },
     ],
-    ids=["pattern", "max-length", "one-name-admitted"],
+    ids=["pattern", "max-length", "one-name-allowed"],
 )
 def test_positive_object_respects_property_names(ctx_factory, schema):
     ctx = ctx_factory(
@@ -1764,7 +1764,7 @@ def test_positive_pattern_with_char_class_and_min_length(pctx):
     assert cover_schema(pctx, schema) == ["a-0", "a00", "a000"]
 
 
-def test_property_names_spelled_like_string_keywords(ctx_factory):
+def test_property_names_equal_to_string_keywords(ctx_factory):
     # Meta-schemas (e.g. Kubernetes CRD `JSONSchemaProps`) name properties `pattern` / `minLength` / `maxLength`.
     schema = {
         "oneOf": [{"$ref": f"#/{BUNDLE_STORAGE_KEY}/JSONSchemaProps"}],
@@ -1785,7 +1785,7 @@ def test_property_names_spelled_like_string_keywords(ctx_factory):
 
 
 def test_negative_pattern_reuse_stamps_current_location(nctx):
-    # Two properties share a regex, so the second answers from the first's search - with its own pointer.
+    # Two properties share a regex, so the second reuses the first's search result - with its own pointer.
     inner = {"type": "string", "pattern": "^[QZ]{4}-memo-probe$"}
     assert [
         (value.value, value.location)
@@ -1798,7 +1798,7 @@ def test_negative_pattern_reuse_stamps_current_location(nctx):
 
 
 def test_negative_type_reuse_stamps_current_location(nctx):
-    # The same property schema recurs at two pointers; the reused type violation must carry its own.
+    # The same property schema recurs at two pointers; the reused type violation must have its own.
     inner = {"type": "string", "minLength": 3}
     assert [
         (value.value, value.location)
@@ -1880,8 +1880,8 @@ def test_positive_string_conforms_for_a_pattern_the_length_walk_cannot_pin(pctx,
     [r"^(?>[a-z]+)[0-9]$", r"^(?=[a-z]{3})[a-z]+$"],
     ids=["atomic", "lookahead"],
 )
-def test_positive_string_absent_where_a_length_bound_meets_a_shape_neither_path_handles(pctx, pattern):
-    # Both patterns generate alone; a length the rewrite cannot spell leaves only draw-and-discard, which never lands.
+def test_positive_string_absent_where_a_length_bound_and_a_pattern_shape_neither_path_handles(pctx, pattern):
+    # Both patterns generate alone; a length the rewrite cannot express leaves only draw-and-discard, which never lands.
     assert cover_schema(pctx, {"type": "string", "pattern": pattern}) != []
     assert cover_schema(pctx, {"type": "string", "pattern": pattern, "minLength": 8, "maxLength": 8}) == []
 
@@ -3297,13 +3297,13 @@ def test_bounded_format_pattern_keeps_exact_length(ctx_factory, update_pattern, 
     ("schema", "expected"),
     [
         ({"type": "string", "format": "email", "pattern": r"^ab@example\.com$", "maxLength": 14}, "ab@example.com"),
-        # The URI generator cannot supply such a short value at all.
+        # The URI generator cannot produce such a short value at all.
         ({"type": "string", "format": "uri", "pattern": "^a:b$", "maxLength": 3}, "a:b"),
         ({"type": "string", "format": "binary", "pattern": "^ab+$", "maxLength": 5}, "ab"),
     ],
 )
 def test_bounded_format_candidate_rejected_by_pattern_uses_regex(pctx, schema, expected):
-    # With a one-character email local part, the literal pattern must still supply its only valid value.
+    # With a one-character email local part, the literal pattern must still produce its only valid value.
     assert pctx.generate_from_schema(schema) == expected
 
 
@@ -3367,7 +3367,7 @@ def test_header_alnum_pattern_still_generates(ctx_factory):
 
 
 def test_query_pattern_requiring_non_alnum_not_skipped(ctx_factory):
-    # Query parameters carry no alphanumeric-only restriction, so the ARN pattern is satisfiable there.
+    # Query parameters have no alphanumeric-only restriction, so the ARN pattern is satisfiable there.
     ctx = ctx_factory(location=ParameterLocation.QUERY, generation_modes=[GenerationMode.POSITIVE])
     schema = {
         "type": "string",
@@ -3523,8 +3523,8 @@ def test_merge_with_parent_context_merges_required_lists(pctx):
     assert all("type" in v and "name" in v for v in covered if isinstance(v, dict))
 
 
-def test_inline_sub_with_own_properties_is_folded_with_parent(pctx):
-    # A branch with its own `properties` still answers to the parent's; both sets appear together.
+def test_inline_sub_with_own_properties_is_merged_with_parent(pctx):
+    # A branch with its own `properties` is still checked against the parent's; both sets appear together.
     schema = {
         "type": "object",
         "properties": {
@@ -3988,7 +3988,7 @@ def test_negative_pattern_with_min_length_above_max_length_skips_pattern_violati
         {"type": "number", "maximum": 1e17},
         {"type": "integer", "maximum": 9996036847180748.0},
     ],
-    ids=["untyped-minimum", "number-maximum", "integer-float-spelled-maximum"],
+    ids=["untyped-minimum", "number-maximum", "integer-float-written-maximum"],
 )
 def test_negative_numeric_boundary_steps_past_large_float_bounds(nctx, schema):
     values = cover_schema(nctx, schema)
@@ -4034,7 +4034,7 @@ def test_negative_numeric_values_past_2_53_stay_invalid_when_read_as_doubles(ctx
     assert values
     for value in values:
         assert not validator.is_valid(value), value
-        # Beyond the double range a server reads the value as infinity, which no bound or multiple admits.
+        # Beyond the double range a server reads the value as infinity, which no bound or multiple allows.
         assert abs(value) > sys.float_info.max or not validator.is_valid(float(value)), value
 
 
@@ -4044,7 +4044,7 @@ def test_positive_integer_past_exclusive_float_bound_steps_in_integer_arithmetic
     assert cover_schema(ctx, schema) == [9996036847180749, 9996036847180750, 2**63]
 
 
-# Bundled names restart per operation, so the same `$ref` names different targets in different operations.
+# Bundled names restart per operation, so the same `$ref` refers to different targets in different operations.
 def test_positive_values_follow_each_schema_own_reference_target(ctx_factory):
     for target in ({"type": "integer"}, {"type": "null"}):
         schema = {
@@ -4072,7 +4072,7 @@ def test_positive_integer_with_fractional_multiple_of_stays_on_the_integer_grid(
     assert_conform(values, schema)
 
 
-# A required name outside `properties` answers to a matching `patternProperties` entry, else to `additionalProperties`.
+# A required name outside `properties` must match a `patternProperties` entry's schema, else `additionalProperties`.
 @pytest.mark.parametrize(
     "schema",
     [
@@ -4119,8 +4119,8 @@ def test_positive_object_keeps_property_sweep_within_max_properties(pctx, schema
     assert_conform(values, schema)
 
 
-# Both spellings of a bound apply; the resolved window is the tighter one, here empty.
-def test_positive_number_with_both_bound_spellings_keeps_the_tighter_one(ctx_factory):
+# Both forms of a bound apply; the resolved window is the tighter one, here empty.
+def test_positive_number_with_both_bound_forms_keeps_the_tighter_one(ctx_factory):
     schema = {
         "type": "integer",
         "minimum": 8,
@@ -4161,7 +4161,7 @@ def test_positive_object_omits_optional_property_whose_schema_requires_a_forbidd
 @pytest.mark.parametrize(
     ("keyword", "bound"),
     [("maximum", 1e10), ("minimum", -1e10), ("maximum", 10000000000), ("maximum", 20000000.0)],
-    ids=["maximum", "minimum", "integer-spelled-maximum", "float32-spacing-two"],
+    ids=["maximum", "minimum", "integer-written-maximum", "float32-spacing-two"],
 )
 def test_negative_float_boundary_survives_float32_narrowing(nctx, keyword, bound):
     schema = {"type": "number", "format": "float", keyword: bound}
@@ -4207,18 +4207,18 @@ def test_negative_max_properties_past_the_buffer_is_skipped(nctx):
     assert CoverageScenario.OBJECT_ABOVE_MAX_PROPERTIES not in scenarios
 
 
-# Draft 4 reads `1.0` as a number, not an integer, so an integer's boundary value must be spelled as one.
+# Draft 4 reads `1.0` as a number, not an integer, so an integer's boundary value must be written as one.
 @pytest.mark.parametrize(
     "schema",
     [{"type": "integer", "minimum": -5.151020255852562e16}, {"type": "integer", "maximum": 7.0}],
-    ids=["float-spelled-minimum", "float-spelled-maximum"],
+    ids=["float-written-minimum", "float-written-maximum"],
 )
 def test_positive_integer_boundaries_are_integers(pctx, schema):
     values = cover_schema(pctx, schema)
     assert values and all(isinstance(value, int) for value in values), values
 
 
-# A floor past the buffer rules its own type out, combinator or not; the other types stay (long strings are padded).
+# A minimum size past the buffer excludes its type, combinator or not; the other types stay (long strings are padded).
 @pytest.mark.parametrize(
     ("schema", "expected_types"),
     [
@@ -4244,13 +4244,13 @@ def test_positive_integer_boundaries_are_integers(pctx, schema):
     ],
     ids=["items", "properties", "length", "typed-array", "built-whole"],
 )
-def test_positive_floor_past_the_buffer_beside_a_combinator(pctx, schema, expected_types):
+def test_positive_minimum_size_past_the_buffer_beside_a_combinator(pctx, schema, expected_types):
     values = cover_schema(pctx, schema)
     assert {type(value) for value in values} == expected_types, values
     assert_conform(values, schema)
 
 
-# A floor no ceiling admits rules the container out; filling to the floor anyway would breach the ceiling.
+# A minimum size above the maximum size excludes the container; filling to the minimum would exceed the maximum.
 @pytest.mark.parametrize(
     "schema",
     [
@@ -4262,12 +4262,12 @@ def test_positive_floor_past_the_buffer_beside_a_combinator(pctx, schema, expect
     ],
     ids=["untyped-items", "typed-items", "untyped-properties", "typed-properties", "untyped-properties-only"],
 )
-def test_positive_large_floor_respects_the_ceiling(pctx, schema):
+def test_positive_large_minimum_size_respects_the_maximum_size(pctx, schema):
     assert_conform(cover_schema(pctx, schema), schema)
 
 
-# The filler starts from an object even where the schema admits other types too.
-def test_positive_large_floor_under_a_type_list_still_fills_an_object(pctx):
+# The filler starts from an object even where the schema allows other types too.
+def test_positive_large_min_properties_under_a_type_list_still_fills_an_object(pctx):
     schema = {
         "type": "object",
         "properties": {"p": {"type": ["null", "object"], "minProperties": 65}},
@@ -4278,7 +4278,7 @@ def test_positive_large_floor_under_a_type_list_still_fills_an_object(pctx):
     assert_conform(values, schema)
 
 
-# One drawn element repeated fills a large floor whether or not `items` is declared; past the buffer nothing is built.
+# One drawn element repeated fills a large `minItems`, `items` declared or not; past the buffer nothing is built.
 @pytest.mark.parametrize(
     ("schema", "lengths"),
     [
@@ -4289,14 +4289,14 @@ def test_positive_large_floor_under_a_type_list_still_fills_an_object(pctx):
     ],
     ids=["undeclared-items", "untyped", "untyped-past-the-buffer", "declared-items-past-the-buffer"],
 )
-def test_positive_array_floor_is_tiled_within_the_buffer(pctx, schema, lengths):
+def test_positive_array_min_items_is_filled_within_the_buffer(pctx, schema, lengths):
     arrays = [value for value in cover_schema(pctx, schema) if isinstance(value, list)]
     assert {len(value) for value in arrays} == lengths
     assert_conform(arrays, schema)
 
 
 # A value the operation's draft rejects must not slip through because a newer draft cannot read the schema at all.
-def test_positive_enum_values_are_judged_by_the_operation_draft(pctx):
+def test_positive_enum_values_are_checked_by_the_operation_draft(pctx):
     schema = {"enum": [[]], "minItems": 1, "minimum": 0, "exclusiveMinimum": True}
     assert cover_schema(pctx, schema) == []
 
@@ -4309,7 +4309,7 @@ def test_min_properties_past_the_buffer_is_skipped(ctx_factory, mode):
     assert not scenarios & {CoverageScenario.VALID_OBJECT, CoverageScenario.OBJECT_BELOW_MIN_PROPERTIES}
 
 
-# One drawn value under synthesized names fills a large floor; declared names keep their own schemas.
+# One drawn value under synthesized names fills a large `minProperties`; declared names keep their own schemas.
 @pytest.mark.parametrize(
     "schema",
     [
@@ -4324,21 +4324,21 @@ def test_min_properties_past_the_buffer_is_skipped(ctx_factory, mode):
     ],
     ids=["free", "typed-additional", "declared-names"],
 )
-def test_positive_object_floor_is_filled_within_the_buffer(pctx, schema):
+def test_positive_object_min_properties_is_filled_within_the_buffer(pctx, schema):
     objects = [value for value in cover_schema(pctx, schema) if isinstance(value, dict)]
     assert objects and all(len(value) >= 1000 for value in objects), [len(value) for value in objects]
     assert_conform(objects, schema)
 
 
-# A positive flipped out of `not` still answers to the outer keywords, spelled in the operation's draft.
-def test_positive_flipped_from_not_is_judged_by_the_operation_draft(pctx):
+# A positive flipped out of `not` is still checked against the outer keywords, as the operation's draft reads them.
+def test_positive_flipped_from_not_is_checked_by_the_operation_draft(pctx):
     schema = {"type": "string", "maxLength": 2, "minimum": 0, "exclusiveMinimum": True, "not": {"enum": ["ab"]}}
     validator = jsonschema_rs.Draft4Validator(schema)
     for value in cover_schema(pctx, schema):
         validator.validate(value)
 
 
-# Multiples past the decimal context's precision are still exact, and only a multiple a float spells is emitted.
+# Multiples past the decimal context's precision are still exact, and only a multiple a float holds exactly is emitted.
 @pytest.mark.parametrize(
     "schema",
     [
@@ -4431,7 +4431,7 @@ def test_positive_object_template_steps_float_bounds_like_the_validator(pctx):
         validator.validate(value)
 
 
-# A branch value still answers to the parent's keywords in the operation's draft, where `0.0` is no integer.
+# A branch value is still checked against the parent's keywords in the operation's draft, where `0.0` is no integer.
 def test_positive_branch_values_respect_parent_type_in_the_operation_draft(ctx_factory):
     schema = {"type": "integer", "anyOf": [{"anyOf": [{"type": "number", "example": None, "default": None}]}]}
     validator = jsonschema_rs.Draft4Validator(schema)
@@ -4480,7 +4480,7 @@ def test_negative_pattern_with_quantifier_past_the_buffer(nctx, schema):
     assert_not_conform(values, schema)
 
 
-# Past 2**53 the next multiple may have no float spelling; as an integer it is exact.
+# Past 2**53 the next multiple may have no exact float; as an integer it is exact.
 def test_positive_number_multiples_past_float_precision_are_exact(pctx):
     schema = {"type": "number", "multipleOf": 3, "minimum": 9996036847180748.0}
     assert cover_schema(pctx, schema) == [9996036847180749, 9996036847180752, 2**63 + 1]
@@ -4715,7 +4715,7 @@ def test_float_format_representable_example_still_emitted(pctx):
     ids=["two-patterns", "three-patterns", "outer-properties"],
 )
 def test_satisfiable_allof_without_a_flat_form_still_emits_positive_values(pctx, schema):
-    # Two `pattern`s have no single spelling, yet the schema must stay in coverage.
+    # Two `pattern`s have no single combined form, yet the schema must stay in coverage.
     values = cover_schema(pctx, schema)
     assert values, schema
     validator = make_validator_for(schema)
@@ -4732,7 +4732,7 @@ def test_satisfiable_allof_without_a_flat_form_still_emits_positive_values(pctx,
     ids=["then", "then-else"],
 )
 def test_negative_format_around_a_conditional_the_engine_cannot_follow(ctx_factory, conditional):
-    # `\p{L}` has no Python spelling; without the guard a wider schema drives draws and the validator drops the excess.
+    # `\p{L}` has no Python equivalent; without the guard, draws use a wider schema and the validator drops the excess.
     schema = {"type": "string", "format": "date", "minLength": 1, **conditional}
     ctx = ctx_factory(generation_modes=[GenerationMode.NEGATIVE], validator_cls=jsonschema_rs.Draft202012Validator)
     scenarios = {value.scenario for value in cover_schema_iter(ctx, schema)}
@@ -4804,7 +4804,7 @@ def test_all_of_with_a_boolean_branch_emits_a_conforming_value(pctx):
     assert values and all(isinstance(value, str) for value in values), values
 
 
-# `integer` and `number` overlap, so a branch pair naming them still admits every integer.
+# `integer` and `number` overlap, so a branch pair listing them still allows every integer.
 @pytest.mark.parametrize(
     "branches",
     [
@@ -4841,8 +4841,8 @@ def test_positive_all_of_ref_branch_keeps_sibling_keywords(ctx_factory):
         assert validator.is_valid(value), value
 
 
-# Draft 4 ignores keywords beside `$ref`, so that branch admits `null` too and `oneOf` rejects it.
-def test_positive_one_of_ref_branch_sibling_keywords_judged_by_the_operation_draft(ctx_factory):
+# Draft 4 ignores keywords beside `$ref`, so that branch accepts `null` too and `oneOf` rejects it.
+def test_positive_one_of_ref_branch_sibling_keywords_checked_by_the_operation_draft(ctx_factory):
     schema = {
         "oneOf": [{"type": "null"}, {"$ref": f"#/{BUNDLE_STORAGE_KEY}/A", "anyOf": [{"type": "boolean"}]}],
         BUNDLE_STORAGE_KEY: {"A": {"type": "null"}},
@@ -4864,7 +4864,7 @@ def test_positive_one_of_ref_branch_sibling_keywords_judged_by_the_operation_dra
     ids=["all-of-not-a-list", "all-of-a-single-key-dict", "all-of-a-string", "enum-not-a-list"],
 )
 def test_malformed_all_of_covers_only_what_parses(pctx, schema, expected):
-    # Real documents carry these shapes; the walk keeps going instead of taking the run down.
+    # Real documents contain these shapes; the walk keeps going instead of taking the run down.
     assert cover_schema(pctx, schema) == expected
 
 
@@ -4874,7 +4874,7 @@ def test_malformed_all_of_covers_only_what_parses(pctx, schema, expected):
     ids=["plain", "with-not"],
 )
 def test_negative_format_without_a_buildable_base(ctx_factory, extra):
-    # Without `format` the pattern has no Python spelling, so no violation is drawn, and widening past `not` adds none.
+    # Without `format` the pattern has no Python form, so no violation is drawn, and widening past `not` adds none.
     schema = {"type": "string", "format": "date", "pattern": "\\p{Tibetan}", **extra}
     ctx = ctx_factory(generation_modes=[GenerationMode.NEGATIVE], validator_cls=jsonschema_rs.Draft202012Validator)
     scenarios = {value.scenario for value in cover_schema_iter(ctx, schema)}
@@ -4902,7 +4902,7 @@ def test_array_items_spec_hint_seeds_generated_array(pctx, items_hint):
     ids=["example", "examples", "default"],
 )
 def test_spec_hint_recovers_after_dropping_readonly_stripped_keys(pctx, hint_extra):
-    # Examples carrying `readOnly` keys (forbidden in request schemas) must still seed generation after dropping them.
+    # Examples containing `readOnly` keys (forbidden in request schemas) must still seed generation after dropping them.
     schema = {
         "type": "object",
         "properties": {"id": {"type": "string"}, "ro": {"not": {}}},
@@ -5134,7 +5134,7 @@ def test_unique_items_array_is_not_filled_by_repetition(pctx):
         assert len(set(value)) == len(value), value[:3]
 
 
-# Draft 4 reads `1.0` as a number; a spec-provided value still answers to the operation's draft.
+# Draft 4 reads `1.0` as a number; a spec-provided value is still checked by the operation's draft.
 @pytest.mark.parametrize(
     "schema",
     [
@@ -5146,7 +5146,7 @@ def test_unique_items_array_is_not_filled_by_repetition(pctx):
     ],
     ids=["example", "default", "enum", "nested-example", "array-example"],
 )
-def test_positive_spec_values_are_judged_by_the_operation_draft(pctx, schema):
+def test_positive_spec_values_are_checked_by_the_operation_draft(pctx, schema):
     validator = jsonschema_rs.Draft4Validator(schema)
     values = cover_schema(pctx, schema)
     assert values
@@ -5162,9 +5162,9 @@ def test_positive_object_keeps_properties_named_like_keywords(ctx_factory, name)
     assert next(cover_schema_iter(context, schema)).value == {"nested": {name: "", "other": ""}}
 
 
-# A branch is covered folded with the keywords and combinators beside it, so the node yields what its fold yields.
+# A branch is covered merged with the keywords and combinators beside it; the node yields what the merge yields.
 @pytest.mark.parametrize(
-    ("schema", "folded"),
+    ("schema", "merged"),
     [
         ({"oneOf": [{"type": "null"}, {"type": "boolean"}], "allOf": [{"type": "null"}]}, {"type": "null"}),
         ({"oneOf": [{"type": "boolean"}], "anyOf": [{"type": "null"}]}, {"not": {}}),
@@ -5191,12 +5191,12 @@ def test_positive_object_keeps_properties_named_like_keywords(ctx_factory, name)
         "nested-pattern-beside-anyOf",
     ],
 )
-def test_positive_branch_values_meet_their_siblings(pctx, schema, folded):
-    assert cover_schema(pctx, schema) == cover_schema(pctx, folded)
+def test_positive_branch_values_satisfy_their_siblings(pctx, schema, merged):
+    assert cover_schema(pctx, schema) == cover_schema(pctx, merged)
 
 
 # Draft 4 reads 0.0 as a non-integer, so a `not integer` branch matches it too; exclusivity holds in every draft.
-def test_positive_one_of_exclusivity_judged_by_the_operation_draft(pctx):
+def test_positive_one_of_exclusivity_checked_by_the_operation_draft(pctx):
     schema = {"oneOf": [{"not": {"type": "integer"}}, {"type": "number", "example": None, "default": None}]}
     validator = jsonschema_rs.Draft4Validator(schema)
     values = cover_schema(pctx, schema)
@@ -5298,7 +5298,7 @@ def test_negative_prefix_items_covered_for_raw_keyword(ctx_factory):
         assert not validator.is_valid(value), value
 
 
-# Merged property halves conflict and one half requires a name, so the property itself admits no object.
+# Merged property halves conflict and one half requires a name, so the property itself accepts no object.
 def test_positive_all_of_merged_property_keeps_nested_required(ctx_factory):
     schema = {
         "allOf": [
@@ -5341,8 +5341,8 @@ def test_positive_array_items_covering_keeps_item_required(ctx_factory):
 
 
 @pytest.mark.parametrize("sibling", [{}, {"not": {"required": ["missing"]}}], ids=["no-sibling", "sibling-not"])
-def test_positive_one_of_branch_fully_subsumed_by_sibling_covers_its_property_as_negative(ctx_factory, sibling):
-    # `TokenRequest` admits every `mac` value, so `mac` never wins `oneOf`; its own `type` still deserves coverage.
+def test_positive_one_of_branch_fully_included_in_sibling_covers_its_property_as_negative(ctx_factory, sibling):
+    # `TokenRequest` accepts every `mac` value, so `mac` never wins `oneOf`; its own `type` still deserves coverage.
     schema = {
         "oneOf": [
             {"$ref": "#/x-bundled/TokenRequest"},
@@ -5424,15 +5424,15 @@ def test_one_of_negative_is_not_valid_for_a_sibling_under_a_newer_draft(ctx_fact
         ]
     }
     ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.NEGATIVE], root_schema=schema)
-    judges = [jsonschema_rs.Draft4Validator(schema), jsonschema_rs.Draft202012Validator(schema)]
+    validators = [jsonschema_rs.Draft4Validator(schema), jsonschema_rs.Draft202012Validator(schema)]
 
     values = cover_schema(ctx, schema)
 
     assert values
-    assert [value for value in values if any(judge.is_valid(value) for judge in judges)] == []
+    assert [value for value in values if any(validator.is_valid(value) for validator in validators)] == []
 
 
-def test_body_negative_admitted_as_an_integer_by_a_newer_draft_is_dropped(ctx_factory):
+def test_body_negative_accepted_as_an_integer_by_a_newer_draft_is_dropped(ctx_factory):
     schema = {"type": "integer"}
     ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.NEGATIVE], root_schema=schema)
     generated = GeneratedValue.with_negative(
@@ -5442,7 +5442,7 @@ def test_body_negative_admitted_as_an_integer_by_a_newer_draft_is_dropped(ctx_fa
         location="body",
     )
 
-    assert list(_schema.drop_negatives_any_draft_admits(ctx, schema, iter([generated]))) == []
+    assert list(_schema.drop_negatives_any_draft_accepts(ctx, schema, iter([generated]))) == []
 
 
 def test_body_binary_negative_reaching_a_validator_is_kept(ctx_factory):
@@ -5459,13 +5459,13 @@ def test_body_binary_negative_reaching_a_validator_is_kept(ctx_factory):
         location="body",
     )
 
-    assert [value.value for value in _schema.drop_negatives_any_draft_admits(ctx, schema, iter([generated]))] == [
+    assert [value.value for value in _schema.drop_negatives_any_draft_accepts(ctx, schema, iter([generated]))] == [
         {"file": b"content"}
     ]
 
 
-# A value beyond a negated large ceiling needs more elements than one draw holds.
-def test_positive_array_beyond_a_negated_large_ceiling(pctx):
+# A value beyond a negated large `maxItems` needs more elements than one draw holds.
+def test_positive_array_beyond_a_negated_large_max_items(pctx):
     schema = {"type": "array", "not": {"maxItems": 8000}}
     values = cover_schema(pctx, schema)
     assert values, schema
@@ -5484,7 +5484,7 @@ UNIQUE_ARRAY_ITEMS = [
 
 # Distinct elements past what one draw holds have to come from more than one draw.
 @pytest.mark.parametrize("items", UNIQUE_ARRAY_ITEMS, ids=["object", "any"])
-def test_positive_unique_array_with_a_large_floor(ctx_factory, items):
+def test_positive_unique_array_with_a_large_min_items(ctx_factory, items):
     schema = {"type": "array", "items": items, "uniqueItems": True, "minItems": 500}
     ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.POSITIVE])
     values = cover_schema(ctx, schema)
@@ -5492,8 +5492,8 @@ def test_positive_unique_array_with_a_large_floor(ctx_factory, items):
     assert_conform(values, schema)
 
 
-# Draws keep repeating small scalars, so a large floor of distinct ones takes more draws than the floor alone.
-def test_positive_unique_uuid_array_with_a_large_floor(ctx_factory):
+# Draws keep repeating small scalars, so a large `minItems` of distinct ones takes more draws than `minItems` alone.
+def test_positive_unique_uuid_array_with_a_large_min_items(ctx_factory):
     schema = {"type": "array", "items": {"type": "string", "format": "uuid"}, "uniqueItems": True, "minItems": 1000}
     ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.POSITIVE])
     values = cover_schema(ctx, schema)
@@ -5517,21 +5517,21 @@ def test_distinct_array_with_an_uncacheable_annotation(ctx_factory):
 
 
 @pytest.mark.parametrize("items", UNIQUE_ARRAY_ITEMS, ids=["object", "any"])
-def test_negative_unique_array_one_short_of_a_large_floor(ctx_factory, items):
+def test_negative_unique_array_one_short_of_a_large_min_items(ctx_factory, items):
     schema = {"type": "array", "items": items, "uniqueItems": True, "minItems": 500}
     ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.NEGATIVE])
-    without_floor = jsonschema_rs.Draft7Validator({**schema, "minItems": 0})
+    without_min_items = jsonschema_rs.Draft7Validator({**schema, "minItems": 0})
     below = [
         generated.value
         for generated in cover_schema_iter(ctx, schema)
         if generated.scenario == CoverageScenario.ARRAY_BELOW_MIN_ITEMS
     ]
-    assert [(len(value), without_floor.is_valid(value)) for value in below] == [(499, True)]
+    assert [(len(value), without_min_items.is_valid(value)) for value in below] == [(499, True)]
 
 
 # An element drawn for one position may land at another, where `prefixItems` asks for something else.
 @pytest.mark.parametrize("unique", [True, False], ids=["unique", "repeated"])
-def test_positive_array_with_a_large_floor_keeps_prefix_items(ctx_factory, unique):
+def test_positive_array_with_a_large_min_items_keeps_prefix_items(ctx_factory, unique):
     schema = {
         "type": "array",
         "prefixItems": [{"type": "string"}],
@@ -5550,7 +5550,7 @@ def test_positive_array_with_a_large_floor_keeps_prefix_items(ctx_factory, uniqu
     assert [value[:2] for value in values if not validator.is_valid(value)] == []
 
 
-# Names made up to reach a large floor still answer to keywords about the whole object.
+# Names made up to reach a large `minProperties` are still checked against keywords about the whole object.
 @pytest.mark.parametrize(
     ("extra", "satisfiable"),
     [
@@ -5561,7 +5561,7 @@ def test_positive_array_with_a_large_floor_keeps_prefix_items(ctx_factory, uniqu
     ],
     ids=["unevaluated-schema", "if-then", "unevaluated-false", "if-then-contradiction"],
 )
-def test_positive_object_with_a_large_floor_keeps_whole_object_keywords(ctx_factory, extra, satisfiable):
+def test_positive_object_with_a_large_min_properties_keeps_whole_object_keywords(ctx_factory, extra, satisfiable):
     schema = {"type": "object", "minProperties": 100, **extra}
     ctx = ctx_factory(
         location=ParameterLocation.BODY,
@@ -5573,8 +5573,8 @@ def test_positive_object_with_a_large_floor_keeps_whole_object_keywords(ctx_fact
     assert (bool(values), [len(value) for value in values if not validator.is_valid(value)]) == (satisfiable, [])
 
 
-# 80 strings match the pattern, so batches of 64 fill up but no draw ever reaches a floor of 100.
-def test_unique_array_floor_past_its_item_domain_is_unsatisfiable(ctx_factory):
+# 80 strings match the pattern, so batches of 64 fill up but no draw ever reaches `minItems` of 100.
+def test_unique_array_min_items_past_its_item_domain_is_unsatisfiable(ctx_factory):
     schema = {
         "type": "array",
         "items": {"type": "string", "pattern": "^[a-h][0-9]$"},
@@ -5611,7 +5611,7 @@ def test_all_of_merges_conflicting_property_schemas(ctx_factory):
     assert_conform(values, schema)
 
 
-# A `$ref` target that only admits `null` caps a unique array at one element.
+# A `$ref` target that only allows `null` caps a unique array at one element.
 def test_positive_unique_array_bounded_by_item_domain(ctx_factory):
     schema = {
         "type": "array",
@@ -5627,15 +5627,15 @@ def test_positive_unique_array_bounded_by_item_domain(ctx_factory):
     assert_conform(values, schema)
 
 
-# A combinator beside a large floor can still narrow the elements, so the array is checked against it.
+# A combinator beside a large `minItems` can still narrow the elements, so the array is checked against it.
 @pytest.mark.parametrize("combinator", ["oneOf", "anyOf", "allOf"])
-def test_negative_unique_array_one_short_of_a_large_floor_beside_a_combinator(ctx_factory, combinator):
+def test_negative_unique_array_one_short_of_a_large_min_items_beside_a_combinator(ctx_factory, combinator):
     schema = {"type": "array", "minItems": 500, "uniqueItems": True, combinator: [{}]}
     ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.NEGATIVE])
-    without_floor = jsonschema_rs.Draft4Validator({**schema, "minItems": 0})
+    without_min_items = jsonschema_rs.Draft4Validator({**schema, "minItems": 0})
     below = [
         generated.value
         for generated in cover_schema_iter(ctx, schema)
         if generated.scenario == CoverageScenario.ARRAY_BELOW_MIN_ITEMS
     ]
-    assert [(len(value), without_floor.is_valid(value)) for value in below] == [(499, True)]
+    assert [(len(value), without_min_items.is_valid(value)) for value in below] == [(499, True)]

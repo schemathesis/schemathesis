@@ -125,7 +125,7 @@ FIELD_MASK = "google.protobuf.FieldMask"
 DURATION = "google.protobuf.Duration"
 # `grpcurl` reads a `Duration` into a signed 64-bit count of nanoseconds.
 GRPCURL_DURATION_NANOSECONDS = range(-(2**63), 2**63)
-# Metadata that carries credentials, whether set by headers, `--auth` or an auth provider.
+# Metadata that contains credentials, whether set by headers, `--auth` or an auth provider.
 AUTH_METADATA = "authorization"
 # HTTP/2 forbids connection-specific headers, and gRPC sets the rest itself.
 EXCLUDED_METADATA = frozenset(
@@ -305,7 +305,7 @@ class GrpcSchema(BaseSchema):
             decoded = decode_body(body, input_type)
             if decoded is None or _drop_unknown_fields(decoded):
                 args.extend([address, operation.label])
-                # `grpcurl` reads only JSON and text bodies, and neither carries these bytes unchanged.
+                # `grpcurl` reads only JSON and text bodies, and neither keeps these bytes unchanged.
                 return f"{shlex.join(args)}\n# grpcurl cannot send this raw request body: {body!r}"
             body = message_to_json(decoded, input_type.file.pool)
         if sanitization.enabled and isinstance(body, (dict, list)):
@@ -404,7 +404,7 @@ class GrpcSchema(BaseSchema):
                 fields = ", ".join(f"`{path}`" for path in undeclared)
                 raise UndeclaredGrpcFields(
                     operation=operation.label,
-                    message=f"The response carries fields that `{output_type.full_name}` does not declare: {fields}",
+                    message=f"The response has fields that `{output_type.full_name}` does not declare: {fields}",
                 )
         else:
             for details in response.headers.get("grpc-status-details-bin", []):
@@ -437,7 +437,7 @@ class GrpcSchema(BaseSchema):
         kwargs["headers"] = {
             key: value for key, value in (kwargs.get("headers") or {}).items() if key.lower() != AUTH_METADATA
         }
-        # A session passed in by the caller can carry credentials in its auth or its headers.
+        # A session passed in by the caller can hold credentials in its auth or its headers.
         kwargs.pop("session", None)
         kwargs.pop("auth", None)
         probe_response = ctx.internals.send_probe(case, probe, kwargs)
@@ -763,7 +763,7 @@ def _grpcurl_json(value: object, type_name: str) -> object:
 def _undeclared_fields(
     operation: APIOperation, decoded: message.Message, root: Descriptor, what: str, prefix: str = ""
 ) -> list[str]:
-    """Paths to the fields that `decoded` and the messages in it carry without declaring them.
+    """Paths to the fields that `decoded` and the messages in it contain without declaring them.
 
     Failures name `root`, among whose types packed values resolve. Raises on what stricter runtimes refuse: a
     declared field under another wire type, or an undecodable `google.protobuf.Any` value of a known type.

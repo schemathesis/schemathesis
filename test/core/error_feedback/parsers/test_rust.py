@@ -285,7 +285,7 @@ def test_rust_parser_ignores_unknown_expected_type(ctx, case_factory):
             ],
             id="validator-range",
         ),
-        # A custom validator's code carries no constraint.
+        # A custom validator's code has no constraint.
         pytest.param(_VALIDATOR_CUSTOM, [], id="validator-custom"),
         # The `regex` code omits the regex itself.
         pytest.param(_VALIDATOR_REGEX, [], id="validator-regex"),

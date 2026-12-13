@@ -26,7 +26,7 @@ def operation(ctx):
         yield schema["/users"]["get"]
 
 
-def answer(case, elapsed=0.1):
+def respond(case, elapsed=0.1):
     request = requests.Request("GET", f"{case.operation.base_url}/users")
     return Response(status_code=200, headers={}, content=b"", request=request, elapsed=elapsed, verify=True)
 
@@ -54,7 +54,7 @@ def hang(monitor, case, release):
     def send():
         entered.set()
         release.wait(timeout=5)
-        return answer(case)
+        return respond(case)
 
     worker = threading.Thread(target=lambda: monitor.track(case, send, transport_kwargs={}))
     worker.start()
@@ -66,7 +66,7 @@ def test_outage_lists_the_newest_requests_in_send_order(operation):
     monitor = ServerMonitor()
     cases = [operation.Case(query={"q": str(index)}) for index in range(REPORTED_REQUESTS + 2)]
     for case in cases:
-        monitor.track(case, lambda case=case: answer(case), transport_kwargs={})
+        monitor.track(case, lambda case=case: respond(case), transport_kwargs={})
 
     assert monitor.is_down(refusal(operation.base_url))
 
@@ -90,7 +90,7 @@ def test_outage_masks_credentials_in_the_server_address(ctx, sanitization, crede
         schema.config.update(base_url=base_url)
         case = schema["/users"]["GET"].Case()
         monitor = ServerMonitor()
-        monitor.track(case, lambda: answer(case), transport_kwargs={})
+        monitor.track(case, lambda: respond(case), transport_kwargs={})
 
         assert monitor.is_down(refusal(base_url))
         assert monitor.take_report(PhaseName.FUZZING).info.message == (
@@ -104,7 +104,7 @@ def test_outage_lists_a_request_sent_several_times_once(operation):
     first = operation.Case(query={"q": "first"})
     repeated = operation.Case(query={"q": "repeated"})
     for case in (first, repeated, repeated):
-        monitor.track(case, lambda case=case: answer(case), transport_kwargs={})
+        monitor.track(case, lambda case=case: respond(case), transport_kwargs={})
 
     assert monitor.is_down(refusal(operation.base_url))
     assert monitor.take_report(PhaseName.FUZZING).info.message == expected_message(operation, [repeated, first])
@@ -112,24 +112,24 @@ def test_outage_lists_a_request_sent_several_times_once(operation):
 
 def test_outage_lists_a_request_that_never_came_back(operation):
     monitor = ServerMonitor()
-    answered = operation.Case(query={"q": "answered"})
-    monitor.track(answered, lambda: answer(answered), transport_kwargs={})
+    responded = operation.Case(query={"q": "responded"})
+    monitor.track(responded, lambda: respond(responded), transport_kwargs={})
 
     hanging = operation.Case(query={"q": "hanging"})
     release = threading.Event()
     worker = hang(monitor, hanging, release)
     try:
         assert monitor.is_down(refusal(operation.base_url))
-        assert monitor.take_report(PhaseName.FUZZING).info.message == expected_message(operation, [hanging, answered])
+        assert monitor.take_report(PhaseName.FUZZING).info.message == expected_message(operation, [hanging, responded])
     finally:
         release.set()
         worker.join()
 
 
-def test_workers_left_hanging_by_the_outage_do_not_hide_the_answered_culprit(operation):
+def test_workers_left_hanging_by_the_outage_do_not_hide_the_culprit_with_a_response(operation):
     monitor = ServerMonitor()
     culprit = operation.Case(query={"q": "culprit"})
-    monitor.track(culprit, lambda: answer(culprit), transport_kwargs={})
+    monitor.track(culprit, lambda: respond(culprit), transport_kwargs={})
 
     release = threading.Event()
     hanging = [operation.Case(query={"q": f"hanging-{index}"}) for index in range(REPORTED_REQUESTS)]
@@ -145,13 +145,13 @@ def test_workers_left_hanging_by_the_outage_do_not_hide_the_answered_culprit(ope
             worker.join()
 
 
-def test_first_request_to_time_out_after_the_last_answer_leads_the_outage(operation):
+def test_first_request_to_time_out_after_the_last_response_leads_the_outage(operation):
     monitor = ServerMonitor()
     slow = operation.Case(query={"q": "slow"})
     with pytest.raises(requests.ReadTimeout):
         monitor.track(slow, lambda: time_out(slow), transport_kwargs={})
-    answered = operation.Case(query={"q": "answered"})
-    monitor.track(answered, lambda: answer(answered), transport_kwargs={})
+    responded = operation.Case(query={"q": "responded"})
+    monitor.track(responded, lambda: respond(responded), transport_kwargs={})
     # Requests sent after the culprit hang on the same outage until they time out too.
     timed_out = [operation.Case(query={"q": f"timed-out-{index}"}) for index in range(REPORTED_REQUESTS)]
     for case in timed_out:
@@ -161,7 +161,7 @@ def test_first_request_to_time_out_after_the_last_answer_leads_the_outage(operat
     assert monitor.is_down(refusal(operation.base_url))
     info = monitor.take_report(PhaseName.FUZZING).info
     # The culprit is listed, so no tip points to older requests.
-    assert (info.message, info.suggestion()) == (expected_message(operation, [timed_out[0], answered]), None)
+    assert (info.message, info.suggestion()) == (expected_message(operation, [timed_out[0], responded]), None)
 
 
 def drop(case):
@@ -171,8 +171,8 @@ def drop(case):
 
 def test_call_dropped_by_the_crash_leads_calls_left_hanging_timed_out_and_dropped_after_it(operation):
     monitor = ServerMonitor()
-    answered = operation.Case(query={"q": "answered"})
-    monitor.track(answered, lambda: answer(answered), transport_kwargs={})
+    responded = operation.Case(query={"q": "responded"})
+    monitor.track(responded, lambda: respond(responded), transport_kwargs={})
     timed_out = operation.Case(query={"q": "timed-out"})
     with pytest.raises(requests.ReadTimeout):
         monitor.track(timed_out, lambda: time_out(timed_out), transport_kwargs={})
@@ -189,7 +189,7 @@ def test_call_dropped_by_the_crash_leads_calls_left_hanging_timed_out_and_droppe
 
         assert monitor.is_down(exc_info.value)
         assert monitor.take_report(PhaseName.FUZZING).info.message == expected_message(
-            operation, [crash, hanging, timed_out, later, answered]
+            operation, [crash, hanging, timed_out, later, responded]
         )
     finally:
         release.set()
@@ -199,11 +199,11 @@ def test_call_dropped_by_the_crash_leads_calls_left_hanging_timed_out_and_droppe
 def test_workers_refused_after_the_verdict_reuse_it_instead_of_probing_again(operation):
     monitor = ServerMonitor()
     first = operation.Case(query={"q": "first"})
-    monitor.track(first, lambda: answer(first), transport_kwargs={})
+    monitor.track(first, lambda: respond(first), transport_kwargs={})
     assert monitor.is_down(refusal(operation.base_url))
 
     later = operation.Case(query={"q": "later"})
-    monitor.track(later, lambda: answer(later), transport_kwargs={})
+    monitor.track(later, lambda: respond(later), transport_kwargs={})
     refused_again = refusal(operation.base_url)
     started = time.monotonic()
     assert monitor.is_down(refused_again)
@@ -215,7 +215,7 @@ def test_workers_refused_after_the_verdict_reuse_it_instead_of_probing_again(ope
 def test_refusal_from_another_address_is_not_an_outage(operation):
     monitor = ServerMonitor()
     case = operation.Case()
-    monitor.track(case, lambda: answer(case), transport_kwargs={})
+    monitor.track(case, lambda: respond(case), transport_kwargs={})
 
     assert not monitor.is_down(refusal("http://127.0.0.1:2"))
     assert monitor.take_report(PhaseName.FUZZING) is None
@@ -227,7 +227,7 @@ def test_requests_to_an_app_are_never_tracked(ctx):
     operation = schemathesis.openapi.from_wsgi("/openapi.json", app)["/users"]["GET"]
     monitor = ServerMonitor()
     case = operation.Case()
-    monitor.track(case, lambda: answer(case), transport_kwargs={})
+    monitor.track(case, lambda: respond(case), transport_kwargs={})
 
     with refusing_url() as other:
         assert not monitor.is_down(refusal(other))
@@ -250,11 +250,11 @@ def test_a_request_that_never_reached_the_server_does_not_prove_it_was_up(operat
     assert not monitor.is_down(refusal(operation.base_url))
 
 
-def test_tracked_answers_and_timeouts_set_the_operation_timeout(operation):
+def test_tracked_responses_and_timeouts_set_the_operation_timeout(operation):
     health = HealthState()
     monitor = ServerMonitor(health=health)
     case = operation.Case()
-    monitor.track(case, lambda: answer(case, elapsed=0.5), transport_kwargs={})
+    monitor.track(case, lambda: respond(case, elapsed=0.5), transport_kwargs={})
     for _ in range(2):
         with pytest.raises(requests.ReadTimeout):
             monitor.track(case, lambda: time_out(case), transport_kwargs={})
@@ -299,14 +299,14 @@ def grpc_operation(server, **config):
     return load(server, **config)["pkg.Users"]["GetUser"]
 
 
-def answered_then_crash(ctx, how="exit"):
+def responded_then_crash(ctx, how="exit"):
     server = ctx.grpc.apps.crashing_users(how)
     operation = grpc_operation(server)
-    answered = operation.Case(body={"userId": 7})
+    responded = operation.Case(body={"userId": 7})
     crash = operation.Case(body={"userId": 500})
     monitor = ServerMonitor()
-    monitor.track(answered, answered.call, transport_kwargs={})
-    return server, operation, monitor, answered, crash
+    monitor.track(responded, responded.call, transport_kwargs={})
+    return server, operation, monitor, responded, crash
 
 
 def grpc_message(server, cases):
@@ -317,18 +317,18 @@ def grpc_message(server, cases):
 # The culprit is listed, so no tip points to older requests.
 @pytest.mark.parametrize("how", ["exit", "stop"], ids=["connection-dropped", "calls-cancelled"])
 def test_grpc_call_that_crashes_the_server_is_listed_in_the_outage(ctx, how):
-    server, _, monitor, answered, crash = answered_then_crash(ctx, how)
+    server, _, monitor, responded, crash = responded_then_crash(ctx, how)
 
     with pytest.raises(requests.ConnectionError) as exc_info:
         monitor.track(crash, crash.call, transport_kwargs={})
 
     assert monitor.is_down(exc_info.value)
     info = monitor.take_report(PhaseName.FUZZING).info
-    assert (info.message, info.suggestion()) == (grpc_message(server, [crash, answered]), None)
+    assert (info.message, info.suggestion()) == (grpc_message(server, [crash, responded]), None)
 
 
 def test_grpc_call_that_timed_out_before_the_crash_is_listed_after_the_call_it_dropped(ctx):
-    server, operation, monitor, answered, crash = answered_then_crash(ctx)
+    server, operation, monitor, responded, crash = responded_then_crash(ctx)
     slow = operation.Case(body={"userId": 13})
     with pytest.raises(requests.ReadTimeout):
         monitor.track(slow, lambda: slow.call(timeout=0.2), transport_kwargs={})
@@ -338,12 +338,12 @@ def test_grpc_call_that_timed_out_before_the_crash_is_listed_after_the_call_it_d
 
     assert monitor.is_down(exc_info.value)
     assert monitor.is_after_outage(exc_info.value) is False
-    assert monitor.take_report(PhaseName.FUZZING).info.message == grpc_message(server, [crash, slow, answered])
+    assert monitor.take_report(PhaseName.FUZZING).info.message == grpc_message(server, [crash, slow, responded])
 
 
 # The call only cut off by the crash confirms the outage first, yet the culprit alone is an error of its own.
 def test_grpc_calls_dropped_together_by_a_crash_list_the_latest_first_and_only_it_as_an_operation_error(ctx):
-    server, operation, monitor, answered, crash = answered_then_crash(ctx)
+    server, operation, monitor, responded, crash = responded_then_crash(ctx)
     slow = operation.Case(body={"userId": 13})
     slow_errors = []
 
@@ -362,7 +362,7 @@ def test_grpc_calls_dropped_together_by_a_crash_list_the_latest_first_and_only_i
     assert monitor.is_down(slow_errors[0])
     assert monitor.is_down(exc_info.value)
     assert (monitor.is_after_outage(slow_errors[0]), monitor.is_after_outage(exc_info.value)) == (True, False)
-    assert monitor.take_report(PhaseName.FUZZING).info.message == grpc_message(server, [crash, slow, answered])
+    assert monitor.take_report(PhaseName.FUZZING).info.message == grpc_message(server, [crash, slow, responded])
 
 
 @pytest.mark.parametrize("tls", [False, True], ids=["plaintext", "tls"])
@@ -384,7 +384,7 @@ def test_live_grpc_server_after_a_dropped_call_is_not_an_outage(ctx, tls):
     ids=["ignored-by-grpc", "used-by-grpc"],
 )
 def test_grpc_outage_follows_grpc_proxy_variables(ctx, monkeypatch, variable, is_down):
-    _, _, monitor, _, crash = answered_then_crash(ctx)
+    _, _, monitor, _, crash = responded_then_crash(ctx)
     monkeypatch.setenv(variable, "http://127.0.0.1:1")
 
     with pytest.raises(requests.ConnectionError) as exc_info:

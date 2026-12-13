@@ -33,7 +33,7 @@ class ObservationKind(StrEnum):
 class SizeBoundPayload:
     """Size bounds of a string, array or object (`minLength`, `minItems`, `minProperties` and their max pairs).
 
-    A bound is `None` when the error names only the violated side; the store merges complementary observations.
+    A bound is `None` when the error names only the violated side; the store merges observations of both sides.
     """
 
     min: int | None

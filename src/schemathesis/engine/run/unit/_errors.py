@@ -47,7 +47,7 @@ class NonFatalErrorFactory(Protocol):
 
 
 def prefer_spec_error(exc: Exception, operation: APIOperation) -> Exception:
-    """Prefer the specification's own error - it names the offending object and where it sits in the document."""
+    """Prefer the specification's own error - it shows the offending object and where it sits in the document."""
     if not isinstance(exc, RejectedSchemaDefinition):
         return exc
     try:

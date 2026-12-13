@@ -56,5 +56,5 @@ def grpc_formats() -> dict[str, SearchStrategy[str]]:
 
 
 def message_values(schema: JsonSchema, alphabet: Alphabet | None = None) -> SearchStrategy[JsonValue]:
-    """Values a message schema admits, in the formats the JSON mapping parses."""
+    """Values a message schema allows, in the formats the JSON mapping parses."""
     return build(schema, draft=jsonschema_rs.Draft202012, formats=grpc_formats(), alphabet=alphabet)

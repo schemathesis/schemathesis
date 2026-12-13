@@ -109,7 +109,7 @@ def test_uri_loader_transport_from_config(app_runner, tmp_path, app, path, loade
     ],
     ids=["openapi", "graphql"],
 )
-# The schema URL refuses connections, so loading succeeds only through the proxy, which answers as the API itself.
+# The schema URL refuses connections, so loading succeeds only through the proxy, which responds as the API itself.
 def test_uri_loader_proxy_from_config(app_runner, app, path, loader):
     config = schemathesis.Config.from_dict({"proxy": app_runner.openapi_url(app().server, path="")})
     with refusing_url() as url:

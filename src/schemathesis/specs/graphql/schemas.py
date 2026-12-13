@@ -409,7 +409,7 @@ class GraphQLSchema(BaseSchema):
     def _case_media_type(self, operation: APIOperation, body: Body, media_type: str | None) -> str | None:
         return media_type or "application/json"
 
-    # Every GraphQL operation is sent as `POST` to one endpoint; its label names it.
+    # Every GraphQL operation is sent as `POST` to one endpoint; its label identifies it.
     @override
     def get_location_param(self, operation: APIOperation) -> str:
         return operation.label
@@ -424,9 +424,9 @@ class GraphQLSchema(BaseSchema):
 
     @override
     def default_call_outcome(self, case: Case, response: Response) -> CallOutcome:
-        """Decide what the API did with a positive case from the body: GraphQL answers the same status either way.
+        """Decide what the API did with a positive case from the body: GraphQL returns the same status either way.
 
-        An `errors` entry means the operation was not carried out in full.
+        An `errors` entry means the operation was not performed in full.
         """
         if is_uninformative_status(response.status_code):
             return CallOutcome.UNINFORMATIVE
@@ -510,8 +510,8 @@ def _response_value(body: str | bytes, pointer: object) -> object:
 
 
 def _response_failure(case: Case, response: Response) -> Failure | None:
-    """The failure a GraphQL response carries; each check raises the kinds it owns."""
-    # `not_a_server_error` reports a 5xx by its status, so its body is not judged here.
+    """The failure a GraphQL response contains; each check raises the kinds it owns."""
+    # `not_a_server_error` reports a 5xx by its status, so its body is not checked here.
     if response.status_code >= 500:
         return None
     is_negative_mode = case.meta is not None and case.meta.generation.mode.is_negative
@@ -753,7 +753,7 @@ def _generate_parameter(
     hooks: HookDispatcher | None,
     generation_mode: GenerationMode,
 ) -> Any:
-    # GraphQL cases carry only a body
+    # GraphQL cases have only a body
     container = location.container_name
     if explicit is None or isinstance(explicit, NotSet):
         strategy = apply_to_all_dispatchers(

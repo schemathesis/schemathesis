@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 # Chance that captured values replace matching argument literals; the rest leaves room for fresh values.
 SUBSTITUTION_PROBABILITY: Final = 0.7
 
-# Per-argument chance that a harvested constant replaces a scalar literal, as in the Open API overlay.
+# Per-argument chance that a collected constant replaces a scalar literal, as in the Open API overlay.
 CONSTANTS_SUBSTITUTION_PROBABILITY: Final = 0.15
 
 # GraphQL scalar name -> constant pool types eligible to fill it. Follows GraphQL literal
@@ -52,12 +52,12 @@ _SCALAR_CONSTANT_TYPES: Final[dict[str, tuple[ConstantType, ...]]] = {
 
 
 def fits_graphql_int(value: ConstantValue) -> bool:
-    # `Int` is a signed 32-bit integer; a wider harvested literal is invalid and the server rejects it.
+    # `Int` is a signed 32-bit integer; a wider collected literal is invalid and the server rejects it.
     return isinstance(value, int) and graphql.GRAPHQL_MIN_INT <= value <= graphql.GRAPHQL_MAX_INT
 
 
 def fits_graphql_float(value: ConstantValue) -> bool:
-    # A harvested integer can exceed the float range; only a finite float is a valid `Float` literal.
+    # A collected integer can exceed the float range; only a finite float is a valid `Float` literal.
     if not isinstance(value, (int, float)):
         return False
     try:
@@ -99,7 +99,7 @@ def substitute_bundle_values(
     """Replace handle-typed argument literals with values from `bundle_values`.
 
     `exploration_rate` is the per-argument chance to keep the generated value, reaching bugs behind unknown ids;
-    `sent` collects the handles whose values the result carries.
+    `sent` collects the handles whose values the result contains.
     """
 
     def provider(handle: Handle, random: Random) -> str | None:
@@ -155,7 +155,7 @@ def _walk_constants(
     path: tuple[str, ...],
     skip: frozenset[tuple[str, ...]],
 ) -> graphql.SelectionSetNode:
-    assert selection_set is not None, "the operation root and object-typed fields always carry a selection set"
+    assert selection_set is not None, "the operation root and object-typed fields always have a selection set"
     selections = list(selection_set.selections)
     for index, selection in enumerate(selection_set.selections):
         # Arguments inside inline fragments (interface/union selections) are not substituted.
@@ -220,7 +220,7 @@ def _substitute_constant_value(
                 replaced_any = True
         return graphql.ListValueNode(values=tuple(new_values)) if replaced_any else None
     if isinstance(inner, graphql.GraphQLScalarType):
-        # A dictionary binding already filled this argument; a harvested constant must not undo it.
+        # A dictionary binding already filled this argument; a collected constant must not undo it.
         if path in skip:
             return None
         return _scalar_constant_node(inner.name, path, parameter_name, pool, random, probability, draws)
@@ -420,7 +420,7 @@ def _strip_id_suffix(name: str) -> str | None:
     return None
 
 
-# Identifier-bearing suffixes a non-id handle field may carry (precision gate).
+# Identifier-bearing suffixes a non-id handle field may have (precision gate).
 IDENTIFIER_SUFFIXES: Final = ("Id", "Uuid", "Guid", "Path", "Slug", "Key", "Code", "Ref", "Name", "Arn")
 # Free-text fields are never eligible handles even with an identifier suffix.
 FREE_TEXT_FIELDS: Final = frozenset({"description", "comment", "body", "content", "text", "message", "summary", "note"})
@@ -472,7 +472,7 @@ def _first_known_entity(entities: tuple[str, ...], index: SchemaIndex | None) ->
 
 
 def _resource_named_by(owner: str | None, index: SchemaIndex | None) -> str | None:
-    # A mutation result envelope stands for the resource it names (`DeleteNote` -> `Note`).
+    # A mutation result envelope represents the resource it refers to (`DeleteNote` -> `Note`).
     if owner is None or index is None:
         return owner
     return index.envelope_resource(owner) or owner

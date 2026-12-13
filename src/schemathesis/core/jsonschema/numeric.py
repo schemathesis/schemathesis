@@ -51,7 +51,7 @@ _WHOLE_FLOATS_FROM = 2**53
 
 
 def json_number(value: int | float | Decimal) -> Fraction:
-    """A JSON number as the validator reads it: the decimal its shortest text spells, or a whole float's exact value."""
+    """A JSON number as the validator reads it: the decimal of its shortest text, or a whole float's exact value."""
     if isinstance(value, int):
         return Fraction(value)
     if isinstance(value, float) and isfinite(value) and abs(value) >= _WHOLE_FLOATS_FROM:
@@ -79,7 +79,7 @@ def resolve_inclusive_bounds(
     maximum = schema.get("maximum")
     exclusive_minimum = schema.get("exclusiveMinimum")
     exclusive_maximum = schema.get("exclusiveMaximum")
-    # Both spellings apply at once, so the resolved bound is the tighter of the two.
+    # Both forms apply at once, so the resolved bound is the tighter of the two.
     if isinstance(exclusive_minimum, bool):
         if exclusive_minimum and is_numeric_bound(minimum):
             minimum = step(minimum, True)

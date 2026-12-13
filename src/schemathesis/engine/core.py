@@ -235,7 +235,7 @@ class ExecutionPlan:
         if phase.name != PhaseName.COVERAGE:
             yield from self._run_phase(engine, phase)
             return
-        # Feedback recorded before the pass is already folded into what it generates.
+        # Feedback recorded before the pass is already included in what it generates.
         self.taught.update(self._feedback_counts(engine))
         yield from self._run_phase(engine, phase)
         if not engine.is_interrupted:
@@ -367,7 +367,7 @@ class ExecutionPlan:
                         # Skip run-level errors already shown on an operation.
                         elif key in self.operation_errors:
                             continue
-                    self.requests.fold(event)
+                    self.requests.record(event)
                     if isinstance(event, events.PhaseFinished):
                         self.unfinished = None
                     yield event
