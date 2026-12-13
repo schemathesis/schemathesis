@@ -698,14 +698,15 @@ def change_type(
 
 def _ensure_query_serializes_to_non_empty(ctx: MutationContext, schema: Schema) -> None:
     if ctx.is_query_location and schema.get("type") == "array":
-        # Empty arrays, `None` items and empty objects vanish from the query string; force a value-bearing element
-        schema["minItems"] = schema.get("minItems") or 1
+        # Empty arrays, `None` items and empty objects vanish from the query string, and a single element is sent
+        # like the non-array value it replaces; force two value-bearing elements
+        schema["minItems"] = max(schema.get("minItems") or 0, 2)
         schema.setdefault("items", {}).update({"not": {"enum": [None, [], {}]}})
 
 
 def _ensure_path_string_not_numeric(ctx: MutationContext, schema: Schema, old_types: list[str]) -> None:
-    """Exclude numeric strings when mutating a number to string for path parameters: "7" and 7 share a URL."""
-    if not ctx.is_path_location:
+    """Exclude numeric strings when mutating a number to string in a path or query: "7" and 7 are sent alike."""
+    if not (ctx.is_path_location or ctx.is_query_location):
         return
     if schema.get("type") != "string":
         return
@@ -912,6 +913,9 @@ def negate_constraints(
         else:
             schema[key] = value
     if is_negated:
+        if "additionalProperties" in negated_keys and ctx.is_query_location:
+            # Empty lists, `None` and empty objects leave nothing on the wire, so the undeclared property would vanish
+            schema["additionalProperties"] = {"type": ["string", "integer", "number", "boolean"]}
         parameter = None
         original_required: list[JsonValue] | None = None
         for key in negated_keys:

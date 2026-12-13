@@ -247,6 +247,8 @@ def test_fuzz_reports_once_when_generation_fails_after_preflight(ctx):
 
     schema = ctx.openapi.load_app_schema(app)
     schema.config.seed = 1
+    # A check failure would end the run, possibly before any non-ASCII value is drawn.
+    schema.config.checks.update(included_check_names=["not_a_server_error"])
 
     # The minimal empty string passes the preflight draw; later non-ASCII values break the hook.
     @schema.hook
@@ -256,7 +258,19 @@ def test_fuzz_reports_once_when_generation_fails_after_preflight(ctx):
             value.encode("ascii")
         return query
 
-    errors = _non_fatal_errors(_fuzz_events(schema))
+    # Keep fuzzing for several scenarios after the first error to see that it is not reported again.
+    collected = []
+    finished_after_error = 0
+    stream = from_schema(schema).fuzz()
+    for event in stream:
+        collected.append(event)
+        if isinstance(event, events.FuzzScenarioFinished):
+            finished_after_error += bool(_non_fatal_errors(collected))
+            if finished_after_error >= 5 or len(_finished_scenarios(collected)) >= 100:
+                stream.stop()
+                break
+    stream.generator.close()
+    errors = _non_fatal_errors(collected)
     assert [(type(event.value), event.label) for event in errors] == [(UnicodeEncodeError, "GET /search")]
 
 

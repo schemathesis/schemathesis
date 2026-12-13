@@ -382,7 +382,7 @@ PLAIN_TYPES = {name: {"type": name} for name in ("string", "integer", "number", 
             {
                 **{name: PLAIN_TYPES[name] for name in PLAIN_TYPES if name != "integer"},
                 "number": {"type": "number", **NOT_WHOLE},
-                "array": {"type": "array", "minItems": 1, "items": {"not": {"enum": [None, [], {}]}}},
+                "array": {"type": "array", "minItems": 2, "items": {"not": {"enum": [None, [], {}]}}},
             },
         ),
         (
@@ -1378,6 +1378,41 @@ def test_negating_multiple_query_params(ctx):
             assert "key1" in query, case.query
         if "key2" in case.query:
             assert "key2" in query, case.query
+
+
+@pytest.mark.hypothesis_nested
+def test_negative_query_undeclared_parameter_reaches_the_server(ctx):
+    operation = ctx.openapi.load_operation(
+        "GET /items",
+        {
+            "parameters": [
+                {
+                    "name": "filter",
+                    "in": "query",
+                    "required": True,
+                    "style": "form",
+                    "explode": True,
+                    "schema": {
+                        "type": "object",
+                        "properties": {"a": {"type": "integer"}},
+                        "required": ["a"],
+                        "additionalProperties": False,
+                    },
+                }
+            ]
+        },
+    )
+
+    def is_valid_on_the_wire(case):
+        request = requests.PreparedRequest()
+        request.prepare(**case.as_transport_kwargs(base_url="http://127.0.0.1"))
+        return re.fullmatch(r"a=-?\d+", urlparse(request.url).query) is not None
+
+    # An undeclared property drawn with an empty value takes a few hundred cases to appear.
+    with pytest.raises(NoSuchExample):
+        find_first(
+            operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), is_valid_on_the_wire, max_examples=1000
+        )
 
 
 @given(data=st.data())

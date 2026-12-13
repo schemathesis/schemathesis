@@ -14,7 +14,7 @@ from schemathesis.config import ChecksConfig, ConfigError, DynamicTokenAuthConfi
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.failures import AcceptedNegativeData, Failure, FailureGroup, MalformedJson
 from schemathesis.core.mutations import MutationMetadata, OperatorKind
-from schemathesis.core.parameters import EncodedPath, ParameterLocation
+from schemathesis.core.parameters import LOCATION_TO_CONTAINER, EncodedPath, ParameterLocation
 from schemathesis.core.transforms import deepclone
 from schemathesis.core.transport import Response
 from schemathesis.engine.recorder import ScenarioRecorder
@@ -1159,6 +1159,105 @@ def test_negative_data_rejection_on_additional_properties(response_factory, samp
         )
         is None
     )
+
+
+_QUERY_OBJECT = {
+    "type": "object",
+    "properties": {"a": {"type": "integer"}},
+    "required": ["a"],
+    "additionalProperties": False,
+}
+
+
+_FILTER_WITH_EXTRA = {"filter": {"a": 0, "unknown": "x"}}
+
+
+@pytest.mark.parametrize(
+    ("parameter", "path", "value", "reported"),
+    [
+        (
+            {"in": "query", "style": "form", "explode": True, "schema": _QUERY_OBJECT},
+            ("filter",),
+            _FILTER_WITH_EXTRA,
+            False,
+        ),
+        ({"in": "query", "schema": _QUERY_OBJECT}, ("filter",), _FILTER_WITH_EXTRA, False),
+        (
+            {"in": "query", "style": "form", "explode": False, "schema": _QUERY_OBJECT},
+            ("filter",),
+            _FILTER_WITH_EXTRA,
+            True,
+        ),
+        (
+            {"in": "query", "style": "deepObject", "explode": True, "schema": _QUERY_OBJECT},
+            ("filter",),
+            _FILTER_WITH_EXTRA,
+            True,
+        ),
+        ({"in": "query", "schema": {"$ref": "#/components/schemas/Nested"}}, ("filter",), _FILTER_WITH_EXTRA, True),
+        (
+            {"in": "query", "content": {"application/json": {"schema": _QUERY_OBJECT}}},
+            ("filter",),
+            _FILTER_WITH_EXTRA,
+            True,
+        ),
+        ({"in": "header", "schema": _QUERY_OBJECT}, ("filter",), _FILTER_WITH_EXTRA, True),
+        (
+            {
+                "in": "query",
+                "schema": {**_QUERY_OBJECT, "properties": {"a": {"type": "integer"}, "page": {"type": "object"}}},
+            },
+            ("filter", "page"),
+            {"filter": {"a": 0, "page": {"unknown": "x"}}},
+            True,
+        ),
+    ],
+    ids=[
+        "form-exploded",
+        "form-exploded-by-default",
+        "form-not-exploded",
+        "deep-object",
+        "nested-reference",
+        "json-content",
+        "header",
+        "nested-member",
+    ],
+)
+def test_negative_data_rejection_on_additional_properties_of_object_parameter(ctx, parameter, path, value, reported):
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"parameters": [{"name": "filter", "required": True, **parameter}]}}},
+        components={
+            "schemas": {
+                "Nested": {
+                    **_QUERY_OBJECT,
+                    "properties": {"a": {"type": "integer"}, "page": {"$ref": "#/components/schemas/Page"}},
+                },
+                "Page": {"type": "object", "properties": {"n": {"type": "integer"}}},
+            }
+        },
+    )
+
+    # Accepts any request, like a server that ignores unknown parameters
+    @app.route("/items")
+    def items():
+        return jsonify({})
+
+    operation = ctx.openapi.load_app_schema(app)["/items"]["GET"]
+    location = ParameterLocation(parameter["in"])
+    container = LOCATION_TO_CONTAINER[location]
+    case = operation.Case(
+        _meta=build_metadata(
+            **{container: GenerationMode.NEGATIVE},
+            generation_modes=[GenerationMode.NEGATIVE],
+            mutations=(
+                _additional_properties_mutation(
+                    location, path, "".join(f"/properties/{name}" for name in path), path[-1]
+                ),
+            ),
+        ),
+        **{container: operation.get_parameter_serializer(location.value)(value)},
+    )
+    _assert_rejection(case, case.call(), reported=reported)
 
 
 _QUERY_TYPE_MUTATION = _mutation(OperatorKind.CHANGE_TYPE, ("type",), parameter="key")

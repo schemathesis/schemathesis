@@ -347,8 +347,7 @@ def _query_object_conversions(
     schema: dict[str, Any] | None,
     schema_was_top_ref: bool,
 ) -> Generator[Callable, None, None]:
-    # OpenAPI defines no style for nested objects, so only a bare top-level `$ref` gets recursive brackets.
-    is_nested = schema_was_top_ref and _schema_has_nested_object_properties(schema)
+    is_nested = _is_nested_object(schema, schema_was_top_ref)
     if style == "deepObject":
         if is_nested:
             yield nested_object(name)
@@ -362,6 +361,24 @@ def _query_object_conversions(
                 yield nested_object(name)
             else:
                 yield extracted_object(name)
+
+
+def sends_members_as_query_parameters(definition: Mapping[str, Any]) -> bool:
+    """Whether a query object parameter is sent as one top-level parameter per member."""
+    schema = definition.get("schema")
+    return (
+        definition.get("in") == "query"
+        and definition.get("style", "form") == "form"
+        and definition.get("explode", True) is True
+        # `content` parameters have no `schema` and are sent as one encoded value
+        and isinstance(schema, dict)
+        and not _is_nested_object(resolve_bundled_root(schema), isinstance(schema.get("$ref"), str))
+    )
+
+
+def _is_nested_object(schema: dict[str, Any] | None, schema_was_top_ref: bool) -> bool:
+    # OpenAPI defines no style for nested objects, so only a bare top-level `$ref` gets recursive brackets.
+    return schema_was_top_ref and _schema_has_nested_object_properties(schema)
 
 
 def _schema_has_nested_object_properties(schema: dict[str, Any] | None) -> bool:
