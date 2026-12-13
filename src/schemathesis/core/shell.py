@@ -97,6 +97,14 @@ def _truncated_marker(total_bytes: int) -> str:
     return f" <...truncated, {total_bytes} bytes total>"
 
 
+def quote_printable(value: str, shell: ShellType) -> str:
+    """Quote a printable `value` as one argument for `shell`."""
+    # Fish reads `\\` and `\'` as escapes inside single quotes
+    if shell == ShellType.FISH and "\\" in value:
+        return _escape_with_hex(value)
+    return quote(value)
+
+
 def escape_for_shell(value: str, shell: ShellType | None = None) -> EscapeResult:
     if shell is None:
         shell = detect_shell()
@@ -112,7 +120,7 @@ def escape_for_shell(value: str, shell: ShellType | None = None) -> EscapeResult
         if truncated:
             # Keep the marker inside the quotes; unquoted it would be parsed as a shell redirect
             return EscapeResult(
-                escaped_value=quote(value + _truncated_marker(full_size)),
+                escaped_value=quote_printable(value + _truncated_marker(full_size), shell),
                 needs_warning=True,
                 original_bytes=None,
                 shell_used=shell,

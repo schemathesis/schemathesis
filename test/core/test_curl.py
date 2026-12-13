@@ -1,6 +1,8 @@
 import json
 import re
 import shlex
+import shutil
+import subprocess
 from dataclasses import dataclass, field
 
 import pytest
@@ -468,6 +470,35 @@ def test_truncated_printable_body_is_quoted(monkeypatch, shell_type):
         "\n\n⚠️  Request body was truncated for shell display."
     )
     assert command == expected_command
+
+
+TRUNCATED_BACKSLASHES = "\\" * (MAX_SHELL_SCAN_BYTES + 1)
+
+
+@pytest.mark.parametrize("shell", ["bash", "zsh", "fish"])
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("a\\\\b", "a\\\\b"),
+        ("it\\'s", "it\\'s"),
+        (
+            TRUNCATED_BACKSLASHES,
+            f"{TRUNCATED_BACKSLASHES[:MAX_SHELL_SCAN_BYTES]} <...truncated, {MAX_SHELL_SCAN_BYTES + 1} bytes total>",
+        ),
+    ],
+    ids=["double-backslash", "backslash-before-quote", "truncated"],
+)
+def test_printable_body_round_trips_through_shell(monkeypatch, shell, body, expected):
+    executable = shutil.which(shell)
+    if executable is None:
+        pytest.skip(f"{shell} is not installed")
+    monkeypatch.setenv("SHELL", f"/bin/{shell}")
+    command = schema["/users"]["GET"].Case(body=body, media_type="text/plain").as_curl_command()
+    argument = command.split("\n\n")[0].split(" -d ", 1)[1].removesuffix(" http://localhost/users")
+    # Read from stdin: an escaped truncated body exceeds the size limit of a single command-line argument
+    printed = subprocess.run([executable], input=f"printf %s {argument}".encode(), capture_output=True, check=False)
+    assert printed.stderr == b""
+    assert printed.stdout.decode() == expected
 
 
 def test_multipart_with_array_of_bytes_body(ctx, curl):
