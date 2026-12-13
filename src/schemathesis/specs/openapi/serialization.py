@@ -17,7 +17,7 @@ from schemathesis.core.jsonschema import (
 )
 from schemathesis.core.parameters import RAW_QUERY_STRING_KEY, DelimitedValue, RawQueryString
 from schemathesis.core.transforms import to_wire_text
-from schemathesis.transport.serialization import Binary
+from schemathesis.transport.serialization import Binary, encode_cookie_text
 
 Generated = dict[str, Any]
 Definition = dict[str, Any]
@@ -420,15 +420,16 @@ def _serialize_header_openapi3(
 def _serialize_cookie_openapi3(
     name: str, type_: str | None, style: str | None, explode: bool | None
 ) -> Generator[Callable | None, None, None]:
-    if style != "cookie":
-        # A form-style cookie holds a single value, so arrays and objects use the header-style wire form.
-        yield from _serialize_header_openapi3(name, type_, explode)
-        return
-    yield to_string(name)
     if type_ == "array":
-        yield delimited(name, delimiter=f"; {name}=" if explode else ",")
-    if type_ == "object":
-        yield extracted_object(name, stringify=True) if explode else comma_delimited_object(name)
+        # An exploded `cookie`-style array repeats the cookie for each item
+        yield cookie_array(name, delimiter=f"; {name}=" if style == "cookie" and explode else ",")
+    elif type_ == "object":
+        if style == "cookie" and explode:
+            yield extracted_object(name, stringify=True)
+        else:
+            yield simple_object(name, explode=explode, encode=encode_cookie_text)
+    else:
+        yield to_string(name)
 
 
 def _serialize_swagger2(definitions: DefinitionList) -> Generator[Callable | None, None, None]:
@@ -618,18 +619,24 @@ def _flatten_nested(value: Any, prefix: str, out: dict[str, Any]) -> None:
         out[prefix] = value
 
 
-def _styled(tokens: list[tuple[str, str]]) -> DelimitedValue:
-    """Render `(delimiter, value)` pairs, keeping each style delimiter literal and percent-encoding each value."""
+def _quote_all(value: str) -> str:
+    return quote(value, safe="")
+
+
+def _styled(tokens: list[tuple[str, str]], encode: Callable[[str], str] = _quote_all) -> DelimitedValue:
+    """Render `(delimiter, value)` pairs, keeping each style delimiter literal and encoding each value."""
     logical = "".join(delimiter + value for delimiter, value in tokens)
-    encoded = "".join(delimiter + quote(value, safe="") for delimiter, value in tokens)
+    encoded = "".join(delimiter + encode(value) for delimiter, value in tokens)
     return DelimitedValue(logical, encoded)
 
 
-def _joined(prefix: str, delimiter: str, values: list[str]) -> DelimitedValue | str:
+def _joined(
+    prefix: str, delimiter: str, values: list[str], encode: Callable[[str], str] = _quote_all
+) -> DelimitedValue | str:
     """Join values after `prefix`; an empty collection renders as nothing."""
     if not values:
         return ""
-    return _styled([(prefix if index == 0 else delimiter, value) for index, value in enumerate(values)])
+    return _styled([(prefix if index == 0 else delimiter, value) for index, value in enumerate(values)], encode)
 
 
 def _array_items(value: object) -> list[str]:
@@ -644,7 +651,9 @@ def _object_flat(value: object) -> list[str]:
     return [part for pair in _object_pairs(value) for part in pair]
 
 
-def _object_exploded(value: object, prefix: str, delimiter: str) -> DelimitedValue | str:
+def _object_exploded(
+    value: object, prefix: str, delimiter: str, encode: Callable[[str], str] = _quote_all
+) -> DelimitedValue | str:
     pairs = _object_pairs(value)
     if not pairs:
         return ""
@@ -652,16 +661,21 @@ def _object_exploded(value: object, prefix: str, delimiter: str) -> DelimitedVal
     for index, (key, item) in enumerate(pairs):
         tokens.append((prefix if index == 0 else delimiter, key))
         tokens.append(("=", item))
-    return _styled(tokens)
+    return _styled(tokens, encode)
 
 
 @conversion
-def simple_object(item: Generated, name: str, explode: bool | None) -> None:
+def simple_object(item: Generated, name: str, explode: bool | None, encode: Callable[[str], str] = _quote_all) -> None:
     """`simple` style: `{"role": "admin", "id": 5}` becomes `role=admin,id=5` exploded, `role,admin,id,5` otherwise."""
     if explode:
-        item[name] = _object_exploded(item[name], "", ",")
+        item[name] = _object_exploded(item[name], "", ",", encode)
     else:
-        item[name] = _joined("", ",", _object_flat(item[name]))
+        item[name] = _joined("", ",", _object_flat(item[name]), encode)
+
+
+@conversion
+def cookie_array(item: Generated, name: str, delimiter: str) -> None:
+    item[name] = _joined("", delimiter, _array_items(item[name]), encode_cookie_text)
 
 
 @conversion

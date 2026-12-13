@@ -12,10 +12,11 @@ from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER, media_types
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.mutations import OperatorKind
 from schemathesis.core.output.sanitization import is_sensitive_key, sanitize_headers, sanitize_url, sanitize_value
-from schemathesis.core.parameters import ParameterLocation
+from schemathesis.core.parameters import DelimitedValue, ParameterLocation
 from schemathesis.core.transforms import TEMPLATE_PLACEHOLDER, deepclone, to_wire_string, to_wire_text
 from schemathesis.core.transport import USER_AGENT
 from schemathesis.generation.meta import CoveragePhaseData, CoverageScenario, FuzzingPhaseData, StatefulPhaseData
+from schemathesis.transport.serialization import COOKIE_SAFE_CHARACTERS, encode_cookie_text
 
 if TYPE_CHECKING:
     from requests import PreparedRequest
@@ -67,19 +68,12 @@ def _is_scalar(value: object) -> bool:
     return isinstance(value, (bool, int, float))
 
 
-# RFC 6265 cookie-octets, minus `%` so an encoded value decodes back unambiguously.
-_COOKIE_SAFE_CHARACTERS = "".join(chr(code) for code in range(0x21, 0x7F) if chr(code) not in '",;\\%')
-# Characters outside RFC 6265 cookie-octets that servers read as a delimiter or drop the cookie over.
-# `,` stays: `form` style puts it between items.
-_COOKIE_UNSAFE_CHARACTER = re.compile(r'[\x00-\x20\x7f";\\]')
-
-
 def prepare_cookies(cookies: dict[str, Any]) -> dict[str, Any]:
     """Percent-encode cookie values that cannot go on the wire as Latin-1 header bytes."""
     if not any(isinstance(value, str) and not _is_latin1(value) for value in cookies.values()):
         return cookies
     return {
-        name: quote(value, safe=_COOKIE_SAFE_CHARACTERS) if isinstance(value, str) and not _is_latin1(value) else value
+        name: quote(value, safe=COOKIE_SAFE_CHARACTERS) if isinstance(value, str) and not _is_latin1(value) else value
         for name, value in cookies.items()
     }
 
@@ -112,16 +106,18 @@ def serialize_cookies(case: Case) -> dict[str, Any] | None:
     if not cookies:
         return cookies
     cookies = scalars_as_json_text(serialize_containers(case, cookies, ParameterLocation.COOKIE))
-    return {name: _encode_cookie_value(case.cookies.get(name), value) for name, value in cookies.items()}
+    return {name: _encode_cookie_value(value) for name, value in cookies.items()}
 
 
-def _encode_cookie_value(original: object, value: object) -> object:
+def _encode_cookie_value(value: object) -> object:
     # Containers the schema has no style for, such as undeclared cookies, go as percent-encoded JSON text
     if isinstance(value, (dict, list)):
-        return quote(to_wire_text(value), safe=_COOKIE_SAFE_CHARACTERS)
-    # Serialized containers keep the delimiters their style puts between items
-    if isinstance(original, str) and _COOKIE_UNSAFE_CHARACTER.search(original):
-        return quote(original, safe=_COOKIE_SAFE_CHARACTERS + ",")
+        return quote(to_wire_text(value), safe=COOKIE_SAFE_CHARACTERS)
+    # Serialized containers hold their items encoded and the delimiters of their style literal
+    if isinstance(value, DelimitedValue):
+        return value.encoded
+    if isinstance(value, str):
+        return encode_cookie_text(value)
     return value
 
 

@@ -1686,6 +1686,8 @@ def _sent_value(container: Mapping[str, object], name: str, location: ParameterL
 
 def _sent_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
     """Whether a server splitting `text`, sent for a header or cookie that allows arrays or objects, gets a valid value."""
+    # Serialized values keep their wire form alongside the text; the validator takes only plain strings.
+    text = str(text)
     schema = parameter.validation_schema
     resolved = resolve_bundled_root(as_object_schema(schema))
     types = parameter_types(schema)

@@ -15,6 +15,19 @@ from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, Jso
 from schemathesis.core.parameters import DelimitedValue, EncodedPath
 from schemathesis.core.transforms import to_wire_string, to_wire_text, transform
 
+# RFC 6265 cookie-octets, minus `%` so an encoded value decodes back unambiguously.
+COOKIE_SAFE_CHARACTERS = "".join(chr(code) for code in range(0x21, 0x7F) if chr(code) not in '",;\\%')
+# Characters outside RFC 6265 cookie-octets that servers read as a delimiter or drop the cookie over.
+_COOKIE_UNSAFE_CHARACTER = re.compile(r'[\x00-\x20\x7f";\\]')
+
+
+def encode_cookie_text(value: str) -> str:
+    """Percent-encode `value` if it holds a character that would split or drop the cookie."""
+    if _COOKIE_UNSAFE_CHARACTER.search(value):
+        # `,` stays: a `form`-style value may hold items joined by it
+        return quote(value, safe=COOKIE_SAFE_CHARACTERS + ",")
+    return value
+
 
 def _quote_path_segment(value: str) -> str:
     if value == ".":
