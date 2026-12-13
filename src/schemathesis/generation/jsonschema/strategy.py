@@ -380,10 +380,12 @@ def _all_of(view: jsonschema_rs.canonical.AllOfView, ctx: StrategyContext) -> Se
                 # `allOf[X, oneOf[A, B]]` admits what `oneOf[allOf[X, A], allOf[X, B]]` admits; with X carried
                 # into each branch, a draw need not land inside a branch by chance.
                 rest = followed[:index] + followed[index + 1 :]
-                return _exclusive(
-                    branch,
-                    [from_schema(_intersection([*rest, sub]), ctx) for sub in branch_view.branches],
-                )
+                try:
+                    carried = [_intersection([*rest, sub]) for sub in branch_view.branches]
+                except canonical.UnsupportedResult:
+                    # No schema spells a branch with the rest carried in; the branches judge a draw below instead.
+                    break
+                return _exclusive(branch, [from_schema(sub, ctx) for sub in carried])
         # Every branch is a pointer back into the value being built, so the value comes from what they
         # name together. Meeting the same intersection again is the cycle, and a placeholder ends it.
         resolved = []
@@ -841,7 +843,12 @@ def _matching(
     ctx: StrategyContext,
 ) -> tuple[SearchStrategy[JsonValue] | None, bool]:
     """Values clearing the element schema and the demand, and whether they provably stay off `avoid`."""
-    schema = _intersected(items, demand)
+    counted = not avoid
+    try:
+        schema = _intersected(items, demand)
+    except canonical.UnsupportedResult:
+        # No schema spells the intersection, so the demand narrows the elements by filter.
+        return _element(items, ctx).filter(_validator(demand)), counted
     if schema.satisfiability() is canonical.Satisfiability.NO:
         return None, True
     steered: jsonschema_rs.CanonicalSchema | None = schema
@@ -855,7 +862,6 @@ def _matching(
             declined = exc
         except DECLINED:
             pass
-    counted = not avoid
     try:
         return from_schema(schema, ctx), counted
     except UnsupportedRegexPattern as exc:
@@ -1012,11 +1018,14 @@ def _negated(schema: jsonschema_rs.CanonicalSchema) -> jsonschema_rs.CanonicalSc
 def _subtracted(
     left: jsonschema_rs.CanonicalSchema | None, right: jsonschema_rs.CanonicalSchema
 ) -> jsonschema_rs.CanonicalSchema | None:
-    """`left` without what `right` admits, or `None` when no schema describes what `right` rejects."""
+    """`left` without what `right` admits, or `None` when no schema describes that."""
     negated = _negated(right)
     if negated is None:
         return None
-    return _intersected(left, negated)
+    try:
+        return _intersected(left, negated)
+    except canonical.UnsupportedResult:
+        return None
 
 
 def _concat(parts: tuple[Sequence[JsonValue], ...]) -> JsonValue:

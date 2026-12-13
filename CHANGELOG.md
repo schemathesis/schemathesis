@@ -37,7 +37,7 @@
 - False "invalid link definitions" error for embedded `{$response.body}` or `{$request.body}` expressions.
 - Missing responses and reproduction commands for `ctx.send` requests in failure output, e.g. from `call_and_validate`.
 - Missing repeated header values in HAR reports.
-- Spurious `Failed to generate test cases` error for some arrays combining `prefixItems` with `contains`.
+- Spurious `Failed to generate test cases` error for some arrays combining `prefixItems` or `items` with `contains`.
 - False positive `negative_data_rejection` in fuzzing for `multipleOf`, `minimum` and `maximum` beyond 2^53.
 - Coverage-phase internal error for `multipleOf` with `minimum` or `maximum` at the largest float.
 - Repeated headers like `Set-Cookie` merged into one value in `httpx` and `httpx2` responses.
@@ -47,7 +47,7 @@
 - Internal error for form body properties whose `anyOf` or `oneOf` branches are all `type: null`.
 - Open API links rejected as invalid when a qualified parameter name contains dots, e.g. `query.filter.name`.
 - Error feedback misplacing django-ninja body fields and ignoring Pydantic email errors.
-- Spurious `Failed to generate test cases` error for some `allOf` schemas combining a `$ref` with conditionals.
+- Spurious `Failed to generate test cases` error for some `allOf` schemas combining a `$ref` with conditionals or `oneOf`.
 - Invalid coverage phase values for objects requiring a property whose schema is `not: {}`.
 - Raw traceback at load for operations or links with a non-string `operationId`.
 - `st replay` not re-running class-based custom checks, reporting them as unavailable.
