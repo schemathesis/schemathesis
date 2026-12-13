@@ -265,6 +265,28 @@ def test_negative_const(ctx_factory):
     assert_covers_negative(nctx, {"const": 42}, ["AAA", 0.5, "true", "null", ["null", "null"]])
 
 
+# Draft 6 and later read whole floats like `1.0` as integers; Draft 4 does not.
+@pytest.mark.parametrize(
+    ("schema", "validator_cls", "expected"),
+    [
+        ({"type": "integer", "enum": [1.0, 2]}, jsonschema_rs.Draft4Validator, [1.0]),
+        ({"type": "integer", "enum": [1.0, 2]}, jsonschema_rs.Draft202012Validator, []),
+        ({"type": "integer", "const": 3.0}, jsonschema_rs.Draft202012Validator, []),
+        ({"type": "string", "enum": ["a", 1.0]}, jsonschema_rs.Draft202012Validator, [1.0]),
+    ],
+    ids=["enum-draft4", "enum-draft2020-12", "const-draft2020-12", "string-draft2020-12"],
+)
+def test_negative_enum_entries_of_the_declared_type_are_not_type_mismatches(
+    ctx_factory, schema, validator_cls, expected
+):
+    nctx = ctx_factory(generation_modes=[GenerationMode.NEGATIVE], validator_cls=validator_cls)
+    assert [
+        value.value
+        for value in cover_schema_iter(nctx, schema)
+        if value.description == "Enum value with type mismatching the declared 'type'"
+    ] == expected
+
+
 @pytest.mark.parametrize(
     "schema",
     [
