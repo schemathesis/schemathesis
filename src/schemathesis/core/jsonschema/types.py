@@ -15,8 +15,8 @@ def get_type(schema: JsonSchema) -> list[str]:
     ty = schema.get("type", ANY_TYPE)
     if isinstance(ty, str):
         return [ty]
-    if ty is ANY_TYPE:
-        return list(ty)
+    if ty is ANY_TYPE or not isinstance(ty, list):
+        return list(ANY_TYPE)
     return [t for t in ALL_TYPES if t in ty]
 
 
