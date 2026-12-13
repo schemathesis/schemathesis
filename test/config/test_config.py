@@ -950,8 +950,18 @@ def test_project_workers_below_one():
             "Error in [generation] section:\n  Type error:\n\n"
             "  - 'maximize' -> Must be 'response_time' or an array, but got string: 'foo'",
         ),
+        (
+            "[dictionaries.a]\nvalues = [1]\n\n[dictionaries.a.parameters]\njunk = 2024-01-01\n",
+            "Error in [dictionaries.a.parameters] section:\n  Type error:\n\n"
+            "  - 'junk' -> Must be a string, an integer, a number, a boolean or an object, but got date: 2024-01-01",
+        ),
+        (
+            "[dictionaries.a]\nvalues = [1]\n\n[dictionaries.a.parameters]\njunk = [1]\n",
+            "Error in [dictionaries.a.parameters] section:\n  Type error:\n\n"
+            "  - 'junk' -> Must be a string, an integer, a number, a boolean or an object, but got array: [1]",
+        ),
     ],
-    ids=["project-workers-const", "maximize-enum"],
+    ids=["project-workers-const", "maximize-enum", "dictionary-parameter-date", "dictionary-parameter-array"],
 )
 def test_any_of_with_literal_alternative_lists_allowed_values(source, expected):
     with pytest.raises(ConfigError) as exc:
