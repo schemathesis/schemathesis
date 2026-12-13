@@ -641,6 +641,7 @@ def test_report_dir(ctx, cli, tmp_path, in_config):
 @given(text=st.text())
 @example("Test")
 @example("\ufeff")
+@example("\ufffe")
 @example("\ue001")
 @example("\xa1")
 @example("\x21")

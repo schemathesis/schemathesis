@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from io import StringIO
 from pathlib import Path
 from types import TracebackType
@@ -225,6 +226,40 @@ def _escape_single_quoted(text: str) -> str:
     return text.replace("'", "''")
 
 
+# YAML escapes with a one-letter form; other characters are escaped by their code point.
+SHORT_ESCAPES = {
+    "\x00": "\\0",
+    "\x07": "\\a",
+    "\x08": "\\b",
+    "\t": "\\t",
+    "\n": "\\n",
+    "\x0b": "\\v",
+    "\x0c": "\\f",
+    "\r": "\\r",
+    "\x1b": "\\e",
+    '"': '\\"',
+    "\\": "\\\\",
+    "\x85": "\\N",
+    "\u2028": "\\L",
+    "\u2029": "\\P",
+}
+# Characters a YAML double-quoted scalar must escape, other than `"` and `\`.
+NEEDS_ESCAPE = re.compile(r"[^\x20-\x7e\xa0-\u2027\u202a-\ud7ff\ue000-\ufefe\uff00-\ufffd]")
+# Escapes for every such character in the Basic Multilingual Plane, except surrogates.
+BMP_ESCAPES = str.maketrans(
+    {
+        code: SHORT_ESCAPES.get(chr(code)) or (f"\\x{code:02X}" if code <= 0xFF else f"\\u{code:04X}")
+        for code in (*range(0x20), *range(0x7F, 0xA0), 0x22, 0x5C, 0x2028, 0x2029, 0xFEFF, 0xFFFE, 0xFFFF)
+    }
+)
+SURROGATE_OR_ASTRAL = re.compile(r"[\ud800-\udfff\U00010000-\U0010ffff]")
+
+
+def _escape_code_point(match: re.Match[str]) -> str:
+    code = ord(match.group())
+    return f"\\U{code:08X}" if code > 0xFFFF else f"\\u{code:04X}"
+
+
 def write_double_quoted(stream: IO, text: str | None) -> None:
     """Writes a valid YAML string enclosed in double quotes."""
     if text is None:
@@ -233,35 +268,10 @@ def write_double_quoted(stream: IO, text: str | None) -> None:
     if text.isascii() and text.isprintable() and '"' not in text and "\\" not in text:
         stream.write('"' + text + '"')
         return
-
-    from yaml.emitter import Emitter
-
-    # Adapted from `yaml.Emitter.write_double_quoted`, without line splitting or encoding, and allowing all Unicode
-    stream.write('"')
-    start = end = 0
-    length = len(text)
-    while end <= length:
-        ch = None
-        if end < length:
-            ch = text[end]
-        if (
-            ch is None
-            or ch in '"\\\x85\u2028\u2029\ufeff'
-            or not ("\x20" <= ch <= "\x7e" or ("\xa0" <= ch <= "\ud7ff" or "\ue000" <= ch <= "\ufffd"))
-        ):
-            if start < end:
-                stream.write(text[start:end])
-                start = end
-            if ch is not None:
-                if ch in Emitter.ESCAPE_REPLACEMENTS:
-                    data = "\\" + Emitter.ESCAPE_REPLACEMENTS[ch]
-                elif ch <= "\xff":
-                    data = f"\\x{ord(ch):02X}"
-                elif ch <= "\uffff":
-                    data = f"\\u{ord(ch):04X}"
-                else:
-                    data = f"\\U{ord(ch):08X}"
-                stream.write(data)
-                start = end + 1
-        end += 1
-    stream.write('"')
+    if NEEDS_ESCAPE.search(text) is None:
+        escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+    else:
+        escaped = text.translate(BMP_ESCAPES)
+        if not text.isascii():
+            escaped = SURROGATE_OR_ASTRAL.sub(_escape_code_point, escaped)
+    stream.write('"' + escaped + '"')

@@ -22,9 +22,6 @@ class VcrHandler(RecordedScenarioHandler):
         self.command = get_command_representation(config.sanitization)
 
     def open_writer(self, ctx: BaseExecutionContext) -> None:
-        # Cassette writing needs `yaml`; importing it on the writer thread instead deadlocks and loses events.
-        import yaml.emitter  # noqa: F401
-
         writer = VcrWriter(output=self.output, config=self.config, preserve_bytes=self.preserve_bytes)
         self._start_writer(
             "SchemathesisVcrWriter",
