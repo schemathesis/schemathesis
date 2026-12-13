@@ -1903,6 +1903,10 @@ def _honors_contains(schema: JsonSchemaObject) -> bool:
 def _ensure_contains_bounds(ctx: CoverageContext, value: list, schema: JsonSchemaObject) -> list:
     # Generation ignores `minContains` / `maxContains`, so add or replace items to bring the match count within bounds.
     contains = schema["contains"]
+    # Bundled references in `contains` resolve only against the bundle stored at the root.
+    bundle = ctx.root_schema.get(BUNDLE_STORAGE_KEY)
+    if bundle is not None and isinstance(contains, dict):
+        contains = {**contains, BUNDLE_STORAGE_KEY: bundle}
     min_contains = schema.get("minContains", 1)
     max_contains = schema.get("maxContains")
     matching = [index for index, item in enumerate(value) if is_valid(item, contains)]
