@@ -799,16 +799,21 @@ def _follow_reference(resolver: Resolver, node: Mapping[str, Any]) -> tuple[Reso
 def referenced_schema_names(response: OpenApiResponse, pointer: str) -> dict[str, str]:
     """Schema each field of the object at `pointer` (of each item, for a list) refers to: `role` -> `NestedRole`."""
     schema_resolver, schema = response.get_raw_schema()
-    # The output at `pointer` was extracted from this schema, so its references resolve.
-    current_resolver, current = maybe_resolve_with_resolver(schema if isinstance(schema, dict) else {}, schema_resolver)
-    for name in (decode_pointer(part) for part in pointer.split("/") if part):
-        entry_resolver, subschema = _collect_properties(current, current_resolver).get(name, (current_resolver, {}))
+    try:
         current_resolver, current = maybe_resolve_with_resolver(
-            subschema if isinstance(subschema, dict) else {}, entry_resolver
+            schema if isinstance(schema, dict) else {}, schema_resolver
         )
-    items = current.get("items")
-    if isinstance(items, dict):
-        current_resolver, current = maybe_resolve_with_resolver(items, current_resolver)
+        for name in (decode_pointer(part) for part in pointer.split("/") if part):
+            entry_resolver, subschema = _collect_properties(current, current_resolver).get(name, (current_resolver, {}))
+            current_resolver, current = maybe_resolve_with_resolver(
+                subschema if isinstance(subschema, dict) else {}, entry_resolver
+            )
+        items = current.get("items")
+        if isinstance(items, dict):
+            current_resolver, current = maybe_resolve_with_resolver(items, current_resolver)
+    except (RefResolutionError, InvalidSchema):
+        # An object behind a broken reference refers to nothing
+        return {}
     names = {}
     for name, (_, subschema) in _collect_properties(current, current_resolver).items():
         field = subschema if isinstance(subschema, dict) else {}
