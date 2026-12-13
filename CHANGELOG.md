@@ -43,6 +43,7 @@
 - `st replay` not re-running class-based custom checks, reporting them as unavailable.
 - False positive `negative_data_rejection` in the coverage phase for numeric bounds and `multipleOf` beyond 2^53.
 - Invalid or altered check failure titles containing quotes or escape characters in VCR cassettes.
+- Internal error in stateful testing for path items whose `parameters` is not a list.
 - `RecursionError` during negative data generation for schemas whose `$ref` chain refers back to itself.
 - Unmasked credentials from `requests` auth objects in reproduction commands and reports.
 - Invalid positive values for `oneOf` or `not` around strings with `pattern` and `maxLength` or `minLength`.
