@@ -301,7 +301,7 @@ def iter_resources_from_response(
                 sub_search_resolver, sub_search_schema = maybe_resolve_with_resolver(items, sub_search_resolver)
         properties = sub_search_schema.get("properties")
         if isinstance(properties, dict):
-            for field, subschema in properties.items():
+            for property_name, subschema in properties.items():
                 if isinstance(subschema, dict):
                     reference = subschema.get("$ref")
                     if reference is None:
@@ -320,7 +320,9 @@ def iter_resources_from_response(
                         )
                         if sub_result is not None:
                             subresource, sub_cardinality, sub_fields, sub_field_types, _ = sub_result
-                            subresource_pointer = extend_pointer(pointer, field, parent_cardinality=parent_cardinality)
+                            subresource_pointer = extend_pointer(
+                                pointer, property_name, parent_cardinality=parent_cardinality
+                            )
                             yield ExtractedResource(
                                 resource=subresource,
                                 cardinality=sub_cardinality,
@@ -657,11 +659,11 @@ def _extract_resource_from_schema(
         if properties:
             fields = sorted(properties)
             types = {}
-            for field, (field_resolver, subschema) in properties.items():
+            for property_name, (field_resolver, subschema) in properties.items():
                 resolved_subschema: Mapping[str, Any] | bool = subschema
                 if isinstance(subschema, dict):
                     _, resolved_subschema = maybe_resolve_with_resolver(subschema, field_resolver)
-                types[field] = set(get_type(cast(dict, resolved_subschema)))
+                types[property_name] = set(get_type(cast(dict, resolved_subschema)))
             own = resolved.get("properties")
             inherited_fields = frozenset(properties) - frozenset(own if isinstance(own, dict) else ())
             source = DefinitionSource.SCHEMA_WITH_PROPERTIES
