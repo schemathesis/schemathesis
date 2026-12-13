@@ -445,6 +445,22 @@ class WrongLinkTypeMismatch:
 
 
 @dataclass(slots=True)
+class WrongBodyLinkParserAttributed:
+    # The only link feeds the integer `id` into the string `name` body field; server returns 422 blaming `name`.
+    priority: int = 1
+
+    def apply(self, app: Flask, store: UserStore) -> None:
+        store.config.wrong_body_link_type_mismatch = True
+        post_links = app.config["schema"]["paths"]["/users"]["post"]["responses"]["201"]["links"]
+        post_links.clear()
+        post_links["UpdateUser"] = {
+            "operationId": "updateUser",
+            "parameters": {"userId": "$response.body#/id"},
+            "requestBody": {"name": "$response.body#/id"},
+        }
+
+
+@dataclass(slots=True)
 class WrongLinkParserAttributed:
     # Link feeds a string `name` into userId; server returns 422 with a DRF-style body blaming `userId`.
     priority: int = 0

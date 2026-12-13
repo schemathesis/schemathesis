@@ -29,6 +29,7 @@ class StatefulConfig:
     parser_blames_unrelated: bool = False
     wrong_link_parser_attributed: bool = False
     wrong_link_type_mismatch: bool = False
+    wrong_body_link_type_mismatch: bool = False
     wrong_link_to_missing_id: bool = False
     plain_text_rejection: bool = False
 
@@ -407,6 +408,8 @@ def _register_handlers(app: Flask, store: UserStore) -> None:
             return jsonify({"error": "Something went wrong - PATCH"}), 500
         if user:
             data = request.get_json()
+            if config.wrong_body_link_type_mismatch and not isinstance(data.get("name"), str):
+                return jsonify({"name": ["Not a valid string."]}), 422
             if config.merge_body:
                 assert "name" in data
                 user["name"] = data["name"]
