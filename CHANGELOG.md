@@ -95,6 +95,7 @@
 ### :racing_car: Performance
 
 - Up to 15x faster VCR cassette writing for JSON response bodies.
+- Up to 27% faster generation of free-form values, such as `additionalProperties: true`.
 
 ## [4.35.3](https://github.com/schemathesis/schemathesis/compare/v4.35.2...v4.35.3) - 2026-12-09
 
