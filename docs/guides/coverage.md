@@ -97,6 +97,24 @@ For cases where neither the coverage phase nor explicit examples are sufficient,
 
 The **Responses** dimension records status codes the API actually returned, so it does not always reach 100%. Documented statuses that require server state - `409 Conflict`, `429 Too Many Requests`, `503 Service Unavailable` - stay uncovered until a test puts the API in that state. [Stateful testing](stateful-testing.md) reaches some of them by chaining linked operations; the rest need a request your own tests make.
 
+## Coverage Badge
+
+Add `badge` to the coverage formats to write an SVG badge with one coverage figure for your README:
+
+```bash
+uvx --with tracecov schemathesis run https://api.example.com/openapi.json --coverage-format=html,badge
+```
+
+The badge is written to `./schema-coverage-badge.svg` and shows keyword coverage. Pick another metric or label in `tracecov.toml`:
+
+```toml
+[reports.badge]
+metric = "operations"
+label = "API Coverage"
+```
+
+To publish the badge from GitHub Actions, see the [TraceCov badge guide](https://docs.tracecov.sh/integration/badge/).
+
 ## Docker
 
 The official Schemathesis Docker image has TraceCov pre-installed and enabled by default. The coverage report is written to `/app/schema-coverage.html` inside the container. Mount a host directory and override the path to retrieve it:
