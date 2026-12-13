@@ -47,6 +47,7 @@ from schemathesis.specs.openapi.negative.value_channel import (
     collect_value_targets,
     has_value_targets,
 )
+from schemathesis.specs.openapi.serialization import expanded_member, sends_members_as_query_parameters
 from schemathesis.specs.openapi.utils import (
     array_separator,
     parameter_types,
@@ -351,6 +352,11 @@ def negative_schema(
             for parameter in parameters
             if "array" in types_by_parameter.get(parameter.name, [])
         }
+        exploded_object_parameters = {
+            parameter.name
+            for parameter in parameters
+            if location == ParameterLocation.QUERY and sends_members_as_query_parameters(parameter.definition)
+        }
 
     def parameter_reads_as_valid(name: str | int, item: object, validator: jsonschema_rs.Validator) -> bool:
         key = str(name)
@@ -366,6 +372,15 @@ def negative_schema(
         def is_valid(reading: object) -> bool:
             return validator.is_valid({name: reading})
 
+        if key in exploded_object_parameters and isinstance(item, dict):
+            # Members go out as separate parameters, a nested object as bracketed keys the server reads apart.
+            return is_valid(
+                {
+                    sent: value
+                    for member, child in item.items()
+                    for sent, value in expanded_member(member, child).items()
+                }
+            )
         if item is not None and not isinstance(item, (str, int, float, list)):
             # Only a parameter declared as an array sends an object, as one item written as JSON.
             return (

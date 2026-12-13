@@ -546,7 +546,7 @@ def deep_object(item: Generated, name: str) -> None:
     # An empty object expands to nothing, so the parameter is omitted.
     if generated or isinstance(generated, dict):
         for key, value in force_dict(generated).items():
-            item.update(_expanded(f"{name}[{key}]", value))
+            item.update(expanded_member(f"{name}[{key}]", value))
     else:
         item[name] = ""
 
@@ -569,13 +569,13 @@ def extracted_object(item: Generated, name: str, stringify: bool = False) -> Non
     if isinstance(generated, dict):
         for key, value in generated.items():
             # A declared parameter of the same name keeps its own value.
-            for expanded_key, expanded_value in _expanded(key, value).items():
+            for expanded_key, expanded_value in expanded_member(key, value).items():
                 item.setdefault(expanded_key, to_wire_text(expanded_value) if stringify else expanded_value)
     else:
         item[name] = ""
 
 
-def _expanded(key: str, value: object) -> dict[str, object]:
+def expanded_member(key: str, value: object) -> dict[str, object]:
     # A nested object has no wire form of its own, so it expands into bracketed keys.
     if isinstance(value, dict) and value:
         flat: dict[str, object] = {}
