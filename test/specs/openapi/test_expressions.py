@@ -88,6 +88,8 @@ def output(case, response):
         ("$request.body", {"a": 1}),
         ("$request.body#/a", 1),
         ("$request.body#/unknown", UNRESOLVABLE),
+        ("{$request.body}", {"a": 1}),
+        ("{$response.body}", DOCUMENT),
         ("spam_{$response.header.X-Response}", "spam_Y"),
         ("spam_{$response.header.x-response}", "spam_Y"),
         ("$response.body#/foo/0", "bar"),
