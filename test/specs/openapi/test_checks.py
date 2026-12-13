@@ -1419,7 +1419,7 @@ def test_negative_data_rejection_on_additional_properties_of_object_parameter(ct
                 ),
             ),
         ),
-        **{container: operation.get_parameter_serializer(location.value)(value)},
+        **{container: operation.get_parameter_serializer(location.value)(deepclone(value))},
     )
     _assert_rejection(case, case.call(), reported=reported)
 
