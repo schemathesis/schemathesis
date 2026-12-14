@@ -526,6 +526,11 @@ def _array(
         # No item value exists, so only the empty array can be valid.
         return st.nothing() if kwargs.get("min_size") else st.builds(list)
     min_size = view.min_items or 0
+    if all_distinct and view.items is not None:
+        values = _finite_values(view.items)
+        if values is not None and min_size > len(values):
+            # Fewer distinct item values exist than `minItems` needs.
+            return st.nothing()
     leaf = None
     if isinstance(element, _Node) and element.recursive and min_size != max_items:
         # Every item above the minimum adds another nesting level.
@@ -1035,7 +1040,23 @@ def _finite_values(schema: jsonschema_rs.CanonicalSchema) -> frozenset[object] |
         return frozenset({json_identity(cast("JsonValue", view.value))})
     if isinstance(view, canonical.EnumView):
         return frozenset(json_identity(value) for value in cast("list[JsonValue]", view.values))
+    if isinstance(view, canonical.NumberView):
+        return _integer_only_values(view)
     return None
+
+
+def _integer_only_values(view: jsonschema_rs.canonical.NumberView) -> frozenset[object] | None:
+    """The integers a `number` range allows when no float fits between its bounds and few enough of them exist."""
+    if view.multiple_of or view.not_multiple_of or view.excludes_integers:
+        return None
+    if _representable_float_bounds(view) is not None:
+        return None
+    low = _lower_step(view.minimum, view.exclusive_minimum, Fraction(1))
+    high = _upper_step(view.maximum, view.exclusive_maximum, Fraction(1))
+    # Hypothesis turns integer ranges of up to 256 values into a fixed set and raises when `uniqueItems` needs more.
+    if low is None or high is None or high - low > 255:
+        return None
+    return frozenset(json_identity(value) for value in range(low, high + 1))
 
 
 def _minimum_contains(rule: jsonschema_rs.canonical.ContainsView) -> int:
