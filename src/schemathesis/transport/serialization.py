@@ -296,12 +296,10 @@ def _write_xml(
 
 
 def _validate_prefix(options: dict[str, Any], namespace_stack: list[str]) -> None:
-    try:
-        prefix = options["prefix"]
-        if prefix not in namespace_stack:
-            raise UnboundPrefix(prefix)
-    except KeyError:
-        pass
+    prefix = options.get("prefix")
+    # An empty `xml.prefix` means no prefix
+    if prefix and prefix not in namespace_stack:
+        raise UnboundPrefix(prefix)
 
 
 def push_namespace_if_any(namespace_stack: list[str], options: dict[str, Any]) -> None:
@@ -325,7 +323,7 @@ def _write_object(
     options = (schema or {}).get("xml", {})
     push_namespace_if_any(stack, options)
     tag = _sanitize_xml_name(tag)
-    if "prefix" in options:
+    if options.get("prefix"):
         tag = f"{options['prefix']}:{tag}"
     buffer.write(f"<{tag}")
     if "namespace" in options:
@@ -402,7 +400,7 @@ def _iter_child_nodes(
         # An object with `nodeType: none` has no element of its own; its nodes belong to the enclosing element
         if options.get("nodeType") == "none" and isinstance(value, dict):
             # Its children may use its prefix, so the enclosing element binds it unless that prefix is already bound
-            if "namespace" in options and "prefix" in options and options["prefix"] not in stack:
+            if "namespace" in options and options.get("prefix") and options["prefix"] not in stack:
                 stack.append(options["prefix"])
                 namespaces[options["prefix"]] = options["namespace"]
             yield from _iter_child_nodes(value, property_schema, child_resolver, stack, namespaces)
@@ -471,7 +469,7 @@ def _write_primitive(
     if "namespace" not in xml_options:
         _validate_prefix(xml_options, namespace_stack)
     tag = _sanitize_xml_name(tag)
-    if "prefix" in xml_options:
+    if xml_options.get("prefix"):
         tag = f"{xml_options['prefix']}:{tag}"
     buffer.write(f"<{tag}")
     if "namespace" in xml_options:
@@ -481,7 +479,7 @@ def _write_primitive(
 
 def _write_namespace(buffer: StringIO, options: dict[str, Any]) -> None:
     buffer.write(" xmlns")
-    if "prefix" in options:
+    if options.get("prefix"):
         buffer.write(f":{options['prefix']}")
     buffer.write(f'="{_escape_xml(options["namespace"])}"')
 

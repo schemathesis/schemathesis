@@ -3440,6 +3440,41 @@ def _with_child(child):
             ["a", "b"],
             b"<Animals>a</Animals><Animals>b</Animals>",
         ),
+        (
+            {"type": "object", "xml": {"name": "root", "prefix": ""}, "properties": {"a": {"type": "integer"}}},
+            {},
+            "3.0.3",
+            {"a": 1},
+            b"<root><a>1</a></root>",
+        ),
+        (
+            {"type": "object", "xml": {"name": "root", "prefix": "", "namespace": "http://x"}},
+            {},
+            "3.0.3",
+            {},
+            b'<root xmlns="http://x"></root>',
+        ),
+        (
+            _with_child({"type": "integer", "xml": {"prefix": ""}}),
+            {},
+            "3.0.3",
+            {"child": 1},
+            b"<root><child>1</child></root>",
+        ),
+        (
+            {"type": "array", "xml": {"name": "items", "prefix": "", "wrapped": True}, "items": {"type": "string"}},
+            {},
+            "2.0",
+            ["a"],
+            b"<items><items>a</items></items>",
+        ),
+        (
+            _with_child({"type": "object", "xml": {"nodeType": "none", "prefix": "", "namespace": "http://x"}}),
+            {},
+            "3.2.0",
+            {"child": {}},
+            b"<root></root>",
+        ),
     ],
     ids=[
         "reference-alias-chain-root",
@@ -3492,6 +3527,11 @@ def _with_child(child):
         "wrapped-array-name-names-wrapper-and-items",
         "nested-unwrapped-array-name-ignored",
         "root-unwrapped-array-name-ignored",
+        "empty-prefix-object",
+        "empty-prefix-namespace-is-default",
+        "empty-prefix-property",
+        "empty-prefix-wrapped-array",
+        "empty-prefix-node-type-none",
     ],
 )
 def test_serialize_xml_body(ctx, schema, components, version, body, expected):
