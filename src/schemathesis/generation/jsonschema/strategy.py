@@ -1662,10 +1662,11 @@ def _number(view: jsonschema_rs.canonical.NumberView) -> SearchStrategy[JsonValu
     # No float fits within the bounds, so only integers remain.
     if _every_multiple_excluded(Fraction(1), excluded):
         return st.nothing()
-    return _steps(
+    integers = _steps(
         _lower_step(view.minimum, view.exclusive_minimum, Fraction(1)),
         _upper_step(view.maximum, view.exclusive_maximum, Fraction(1)),
     )
+    return _without_divisors(integers, excluded)
 
 
 def _multiple_of_check(
