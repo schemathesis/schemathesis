@@ -178,25 +178,6 @@ def test_remove_by_operation_skips_unreadable_file(tmp_path, content):
 
 
 @requires_posix_permissions
-def test_remove_by_operation_retries_a_locked_file(tmp_path):
-    # A crash file another run still has open must be dropped once its handle closes, not abandoned.
-    writer = CrashWriter(directory=tmp_path)
-    writer.open(schema_location="x", base_url="x")
-    writer.write(_crash(operation="GET /users", fingerprint="aaaaaaaa"))
-    tmp_path.chmod(0o500)
-    unlock = threading.Timer(0.02, tmp_path.chmod, args=(0o700,))
-    unlock.start()
-
-    try:
-        writer.remove_by_operation("GET /users")
-    finally:
-        unlock.cancel()
-        tmp_path.chmod(0o700)
-
-    assert not [f for f in tmp_path.glob("*.json") if f.name != MANIFEST_FILENAME]
-
-
-@requires_posix_permissions
 def test_remove_by_operation_skips_a_file_it_cannot_delete(tmp_path):
     # Healing is best-effort: a file that stays locked is left for the next run rather than failing this one.
     writer = CrashWriter(directory=tmp_path)

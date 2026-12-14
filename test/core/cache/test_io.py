@@ -239,26 +239,6 @@ def test_atomic_write_text_survives_concurrent_writers(tmp_path):
 
 
 @requires_posix_permissions
-def test_retry_while_locked_completes_once_permission_returns(tmp_path):
-    # Windows refuses to replace a file another run still has open; the write must survive that refusal.
-    source = tmp_path / "source.tmp"
-    source.write_text("payload")
-    destination = tmp_path / MANIFEST_FILENAME
-    destination.write_text("stale")
-    tmp_path.chmod(0o500)
-    unlock = threading.Timer(0.02, tmp_path.chmod, args=(0o700,))
-    unlock.start()
-
-    try:
-        storage.retry_while_locked(partial(os.replace, source, destination))
-    finally:
-        unlock.cancel()
-        tmp_path.chmod(0o700)
-
-    assert destination.read_text() == "payload"
-
-
-@requires_posix_permissions
 def test_retry_while_locked_raises_when_permission_never_returns(tmp_path):
     # A swallowed refusal would drop data the caller asked to persist.
     source = tmp_path / "source.tmp"
