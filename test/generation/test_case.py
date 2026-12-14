@@ -936,6 +936,29 @@ def test_call_serializes_container_headers(ctx, transport):
 
 
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])
+@pytest.mark.parametrize("value", [["?"], ["#"], {"k": "?"}], ids=["question-mark", "hash", "object"])
+def test_call_keeps_container_path_values_in_one_segment(ctx, transport, value):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items/{id}": {
+                "get": {"parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}]}
+            }
+        }
+    )
+
+    @app.route("/items/<path:id>")
+    def items(id):
+        return flask.jsonify({"id": id, "query": flask.request.query_string.decode()})
+
+    if transport == "requests":
+        schema = ctx.openapi.load_app_schema(app)
+    else:
+        schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+    case = schema["/items/{id}"]["GET"].Case(path_parameters={"id": value})
+    assert case.call().json() == {"id": str(value), "query": ""}
+
+
+@pytest.mark.parametrize("transport", ["requests", "wsgi"])
 def test_call_percent_encodes_unsafe_cookie_values(ctx, echo_app, transport):
     if transport == "requests":
         schema = ctx.openapi.load_app_schema(echo_app)
