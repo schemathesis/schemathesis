@@ -900,6 +900,42 @@ def test_call_overrides(ctx, echo_app, arg):
 
 
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])
+def test_call_serializes_container_headers(ctx, transport):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/users": {
+                "get": {
+                    "parameters": [
+                        {"name": "X-Array", "in": "header", "schema": {"type": "array"}},
+                        {"name": "X-Object", "in": "header", "schema": {"type": "object"}},
+                        {"name": "X-Exploded", "in": "header", "explode": True, "schema": {"type": "object"}},
+                    ],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        }
+    )
+
+    @app.route("/users")
+    def users():
+        return flask.jsonify(dict(flask.request.headers))
+
+    if transport == "requests":
+        schema = ctx.openapi.load_app_schema(app)
+    else:
+        schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+    case = schema["/users"]["GET"].Case(
+        headers={"X-Array": ["a", "b"], "X-Object": {"k": "v", "k2": 1}, "X-Exploded": {"k": "v", "k2": 1}}
+    )
+    received = case.call().json()
+    assert {name: received[name] for name in ("X-Array", "X-Object", "X-Exploded")} == {
+        "X-Array": "a,b",
+        "X-Object": "k,v,k2,1",
+        "X-Exploded": "k=v,k2=1",
+    }
+
+
+@pytest.mark.parametrize("transport", ["requests", "wsgi"])
 def test_call_percent_encodes_unsafe_cookie_values(ctx, echo_app, transport):
     if transport == "requests":
         schema = ctx.openapi.load_app_schema(echo_app)

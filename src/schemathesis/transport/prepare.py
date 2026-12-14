@@ -46,7 +46,7 @@ def get_default_headers() -> CaseInsensitiveDict:
 def prepare_headers(case: Case, headers: dict[str, str] | None = None) -> CaseInsensitiveDict:
     default_headers = get_default_headers().copy()
     if case.headers:
-        default_headers.update(case.headers)
+        default_headers.update(serialize_containers(case, dict(case.headers), ParameterLocation.HEADER))
     default_headers.setdefault(SCHEMATHESIS_TEST_CASE_HEADER, case.id)
     if headers:
         default_headers.update(headers)
