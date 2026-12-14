@@ -2,6 +2,10 @@
 
 ## [Unreleased](https://github.com/schemathesis/schemathesis/compare/v4.36.0...HEAD) - TBD
 
+### :bug: Fixed
+
+- Internal error for `uniqueItems` arrays of `number` items whose bounds no float fits between.
+
 ## [4.36.0](https://github.com/schemathesis/schemathesis/compare/v4.35.3...v4.36.0) - 2026-12-14
 
 ### :rocket: Added

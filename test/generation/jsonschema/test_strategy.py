@@ -164,6 +164,8 @@ CANONICAL_ARRAY_SCHEMAS = [
     {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 4},
     {"type": "array", "items": {"type": "integer"}, "uniqueItems": True, "minItems": 3},
     {"type": "array", "items": {"type": "number"}, "uniqueItems": True, "minItems": 2},
+    # No float passes the minimum, and the integers above it never run out.
+    {"type": "array", "items": {"type": "number", "minimum": 10**400}, "uniqueItems": True, "minItems": 2},
     {"type": "array", "items": True, "uniqueItems": True, "minItems": 2, "maxItems": 5},
     {"type": "array", "items": {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}},
     {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}, "maxItems": 3},
@@ -2342,6 +2344,20 @@ UNSATISFIABLE_ARRAY_SCHEMAS = [
         "items": {"$ref": "#/$defs/tag"},
         "minItems": 1,
         "not": {"items": {"$ref": "#/$defs/tag"}},
+    },
+    # Only the integer `999999999999999999` fits, as no float lies between the bounds.
+    {
+        "type": "array",
+        "items": {"type": "number", "minimum": 999_999_999_999_999_999, "exclusiveMaximum": 1e18},
+        "uniqueItems": True,
+        "minItems": 2,
+    },
+    {
+        "type": "array",
+        "prefixItems": [{"type": "integer"}],
+        "items": {"type": "number", "minimum": 999_999_999_999_999_999, "exclusiveMaximum": 1e18},
+        "uniqueItems": True,
+        "minItems": 3,
     },
 ]
 
