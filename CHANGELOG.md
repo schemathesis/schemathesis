@@ -2,6 +2,14 @@
 
 ## [Unreleased](https://github.com/schemathesis/schemathesis/compare/v4.36.0...HEAD) - TBD
 
+### :rocket: Added
+
+- `auth=None` in `ctx.send` for sending a request without the run's credentials.
+
+### :wrench: Changed
+
+- `ignored_auth` failures showing the response with credentials beside the one without.
+
 ### :bug: Fixed
 
 - Internal error for `from-operation` dictionaries pointing under a list, boolean or number path item.

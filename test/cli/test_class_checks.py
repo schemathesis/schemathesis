@@ -92,3 +92,42 @@ class Differential:
         )
         == snapshot_cli
     )
+
+
+@pytest.mark.snapshot(replace_reproduce_with=False)
+def test_extra_request_without_credentials(ctx, cli, app_runner, snapshot_cli):
+    app = ctx.openapi.make_flask_app(
+        {"/value": {"get": {"security": [{"bearer": []}]}}},
+        components={"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}},
+    )
+
+    @app.route("/value")
+    def value():
+        return jsonify({"auth": request.headers.get("Authorization")})
+
+    base_url = app_runner.openapi_url(app, path="")
+    module = ctx.write_pymodule(
+        """
+@schemathesis.hook
+def before_call(context, case, kwargs):
+    case.headers["Authorization"] = "Bearer from-hook"
+
+@schemathesis.check
+class Anonymous:
+    def after_response(self, ctx, response, case):
+        anonymous = ctx.send(case, auth=None, label="anonymous")
+        assert anonymous.json() == response.json(), "Responses differ"
+        """
+    )
+    assert (
+        cli.run(
+            f"{base_url}/openapi.json",
+            "-c",
+            "Anonymous",
+            "--phases=fuzzing",
+            "--max-examples=1",
+            "--header=Authorization: Bearer secret",
+            hooks=module,
+        )
+        == snapshot_cli
+    )

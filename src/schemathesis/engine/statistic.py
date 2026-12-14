@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 from schemathesis.baseline import failure_identity
 from schemathesis.core.failures import (
     BlockFormatter,
-    CustomFailure,
     Failure,
     LabeledResponse,
     case_header,
@@ -67,7 +66,7 @@ class GroupedFailures:
 def earlier_responses(recorder: RecordedScenario, failures: list[Failure]) -> list[LabeledResponse]:
     """Responses to show before the failing one: the checked request and earlier requests a check sent."""
     for failure in failures:
-        if isinstance(failure, CustomFailure) and failure.checked_case_id is not None:
+        if failure.checked_case_id is not None:
             labels = failure.request_labels()
             return [
                 LabeledResponse(response, labels.get(case_id))

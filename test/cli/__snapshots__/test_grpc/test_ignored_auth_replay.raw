@@ -8,10 +8,6 @@ Replaying 1 case from /tmp/.schemathesis/default/cache/crashes/<SCHEMA>
 
 =================================== FAILURES ===================================
 ______________________________ pkg.Users/GetUser _______________________________
-
-     1  pkg.Users/GetUser  OK -> NOT_FOUND  ~
-     2  pkg.Users/GetUser  OK
-
 1. Test Case ID: <PLACEHOLDER>
 
 - ST401 API accepts requests without authentication
@@ -21,11 +17,19 @@ ______________________________ pkg.Users/GetUser _______________________________
 OK
 
     `{
-      "name": "u1"
+      "name": "u2"
+    }`
+
+OK (without credentials)
+
+    `{
+      "name": "u2"
     }`
 
 Reproduce with:
 
+    <PLACEHOLDER>
+    # without credentials
     <PLACEHOLDER>
 
     st replay <PLACEHOLDER>

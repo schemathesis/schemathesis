@@ -262,6 +262,13 @@ case.call_and_validate(checks=[Differential(candidate_url="http://localhost:8001
 other_user = ctx.send(case, headers={"Authorization": "Bearer other-user-token"})
 ```
 
+Pass `auth=None` to send the copy without the run's credentials, e.g. to check that the API rejects anonymous callers:
+
+```python
+anonymous = ctx.send(case, auth=None, label="anonymous")
+assert anonymous.status_code in (401, 403), f"Anonymous request got {anonymous.status_code}"
+```
+
 When the check fails after `ctx.send`, the failure shows the response to every request the check sent after the checked one, and the reproduction steps include them all. `label` names a request in that output.
 
 !!! note

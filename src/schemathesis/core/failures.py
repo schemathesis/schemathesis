@@ -4,12 +4,13 @@ import http.client
 import itertools
 import textwrap
 import traceback
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from json import JSONDecodeError
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from schemathesis.core.output import (
@@ -72,6 +73,11 @@ class Failure(AssertionError):
     weaknesses: tuple[tuple[str, str], ...] = ()
     # Whether rerunning as the identity that sent the request reproduces the failure.
     reproducible_by_identity: ClassVar[bool] = True
+    # Set when a check sent extra requests: the failure belongs to the last one, after the checked request.
+    checked_case_id: str | None = None
+    # Requests the check sent, oldest first, and the names it gave them.
+    sent_case_ids: tuple[str, ...] = ()
+    sent_labels: Mapping[str, str] = MappingProxyType({})
 
     def __init__(
         self,
@@ -141,15 +147,17 @@ class Failure(AssertionError):
 
     def related_case_ids(self) -> tuple[str, ...]:
         """Other case IDs needed to reproduce this failure, e.g. the prior DELETE for `UseAfterFree`."""
-        return ()
+        if self.checked_case_id is None:
+            return ()
+        return (self.checked_case_id, *self.sent_case_ids[:-1])
 
     def identity_roles(self) -> dict[str, str]:
         """Roles of the identities this failure involves, by identity name, to label their requests."""
         return {}
 
-    def request_labels(self) -> dict[str, str]:
+    def request_labels(self) -> Mapping[str, str]:
         """Names checks gave the requests this failure involves, by case id."""
-        return {}
+        return self.sent_labels
 
 
 def _portable_filename(filename: str) -> str:
@@ -187,7 +195,7 @@ class CustomFailure(Failure):
     checks = ()
     kind_title = "Custom check failed"
 
-    __slots__ = ("exception", "origin", "checked_case_id", "sent_case_ids", "sent_labels")
+    __slots__ = ("exception", "origin")
 
     def __init__(
         self,
@@ -205,9 +213,7 @@ class CustomFailure(Failure):
         super().__init__(operation=operation, title=title, message=message, case_id=case_id, severity=severity)
         self.exception = exception
         self.origin = get_origin(exception)
-        # Set when the check sent extra requests: the failure belongs to the last one, after the checked request.
         self.checked_case_id = checked_case_id
-        # Requests the check sent, oldest first.
         self.sent_case_ids = sent_case_ids
         self.sent_labels = sent_labels or {}
 
@@ -215,14 +221,6 @@ class CustomFailure(Failure):
     def _unique_key(self) -> str:
         # Include `title` (the check) so distinct checks raising at the same line don't collapse.
         return f"{self.title}|{self.origin}"
-
-    def related_case_ids(self) -> tuple[str, ...]:
-        if self.checked_case_id is None:
-            return ()
-        return (self.checked_case_id, *self.sent_case_ids[:-1])
-
-    def request_labels(self) -> dict[str, str]:
-        return self.sent_labels
 
 
 class ResponseTimeExceeded(Failure):

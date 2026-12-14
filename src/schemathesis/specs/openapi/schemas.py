@@ -58,6 +58,11 @@ from schemathesis.generation.meta import (
 )
 from schemathesis.resources import ExtraDataSource, ResourcePool
 from schemathesis.specs.openapi import adapter
+from schemathesis.specs.openapi._auth_retry import (
+    build_retry_transport_kwargs,
+    get_security_parameters,
+    remove_auth,
+)
 from schemathesis.specs.openapi.adapter.parameters import RequestBodySchemaCache
 from schemathesis.specs.openapi.adapter.protocol import SpecificationAdapter
 from schemathesis.specs.openapi.adapter.responses import ResponseSchemaCache
@@ -258,6 +263,18 @@ class OpenApiSchema(BaseSchema):
     @override
     def security_auth_providers(self) -> Iterator[AuthProvider]:
         return iter(self.security._auth_provider_cache.values())
+
+    @override
+    def without_credentials(self, case: Case) -> Case:
+        return remove_auth(super().without_credentials(case), get_security_parameters(case.operation))
+
+    @override
+    def transport_kwargs_without_credentials(
+        self, operation: APIOperation, kwargs: Mapping[str, Any] | None
+    ) -> dict[str, Any]:
+        return build_retry_transport_kwargs(
+            super().transport_kwargs_without_credentials(operation, kwargs), get_security_parameters(operation)
+        )
 
     @property
     def auth_schemes(

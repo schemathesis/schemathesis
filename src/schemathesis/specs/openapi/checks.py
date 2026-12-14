@@ -74,7 +74,6 @@ from schemathesis.specs.openapi._auth_retry import (
     get_security_parameters,
     parse_cookie_header,
     remove_auth,
-    send_probe,
     set_auth_for_case,
 )
 from schemathesis.specs.openapi.serialization import COLLECTION_FORMAT_DELIMITERS, sends_members_as_query_parameters
@@ -1975,17 +1974,23 @@ def _openapi_ignored_auth(ctx: CheckContext, response: Response, case: Case) -> 
             # Enforcement is a property of the operation, so one confirmation per run is enough.
             if enforced is not None and case.operation.label in enforced:
                 return None
-            # Explicit auth should be valid, so probe without it and with invalid values
-            no_auth_case = remove_auth(case, security_parameters)
-            no_auth_response = send_probe(ctx, case, no_auth_case)
+            # Explicit auth should be valid, so send the request without it and with invalid values
+            no_auth_response = ctx.send(case, auth=None, label="without credentials")
             if not _enforces_auth(no_auth_response, response):
-                _raise_no_auth_error(no_auth_response, no_auth_case, AuthScenario.NO_AUTH)
+                _raise_no_auth_error(no_auth_response, ctx.internals.sent[-1].case, AuthScenario.NO_AUTH)
             for parameter in security_parameters:
                 invalid_auth_case = remove_auth(case, security_parameters)
                 set_auth_for_case(invalid_auth_case, parameter)
-                invalid_auth_response = send_probe(ctx, case, invalid_auth_case)
+                invalid_auth_response = ctx.send(
+                    case,
+                    auth=None,
+                    headers=invalid_auth_case.headers,
+                    query=invalid_auth_case.query,
+                    cookies=invalid_auth_case.cookies,
+                    label="invalid credentials",
+                )
                 if not _enforces_auth(invalid_auth_response, response):
-                    _raise_no_auth_error(invalid_auth_response, invalid_auth_case, AuthScenario.INVALID_AUTH)
+                    _raise_no_auth_error(invalid_auth_response, ctx.internals.sent[-1].case, AuthScenario.INVALID_AUTH)
             if enforced is not None:
                 enforced.add(case.operation.label)
         elif auth == AuthKind.GENERATED:

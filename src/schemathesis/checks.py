@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 import threading
-from collections.abc import Callable, Collection, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol, TypeVar, cast
@@ -206,11 +206,12 @@ class CheckContext:
         case: Case,
         *,
         base_url: str | None = None,
-        headers: dict[str, Any] | None = None,
+        headers: Mapping[str, Any] | None = None,
         query: dict[str, Any] | None = None,
         cookies: dict[str, Any] | None = None,
         path_parameters: dict[str, Any] | None = None,
         body: Any = NOT_SET,
+        auth: None | NotSet = NOT_SET,
         label: str | None = None,
     ) -> Response:
         """Send a copy of `case` with the run's settings and credentials, and return its response.
@@ -226,30 +227,42 @@ class CheckContext:
             cookies: Replace the copy's cookies.
             path_parameters: Replace the copy's path parameters.
             body: Replace the copy's body.
+            auth: Pass `None` to send the copy without the run's credentials, e.g. to check that the API rejects it.
             label: Name for the copy in failure output, e.g. `candidate`.
 
         """
         from requests.structures import CaseInsensitiveDict
 
-        copy = case.derive(
+        anonymous = auth is None
+        schema = case.operation.schema
+        source = schema.without_credentials(case) if anonymous else case
+        copy = source.derive(
             headers=CaseInsensitiveDict(headers) if headers is not None else None,
             query=query,
             cookies=cookies,
-            keep_auth=True,
+            keep_auth=not anonymous,
         )
         if path_parameters is not None:
             copy.path_parameters = path_parameters
         if not isinstance(body, NotSet):
             copy.body = body
-        kwargs = dict(self.internals.transport_kwargs or {})
-        sent_base_url = kwargs.pop("base_url", None)
+        if anonymous:
+            kwargs = schema.transport_kwargs_without_credentials(case.operation, self.internals.transport_kwargs)
+        else:
+            kwargs = dict(self.internals.transport_kwargs or {})
         run_headers = kwargs.get("headers")
         if headers and run_headers:
             replaced = {name.lower() for name in headers}
             kwargs["headers"] = {name: value for name, value in run_headers.items() if name.lower() not in replaced}
-        self.internals.record_case(parent_id=case.id, case=copy)
-        response = copy.call(base_url=base_url if base_url is not None else sent_base_url, **kwargs)
-        self.internals.record_response(case_id=copy.id, response=response)
+        if base_url is not None:
+            kwargs["base_url"] = base_url
+        if anonymous:
+            # Hooks may set credentials, so the copy skips them and goes straight to the transport.
+            response = self.internals.send_probe(case, copy, kwargs)
+        else:
+            self.internals.record_case(parent_id=case.id, case=copy)
+            response = copy.call(**kwargs)
+            self.internals.record_response(case_id=copy.id, response=response)
         self.internals.sent.append(SentRequest(case=copy, response=response, label=label))
         return response
 
@@ -600,9 +613,10 @@ def _failures_from_exception(
     sent: list[SentRequest] | None = None,
 ) -> Iterator[Failure]:
     if isinstance(exc, Failure):
-        yield exc.with_traceback(None)
+        yield _link_sent(exc.with_traceback(None), checked_case_id, sent)
     elif isinstance(exc, FailureGroup):
-        yield from exc.exceptions
+        for failure in exc.exceptions:
+            yield _link_sent(failure, checked_case_id, sent)
     elif isinstance(exc, AssertionError):
         yield CustomFailure(
             operation=operation_label,
@@ -614,6 +628,16 @@ def _failures_from_exception(
             sent_case_ids=tuple(request.case.id for request in sent or ()),
             sent_labels={request.case.id: request.label for request in sent or () if request.label is not None},
         )
+
+
+def _link_sent(failure: Failure, checked_case_id: str | None, sent: list[SentRequest] | None) -> Failure:
+    """Point a failure raised for a request the check sent at the requests before it."""
+    sent_case_ids = tuple(request.case.id for request in sent or ())
+    if failure.case_id in sent_case_ids:
+        failure.checked_case_id = checked_case_id
+        failure.sent_case_ids = sent_case_ids[: sent_case_ids.index(failure.case_id) + 1]
+        failure.sent_labels = {request.case.id: request.label for request in sent or () if request.label is not None}
+    return failure
 
 
 def run_checks(

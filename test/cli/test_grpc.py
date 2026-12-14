@@ -136,7 +136,7 @@ def test_ignored_auth(ctx, cli, snapshot_cli, phase, user_id, sent):
     assert [dict(call.metadata).get("authorization") for call in server.calls] == sent
 
 
-# Credentials stay unmasked in the crash file; the edited first step makes its replayed status differ.
+# Credentials stay unmasked in the crash file, so the check sees them on the replayed request and runs again.
 def test_ignored_auth_replay(ctx, cli, tmp_path, snapshot_cli):
     server = ctx.grpc.apps.users()
     module = pinned_user(ctx, 1)
@@ -154,7 +154,7 @@ def test_ignored_auth_replay(ctx, cli, tmp_path, snapshot_cli):
     crash_files = sorted(crash_cache_dir(tmp_path).rglob("*.json"))
     crash_file = next(path for path in crash_files if path.name != "manifest.json")
     crash = json.loads(crash_file.read_text())
-    crash["sequence"][0]["case_body"]["value"]["userId"] = 404
+    crash["sequence"][0]["case_body"]["value"]["userId"] = 2
     crash_file.write_text(json.dumps(crash))
     assert cli.main("replay") == snapshot_cli
     assert sorted(crash_cache_dir(tmp_path).rglob("*.json")) == crash_files

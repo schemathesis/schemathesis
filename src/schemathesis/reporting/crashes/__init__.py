@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import schemathesis
 from schemathesis.core import NOT_SET
-from schemathesis.core.failures import CustomFailure, Failure, is_reproducible_failure
+from schemathesis.core.failures import Failure, is_reproducible_failure
 from schemathesis.core.fs import file_exists
 from schemathesis.core.output.sanitization import sanitize_headers, sanitize_url, sanitize_value
 from schemathesis.core.parameters import CONTAINER_TO_LOCATION, ParameterLocation
@@ -493,7 +493,7 @@ def build_crashes_from_recorder(
         assert failure_info is not None
         sequence = [replace(step) for step in base_sequence]
         failure = failure_info.failure
-        sent_case_ids = set(failure.sent_case_ids) if isinstance(failure, CustomFailure) else set()
+        sent_case_ids = set(failure.sent_case_ids)
         for step, node in zip(sequence, chain, strict=True):
             step.sent_by_check = node.value.id in sent_case_ids
         sequence[-1].checks = [
