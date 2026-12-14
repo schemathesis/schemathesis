@@ -18,6 +18,7 @@
 - Internal error for `uniqueItems` arrays of `number` items whose bounds no float fits between.
 - Internal error on array or object header values set on a case.
 - Invalid positive values for Open API 2.0 and 3.0 `number` schemas with `not: {multipleOf}` and bounds no float fits between.
+- Broken request URLs for negative path values that are arrays or objects containing `?` or `#`.
 - False `Unbound prefix` error and malformed XML for bodies with an empty `xml.prefix`.
 
 ## [4.36.0](https://github.com/schemathesis/schemathesis/compare/v4.35.3...v4.36.0) - 2026-12-14

@@ -210,7 +210,13 @@ def prepare_path(path: str, parameters: dict[str, Any] | None) -> str:
         if name not in params:
             raise InvalidSchema(f"Path parameter '{name}' is not defined")
         value = params[name]
-        pieces[index] = value if type(value) is str else to_wire_string(value)
+        if type(value) is str:
+            pieces[index] = value
+        elif isinstance(value, (list, dict)):
+            # Negative cases put containers where a scalar belongs; their text may hold `?`, `#` or `/`.
+            pieces[index] = quote(to_wire_string(value), safe="")
+        else:
+            pieces[index] = to_wire_string(value)
     if is_malformed:
         raise InvalidSchema(f"Malformed path template: `{path}`")
     return "".join(pieces)
