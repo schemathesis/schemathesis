@@ -925,6 +925,18 @@ def test_call_percent_encodes_unsafe_cookie_values(ctx, echo_app, transport):
     }
 
 
+@pytest.mark.parametrize("transport", ["requests", "wsgi"])
+def test_call_drops_none_headers(ctx, echo_app, transport):
+    if transport == "requests":
+        schema = ctx.openapi.load_app_schema(echo_app)
+    else:
+        schema = schemathesis.openapi.from_wsgi("/openapi.json", echo_app)
+    case = schema["/users"]["GET"].Case(headers={"X-Absent": None, "X-Present": "a"})
+    received = case.call().json()["headers"]
+    assert "X-Absent" not in received
+    assert received["X-Present"] == "a"
+
+
 @pytest.mark.parametrize(
     ("schema", "explode", "value", "expected"),
     [
