@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from io import BytesIO
 from typing import TYPE_CHECKING, Any, cast
@@ -69,6 +69,11 @@ def _auth_headers(
     return {name: value for name, value in prepared.headers.items() if before.get(name) != value}
 
 
+def _without_none(headers: Mapping[str, Any]) -> dict[str, Any]:
+    # Werkzeug sends `None` as the text "None"; other transports drop such headers.
+    return {name: value for name, value in headers.items() if value is not None}
+
+
 class WSGITransport(BaseTransport["werkzeug.Client"]):
     @override
     def serialize_case(self, case: Case, **kwargs: Any) -> dict[str, Any]:
@@ -100,7 +105,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             "method": case.method,
             "path": case.operation.schema.get_full_path(prepare_path(case.path, case.path_parameters)),
             # Convert to regular dict for Werkzeug compatibility
-            "headers": dict(final_headers),
+            "headers": _without_none(final_headers),
             "query_string": prepare_query(case),
             **extra,
         }
@@ -199,6 +204,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         )
         # The reported request is the one sent, with the caller's body rather than the generated one.
         requests_kwargs.update(body)
+        requests_kwargs["headers"] = _without_none(requests_kwargs["headers"])
 
         headers = {}
         for name, value in response.headers:
