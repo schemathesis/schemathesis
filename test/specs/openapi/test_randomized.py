@@ -16,7 +16,7 @@ import schemathesis
 import schemathesis.engine
 from schemathesis.config import HealthCheck as SchemathesisHealthCheck
 from schemathesis.config import SchemathesisConfig
-from schemathesis.core.errors import InvalidSchema
+from schemathesis.core.errors import InvalidSchema, UnboundPrefix
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue
 from schemathesis.core.result import Ok
 from schemathesis.core.transport import HTTP_METHODS_SCHEMA
@@ -403,7 +403,8 @@ def _rewritten(document: dict[str, Any], media_types: list[str], spec: Spec) -> 
 def _is_rejection(error: Exception) -> bool:
     if isinstance(error, IGNORED_EXCEPTIONS):
         return True
-    return isinstance(error, InvalidSchema)
+    # A random `xml.prefix` without `xml.namespace` is a schema mistake that Schemathesis reports by design.
+    return isinstance(error, (InvalidSchema, UnboundPrefix))
 
 
 @pytest.fixture(scope="module")
