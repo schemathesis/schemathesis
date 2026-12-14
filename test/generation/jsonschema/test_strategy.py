@@ -2021,6 +2021,24 @@ def test_canonical_number_excluding_integers_under_draft4():
     find_first(built, lambda value: value > 4, max_examples=1000)
 
 
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"type": "number", "minimum": 10**18 + 1, "maximum": 10**18 + 50, "not": {"multipleOf": 2}},
+        {"type": "number", "minimum": 10**400, "not": {"multipleOf": 2}},
+    ],
+    ids=["between-floats", "past-float-range"],
+)
+def test_canonical_number_without_floats_excludes_divisors_under_draft4(schema):
+    # Draft 4 keeps such ranges as one `number` leaf, so only integers are drawn and they must skip excluded multiples.
+    built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft4Validator)
+    is_valid = jsonschema_rs.Draft4Validator(schema).is_valid
+
+    @run_given(built, max_examples=25)
+    def test(value):
+        assert is_valid(value), value
+
+
 @pytest.mark.parametrize("pattern", ["[\\d\\D]", "[\\s\\S]", "[\\w\\W]"], ids=["digit", "space", "word"])
 def test_negated_pattern_matching_every_character(pattern):
     # The negated class matches no character, so the draw stops here instead of failing on an empty alphabet.
