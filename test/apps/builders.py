@@ -108,7 +108,7 @@ def flask_app(
     return OpenAPIApp(spec=spec, server=app, kind="flask")
 
 
-_HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+_HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "QUERY"]
 
 
 def make_permissive_flask_app(schema: dict[str, Any]) -> Flask:
