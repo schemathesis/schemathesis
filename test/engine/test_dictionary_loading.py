@@ -196,6 +196,26 @@ def test_source_operation_that_does_not_load_is_reported(ctx, path_item, referen
     assert isinstance(stream.events[-1], events.EngineFinished)
 
 
+@pytest.mark.parametrize("path_item", [[1, "a"], False, 1, "text"], ids=["list", "boolean", "number", "string"])
+def test_source_operation_under_non_object_path_item_is_reported(ctx, path_item):
+    app = nested.parents_with_children()
+    api = ctx.openapi.serve(app)
+    spec = {**app.spec, "paths": {**app.spec["paths"], "/api/parents": path_item}}
+    schema = schemathesis.openapi.from_dict(spec, config=_config(PARENTS))
+    schema.config.update(base_url=api.base_url)
+    stream = EventStream(schema, phases=[PhaseName.EXAMPLES]).execute()
+    assert _setup(stream).payload.dictionaries == [
+        DictionaryLoad(
+            dictionary="parents",
+            operation="GET /api/parents",
+            requests=0,
+            entries=0,
+            error="`GET /api/parents` is not an operation in the schema",
+        )
+    ]
+    assert isinstance(stream.events[-1], events.EngineFinished)
+
+
 def test_dropped_connection_is_reported(app_runner):
     schema = schemathesis.openapi.from_dict(nested.parents_with_children().spec, config=_config(PARENTS))
     schema.config.update(base_url=f"http://127.0.0.1:{app_runner.run_resetting_server()}")

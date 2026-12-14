@@ -4,6 +4,7 @@
 
 ### :bug: Fixed
 
+- Internal error for `from-operation` dictionaries pointing under a list, boolean or number path item.
 - Internal error during XML serialization of arrays whose `items` is a list or boolean.
 - Internal error for `uniqueItems` arrays of `number` items whose bounds no float fits between.
 - Invalid positive values for Open API 2.0 and 3.0 `number` schemas with `not: {multipleOf}` and bounds no float fits between.

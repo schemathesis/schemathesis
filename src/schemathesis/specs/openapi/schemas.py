@@ -603,9 +603,11 @@ class OpenApiSchema(BaseSchema):
             self._operations._raise_invalid_schema(exc, key)
         scope = path_resolver.base_uri
         dispatch_before_process_path(self, HookContext(), key, path_item)
-        raw_path_item = path_item if isinstance(path_item, dict) else {}
+        if not isinstance(path_item, dict):
+            # A non-object Path Item declares no operations.
+            path_item = {}
         return APIOperationMap(
-            self, MethodMap(self, path_resolver, scope, key, CaseInsensitiveDict(path_item), raw_path_item)
+            self, MethodMap(self, path_resolver, scope, key, CaseInsensitiveDict(path_item), path_item)
         )
 
     @override
