@@ -216,6 +216,28 @@ class BaseSchema(Mapping):
         # Auth providers bound to declared security schemes. Only OpenAPI has them.
         return iter(())
 
+    def without_credentials(self, case: Case) -> Case:
+        """Copy `case` without the credentials it carries."""
+        headers = case.headers.copy()
+        # Auth providers may set a plain dictionary, where the key keeps the casing they wrote.
+        for key in list(headers):
+            if key.lower() == "authorization":
+                del headers[key]
+        return case.derive(headers=headers)
+
+    def transport_kwargs_without_credentials(
+        self, operation: APIOperation, kwargs: Mapping[str, Any] | None
+    ) -> dict[str, Any]:
+        """Copy the run's transport settings without the credentials they carry."""
+        stripped = dict(kwargs or {})
+        stripped["headers"] = {
+            key: value for key, value in (stripped.get("headers") or {}).items() if key.lower() != "authorization"
+        }
+        # A session can hold credentials in its auth or its headers.
+        stripped.pop("session", None)
+        stripped.pop("auth", None)
+        return stripped
+
     @abstractmethod
     def apply_auth(self, case: Case, context: AuthContext) -> bool:
         """Apply spec-specific authentication to `case`; return whether any was applied."""

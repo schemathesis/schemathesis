@@ -28,8 +28,16 @@ OK
       "name": "u1"
     }`
 
+OK (without credentials)
+
+    `{
+      "name": "u1"
+    }`
+
 Reproduce with:
 
+    <PLACEHOLDER>
+    # without credentials
     <PLACEHOLDER>
 
     st replay <PLACEHOLDER>

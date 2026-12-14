@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.curl import get_excluded_headers
-from schemathesis.core.failures import CustomFailure, Failure, LabeledResponse, labeled_command
+from schemathesis.core.failures import Failure, LabeledResponse, labeled_command
 from schemathesis.core.media_types import is_json
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.timing import Instant
@@ -429,8 +429,7 @@ def _sent_case_ids(failures: list[Failure]) -> list[str]:
     """Requests the failing checks sent, oldest first."""
     sent: list[str] = []
     for failure in failures:
-        if isinstance(failure, CustomFailure):
-            sent.extend(case_id for case_id in failure.sent_case_ids if case_id not in sent)
+        sent.extend(case_id for case_id in failure.sent_case_ids if case_id not in sent)
     return sent
 
 

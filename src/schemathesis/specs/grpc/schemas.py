@@ -418,32 +418,15 @@ class GrpcSchema(BaseSchema):
             return True
         label = case.operation.label
         if AUTH_METADATA not in response.request.headers:
-            # Replaying a crash checks the probe itself, sent without the credentials of the call it came from.
-            parent = ctx.internals.find_parent(case_id=case.id)
-            if parent is None or parent.operation.label != label or not _sent_credentials(ctx, parent):
-                return True
-            raise _ignored_auth(label, case.id)
+            return True
         enforced = ctx.auth_enforced_operations
         # Enforcement is a property of the method, so one confirmation per run is enough.
         if enforced is not None and label in enforced:
             return None
-        headers = case.headers.copy()
-        # Auth providers may set a plain dictionary, where the key keeps the casing they wrote.
-        for key in list(headers):
-            if key.lower() == AUTH_METADATA:
-                del headers[key]
-        probe = case.derive(headers=headers)
-        kwargs = dict(ctx.internals.transport_kwargs or {})
-        kwargs["headers"] = {
-            key: value for key, value in (kwargs.get("headers") or {}).items() if key.lower() != AUTH_METADATA
-        }
-        # A session passed in by the caller can hold credentials in its auth or its headers.
-        kwargs.pop("session", None)
-        kwargs.pop("auth", None)
-        probe_response = ctx.internals.send_probe(case, probe, kwargs)
+        probe_response = ctx.send(case, auth=None, label="without credentials")
         # Without declared security, other errors may come from the anonymous caller's data, not from ignored auth.
         if probe_response.status_code == OK:
-            raise _ignored_auth(label, probe.id)
+            raise _ignored_auth(label, ctx.internals.sent[-1].case.id)
         if enforced is not None:
             enforced.add(label)
         return None
@@ -812,11 +795,6 @@ def _undeclared_fields(
             )
             undeclared.extend(_undeclared_fields(operation, unpacked, root, what, prefix))
     return undeclared
-
-
-def _sent_credentials(ctx: CheckContext, case: Case) -> bool:
-    response = ctx.internals.find_response(case_id=case.id)
-    return response is not None and AUTH_METADATA in response.request.headers
 
 
 def _ignored_auth(label: str, case_id: str) -> IgnoredAuth:
