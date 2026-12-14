@@ -435,10 +435,9 @@ def _write_array(
             is_namespace_specified = True
             _write_namespace(buffer, options)
         buffer.write(">")
-    # In Open API `items` value should be an object and not an array
-    if schema:
-        items = schema.get("items", {})
-    else:
+    # Positional or boolean `items` carry no XML hints, so items are written under the inferred tag
+    items = (schema or {}).get("items", {})
+    if not isinstance(items, dict):
         items = {}
     items_resolver = resolver
     if "$ref" in items:

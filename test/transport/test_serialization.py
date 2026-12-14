@@ -2927,6 +2927,8 @@ def _with_child(child):
 @pytest.mark.parametrize(
     ("schema", "components", "version", "body", "expected"),
     [
+        ({"type": "array", "items": [{}]}, {}, "2.0", [1, "a"], b"<data>1</data><data>a</data>"),
+        ({"type": "array", "items": True}, {}, "3.1.0", [1, "a"], b"<data>1</data><data>a</data>"),
         (
             {"$ref": "#/components/schemas/Item"},
             {
@@ -3442,6 +3444,8 @@ def _with_child(child):
         ),
     ],
     ids=[
+        "positional-array-items",
+        "boolean-array-items",
         "reference-alias-chain-root",
         "reference-alias-chain-property",
         "reference-alias-chain-array-items",
