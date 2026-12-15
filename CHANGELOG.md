@@ -2,6 +2,10 @@
 
 ## [Unreleased](https://github.com/schemathesis/schemathesis/compare/v4.36.1...HEAD) - TBD
 
+### :bug: Fixed
+
+- Internal error on Server-Sent Events responses with urllib3 older than 2.2.
+
 ## [4.36.1](https://github.com/schemathesis/schemathesis/compare/v4.36.0...v4.36.1) - 2026-12-14
 
 ### :rocket: Added

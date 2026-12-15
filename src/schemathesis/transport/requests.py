@@ -378,8 +378,13 @@ def _read_body(response: requests.Response, timeout: float | int, sanitization: 
 
 def _iter_event_stream(response: requests.Response) -> Iterator[bytes]:
     # Yield bytes as they arrive; `iter_content` waits to fill a chunk or, without a chunk size, for the stream end.
+    raw = response.raw
     try:
-        while chunk := response.raw.read1(EVENT_STREAM_CHUNK_SIZE, decode_content=True):
+        # urllib3 before 2.2 has no `read1`; its `stream` yields each chunk of a chunked body as it arrives.
+        if not hasattr(raw, "read1"):
+            yield from raw.stream(EVENT_STREAM_CHUNK_SIZE, decode_content=True)
+            return
+        while chunk := raw.read1(EVENT_STREAM_CHUNK_SIZE, decode_content=True):
             yield chunk
     except ReadTimeoutError as exc:
         raise TimeoutError from exc
