@@ -85,6 +85,7 @@ from schemathesis.specs.openapi.utils import (
     parameter_types,
     reads_as_null,
     sent_text_is_valid,
+    sibling_template_declares,
     wire_items_are_valid,
 )
 from schemathesis.transport.prepare import prepare_path, replaces_body
@@ -1496,6 +1497,11 @@ def unsupported_method(ctx: CheckContext, response: Response, case: Case) -> boo
                 return None
             # Rate limiters usually run as middleware ahead of routing and throttle every method alike.
             if response.status_code == 429:
+                return None
+            # Routers that check path parameters after routing hand the request to the sibling, which rejects it.
+            if 400 <= response.status_code < 500 and sibling_template_declares(
+                case.operation, case.formatted_path, case.method
+            ):
                 return None
             raise UnsupportedMethodResponse(
                 operation=case.operation.label,

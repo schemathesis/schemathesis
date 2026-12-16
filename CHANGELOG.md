@@ -2,6 +2,10 @@
 
 ## [Unreleased](https://github.com/schemathesis/schemathesis/compare/v4.36.2...HEAD) - TBD
 
+### :bug: Fixed
+
+- False positive `unsupported_method` when a templated path with a typed parameter declares the method.
+
 ## [4.36.2](https://github.com/schemathesis/schemathesis/compare/v4.36.1...v4.36.2) - 2026-12-16
 
 ### :bug: Fixed
