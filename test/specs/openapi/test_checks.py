@@ -6226,6 +6226,42 @@ def test_unsupported_method_auth_before_routing(ctx, response_factory, secured, 
             unsupported_method(check_context(), response, case)
 
 
+@pytest.mark.parametrize(
+    ("sibling_methods", "status_code", "should_raise"),
+    [(["get", "patch"], 422, False), (["get"], 422, True), (["get", "patch"], 200, True)],
+    ids=["sibling-declares-method", "sibling-lacks-method", "sibling-declares-method-success"],
+)
+def test_unsupported_method_routed_to_templated_sibling_with_typed_parameter(
+    ctx, response_factory, sibling_methods, status_code, should_raise
+):
+    # Routers that validate path parameters after routing send `PATCH /items/headers` to `PATCH /items/{uid}`.
+    uid = ctx.openapi.parameter("path", "uid", {"type": "integer"})
+    schema = ctx.openapi.load_schema(
+        {
+            "/items/headers": {"get": {}},
+            "/items/{uid}": {method: {"parameters": [uid]} for method in sibling_methods},
+        }
+    )
+    case = schema["/items/headers"]["GET"].Case(
+        method="PATCH",
+        _meta=CaseMetadata(
+            generation=GenerationInfo(time=0.1, mode=GenerationMode.NEGATIVE),
+            components={},
+            phase=PhaseInfo.coverage(
+                scenario=CoverageScenario.UNSPECIFIED_HTTP_METHOD, description="Unspecified HTTP method: PATCH"
+            ),
+        ),
+    )
+    response = response_factory.requests(status_code=status_code, method="PATCH")
+    if should_raise:
+        with pytest.raises(
+            UnsupportedMethodResponse, match=re.escape(f"Unsupported method PATCH returned {status_code}")
+        ):
+            unsupported_method(check_context(), response, case)
+    else:
+        assert unsupported_method(check_context(), response, case) is None
+
+
 def _token_endpoint_paths():
     return {
         "/token": {"post": {"responses": {"200": {"description": "OK"}, "400": {"description": "Bad"}}}},

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
@@ -30,7 +30,7 @@ from schemathesis.core.parameters import ParameterLocation
 from schemathesis.specs.openapi.serialization import COLLECTION_FORMAT_DELIMITERS
 
 if TYPE_CHECKING:
-    from schemathesis.schemas import APIOperation
+    from schemathesis.schemas import APIOperation, APIOperationMap
 
 _NUMERIC_PREFIX = re.compile(r"\d+(?:\.\d+)*")
 _PATH_PARAMETER = re.compile(r"\{([^{}]+)\}")
@@ -189,15 +189,7 @@ def declared_methods(operation: APIOperation, sent_path: str) -> set[str]:
     """Lowercase methods the schema routes to the sent URL, including through templated sibling paths."""
     schema = operation.schema
     methods = {method.lower() for method in schema[operation.path]}
-    for template in schema.path_templates:
-        if template.path == operation.path:
-            continue
-        match = template.pattern.fullmatch(sent_path)
-        if match is None:
-            continue
-        # Routers decode path segments before handing them to the handler.
-        values = {name: unquote(value) for name, value in zip(template.names, match.groups(), strict=True)}
-        path_item = schema[template.path]
+    for path_item, values in _matching_sibling_templates(operation, sent_path):
         for method in path_item:
             if method.lower() in methods:
                 continue
@@ -208,6 +200,30 @@ def declared_methods(operation: APIOperation, sent_path: str) -> set[str]:
             if _segments_fit_parameters(sibling, values):
                 methods.add(method.lower())
     return methods
+
+
+def sibling_template_declares(operation: APIOperation, sent_path: str, method: str) -> bool:
+    """Whether a templated sibling path matching the sent URL declares the method, whatever its parameter schemas."""
+    return any(
+        method.lower() == declared.lower()
+        for path_item, _ in _matching_sibling_templates(operation, sent_path)
+        for declared in path_item
+    )
+
+
+def _matching_sibling_templates(
+    operation: APIOperation, sent_path: str
+) -> Iterator[tuple[APIOperationMap, dict[str, str]]]:
+    schema = operation.schema
+    for template in schema.path_templates:
+        if template.path == operation.path:
+            continue
+        match = template.pattern.fullmatch(sent_path)
+        if match is None:
+            continue
+        # Routers decode path segments before handing them to the handler.
+        values = {name: unquote(value) for name, value in zip(template.names, match.groups(), strict=True)}
+        yield schema[template.path], values
 
 
 def _segments_fit_parameters(operation: APIOperation, values: dict[str, str]) -> bool:
