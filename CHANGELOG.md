@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased](https://github.com/schemathesis/schemathesis/compare/v4.36.1...HEAD) - TBD
+## [Unreleased](https://github.com/schemathesis/schemathesis/compare/v4.36.2...HEAD) - TBD
+
+## [4.36.2](https://github.com/schemathesis/schemathesis/compare/v4.36.1...v4.36.2) - 2026-12-16
 
 ### :bug: Fixed
 
