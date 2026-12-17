@@ -5,6 +5,7 @@
 ### :bug: Fixed
 
 - False positive `unsupported_method` when a templated path with a typed parameter declares the method.
+- Internal error during link inference on response strings or `Location` headers like `http://[`.
 
 ## [4.36.2](https://github.com/schemathesis/schemathesis/compare/v4.36.1...v4.36.2) - 2026-12-16
 

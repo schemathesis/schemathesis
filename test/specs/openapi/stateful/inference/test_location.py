@@ -986,7 +986,9 @@ def test_location_link_inferred_for_referenced_media_type(ctx, version, content,
     assert (inference.inferred, inference.total) == (1, 1)
 
 
-@pytest.mark.parametrize("location", ["", "/orders/123"], ids=["empty", "no-matching-operation"])
+@pytest.mark.parametrize(
+    "location", ["", "/orders/123", "http://["], ids=["empty", "no-matching-operation", "invalid-url"]
+)
 def test_inject_links_skips_unusable_location(ctx, location):
     schema = ctx.openapi.load_schema(
         {
@@ -1001,6 +1003,7 @@ def test_inject_links_skips_unusable_location(ctx, location):
         },
         version="3.1.0",
     )
+    schema.config.base_url = "http://127.0.0.1:8080"
     inferencer = LinkInferencer.from_schema(schema)
     operation = schema["/users"]["post"]
 
