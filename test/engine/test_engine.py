@@ -2363,6 +2363,7 @@ TEAM_ID = 982451653
         ('{"url": "/teams/982451653"}', 404, "application/json", False),
         ('{"url": "/teams/982451653"', 200, "application/json", False),
         ('{"url": "/teams/982451653"}', 200, "application.json", False),
+        ('{"next": "http://[", "url": "/teams/982451653"}', 200, "application/json", True),
     ],
     ids=[
         "absolute-same-origin",
@@ -2373,6 +2374,7 @@ TEAM_ID = 982451653
         "error-status",
         "invalid-json",
         "malformed-content-type",
+        "invalid-url-next-to-link",
     ],
 )
 def test_links_inferred_from_urls_in_response_bodies(ctx, body, status_code, content_type, expected):

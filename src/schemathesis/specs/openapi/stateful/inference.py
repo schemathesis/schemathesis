@@ -179,7 +179,11 @@ class LinkInferencer:
                 # Can't validate absolute URLs without base_url
                 return None
 
-            parsed = urlsplit(location)
+            try:
+                parsed = urlsplit(location)
+            except ValueError:
+                # Unbalanced brackets in the host, e.g. `http://[`
+                return None
             base_parsed = urlsplit(self._base_url)
 
             if parsed.scheme != base_parsed.scheme or parsed.netloc != base_parsed.netloc:

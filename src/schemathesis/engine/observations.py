@@ -131,7 +131,11 @@ def _same_origin_path(value: str, origin: tuple[str, str]) -> str | None:
     if value.startswith("/") and not value.startswith("//"):
         return urlsplit(value).path
     if value.startswith(("http://", "https://")):
-        parsed = urlsplit(value)
+        try:
+            parsed = urlsplit(value)
+        except ValueError:
+            # Unbalanced brackets in the host, e.g. `http://[`
+            return None
         if (parsed.scheme, parsed.netloc) == origin:
             return parsed.path
     return None
