@@ -32,7 +32,7 @@ jobs:
         working-directory: "./examples/booking"
 
       # Runs positive Schemathesis tests
-      - uses: schemathesis/action@b0cacf86f25caaa79ac110cc2077afd70fdd67ff # v3.1.0
+      - uses: schemathesis/action@0ae0aafe768ff69cb62fe19d470761981d651466 # v3.2.0
         continue-on-error: true
         with:
           # A local API schema location
