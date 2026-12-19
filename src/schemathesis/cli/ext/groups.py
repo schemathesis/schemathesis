@@ -9,7 +9,8 @@ from typing import Any
 
 import click
 
-from schemathesis.cli.constants import ExitCode
+from schemathesis.cli.constants import REMOVED_RUN_OPTIONS, ExitCode
+from schemathesis.core.errors import MIGRATION_GUIDE_URL
 
 GROUPS: dict[str, OptionGroup] = {}
 SUBCOMMAND_ARGUMENTS_KEY = "schemathesis.subcommand_arguments"
@@ -135,6 +136,13 @@ class StyledGroup(click.Group):
             # Ctrl-C outside a test run, e.g. while loading hooks or configuration.
             ctx.exit(ExitCode.INTERRUPTED)
         except click.NoSuchOption as exc:
+            hint = REMOVED_RUN_OPTIONS.get(exc.option_name)
+            if hint is not None and exc.ctx is not None and exc.ctx.info_name == "run":
+                raise click.UsageError(
+                    f"Schemathesis 4 removed the '{exc.option_name}' option. {hint}\n\n"
+                    f"See the migration guide: {MIGRATION_GUIDE_URL}",
+                    ctx=exc.ctx,
+                ) from None
             option = self._find_own_option(exc.option_name)
             if option is None or exc.ctx is None or exc.ctx.parent is not ctx:
                 raise

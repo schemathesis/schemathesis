@@ -2,6 +2,10 @@
 
 ## [Unreleased](https://github.com/schemathesis/schemathesis/compare/v4.36.4...HEAD) - TBD
 
+### :bug: Fixed
+
+- Errors for removed Schemathesis 3 CLI options and Python functions not naming their replacement.
+
 ## [4.36.4](https://github.com/schemathesis/schemathesis/compare/v4.36.3...v4.36.4) - 2026-12-19
 
 ### :bug: Fixed

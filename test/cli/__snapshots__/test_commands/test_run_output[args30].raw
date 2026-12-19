@@ -1,0 +1,9 @@
+Exit code: 2
+---
+Stdout:
+Usage: schemathesis run [OPTIONS] LOCATION
+Try 'schemathesis run --help' for help.
+
+Error: Schemathesis 4 removed the '--show-trace' option. Error reports always include stack traces.
+
+See the migration guide: https://schemathesis.readthedocs.io/en/stable/migration/

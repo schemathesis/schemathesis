@@ -1,0 +1,9 @@
+Exit code: 2
+---
+Stdout:
+Usage: schemathesis run [OPTIONS] LOCATION
+Try 'schemathesis run --help' for help.
+
+Error: Schemathesis 4 removed the '--stateful' option. Stateful testing runs by default; '--phases' selects the phases to run.
+
+See the migration guide: https://schemathesis.readthedocs.io/en/stable/migration/
