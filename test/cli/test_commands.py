@@ -93,6 +93,12 @@ def test_run_as_module(testdir):
         (SIMPLE_PATH, "--url=http://127.0.0.1:99999"),
         (SIMPLE_PATH, "--origin=http://127.0.0.1:abc"),
         ("grpc://127.0.0.1:abc",),
+        ("http://127.0.0.1", "--base-url=http://127.0.0.1"),
+        ("http://127.0.0.1", "-b", "http://127.0.0.1"),
+        ("http://127.0.0.1", "--hypothesis-max-examples=5"),
+        ("http://127.0.0.1", "--stateful=links"),
+        ("http://127.0.0.1", "--show-trace"),
+        ("http://127.0.0.1", "--max-example=5"),
     ],
 )
 def test_run_output(cli, args, snapshot_cli):

@@ -4,6 +4,10 @@ import sys
 from importlib import metadata
 from pathlib import Path
 
+import pytest
+
+import schemathesis
+
 SRC = str(Path(__file__).parent.parent / "src")
 
 
@@ -55,3 +59,23 @@ def test_openapi_checks_registered_without_cli():
         "assert 'status_code_conformance' in {check.__name__ for check in CHECKS.get_all()}\n"
     )
     subprocess.run([sys.executable, "-c", code], check=True, env={**os.environ, "PYTHONPATH": SRC})
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("from_uri", "Use `schemathesis.openapi.from_url` instead"),
+        ("from_pytest_fixture", "Use `schemathesis.pytest.from_fixture` instead"),
+        ("DataGenerationMethod", "Use `schemathesis.GenerationMode` instead"),
+        ("from_aiohttp", "It has no replacement"),
+    ],
+    ids=["moved-loader", "pytest-loader", "renamed", "no-replacement"],
+)
+def test_removed_v3_attribute_names_replacement(name, message):
+    with pytest.raises(AttributeError, match=rf"Schemathesis 4 removed `schemathesis\.{name}`\. {message}"):
+        getattr(schemathesis, name)
+
+
+def test_unknown_attribute_error_unchanged():
+    with pytest.raises(AttributeError, match=r"^module 'schemathesis' has no attribute 'unknown'$"):
+        schemathesis.unknown  # noqa: B018
