@@ -48,6 +48,7 @@ nav:
       - explanations/examples.md
       - explanations/stateful.md
       - Pytest Integration: explanations/pytest.md
+      - Schemathesis Next to Other API Tools: explanations/comparison.md
 
   - Reference:
       - reference/python.md

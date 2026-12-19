@@ -68,6 +68,7 @@ Schemathesis automatically generates property-based tests from OpenAPI and Graph
      - [:octicons-arrow-right-24: Data Generation](explanations/data-generation.md)
      - [:octicons-arrow-right-24: Example Testing](explanations/examples.md)
      - [:octicons-arrow-right-24: Stateful Testing](explanations/stateful.md)
+     - [:octicons-arrow-right-24: Schemathesis Next to Other API Tools](explanations/comparison.md)
 
 -   :material-file-document-outline:{ .lg .middle style="color: #FF9800" } __Need technical details?__
 
