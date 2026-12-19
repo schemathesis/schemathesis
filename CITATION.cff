@@ -6,17 +6,20 @@ authors:
     orcid: "https://orcid.org/0000-0002-8646-8362"
   - family-names: "Dygalo"
     given-names: "Dmitry"
+    orcid: "https://orcid.org/0009-0007-0712-6078"
 title: "Schemathesis"
 url: "https://github.com/schemathesis/schemathesis"
 preferred-citation:
-  type: article
+  type: conference-paper
   authors:
     - family-names: "Hatfield-Dodds"
       given-names: "Zac"
       orcid: "https://orcid.org/0000-0002-8646-8362"
     - family-names: "Dygalo"
       given-names: "Dmitry"
-  title: "Deriving Semantics-Aware Fuzzers from Web API Schemas"
-  doi: "10.48550/arXiv.2112.10328"
-  date-released: 2021-12-20
-  url: "https://arxiv.org/abs/2112.10328"
+      orcid: "https://orcid.org/0009-0007-0712-6078"
+  title: "Schemathesis 4: Multi-Phase Property-Based Testing"
+  doi: "10.1145/3786155.3795697"
+  year: 2026
+  conference:
+    name: "SBFT 2026"
