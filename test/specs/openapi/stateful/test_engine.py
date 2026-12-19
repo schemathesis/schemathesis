@@ -632,7 +632,7 @@ def test_inferred_link_passes_a_scalar_response_body(ctx, stop_event):
     } == {"created-user"}
 
 
-def _linked_item_app(ctx, *, links, item_id_schema, lenient=False):
+def _linked_item_app(ctx, *, links, item_id_schema, lenient=False, listed_id=1.5, query_parameters=()):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -654,7 +654,10 @@ def _linked_item_app(ctx, *, links, item_id_schema, lenient=False):
             "/items/{itemId}": {
                 "get": {
                     "operationId": "getItem",
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": item_id_schema}],
+                    "parameters": [
+                        {"name": "itemId", "in": "path", "required": True, "schema": item_id_schema},
+                        *query_parameters,
+                    ],
                     "responses": {"200": {"description": "OK"}, "400": {"description": "Bad request"}},
                 }
             },
@@ -663,7 +666,7 @@ def _linked_item_app(ctx, *, links, item_id_schema, lenient=False):
 
     @app.route("/items", methods=["GET"])
     def list_items():
-        return jsonify({"id": 1.5})
+        return jsonify({"id": listed_id})
 
     @app.route("/items/<item_id>", methods=["GET"])
     def get_item(item_id):
@@ -725,6 +728,27 @@ def test_link_value_violating_parameter_schema_is_not_negative_data(ctx, stop_ev
     schema = ctx.openapi.load_app_schema(app, config=schemathesis.Config.from_dict(config))
     result = _run_linked_item_app(stop_event, schema)
     assert _linked_item_ids(result) == {1.5}
+    assert (result.failures, result.errors) == ([], [])
+
+
+def test_integer_link_value_for_string_path_parameter_keeps_extra_query_exemption(ctx, stop_event):
+    # The integer 1 reaches the server as the valid text `1`, so only the undeclared query parameters are negative.
+    app = _linked_item_app(
+        ctx,
+        links={},
+        item_id_schema={"type": "string"},
+        lenient=True,
+        listed_id=1,
+        query_parameters=[{"name": "tag", "in": "query", "schema": {"type": "string"}}],
+    )
+    config = {
+        **LINKED_ITEM_CONFIG,
+        "checks": {"enabled": False, "negative_data_rejection": {"enabled": True}},
+        "generation": {"mode": "negative", "max-examples": 10, "database": "none"},
+    }
+    schema = ctx.openapi.load_app_schema(app, config=schemathesis.Config.from_dict(config))
+    result = _run_linked_item_app(stop_event, schema)
+    assert _linked_item_ids(result) == {1}
     assert (result.failures, result.errors) == ([], [])
 
 

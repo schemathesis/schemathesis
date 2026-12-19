@@ -18,7 +18,7 @@ from schemathesis.core.errors import (
 )
 from schemathesis.core.parameters import CONCRETE_LOCATIONS, ContainerName, ParameterLocation
 from schemathesis.core.result import Ok
-from schemathesis.core.transforms import UNRESOLVABLE
+from schemathesis.core.transforms import UNRESOLVABLE, to_wire_string
 from schemathesis.engine.link_calibration import DEFAULT_USE_PROBABILITY, LinkCalibrationState
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.case import Case
@@ -469,7 +469,10 @@ def _are_valid_parameter_values(
         except jsonschema_rs.ValidationError:
             # A schema that is invalid under its own draft cannot validate the value.
             continue
-        if not validator.is_valid(value) and not validator.is_valid(from_wire[name]):
+        if validator.is_valid(value) or validator.is_valid(from_wire[name]):
+            continue
+        # Numbers and booleans are sent as text too, so the integer `5` reaches a string parameter as `"5"`.
+        if not isinstance(value, (bool, int, float)) or not validator.is_valid(to_wire_string(value)):
             return False
     return True
 
