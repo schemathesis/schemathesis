@@ -64,7 +64,7 @@ The following options have alternatives:
 | `--hypothesis-phases` / `--hypothesis-no-phases` | See `--phases` below |
 | `--hypothesis-seed` | `--seed` |
 | `--hypothesis-suppress-health-check` | `--suppress-health-check` |
-| `--junit-xml` | `--report=junit` |
+| `--junit-xml` | `--report-junit-path` |
 | `--method` | `--include-method` / `--exclude-method` |
 | `--operation-id` | `--include-operation-id` / `--exclude-operation-id` |
 | `--pre-run` | Use the `SCHEMATHESIS_HOOKS` environment variable instead |

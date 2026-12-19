@@ -552,7 +552,7 @@ These options control the reporting and output format of test results:
 
     **Type**: `String`  
 
-    Custom path for JUnit XML report.
+    Custom path for JUnit XML report. Enables the report.
 
     ```console
     $ st run openapi.yaml --report-junit-path ./custom-junit.xml
@@ -564,7 +564,7 @@ These options control the reporting and output format of test results:
 
     **Type**: `String`  
 
-    Custom path for VCR cassette.
+    Custom path for VCR cassette. Enables the report.
 
     ```console
     $ st run openapi.yaml --report-vcr-path ./custom-vcr.yaml
@@ -576,7 +576,7 @@ These options control the reporting and output format of test results:
 
     **Type**: `String`  
 
-    Custom path for HAR file.
+    Custom path for HAR file. Enables the report.
 
     ```console
     $ st run openapi.yaml --report-har-path ./custom-har.json
@@ -588,7 +588,7 @@ These options control the reporting and output format of test results:
 
     **Type**: `String`  
 
-    Custom path for NDJSON events file. This format exports all engine events as newline-delimited JSON, useful for analysis and tooling integration. Not applicable to the pytest plugin.
+    Custom path for NDJSON events file. Enables the report. This format exports all engine events as newline-delimited JSON, useful for analysis and tooling integration. Not applicable to the pytest plugin.
 
     ```console
     $ st run openapi.yaml --report-ndjson-path ./events.ndjson
@@ -600,7 +600,7 @@ These options control the reporting and output format of test results:
 
     **Type**: `String`  
 
-    Custom path for the JSON run report. This format exports the run's verdict as a single JSON document — operation counts, phase statuses, grouped failures and errors, and warnings — so CI can read what a run was worth without scraping the terminal. Not applicable to the pytest plugin.
+    Custom path for the JSON run report. Enables the report. This format exports the run's verdict as a single JSON document — operation counts, phase statuses, grouped failures and errors, and warnings — so CI can read what a run was worth without scraping the terminal. Not applicable to the pytest plugin.
 
     ```console
     $ st run openapi.yaml --report-json-path ./report.json
@@ -612,7 +612,7 @@ These options control the reporting and output format of test results:
 
     **Type**: `String`
 
-    Custom path for a [Web Fuzzing Commons Report](https://github.com/WebFuzzing/Commons). Schemathesis exports REST findings using WFC fault codes. Checks without an upstream WFC code use Schemathesis-specific 9xx codes: 904 for invalid input accepted with a non-2xx status, 905 for unsupported-method responses without a matching WFC code, and 906 for object-level authorization bypasses. Schemathesis writes a shell script with curl commands that reproduce each reported failure next to the report, named after it (e.g. `wfc-report.sh`).
+    Custom path for a [Web Fuzzing Commons Report](https://github.com/WebFuzzing/Commons). Enables the report. Schemathesis exports REST findings using WFC fault codes. Checks without an upstream WFC code use Schemathesis-specific 9xx codes: 904 for invalid input accepted with a non-2xx status, 905 for unsupported-method responses without a matching WFC code, and 906 for object-level authorization bypasses. Schemathesis writes a shell script with curl commands that reproduce each reported failure next to the report, named after it (e.g. `wfc-report.sh`).
 
     ```console
     $ st run openapi.yaml --report-wfc-path ./wfc-report.json
@@ -624,7 +624,7 @@ These options control the reporting and output format of test results:
 
     **Type**: `String`
 
-    Custom path for a pytest file with one test per reported failure. Each test sends the recorded requests with `requests` and asserts the status codes the run observed, so it passes while the bug exists and the server holds the data the run saw, and fails once the behavior changes. Stateful failures replay the whole chain with the recorded values. The default file name, `test_schemathesis_<timestamp>.py`, matches pytest's test discovery. Sensitive values are masked unless `--output-sanitize false` is set. Not applicable to the pytest plugin.
+    Custom path for a pytest file with one test per reported failure. Enables the report. Each test sends the recorded requests with `requests` and asserts the status codes the run observed, so it passes while the bug exists and the server holds the data the run saw, and fails once the behavior changes. Stateful failures replay the whole chain with the recorded values. The default file name, `test_schemathesis_<timestamp>.py`, matches pytest's test discovery. Sensitive values are masked unless `--output-sanitize false` is set. Not applicable to the pytest plugin.
 
     ```console
     $ st run openapi.yaml --report-pytest-path ./test_regressions.py
@@ -636,7 +636,7 @@ These options control the reporting and output format of test results:
 
     **Type**: `String`
 
-    Custom path for a [GitLab security report](https://docs.gitlab.com/user/application_security/api_fuzzing/). Each failing check on an operation becomes one vulnerability in the merge request widget and the Vulnerability Report (GitLab Ultimate).
+    Custom path for a [GitLab security report](https://docs.gitlab.com/user/application_security/api_fuzzing/). Enables the report. Each failing check on an operation becomes one vulnerability in the merge request widget and the Vulnerability Report (GitLab Ultimate).
 
     Each vulnerability shows a curl command that reproduces it and links a HAR file with the full exchange. Schemathesis writes the HAR files next to the report, into a directory named after it: `gl-api-fuzzing-report/` for `gl-api-fuzzing-report.json`, `<name>.assets/` for a path without an extension. The report links them when `CI_JOB_URL` and `CI_PROJECT_DIR` are set, as they are in GitLab CI jobs.
 
@@ -652,7 +652,7 @@ These options control the reporting and output format of test results:
 
     **Type**: `String (directory path)`  
 
-    Directory for Allure result files. Requires the `allure` extra (`pip install schemathesis[allure]`). See the [Allure Integration guide](../guides/allure.md).
+    Directory for Allure result files. Enables the report. Requires the `allure` extra (`pip install schemathesis[allure]`). See the [Allure Integration guide](../guides/allure.md).
 
     ```console
     $ st run openapi.yaml --report-allure-path ./allure-results
@@ -664,7 +664,7 @@ These options control the reporting and output format of test results:
 
     **Type**: `String (directory path)`  
 
-    Directory for the HTML report: an `index.html` page with the verdict, warnings, failures with commands to reproduce them, and the run's settings. The page works offline: store it as a CI artifact and open it from the file system.
+    Directory for the HTML report, which it enables: an `index.html` page with the verdict, warnings, failures with commands to reproduce them, and the run's settings. The page works offline: store it as a CI artifact and open it from the file system.
 
     ```console
     $ st run openapi.yaml --report-html-path ./html-report
