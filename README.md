@@ -74,6 +74,7 @@ Schemathesis sends real requests that create, change and delete data. Point it a
 - 📊 **Reports** - an [offline HTML page](https://schemathesis.readthedocs.io/en/stable/guides/html-report/) with every failure and a command to reproduce it, plus [JUnit, NDJSON, JSON, VCR, HAR](https://schemathesis.readthedocs.io/en/stable/reference/configuration/#reporting), and [Allure](https://schemathesis.readthedocs.io/en/stable/guides/allure/).
 - 🎯 **Schema coverage** - [keyword-level coverage report](https://schemathesis.readthedocs.io/en/stable/guides/coverage/) showing which constraints your tests exercised.
 - 🔁 **Replay & baseline** - [re-run past failures](https://schemathesis.readthedocs.io/en/stable/guides/crash-reproduction/) and [fail CI only on new ones](https://schemathesis.readthedocs.io/en/stable/guides/baseline/).
+- 📚 **Research** - described at ICSE 2022 and SBFT 2026, compared with six other fuzzers in TOSEM 2023 ([papers](https://schemathesis.readthedocs.io/en/stable/resources/#papers)).
 
 ## Installation & Usage
 

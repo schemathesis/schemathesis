@@ -27,6 +27,18 @@ This page collects articles, papers, videos, tutorials, and integrations about S
 
 ## Papers
 
+- [Schemathesis 4: Multi-Phase Property-Based Testing](https://doi.org/10.1145/3786155.3795697) by **@Zac-HD** and **@Stranger6667**
+
+    - **Description**: Tool paper on the Schemathesis 4 test phases. Presented at SBFT 2026. Cite this paper when you use Schemathesis in research.
+
+    - **Date**: 12 Apr 2026
+
+- [Open Problems in Fuzzing RESTful APIs: A Comparison of Tools](https://doi.org/10.1145/3597205) by Man Zhang and Andrea Arcuri
+
+    - **Description**: Compares seven fuzzers, including Schemathesis, by line coverage on 19 REST APIs. In black-box mode, EvoMaster had the highest average coverage (56.8%), followed by Schemathesis (54.5%). Published in ACM TOSEM.
+
+    - **Date**: 30 Sep 2023
+
 - [Testing RESTFul APIs: A Survey](https://dl.acm.org/doi/10.1145/3617175) by Golmohammadi, et al.
 
     - **Description**: Academic review of state-of-the-art API testing tools including Schemathesis.
