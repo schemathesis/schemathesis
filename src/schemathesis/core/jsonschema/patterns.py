@@ -503,9 +503,41 @@ def compile_ecma_pattern(pattern: str) -> re.Pattern[str] | None:
     # `re.ASCII`: the validator's engine expands `\d`, `\w` and `\b` over ASCII, Python over the whole
     # of Unicode, so the default reading draws values the schema rejects. `\s` follows neither reading.
     try:
-        return re.compile(anchor_end_of_string(pattern), re.ASCII)
+        return re.compile(anchor_end_of_string(_rewrite_empty_classes(pattern)), re.ASCII)
     except (re.error, ValueError):
         return None
+
+
+def _rewrite_empty_classes(pattern: str) -> str:
+    """`pattern` with ECMA `[]`, which matches no character, and `[^]`, which matches any, written for Python."""
+    # Python reads a `]` right after `[` or `[^` as a member of the class.
+    if "[]" not in pattern and "[^]" not in pattern:
+        return pattern
+    out: list[str] = []
+    in_class = False
+    i = 0
+    n = len(pattern)
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\":
+            out.append(pattern[i : i + 2])
+            i += 2
+            continue
+        if in_class:
+            in_class = ch != "]"
+        elif pattern.startswith("[]", i):
+            out.append(r"[^\s\S]")
+            i += 2
+            continue
+        elif pattern.startswith("[^]", i):
+            out.append(r"[\s\S]")
+            i += 3
+            continue
+        elif ch == "[":
+            in_class = True
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 @lru_cache(maxsize=256)

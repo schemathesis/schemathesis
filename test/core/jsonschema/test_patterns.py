@@ -687,22 +687,26 @@ def test_translation_agrees_with_the_validator(pattern, matching, rejected):
         assert not validator.is_valid(value), value
 
 
-_END_ANCHOR_AGREEMENT = [
+_COMPILED_AGREEMENT = [
     (r"^a$", ("a",), ("a\n",)),
     (r"(?m)^a$", ("a", "a\nb"), ("ab",)),
     (r"\\$", ("\\",), ("\\\n",)),
     (r"\$", ("$",), ("a",)),
     (r"[$]", ("$",), ("a",)),
     (r"[^$]", ("a",), ("$",)),
-    (r"^[^]$]+$", ("ab",), ("a$", "a]")),
-    (r"^[]$]+$", ("]$",), ("a", "]\n")),
+    # `[]` matches nothing and `[^]` matches any character.
+    (r"^[^]$]+$", (), ("ab", "a$", "a]")),
+    (r"^[]$]+$", (), ("]$", "a", "]\n")),
+    (r"^[^]a]$", ("xa]",), ("a", "a]")),
+    (r"^\[]$", ("[]",), ("a",)),
+    (r"^[\]][]?$", ("]",), ("a", "]]")),
 ]
 
 
 @pytest.mark.parametrize(
-    ("pattern", "matching", "rejected"), _END_ANCHOR_AGREEMENT, ids=[item[0] for item in _END_ANCHOR_AGREEMENT]
+    ("pattern", "matching", "rejected"), _COMPILED_AGREEMENT, ids=[item[0] for item in _COMPILED_AGREEMENT]
 )
-def test_end_anchor_agrees_with_the_validator(pattern, matching, rejected):
+def test_compiled_pattern_agrees_with_the_validator(pattern, matching, rejected):
     compiled = compile_ecma_pattern(pattern)
     assert compiled is not None
     validator = jsonschema_rs.validator_for({"type": "string", "pattern": pattern}, pattern_options=FANCY_REGEX_OPTIONS)
@@ -1163,8 +1167,6 @@ def test_matches_every_string(pattern, expected):
     ("pattern", "expected"),
     [
         ("^[a-z]+$", True),
-        # Surrogate code points, which the validator's regex engine refuses.
-        ("[\\uD800-\\uDBFF]", False),
         # An incomplete quantifier, valid in Python and not in ECMA 262.
         ("[A-Z]{,3}", False),
     ],

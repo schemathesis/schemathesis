@@ -1862,10 +1862,9 @@ def test_canonical_meta_invalid_schema_is_reported(schema, keyword):
         _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
 
 
-# Real-world patterns the validator rejects: `\w` as a range bound, a lone surrogate range, `{,2}` and `\Z`.
+# Real-world patterns the validator rejects: `\w` as a range bound, `{,2}` and `\Z`.
 UNCOMPILABLE_PATTERNS = [
     r"^[\w-.+]+@[\w-.+]+$",
-    r"[ -퟿-�\uD800\uDBFF-\uDC00\uDFFF\t]*",
     r"^(?:[a-z]{,2})$",
     r"\A[A-F0-9]{12}\Z",
 ]

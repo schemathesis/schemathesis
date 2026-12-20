@@ -206,8 +206,8 @@ def test_response_schema_is_not_mutated(cli, ctx, snapshot_cli):
 
 
 @pytest.mark.snapshot(replace_invalid_component=True)
-def test_unicode_surrogate_patterns_are_dropped_with_warning(cli, ctx, snapshot_cli):
-    # Surrogate code points are invalid in regex engines.
+def test_unicode_surrogate_patterns_match_nothing(cli, ctx, snapshot_cli):
+    # Surrogate escapes match no character a JSON string holds.
     query_pattern = "([\\u0020-\\uD7FF\\uE000-\\uFFFD\\uD800\\uDBFF-\\uDC00\\uDFFF\\t\\r\\n]){0,255}"
     body_pattern = "[\\uD800-\\uDBFF]"
 
