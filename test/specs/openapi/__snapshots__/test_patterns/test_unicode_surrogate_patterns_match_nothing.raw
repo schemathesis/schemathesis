@@ -39,18 +39,6 @@ Reproduce with:
 
     st replay <PLACEHOLDER>
 
-=================================== WARNINGS ===================================
-
-Unsupported regex patterns: 2 operations with regex patterns Schemathesis cannot use as written
-
-  - GET /test
-    Dropped `([\u0020-\uD7FF\uE000-\uFFFD\uD800\uDBFF-\uDC00\uDFFF\t\r\n]){0,255}` - generated values may not match it
-
-  - POST /test
-    Dropped `[\uD800-\uDBFF]` - generated values may not match it
-
-💡 Provide examples for these operations, or narrow the pattern
-
 =================================== SUMMARY ====================================
 
 API Operations:
@@ -68,12 +56,9 @@ Failures:
 
 For more information, run `st explain ST201`.
 
-Warnings:
-  ⚠️ Unsupported regex patterns: 2 operations had unusable regex patterns
-
 Test cases:
   N generated, N found N unique failures
 
 Seed: 42
 
-======================== 1 failure, 1 warning in 1.00s =========================
+============================== 1 failure in 1.00s ==============================

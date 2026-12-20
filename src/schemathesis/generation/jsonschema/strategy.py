@@ -1974,7 +1974,13 @@ def _from_pattern(compiled: re.Pattern[str], ctx: StrategyContext) -> SearchStra
         pass
     # The alphabet excludes every character a class in the pattern lists. The schema is more important than the
     # alphabet, so generate without it; later steps report values they cannot send.
-    return st.from_regex(wider).filter(compiled.search)
+    strategy = st.from_regex(wider)
+    try:
+        strategy.validate()
+    except InvalidArgument:
+        # Every match needs a character nothing can be, such as `[]` or a surrogate escape, so no string matches.
+        return st.nothing()
+    return unwrap_strategies(strategy).filter(compiled.search)  # type: ignore[no-untyped-call]
 
 
 def _from_one_pattern(
