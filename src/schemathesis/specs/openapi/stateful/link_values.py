@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from schemathesis.core import NOT_SET
 from schemathesis.core.parameters import CONTAINER_TO_LOCATION, ContainerName, ParameterLocation
 from schemathesis.core.result import Ok
-from schemathesis.core.transforms import UNRESOLVABLE
+from schemathesis.core.transforms import UNRESOLVABLE, content_key
 from schemathesis.generation.stateful.state_machine import BASE_EXPLORATION_RATE
 from schemathesis.specs.openapi.expressions import MultiMatch
 
@@ -93,8 +93,13 @@ def _choose_match_index(transition: Transition, random: Random) -> int:
     extracted = [param for container in transition.parameters.values() for param in container.values()]
     if transition.request_body is not None:
         extracted.append(transition.request_body)
-    matches = count_matches([param.value.ok() for param in extracted if isinstance(param.value, Ok)])
-    return random.randrange(matches) if matches > 1 else 0
+    values = [param.value.ok() for param in extracted if isinstance(param.value, Ok)]
+    matches = count_matches(values)
+    if matches <= 1:
+        return 0
+    # Ranked by content, so a list returned in a different order still gives a fixed seed the same item
+    ranked = sorted(range(matches), key=lambda index: content_key(select_match(values, index)))
+    return ranked[random.randrange(matches)]
 
 
 def _linked_request_body(transition: Transition, index: int) -> Any:

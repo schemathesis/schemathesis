@@ -69,6 +69,19 @@ def query_value_as_sent(value: object) -> object:
     return value
 
 
+def content_key(value: object) -> str:
+    """Text that orders values by content; values that are not JSON compare as `null`."""
+    try:
+        return jsonschema_rs.canonical.json.to_string(value)
+    except (TypeError, ValueError):
+        return json.dumps(value, sort_keys=True, default=lambda _: None)
+
+
+def in_content_order(values: Iterable[Any]) -> list[Any]:
+    """`values` sorted by content, so a server listing a collection in a different order each time reads the same."""
+    return sorted(values, key=content_key)
+
+
 def whole_float_as_integer(value: object) -> object:
     """`2.0` as `2`: JSON reads both as one integer, but as text, e.g. in a path or query, they differ."""
     if isinstance(value, float) and value.is_integer():

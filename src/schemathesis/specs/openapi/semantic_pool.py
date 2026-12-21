@@ -11,6 +11,7 @@ from typing import Any, NamedTuple
 
 from schemathesis.core.jsonschema import get_type, resolve_with_root_bundle
 from schemathesis.core.jsonschema.types import JsonSchemaObject
+from schemathesis.core.transforms import in_content_order
 from schemathesis.specs.openapi.formats import HEADER_FORMAT
 from schemathesis.specs.openapi.headers import KNOWN_HEADER_FORMATS
 from schemathesis.specs.openapi.stateful.dependencies.naming import normalize_for_matching, to_singular
@@ -396,7 +397,7 @@ def _walk_ingestion(
                 element_name = to_singular(name)
             else:
                 return
-            for element in body[:MAX_ARRAY_ITEMS]:
+            for element in in_content_order(body)[:MAX_ARRAY_ITEMS]:
                 yield from _walk_ingestion(
                     items,
                     element,
@@ -458,7 +459,7 @@ def _walk_ingestion_schemaless(
     if isinstance(body, list):
         # Items are unnamed, so a list of scalars borrows its collection's name in the singular.
         element_name = to_singular(name) if name is not None else None
-        for element in body[:MAX_ARRAY_ITEMS]:
+        for element in in_content_order(body)[:MAX_ARRAY_ITEMS]:
             budget.nodes_left -= 1
             if budget.nodes_left < 0:
                 return
