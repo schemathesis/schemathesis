@@ -6,6 +6,7 @@
 
 - Unsupported regex patterns warning and pattern-violating values for `pattern` with surrogate escapes like `\uD800`.
 - Errors for removed Schemathesis 3 CLI options and Python functions not naming their replacement.
+- `--seed` runs sending different requests when the API lists a collection in a different order each time.
 
 ## [4.36.4](https://github.com/schemathesis/schemathesis/compare/v4.36.3...v4.36.4) - 2026-12-19
 

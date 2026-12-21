@@ -12,6 +12,7 @@ from schemathesis.core.parameters import ParameterLocation, plain_str_values
 from schemathesis.core.transforms import (
     UNRESOLVABLE,
     Unresolvable,
+    in_content_order,
     resolve_pointer,
     resolve_pointer_all,
     whole_float_as_integer,
@@ -199,7 +200,7 @@ class ResourceRepository:
                 str(descriptor.status_code).startswith("2") and str(status_code).startswith("2")
             ):
                 continue
-            for candidate in self._extract_payload(payload, descriptor):
+            for candidate in in_content_order(self._extract_payload(payload, descriptor)):
                 self._store(
                     resource_name=descriptor.resource_name,
                     data=candidate,

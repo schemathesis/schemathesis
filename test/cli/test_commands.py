@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import platform
+import random
 import re
 import shutil
 import signal
@@ -267,6 +268,62 @@ def collect_fuzzed_query_values(ctx, cli, *args):
 
 def test_explicit_seed_repeats_requests(ctx, cli):
     assert collect_fuzzed_query_values(ctx, cli, "--seed=1") == collect_fuzzed_query_values(ctx, cli, "--seed=1")
+
+
+def collect_item_reads(ctx, cli, phase):
+    item = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "responses": {
+                        "200": {
+                            "description": "OK",
+                            "content": {
+                                "application/json": {
+                                    "schema": {"type": "array", "items": {"$ref": "#/components/schemas/Item"}}
+                                }
+                            },
+                        }
+                    }
+                }
+            },
+            "/items/{id}": {
+                "get": {
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
+                    "responses": {
+                        "200": {
+                            "description": "OK",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Item"}}},
+                        }
+                    },
+                }
+            },
+        },
+        components={"schemas": {"Item": item}},
+    )
+    items = [{"id": f"item-{index}"} for index in range(20)]
+    shuffler = random.Random()
+    received = []
+
+    @app.route("/items")
+    def list_items():
+        shuffled = list(items)
+        shuffler.shuffle(shuffled)
+        return jsonify(shuffled)
+
+    @app.route("/items/<id>")
+    def get_item(id):
+        received.append(id)
+        return jsonify({"id": id})
+
+    cli.run_openapi_app(app, f"--phases={phase}", "--max-examples=10", "--seed=1")
+    return received
+
+
+@pytest.mark.parametrize("phase", ["fuzzing", "stateful"])
+def test_explicit_seed_repeats_requests_when_a_collection_changes_order(ctx, cli, phase):
+    assert collect_item_reads(ctx, cli, phase) == collect_item_reads(ctx, cli, phase)
 
 
 def test_explicit_seed_takes_precedence_over_deterministic_mode(ctx, cli):
