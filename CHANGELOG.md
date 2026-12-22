@@ -4,6 +4,7 @@
 
 ### :bug: Fixed
 
+- Incorrectly rounded durations in HTML reports.
 - Unsupported regex patterns warning and pattern-violating values for `pattern` with surrogate escapes like `\uD800`.
 - Errors for removed Schemathesis 3 CLI options and Python functions not naming their replacement.
 - `--seed` runs sending different requests when the API lists a collection in a different order each time.
