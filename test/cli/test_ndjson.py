@@ -415,6 +415,53 @@ def test_recorded_cases_sanitized(cli, ctx, ndjson_path, parameters, args, confi
     ]
 
 
+def test_recorded_query_from_hook_sanitized(cli, ctx, ndjson_path):
+    paths = ["/list", "/tuple", "/string"]
+    module = ctx.write_pymodule(
+        f"""
+QUERIES = {{
+    "/list": [("page", 1), ("api_key", "{SECRET}")],
+    "/tuple": (("page", 1), ("api_key", "{SECRET}")),
+    "/string": "page=1&api_key={SECRET}",
+}}
+
+@schemathesis.hook
+def before_call(context, case, kwargs):
+    case.query = QUERIES[case.path]
+"""
+    )
+    app = ctx.openapi.make_flask_app({path: {"get": {}} for path in paths})
+    received = []
+
+    @app.route("/list")
+    @app.route("/tuple")
+    @app.route("/string")
+    def handle():
+        received.append(request.query_string.decode())
+        return jsonify({})
+
+    cli.run_openapi_app(
+        app,
+        f"--report-ndjson-path={ndjson_path}",
+        "--max-examples=1",
+        "--phases=fuzzing",
+        "--mode=positive",
+        hooks=module,
+    )
+    assert {
+        case["path"]: case["query"]
+        for event in load_ndjson(ndjson_path)
+        if get_event_type(event) == "ScenarioFinished"
+        for case in (node["value"] for node in get_event_data(event)["recorder"]["cases"].values())
+    } == {
+        "/list": [["page", 1], ["api_key", "[Filtered]"]],
+        "/tuple": [["page", 1], ["api_key", "[Filtered]"]],
+        "/string": "page=1&api_key=%5BFiltered%5D",
+    }
+    assert SECRET not in ndjson_path.read_text()
+    assert set(received) == {f"page=1&api_key={SECRET}"}
+
+
 @pytest.mark.skipif(platform.system() == "Windows", reason="Simpler to setup on Linux")
 def test_credentials_sanitized_in_command(ctx, testdir, ndjson_path):
     api = ctx.openapi.apps.success()

@@ -25,7 +25,7 @@ from schemathesis.config import SchemathesisConfig
 from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER
 from schemathesis.core.errors import IncorrectUsage, InvalidSchema
 from schemathesis.core.failures import Failure, FailureGroup
-from schemathesis.core.parameters import ParameterLocation
+from schemathesis.core.parameters import RAW_QUERY_STRING_KEY, ParameterLocation, RawQueryString
 from schemathesis.core.transforms import deepclone, merge_at
 from schemathesis.core.transport import USER_AGENT, Response
 from schemathesis.generation import GenerationMode
@@ -127,6 +127,18 @@ def test_make_case_missing_media_type(ctx):
             "Case(query={'api_key': '[Filtered]', 'ids': [1, 2]})",
         ),
         (
+            {"query": [("page", 1), ("api_key", "a"), ["token", ["b"]], ("filter", {"secret": "c"})]},
+            "Case(query=[('page', 1), ('api_key', '[Filtered]'), ['token', ['[Filtered]']],"
+            " ('filter', {'secret': '[Filtered]'})])",
+        ),
+        ({"query": (("page", 1), ("api_key", "a"))}, "Case(query=(('page', 1), ('api_key', '[Filtered]')))"),
+        ({"query": [1, ("page",), {"token": "a"}]}, "Case(query=[1, ('page',), {'token': '[Filtered]'}])"),
+        ({"query": "page=1&&to%6Ben=a&flag"}, "Case(query='page=1&&to%6Ben=%5BFiltered%5D&flag')"),
+        (
+            {"query": {RAW_QUERY_STRING_KEY: RawQueryString("page=1&api_key=a")}},
+            "Case(query={'x-schemathesis-raw-query-string': 'page=1&api_key=%5BFiltered%5D'})",
+        ),
+        (
             {"body": {"user": {"password": "abc", "name": "x"}, "tags": [{"secret": "abc"}]}},
             "Case(body={'user': {'password': '[Filtered]', 'name': 'x'}, 'tags': [{'secret': '[Filtered]'}]})",
         ),
@@ -142,6 +154,11 @@ def test_make_case_missing_media_type(ctx):
         "sensitive-cookie",
         "cookie-header",
         "sensitive-query",
+        "query-pairs",
+        "tuple-query-pairs",
+        "malformed-query-pairs",
+        "raw-query",
+        "raw-query-in-mapping",
         "nested-object-body",
         "array-body",
         "string-body",

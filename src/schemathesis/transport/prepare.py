@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -14,7 +14,8 @@ from schemathesis.core.mutations import OperatorKind
 from schemathesis.core.output.sanitization import (
     is_sensitive_key,
     sanitize_headers,
-    sanitize_query_string,
+    sanitize_pairs,
+    sanitize_query,
     sanitize_url,
     sanitize_value,
 )
@@ -248,18 +249,7 @@ def prepare_request(
             kwargs["cookies"] = dict(kwargs["cookies"])
             sanitize_value(kwargs["cookies"], config=config)
         if kwargs["params"]:
-            if isinstance(kwargs["params"], Mapping):
-                kwargs["params"] = dict(kwargs["params"])
-                sanitize_value(kwargs["params"], config=config)
-            elif isinstance(kwargs["params"], str):
-                kwargs["params"] = sanitize_query_string(
-                    kwargs["params"],
-                    replacement=config.replacement,
-                    keys_to_sanitize=config.keys_to_sanitize,
-                    sensitive_markers=config.sensitive_markers,
-                )
-            elif isinstance(kwargs["params"], (list, tuple)):
-                kwargs["params"] = _sanitize_pairs(kwargs["params"], config=config)
+            kwargs["params"] = sanitize_query(kwargs["params"], config=config)
         # A JSON body can be rooted at a dict or a list; both may contain sensitive values.
         if isinstance(kwargs.get("json"), (dict, list)):
             kwargs["json"] = deepclone(kwargs["json"])
@@ -268,7 +258,7 @@ def prepare_request(
             kwargs["data"] = deepclone(dict(kwargs["data"]))
             sanitize_value(kwargs["data"], config=config)
         elif isinstance(kwargs.get("data"), (list, tuple)):
-            kwargs["data"] = _sanitize_pairs(kwargs["data"], config=config)
+            kwargs["data"] = sanitize_pairs(kwargs["data"], config=config)
         if kwargs.get("files"):
             kwargs["files"] = _sanitize_multipart_files(kwargs["files"], config=config)
 
@@ -280,18 +270,6 @@ def prepare_request(
         sanitize_headers(request.headers, config=config)
     _normalize_multipart_boundary(request)
     return request
-
-
-def _sanitize_pairs(
-    pairs: Sequence[tuple[object, object]], *, config: SanitizationConfig
-) -> list[tuple[object, object]]:
-    """Name-value pairs with the values of sensitive names replaced; order and repeated names are kept."""
-    return [
-        (name, config.replacement)
-        if is_sensitive_key(name, keys_to_sanitize=config.keys_to_sanitize, sensitive_markers=config.sensitive_markers)
-        else (name, value)
-        for name, value in pairs
-    ]
 
 
 def _sanitize_multipart_files(
