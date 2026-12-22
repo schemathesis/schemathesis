@@ -109,6 +109,9 @@ def output(case, response):
         ("eq.{$request.query.username#regex:f(.+)}", "eq.oo"),
         ("eq.{$request.query.username#regex:t(.+)}", UNRESOLVABLE),
         ("eq.{$request.query.unknown}", UNRESOLVABLE),
+        ("$request.path.user_id#regex:(.+)", "5"),
+        ("eq.{$request.path.user_id#regex:(.+)}", "eq.5"),
+        ("$request.path.user_id#regex:6(.+)", UNRESOLVABLE),
         ("$response.body#/foo/0#regex:b(.+)", "ar"),
         ("ID_{$response.body#/foo/1#regex:b(.+)}", "ID_az"),
         ("$response.body#/foo/0#regex:q(.+)", UNRESOLVABLE),
@@ -118,6 +121,22 @@ def output(case, response):
 )
 def test_evaluate(output, expr, expected):
     assert expressions.evaluate(expr, output) == expected
+
+
+@pytest.mark.parametrize("value", [5, 2.0, 2.5, True], ids=["integer", "whole-float", "float", "boolean"])
+@pytest.mark.parametrize("location", ["path", "query", "header"])
+def test_regex_reads_request_parameter_as_embedded_text(operation, response, location, value):
+    values = {"value": value}
+    output = StepOutput(response=response, case=operation.Case(path_parameters=values, query=values, headers=values))
+    expression = f"$request.{location}.value"
+    embedded = expressions.evaluate(f"ID_{{{expression}}}", output)
+    assert expressions.evaluate(f"ID_{{{expression}#regex:(.+)}}", output) == embedded
+
+
+@pytest.mark.parametrize("value", [[1, 2], {"a": 1}], ids=["array", "object"])
+def test_regex_does_not_extract_from_array_or_object_request_parameter(operation, response, value):
+    output = StepOutput(response=response, case=operation.Case(query={"value": value}))
+    assert expressions.evaluate("$request.query.value#regex:(.+)", output) is UNRESOLVABLE
 
 
 @pytest.mark.parametrize(
