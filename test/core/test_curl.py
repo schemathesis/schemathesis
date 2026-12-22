@@ -191,11 +191,12 @@ def test_as_curl_command_sanitizes_credentials_from_requests_auth(curl, auth, se
 @pytest.mark.parametrize(
     ("name", "raw_query", "expected"),
     [
-        ("token", "token=se=cret&&flag", "token=%5BFiltered%5D&flag"),
+        ("token", "token=se=cret&&flag", "token=%5BFiltered%5D&&flag"),
         ("token", "token=secret&page=2", "token=%5BFiltered%5D&page=2"),
         ("api key", "api%20key=secret&page=2", "api%20key=%5BFiltered%5D&page=2"),
+        ("token", "to%6Ben=secret&page=2", "token=%5BFiltered%5D&page=2"),
     ],
-    ids=["empty-segments", "non-sensitive-pairs", "encoded-sensitive-key"],
+    ids=["empty-segments", "non-sensitive-pairs", "encoded-sensitive-key", "encoded-letter-in-sensitive-key"],
 )
 def test_as_curl_command_sanitizes_raw_query(ctx, name, raw_query, expected):
     operation = ctx.openapi.load_operation(

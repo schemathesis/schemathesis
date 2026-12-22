@@ -156,8 +156,19 @@ def _sanitize_url_cached(
     else:
         netloc = parsed.netloc
 
-    # Mask values of sensitive query keys; every other pair stays byte-for-byte as sent
-    pairs = parsed.query.split("&")
+    sanitized_query = sanitize_query_string(
+        parsed.query, replacement=replacement, keys_to_sanitize=keys_to_sanitize, sensitive_markers=sensitive_markers
+    )
+
+    sanitized_url_parts = parsed._replace(netloc=netloc, query=sanitized_query)
+    return urlunsplit(sanitized_url_parts)
+
+
+def sanitize_query_string(
+    query: str, *, replacement: str, keys_to_sanitize: Sequence[str], sensitive_markers: Sequence[str]
+) -> str:
+    """Mask values of sensitive query keys; every other pair stays byte-for-byte as sent."""
+    pairs = query.split("&")
     for index, pair in enumerate(pairs):
         key, separator, _ = pair.partition("=")
         # A bare key has no value to mask
@@ -165,7 +176,4 @@ def _sanitize_url_cached(
             unquote_plus(key), keys_to_sanitize=keys_to_sanitize, sensitive_markers=sensitive_markers
         ):
             pairs[index] = f"{key}={quote_plus(replacement)}"
-    sanitized_query = "&".join(pairs)
-
-    sanitized_url_parts = parsed._replace(netloc=netloc, query=sanitized_query)
-    return urlunsplit(sanitized_url_parts)
+    return "&".join(pairs)
