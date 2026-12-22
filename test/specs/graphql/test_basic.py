@@ -644,6 +644,17 @@ type Query {
 }""",
             ".whatever",
         ),
+        pytest.param(
+            """
+# openapi: 3.0.0
+"openapi: 3.0.0"
+type Query {
+  openapi: String
+  123: Int
+}""",
+            ".txt",
+            id="mentions-openapi",
+        ),
     ],
 )
 def test_schema_error(ctx, cli, snapshot_cli, schema, extension):

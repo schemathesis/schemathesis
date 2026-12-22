@@ -1,0 +1,18 @@
+Exit code: 2
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ❌  Failed to load specification from /tmp/schema.txt after 0.00s
+
+ Schema Loading Error
+
+ The provided API schema does not appear to be a valid GraphQL schema
+
+     Syntax Error: Expected Name, found Int '123'.
+     GraphQL request:5:3
+     4 |   openapi: String
+     5 |   123: Int
+       |   ^
+     6 | }
