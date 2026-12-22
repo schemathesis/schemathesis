@@ -94,11 +94,12 @@ class GrpcServer:
 
     def stop(self) -> None:
         self.server.stop(None).wait()
-        self.held_port_peer = socket.create_server(("127.0.0.1", 0))
         self.held_port = socket.socket()
         # Connections the server closed a moment ago may still occupy the port.
         self.held_port.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.held_port.bind(("127.0.0.1", urlsplit(self.target).port))
+        # Opened second, or it could be given the port the server just released.
+        self.held_port_peer = socket.create_server(("127.0.0.1", 0))
         self.held_port.connect(self.held_port_peer.getsockname())
 
     def close(self) -> None:
