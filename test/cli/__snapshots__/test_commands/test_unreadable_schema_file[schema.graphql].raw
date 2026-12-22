@@ -1,0 +1,13 @@
+Exit code: 2
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ❌  Failed to load specification from /tmp/schema.graphql after 0.00s
+
+ Schema Loading Error
+
+ Could not read the API schema file
+
+     Permission denied
