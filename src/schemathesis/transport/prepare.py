@@ -5,13 +5,19 @@ import re
 from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote, quote_plus, urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from schemathesis.config import SanitizationConfig
 from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER, media_types
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.mutations import OperatorKind
-from schemathesis.core.output.sanitization import is_sensitive_key, sanitize_headers, sanitize_url, sanitize_value
+from schemathesis.core.output.sanitization import (
+    is_sensitive_key,
+    sanitize_headers,
+    sanitize_query_string,
+    sanitize_url,
+    sanitize_value,
+)
 from schemathesis.core.parameters import DelimitedValue, ParameterLocation
 from schemathesis.core.transforms import TEMPLATE_PLACEHOLDER, deepclone, to_wire_string, to_wire_text
 from schemathesis.core.transport import USER_AGENT
@@ -246,7 +252,12 @@ def prepare_request(
                 kwargs["params"] = dict(kwargs["params"])
                 sanitize_value(kwargs["params"], config=config)
             elif isinstance(kwargs["params"], str):
-                kwargs["params"] = _sanitize_query_string(kwargs["params"], config=config)
+                kwargs["params"] = sanitize_query_string(
+                    kwargs["params"],
+                    replacement=config.replacement,
+                    keys_to_sanitize=config.keys_to_sanitize,
+                    sensitive_markers=config.sensitive_markers,
+                )
             elif isinstance(kwargs["params"], (list, tuple)):
                 kwargs["params"] = _sanitize_pairs(kwargs["params"], config=config)
         # A JSON body can be rooted at a dict or a list; both may contain sensitive values.
@@ -325,21 +336,3 @@ def _normalize_multipart_boundary(request: PreparedRequest) -> None:
     else:
         request.headers["Content-Type"] = f"{content_type}; boundary={boundary}"
     request.prepare_content_length(request.body)
-
-
-def _sanitize_query_string(query: str, *, config: SanitizationConfig) -> str:
-    parts = []
-    for chunk in query.split("&"):
-        if not chunk:
-            continue
-        if "=" not in chunk:
-            # Bare key with no value (e.g. raw query string flags); preserve as-is
-            parts.append(chunk)
-        else:
-            key, _, value = chunk.partition("=")
-            lower_key = key.lower()
-            if lower_key in config.keys_to_sanitize or any(marker in lower_key for marker in config.sensitive_markers):
-                parts.append(f"{key}={quote_plus(config.replacement)}")
-            else:
-                parts.append(chunk)
-    return "&".join(parts)
