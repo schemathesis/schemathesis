@@ -8,6 +8,8 @@ import pytest
 from schemathesis.core.error_feedback import (
     MAX_ENTRIES_PER_BUCKET,
     BoundDirection,
+    DateTimeShape,
+    DateTimeShapePayload,
     EnumPayload,
     ErrorFeedbackStore,
     FormatPayload,
@@ -31,7 +33,10 @@ from schemathesis.generation import GenerationMode
 from schemathesis.specs.openapi._hypothesis import _body_required_per_feedback
 from schemathesis.specs.openapi.definitions import OPENAPI_30, OPENAPI_31, SWAGGER_20
 from schemathesis.specs.openapi.error_feedback import (
+    LOCAL_DATE_TIME_PATTERN,
+    SPACED_LOCAL_DATE_TIME_PATTERN,
     AdditionalPropertiesAdjustment,
+    DateTimeShapeAdjustment,
     EnumAdjustment,
     FormatAdjustment,
     NumericBoundAdjustment,
@@ -1815,8 +1820,21 @@ def _build_type_mismatch_observations(
             [(("started_at",), "java.time.LocalDateTime")],
             {
                 "type": "object",
-                "properties": {"started_at": {"type": "string", "format": "date-time"}},
+                "properties": {"started_at": {"type": "string", "pattern": LOCAL_DATE_TIME_PATTERN}},
             },
+        ),
+        (
+            {"type": "object", "properties": {"started_at": {"type": "string", "format": "date-time"}}},
+            [(("started_at",), "java.time.LocalDateTime")],
+            {
+                "type": "object",
+                "properties": {"started_at": {"type": "string", "pattern": LOCAL_DATE_TIME_PATTERN}},
+            },
+        ),
+        (
+            {"type": "object", "properties": {"started_at": {"type": "string", "pattern": "^2026"}}},
+            [(("started_at",), "java.time.LocalDateTime")],
+            {"type": "object", "properties": {"started_at": {"type": "string", "pattern": "^2026"}}},
         ),
         (
             {"type": "object", "properties": {"created_at": {"type": "string"}}},
@@ -2014,7 +2032,9 @@ def _build_type_mismatch_observations(
     ],
     ids=[
         "localdate-to-date",
-        "localdatetime-to-date-time",
+        "localdatetime-to-zoneless-pattern",
+        "localdatetime-replaces-date-time",
+        "localdatetime-keeps-existing-pattern",
         "instant-to-date-time",
         "uuid-to-uuid",
         "url-to-uri",
@@ -2046,6 +2066,52 @@ def test_type_mismatch_adjustment_applies_correctly(input_schema, items, expecte
         )
         == expected
     )
+
+
+def _build_date_time_shape_observation(shape: DateTimeShape) -> Observation:
+    return Observation(
+        operation_label="POST /api/users",
+        location=ParameterLocation.BODY,
+        parameter_path=("started_at",),
+        kind=ObservationKind.DATE_TIME_SHAPE,
+        raw_message="",
+        payload=DateTimeShapePayload(shape=shape),
+    )
+
+
+@pytest.mark.parametrize(
+    "shape, expected",
+    [
+        (DateTimeShape.DATE, {"format": "date"}),
+        (DateTimeShape.ZONELESS, {"pattern": LOCAL_DATE_TIME_PATTERN}),
+        (DateTimeShape.ZONELESS_SPACED, {"pattern": SPACED_LOCAL_DATE_TIME_PATTERN}),
+    ],
+    ids=["date", "zoneless", "spaced"],
+)
+@pytest.mark.parametrize(
+    "declared, is_replaced",
+    [
+        ({}, True),
+        ({"format": "date-time"}, True),
+        # Written for a `LocalDateTime` before the server revealed more.
+        ({"pattern": LOCAL_DATE_TIME_PATTERN}, True),
+        ({"format": "email"}, False),
+        ({"pattern": "^2026"}, False),
+        ({"type": "integer"}, False),
+    ],
+    ids=["undeclared", "date-time", "default-pattern", "other-format", "own-pattern", "not-a-string"],
+)
+def test_date_time_shape_adjustment(shape, expected, declared, is_replaced, case_factory):
+    observation = _build_date_time_shape_observation(shape)
+    schema = {"type": "object", "properties": {"started_at": {"type": "string", **declared}}}
+    result = _apply_body_adjustment(DateTimeShapeAdjustment(), schema, (observation,), case_factory)
+    assert result["properties"]["started_at"] == {"type": "string", **(expected if is_replaced else declared)}
+
+
+@pytest.mark.parametrize("schema", [True, {"type": "string"}], ids=["boolean", "not-an-object"])
+def test_date_time_shape_adjustment_without_properties(schema, case_factory):
+    observation = _build_date_time_shape_observation(DateTimeShape.DATE)
+    assert _apply_body_adjustment(DateTimeShapeAdjustment(), schema, (observation,), case_factory) == schema
 
 
 def _build_enum_observations(*items: tuple[tuple[str | int, ...], tuple[str, ...]]) -> tuple[Observation, ...]:

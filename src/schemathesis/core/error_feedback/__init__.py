@@ -1,6 +1,8 @@
 from schemathesis.core.error_feedback.store import (
     MAX_ENTRIES_PER_BUCKET,
     BoundDirection,
+    DateTimeShape,
+    DateTimeShapePayload,
     EnumPayload,
     ErrorFeedbackStore,
     FormatPayload,
@@ -18,6 +20,8 @@ from schemathesis.core.error_feedback.store import (
 
 __all__ = [
     "BoundDirection",
+    "DateTimeShape",
+    "DateTimeShapePayload",
     "EnumPayload",
     "ErrorFeedbackStore",
     "FormatPayload",

@@ -7,6 +7,8 @@ from schemathesis.core.error_feedback.field_inference import infer_path_from_req
 from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
+    DateTimeShape,
+    DateTimeShapePayload,
     EnumPayload,
     FormatPayload,
     NumericBoundPayload,
@@ -49,8 +51,15 @@ _JACKSON_NUMERIC_OVERFLOW = re.compile(
     r"Numeric value \([^)]+\) out of range of (?P<size>int|long|short|byte)\b",
 )
 
-# `LocalDateTime` / `LocalDate` parse failure; Spring may append `T00:00:00` to an `Instant`-shaped value first.
+# `LocalDateTime` / `LocalDate` parse failure.
 _JACKSON_DATE_PARSE = re.compile(r"Text '(?P<value>[^']+)' could not be parsed")
+# Parsing stopped right at the `T` of an ISO date-time, so the server's own format has another separator there.
+_JACKSON_SEPARATOR_REFUSED = re.compile(r"Text '\d{4}-\d{2}-\d{2}T[^']*' could not be parsed at index 10\b")
+# Everything up to the zone was accepted.
+_JACKSON_ZONE_REFUSED = re.compile(
+    r"Text '(?P<accepted>\d{4}-\d{2}-\d{2}T[\d:.]+)(?:[Zz]|[+-]\d{2}:\d{2})' could not be parsed, "
+    r"unparsed text found at index (?P<index>\d+)"
+)
 _DATE_PARSE_APPENDED_SUFFIX = re.compile(r"T\d{2}:\d{2}:\d{2}$")
 
 # Inclusive bounds per Java primitive integer type.
@@ -67,7 +76,12 @@ _CARRIER_KEYS = ("msg", "message", "error", "detail", "defaultMessage")
 _ARRAY_KEYS = ("errors", "subErrors", "fieldErrors")
 
 
-def _carrier_strings(body: dict) -> list[str]:
+def _carrier_strings(body: object) -> list[str]:
+    # An unhandled deserialization exception gets a response with its text as the whole body.
+    if isinstance(body, str):
+        return [body]
+    if not isinstance(body, dict):
+        return []
     strings = [value for key in _CARRIER_KEYS if isinstance(value := body.get(key), str)]
     for array_key in _ARRAY_KEYS:
         items = body.get(array_key)
@@ -100,15 +114,13 @@ def _match_type(message: str) -> str | None:
     return None
 
 
-def _resolve_date_parse_slot(case: Case, rejected_value: str) -> tuple[ParameterLocation, ParameterPath] | None:
-    slot = infer_path_from_request(case=case, rejected_value=rejected_value)
-    if slot is not None:
-        return slot
-    # Spring appends `T00:00:00` to `LocalDateTime` input and the error echoes it; retry without the suffix.
-    stripped = _DATE_PARSE_APPENDED_SUFFIX.sub("", rejected_value)
-    if stripped == rejected_value:
-        return None
-    return infer_path_from_request(case=case, rejected_value=stripped)
+def _match_date_time_shape(message: str) -> DateTimeShape | None:
+    if _JACKSON_SEPARATOR_REFUSED.search(message) is not None:
+        return DateTimeShape.ZONELESS_SPACED
+    match = _JACKSON_ZONE_REFUSED.search(message)
+    if match is not None and int(match.group("index")) == len(match.group("accepted")):
+        return DateTimeShape.ZONELESS
+    return None
 
 
 def _match_enum_values(message: str) -> tuple[str, ...] | None:
@@ -125,17 +137,25 @@ def _date_parse_observation(
     case: Case,
     rejected_value: str,
 ) -> Observation | None:
-    slot = _resolve_date_parse_slot(case, rejected_value)
+    shape = _match_date_time_shape(message)
+    slot = infer_path_from_request(case=case, rejected_value=rejected_value)
     if slot is None:
-        return None
+        # The server appends midnight to a value it expects to be a plain date, and the error echoes the result.
+        sent = _DATE_PARSE_APPENDED_SUFFIX.sub("", rejected_value)
+        if sent == rejected_value:
+            return None
+        slot = infer_path_from_request(case=case, rejected_value=sent)
+        if slot is None:
+            return None
+        shape = DateTimeShape.DATE
     location, slot_path = slot
     return Observation(
         operation_label=operation_label,
         location=location,
         parameter_path=slot_path,
-        kind=ObservationKind.FORMAT,
+        kind=ObservationKind.FORMAT if shape is None else ObservationKind.DATE_TIME_SHAPE,
         raw_message=message,
-        payload=FormatPayload(name="date-time"),
+        payload=FormatPayload(name="date-time") if shape is None else DateTimeShapePayload(shape=shape),
     )
 
 
@@ -163,6 +183,9 @@ def _constraints(message: str) -> list[tuple[ObservationKind, ObservationPayload
     type_match = _match_type(message)
     if type_match is not None:
         constraints.append((ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=type_match)))
+    shape = _match_date_time_shape(message)
+    if shape is not None:
+        constraints.append((ObservationKind.DATE_TIME_SHAPE, DateTimeShapePayload(shape=shape)))
     enum_values = _match_enum_values(message)
     if enum_values is not None:
         constraints.append((ObservationKind.ENUM, EnumPayload(values=enum_values)))
@@ -212,7 +235,8 @@ def _append_observations_for_message(
     case: Case,
     observations: list[Observation],
 ) -> None:
-    date_parse_match = _JACKSON_DATE_PARSE.search(message)
+    # A message that names the Java type says more than the date parse error it wraps.
+    date_parse_match = _JACKSON_DATE_PARSE.search(message) if _match_type(message) is None else None
     if date_parse_match is not None:
         observation = _date_parse_observation(operation_label, message, case, date_parse_match.group("value"))
         if observation is not None:
@@ -231,8 +255,6 @@ class JacksonParser:
     priority = 5
 
     def can_parse(self, *, body: object) -> bool:
-        if not isinstance(body, dict):
-            return False
         return any(
             "Cannot deserialize value of type" in s
             or "Cannot deserialize instance of" in s
@@ -250,8 +272,6 @@ class JacksonParser:
         body: object,
         case: Case,
     ) -> tuple[Observation, ...]:
-        if not isinstance(body, dict):
-            return ()
         operation_label = operation.label
         observations: list[Observation] = []
         for message in _carrier_strings(body):
