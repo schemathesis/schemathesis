@@ -1,0 +1,68 @@
+Exit code: 1
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ✅  Loaded specification from /tmp/root/openapi.json (in 0.00s)
+
+     Base URL:         http://127.0.0.1/api
+     Specification:    Open API 3.0.2
+     Operations:       3 selected / 3 total
+
+ ✅  API capabilities:
+
+     Supports NULL byte in headers:                            ✓
+     Accepts backslash and control characters in URL paths:    ✓
+
+ 🚫  Fuzzing (in 0.00s)
+
+     ✅ 2 passed  🚫 1 error
+
+==================================== ERRORS ====================================
+__________________________________ POST /body __________________________________
+Schema Error
+
+Unresolvable reference in the schema
+
+Error details:
+    Reference: models.yaml#/User
+    Failed to parse file:///tmp/root/models.yaml (while scanning a simple key at line 2, column 1 could not find expected ':' at line 3, column 1)
+
+Need more help?
+    Join our Discord server: https://discord.gg/R9ASRAmHnA
+
+=================================== WARNINGS ===================================
+
+Unresolvable references: 1 operation skipped parts of the schema
+
+  - GET /response
+    response `200` - unresolvable reference `models.yaml#/User`
+
+💡 Resolve these references so the skipped parts get tested
+
+=================================== SUMMARY ====================================
+
+API Operations:
+  Selected: 3/3
+  Tested: 2
+  Errored: 1
+
+Test Phases:
+  ⏭  Examples (disabled)
+  ⏭  Coverage (disabled)
+  🚫 Fuzzing
+  ⏭  Stateful (disabled)
+
+Errors:
+  🚫 Schema Error: 1
+
+Warnings:
+  ⚠️ Unresolvable references: 1 operation had parts of the schema skipped
+
+Test cases:
+  N generated, N passed
+
+Seed: 42
+
+========================= 1 error, 1 warning in 1.00s ==========================

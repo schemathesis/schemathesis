@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import re
 
 import jsonschema_rs
 import pytest
-from flask import Flask, Response
+import yaml
+from flask import Flask, Response, request
 
 from schemathesis.core.errors import RefResolutionError
 from schemathesis.core.jsonschema.resolver import (
@@ -107,6 +109,35 @@ def test_unresolvable_reference_error_message(reference, message):
     with pytest.raises(RefResolutionError, match=message) as exc:
         resolve_reference(make_root_resolver({"type": "object"}), reference)
     assert exc.value.__notes__ == [reference]
+
+
+@pytest.mark.parametrize("as_uri", [True, False], ids=["uri", "path"])
+@pytest.mark.parametrize("content", [b"&a [", b'{"User": {', b"\x81PNG"], ids=["yaml", "json", "binary"])
+def test_malformed_file_is_a_resolution_error(tmp_path, monkeypatch, content, as_uri):
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "models.yaml"
+    path.write_bytes(content)
+    location = path.as_uri() if as_uri else path.name
+    with pytest.raises(RefResolutionError, match=rf"^Failed to parse {re.escape(location)} \(") as exc:
+        resolve_reference(make_root_resolver({}), f"{location}#/User")
+    assert isinstance(exc.value.__cause__.__cause__, (yaml.YAMLError, UnicodeDecodeError))
+
+
+def test_malformed_remote_document_is_fetched_once(app_runner):
+    app = Flask(__name__)
+    fetched = []
+
+    @app.route("/models.yaml")
+    def models():
+        fetched.append(request.path)
+        return Response(b"&a [", content_type="application/yaml")
+
+    url = app_runner.openapi_url(app, path="/models.yaml")
+    resolver = make_root_resolver({})
+    for name in ("User", "Order"):
+        with pytest.raises(RefResolutionError, match=rf"^Failed to parse {re.escape(url)} \("):
+            resolve_reference(resolver, f"{url}#/{name}")
+    assert fetched == ["/models.yaml"]
 
 
 def test_reference_without_leading_slash_resolves_as_a_pointer():

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, BinaryIO, TextIO, cast
 from urllib.parse import quote, urldefrag, urljoin, urlsplit, urlunsplit
 from urllib.request import urlopen
 
@@ -137,6 +138,17 @@ def _normalize_location(location: str) -> str:
     return Path(os.path.abspath(location)).as_uri()
 
 
+def _parse_document(content: bytes | TextIO | BinaryIO, location: str) -> Any:
+    import yaml
+
+    try:
+        return deserialize_yaml(content)
+    except (yaml.YAMLError, UnicodeDecodeError) as exc:
+        # The parser calls the document "<byte string>" or similar, and splits the message into several lines
+        problem = " ".join(re.sub(r'in "[^"]*", (?=line|position)', "at ", str(exc)).split())
+        raise RemoteDocumentError(f"Failed to parse {location} ({problem})") from exc
+
+
 def load_file_impl(location: str, opener: Callable) -> dict[str, Any]:
     """Load a schema from the given file."""
     try:
@@ -145,7 +157,7 @@ def load_file_impl(location: str, opener: Callable) -> dict[str, Any]:
         # A reference is arbitrary text, and text with a null byte in it names no file.
         raise OSError(str(exc)) from exc
     with fd:
-        return deserialize_yaml(fd)
+        return _parse_document(fd, location)
 
 
 @lru_cache
@@ -170,25 +182,13 @@ def _looks_like_html(content_type: str | None, body: bytes) -> bool:
     return any(head.startswith(marker) for marker in _HTML_MARKERS)
 
 
-# An unreachable document fails the same way for every reference into it, so fetching it again only waits again.
+# A broken document fails the same way for every reference into it, so loading it again only waits again.
 _REMOTE_FAILURES: dict[str, Exception] = {}
-
-
-def load_remote_uri(uri: str) -> Any:
-    """Load the resource and parse it as YAML / JSON."""
-    failure = _REMOTE_FAILURES.get(uri)
-    if failure is not None:
-        # Drop the previous traceback so repeated failures do not keep growing it
-        raise failure.with_traceback(None)
-    try:
-        return _load_remote_uri(uri)
-    except Exception as exc:
-        _REMOTE_FAILURES[uri] = exc
-        raise
 
 
 @lru_cache
 def _load_remote_uri(uri: str) -> Any:
+    """Load the resource and parse it as YAML / JSON."""
     import requests
 
     try:
@@ -207,7 +207,7 @@ def _load_remote_uri(uri: str) -> Any:
     if _looks_like_html(content_type, body):
         raise RemoteDocumentError(f"Expected YAML/JSON, got HTML from {uri} {_suffix()}")
 
-    document = deserialize_yaml(response.content)
+    document = _parse_document(response.content, uri)
 
     if not isinstance(document, (dict, list)):
         raise RemoteDocumentError(
@@ -219,11 +219,22 @@ def _load_remote_uri(uri: str) -> Any:
 
 
 def retrieve(uri: str) -> Any:
-    if uri.startswith("file://"):
-        return load_file_uri(uri)
-    if uri.startswith(("http://", "https://")):
-        return load_remote_uri(uri)
-    return load_file(uri)
+    failure = _REMOTE_FAILURES.get(uri)
+    if failure is not None:
+        # Drop the previous traceback so repeated failures do not keep growing it
+        raise failure.with_traceback(None)
+    try:
+        if uri.startswith("file://"):
+            return load_file_uri(uri)
+        if uri.startswith(("http://", "https://")):
+            return _load_remote_uri(uri)
+        return load_file(uri)
+    except OSError:
+        # A missing file may appear later, and looking for it again costs nothing
+        raise
+    except Exception as exc:
+        _REMOTE_FAILURES[uri] = exc
+        raise
 
 
 def build_registry(
