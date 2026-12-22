@@ -4,7 +4,7 @@
 
 ### :bug: Fixed
 
-- Incorrectly rounded durations in HTML reports.
+- Incorrectly rounded durations in HTML reports. [#6493](https://github.com/schemathesis/schemathesis/issues/6493)
 - Unsupported regex patterns warning and pattern-violating values for `pattern` with surrogate escapes like `\uD800`.
 - Errors for removed Schemathesis 3 CLI options and Python functions not naming their replacement.
 - `--seed` runs sending different requests when the API lists a collection in a different order each time.

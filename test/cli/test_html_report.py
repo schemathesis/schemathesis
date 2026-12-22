@@ -1384,8 +1384,26 @@ def test_timeline_mark_classes(seconds, expected):
 
 @pytest.mark.parametrize(
     ("seconds", "expected"),
-    [(0.25, "250ms"), (12.0, "12s"), (120.0, "2m"), (125.4, "2m 5s"), (7200.0, "2h"), (7380.0, "2h 3m")],
-    ids=["milliseconds", "seconds", "minutes", "minutes-and-seconds", "hours", "hours-and-minutes"],
+    [
+        (0.25, "250ms"),
+        (0.9996, "1s"),
+        (12.0, "12s"),
+        (59.96, "1m"),
+        (120.0, "2m"),
+        (125.4, "2m 5s"),
+        (7200.0, "2h"),
+        (7380.0, "2h 3m"),
+    ],
+    ids=[
+        "milliseconds",
+        "rounds-into-seconds",
+        "seconds",
+        "rounds-into-minutes",
+        "minutes",
+        "minutes-and-seconds",
+        "hours",
+        "hours-and-minutes",
+    ],
 )
 def test_timeline_short_duration(seconds, expected):
     assert short_duration(seconds) == expected
