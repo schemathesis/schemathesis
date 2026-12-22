@@ -660,6 +660,28 @@ def test_introspection_json_file(ctx, cli, snapshot_cli, tmp_path, wrap):
     assert cli.run(str(path), f"--url={api.schema_url}", "--max-examples=1", "--phases=fuzzing") == snapshot_cli
 
 
+# YAML reads a definition on a single line as a mapping, or as a string without a space after the colon.
+SINGLE_LINE_SDL = "type Query { a: Int }"
+
+
+@pytest.mark.parametrize(
+    ("filename", "definition"),
+    [("schema.txt", SINGLE_LINE_SDL), ("schema.yaml", SINGLE_LINE_SDL), ("schema.txt", "type Query {a:Int}")],
+    ids=["txt", "yaml", "without-spaces"],
+)
+def test_single_line_sdl_file(ctx, cli, snapshot_cli, filename, definition):
+    path = ctx.graphql.write_sdl(definition, filename=filename)
+    api = ctx.graphql.apps.canned_response({"data": {"a": 1}})
+    assert cli.run(str(path), f"--url={api.schema_url}", "--max-examples=1", "--phases=fuzzing") == snapshot_cli
+
+
+def test_single_line_sdl_file_with_invalid_wfc_auth(ctx, cli, snapshot_cli, tmp_path):
+    path = ctx.graphql.write_sdl(SINGLE_LINE_SDL, filename="schema.txt")
+    auth = tmp_path / "auth.json"
+    auth.write_text("{}")
+    assert cli.run(str(path), "--url=http://127.0.0.1:1/graphql", f"--auth-wfc={auth}") == snapshot_cli
+
+
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_disallow_null(ctx, cli, snapshot_cli):
     schema = """type Query {
