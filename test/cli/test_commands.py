@@ -102,6 +102,8 @@ def test_run_as_module(testdir):
         ("http://127.0.0.1", "--stateful=links"),
         ("http://127.0.0.1", "--show-trace"),
         ("http://127.0.0.1", "--max-example=5"),
+        # Longer than any file name the filesystem allows
+        ("a" * 300,),
     ],
 )
 def test_run_output(cli, args, snapshot_cli):
@@ -888,6 +890,7 @@ def test_max_time_reports_unreached_operations(ctx, cli, snapshot_cli):
             "/b/hanging": {"get": {}},
             "/c/fast0": operation,
             "/c/fast1": operation,
+            "/d/broken": {"get": {"parameters": [{"$ref": "#/components/parameters/Unknown"}]}},
         }
     )
     release = threading.Event()
@@ -1250,6 +1253,25 @@ def test_remote_disconnected_error_with_empty_header(cli, raw_http_server, snaps
         pass
 
     assert cli.run(raw_http_server(close_without_response), config={"headers": {"X-Empty": ""}}) == snapshot_cli
+
+
+@pytest.mark.skipif(
+    platform.system() == "Windows", reason="conn.close() on Windows does not raise ConnectionError on the client side"
+)
+@pytest.mark.snapshot(replace_reproduce_with=True)
+def test_dropped_connection_is_reported_beside_a_later_failure(ctx, cli, snapshot_cli):
+    app = ctx.openapi.make_flask_app({"/unstable": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    calls = count()
+
+    @app.route("/unstable")
+    def unstable():
+        if next(calls) == 0:
+            request.environ["werkzeug.socket"].shutdown(socket.SHUT_RDWR)
+        return jsonify({}), 500
+
+    assert (
+        cli.run_openapi_app(app, "--phases=fuzzing", "--mode=positive", "--checks=not_a_server_error") == snapshot_cli
+    )
 
 
 def test_server_error_closing_keep_alive_connection_is_not_a_network_error(ctx, cli, snapshot_cli):

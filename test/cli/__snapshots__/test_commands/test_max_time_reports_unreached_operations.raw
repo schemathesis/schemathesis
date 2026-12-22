@@ -8,7 +8,7 @@ Schemathesis dev
 
      Base URL:         http://127.0.0.1/
      Specification:    Open API 3.0.2
-     Operations:       4 selected / 4 total
+     Operations:       5 selected / 5 total
 
  ✅  API capabilities:
 
@@ -22,9 +22,9 @@ Schemathesis dev
 =================================== SUMMARY ====================================
 
 API Operations:
-  Selected: 4/4
+  Selected: 5/5
   Tested: 1
-  Skipped: 3
+  Skipped: 4
     - Time limit reached
 
 Test Phases:
