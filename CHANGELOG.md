@@ -9,6 +9,7 @@
 - Booleans sent as `True` and missing `null` values in undeclared `application/x-www-form-urlencoded` bodies.
 - Error feedback ignoring plain-text Jackson errors and `date-time` fields that refuse a time zone.
 - Links never followed when `#regex:` extracts from a non-string request parameter.
+- Traceback on schema files with invalid YAML mappings, like a list used as a key.
 - Fuzzing phase shown as an error without details after several distinct failures in one operation.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
 - Error feedback ignoring bounds that spell out zero, like `must be greater than zero`.

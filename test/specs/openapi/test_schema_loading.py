@@ -999,6 +999,8 @@ def test_from_file(data) -> None:
     [
         "{invalid json",
         "invalid: yaml:\nindentation",
+        "openapi: 3.0.0\npaths: !!map [1]",
+        "openapi: 3.0.0\npaths: {}\n? [a]\n: 1",
         "",
         "   \n  \t  ",
     ],
