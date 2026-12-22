@@ -227,7 +227,7 @@ def _reraise_malformed_media_type(case: Case, location: str, actual: str, define
 @requires_openapi_schema
 @skips_on_unexpected_http_status
 def response_headers_conformance(ctx: CheckContext, response: Response, case: Case) -> bool | None:
-    from schemathesis.specs.openapi.validation import maybe_raise_one_or_more
+    from schemathesis.specs.openapi.validation import invalid_header_schema, maybe_raise_one_or_more
 
     response_definition = case.operation.responses.find_by_status_code(response.status_code)
     if response_definition is None:
@@ -249,11 +249,15 @@ def response_headers_conformance(ctx: CheckContext, response: Response, case: Ca
         # A header whose schema refers to a missing component has nothing to validate against.
         if header.unresolvable_reference is not None:
             continue
+        try:
+            validator = header.validator
+        except ValueError as error:
+            raise invalid_header_schema(case.operation, error, name, header.name_to_uri) from error
         if header.is_json:
             coerced = _parse_json_header_value(values[0])
         else:
             coerced = _coerce_header_value(values[0], header.schema, explode=header.definition.get("explode", False))
-        for exc in header.validator.iter_errors(coerced):
+        for exc in validator.iter_errors(coerced):
             errors.append(
                 JsonSchemaError.from_exception(
                     title="Response header does not conform to the schema",

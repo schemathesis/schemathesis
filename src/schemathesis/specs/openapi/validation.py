@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 import jsonschema_rs
 
 from schemathesis.core import deserialization, media_types
-from schemathesis.core.errors import InvalidSchema, SchemaLocation
+from schemathesis.core.errors import DefinitionKind, InvalidSchema, SchemaLocation
 from schemathesis.core.failures import Failure, FailureGroup, MalformedJson, as_reported_failure
 from schemathesis.core.jsonschema import bundled_name
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY, unbundle_path
@@ -212,6 +212,30 @@ def validate_documented_response(
         failures.append(discriminator_failure)
     maybe_raise_one_or_more(failures)
     return None
+
+
+def invalid_header_schema(
+    operation: APIOperation, exc: ValueError, name: str, name_to_uri: dict[str, str]
+) -> InvalidSchema:
+    """A response header schema the validator cannot load, as the error to report against the operation."""
+    location = SchemaLocation(
+        kind=DefinitionKind.SCHEMA,
+        hint=f"in `{name}` response header definition",
+        version=operation.schema.specification.version,
+    )
+    if isinstance(exc, jsonschema_rs.ValidationError):
+        return InvalidSchema.from_jsonschema_error(
+            exc,
+            path=operation.path,
+            method=operation.method,
+            config=operation.schema.config.output,
+            location=location,
+            location_path=unbundle_path(exc.instance_path, name_to_uri),
+        )
+    # Schemas can hold values no JSON document can, e.g. a lone surrogate or a `datetime.date`.
+    return InvalidSchema(
+        f"{location.message}\n\nError details:\n    {exc}", path=operation.path, method=operation.method
+    )
 
 
 def _sse_failure(
