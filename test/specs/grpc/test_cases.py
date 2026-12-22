@@ -5,6 +5,7 @@ import re
 import sys
 
 import pytest
+from hypothesis import strategies as st
 
 import schemathesis
 from schemathesis.config import SchemathesisWarning
@@ -152,11 +153,16 @@ def test_hash_of_unencodable_body_matches_equal_case(schema, body, equal_body):
     assert hash(operation.Case(body=body)) == hash(operation.Case(body=equal_body))
 
 
-def test_body_hooks_apply(schema):
-    @schema.hook
-    def map_body(context, body):
-        return {"id": 7}
-
+@pytest.mark.parametrize(
+    ("name", "hook"),
+    [
+        ("map_body", lambda context, body: {"id": 7}),
+        ("before_generate_body", lambda context, strategy: st.just({"id": 7})),
+    ],
+    ids=["map", "before-generate"],
+)
+def test_body_hooks_apply(schema, name, hook):
+    schema.hook(name)(hook)
     case = generate_many(schema["types.Types"]["Edition"].as_strategy(), 1)[0]
     assert case.body == {"id": 7}
 

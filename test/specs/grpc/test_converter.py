@@ -1,9 +1,12 @@
 import sys
 
 import pytest
+from google.protobuf.descriptor_pb2 import FieldDescriptorProto, FileDescriptorSet, MessageOptions
 
 from schemathesis.specs.grpc.converter import ConvertedMessage, float32_values, message_schema
 from test.apps.catalog.grpc.descriptors import (
+    _field,
+    _set_extension,
     all_types_descriptor_set,
     load_pool,
     old_protovalidate_descriptor_set,
@@ -502,6 +505,51 @@ def test_validation_rules_on_edge_cases():
             "between",
             "created",
         ],
+    }
+
+
+def test_validation_rules_that_constrain_only_a_part_of_the_field():
+    files = FileDescriptorSet.FromString(validated_descriptor_set())
+    [protovalidate] = [file for file in files.file if file.package == "buf.validate"]
+    [field_rules] = [message for message in protovalidate.message_type if message.name == "FieldRules"]
+    repeated = FieldDescriptorProto.LABEL_REPEATED
+    _field(field_rules, "cel_expression", 29, FieldDescriptorProto.TYPE_STRING, label=repeated)
+    pool = load_pool(files.SerializeToString())
+    partial = files.file[-1].message_type.add(name="Partial")
+    for number, (name, key_type, rules) in enumerate(
+        [
+            ("cel_only", None, {"celExpression": ["this != 'x'"]}),
+            ("required_list", None, {"required": True}),
+            ("ignored_items", None, {"repeated": {"items": {"ignore": "IGNORE_ALWAYS", "string": {"minLen": "2"}}}}),
+            ("required_map", FieldDescriptorProto.TYPE_STRING, {"required": True}),
+            ("map_values", FieldDescriptorProto.TYPE_STRING, {"map": {"values": {"string": {"minLen": "2"}}}}),
+            ("flag_keys", FieldDescriptorProto.TYPE_BOOL, {"map": {"keys": {"bool": {"const": True}}}}),
+        ],
+        start=1,
+    ):
+        if key_type is None:
+            _field(partial, name, number, FieldDescriptorProto.TYPE_STRING, label=repeated)
+        else:
+            entry = f"{name.title().replace('_', '')}Entry"
+            keyed = partial.nested_type.add(name=entry, options=MessageOptions(map_entry=True))
+            _field(keyed, "key", 1, key_type)
+            _field(keyed, "value", 2, FieldDescriptorProto.TYPE_STRING)
+            type_name = f".validated.Partial.{entry}"
+            _field(partial, name, number, FieldDescriptorProto.TYPE_MESSAGE, type_name=type_name, label=repeated)
+        _set_extension(pool, partial.field[-1].options, "google.protobuf.FieldOptions", "buf.validate.field", rules)
+    string_map = {"type": "object", "additionalProperties": STRING}
+    assert convert(load_pool(files.SerializeToString()), "validated.Partial").schema == {
+        "type": "object",
+        "properties": {
+            "celOnly": {"type": "array", "items": STRING},
+            "requiredList": {"type": "array", "items": STRING, "minItems": 1},
+            "ignoredItems": {"type": "array", "items": STRING},
+            "requiredMap": {**string_map, "minProperties": 1},
+            "mapValues": {"type": "object", "additionalProperties": {"type": "string", "minLength": 2}},
+            "flagKeys": {**string_map, "propertyNames": {"enum": ["true", "false"]}},
+        },
+        "additionalProperties": False,
+        "required": ["requiredList", "ignoredItems", "requiredMap", "mapValues", "flagKeys"],
     }
 
 

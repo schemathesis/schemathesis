@@ -104,6 +104,10 @@ from schemathesis.core.jsonschema.patterns import (
         ("b$", None, None, "b$"),
         ("b$", 0, None, "b$"),
         ("}?", 0, None, "}?"),
+        # More repetitions than a regex can express.
+        ("a+", 2**32 - 1, None, "a+"),
+        # A part that takes no characters leaves the whole budget to the next one.
+        (r"^(?:\b){0}[a-z]+$", 1, 3, r"^(?:\b){0}[a-z]{1,3}$"),
         # The literal's length falls outside the bounds.
         ("^0$", 2, 2, "^0$"),
         ("^0$", 2, None, "^0$"),
@@ -302,6 +306,13 @@ from schemathesis.core.jsonschema.patterns import (
 def test_update_quantifier(pattern, min_length, max_length, expected):
     assert update_quantifier(pattern, min_length, max_length) == expected
     re.compile(expected)
+
+
+def test_update_quantifier_keeps_alternative_that_never_matches():
+    # `(?!)` fails at every position, so only `b` is ever accepted.
+    updated = update_quantifier("^(?:(?!)a|b)+$", 1, 3)
+    accepted = [value for value in ("a", "b", "ab", "bbb") if re.search(updated, value)]
+    assert accepted == ["b", "bbb"]
 
 
 @pytest.mark.parametrize(

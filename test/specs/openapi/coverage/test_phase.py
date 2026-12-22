@@ -1,5 +1,6 @@
 import json
 import re
+import string
 import uuid
 from dataclasses import dataclass
 from unittest.mock import ANY
@@ -9,6 +10,7 @@ import pytest
 import requests
 from flask import Flask, Response, jsonify, request
 from hypothesis import strategies as st
+from hypothesis.errors import InvalidArgument
 from hypothesis.statistics import collector
 from requests import Request
 
@@ -989,6 +991,50 @@ def test_default_wrong_type_is_not_used(ctx):
     )
 
 
+# A description cut in the middle of an emoji is valid in a JSON document, but no validator accepts such text.
+@pytest.mark.parametrize(
+    ("schema", "media_type", "expected_positive", "expected_negative"),
+    [
+        (
+            {"type": "integer"},
+            "application/x-www-form-urlencoded",
+            {"id": 0, "value": 0},
+            {"id": 0, "value": "AAA"},
+        ),
+        (
+            {"$ref": "#/components/schemas/Name", "enum": ["x"]},
+            "application/json",
+            {"id": 0, "value": "x"},
+            {"id": 0, "value": "AAA"},
+        ),
+        (
+            {"type": "array", "minItems": 1, "items": {"type": "integer", "enum": ["x"]}},
+            "application/json",
+            {"id": 0},
+            {"id": 0, "value": []},
+        ),
+    ],
+    ids=["form-field", "beside-reference", "unsatisfiable-array"],
+)
+def test_property_with_truncated_emoji_in_description_is_covered(
+    ctx, schema, media_type, expected_positive, expected_negative
+):
+    operation = body_operation(
+        ctx,
+        {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}, "value": {**schema, "description": "Smile \ud83d"}},
+            "required": ["id"],
+        },
+        media_type=media_type,
+        version="3.1.0",
+        components={"schemas": {"Name": {"type": "string"}}},
+    )
+    assert iter_cases(operation, GenerationMode.POSITIVE)[0].body == expected_positive
+    negative = [case.body for case in iter_cases(operation, GenerationMode.NEGATIVE)]
+    assert expected_negative in negative, negative
+
+
 @pytest.mark.parametrize("declared_type", ["integer", ["integer", "null"]], ids=["single", "list"])
 def test_non_numeric_default_of_integer_is_not_sent(ctx, declared_type):
     parameters = [ctx.openapi.parameter("query", "q", {"type": declared_type, "default": b"y"}, required=None)]
@@ -1158,6 +1204,19 @@ def test_binary_array_near_max_items_does_not_break_coverage(ctx, app_runner, bo
             "contains": {"type": "integer"},
             "allOf": [{"contains": {"type": "integer"}, "minContains": 0}],
         },
+        {
+            "type": "object",
+            "properties": {
+                "a": {
+                    "type": "array",
+                    "items": {"type": "integer"},
+                    "minItems": 2,
+                    "maxItems": 6,
+                    "not": {"contains": {"type": "integer"}, "minContains": 2, "maxContains": 5},
+                }
+            },
+            "required": ["a"],
+        },
     ],
     ids=[
         "no-min-items",
@@ -1173,6 +1232,7 @@ def test_binary_array_near_max_items_does_not_break_coverage(ctx, app_runner, bo
         "all-of-min-contains-without-contains",
         "all-of-contains-without-min-contains",
         "all-of-contains-with-other-bounds",
+        "forbidden-match-count",
     ],
 )
 def test_positive_arrays_honor_contains(ctx, body):
@@ -1938,6 +1998,24 @@ def test_header_values_avoid_excluded_characters(ctx, schema, excluded, kept, re
     ]
     assert kept in headers
     assert [value for value in headers if excluded in value] == []
+
+
+def test_header_without_sendable_enum_values_is_covered_by_its_only_negative(ctx):
+    operation = ctx.openapi.load_operation(
+        "GET /foo",
+        {
+            "parameters": [ctx.openapi.parameter("header", "X-Tag", {"type": "string", "enum": ["a"]})],
+            "responses": DEFAULT_RESPONSES,
+        },
+        config=SchemathesisConfig.from_dict(
+            {"generation": {"exclude-header-characters": string.ascii_letters + string.digits}}
+        ),
+    )
+    assert [
+        (case.meta.phase.data.scenario, case.meta.phase.data.parameter, case.headers)
+        for case in iter_cases(operation, *ALL_MODES)
+        if case.headers
+    ] == [(CoverageScenario.INCORRECT_TYPE, "X-Tag", {"X-Tag": "{}"})]
 
 
 @pytest.mark.parametrize(
@@ -5689,6 +5767,26 @@ def test_path_template_with_dot_prefixed_placeholder(ctx):
     assert paths
 
 
+def parse_as_octets(value):
+    raise TypeError("Octets must be bytes")
+
+
+@pytest.mark.parametrize(
+    ("strategy", "error", "message"),
+    [
+        (st.text(min_size=5, max_size=2), InvalidArgument, "Cannot have max_size=2 < min_size=5"),
+        (st.text().map(parse_as_octets), TypeError, "Octets must be bytes"),
+    ],
+    ids=["contradictory-sizes", "failing-map"],
+)
+@pytest.mark.parametrize("mode", ALL_MODES, ids=[mode.value for mode in ALL_MODES])
+def test_error_in_custom_format_strategy_is_reported(ctx, strategy, error, message, mode):
+    schemathesis.openapi.format("octets", strategy)
+    operation = body_operation(ctx, {"type": "string", "format": "octets"})
+    with pytest.raises(error, match=message):
+        iter_cases(operation, mode)
+
+
 def test_path_parameter_with_slash_in_custom_format(ctx):
     # See GH-3527
     schemathesis.openapi.format("ipv4-network", st.sampled_from(["0.0.0.0/0"]))
@@ -9048,12 +9146,13 @@ def test_querystring_parameter_is_not_duplicated(ctx):
     ] == []
 
 
-def test_no_duplicate_case_for_array_query_parameters(ctx):
+def test_no_duplicate_case_for_array_or_unsatisfiable_query_parameters(ctx):
     # A repeated key is how an exploded array travels, so repeating it sends a valid array.
     operation = build_operation(
         ctx,
         [
             ctx.openapi.parameter("query", "ids", {"type": "array", "items": {"pattern": "^[0-9]{3,5}$"}}),
+            ctx.openapi.parameter("query", "limit", {"type": "integer", "minimum": 5, "maximum": 1}, required=False),
             ctx.openapi.parameter("query", "name", {"type": "string"}),
         ],
     )
@@ -9365,6 +9464,32 @@ def test_multipart_property_with_unregistered_content_type_falls_back_to_schema_
     )
     bodies = [case.body for case in iter_cases(operation, GenerationMode.POSITIVE)]
     assert {"file": "from-schema"} in bodies, bodies[:5]
+
+
+def test_multipart_with_custom_encoding_and_unsatisfiable_required_part_is_only_omitted(ctx):
+    schemathesis.openapi.media_type("image/png", st.just(b"\x89PNG"))
+    operation = build_operation(
+        ctx,
+        request_body={
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "file": {"type": "string", "format": "binary"},
+                            "count": {"type": "integer", "minimum": 5, "maximum": 1},
+                        },
+                        "required": ["file", "count"],
+                    },
+                    "encoding": {"file": {"contentType": "image/png"}},
+                }
+            },
+        },
+    )
+    assert [(case.meta.phase.data.scenario, case.body) for case in iter_cases(operation, *ALL_MODES)] == [
+        (CoverageScenario.MISSING_PARAMETER, NOT_SET)
+    ]
 
 
 def test_each_custom_media_type_alternative_yields_its_own_body(ctx):

@@ -1,9 +1,12 @@
+import re
 import sys
 
 import click
 import pytest
+from click.testing import CliRunner
 
-from schemathesis.cli.ext.groups import should_use_color
+import schemathesis
+from schemathesis.cli.ext.groups import StyledGroup, should_use_color
 
 
 @pytest.mark.parametrize(
@@ -75,3 +78,30 @@ def test_run_help_force_color(cli, monkeypatch):
 
     assert click.style("Filtering options", fg="green", bold=True) in stdout
     assert click.style("--include-TYPE VALUE", fg="cyan") in stdout
+
+
+def test_run_output_keeps_colors_without_color_options(cli):
+    stdout = cli.run("http://127.0.0.1:1/openapi.json", color=True, env={"NO_COLOR": None}).stdout
+
+    assert click.style("Schemathesis dev", bold=True) in stdout, stdout
+
+
+def test_run_help_with_custom_group_without_options(cli):
+    schemathesis.cli.add_group("Empty group")
+
+    result = cli.run("-h")
+
+    assert result.exit_code == 0, result.stdout
+    assert "Empty group:" in result.stdout
+
+
+def test_group_help_omits_hidden_options_and_commands():
+    group = StyledGroup(
+        "tool",
+        params=[click.Option(["--verbose"]), click.Option(["--internal"], hidden=True)],
+        commands=[click.Command("check"), click.Command("debug", hidden=True)],
+    )
+
+    stdout = CliRunner().invoke(group, ["--help"]).stdout
+
+    assert re.findall(r"^  (\S+)", stdout, flags=re.MULTILINE) == ["--verbose", "--help", "check"]

@@ -27,6 +27,7 @@ from schemathesis.core.transforms import deepclone
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.jsonschema.builder import build
+from schemathesis.generation.meta import TestPhase
 from schemathesis.generation.value import GeneratedValue
 from schemathesis.openapi.generation.filters import is_valid_header
 from schemathesis.specs.openapi._hypothesis import get_default_format_strategies
@@ -647,6 +648,32 @@ def test_mutated_secondary_target_is_drawn_from_the_whole_pool():
         # Two specific targets in one case is rare, so a single match needs a wider search.
         max_examples=500,
     )
+
+
+# Error feedback may reshape the schema after its targets are recorded.
+def test_mutated_skips_targets_missing_from_the_schema():
+    keywords = {"type": "object", "properties": {"a": {"type": "string", "maxLength": 3}}}
+
+    @run_given(
+        mutated(
+            keywords=keywords,
+            non_keywords={},
+            location=ParameterLocation.BODY,
+            media_type="application/json",
+            allow_extra_parameters=True,
+            target_descriptors=tuple(
+                MutationTargetDescriptor(walk=(WalkStep("properties", name),)) for name in ("a", "removed")
+            ),
+        ),
+        st.data(),
+        max_examples=10,
+        derandomize=True,
+    )
+    def check(value, data):
+        new_schema, metadata = value
+        assert [mutation.parameter for mutation in metadata.mutations] == ["a"]
+        assert new_schema["required"] == ["a"]
+        _assert_drawn_values_invalid(data, new_schema, keywords)
 
 
 def test_mutated_property_target_keeps_object_non_empty():
@@ -2489,6 +2516,22 @@ def test_path_schema_leaves_nothing_to_negate(ctx, path_schema, version):
         @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=1)
         def test(case):
             pass
+
+
+# Rejecting a stateful step would discard the whole scenario.
+@pytest.mark.parametrize(
+    ("body_schema", "media_type"),
+    [({}, "application/json"), ({"type": "string", "format": "binary"}, "application/octet-stream")],
+    ids=["any-json", "any-bytes"],
+)
+def test_stateful_step_with_nothing_to_negate_is_positive(ctx, body_schema, media_type):
+    operation = ctx.openapi.load_operation(
+        "POST /items", {"requestBody": ctx.openapi.request_body(body_schema, media_type=media_type)}
+    )
+    strategy = operation.as_strategy(generation_mode=GenerationMode.NEGATIVE, phase=TestPhase.STATEFUL)
+    for case in generate_many(strategy, 5):
+        assert case.meta.generation.mode == GenerationMode.POSITIVE
+        assert case.meta.components[ParameterLocation.BODY].mode == GenerationMode.POSITIVE
 
 
 def test_path_combinator_without_string_branch_is_negated(ctx):

@@ -86,3 +86,16 @@ def test_output_on_non_utf8_stdout(ctx, app_runner, tmp_path, env, value):
     assert "UnicodeEncodeError" not in output, output
     assert DEFAULT_INTERNAL_ERROR_MESSAGE not in output, output
     assert result.returncode == 1, output
+
+
+def test_output_keeps_the_configured_encoding_error_handler(tmp_path):
+    result = subprocess.run(
+        [sys.executable, "-m", "schemathesis.cli", "run", "http://127.0.0.1:1/openapi.json"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="cp1252",
+        env={**os.environ, "PYTHONUTF8": "0", "PYTHONIOENCODING": "cp1252:backslashreplace"},
+    )
+
+    assert "\\u274c  Failed to load specification" in result.stdout, result.stdout

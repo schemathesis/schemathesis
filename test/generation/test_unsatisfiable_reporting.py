@@ -319,8 +319,17 @@ def test_message_falls_back_to_naming_the_location(ctx, schema, version, expecte
             },
             "Nothing satisfies `minimum: 10` and `maximum: 1` at /prefixItems/1",
         ),
+        (
+            {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 1,
+                "prefixItems": [{"type": "integer"}, {"type": "string"}],
+            },
+            '`type: "array"` conflicts with `prefixItems` and `minItems: 2` and `maxItems: 1`',
+        ),
     ],
-    ids=["the first element", "an element after a live one"],
+    ids=["the first element", "an element after a live one", "only live elements"],
 )
 def test_message_follows_a_dead_element_by_its_position(ctx, schema, expected):
     assert body_detail(ctx, schema, version="3.1.0") == expected

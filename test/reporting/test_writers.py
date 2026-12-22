@@ -99,6 +99,7 @@ def test_writer_context_manager_no_error_without_open(writer_cls, kwargs):
         (["-uhttps://api.example.com/?token=s3cret"], ["-uhttps://api.example.com/?token=%5BFiltered%5D"]),
         (["-nauto"], ["-nauto"]),
         (["-x"], ["-x"]),
+        (["-H", "Authorization"], ["-H", "Authorization"]),
     ],
     ids=[
         "header-short",
@@ -118,6 +119,7 @@ def test_writer_context_manager_no_error_without_open(writer_cls, kwargs):
         "url-attached",
         "unrelated-attached",
         "flag-only",
+        "header-name-only",
     ],
 )
 def test_sanitize_args(args, expected):

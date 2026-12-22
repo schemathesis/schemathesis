@@ -148,6 +148,11 @@ NESTED_OBJECT = {
             {"$ref": "#/components/schemas/Email", "format": "email"},
             [((), "", "x", "format:email", {"$ref": "#/components/schemas/Email", "format": "email"})],
         ),
+        (
+            {"a": 7},
+            {"type": "object", "properties": ["a"], "additionalProperties": {"type": "integer", "maximum": 9}},
+            [(("a",), "/additionalProperties", 7, "maximum", {"type": "integer", "maximum": 9})],
+        ),
     ],
     ids=[
         "string-leaf",
@@ -159,6 +164,7 @@ NESTED_OBJECT = {
         "bundled-ref",
         "nested-bundled-refs",
         "external-ref",
+        "properties-not-an-object",
     ],
 )
 def test_collect_value_targets(body, schema, expected):

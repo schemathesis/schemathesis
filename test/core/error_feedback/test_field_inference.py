@@ -38,6 +38,8 @@ def test_blocklisted_values_skip(case_factory, value):
         ({"body": _nested("DEEPLY-NESTED-VALUE", 33)}, "DEEPLY-NESTED-VALUE"),
         ({"body": _nested("DEEPLY-NESTED-VALUE", 33, as_list=True)}, "DEEPLY-NESTED-VALUE"),
         ({"body": {"file": b"binary-payload-bytes", "name": "alice"}}, "DOES-NOT-MATCH"),
+        # Schemas name properties with strings, so a numeric key set by a hook leads to none of them.
+        ({"body": {2026: "NUMERIC-KEY-VALUE"}}, "NUMERIC-KEY-VALUE"),
         ({"body": {"primary": "TWIN-VALUE-2026", "secondary": "TWIN-VALUE-2026"}}, "TWIN-VALUE-2026"),
     ],
     ids=[
@@ -47,6 +49,7 @@ def test_blocklisted_values_skip(case_factory, value):
         "depth-cap",
         "depth-cap-lists",
         "bytes-leaf",
+        "non-string-key",
         "ambiguous-multi-candidate",
     ],
 )

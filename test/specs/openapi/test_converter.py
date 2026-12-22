@@ -928,6 +928,20 @@ def test_nested_object_required_array_not_duplicated():
             },
             id="dotted-default-mapping",
         ),
+        pytest.param(
+            {
+                "oneOf": [{"$ref": "#"}, {"$ref": "#/components/schemas/Dog"}],
+                "discriminator": {"propertyName": "petType"},
+            },
+            {
+                "oneOf": [
+                    {"$ref": "#"},
+                    {"allOf": [{"$ref": "#/components/schemas/Dog"}, {"properties": {"petType": {"enum": ["Dog"]}}}]},
+                ],
+                "discriminator": {"propertyName": "petType"},
+            },
+            id="unnamed-branch",
+        ),
     ],
 )
 def test_discriminator_property_pinned(schema, expected):

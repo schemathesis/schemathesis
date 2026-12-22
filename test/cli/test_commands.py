@@ -36,11 +36,13 @@ from schemathesis.config import SchemathesisConfig
 from schemathesis.config._output import MAX_PAYLOAD_SIZE
 from schemathesis.core.hooks import HOOKS_MODULE_ENV_VAR
 from schemathesis.core.shell import ShellType
+from schemathesis.core.transport import StatusClass
 from schemathesis.engine import Status, control, events
 from schemathesis.engine.run import Phase, PhaseName
 from test.apps.catalog.graphql import bookstore as graphql_bookstore
 from test.apps.catalog.openapi import basic as openapi_basic
 from test.apps.catalog.openapi import stateful
+from test.apps.catalog.openapi import users as openapi_users
 from test.apps.fragments import handlers
 from test.apps.fragments.schemas import PAYLOAD_SCHEMA, linked_users
 from test.fixtures.app_runner import accept_connections, wait_for_port
@@ -4137,6 +4139,33 @@ def test_custom_handler_start_error(ctx, cli, snapshot_cli):
     assert shutdown_exit_codes == [2]
 
 
+def test_custom_handler_reads_statuses_before_the_schema_is_loaded(ctx, cli):
+    statuses = []
+
+    @schemathesis.cli.handler()
+    class StatusReader(schemathesis.cli.EventHandler):
+        def handle_event(self, run_ctx, event) -> None:
+            assert isinstance(run_ctx, schemathesis.cli.ExecutionContext)
+            if isinstance(event, schemathesis.cli.LoadingStarted):
+                statuses.append(
+                    (
+                        run_ctx.classify_status(404),
+                        run_ctx.status_code_for(StatusClass.NOT_FOUND),
+                        run_ctx.status_name(404),
+                    )
+                )
+
+    api = ctx.openapi.apps.success()
+    result = cli.run(api.schema_url, "--max-examples=1")
+    assert result.exit_code == ExitCode.OK, result.stdout
+    assert statuses == [(StatusClass.NOT_FOUND, 404, None)]
+
+
+def test_unknown_name_in_cli_module():
+    with pytest.raises(AttributeError, match="module 'schemathesis.cli' has no attribute 'EventHandlers'"):
+        _ = schemathesis.cli.EventHandlers
+
+
 @pytest.mark.parametrize(
     ["ordering_mode", "expected"],
     [
@@ -5645,15 +5674,20 @@ def test_keyboard_interrupt_under_time_budget(ctx, cli, snapshot_cli, phase):
     )
 
 
-def test_custom_handler_error_under_time_budget(ctx, cli, snapshot_cli):
+@pytest.mark.parametrize(
+    ("factory", "phase"),
+    [(openapi_basic.success, "fuzzing"), (openapi_users.crud, "stateful")],
+    ids=["fuzzing", "stateful"],
+)
+def test_custom_handler_error_under_time_budget(ctx, cli, snapshot_cli, factory, phase):
     @schemathesis.cli.handler()
     class BrokenHandler(schemathesis.cli.EventHandler):
         def handle_event(self, run_ctx, event) -> None:
             if isinstance(event, events.ScenarioFinished):
                 raise AttributeError("oops")
 
-    api = ctx.openapi.apps.success()
-    assert cli.run(api.schema_url, "--max-time=10", "--phases=fuzzing") == snapshot_cli
+    api = ctx.openapi.serve(factory())
+    assert cli.run(api.schema_url, "--max-time=10", f"--phases={phase}") == snapshot_cli
 
 
 INTERNAL_ERROR_MESSAGE = "Bearer SECRET-TOKEN, see http://user:password@example.com/x"

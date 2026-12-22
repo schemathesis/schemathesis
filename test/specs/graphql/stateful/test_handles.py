@@ -59,8 +59,18 @@ def test_schema_index_leaf_string_id_fields():
             "NewNote",
             None,
         ),
+        (
+            "type Note { id: ID! } type DeleteNote { id: ID! note: Note } type Mutation { deleteNote: DeleteNote }",
+            "DeleteNote",
+            "Note",
+        ),
     ],
-    ids=["delete-result", "update-result-never-names-head-noun", "readable-through-relay-connection"],
+    ids=[
+        "delete-result",
+        "update-result-never-names-head-noun",
+        "readable-through-relay-connection",
+        "schema-without-queries",
+    ],
 )
 def test_envelope_resource(sdl, type_name, expected):
     assert SchemaIndex(graphql.build_schema(sdl)).envelope_resource(type_name) == expected

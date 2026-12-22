@@ -305,12 +305,21 @@ def test_orchestrator_ignores_source_returning_none():
     assert "active" in pool_values(result, "string")
 
 
-def test_orchestrator_reraises_keyboard_interrupt_from_source():
-    registry = SourceRegistry()
+def _interrupted_source():
+    raise KeyboardInterrupt
 
-    @registry.register
-    def interrupted():
-        raise KeyboardInterrupt
+
+def _interrupted_module_listing():
+    yield "sample_pkg.values"
+    raise KeyboardInterrupt
+
+
+@pytest.mark.parametrize(
+    "source", [_interrupted_source, _interrupted_module_listing], ids=["source-call", "module-iteration"]
+)
+def test_orchestrator_reraises_keyboard_interrupt_from_source(source):
+    registry = SourceRegistry()
+    registry.register(source)
 
     with pytest.raises(KeyboardInterrupt):
         extract_all(registry=registry)

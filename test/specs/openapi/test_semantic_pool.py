@@ -2177,6 +2177,34 @@ def test_semantic_overlay_drops_overwritten_constant_provenance():
             assert result.value["code"] == draw.value, "stale constant provenance after semantic overwrite"
 
 
+@pytest.mark.parametrize(
+    ("code_schema", "container_keywords", "expected"),
+    [
+        ({"type": "string"}, {"minProperties": -1}, {"code": "CONST_TOKEN_1234", "name": "CONST_TOKEN_1234"}),
+        ({"type": "string", "minLength": -1}, {}, {"code": "placeholder", "name": "CONST_TOKEN_1234"}),
+    ],
+    ids=["container", "property"],
+)
+def test_constants_replace_only_values_with_a_valid_schema(code_schema, container_keywords, expected):
+    pool = ConstantsPool()
+    pool.add(
+        ConstantEntry(value="CONST_TOKEN_1234", type="string", origins=(Origin(source="s", module="m", adapter=None),))
+    )
+    properties = {"code": code_schema, "name": {"type": "string"}}
+    strategy = build_constants_overlay_strategy(
+        st.just({"code": "placeholder", "name": "placeholder"}),
+        source=pool,
+        schema_properties=properties,
+        validator_cls=jsonschema_rs.Draft202012Validator,
+        location="body",
+        container_schema={"type": "object", "properties": properties, **container_keywords},
+        generation_config=GenerationConfig(),
+        probability=1.0,
+    )
+    for drawn in generate_many(strategy, 5):
+        assert drawn.value == expected
+
+
 def test_walker_recurses_into_arrays_of_objects():
     # Collection endpoints respond with a list of resources; their fields are the pool's main source.
     schema = {

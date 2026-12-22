@@ -76,6 +76,31 @@ def test_verdict(recorded, expected_directive, expected_warning):
     assert verdict.warning is expected_warning
 
 
+def test_verdict_keeps_the_count_it_was_issued_at():
+    supervisor = Supervisor()
+    for _ in range(METHOD_NOT_ALLOWED_THRESHOLD + 2):
+        supervisor.record_response(operation_label="POST /missing", status_code=405)
+    assert supervisor.verdict("POST /missing").reason == (
+        f"Skipped after {METHOD_NOT_ALLOWED_THRESHOLD} consecutive `405 Method Not Allowed` responses"
+    )
+
+
+@pytest.mark.parametrize(
+    ("recorded", "expected"),
+    [
+        (1, "+ consecutive `405 Method Not Allowed` responses (restored from cache)"),
+        (METHOD_NOT_ALLOWED_THRESHOLD, " consecutive `405 Method Not Allowed` responses"),
+    ],
+    ids=["below-threshold", "already-skipped"],
+)
+def test_cached_skip_applies_unless_the_run_already_decided(recorded, expected):
+    supervisor = Supervisor()
+    for _ in range(recorded):
+        supervisor.record_response(operation_label="POST /missing", status_code=405)
+    supervisor.hydrate_method_not_allowed_skip("POST /missing")
+    assert supervisor.verdict("POST /missing").reason == f"Skipped after {METHOD_NOT_ALLOWED_THRESHOLD}{expected}"
+
+
 def test_each_operation_tracked_independently():
     supervisor = Supervisor()
     for _ in range(METHOD_NOT_ALLOWED_THRESHOLD):

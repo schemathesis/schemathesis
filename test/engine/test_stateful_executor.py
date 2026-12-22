@@ -8,6 +8,7 @@ from hypothesis import strategies as st
 
 import schemathesis
 from schemathesis.config import HealthCheck, SchemathesisConfig
+from schemathesis.core.errors import AuthenticationError
 from schemathesis.engine import Status
 from schemathesis.engine.context import EngineContext
 from schemathesis.engine.errors import TestingState
@@ -100,3 +101,29 @@ def test_replay_drawing_differently_is_not_a_suite_error(ctx):
         state=TestingState(),
         settings=DEFAULT_STATE_MACHINE_SETTINGS,
     ) == (Status.SUCCESS, True, [])
+
+
+@pytest.mark.hypothesis_nested
+def test_replay_drawing_differently_after_the_failure_limit_ends_the_phase(ctx):
+    schema = schemathesis.openapi.from_url(ctx.openapi.apps.users_crud().schema_url)
+    engine = EngineContext(schema=schema, stop_event=threading.Event())
+    engine.control.reach_failure_limit()
+
+    assert _classify_suite_error(
+        _inconsistent_replay_error(),
+        ctx=StatefulContext(),
+        engine=engine,
+        state=TestingState(),
+        settings=DEFAULT_STATE_MACHINE_SETTINGS,
+    ) == (Status.SUCCESS, False, [])
+
+
+def test_nested_authentication_errors_are_reported_once_each():
+    def error(message):
+        return AuthenticationError("Provider", "get", message)
+
+    group = ExceptionGroup("rules", [error("expired"), ExceptionGroup("replay", [error("expired"), error("locked")])])
+    status, retry, emitted = _classify_suite_error(group, ctx=None, engine=None, state=None, settings=None)
+
+    assert (status, retry) == (Status.ERROR, False)
+    assert [str(event.value) for event in emitted] == [str(error("expired")), str(error("locked"))]

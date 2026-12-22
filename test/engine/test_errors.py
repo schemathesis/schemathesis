@@ -36,6 +36,14 @@ def test_authentication_error_traceback_visibility():
     assert EngineErrorInfo(AuthenticationError("P", "get", "boom", show_traceback=True)).has_useful_traceback is True
 
 
+def test_refused_connection_without_a_request_points_at_the_base_url():
+    error = requests.exceptions.ConnectionError(ConnectionRefusedError(111, "Connection refused"))
+    assert EngineErrorInfo(error).format() == (
+        "Network Error\n\nConnection failed\n\n    111 Connection refused\n\n"
+        "Tip: Check that the API is running and reachable at its base URL; set the address with `--url`."
+    )
+
+
 def test_deduplicate_errors():
     errors = [
         requests.exceptions.ConnectionError(
@@ -140,6 +148,32 @@ def test_assertion_error_in_hook_reports_internal_error(ctx, message, expected):
     schema.hook("before_generate_query")(_fail_with(lambda value: AssertionError(message)))
     errors, statuses = _fuzz_errors(schema)
     assert [(type(event.value), str(event.value)) for event in errors] == [(InternalError, expected)]
+    assert statuses == [Status.ERROR]
+
+
+def test_index_error_in_hook_is_reported_as_raised(ctx):
+    schema = _schema_with_query(ctx, {"type": "string"})
+    schema.hook("before_generate_query")(_fail_with(lambda value: IndexError("boom")))
+    errors, statuses = _fuzz_errors(schema)
+    assert [(type(event.value), str(event.value)) for event in errors] == [(IndexError, "boom")]
+    assert statuses == [Status.ERROR]
+
+
+def test_malformed_media_type_set_in_hook_reports_schema_error(ctx):
+    schema = ctx.openapi.load_schema(
+        {"/items": {"post": {"requestBody": ctx.openapi.request_body({"type": "object"})}}}
+    )
+
+    @schema.hook
+    def map_case(context, case):
+        case.media_type = "application.json"
+        return case
+
+    errors, statuses = _fuzz_errors(schema)
+    assert [event.info.format() for event in errors] == [
+        "Schema Error\n\nMalformed media type: `application.json`\n\n"
+        "Location:\n    requestBody -> content -> application.json"
+    ]
     assert statuses == [Status.ERROR]
 
 

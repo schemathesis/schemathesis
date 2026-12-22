@@ -448,6 +448,19 @@ def test_second_place_bound_to_a_paired_dictionary_draws_on_its_own(ctx):
     assert any(text != "c11" for _, text in cases)
 
 
+def test_unrelated_dictionary_does_not_break_the_pair(ctx):
+    config = {
+        "dictionaries": {"parents": PARENTS, "children": CHILDREN_SOURCE, "notes": {"values": ["hello"]}},
+        "parameters": {
+            "path.parentId": {"dictionary": "parents"},
+            "path.childId": {"dictionary": "children"},
+            "body.text": {"dictionary": "notes"},
+        },
+    }
+    _, cases = _generate(ctx, config, NOTES, "POST")
+    assert {(_path_parent_and_child(case), case.body["text"]) for case in cases} == {(("1", "c11"), "hello")}
+
+
 def test_type_wide_binding_draws_on_its_own(ctx):
     config = {
         "dictionaries": {"parents": PARENTS, "children": CHILDREN_SOURCE},

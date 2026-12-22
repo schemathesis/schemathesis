@@ -1,3 +1,5 @@
+import pytest
+
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
 from schemathesis.core.transforms import deepclone
 from schemathesis.specs.openapi.negative.mutations import (
@@ -141,6 +143,11 @@ def test_tuple_items_and_any_of_branches_become_descriptors():
         MutationTargetDescriptor(walk=(WalkStep("items", 1),)),
         MutationTargetDescriptor(walk=(WalkStep("anyOf", 0),)),
     )
+
+
+@pytest.mark.parametrize("schema", [True, False])
+def test_boolean_schema_has_no_targets(schema):
+    assert compute_mutation_targets(schema) == ()
 
 
 def test_bundled_ref_without_bundle_keeps_wrapper_descriptor():

@@ -571,6 +571,68 @@ def test_unresolvable_extraction_serialized(cli, ctx, ndjson_path):
     assert found_unresolvable, "Expected to find $unresolvable marker in extraction results"
 
 
+def test_failed_extraction_serialized(cli, ctx, ndjson_path):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/tags": {
+                "get": {
+                    "responses": {
+                        "200": {
+                            "description": "OK",
+                            "content": {"application/vnd.tags": {"schema": {"type": "object"}}},
+                            "links": {
+                                "GetTag": {"operationId": "getTag", "parameters": {"tagId": "$response.body#/id"}}
+                            },
+                        }
+                    },
+                }
+            },
+            "/tags/{tagId}": {
+                "get": {
+                    "operationId": "getTag",
+                    "parameters": [ctx.openapi.parameter("path", "tagId", {"type": "integer"})],
+                }
+            },
+        }
+    )
+
+    @app.route("/tags")
+    def list_tags():
+        return Response(b"\x00", content_type="application/vnd.tags")
+
+    @app.route("/tags/<int:tag_id>")
+    def get_tag(tag_id):
+        return jsonify({"id": tag_id})
+
+    cli.run_openapi_app(
+        app,
+        f"--report-ndjson-path={ndjson_path}",
+        "--max-examples=10",
+        "--seed=1",
+        "--phases=stateful",
+        "--checks=not_a_server_error",
+        hooks=ctx.write_pymodule(
+            """
+@schemathesis.deserializer("application/vnd.tags")
+def deserialize_tags(ctx, response):
+    raise ValueError("Broken payload")
+"""
+        ),
+    )
+
+    extracted = [
+        parameter["value"]
+        for event in load_ndjson(ndjson_path)
+        if get_event_type(event) == "ScenarioFinished"
+        for case in get_event_data(event)["recorder"].get("cases", {}).values()
+        if case.get("transition")
+        for container in case["transition"]["parameters"].values()
+        for parameter in container.values()
+    ]
+    assert extracted
+    assert all(value == {"type": "ValueError", "message": "Broken payload"} for value in extracted), extracted
+
+
 def imported_by_coverage():
     # Branch coverage parses each source file lazily, importing on whichever thread first runs it
     frame = sys._getframe()

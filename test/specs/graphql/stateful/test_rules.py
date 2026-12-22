@@ -44,6 +44,8 @@ def _operation(query: str) -> graphql.OperationDefinitionNode:
             ("note", "id"),
             "mutation { createNote { clientMutationId note { id } } }",
         ),
+        ("query { version }", "version", ("id",), "query { version }"),
+        ("query { other { x } }", "projects", ("fullPath",), "query { other { x } }"),
     ],
     ids=[
         "adds-missing-field",
@@ -51,6 +53,8 @@ def _operation(query: str) -> graphql.OperationDefinitionNode:
         "through-relay-connection",
         "reuses-edges-node",
         "through-payload",
+        "field-without-selection",
+        "field-not-selected",
     ],
 )
 def test_inject_field(query, field_name, path, expected):

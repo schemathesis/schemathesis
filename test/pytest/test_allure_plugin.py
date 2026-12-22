@@ -86,6 +86,27 @@ def test_api(case):
     }
 
 
+def test_allure_report_shows_a_repeated_request_once(testdir, tmp_path, ctx):
+    api = ctx.openapi.apps.failure()
+    allure_dir = tmp_path / "allure-results"
+    testdir.make_test(
+        f"""
+schema.config.update(base_url="{api.base_url}/api")
+schema.config.reports.update(allure_path=r"{allure_dir}")
+
+@pytest.mark.parametrize("attempt", [1, 2])
+@schema.parametrize()
+@settings(max_examples=1, phases=[Phase.generate])
+def test_api(case, attempt):
+    case.call_and_validate()
+""",
+        schema=ctx.openapi.build_schema({"/failure": {"get": {}}}),
+    )
+    testdir.runpytest().assert_outcomes(failed=2)
+
+    assert _allure_result_summaries(allure_dir) == [("GET /failure", "failed", [], ["failed"])]
+
+
 @pytest.mark.parametrize(
     ("outcome", "expected", "xdist"),
     [

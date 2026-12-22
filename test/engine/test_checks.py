@@ -33,8 +33,10 @@ def test_deduplication(ctx, response_factory):
     )
 
 
-@pytest.mark.parametrize("referenced", [True, False], ids=["referenced", "unreferenced"])
-def test_iter_chain_cases_includes_earlier_sibling(ctx, referenced):
+@pytest.mark.parametrize(
+    "reference", ["sibling", "other-scenario", None], ids=["referenced", "unknown", "unreferenced"]
+)
+def test_iter_chain_cases_includes_earlier_sibling(ctx, reference):
     # An earlier write that used the created resource may have changed what the failing step sees; a read did not.
     schema = ctx.openapi.load_schema(
         {
@@ -78,6 +80,6 @@ def test_iter_chain_cases_includes_earlier_sibling(ctx, referenced):
     recorder.record_case(parent_id=parent.id, case=current_get, is_transition_applied=True)
     recorder.record_case(parent_id=parent.id, case=later_delete, is_transition_applied=True)
 
-    related_case_ids = (sibling_delete.id,) if referenced else ()
+    related_case_ids = {"sibling": (sibling_delete.id,), "other-scenario": (post_op.Case().id,), None: ()}[reference]
     chain = list(recorder.iter_chain_cases(case_id=current_get.id, related_case_ids=related_case_ids))
     assert [c.id for c in chain] == [parent.id, sibling_delete.id, current_get.id]
