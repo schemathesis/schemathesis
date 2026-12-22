@@ -13,6 +13,7 @@
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
 - Error feedback ignoring bounds that spell out zero, like `must be greater than zero`.
 - Stateful phase sending almost no requests to APIs with thousands of links between operations.
+- Runtime error on malformed response header schemas.
 - Internal error on TLS failures mid-response and `requests` exceptions raised in hooks with plain text.
 
 ## [4.36.5](https://github.com/schemathesis/schemathesis/compare/v4.36.4...v4.36.5) - 2026-12-22
