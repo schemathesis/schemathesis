@@ -1613,6 +1613,36 @@ def test_example_reference_chains(ctx, components, expected):
     assert [examples.generate_one(strategy).body for strategy in operation.get_strategies_from_examples()] == expected
 
 
+@pytest.mark.parametrize("version", ["2.0", "3.0.3"])
+@pytest.mark.parametrize("target", [42, None, "", "externalValue"], ids=["integer", "null", "empty", "keyword"])
+def test_example_reference_to_plain_value(ctx, version, target):
+    container = {"direct": {"$ref": "#/components/x-target"}, "chained": {"$ref": "#/components/x-alias"}}
+    if version == "2.0":
+        definition = {
+            "parameters": [
+                {"name": "q", "in": "query", "x-examples": container},
+                {"name": "payload", "in": "body", "required": True, "schema": {}, "x-examples": container},
+            ]
+        }
+    else:
+        definition = {
+            "parameters": [{"name": "q", "in": "query", "schema": {}, "examples": container}],
+            "requestBody": {"required": True, "content": {"application/json": {"schema": {}, "examples": container}}},
+        }
+    operation = ctx.openapi.load_operation(
+        "POST /items",
+        definition,
+        version=version,
+        components={"x-target": target, "x-alias": {"$ref": "#/components/x-target"}},
+    )
+    assert [example_to_dict(example) for example in extract_top_level(operation)] == [
+        {"container": "query", "name": "q", "value": target},
+        {"container": "query", "name": "q", "value": target},
+        {"media_type": "application/json", "value": target},
+        {"media_type": "application/json", "value": target},
+    ]
+
+
 @pytest.mark.parametrize(
     "components",
     [
