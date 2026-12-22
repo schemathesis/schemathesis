@@ -346,7 +346,8 @@ def test_fuzz_request_cut_by_time_limit_is_not_a_passed_scenario(cli, app_runner
 
     started = time.monotonic()
     try:
-        result = cli.main("fuzz", app_runner.openapi_url(app), "--max-time=1", "--request-timeout=30", "--workers=1")
+        # Setup must finish within the budget: once it is spent, the first request still gets its full timeout.
+        result = cli.main("fuzz", app_runner.openapi_url(app), "--max-time=3", "--request-timeout=30", "--workers=1")
     finally:
         release.set()
     assert time.monotonic() - started < 15
