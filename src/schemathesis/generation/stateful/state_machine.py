@@ -28,6 +28,7 @@ from schemathesis.generation.stateful.control import TransitionController
 
 if TYPE_CHECKING:
     import hypothesis
+    from hypothesis.internal.conjecture.data import ConjectureData
     from hypothesis.stateful import RuleStrategy
     from hypothesis.strategies._internal.featureflags import FeatureFlags
     from requests.structures import CaseInsensitiveDict
@@ -48,6 +49,9 @@ DEFAULT_STATE_MACHINE_SETTINGS = hypothesis.settings(
 
 # Chance a rule generates a fresh id-typed argument instead of drawing from the bundle, to find bugs with unknown ids.
 BASE_EXPLORATION_RATE: Final = 0.15
+
+# Hypothesis looks for an allowed value among slightly fewer than the first 10,000 candidates and gives up after that.
+MAX_SEARCHED_RULES: Final = 9_000
 
 
 def _hidden_unless_pytest_8(excinfo: object) -> bool:
@@ -220,6 +224,29 @@ class _ValidRuleFallbackFlags:
         return not self._any_valid_enabled
 
 
+class _ValidRulesStrategy(RuleStrategy):
+    """Picks each step among the rules valid at that point, however many rules the API has."""
+
+    def do_draw(self, data: ConjectureData) -> tuple[Rule, dict[str, Any]]:
+        all_rules = self.rules
+        valid = [rule for rule in all_rules if self.is_valid(rule)]
+        # Without valid rules, Hypothesis reports the full list in its error.
+        if valid:
+            _use_rules(self, valid, st.sampled_from(valid))
+        try:
+            return super().do_draw(data)
+        finally:
+            self.rules = all_rules
+
+
+def _use_rules(strategy: RuleStrategy, rules: list[Rule], sampled: st.SearchStrategy[Rule]) -> None:
+    strategy.rules = rules
+    strategy.rules_strategy = sampled
+    # Newer Hypothesis versions also draw rules from this strategy.
+    if hasattr(strategy, "_enabled_rules_strategy"):
+        strategy._enabled_rules_strategy = sampled.filter(strategy._rule_is_enabled)
+
+
 def _shuffle_root_rules(strategy: RuleStrategy, machine: type[APIStateMachine], seed: int) -> None:
     """Shuffle the order in which Hypothesis picks scenario-starting rules, keeping every other rule in place.
 
@@ -237,11 +264,7 @@ def _shuffle_root_rules(strategy: RuleStrategy, machine: type[APIStateMachine], 
         cached = (seed, ordered, st.sampled_from(ordered))
         machine._shuffled_rules = cached
     _, ordered, sampled = cached
-    strategy.rules = ordered
-    strategy.rules_strategy = sampled
-    # Newer Hypothesis versions also draw rules from this strategy.
-    if hasattr(strategy, "_enabled_rules_strategy"):
-        strategy._enabled_rules_strategy = sampled.filter(strategy._rule_is_enabled)
+    _use_rules(strategy, ordered, sampled)
 
 
 def release_state_machines(*classes: type) -> None:
@@ -300,6 +323,8 @@ class APIStateMachine(RuleBasedStateMachine):
                 raise NoLinksFound(message, suggestion) from None
             raise
         rules = self._rules_strategy
+        if len(rules.rules) > MAX_SEARCHED_RULES:
+            rules = self._rules_strategy = _ValidRulesStrategy(self)
         if self.rule_order_seed is not None and self.root_rules:
             _shuffle_root_rules(rules, type(self), self.rule_order_seed)
         # Hypothesis only calls `is_enabled` on the drawn flags, which the fallback provides.
