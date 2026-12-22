@@ -2,6 +2,10 @@
 
 ## [Unreleased](https://github.com/schemathesis/schemathesis/compare/v4.36.5...HEAD) - TBD
 
+### :bug: Fixed
+
+- Error feedback ignoring plain-text Jackson errors and `date-time` fields that refuse a time zone.
+
 ## [4.36.5](https://github.com/schemathesis/schemathesis/compare/v4.36.4...v4.36.5) - 2026-12-22
 
 ### :bug: Fixed

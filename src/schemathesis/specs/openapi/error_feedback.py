@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
+    DateTimeShape,
+    DateTimeShapePayload,
     EnumPayload,
     ErrorFeedbackStore,
     FormatPayload,
@@ -559,7 +561,6 @@ class PatternAdjustment:
 # Formats of the standard `java.time`, `java.net` and `java.util` types; unknown types are skipped.
 _JAVA_TYPE_TO_FORMAT: dict[str, str] = {
     "java.time.LocalDate": "date",
-    "java.time.LocalDateTime": "date-time",
     "java.time.Instant": "date-time",
     "java.time.OffsetDateTime": "date-time",
     "java.time.ZonedDateTime": "date-time",
@@ -568,6 +569,33 @@ _JAVA_TYPE_TO_FORMAT: dict[str, str] = {
     "java.net.URI": "uri",
     "java.net.URL": "uri",
 }
+
+
+# `LocalDateTime` refuses the zone every `date-time` value carries, and no standard format describes a zoneless one.
+# Days stop at 28, so every month accepts them; Java's `yyyy` has no year 0.
+LOCAL_DATE_TIME_PATTERN = (
+    "^[1-9][0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|1[0-9]|2[0-8])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
+)
+SPACED_LOCAL_DATE_TIME_PATTERN = LOCAL_DATE_TIME_PATTERN.replace("T", " ")
+
+
+_DATE_TIME_SHAPE_KEYWORDS: dict[DateTimeShape, dict[str, str]] = {
+    DateTimeShape.DATE: {"format": "date"},
+    DateTimeShape.ZONELESS: {"pattern": LOCAL_DATE_TIME_PATTERN},
+    DateTimeShape.ZONELESS_SPACED: {"pattern": SPACED_LOCAL_DATE_TIME_PATTERN},
+}
+
+
+def _apply_date_time_shape(prop: dict[str, Any], shape: DateTimeShape) -> None:
+    """Restrict a string property to `shape`, replacing a declared `date-time`."""
+    if "string" not in get_type(prop) or prop.get("format", "date-time") != "date-time":
+        return
+    # The default for `LocalDateTime` yields to the shape an error reveals; any other pattern is the schema's own.
+    if prop.get("pattern", LOCAL_DATE_TIME_PATTERN) != LOCAL_DATE_TIME_PATTERN:
+        return
+    prop.pop("format", None)
+    prop.pop("pattern", None)
+    prop.update(_DATE_TIME_SHAPE_KEYWORDS[shape])
 
 
 _JSON_SCHEMA_TYPES = frozenset(ALL_TYPES)
@@ -591,7 +619,7 @@ def _apply_type_correction(prop: dict[str, Any], type_name: str) -> None:
 
 @ADJUSTMENTS.register
 class TypeMismatchAdjustment:
-    """Apply type-mismatch observations: JSON-Schema type tokens correct schema `type`; Java FQNs map to `format`."""
+    """Apply type mismatches: JSON Schema type names correct `type`; Java types map to `format` or `pattern`."""
 
     handles = frozenset({ObservationKind.TYPE_MISMATCH})
 
@@ -617,10 +645,43 @@ class TypeMismatchAdjustment:
                 for prop in _walk_to_properties(target, observation.parameter_path, schema.get(BUNDLE_STORAGE_KEY)):
                     if type_name in _JSON_SCHEMA_TYPES:
                         _apply_type_correction(prop, type_name)
+                    elif type_name == "java.time.LocalDateTime":
+                        _apply_date_time_shape(prop, DateTimeShape.ZONELESS)
                     else:
                         format_name = _JAVA_TYPE_TO_FORMAT.get(type_name)
                         if format_name is not None:
                             _apply_format_to_property(prop, format_name)
+
+        return schema
+
+
+@ADJUSTMENTS.register
+class DateTimeShapeAdjustment:
+    """Replace `date-time` with the shape a date-time parse error reveals."""
+
+    # Registered after the type mismatches, whose default for `LocalDateTime` it overrides.
+    handles = frozenset({ObservationKind.DATE_TIME_SHAPE})
+
+    def apply(
+        self,
+        *,
+        operation: OpenApiOperation,
+        location: ParameterLocation,
+        schema: JsonSchema,
+        observations: tuple[Observation, ...],
+    ) -> JsonSchema:
+        if not isinstance(schema, dict):
+            return schema
+
+        targets = _collect_object_targets(schema)
+        if not targets:
+            return schema
+
+        for observation in observations:
+            assert isinstance(observation.payload, DateTimeShapePayload)
+            for target in targets:
+                for prop in _walk_to_properties(target, observation.parameter_path, schema.get(BUNDLE_STORAGE_KEY)):
+                    _apply_date_time_shape(prop, observation.payload.shape)
 
         return schema
 

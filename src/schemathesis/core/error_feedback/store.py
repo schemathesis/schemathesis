@@ -23,6 +23,7 @@ class ObservationKind(StrEnum):
     NUMERIC_BOUND = "numeric_bound"
     PATTERN = "pattern"
     TYPE_MISMATCH = "type_mismatch"
+    DATE_TIME_SHAPE = "date_time_shape"
     ENUM = "enum"
     REQUIRES_AUTHENTICATION = "requires_authentication"
     UNEXPECTED_PROPERTY = "unexpected_property"
@@ -81,6 +82,22 @@ class TypeMismatchPayload:
     type_name: str
 
 
+class DateTimeShape(StrEnum):
+    """What a server that refuses RFC 3339 date-times accepts in their place."""
+
+    DATE = "date"
+    ZONELESS = "zoneless"
+    # A space between the date and the time.
+    ZONELESS_SPACED = "zoneless_spaced"
+
+
+@dataclass(frozen=True, slots=True)
+class DateTimeShapePayload:
+    """The shape a date-time parse error reveals."""
+
+    shape: DateTimeShape
+
+
 @dataclass(frozen=True, slots=True)
 class EnumPayload:
     """Allowed values from an error message, written as the property's `enum`."""
@@ -104,6 +121,7 @@ ObservationPayload = (
     | NumericBoundPayload
     | PatternPayload
     | TypeMismatchPayload
+    | DateTimeShapePayload
     | EnumPayload
     | RequiresAuthPayload
     | None
@@ -140,6 +158,8 @@ def _entry_key(observation: Observation) -> _EntryKey:
         discriminator = payload.values
     elif isinstance(payload, TypeMismatchPayload):
         discriminator = payload.type_name
+    elif isinstance(payload, DateTimeShapePayload):
+        discriminator = payload.shape
     else:
         discriminator = None
     return (observation.parameter_path, observation.kind, discriminator)

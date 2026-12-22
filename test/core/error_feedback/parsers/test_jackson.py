@@ -4,6 +4,8 @@ import pytest
 
 from schemathesis.core.error_feedback import (
     BoundDirection,
+    DateTimeShape,
+    DateTimeShapePayload,
     EnumPayload,
     FormatPayload,
     NumericBoundPayload,
@@ -46,41 +48,112 @@ _DATE_TIME_FORMAT_OBS = [
 ]
 
 
+def _shape_observation(shape):
+    payload = DateTimeShapePayload(shape=shape)
+    return [(("departureTime",), ParameterLocation.BODY, ObservationKind.DATE_TIME_SHAPE, payload)]
+
+
 @pytest.mark.parametrize(
-    "rejected_value, body, expected",
+    "rejected_value, reason, body, expected",
     [
         pytest.param(
-            "2000-01-01T00:00:00Z",
-            {"departureTime": "2000-01-01T00:00:00Z"},
+            "tomorrow",
+            " at index 0",
+            {"departureTime": "tomorrow"},
             _DATE_TIME_FORMAT_OBS,
-            id="value-not-mutated-by-spring",
+            id="not-a-date",
         ),
+        pytest.param(
+            "2000-01-01T00:00:00Z",
+            ", unparsed text found at index 19",
+            {"departureTime": "2000-01-01T00:00:00Z"},
+            _shape_observation(DateTimeShape.ZONELESS),
+            id="zone-refused",
+        ),
+        pytest.param(
+            "2000-01-01T00:00:00.5+01:00",
+            ", unparsed text found at index 21",
+            {"departureTime": "2000-01-01T00:00:00.5+01:00"},
+            _shape_observation(DateTimeShape.ZONELESS),
+            id="zone-refused-after-fraction",
+        ),
+        pytest.param(
+            "2000-01-01T00:00:00Z",
+            " at index 10",
+            {"departureTime": "2000-01-01T00:00:00Z"},
+            _shape_observation(DateTimeShape.ZONELESS_SPACED),
+            id="separator-refused",
+        ),
+        # The server appends midnight itself, so it expects a plain date.
         pytest.param(
             "2000-01-01T00:00:00ZT00:00:00",
+            ", unparsed text found at index 19",
             {"departureTime": "2000-01-01T00:00:00Z"},
-            _DATE_TIME_FORMAT_OBS,
-            id="instant-with-z-coerced-to-localdatetime",
+            _shape_observation(DateTimeShape.DATE),
+            id="midnight-appended-to-date-time",
         ),
         pytest.param(
-            "2000-01-01T00:00:00",
-            {"departureTime": "2000-01-01"},
-            _DATE_TIME_FORMAT_OBS,
-            id="date-only-coerced-to-localdatetime",
+            "2000-13-01T00:00:00",
+            ": Invalid value for MonthOfYear (valid values 1 - 12): 13",
+            {"departureTime": "2000-13-01"},
+            _shape_observation(DateTimeShape.DATE),
+            id="midnight-appended-to-date",
         ),
         pytest.param(
             "9999-12-31",
+            "",
             {"departureTime": "2000-01-01T00:00:00Z"},
             [],
             id="rejected-value-not-in-body-no-suffix",
         ),
+        pytest.param(
+            "9999-12-31T00:00:00",
+            "",
+            {"departureTime": "2000-01-01T00:00:00Z"},
+            [],
+            id="rejected-value-not-in-body-with-suffix",
+        ),
     ],
 )
-def test_jackson_parser_extracts_date_parse_format(rejected_value, body, expected, ctx, case_factory):
-    response_body = {"message": f"JSON parse error: Text '{rejected_value}' could not be parsed"}
+def test_jackson_parser_extracts_date_parse_shape(rejected_value, reason, body, expected, ctx, case_factory):
+    response_body = {"message": f"JSON parse error: Text '{rejected_value}' could not be parsed{reason}"}
     operation = ctx.openapi.load_operation("POST /api/v1/flights/search")
     case = case_factory(operation=operation, body=body)
     obs = JacksonParser().parse(operation=operation, body=response_body, case=case)
     assert [(o.parameter_path, o.location, o.kind, o.payload) for o in obs] == expected
+
+
+@pytest.mark.parametrize(
+    "sent, reason, shape",
+    [
+        ("2000-01-01T00:00:00Z", ", unparsed text found at index 19", DateTimeShape.ZONELESS),
+        ("2000-01-01T00:00:00Z", " at index 10", DateTimeShape.ZONELESS_SPACED),
+        # The value ends there, so nothing says which separator is right.
+        ("2000-01-01", " at index 10", None),
+        ("abc", " at index 0", None),
+    ],
+    ids=["zone-refused", "separator-refused", "date-only", "not-a-date"],
+)
+def test_jackson_parser_reads_local_date_time_from_plain_text(sent, reason, shape, ctx, case_factory):
+    # Every date field holds the same value, so only the reference chain tells them apart.
+    body = (
+        f'JSON parse error: Cannot deserialize value of type `java.time.LocalDateTime` from String "{sent}": '
+        "Failed to deserialize java.time.LocalDateTime: (java.time.format.DateTimeParseException) "
+        f"Text '{sent}' could not be parsed{reason}\n"
+        " at [Source: (org.springframework.util.StreamUtils$NonClosingInputStream); line: 1, column: 43] "
+        '(through reference chain: web.request.CreateReservationRequest["reservationFrom"])'
+    )
+    operation = ctx.openapi.load_operation("POST /api/reservation")
+    case = case_factory(operation=operation, body={"reservationFrom": sent, "reservationTo": sent})
+    parser = JacksonParser()
+    assert parser.can_parse(body=body)
+    expected = [(ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="java.time.LocalDateTime"))]
+    if shape is not None:
+        expected.append((ObservationKind.DATE_TIME_SHAPE, DateTimeShapePayload(shape=shape)))
+    observations = parser.parse(operation=operation, body=body, case=case)
+    assert [(o.parameter_path, o.kind, o.payload) for o in observations] == [
+        (("reservationFrom",), kind, payload) for kind, payload in expected
+    ]
 
 
 def test_pipeline_falls_through_to_jackson_for_empty_field_errors_envelope(ctx, case_factory):

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Callable
 from itertools import count
 from typing import Any
 
@@ -544,12 +545,14 @@ def pattern_planted_bug() -> OpenAPIApp:
     return OpenAPIApp(spec=spec, server=app, kind="flask")
 
 
+ZONELESS_DATE_TIME = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$"
+
 # One field per carrier key so observations for all three cross the threshold during coverage.
-# Entries pair the Jackson type named in the message with the format feedback maps it to, which gates acceptance.
-JACKSON_TYPED_FIELDS: tuple[tuple[str, str, str, str], ...] = (
-    ("hire_date", "java.time.LocalDate", "msg", "date"),
-    ("started_at", "java.time.LocalDateTime", "message", "date-time"),
-    ("token", "java.util.UUID", "error", "uuid"),
+# Entries pair the Jackson type named in the message with the keywords a value must satisfy to be accepted.
+JACKSON_TYPED_FIELDS: tuple[tuple[str, str, str, dict[str, str]], ...] = (
+    ("hire_date", "java.time.LocalDate", "msg", {"format": "date"}),
+    ("started_at", "java.time.LocalDateTime", "message", {"pattern": ZONELESS_DATE_TIME}),
+    ("token", "java.util.UUID", "error", {"format": "uuid"}),
 )
 
 
@@ -560,9 +563,9 @@ def _register_jackson_typed_handler(app: Flask) -> None:
         if not isinstance(body, dict):
             return jsonify({"msg": "JSON parse error"}), 400
         envelope: dict[str, str] = {}
-        for field, type_name, carrier_key, format_name in JACKSON_TYPED_FIELDS:
+        for field, type_name, carrier_key, accepted in JACKSON_TYPED_FIELDS:
             value = body.get(field)
-            if not is_valid(value, {"type": "string", "format": format_name}):
+            if not is_valid(value, {"type": "string", **accepted}):
                 envelope[carrier_key] = (
                     f"JSON parse error: Cannot deserialize value of type "
                     f'`{type_name}` from String "{value}" through reference chain: User["{field}"]'
@@ -626,6 +629,79 @@ def jackson_typed_planted_bug_ref_bundled() -> OpenAPIApp:
         },
         _register_jackson_typed_handler,
         components={"schemas": {"User": user_schema, "Address": address_schema}},
+    )
+
+
+def _create_reservation_zoneless(value: object) -> Any:
+    return _local_date_time_response(value, accepted=ZONELESS_DATE_TIME, reason=", unparsed text found at index 19")
+
+
+def _create_reservation_spaced(value: object) -> Any:
+    return _local_date_time_response(value, accepted=ZONELESS_DATE_TIME.replace("T", " "), reason=" at index 10")
+
+
+def _local_date_time_response(value: object, *, accepted: str, reason: str) -> Any:
+    if isinstance(value, str) and re.match(accepted, value):
+        return "", 500
+    message = (
+        "JSON parse error: Cannot deserialize value of type `java.time.LocalDateTime` "
+        f'from String "{value}": Failed to deserialize java.time.LocalDateTime: '
+        f"(java.time.format.DateTimeParseException) Text '{value}' could not be parsed{reason}\n"
+        ' at [Source: line: 1, column: 43] (through reference chain: Reservation["from"])'
+    )
+    return Response(message, status=400, content_type="text/plain")
+
+
+def _create_reservation_midnight(value: object) -> Any:
+    if is_valid(value, {"type": "string", "format": "date"}):
+        return "", 500
+    message = f"JSON parse error: Text '{value}T00:00:00' could not be parsed, unparsed text found at index 19"
+    return jsonify({"message": message}), 400
+
+
+def local_date_time_planted_bug() -> OpenAPIApp:
+    # The schema declares `format: date-time`, whose values carry a zone that `LocalDateTime` refuses.
+    return _reservations_app(_create_reservation_zoneless)
+
+
+def spaced_local_date_time_planted_bug() -> OpenAPIApp:
+    # `@JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")` never reaches the served schema.
+    return _reservations_app(_create_reservation_spaced)
+
+
+def midnight_appended_planted_bug() -> OpenAPIApp:
+    # A custom deserializer turns a plain date into a date-time, so the served schema declares `date-time`.
+    return _reservations_app(_create_reservation_midnight)
+
+
+def _reservations_app(respond: Callable[[object], Any]) -> OpenAPIApp:
+    def register(app: Flask) -> None:
+        @app.route("/reservations", methods=["POST"])
+        def create_reservation() -> Any:
+            body = request.get_json(silent=True)
+            return respond(body.get("from") if isinstance(body, dict) else None)
+
+    return flask_app(
+        {
+            "/reservations": {
+                "post": {
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {"from": {"type": "string", "format": "date-time"}},
+                                    "required": ["from"],
+                                }
+                            }
+                        },
+                    },
+                    "responses": {"400": {"description": "Bad"}, "500": {"description": "Server Error"}},
+                }
+            }
+        },
+        register,
     )
 
 
