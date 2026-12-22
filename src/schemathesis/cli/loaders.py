@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib
 import inspect
-import json
 import os
 import sys
 import warnings
@@ -33,6 +32,7 @@ from schemathesis.core.errors import (
 from schemathesis.core.fs import file_exists
 from schemathesis.engine.events import EventGenerator, FatalError, Interrupted
 from schemathesis.grpc.loaders import BUILD_HINT, require_extra
+from schemathesis.wfc.errors import WFCError
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -287,14 +287,19 @@ def _try_load_schema(
         try:
             return _load_schema(location, config, first, app)
         except LoaderError as exc:
-            if should_try_more(exc, location) or (
-                exc.kind == LoaderErrorKind.OPEN_API_UNSPECIFIED_VERSION and is_introspection_file(location)
-            ):
+            is_unrecognized_file = file_exists(location) and exc.kind in (
+                LoaderErrorKind.OPEN_API_INVALID_SCHEMA,
+                LoaderErrorKind.OPEN_API_UNSPECIFIED_VERSION,
+            )
+            if should_try_more(exc, location) or is_unrecognized_file:
                 for module in rest:
                     try:
                         return _load_schema(location, config, module, app)
                     except Exception as other_exc:
-                        if is_specific_exception(other_exc):
+                        # The Open API error is the actual problem unless the file holds a GraphQL schema
+                        if is_specific_exception(other_exc) and (
+                            not is_unrecognized_file or isinstance(other_exc.__cause__, WFCError)
+                        ):
                             raise other_exc
             raise exc
 
@@ -341,18 +346,6 @@ def is_specific_exception(exc: Exception) -> bool:
 def is_probably_graphql(location: str) -> bool:
     """Detect whether it is likely that the given location is a GraphQL endpoint."""
     return location.endswith(("/graphql", "/graphql/", ".graphql", ".gql"))
-
-
-def is_introspection_file(location: str) -> bool:
-    """Whether `location` is a JSON file with a saved GraphQL introspection result."""
-    if not file_exists(location):
-        return False
-    try:
-        with open(location, encoding="utf-8") as file:
-            document = json.load(file)
-    except (OSError, ValueError):
-        return False
-    return graphql.loaders.is_introspection_result(document)
 
 
 def is_grpc_location(location: str) -> bool:

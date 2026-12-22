@@ -9,6 +9,7 @@
 - Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.
 - Traceback ending the whole run when a `$ref` points to malformed YAML or JSON.
 - Error feedback ignoring Jackson errors from APIs that expect dates like `31-12-2026`.
+- Single-line GraphQL definitions in files like `schema.txt` or `schema.yaml` rejected as invalid Open API.
 - Booleans sent as `True` and missing `null` values in undeclared `application/x-www-form-urlencoded` bodies.
 - Aborted runs, errors and missing test cases on schemas containing lone Unicode surrogates.
 - Error feedback ignoring plain-text Jackson errors and `date-time` fields that refuse a time zone.

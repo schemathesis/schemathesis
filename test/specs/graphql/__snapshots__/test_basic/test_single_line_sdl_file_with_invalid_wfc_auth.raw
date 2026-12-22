@@ -1,0 +1,11 @@
+Exit code: 2
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ❌  Failed to load specification from /tmp/schema.txt after 0.00s
+
+ Schema Loading Error
+
+ Failed to load Web Fuzzing Commons authentication: "auth" is a required property
