@@ -130,7 +130,7 @@ uvx schemathesis replay --schema-location ./openapi.json
 
 ## Credentials
 
-Crash files follow the `output.sanitization` rules. By default, values of headers, query parameters and cookies with sensitive names, such as `Authorization` or `X-API-Key`, are replaced with `[Filtered]`. Request and response bodies are stored as they were, and with sanitization disabled (`--output-sanitize false`) so is every other value, so keep the crash directory out of version control and shared storage. On replay, Schemathesis fills filtered values from the same sources as `st run`: `[headers]` and `[auth]` in `schemathesis.toml`, auth providers registered with `@schemathesis.auth()` in your hooks, and command-line options:
+Crash files follow the `output.sanitization` rules. By default, values of headers, query parameters, cookies and request body fields with sensitive names, such as `Authorization` or `X-API-Key`, are replaced with `[Filtered]`. Response bodies are stored as they were, and with sanitization disabled (`--output-sanitize false`) so is every other value, so keep the crash directory out of version control and shared storage. On replay, Schemathesis fills filtered values from the same sources as `st run`: `[headers]` and `[auth]` in `schemathesis.toml`, auth providers registered with `@schemathesis.auth()` in your hooks, and command-line options:
 
 ```console
 uvx schemathesis replay -H "Authorization: Bearer $TOKEN"

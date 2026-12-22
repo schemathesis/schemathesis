@@ -372,17 +372,20 @@ Rules:
 
 ### Output
 
-!!! warning "Sanitization is key-based, and skips response bodies"
+!!! warning "Sanitization is key-based, and does not cover all bodies"
 
     Values are replaced when their **key** matches `keys-to-sanitize` or contains a marker from
     `sensitive-markers`. That covers request and response headers, query parameters, URL credentials,
-    request body fields, and the reproduction command.
+    and the reproduction command.
 
     In `Cookie` and `Set-Cookie` headers, each cookie name is a key: `Cookie: sessionid=abc; lang=en` becomes
     `Cookie: sessionid=[Filtered]; lang=en`. A cookie header that is not `name=value` pairs is replaced whole.
 
     The names of the schema's `apiKey` security schemes are keys too, in addition to `keys-to-sanitize`: an API key
     sent as the `jwt` cookie or the `X-Access` header is masked.
+
+    **Request bodies are masked only in some outputs.** Terminal output, crash files and the JUnit, Allure and HTML
+    reports mask their fields. VCR, HAR, NDJSON, GitLab and pytest reports store request bodies as they were sent.
 
     **Response bodies are written verbatim** — to the terminal and to every report format. A secret the
     API returns in a body is not redacted, whatever its key is named. Treat failure output and report
