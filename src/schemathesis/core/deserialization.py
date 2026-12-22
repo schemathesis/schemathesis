@@ -174,6 +174,19 @@ def get_yaml_loader() -> type[yaml.SafeLoader]:
 
     # JSON has no bytes type, so a `!!binary` value stays the base64 text written in the document.
     cls.add_constructor("tag:yaml.org,2002:binary", construct_binary)
+
+    def construct_typed_scalar(self: yaml.SafeLoader, node: yaml.ScalarNode) -> Any:
+        try:
+            return SafeLoader.yaml_constructors[node.tag](self, node)
+        except (ValueError, LookupError, AttributeError) as exc:
+            name = node.tag.rpartition(":")[2]
+            raise yaml.constructor.ConstructorError(
+                None, None, f"found a value that is not a valid `!!{name}`", node.start_mark
+            ) from exc
+
+    # PyYAML raises arbitrary exceptions on values that do not match their tag, like `!!int x`
+    for name in ("bool", "int", "float", "timestamp"):
+        cls.add_constructor(f"tag:yaml.org,2002:{name}", construct_typed_scalar)
     return cls
 
 
