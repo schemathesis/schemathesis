@@ -674,11 +674,18 @@ def get_request_error_extras(exc: RequestException) -> list[str]:
     from requests.exceptions import ChunkedEncodingError, ConnectionError, SSLError
     from urllib3.exceptions import MaxRetryError
 
+    if not isinstance(exc, (ConnectionError, ChunkedEncodingError)):
+        return []
+    inner = exc.args[0] if exc.args else None
+    if not isinstance(inner, BaseException) or not inner.args:
+        # User code may raise these errors with plain text or without arguments.
+        text = str(exc)
+        return [text] if text else []
     if isinstance(exc, SSLError):
-        reason = str(exc.args[0].reason)
+        # A TLS failure while reading the response body has no retry error around it.
+        reason = str(inner.reason if isinstance(inner, MaxRetryError) else inner)
         return [_remove_ssl_line_number(reason).strip()]
     if isinstance(exc, ConnectionError):
-        inner = exc.args[0]
         if isinstance(inner, MaxRetryError) and inner.reason is not None:
             arg = inner.reason.args[0]
             if isinstance(arg, str):
@@ -690,12 +697,9 @@ def get_request_error_extras(exc: RequestException) -> list[str]:
                 reason = f"Max retries exceeded with url: {inner.url}"
             return [reason.strip()]
         return [" ".join(map(_clean_inner_request_message, inner.args))]
-    if isinstance(exc, ChunkedEncodingError):
-        args = exc.args[0].args
-        if len(args) == 1:
-            return [str(args[0])]
-        return [str(args[1])]
-    return []
+    if len(inner.args) == 1:
+        return [str(inner.args[0])]
+    return [str(inner.args[1])]
 
 
 def _remove_ssl_line_number(text: str) -> str:
@@ -729,8 +733,11 @@ def get_request_error_message(exc: RequestException) -> str:
     from requests.exceptions import ChunkedEncodingError, ConnectionError, ReadTimeout, SSLError
 
     if isinstance(exc, ReadTimeout):
-        _, duration = exc.args[0].args[0][:-1].split("read timeout=")
-        return f"Read timed out after {duration} seconds"
+        text = str(exc)
+        duration = re.search(r"read timeout=([^)]+)\)$", text)
+        if duration is None:
+            return text or "Read timed out"
+        return f"Read timed out after {duration.group(1)} seconds"
     if isinstance(exc, SSLError):
         return "SSL verification problem"
     if isinstance(exc, ConnectionError):
