@@ -16,6 +16,7 @@
 - Links never followed when `#regex:` extracts from a non-string request parameter.
 - Traceback on schema files with invalid YAML mappings, like a list used as a key.
 - Fuzzing phase shown as an error without details after several distinct failures in one operation.
+- Runtime error on YAML values with an explicit `!!timestamp` tag.
 - Valid JSON files rejected when referenced via `$ref`, e.g. with escaped emoji.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
 - Runtime error on response schemas with lone surrogates in `enum` or `const`.
