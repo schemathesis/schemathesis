@@ -29,7 +29,7 @@ from schemathesis.core.mutations import MutationMetadata, OperatorKind
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import deepclone, query_value_as_sent, to_wire_string, to_wire_text
 from schemathesis.generation.hypothesis import uniform_randoms
-from schemathesis.generation.jsonschema.builder import build
+from schemathesis.generation.jsonschema.builder import build, unreadable_schema_error
 from schemathesis.generation.jsonschema.context import Alphabet, FormatLengths
 from schemathesis.generation.jsonschema.strategy import DECLINED
 from schemathesis.generation.value import GeneratedValue
@@ -312,7 +312,12 @@ def negative_schema(
         if validation_schema is None or validation_schema is schema
         else CacheKey(operation_name, location, validation_schema, validator_cls, frozenset(custom_formats))
     )
-    validator = get_validator(validator_cache_key)
+    try:
+        validator = get_validator(validator_cache_key)
+    except jsonschema_rs.ValidationError:
+        raise
+    except ValueError as exc:
+        raise unreadable_schema_error(exc) from None
     keywords, non_keywords = split_schema(cache_key)
 
     # Unconstrained binary schemas accept any value, leaving nothing to filter

@@ -113,7 +113,7 @@ def _build(
                 # as a bare `ValueError`; the library's own error types are subclasses and stay as reported.
                 if type(exc) is not ValueError:
                     raise
-                raise InvalidSchema(f"Failed to generate test cases for this API operation: {exc}") from None
+                raise unreadable_schema_error(exc) from None
         if canonical_key is not None:
             canonical_form_cache[canonical_key] = canonical_schema
     if canonical_schema.kind is canonical.CanonicalKind.RAW:
@@ -154,6 +154,11 @@ def _reported() -> Generator[None]:
         raise InvalidRegexPattern(f"Failed to generate test cases for this API operation: {exc}") from None
     except jsonschema_rs.canonical.CanonicalizationError as exc:
         raise InvalidSchema(f"Failed to generate test cases for this API operation: {exc}") from None
+
+
+def unreadable_schema_error(error: ValueError, *, path: str | None = None, method: str | None = None) -> InvalidSchema:
+    """A schema with a value no JSON document can hold, as the error to report against the operation."""
+    return InvalidSchema(f"Failed to generate test cases for this API operation: {error}", path=path, method=method)
 
 
 def _schema_error(error: jsonschema_rs.ValidationError) -> InvalidSchema:

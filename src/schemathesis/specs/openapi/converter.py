@@ -16,6 +16,7 @@ from schemathesis.core.jsonschema.patterns import (
 )
 from schemathesis.core.jsonschema.types import JsonSchema, get_type
 from schemathesis.core.transforms import deepclone
+from schemathesis.core.validation import contains_lone_surrogate, replace_lone_surrogates
 from schemathesis.specs.openapi.discriminator import get_implicit_discriminator_value
 
 
@@ -116,6 +117,8 @@ def _to_json_schema(
                 del schema[key]
         if nullable:
             schema[nullable_keyword] = nullable
+
+    _repair_annotations(schema)
 
     if upgrade_legacy_exclusive_bounds:
         _upgrade_legacy_exclusive_bounds(schema)
@@ -579,6 +582,33 @@ def _restrict_integer_format(schema: dict[str, Any]) -> None:
         schema["maximum"] = maximum
 
 
+def _repair_annotations(schema: dict[str, Any]) -> None:
+    """Replace lone surrogates in annotations, as the validator refuses the whole schema because of them."""
+    for keyword, value in schema.items():
+        # Most values are ASCII strings, so the cheapest test goes first.
+        if isinstance(value, str):
+            if value.isascii():
+                continue
+        elif not isinstance(value, (dict, list)):
+            continue
+        if (
+            (keyword in ANNOTATION_KEYWORDS or (isinstance(keyword, str) and keyword.startswith("x-")))
+            and keyword != BUNDLE_STORAGE_KEY
+            and not _is_json(value)
+            and contains_lone_surrogate(value)
+        ):
+            schema[keyword] = replace_lone_surrogates(value)
+
+
+def _is_json(value: object) -> bool:
+    # Serializing is several times cheaper than walking a large example in Python.
+    try:
+        jsonschema_rs.canonical.json.to_string(value)
+    except ValueError:
+        return False
+    return True
+
+
 def _normalize_enum(schema: dict[str, Any]) -> None:
     # Draft 4 rejects an empty `enum` or one with equal members; both have an equivalent valid form.
     enum = schema.get("enum")
@@ -651,6 +681,18 @@ def ensure_required_properties(schema: dict[str, Any]) -> None:
             properties[name] = {}
 
 
+ANNOTATION_KEYWORDS = frozenset(
+    (
+        "$comment",
+        "default",
+        "description",
+        "example",
+        "examples",
+        "externalDocs",
+        "title",
+        "xml",
+    )
+)
 IN_VALUE = frozenset(
     (
         "additionalProperties",
