@@ -19,6 +19,7 @@ from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import deepclone
 from schemathesis.core.transport import Response
 from schemathesis.generation.hypothesis.examples import generate_many
+from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema
 from schemathesis.generation.meta import TestPhase
 from schemathesis.generation.modes import GenerationMode
 from schemathesis.generation.stateful.state_machine import DEFAULT_STATE_MACHINE_SETTINGS, StepOutput
@@ -232,6 +233,37 @@ def test_no_transitions_error(ctx):
 
     with pytest.raises(NoLinksFound):
         state_machine_cls()
+
+
+def test_unsatisfiable_operation_error(ctx):
+    schema = ctx.openapi.load_schema(
+        {
+            "/users": {
+                "post": {
+                    "parameters": [
+                        ctx.openapi.parameter("query", "q", {"type": "integer", "minimum": 5, "maximum": 1})
+                    ],
+                    "responses": {
+                        "201": {
+                            "description": "Created",
+                            "links": {
+                                "GetUser": {"operationId": "getUser", "parameters": {"id": "$response.body#/id"}}
+                            },
+                        }
+                    },
+                }
+            },
+            "/users/{id}": {
+                "get": {
+                    "operationId": "getUser",
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
+                }
+            },
+        }
+    )
+
+    with pytest.raises(UnsatisfiableSchema, match="Cannot generate test data for query parameter 'q'"):
+        schema.as_state_machine().run()
 
 
 def test_settings_error(ctx):
@@ -634,6 +666,23 @@ def test_link_parameter_names_with_dots(ctx, case_factory, response_factory, key
         container: {name: extracted.value.ok() for name, extracted in values.items()}
         for container, values in parameters.items()
     } == {container: {name: "item-1"}}
+
+
+@pytest.mark.parametrize(
+    ("mode", "only_through_links"),
+    [(GenerationMode.POSITIVE, True), (GenerationMode.NEGATIVE, False)],
+    ids=["generated-valid", "generated-invalid"],
+)
+def test_invalid_link_value_does_not_hide_generated_violation(ctx, mode, only_through_links):
+    operation = ctx.openapi.load_operation(
+        "GET /users", {"parameters": [ctx.openapi.parameter("query", "id", {"type": "integer"})]}
+    )
+    [case] = generate_many(operation.as_strategy(generation_mode=mode), 1)
+    link_values = {"query": {"id": "invalid"}}
+    case.query.update(link_values["query"])
+    operation.schema.label_link_values(case, link_values)
+    assert case.meta.is_negative_at(ParameterLocation.QUERY)
+    assert case.meta.is_negative_only_through_links() is only_through_links
 
 
 def test_link_sends_parameter_undeclared_on_target(ctx):

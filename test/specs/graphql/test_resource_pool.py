@@ -822,6 +822,25 @@ def test_successful_delete_evicts_id_before_its_response_is_recorded(
     assert pool.draw(handle=Handle("Note", "id"), random=rng) is None
 
 
+@pytest.mark.parametrize(
+    "body",
+    [b'mutation { deleteNote(id: "note-1") }', 'mutation { deleteNote(id: "note-1"', "fragment F on Note { id }"],
+    ids=["raw-bytes", "unparsable-query", "no-operation"],
+)
+def test_successful_delete_with_unreadable_query_keeps_ids(ctx, response_factory, rng, body):
+    schema = ctx.graphql.load_sdl(_NOTE_DELETE_SDL.format("Boolean"))
+    pool = _make_pool(schema)
+    create = schema["Mutation"]["createNote"]
+    pool.record_response(
+        operation=create,
+        response=response_factory.core(content=b'{"data": {"createNote": {"id": "note-1"}}}'),
+        case=create.Case(body='mutation { createNote(title: "x") { id } }'),
+    )
+    delete = schema["Mutation"]["deleteNote"]
+    pool.record_successful_delete(operation=delete, case=delete.Case(body=body))
+    assert pool.draw(handle=Handle("Note", "id"), random=rng) == "note-1"
+
+
 def test_query_named_like_a_delete_keeps_ids(ctx, response_factory, rng):
     schema = ctx.graphql.load_sdl(
         "type Note { id: ID! } type Query { removeNote(id: ID!): Note }"

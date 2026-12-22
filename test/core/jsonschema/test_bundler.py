@@ -4,6 +4,7 @@ from schemathesis.core.errors import RefResolutionError
 from schemathesis.core.jsonschema import (
     BUNDLE_STORAGE_KEY,
     Bundler,
+    resolve_bundled_ref,
     resolve_bundled_root,
     resolve_with_root_bundle,
     schema_with_bundle,
@@ -972,6 +973,13 @@ STORED = {"schema000001": {"type": "string"}}
 )
 def test_schema_with_bundle(schema, root, expected):
     assert schema_with_bundle(schema, root) == expected
+
+
+def test_alias_of_a_boolean_schema_resolves_to_the_alias():
+    # A boolean schema has no keywords to read, so the last object in the chain is the target.
+    alias = {"$ref": f"#/{BUNDLE_STORAGE_KEY}/schema000002"}
+    bundled = {"schema000001": alias, "schema000002": True}
+    assert resolve_bundled_ref({"$ref": f"#/{BUNDLE_STORAGE_KEY}/schema000001"}, bundled) == alias
 
 
 def test_bundled_root_reference_keeps_the_bundle_for_nested_references():

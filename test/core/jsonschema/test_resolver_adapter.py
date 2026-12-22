@@ -152,6 +152,14 @@ def test_named_subschema_references_another_named_subschema():
     }
 
 
+def test_named_subschema_references_a_file_beside_the_document(tmp_path):
+    # The file lives next to the document, not under the address in `$id`.
+    (tmp_path / "local.json").write_text(json.dumps({"type": "integer"}))
+    resolver = make_root_resolver(NAMED_DOCUMENTS, location=(tmp_path / "root.json").as_uri())
+    text_resolver, _ = resolve_reference(resolver, "https://example.invalid/text.json")
+    assert resolve_reference(text_resolver, "local.json")[1] == {"type": "integer"}
+
+
 def test_missing_fragment_in_named_subschema_names_the_full_target():
     reference = "https://example.invalid/text.json#/missing"
     with pytest.raises(RefResolutionError) as exc:

@@ -500,6 +500,17 @@ def test_linked_write_owns_only_what_it_created(ctx, tmp_path, operation, kwargs
             False,
             id="shape-mismatch",
         ),
+        pytest.param(
+            {"id": 1, "item": "a"},
+            {"id": 1, "item": "b"},
+            1,
+            {
+                "oneOf": [{"$ref": "#/x-bundled/Node"}],
+                "x-bundled": {"Node": {"oneOf": [{"$ref": "#/x-bundled/Node"}]}},
+            },
+            False,
+            id="self-referencing-branch",
+        ),
     ],
 )
 def test_equivalence(owner, peer, value, schema, expected):
@@ -555,6 +566,7 @@ def test_nested_collection_without_the_parent_value_is_not_listed(ctx):
             "/users/{user}/orders": {
                 "get": {
                     "parameters": [ctx.openapi.parameter("path", "user", {"type": "string"})],
+                    "responses": {"200": ctx.openapi.response({"type": "array", "items": ORDER_SCHEMA})},
                 }
             },
             "/orders/{order_id}": {

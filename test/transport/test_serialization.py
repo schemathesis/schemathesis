@@ -4,6 +4,7 @@ import json
 import platform
 import re
 import string
+from datetime import date
 from email.parser import BytesParser
 from email.policy import HTTP
 from io import StringIO
@@ -1790,6 +1791,7 @@ def test_multipart_part_content_type(ctx, case_factory, load_kwargs, body, field
         ({"type": ["string", "null"]}, None),
         ({"additionalProperties": {"type": "string"}}, "application/json"),
         ({"items": {}}, "application/octet-stream"),
+        ({"anyOf": [{"type": "null"}]}, "application/octet-stream"),
         ({}, "application/octet-stream"),
     ],
     ids=[
@@ -1799,6 +1801,7 @@ def test_multipart_part_content_type(ctx, case_factory, load_kwargs, body, field
         "type-list-scalar",
         "untyped-additional-properties",
         "untyped-items",
+        "only-null-alternative",
         "empty",
     ],
 )
@@ -3747,8 +3750,10 @@ def test_serializer_alias_empty_target_in_list():
         ({"a": 1, "b": Binary(b"x")}, True),
         ([1, [b"x"]], True),
         ({"a": [1, {"b": None}]}, False),
+        (b"x", True),
+        (date(2024, 1, 1), False),
     ],
-    ids=["binary-after-scalar", "nested-bytes", "no-binary"],
+    ids=["binary-after-scalar", "nested-bytes", "no-binary", "top-level-bytes", "top-level-date"],
 )
 def test_contains_binary(value, expected):
     assert contains_binary(value) is expected
@@ -3816,14 +3821,16 @@ def query_echo_operation(ctx, transport, parameters, version="3.0.2"):
         ({"a": "1"}, "b=2", "a=1&b=2"),
         ({"a": "1"}, "", "a=1"),
         ({}, "?b=2", "b=2"),
+        (None, "b=2", "b=2"),
         # The leading "X" checks that only the "?" prefix is stripped.
         ({"a": ["1", "2"]}, "?Xb=2", "a=1&a=2&Xb=2"),
     ],
-    ids=["both", "empty-params", "empty-query", "array-query"],
+    ids=["both", "empty-params", "empty-query", "removed-query", "array-query"],
 )
 def test_string_params_merge_into_case_query(ctx, transport, query, params, expected):
-    operation = query_echo_operation(ctx, transport, [])
-    assert operation.Case(query=query).call(params=params).json() == expected
+    case = query_echo_operation(ctx, transport, []).Case()
+    case.query = query
+    assert case.call(params=params).json() == expected
 
 
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])

@@ -97,6 +97,25 @@ def test_propagation_synthesizes_property_for_additional_properties(materialize_
     }
 
 
+@pytest.mark.parametrize(
+    ("keyword", "name"),
+    [("additionalProperties", "k"), ("patternProperties", "x")],
+    ids=["additional-properties", "pattern-properties"],
+)
+def test_propagation_keeps_already_required_name_once(materialize_targets, keyword, name):
+    leaf = {"type": "string", "pattern": "^a$"}
+    schema = {
+        "type": "object",
+        "required": [name],
+        keyword: {"^[a-z]+$": leaf} if keyword == "patternProperties" else leaf,
+    }
+    targets = materialize_targets(schema, compute_mutation_targets(schema))
+    target = next(s for s in targets if s.schema is leaf)
+    _propagate_required_path(target.path)
+    assert schema["properties"] == {name: leaf}
+    assert schema["required"] == [name]
+
+
 def test_propagation_synthesizes_unique_property_when_default_taken(materialize_targets):
     # Existing `k` and `k0` force the synthesizer to keep searching without clobbering either slot.
     additional = {"type": "string", "pattern": "^a$"}

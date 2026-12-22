@@ -5180,8 +5180,23 @@ def test_positive_array_values(ctx_factory, schema, expected):
             },
             [{}, {"a": True}, {"a": False}],
         ),
+        (
+            {
+                "type": "object",
+                "properties": {"a": {"type": "array", "items": {"type": "integer", "enum": ["x"]}}},
+                "required": ["a"],
+            },
+            [{"a": []}],
+        ),
     ],
-    ids=["min-properties", "max-properties", "default-among-examples", "no-room-for-additional", "property-names"],
+    ids=[
+        "min-properties",
+        "max-properties",
+        "default-among-examples",
+        "no-room-for-additional",
+        "property-names",
+        "array-without-valid-items",
+    ],
 )
 def test_positive_object_values(ctx_factory, schema, expected):
     ctx = ctx_factory(

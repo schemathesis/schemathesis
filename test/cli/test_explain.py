@@ -57,6 +57,11 @@ def test_explain_output(cli, snapshot_cli, args, columns):
     assert cli.main("explain", *args, env={"COLUMNS": columns} if columns else None) == snapshot_cli
 
 
+def test_explain_output_without_a_terminal_is_80_columns_wide(cli):
+    redirected = cli.main("explain", "--list", env={"COLUMNS": None}).stdout
+    assert redirected == cli.main("explain", "--list", env={"COLUMNS": "80"}).stdout
+
+
 def test_docs_page_is_up_to_date():
     # Regenerate with `python -m scripts.failure_docs > docs/reference/failures.md`.
     assert (DOCS / "reference" / "failures.md").read_text(encoding="utf-8") == generate_docs_page()

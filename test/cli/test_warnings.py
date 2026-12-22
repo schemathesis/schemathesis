@@ -1022,8 +1022,24 @@ def test_validation_mismatch_ignores_negative_rejections(ctx, cli, snapshot_cli)
     assert cli.run_openapi_app(app, "--phases=coverage", "--max-examples=10") == snapshot_cli
 
 
-@pytest.mark.parametrize(("status", "expected"), [(422, True), (409, False)], ids=["rejected", "conflict"])
-def test_validation_mismatch_ignores_conflicts(ctx, cli, status, expected):
+CLASSIFY_CONFLICT_AS_REJECTION = """
+@schemathesis.hook
+def classify_call_outcome(context, case, response):
+    if response.status_code == 409:
+        return schemathesis.CallOutcome.REJECTED
+"""
+
+
+@pytest.mark.parametrize(
+    ("status", "hooks", "expected"),
+    [
+        (422, "", {"Schema validation mismatch"}),
+        (409, "", set()),
+        (409, CLASSIFY_CONFLICT_AS_REJECTION, {"Schema validation mismatch"}),
+    ],
+    ids=["rejected", "conflict", "conflict-classified-as-rejection"],
+)
+def test_validation_mismatch_ignores_conflicts(ctx, cli, status, hooks, expected):
     app = ctx.openapi.make_flask_app(
         {
             "/items/{item_id}": {
@@ -1039,9 +1055,11 @@ def test_validation_mismatch_ignores_conflicts(ctx, cli, status, expected):
     def delete_item(item_id):
         return jsonify({"detail": "Unavailable"}), status
 
-    result = cli.run_openapi_app(app, "--max-examples=10", "-c not_a_server_error")
+    result = cli.run_openapi_app(app, "--max-examples=10", "-c not_a_server_error", hooks=ctx.write_pymodule(hooks))
 
-    assert ("Schema validation mismatch" in result.stdout) is expected
+    assert {
+        title for title in ("Schema validation mismatch", "Missing test data") if title in result.stdout
+    } == expected, result.stdout
 
 
 # Oversized strings go out after the other coverage cases; a size limit refusing them is not a schema mismatch.

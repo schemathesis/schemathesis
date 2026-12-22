@@ -810,6 +810,28 @@ def test_max_failures(ctx):
     assert stream.finished.stop_reason == StopReason.FAILURE_LIMIT
 
 
+def test_first_rate_limited_response_that_fails_a_check_is_reported(ctx):
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    attempts = []
+
+    @app.route("/items")
+    def items():
+        attempts.append(1)
+        status = 429 if len(attempts) < 3 else 200
+        return flask.jsonify({"attempt": len(attempts)}), status, {"Retry-After": "0"}
+
+    schema = ctx.openapi.load_app_schema(app)
+    schema.config.rate_limit = "auto"
+    stream = EventStream(
+        schema, max_examples=1, phases=[PhaseName.FUZZING], checks=[schemathesis.checks.status_code_conformance]
+    ).execute()
+    recorder = stream.find(events.ScenarioFinished).recorder
+    [failed] = [
+        case_id for case_id, checks in recorder.checks.items() if any(c.status == Status.FAILURE for c in checks)
+    ]
+    assert recorder.interactions[failed].response.json() == {"attempt": 1}
+
+
 def test_max_time(ctx):
     # A path parameter keeps generation from exhausting early, so the clock ends the phase.
     api = ctx.openapi.apps.path_variable()

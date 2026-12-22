@@ -448,6 +448,7 @@ def test_zod_parser_can_parse_recognises_envelope(body):
             "errors": {"Email": ["The Email field is required."]},
         },
         {"success": False, "error": {"name": "ZodError", "message": "Validation failed"}},
+        {"success": False, "error": {"name": "ZodError", "message": "[body] Validation failed"}},
         {"success": False, "error": {"name": "Error", "message": _HONO_ZOD4_WRONG_TYPE["error"]["message"]}},
     ],
     ids=[
@@ -465,6 +466,7 @@ def test_zod_parser_can_parse_recognises_envelope(body):
         "laravel",
         "aspnet",
         "error-message-not-json",
+        "error-message-opens-like-json",
         "error-message-not-zod-error",
     ],
 )

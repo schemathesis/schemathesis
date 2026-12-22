@@ -185,6 +185,48 @@ def test_inject_links_suffixes_name_past_existing_collisions(ctx):
     }
 
 
+# The second avatar link would be `GetUser2`, a name the link to `User2` takes.
+def test_inferred_link_names_skip_names_of_other_resources(ctx):
+    user = {"type": "object", "properties": {"id": {"type": "string"}}}
+    schema = ctx.openapi.load_schema(
+        {
+            "/orders": {
+                "post": {
+                    "responses": _json_response(
+                        "201",
+                        {
+                            "type": "object",
+                            "properties": {"user2_id": {"type": "string"}, "user_id": {"type": "string"}},
+                        },
+                    )
+                }
+            },
+            "/users/{user_id}": {
+                "get": {
+                    "parameters": _path_param("user_id"),
+                    "responses": _json_response("200", {"$ref": "#/components/schemas/User"}),
+                }
+            },
+            "/users/{user_id}/avatar": {"get": {"parameters": _path_param("user_id")}},
+            "/user2s/{user2_id}": {
+                "get": {
+                    "parameters": _path_param("user2_id"),
+                    "responses": _json_response("200", {"$ref": "#/components/schemas/User2"}),
+                }
+            },
+        },
+        components={"schemas": {"User": user, "User2": user}},
+    )
+    [links] = [
+        entry.links for entry in analyze(schema).iter_links() if entry.producer_operation_ref == "#/paths/~1orders/post"
+    ]
+    assert {name: link.to_openapi()["operationRef"] for name, link in links.items()} == {
+        "GetUser": "#/paths/~1users~1{user_id}/get",
+        "GetUser2": "#/paths/~1user2s~1{user2_id}/get",
+        "GetUser3": "#/paths/~1users~1{user_id}~1avatar/get",
+    }
+
+
 _LIST_CONFIGS = {
     "description": "OK",
     "content": {

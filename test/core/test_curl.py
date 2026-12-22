@@ -416,6 +416,13 @@ def test_curl_command_validity(curl, loose_schema):
             "curl -X GET -H 'X-Test: value'\\x1f http://localhost/users",
             id="fish-header-control-char",
         ),
+        # Fish reads a backslash inside single quotes as an escape.
+        pytest.param(
+            ShellType.FISH,
+            {"body": r"C:\temp", "media_type": "text/plain"},
+            r"curl -X GET -H 'Content-Type: text/plain' -d 'C:\\temp' http://localhost/users",
+            id="fish-printable-body-backslash",
+        ),
         pytest.param(
             ShellType.BASH,
             {"body": "test\x00data", "media_type": "text/plain"},

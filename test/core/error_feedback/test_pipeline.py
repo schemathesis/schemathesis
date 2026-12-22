@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
+import schemathesis
+from schemathesis.core.error_feedback.parsers.confluent import ConfluentParser
 from schemathesis.core.error_feedback.parsers.spring import SpringParser
+from schemathesis.core.error_feedback.parsers.zod import ZodParser
 from schemathesis.core.error_feedback.pipeline import FeedbackPipeline
 from schemathesis.core.transport import Response
 from schemathesis.generation.case import Case
@@ -62,6 +67,47 @@ def test_pipeline_returns_empty_for_unrecognized_response(case_factory, response
         )
         == ()
     )
+
+
+@pytest.mark.parametrize("error", [ValueError, NotImplementedError])
+def test_pipeline_returns_empty_when_custom_deserializer_fails(case_factory, response_factory, error):
+    @schemathesis.deserializer("application/vnd.custom")
+    def deserialize(ctx, response):
+        raise error("Unknown format")
+
+    case = case_factory()
+    # Readable as text, but the media type says it is not.
+    response = Response.from_any(
+        response_factory.requests(
+            content=SPRING_UNHANDLED_VALIDATION_TEXT.encode(),
+            content_type="application/vnd.custom",
+            status_code=400,
+        )
+    )
+    assert FeedbackPipeline.from_registry().parse(operation=case.operation, case=case, response=response) == ()
+
+
+def test_pipeline_tries_other_parsers_when_the_last_matching_one_learns_nothing(case_factory, response_factory):
+    pipeline = FeedbackPipeline([ConfluentParser(), ZodParser()])
+
+    def parse(payload):
+        response = Response.from_any(response_factory.requests(content=json.dumps(payload).encode(), status_code=400))
+        case = case_factory(body={"operation": ""})
+        return [
+            observation.parameter_path
+            for observation in pipeline.parse(operation=case.operation, case=case, response=response)
+        ]
+
+    message = 'Cannot coerce empty String ("") to `Operation` value'
+    assert parse({"error_code": 400, "message": message}) == [("operation",)]
+    issue = {
+        "code": "invalid_type",
+        "expected": "string",
+        "received": "undefined",
+        "path": ["name"],
+        "message": "Required",
+    }
+    assert parse({"error_code": 400, "message": "Request body is empty", "errors": [issue]}) == [("name",)]
 
 
 def test_pipeline_forwards_case_to_parser(case_factory, response_factory):

@@ -5861,16 +5861,18 @@ def test_use_after_free_fires_when_delete_succeeded(ctx, response_factory):
         use_after_free(context, get_response, get_case)
 
 
-def test_ensure_resource_availability_skips_when_create_failed(ctx, response_factory):
+@pytest.mark.parametrize("post_status", [500, None], ids=["server-error", "no-response"])
+def test_ensure_resource_availability_skips_when_create_failed(ctx, response_factory, post_status):
     schema = ctx.openapi.load_schema(_USER_PROFILE_SCHEMA)
     post_case = schema["/users"]["POST"].Case(body={"name": "alice"})
     get_case = schema["/users/{userId}/profile"]["GET"].Case(path_parameters={"userId": "alice"})
-    post_response = Response.from_requests(response_factory.requests(status_code=500), True)
     get_response = Response.from_requests(response_factory.requests(status_code=404), True)
 
     recorder = ScenarioRecorder(label="resource-availability-test")
     recorder.record_case(parent_id=None, case=post_case, transition=None, is_transition_applied=False)
-    recorder.record_response(case_id=post_case.id, response=post_response)
+    if post_status is not None:
+        post_response = Response.from_requests(response_factory.requests(status_code=post_status), True)
+        recorder.record_response(case_id=post_case.id, response=post_response)
     recorder.record_case(parent_id=post_case.id, case=get_case, transition=None, is_transition_applied=False)
     recorder.record_response(case_id=get_case.id, response=get_response)
 
@@ -6606,6 +6608,13 @@ def test_negative_data_rejection_single_parameter(
             id="path-array-invalid-pattern",
         ),
         pytest.param(
+            ParameterLocation.PATH,
+            {"type": "array", "items": {"type": "integer", "multipleOf": 0}},
+            "a,b",
+            None,
+            id="path-array-zero-multiple-of",
+        ),
+        pytest.param(
             ParameterLocation.HEADER,
             {"type": "object", "properties": {"a": {"type": "integer", "multipleOf": 0}}},
             "a,x",
@@ -6869,6 +6878,12 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
             "a,b,c",
             True,
         ),
+        (
+            "3.0.2",
+            {"in": "query", "explode": False, "schema": {"type": "array", "items": {"multipleOf": 0}}},
+            "a,b,c",
+            True,
+        ),
         ("2.0", {"in": "query"}, "a,b,c", False),
         ("2.0", {"in": "query", "collectionFormat": "ssv"}, "a b c", False),
         ("2.0", {"in": "path", "required": True, "collectionFormat": "pipes"}, "a|b|c", False),
@@ -6888,6 +6903,7 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
         "query-pipe-commas-in-item",
         "path-matrix-exploded",
         "query-schema-without-validator",
+        "query-zero-multiple-of",
         "swagger-query-csv",
         "swagger-query-ssv",
         "swagger-path-pipes",

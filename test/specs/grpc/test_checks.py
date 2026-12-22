@@ -182,6 +182,19 @@ def test_ignored_auth_outside_a_run(ctx, headers):
     ]
 
 
+def test_ignored_auth_with_public_context_probes_every_time(ctx):
+    server = ctx.grpc.apps.users()
+    case = schemathesis.grpc.from_url(server.target)["pkg.Users"]["GetUser"].Case(
+        body={"userId": 403}, headers={"authorization": "Bearer x"}
+    )
+    response = case.call()
+    context = schemathesis.CheckContext(
+        override=None, auth=None, headers=None, config=ChecksConfig(), transport_kwargs=None
+    )
+    assert [ignored_auth(context, response, case) for _ in range(2)] == [None, None]
+    assert [dict(call.metadata).get("authorization") for call in server.calls] == ["Bearer x", None, None]
+
+
 @pytest.mark.parametrize(
     ("auth", "headers", "expected"),
     [

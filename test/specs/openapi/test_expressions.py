@@ -178,6 +178,14 @@ def test_invalid_expression(output, expr):
         expressions.evaluate(expr, output)
 
 
+def test_body_pointers_skip_malformed_expressions():
+    # Requests also hold literal text, which only looks like an expression.
+    pointers = expressions.body_pointers(
+        {"id": "$response.body#/id", "price": "$5", "tags": ["{$response.body#/tag}", "{$response.body", 1]}
+    )
+    assert sorted(pointers) == ["/id", "/tag"]
+
+
 @pytest.mark.parametrize(
     ("expr", "suggestion"),
     [

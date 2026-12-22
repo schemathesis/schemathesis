@@ -253,11 +253,12 @@ def test_confluent_parser_p4_drops_when_multiple_empty_strings_match(ctx, case_f
     assert actual == ()
 
 
-def test_confluent_parser_p4_drops_when_no_empty_string_in_body(ctx, case_factory):
+@pytest.mark.parametrize("body", [{"data": [{"operation": "SET"}]}, {1: ""}], ids=["no-empty-string", "non-string-key"])
+def test_confluent_parser_p4_drops_when_no_named_field_is_empty(ctx, case_factory, body):
     actual = ConfluentParser().parse(
         operation=ctx.openapi.load_operation("POST /api/users"),
         body=_CONFLUENT_P4_ALTER_OPERATION,
-        case=case_factory(body={"data": [{"operation": "SET"}]}),
+        case=case_factory(body=body),
     )
     assert actual == ()
 

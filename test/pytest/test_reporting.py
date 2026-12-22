@@ -203,6 +203,31 @@ def test_api(case):
     assert cassette["http_interactions"] is None
 
 
+def test_vcr_report_leaves_out_network_errors_outside_api_tests(testdir, tmp_path):
+    cassette_path = tmp_path / "cassette.yaml"
+    testdir.make_test(
+        f"""
+import requests
+
+schema.config.update(base_url="http://127.0.0.1:1")
+schema.config.reports.update(vcr_path=r"{cassette_path}")
+
+@schema.parametrize()
+@settings(max_examples=1, phases=[Phase.generate])
+def test_api(case):
+    with pytest.raises(requests.ConnectionError):
+        case.call()
+
+def test_server_is_down():
+    with pytest.raises(requests.ConnectionError):
+        schema["/users"]["GET"].Case().call()
+""",
+    )
+    testdir.runpytest("-p", "no:randomly").assert_outcomes(passed=2)
+
+    assert len(load_yaml_or_fail(cassette_path)["http_interactions"]) == 1
+
+
 def test_reports_written_via_xdist(testdir, ctx):
     api = ctx.openapi.apps.success()
     # Does not exist before the run.

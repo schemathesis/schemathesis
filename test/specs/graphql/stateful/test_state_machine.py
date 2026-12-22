@@ -440,6 +440,46 @@ def test_every_rule_kind_records_its_parent_step_and_applies_hooks(ctx):
     }
 
 
+def test_create_returning_null_gives_later_steps_nothing(ctx):
+    @strawberry.type
+    class Query:
+        @strawberry.field
+        def book(self, id: strawberry.ID) -> _Book | None:
+            return None
+
+    @strawberry.type
+    class Mutation:
+        @strawberry.mutation
+        def addBook(self, title: str) -> _Book | None:
+            return None
+
+    api = ctx.graphql.apps.from_schema(strawberry.Schema(Query, Mutation))
+    schema = schemathesis.graphql.from_url(api.schema_url)
+    called = set()
+    productive = set()
+
+    class Recording(schema.as_state_machine()):
+        def after_call(self, response, case):
+            super().after_call(response, case)
+            called.add(case.operation.label)
+
+        def teardown(self):
+            productive.update(self.control.productive_roots)
+            super().teardown()
+
+    Recording.run(
+        settings=hypothesis.settings(
+            max_examples=5,
+            deadline=None,
+            database=None,
+            derandomize=True,
+            phases=[hypothesis.Phase.generate],
+            suppress_health_check=list(hypothesis.HealthCheck),
+        )
+    )
+    assert (called, productive) == ({"Mutation.addBook"}, set())
+
+
 def test_rules_cover_every_handle_kind_and_skip_unseedable_consumers(ctx):
     cls = create_state_machine(
         ctx.graphql.load_sdl("""

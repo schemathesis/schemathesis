@@ -1,3 +1,5 @@
+import pytest
+
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
 from schemathesis.specs.openapi.negative.mutations import (
     PathStep,
@@ -96,14 +98,20 @@ def test_materialize_ref_with_siblings_keeps_wrapper_not_target(materialize_targ
     assert wrapper_target.schema is schema
 
 
-def test_materialize_skips_descriptors_with_missing_bundle_target(materialize_targets):
-    # A descriptor whose bundled target is missing from the replay bundle is dropped without a KeyError.
+@pytest.mark.parametrize(
+    "replay_schema",
+    [
+        {"$ref": "#/x-bundled/inner", BUNDLE_STORAGE_KEY: {}},
+        {"type": "object", "properties": {"x": {"type": "string"}}},
+    ],
+    ids=["missing-bundle-target", "reference-replaced-by-its-definition"],
+)
+def test_materialize_skips_descriptors_that_lost_their_reference(materialize_targets, replay_schema):
     descriptors_schema = {
         "$ref": "#/x-bundled/inner",
         BUNDLE_STORAGE_KEY: {"inner": {"type": "object", "properties": {"x": {"type": "string"}}}},
     }
     descriptors = compute_mutation_targets(descriptors_schema)
     assert descriptors
-    replay_schema = {"$ref": "#/x-bundled/inner", BUNDLE_STORAGE_KEY: {}}
-    # Every descriptor starts at the missing `$ref inner`, so none survive.
+    # Every descriptor starts at the `$ref` to `inner`, so none survive.
     assert materialize_targets(replay_schema, descriptors) == []

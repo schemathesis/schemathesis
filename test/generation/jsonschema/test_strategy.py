@@ -1213,6 +1213,28 @@ CANONICAL_CASES = [
         },
         (),
     ),
+    # `not` over a condition that is only partly a reference.
+    (
+        {
+            "not": {"allOf": [{"const": {"a": 1}}, {"$ref": "#/$defs/named"}]},
+            "$defs": {"named": {"type": "object", "required": ["a"]}},
+        },
+        (lambda value: isinstance(value, dict) and len(value) > 0, lambda value: isinstance(value, str)),
+    ),
+    # Every object satisfies `uniqueItems`, so the recursive branch adds nothing and negation leaves no reference.
+    (
+        {
+            "not": {"$ref": "#/$defs/node"},
+            "$defs": {
+                "node": {
+                    "type": "object",
+                    "properties": {"a": {"anyOf": [{"$ref": "#/$defs/node"}, {"uniqueItems": True}]}},
+                    "required": ["a"],
+                }
+            },
+        },
+        (lambda value: value is None, lambda value: isinstance(value, dict) and "a" in value),
+    ),
     # Merging `not` into this many string properties gives an intersection the canonical algebra cannot express.
     (
         {
@@ -2048,6 +2070,30 @@ def test_negated_pattern_matching_every_character(pattern):
         find_first(built, lambda _: True, max_examples=10)
 
 
+@pytest.mark.parametrize(
+    ("schema", "validator_cls"),
+    [
+        # Every common multiple of the first two is a multiple of the excluded one.
+        (
+            {
+                "type": "integer",
+                "allOf": [{"multipleOf": 1e308}, {"multipleOf": 3e307}, {"not": {"multipleOf": 3e307}}],
+            },
+            jsonschema_rs.Draft202012Validator,
+        ),
+        ({"type": "number", "multipleOf": 2, "not": {"type": "integer"}}, jsonschema_rs.Draft4Validator),
+        (
+            {"type": "string", "pattern": "^(?=.*[0-9])[a-z0-9]{8,}$", "maxLength": 5},
+            jsonschema_rs.Draft202012Validator,
+        ),
+    ],
+    ids=["excluded-multiples", "non-integer-multiple-of-integer", "pattern-longer-than-max-length"],
+)
+def test_canonical_contradicting_keywords_accept_nothing(schema, validator_cls):
+    # Canonicalization misses these contradictions; an empty strategy ends the search before any draw is discarded.
+    assert _canonical_strategy(schema, GenerationConfig(), validator_cls).is_empty
+
+
 def test_canonical_integer_grid_without_a_multiple_in_range():
     # No integer between 1 and 2.5 is a multiple of 1.5, and canonicalization does not rule it out.
     schema = {"type": "integer", "minimum": 1, "maximum": 2.5, "multipleOf": 1.5}
@@ -2298,6 +2344,8 @@ UNSATISFIABLE_ARRAY_SCHEMAS = [
     },
     # Two distinct values are required from a set holding one.
     {"type": "array", "contains": {"const": 7}, "minContains": 2, "uniqueItems": True},
+    # No string is both that long and that short, so nothing can match `contains`.
+    {"type": "array", "contains": {"type": "string", "pattern": "^(?=.*[0-9])[a-z0-9]{8,}$", "maxLength": 5}},
     # `contains` accepts two values, but only one of them is valid against `items`.
     {
         "type": "array",
@@ -2511,6 +2559,22 @@ def test_canonical_array_unique_items_merges_equal_numbers():
     def test(value):
         rendered = [float(item) for item in value]
         assert len(set(rendered)) == len(rendered), value
+
+
+def test_canonical_array_unique_items_compares_nested_binary_payloads():
+    schema = {
+        "type": "array",
+        "items": {"type": "array", "items": {"type": "string", "format": "binary"}, "minItems": 1, "maxItems": 1},
+        "uniqueItems": True,
+        "minItems": 2,
+        "maxItems": 3,
+    }
+    built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft4Validator)
+
+    @run_given(built, max_examples=10)
+    def test(value):
+        payloads = [item.data for [item] in value]
+        assert len(set(payloads)) == len(payloads) >= 2, value
 
 
 def test_canonical_string_format_byte():

@@ -11,6 +11,7 @@ from hypothesis import strategies as st
 
 import schemathesis
 from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER
+from schemathesis.core.parameters import RAW_QUERY_STRING_KEY
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.modes import GenerationMode
 from schemathesis.specs.openapi.examples import get_strategies_from_examples
@@ -670,6 +671,16 @@ def test_urlencoded_body_with_media_type_parameters(ctx, declared_media_type):
     kwargs = case.as_transport_kwargs(base_url="http://127.0.0.1:1")
     prepared = requests.Request(kwargs["method"], kwargs["url"], data=kwargs["data"]).prepare()
     assert sorted(prepared.body.split("&")) == ["b=true", "x=1"]
+
+
+def test_urlencoded_body_with_undeclared_media_type(ctx):
+    operation = ctx.openapi.load_operation(
+        "POST /form", {"requestBody": ctx.openapi.request_body({"type": "object"}, media_type="application/json")}
+    )
+    case = operation.Case(body={"a": [1, 2], "b": "x"}, media_type="application/x-www-form-urlencoded")
+    kwargs = case.as_transport_kwargs(base_url="http://127.0.0.1:1")
+    prepared = requests.Request(kwargs["method"], kwargs["url"], data=kwargs["data"]).prepare()
+    assert prepared.body == "a=1&a=2&b=x"
 
 
 @pytest.mark.parametrize(
@@ -1684,6 +1695,18 @@ _NESTED_EXPECTED = {"request[pagination][pageNumber]": 1, "request[pagination][p
             {"page": {"a": 1}},
             {"page": {"a": 1}},
             id="no-object-branch-passthrough",
+        ),
+        pytest.param(
+            {"name": "page", "in": "query", "explode": False, "schema": {"type": 1, "properties": {}}},
+            {"page": {"a": 1}},
+            {"page": {"a": 1}},
+            id="malformed-type-passthrough",
+        ),
+        pytest.param(
+            {"name": "raw", "in": "querystring", "content": {"text/plain": {"schema": {"type": "string"}}}},
+            {"raw": b"a b&c\xff"},
+            {RAW_QUERY_STRING_KEY: "a%20b%26c%FF"},
+            id="querystring-bytes",
         ),
     ],
 )
