@@ -5,6 +5,7 @@ import hypothesis.errors
 import jsonschema_rs
 import pytest
 import requests
+import urllib3
 from flask import jsonify, request
 from hypothesis import strategies as st
 
@@ -293,6 +294,59 @@ def test_validation_error_in_hook_is_reported_as_is(ctx):
             jsonschema_rs.ValidationError,
             '"x" is not of type "integer"\n\nFailed validating "type" in schema\n\nOn instance:\n    "x"',
         )
+    ]
+    assert statuses == [Status.ERROR]
+
+
+@pytest.mark.parametrize(
+    ("error", "message", "extras"),
+    [
+        (requests.ConnectionError("Signing is down"), "Connection failed", ["Signing is down"]),
+        (requests.ConnectionError(), "Connection failed", []),
+        (
+            requests.exceptions.ChunkedEncodingError("Signing is down"),
+            "Connection broken. The server declared chunked encoding but sent an invalid chunk",
+            ["Signing is down"],
+        ),
+        (
+            requests.exceptions.ChunkedEncodingError(),
+            "Connection broken. The server declared chunked encoding but sent an invalid chunk",
+            [],
+        ),
+        (
+            requests.exceptions.ChunkedEncodingError(TimeoutError()),
+            "Connection broken. The server declared chunked encoding but sent an invalid chunk",
+            [],
+        ),
+        (requests.exceptions.SSLError("Signing is down"), "SSL verification problem", ["Signing is down"]),
+        (requests.exceptions.SSLError(), "SSL verification problem", []),
+        (
+            requests.exceptions.SSLError(urllib3.exceptions.SSLError("Bad record MAC")),
+            "SSL verification problem",
+            ["Bad record MAC"],
+        ),
+        (requests.ReadTimeout("Signing is down"), "Signing is down", []),
+        (requests.ReadTimeout(), "Read timed out", []),
+    ],
+    ids=[
+        "connection-text",
+        "connection-empty",
+        "chunked-text",
+        "chunked-empty",
+        "chunked-wrapping-empty",
+        "ssl-text",
+        "ssl-empty",
+        "ssl-while-reading-body",
+        "read-timeout-text",
+        "read-timeout-empty",
+    ],
+)
+def test_network_error_raised_in_hook_is_reported(ctx, error, message, extras):
+    schema = _schema_with_query(ctx, {"type": "string"})
+    _raise_in_map_case(schema, lambda value: error)
+    errors, statuses = _fuzz_errors(schema)
+    assert [(type(event.value), event.info.title, event.info.message, event.info.extras) for event in errors] == [
+        (type(error), "Network Error", message, extras)
     ]
     assert statuses == [Status.ERROR]
 
