@@ -50,7 +50,14 @@ def run_test(
             test_function, operation, generation=generation, failed_before=scenario.failed_before
         )
         with catch_warnings(record=True), ignore_hypothesis_output():
-            test_function(ctx=ctx, scenario=scenario, errors=errors, pending_events=pending_events)
+            try:
+                test_function(ctx=ctx, scenario=scenario, errors=errors, pending_events=pending_events)
+            except BaseExceptionGroup as group:
+                # A stop that cuts off the final replay of found failures arrives as one more failure.
+                stops, remaining = group.split((BudgetExpired, ServerWentAway))
+                if stops is None:
+                    raise
+                raise (stops.exceptions[0] if remaining is None else remaining) from None
         # Test body was not executed at all - Hypothesis did not generate any tests, but there is no error
         status = Status.SUCCESS
     except (SkipTest, unittest.case.SkipTest) as exc:
