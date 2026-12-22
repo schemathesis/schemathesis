@@ -2150,3 +2150,52 @@ def test_bug_behind_root_that_feeds_links_once_data_exists(ctx, stop_event):
     result = _run_items_app_with_server_errors(ctx, app, stop_event)
 
     assert {failure.failure_info.failure.title for failure in result.failures} == {"Server error"}
+
+
+def test_large_api_starts_and_continues_scenarios(ctx, stop_event):
+    # Hypothesis looks for the next step among the first 10,000 candidates only.
+    link = {"operationId": "getItem", "parameters": {"id": "$response.body#/id"}}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/broken": {
+                "post": {
+                    "responses": {
+                        "201": {
+                            "description": "Created",
+                            "links": {f"Link{index}": link for index in range(10_000)},
+                        }
+                    }
+                }
+            },
+            "/items": {"post": {"responses": {"201": {"description": "Created", "links": {"GetItem": link}}}}},
+            "/items/{id}": {
+                "get": {
+                    "operationId": "getItem",
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+        }
+    )
+
+    requests = set()
+
+    @app.route("/broken", methods=["POST"])
+    def broken():
+        requests.add("POST /broken")
+        return jsonify({"error": "Broken"}), 500
+
+    @app.route("/items", methods=["POST"])
+    def create_item():
+        requests.add("POST /items")
+        return jsonify({"id": "created"}), 201
+
+    @app.route("/items/<item_id>", methods=["GET"])
+    def get_item(item_id):
+        if item_id == "created":
+            requests.add("GET created item")
+        return jsonify({"id": item_id})
+
+    _run_items_app(ctx, app, stop_event, max_examples=10)
+
+    assert requests == {"POST /broken", "POST /items", "GET created item"}
