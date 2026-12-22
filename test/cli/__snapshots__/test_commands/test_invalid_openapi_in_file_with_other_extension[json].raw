@@ -1,0 +1,15 @@
+Exit code: 2
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ❌  Failed to load specification from /tmp/api after 0.00s
+
+ Schema Loading Error
+
+ API schema does not appear syntactically valid
+
+     while parsing a flow node
+     did not find expected node content
+       in "<unicode string>", line XXX, column 13

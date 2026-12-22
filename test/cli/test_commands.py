@@ -1720,6 +1720,21 @@ def test_invalid_yaml(testdir, cli, simple_openapi, snapshot_cli, ctx, suffix, e
     assert cli.run(str(schema_file), f"--url={api.base_url}/api") == snapshot_cli
 
 
+@pytest.mark.skipif(not yaml.__with_libyaml__, reason="Pure-Python PyYAML words the error differently")
+@pytest.mark.parametrize(
+    ("filename", "content"),
+    [
+        ("schema.txt", "\ufeffopenapi: 3.0.0\ninfo: {title: t, version: 1\npaths: {}\n"),
+        ("api", '{\n  "info": {"title": "t"},\n  "openapi": "3.0.0",\n  "paths": {]\n}\n'),
+    ],
+    ids=["yaml", "json"],
+)
+def test_invalid_openapi_in_file_with_other_extension(cli, tmp_path, snapshot_cli, filename, content):
+    path = tmp_path / filename
+    path.write_text(content, encoding="utf-8")
+    assert cli.run(str(path), "--url=http://127.0.0.1:1") == snapshot_cli
+
+
 @pytest.mark.parametrize("filename", ["schema.json", "schema.graphql"])
 def test_unreadable_schema_file(cli, tmp_path, snapshot_cli, filename):
     path = tmp_path / filename

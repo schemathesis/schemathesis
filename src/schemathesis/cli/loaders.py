@@ -6,6 +6,7 @@ import importlib
 import inspect
 import json
 import os
+import re
 import sys
 import warnings
 from collections.abc import Callable, Iterable
@@ -63,6 +64,8 @@ _REPORT_FEATURES: tuple[tuple[SpecificationFeature, tuple[ReportFormat, ...], st
 )
 GRPC_DESCRIPTOR_SET_EXTENSIONS = (".binpb", ".pb", ".protoset")
 TEXT_SCHEMA_EXTENSIONS = (".json", ".yaml", ".yml")
+# The version key of an Open API document. An indented one without quotes could be a GraphQL field.
+OPENAPI_VERSION_KEY_RE = re.compile(r"""^(?:openapi|swagger)\s*:|["'](?:openapi|swagger)["']\s*:""", re.MULTILINE)
 PROTO_FILE_MESSAGE = f"Schemathesis reads descriptor sets, not `.proto` files. {BUILD_HINT} and run `schemathesis run api.binpb --url URL`"
 
 
@@ -261,12 +264,20 @@ def should_try_more(exc: LoaderError, location: str) -> bool:
     ):
         return False
 
+    if exc.kind == LoaderErrorKind.SYNTAX_ERROR and file_exists(location) and _has_openapi_version_key(location):
+        return False
+
     # A connection failure would fail other loaders too
     return not isinstance(exc.__cause__, requests.exceptions.ConnectionError) and exc.kind not in (
         LoaderErrorKind.OPEN_API_INVALID_SCHEMA,
         LoaderErrorKind.OPEN_API_UNSPECIFIED_VERSION,
         LoaderErrorKind.OPEN_API_UNSUPPORTED_VERSION,
     )
+
+
+def _has_openapi_version_key(location: str) -> bool:
+    with open(location, encoding="utf-8-sig") as file:
+        return OPENAPI_VERSION_KEY_RE.search(file.read()) is not None
 
 
 def detect_loader(location: str, module: Any) -> Callable:
