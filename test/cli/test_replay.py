@@ -7,6 +7,7 @@ import json
 import re
 from dataclasses import replace
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import pytest
 import strawberry
@@ -2284,6 +2285,34 @@ def test_replay_applies_auth_provider_from_hooks(cli, ctx, tmp_path):
 
     assert result.exit_code == 1, result.output
     assert [(request.method, request.path) for request in api.requests] == [("POST", "/login"), ("GET", "/protected")]
+
+
+@pytest.mark.parametrize(
+    ("query", "sent"),
+    [
+        ("id=1&id=2&name=a%20b&flag=", {"id": ["1", "2"], "name": ["a b"], "flag": [""]}),
+        ([("id", "1"), ("name", "a b"), ("id", "2")], {"id": ["1", "2"], "name": ["a b"]}),
+        ([("id", ["1", "2"]), ("id", 3)], {"id": ["1", "2", "3"]}),
+        ("id=1&api_key=secret", {"id": ["1"], "api_key": ["[Filtered]"]}),
+    ],
+    ids=["string", "pairs", "pairs-with-list", "masked"],
+)
+def test_replay_sends_query_set_by_hook(cli, ctx, tmp_path, query, sent):
+    api = ctx.openapi.apps.failure()
+    module = ctx.write_pymodule(
+        f"""
+@schemathesis.hook
+def before_call(context, case, kwargs):
+    case.query = {query!r}
+"""
+    )
+    cli.run(api.schema_url, "--phases=fuzzing", "--max-examples=1", "-c", "not_a_server_error", hooks=module)
+    schemathesis.hooks.unregister_all()
+    api.requests.clear()
+
+    cli.main("replay")
+
+    assert [parse_qs(request.raw_query, keep_blank_values=True) for request in api.requests] == [sent]
 
 
 @pytest.mark.parametrize(

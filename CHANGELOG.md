@@ -16,6 +16,7 @@
 - Fuzzing phase shown as an error without details after several distinct failures in one operation.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
 - Runtime error on response schemas with lone surrogates in `enum` or `const`.
+- Internal error or incomplete crash files when hooks set `case.query` to a string or pairs.
 - Error feedback ignoring bounds that spell out zero, like `must be greater than zero`.
 - Stateful phase sending almost no requests to APIs with thousands of links between operations.
 - Runtime error on malformed response header schemas.
