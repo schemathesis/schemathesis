@@ -658,10 +658,14 @@ def _unpack_example_object(
     target = resolve_example(example, resolver)
     if isinstance(target, dict):
         example = target
-    # A chain that ends on a bare value names that value as the example
     if "$ref" in example:
-        _, example = resolve_reference(resolver, example["$ref"])
-    value = example_object_value(example) if isinstance(example, dict) else NOT_SET
+        _, referenced = resolve_reference(resolver, example["$ref"])
+        # A chain that ends on a bare value names that value as the example
+        if not isinstance(referenced, dict):
+            yield referenced
+            return
+        example = referenced
+    value = example_object_value(example)
     if not isinstance(value, NotSet):
         yield value
     elif "externalValue" in example:
