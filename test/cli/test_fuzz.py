@@ -190,7 +190,9 @@ def test_fuzz_final_line_with_failure(cli, app_runner, ctx, tmp_path, snapshot_c
 
 def test_fuzz_final_line_with_error(cli, ctx, snapshot_cli):
     api = ctx.openapi.apps.slow()
-    assert cli.main("fuzz", api.schema_url, "--max-time=30", "--request-timeout=0.25") == snapshot_cli
+    # Setup probes wait as long as the global timeout, so only the operation gets a short one.
+    config = {"operations": [{"include-name": "GET /api/slow", "request-timeout": 0.25}]}
+    assert cli.main("fuzz", api.schema_url, "--max-time=30", config=config) == snapshot_cli
 
 
 # Ctrl-C lands while a setup probe waits for the base URL to respond.
