@@ -658,6 +658,43 @@ def test_timeout_reclassified_as_error_on_flaky_replay(ctx, cli):
     assert "Network Error" in result.stdout, result.stdout
 
 
+def test_fuzzing_stopped_while_replaying_failures_is_not_an_error(ctx, cli, snapshot_cli):
+    # The default example count and this seed stop fuzzing on repeating responses while Hypothesis replays its failures.
+    app = ctx.openapi.make_flask_app(
+        {
+            "/orders": {
+                "post": {
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["item", "quantity"],
+                                    "properties": {
+                                        "item": {"type": "string", "minLength": 1},
+                                        "quantity": {"type": "integer", "minimum": 1, "maximum": 100},
+                                    },
+                                }
+                            }
+                        },
+                    },
+                    "responses": {"201": {"description": "Created"}, "400": {"description": "Invalid"}},
+                }
+            }
+        }
+    )
+
+    @app.route("/orders", methods=["POST"])
+    def orders():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({}), 400
+        return jsonify({"item": body["item"], "quantity": int(body["quantity"])}), 201
+
+    assert cli.run_openapi_app(app, "--seed=1", "--phases=fuzzing") == snapshot_cli
+
+
 @pytest.mark.parametrize("workers", [1, 2])
 def test_connection_timeout(ctx, cli, workers):
     # Timeout on a slow endpoint surfaces as a Network Error and fails the run.
