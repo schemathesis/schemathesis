@@ -60,9 +60,11 @@ CURVE_STEPS = 500
 
 
 def short_duration(seconds: float) -> str:
-    if seconds < 1:
-        return f"{round(seconds * 1000)}ms"
-    if seconds < 60:
+    # Pick the unit after rounding, so 59.96 is "1m" and not "60s".
+    milliseconds = round(seconds * 1000)
+    if milliseconds < 1000:
+        return f"{milliseconds}ms"
+    if round(seconds, 1) < 60:
         return f"{seconds:.1f}".removesuffix(".0") + "s"
     minutes, rest = divmod(round(seconds), 60)
     if minutes >= 60:
