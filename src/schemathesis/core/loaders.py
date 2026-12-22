@@ -22,14 +22,14 @@ if TYPE_CHECKING:
 
 class _SentRequest(Protocol):
     @property
-    def url(self) -> str | None: ...
+    def url(self) -> str | None: ...  # pragma: no cover
 
 
 class _SchemaResponse(Protocol):
     @property
-    def status_code(self) -> int: ...
+    def status_code(self) -> int: ...  # pragma: no cover
     @property
-    def request(self) -> _SentRequest: ...
+    def request(self) -> _SentRequest: ...  # pragma: no cover
 
 
 SchemaResponse = TypeVar("SchemaResponse", bound=_SchemaResponse)

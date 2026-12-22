@@ -472,7 +472,7 @@ class AuthStorage(Generic[Auth]):
         refresh_interval: int | None = DEFAULT_REFRESH_INTERVAL,
         cache_by_key: CacheKeyFunction | None = None,
         retry_on: list[int] | None = None,
-    ) -> FilterableRegisterAuth: ...
+    ) -> FilterableRegisterAuth: ...  # pragma: no cover
 
     @overload
     def __call__(
@@ -482,7 +482,7 @@ class AuthStorage(Generic[Auth]):
         refresh_interval: int | None = DEFAULT_REFRESH_INTERVAL,
         cache_by_key: CacheKeyFunction | None = None,
         retry_on: list[int] | None = None,
-    ) -> FilterableApplyAuth: ...
+    ) -> FilterableApplyAuth: ...  # pragma: no cover
 
     def __call__(
         self,

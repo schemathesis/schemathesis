@@ -457,7 +457,7 @@ def _resolve_bundled(
     reference_path: tuple[str, ...],
     *,
     merge_ref_siblings: bool,
-) -> tuple[dict[str, Any], tuple[str, ...], Resolver]: ...
+) -> tuple[dict[str, Any], tuple[str, ...], Resolver]: ...  # pragma: no cover
 
 
 @overload
@@ -467,7 +467,7 @@ def _resolve_bundled(
     reference_path: tuple[str, ...],
     *,
     merge_ref_siblings: bool,
-) -> tuple[bool, tuple[str, ...], Resolver]: ...
+) -> tuple[bool, tuple[str, ...], Resolver]: ...  # pragma: no cover
 
 
 def _resolve_bundled(

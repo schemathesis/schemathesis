@@ -70,7 +70,7 @@ class SchemaVocabulary(Protocol):
 
     # Read-only, so an adapter may pin one draft's validator class.
     @property
-    def jsonschema_validator_cls(self) -> type[jsonschema_rs.Validator]: ...
+    def jsonschema_validator_cls(self) -> type[jsonschema_rs.Validator]: ...  # pragma: no cover
 
 
 def is_draft_2020_12(vocabulary: SchemaVocabulary) -> bool:
