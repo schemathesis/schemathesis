@@ -836,7 +836,7 @@ class OpenApiSchema(BaseSchema):
             return body
         alternative = case.operation.get_body_for_media_type(case.media_type)
         if alternative is None:
-            return body
+            return jsonify_python_specific_types(body)
         # Each property is serialized like a query parameter, following the media type's `encoding`
         serialize = _build_urlencoded_serializer(alternative.definition)
         return jsonify_python_specific_types(serialize(dict(body)))
