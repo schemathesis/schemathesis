@@ -39,7 +39,8 @@ def pattern_matcher(pattern: str) -> Callable[[str], bool] | None:
         is_valid = jsonschema_rs.Draft202012Validator(
             {"pattern": pattern}, pattern_options=FANCY_REGEX_OPTIONS
         ).is_valid
-    except jsonschema_rs.ValidationError:
+    except ValueError:
+        # An invalid regular expression, or one with lone surrogates, which have no UTF-8 form.
         return None
     bounded = _BOUNDED_SINGLE_CHARACTER.fullmatch(pattern)
     if bounded is None:

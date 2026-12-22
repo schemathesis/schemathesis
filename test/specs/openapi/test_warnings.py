@@ -477,10 +477,11 @@ def test_unresolvable_reference_behind_a_cycle_is_reported_for_every_response(ct
             "^(\\/|(\\/(?!\\.)+[^$#<>;`|&?{}^*/\\n]+){1,4})$",
             ["Dropped `^(\\/|(\\/(?!\\.)+[^$#<>;`|&?{}^*/\\n]+){1,4})$` - generated values may not match it"],
         ),
+        ("^[\ud800-\udfff]+$", ["Dropped `^[\\ud800-\\udfff]+$` - generated values may not match it"]),
         ("\\p{Tibetan}+", ["No value can be generated for `\\p{Tibetan}+`"]),
         ("^[a-z]+$", []),
     ],
-    ids=["dropped-python-valid", "dropped-lookahead", "kept-but-ungeneratable", "supported"],
+    ids=["dropped-python-valid", "dropped-lookahead", "dropped-surrogates", "kept-but-ungeneratable", "supported"],
 )
 def test_detect_unsupported_regex(ctx, pattern, expected):
     operation = ctx.openapi.load_operation(

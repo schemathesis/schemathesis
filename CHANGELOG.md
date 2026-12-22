@@ -7,6 +7,7 @@
 - Unmasked secrets in reproduce commands when query or form data is a list of pairs.
 - Error feedback ignoring Jackson errors from APIs that expect dates like `31-12-2026`.
 - Booleans sent as `True` and missing `null` values in undeclared `application/x-www-form-urlencoded` bodies.
+- Aborted runs, errors and missing test cases on schemas containing lone Unicode surrogates.
 - Error feedback ignoring plain-text Jackson errors and `date-time` fields that refuse a time zone.
 - Links never followed when `#regex:` extracts from a non-string request parameter.
 - Fuzzing phase shown as an error without details after several distinct failures in one operation.

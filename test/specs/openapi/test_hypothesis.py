@@ -3128,6 +3128,31 @@ def test_schema_with_a_non_json_value_is_reported(ctx, value, count):
         generate_many(operation.as_strategy(), 1)
 
 
+def lone_surrogate_operation(ctx, location, schema):
+    if location == "query":
+        definition = {"parameters": [ctx.openapi.parameter("query", "value", schema)]}
+    else:
+        definition = {"requestBody": ctx.openapi.request_body(schema)}
+    return ctx.openapi.load_operation("POST /items", definition)
+
+
+@pytest.mark.parametrize("mode", list(GenerationMode))
+@pytest.mark.parametrize("location", ["query", "body"])
+def test_lone_surrogate_in_constraint_is_reported(ctx, location, mode):
+    operation = lone_surrogate_operation(ctx, location, {"type": "string", "enum": ["\ud800", "a"]})
+    with pytest.raises(InvalidSchema, match="surrogates not allowed"):
+        generate_many(operation.as_strategy(generation_mode=mode), 1)
+
+
+@pytest.mark.parametrize("mode", list(GenerationMode))
+@pytest.mark.parametrize("location", ["query", "body"])
+def test_lone_surrogate_in_annotation_does_not_prevent_generation(ctx, location, mode):
+    # `json.loads` reads an emoji cut in half as a lone surrogate, which the validator can not read.
+    schema = {"type": "string", "description": "Smile \ud83d", "example": "Smile \ud83d"}
+    operation = lone_surrogate_operation(ctx, location, schema)
+    assert len(generate_many(operation.as_strategy(generation_mode=mode), 5)) == 5
+
+
 def test_recursion_next_to_a_schema_that_declines_canonicalization(ctx):
     # `oneOf` routes the body to the other engine, which cannot follow the pointer back to itself.
     operation = ctx.openapi.load_operation(

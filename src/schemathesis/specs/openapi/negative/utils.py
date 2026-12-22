@@ -32,7 +32,7 @@ def can_negate(schema: Schema) -> bool:
             pattern_options=FANCY_REGEX_OPTIONS,
             validate_formats=True,
         )
-    except (jsonschema_rs.ValidationError, jsonschema_rs.canonical.CanonicalizationError):
+    except ValueError:
         # Refusing would drop the parameter from negative testing; valid mutations get discarded downstream
         return True
     if key is not None:

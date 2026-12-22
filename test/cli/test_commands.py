@@ -2617,6 +2617,8 @@ def test_unsupported_regex(ctx, cli, app_runner, snapshot_cli):
         "/bar": make_definition(min_items=0),
         # A quote inside the pattern changes how it is quoted when reported
         "/baz": make_definition(min_items=1, pattern=r"\p{Tibetan}'"),
+        # Lone surrogates, which the validator can not read
+        "/qux": make_definition(min_items=1, pattern="^[\ud800-\udfff]+$"),
     }
     schema = ctx.openapi.build_schema(paths)
     app = ctx.openapi.make_permissive_flask_app(schema)

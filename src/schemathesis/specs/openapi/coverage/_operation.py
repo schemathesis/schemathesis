@@ -36,12 +36,14 @@ from schemathesis.core.parameters import (
 )
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE, deepclone, is_array_index, resolve_path, split_body_key
+from schemathesis.core.validation import contains_lone_surrogate
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.case import Case
 from schemathesis.generation.coverage import GenerationSession
 from schemathesis.generation.dictionaries import leading_dictionary_values
 from schemathesis.generation.hypothesis import examples
 from schemathesis.generation.hypothesis._response_matching import find_matching_in_responses
+from schemathesis.generation.jsonschema.builder import unreadable_schema_error
 from schemathesis.generation.meta import (
     CaseMetadata,
     ComponentInfo,
@@ -856,9 +858,10 @@ def _reject_malformed_definition(
         raise InvalidSchema.from_jsonschema_error(
             exc, path=operation.path, method=operation.method, config=operation.schema.config.output
         ) from None
-    except ValueError:
-        # Not a draft violation: a value JSON cannot hold, e.g. YAML `!!binary` bytes, which the walk handles itself.
-        return
+    except ValueError as exc:
+        # Not a draft violation: a value JSON cannot hold. The walk handles YAML `!!binary` bytes, but not lone surrogates.
+        if contains_lone_surrogate(schema):
+            raise unreadable_schema_error(exc, path=operation.path, method=operation.method) from None
 
 
 def _seed_parameters(run: CoverageRun) -> None:

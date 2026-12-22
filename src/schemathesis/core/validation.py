@@ -65,6 +65,29 @@ def contains_unicode_surrogate_pair(item: object) -> TypeGuard[list[Any] | str]:
     return isinstance(item, str) and bool(_contains_surrogate_pair(item))
 
 
+def contains_lone_surrogate(value: object) -> bool:
+    """Whether any string inside the value, object keys included, has no UTF-8 form."""
+    if isinstance(value, str):
+        # Strings know whether they are ASCII, which spares most of them the search.
+        return not value.isascii() and contains_unicode_surrogate_pair(value)
+    if isinstance(value, dict):
+        return any(contains_lone_surrogate(key) or contains_lone_surrogate(item) for key, item in value.items())
+    if isinstance(value, list):
+        return any(contains_lone_surrogate(item) for item in value)
+    return False
+
+
+def replace_lone_surrogates(value: object) -> object:
+    """The same value with U+FFFD, the Unicode replacement character, for every lone surrogate."""
+    if isinstance(value, str):
+        return SURROGATE_PAIR_RE.sub("\ufffd", value)
+    if isinstance(value, dict):
+        return {replace_lone_surrogates(key): replace_lone_surrogates(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [replace_lone_surrogates(item) for item in value]
+    return value
+
+
 INVALID_BASE_URL_MESSAGE = (
     "The provided base URL is invalid. This URL serves as a prefix for all API endpoints you want to test. "
     "Make sure it is a properly formatted URL."

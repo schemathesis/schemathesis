@@ -1100,6 +1100,58 @@ def test_yaml_binary_keyword_values_do_not_break_coverage(ctx, tmp_path, app_run
     assert errors == []
 
 
+def lone_surrogate_operation(ctx, location, value_schema):
+    if location == "query":
+        return build_operation(ctx, [ctx.openapi.parameter("query", "value", value_schema)])
+    return body_operation(ctx, {"type": "object", "properties": {"value": value_schema}, "required": ["value"]})
+
+
+@pytest.mark.parametrize("mode", list(GenerationMode))
+@pytest.mark.parametrize("location", ["query", "body"])
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        {"description": "Smile \ud83d"},
+        {"title": "Smile \ud83d"},
+        {"x-notes": [{"Smile \ud83d": 1}]},
+    ],
+    ids=["description", "title", "extension"],
+)
+def test_lone_surrogate_in_annotation_keeps_every_case(ctx, annotation, location, mode):
+    # `json.loads` reads an emoji cut in half as a lone surrogate, which the validator can not read.
+    def values(extra):
+        text = {"type": "string", "minLength": 2, **extra}
+        cases = []
+        for value_schema in (text, {"anyOf": [text, {"type": "integer"}]}):
+            cases.extend(iter_cases(lone_surrogate_operation(ctx, location, value_schema), mode))
+        return [case.query if location == "query" else case.body for case in cases]
+
+    assert values(annotation) == values({})
+
+
+def test_lone_surrogate_in_property_example_is_replaced(ctx):
+    operation = lone_surrogate_operation(ctx, "body", {"type": "string", "example": "Smile \ud83d"})
+    assert {"value": "Smile \ufffd"} in [case.body for case in iter_cases(operation, GenerationMode.POSITIVE)]
+
+
+@pytest.mark.parametrize("mode", list(GenerationMode))
+@pytest.mark.parametrize("location", ["query", "body"])
+@pytest.mark.parametrize(
+    "value_schema",
+    [
+        {"type": "string", "enum": ["\ud800", "a"]},
+        {"anyOf": [{"type": "string", "enum": ["\ud800"]}, {"type": "integer"}]},
+        {"type": "object", "properties": {"\ud800": {"type": "string"}}, "required": ["\ud800"]},
+    ],
+    ids=["enum", "enum-in-any-of", "property-name"],
+)
+def test_lone_surrogate_in_constraint_is_reported(ctx, value_schema, location, mode):
+    operation = lone_surrogate_operation(ctx, location, value_schema)
+    with pytest.raises(InvalidSchema, match="surrogates not allowed") as exc:
+        iter_cases(operation, mode)
+    assert (exc.value.path, exc.value.method) == ("/foo", "post")
+
+
 @pytest.mark.parametrize(
     "body_schema",
     [

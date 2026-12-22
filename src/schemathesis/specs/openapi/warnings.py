@@ -14,6 +14,7 @@ from schemathesis.core.jsonschema import make_validator, property_schemas
 from schemathesis.core.jsonschema.patterns import enforced_pattern, is_valid_python_regex, normalize_regex
 from schemathesis.core.jsonschema.resolver import find_unresolvable_reference
 from schemathesis.core.jsonschema.types import get_type
+from schemathesis.core.output import escape_surrogates
 from schemathesis.core.parameters import CONCRETE_LOCATIONS
 from schemathesis.core.result import Ok
 from schemathesis.core.schema_analysis import SchemaWarning
@@ -253,9 +254,10 @@ class UnsupportedRegexWarning(SchemaWarning):
 
     @property
     def message(self) -> str:
+        pattern = escape_surrogates(self.pattern)
         if self.dropped:
-            return f"Dropped `{self.pattern}` - generated values may not match it"
-        return f"No value can be generated for `{self.pattern}`"
+            return f"Dropped `{pattern}` - generated values may not match it"
+        return f"No value can be generated for `{pattern}`"
 
 
 def detect_unsupported_regex(operation: APIOperation) -> list[UnsupportedRegexWarning]:
