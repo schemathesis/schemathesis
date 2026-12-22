@@ -89,6 +89,9 @@ class DateTimeShape(StrEnum):
     ZONELESS = "zoneless"
     # A space between the date and the time.
     ZONELESS_SPACED = "zoneless_spaced"
+    # Two digits, the day or the month, come before the year.
+    DAY_FIRST_DATE = "day_first_date"
+    DAY_FIRST_DATE_TIME = "day_first_date_time"
 
 
 @dataclass(frozen=True, slots=True)
