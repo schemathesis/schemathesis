@@ -14,6 +14,7 @@ from schemathesis.core.jsonschema.bundler import Bundle, bundle
 from schemathesis.core.jsonschema.resolver import Resolver
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject
 from schemathesis.core.transport import expand_status_code
+from schemathesis.core.validation import contains_lone_surrogate, replace_lone_surrogates
 from schemathesis.specs.openapi import types
 from schemathesis.specs.openapi.adapter.protocol import ResponseAdapter
 from schemathesis.specs.openapi.adapter.references import (
@@ -22,7 +23,7 @@ from schemathesis.specs.openapi.adapter.references import (
     maybe_resolve_with_resolver,
     resolve_media_type_object,
 )
-from schemathesis.specs.openapi.converter import to_json_schema
+from schemathesis.specs.openapi.converter import is_json, to_json_schema
 
 if TYPE_CHECKING:
     from schemathesis.specs.openapi.content_keywords import SseValidator
@@ -338,7 +339,11 @@ class OpenApiResponse:
         return self._headers
 
     def iter_examples(self) -> Iterator[tuple[str, object]]:
-        return self.adapter.iter_response_examples(self.definition, self.status_code)
+        for name, value in self.adapter.iter_response_examples(self.definition, self.status_code):
+            # Lone surrogates have no UTF-8 form, so data reused from such an example can not be sent.
+            if not is_json(value) and contains_lone_surrogate(value):
+                value = replace_lone_surrogates(value)
+            yield name, value
 
     def iter_links(self) -> Iterator[tuple[str, Mapping[str, Any]]]:
         # Links inferred after this response was built are added to the source only

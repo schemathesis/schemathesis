@@ -18,6 +18,7 @@
 - Fuzzing phase shown as an error without details after several distinct failures in one operation.
 - Valid JSON files rejected when referenced via `$ref`, e.g. with escaped emoji.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
+- Runtime error on response examples containing lone Unicode surrogates.
 - Runtime error on response schemas with lone surrogates in `enum` or `const`.
 - Internal error or incomplete crash files when hooks set `case.query` to a string or pairs.
 - Error feedback ignoring bounds that spell out zero, like `must be greater than zero`.
