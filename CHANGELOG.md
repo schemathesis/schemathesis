@@ -22,6 +22,7 @@
 - Internal error or incomplete crash files when hooks set `case.query` to a string or pairs.
 - Error feedback ignoring bounds that spell out zero, like `must be greater than zero`.
 - Stateful phase sending almost no requests to APIs with thousands of links between operations.
+- Runtime error on JSON response headers with lone surrogates, like `"\ud800"`.
 - Runtime error on malformed response header schemas.
 - Internal error on TLS failures mid-response and `requests` exceptions raised in hooks with plain text.
 - Traceback on YAML values that do not match their explicit tag, like `!!int x`.
