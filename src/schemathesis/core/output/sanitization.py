@@ -1,16 +1,21 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, MutableMapping, Sequence
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 from urllib.parse import quote_plus, unquote_plus, urlsplit, urlunsplit
+
+from schemathesis.core.parameters import RAW_QUERY_STRING_KEY
+from schemathesis.core.transforms import deepclone
 
 if TYPE_CHECKING:
     from schemathesis.config import SanitizationConfig
 
 # `MutableMapping` covers `CaseInsensitiveDict` without importing `requests`, which deadlocks on writer threads.
 MAPPING_TYPES = (dict, MutableMapping)
+
+T = TypeVar("T")
 
 
 def is_sensitive_key(key: object, keys_to_sanitize: Sequence[str], sensitive_markers: Sequence[str]) -> bool:
@@ -43,6 +48,44 @@ def sanitize_value(item: object, *, config: SanitizationConfig) -> None:
         for value in item:
             if isinstance(value, (dict, list)):
                 sanitize_value(value, config=config)
+
+
+def sanitize_query(query: object, *, config: SanitizationConfig) -> object:
+    """Copy of `query` with the values of sensitive names replaced; a mapping, pairs or a raw string keep their form."""
+    if isinstance(query, str):
+        return sanitize_query_string(
+            query,
+            replacement=config.replacement,
+            keys_to_sanitize=config.keys_to_sanitize,
+            sensitive_markers=config.sensitive_markers,
+        )
+    if isinstance(query, (list, tuple)):
+        return sanitize_pairs(query, config=config)
+    output = _sanitized_copy(dict(query) if isinstance(query, Mapping) else query, config=config)
+    if isinstance(output, dict) and RAW_QUERY_STRING_KEY in output:
+        output[RAW_QUERY_STRING_KEY] = sanitize_query(output[RAW_QUERY_STRING_KEY], config=config)
+    return output
+
+
+def sanitize_pairs(pairs: Sequence[object], *, config: SanitizationConfig) -> Sequence[object]:
+    """Copy of name-value `pairs` with the values of sensitive names replaced; order and repeated names are kept."""
+    output = [_sanitize_pair(pair, config=config) for pair in pairs]
+    return tuple(output) if isinstance(pairs, tuple) else output
+
+
+def _sanitize_pair(pair: object, *, config: SanitizationConfig) -> object:
+    if isinstance(pair, (list, tuple)) and len(pair) == 2 and isinstance(pair[0], str):
+        # A pair follows the same rules as an entry of a mapping
+        name, value = pair
+        value = _sanitized_copy({name: value}, config=config)[name]
+        return [name, value] if isinstance(pair, list) else (name, value)
+    return _sanitized_copy(pair, config=config)
+
+
+def _sanitized_copy(value: T, *, config: SanitizationConfig) -> T:
+    output = deepclone(value)
+    sanitize_value(output, config=config)
+    return output
 
 
 def sanitize_headers(headers: MutableMapping[str, Any], *, config: SanitizationConfig) -> None:

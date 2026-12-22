@@ -6,6 +6,7 @@
 
 - Traceback on unreadable schema files.
 - Unmasked secrets in reproduce commands when query or form data is a list of pairs.
+- Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.
 - Traceback ending the whole run when a `$ref` points to malformed YAML or JSON.
 - Error feedback ignoring Jackson errors from APIs that expect dates like `31-12-2026`.
 - Booleans sent as `True` and missing `null` values in undeclared `application/x-www-form-urlencoded` bodies.
