@@ -150,12 +150,17 @@ def get_yaml_loader() -> type[yaml.SafeLoader]:
     )
 
     def construct_mapping(self: SafeLoader, node: yaml.Node, deep: bool = False) -> dict[str, Any]:
-        if isinstance(node, yaml.MappingNode):
-            self.flatten_mapping(node)
+        if not isinstance(node, yaml.MappingNode):
+            raise yaml.constructor.ConstructorError(None, None, "expected a mapping node", node.start_mark)
+        self.flatten_mapping(node)
         mapping = {}
         for key_node, value_node in node.value:
             # Keep non-string keys (integers, `on` / `off`) as their source text
             if key_node.tag != "tag:yaml.org,2002:str":
+                if not isinstance(key_node, yaml.ScalarNode):
+                    raise yaml.constructor.ConstructorError(
+                        "while constructing a mapping", node.start_mark, "found unhashable key", key_node.start_mark
+                    )
                 key = key_node.value
             else:
                 key = self.construct_object(key_node, deep)
