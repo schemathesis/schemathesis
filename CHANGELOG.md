@@ -5,6 +5,7 @@
 ### :bug: Fixed
 
 - Error feedback ignoring Jackson errors from APIs that expect dates like `31-12-2026`.
+- Booleans sent as `True` and missing `null` values in undeclared `application/x-www-form-urlencoded` bodies.
 - Error feedback ignoring plain-text Jackson errors and `date-time` fields that refuse a time zone.
 - Fuzzing phase shown as an error without details after several distinct failures in one operation.
 - Error feedback ignoring bounds that spell out zero, like `must be greater than zero`.

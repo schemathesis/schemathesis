@@ -704,6 +704,18 @@ def test_urlencoded_body_follows_property_encoding(ctx, schema):
     assert prepared.body == "o%5Bx%5D=1"
 
 
+def test_urlencoded_body_with_undeclared_media_type_uses_json_wire_form(ctx):
+    operation = ctx.openapi.load_operation(
+        "POST /form", {"requestBody": ctx.openapi.request_body({"type": "object"}, media_type="application/json")}
+    )
+    case = operation.Case(
+        body={"b": True, "n": None, "a": [False, None]}, media_type="application/x-www-form-urlencoded"
+    )
+    kwargs = case.as_transport_kwargs(base_url="http://127.0.0.1:1")
+    prepared = requests.Request(kwargs["method"], kwargs["url"], data=kwargs["data"]).prepare()
+    assert prepared.body == "b=true&n=null&a=false&a=null"
+
+
 @pytest.mark.parametrize("media_type", JSON_MEDIA_TYPES)
 def test_querystring_json_serialization_is_sent_as_raw_query(ctx, media_type):
     # Example from OAS 3.2: {"numbers":[1,2],"flag":null}
