@@ -49,14 +49,12 @@ def esc(value: object) -> str:
 
 def humanize_duration(seconds: float) -> str:
     # Round to the displayed precision first so e.g. 59.96 (-> "60.0s") crosses into "1m 0s".
-    rounded = round(seconds, 1)
-    if rounded >= 3600:
-        hours, rest = divmod(int(round(rounded)), 3600)
-        return f"{hours}h {rest // 60}m"
-    if rounded >= 60:
-        minutes, rest = divmod(int(round(rounded)), 60)
-        return f"{minutes}m {rest}s"
-    return f"{rounded:.1f}s"
+    if round(seconds, 1) < 60:
+        return f"{seconds:.1f}s"
+    minutes, rest = divmod(round(seconds), 60)
+    if minutes >= 60:
+        return f"{minutes // 60}h {minutes % 60}m"
+    return f"{minutes}m {rest}s"
 
 
 # Copies the value shown next to the button, a reproduction's commands followed by its replay command,
