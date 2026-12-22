@@ -8041,6 +8041,21 @@ RATE_LIMIT_ROWS = [
             False,
             id="content-json-not-json",
         ),
+        *(
+            pytest.param(
+                "3.0.3",
+                "X-Extent",
+                {"content": {"application/json": {"schema": EXTENT_SCHEMA}}},
+                value,
+                False,
+                id=f"content-json-lone-surrogate-{case_id}",
+            )
+            for value, case_id in (
+                (r'"\ud800"', "string"),
+                (r'{"start": 1, "note": "\ud800"}', "value"),
+                (r'{"start": 1, "\ud800": 1}', "key"),
+            )
+        ),
         pytest.param(
             "3.0.3",
             "X-RateLimit-Limit",

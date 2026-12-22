@@ -46,6 +46,7 @@ from schemathesis.core.transport import (
     expand_status_codes,
     response_content_type,
 )
+from schemathesis.core.validation import contains_lone_surrogate
 from schemathesis.generation.case import Case
 from schemathesis.generation.meta import (
     REQUEST_SHAPE_PROBES,
@@ -281,9 +282,11 @@ def response_headers_conformance(ctx: CheckContext, response: Response, case: Ca
 def _parse_json_header_value(value: str) -> object:
     # A value that is not JSON is validated as text, so the schema reports the mismatch
     try:
-        return json.loads(value)
+        parsed = json.loads(value)
     except ValueError:
         return value
+    # Python accepts escapes of lone surrogates, which valid JSON can not contain
+    return value if contains_lone_surrogate(parsed) else parsed
 
 
 def _object_pairs_from_text(value: str, *, explode: bool) -> list[list[str]] | None:
