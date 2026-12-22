@@ -30,9 +30,9 @@ class LazyInit(Generic[T]):
         self._get_lock = attrgetter(f"_{name}_lock")
 
     @overload
-    def __get__(self, instance: None, owner: type) -> LazyInit[T]: ...
+    def __get__(self, instance: None, owner: type) -> LazyInit[T]: ...  # pragma: no cover
     @overload
-    def __get__(self, instance: object, owner: type) -> T: ...
+    def __get__(self, instance: object, owner: type) -> T: ...  # pragma: no cover
     def __get__(self, instance: object | None, owner: type | None = None) -> T | LazyInit[T]:
         if instance is None:
             return self

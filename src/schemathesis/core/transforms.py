@@ -135,23 +135,25 @@ def merge_at(data: dict[str, Any], data_key: str, new: dict[str, Any]) -> None:
 
 
 @overload
-def transform(schema: dict[str, Any], callback: Callable, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+def transform(
+    schema: dict[str, Any], callback: Callable, *args: Any, **kwargs: Any
+) -> dict[str, Any]: ...  # pragma: no cover
 
 
 @overload
-def transform(schema: list, callback: Callable, *args: Any, **kwargs: Any) -> list: ...
+def transform(schema: list, callback: Callable, *args: Any, **kwargs: Any) -> list: ...  # pragma: no cover
 
 
 @overload
-def transform(schema: str, callback: Callable, *args: Any, **kwargs: Any) -> str: ...
+def transform(schema: str, callback: Callable, *args: Any, **kwargs: Any) -> str: ...  # pragma: no cover
 
 
 @overload
-def transform(schema: float, callback: Callable, *args: Any, **kwargs: Any) -> float: ...
+def transform(schema: float, callback: Callable, *args: Any, **kwargs: Any) -> float: ...  # pragma: no cover
 
 
 @overload
-def transform(schema: JsonValue, callback: Callable, *args: Any, **kwargs: Any) -> JsonValue: ...
+def transform(schema: JsonValue, callback: Callable, *args: Any, **kwargs: Any) -> JsonValue: ...  # pragma: no cover
 
 
 def transform(schema: JsonValue, callback: Callable[..., dict[str, Any]], *args: Any, **kwargs: Any) -> JsonValue:

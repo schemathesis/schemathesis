@@ -388,10 +388,12 @@ class Response:
 
     @overload
     @classmethod
-    def from_any(cls, response: Response) -> Response: ...
+    def from_any(cls, response: Response) -> Response: ...  # pragma: no cover
     @overload
     @classmethod
-    def from_any(cls, response: httpx.Response | httpx2.Response | requests.Response | TestResponse) -> Response: ...
+    def from_any(
+        cls, response: httpx.Response | httpx2.Response | requests.Response | TestResponse
+    ) -> Response: ...  # pragma: no cover
     @classmethod
     def from_any(
         cls, response: Response | httpx.Response | httpx2.Response | requests.Response | TestResponse
