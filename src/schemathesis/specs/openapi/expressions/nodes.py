@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 from requests.structures import CaseInsensitiveDict
 
 from schemathesis.core.deserialization import DeserializationContext, deserialize_response
-from schemathesis.core.transforms import UNRESOLVABLE, Unresolvable, resolve_pointer
+from schemathesis.core.transforms import UNRESOLVABLE, Unresolvable, resolve_pointer, whole_float_as_integer
 from schemathesis.core.transport import Response, response_content_type
 from schemathesis.generation.stateful.state_machine import StepOutput
 from schemathesis.transport.requests import REQUESTS_TRANSPORT
@@ -101,7 +101,10 @@ class NonBodyRequest(Node):
         if value is None:
             return UNRESOLVABLE
         if self.extractor is not None:
-            return self.extractor.extract(value) or UNRESOLVABLE
+            if isinstance(value, (dict, list)):
+                return UNRESOLVABLE
+            # The same text as the parameter embedded in a string, e.g. `ID-{$request.path.id}`
+            return self.extractor.extract(str(whole_float_as_integer(value))) or UNRESOLVABLE
         return value
 
 
