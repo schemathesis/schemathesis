@@ -123,6 +123,24 @@ def test_malformed_file_is_a_resolution_error(tmp_path, monkeypatch, content, as
     assert isinstance(exc.value.__cause__.__cause__, (yaml.YAMLError, UnicodeDecodeError))
 
 
+@pytest.mark.parametrize("source", ["path", "uri", "url"])
+def test_json_document_with_escaped_emoji(tmp_path, monkeypatch, app_runner, source):
+    # JSON writes an emoji as two escapes, which YAML does not accept
+    user = {"type": "object", "description": "\U0001f600"}
+    content = json.dumps({"User": user})
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "models.json"
+    path.write_text(content, encoding="utf-8")
+    app = Flask(__name__)
+    app.add_url_rule("/models.json", view_func=lambda: Response(content, content_type="application/json"))
+    location = {
+        "path": path.name,
+        "uri": path.as_uri(),
+        "url": app_runner.openapi_url(app, path="/models.json"),
+    }[source]
+    assert resolve_reference(make_root_resolver({}), f"{location}#/User")[1] == user
+
+
 def test_malformed_remote_document_is_fetched_once(app_runner):
     app = Flask(__name__)
     fetched = []
