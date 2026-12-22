@@ -4,6 +4,7 @@ import json
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import date
 from email.parser import BytesParser
 from email.policy import HTTP
 from functools import lru_cache
@@ -177,12 +178,14 @@ def get_yaml_loader() -> type[yaml.SafeLoader]:
 
     def construct_typed_scalar(self: yaml.SafeLoader, node: yaml.ScalarNode) -> Any:
         try:
-            return SafeLoader.yaml_constructors[node.tag](self, node)
+            value = SafeLoader.yaml_constructors[node.tag](self, node)
         except (ValueError, LookupError, AttributeError) as exc:
             name = node.tag.rpartition(":")[2]
             raise yaml.constructor.ConstructorError(
                 None, None, f"found a value that is not a valid `!!{name}`", node.start_mark
             ) from exc
+        # JSON has no date type, so a `!!timestamp` value stays the text written in the document.
+        return node.value if isinstance(value, date) else value
 
     # PyYAML raises arbitrary exceptions on values that do not match their tag, like `!!int x`
     for name in ("bool", "int", "float", "timestamp"):

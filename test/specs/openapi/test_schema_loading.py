@@ -851,8 +851,8 @@ paths:
     ] * 2
 
 
-def test_yaml_binary_values_load_as_their_text(tmp_path):
-    # JSON Schema has no bytes type, so `!!binary` stays the base64 text written in the document.
+def test_yaml_values_without_json_type_load_as_their_text(tmp_path):
+    # JSON has neither bytes nor dates, so such values stay the text written in the document.
     path = tmp_path / "openapi.yaml"
     path.write_text("""
 openapi: 3.0.2
@@ -862,14 +862,18 @@ paths:
     get:
       parameters:
         - {name: q, in: query, schema: {type: string, default: !!binary enp6, enum: [!!binary eA==, plain]}}
+        - {name: day, in: query, schema: {type: string}, example: !!timestamp 2024-01-01}
       responses: {"200": {description: OK}}
 """)
     schema = schemathesis.openapi.from_path(path)
-    assert schema.raw_schema["paths"]["/items"]["get"]["parameters"][0]["schema"] == {
-        "type": "string",
-        "default": "enp6",
-        "enum": ["eA==", "plain"],
-    }
+    assert schema.raw_schema["paths"]["/items"]["get"]["parameters"] == [
+        {
+            "name": "q",
+            "in": "query",
+            "schema": {"type": "string", "default": "enp6", "enum": ["eA==", "plain"]},
+        },
+        {"name": "day", "in": "query", "schema": {"type": "string"}, "example": "2024-01-01"},
+    ]
 
 
 def test_split_file_schema_with_uri_reserved_path_chars(ctx, tmp_path):
