@@ -1,3 +1,4 @@
+import datetime
 import json
 import re
 import sys
@@ -7640,6 +7641,17 @@ def test_response_schema_conformance_invalid_properties(ctx, openapi_30, respons
     )
     with pytest.raises(InvalidSchema):
         assert response_schema_conformance(check_context(), response, case) is None
+
+
+@pytest.mark.parametrize("value", ["\ud800", datetime.date(2024, 1, 1), b"a"], ids=["lone-surrogate", "date", "bytes"])
+def test_response_schema_conformance_with_non_json_value_in_schema(ctx, response_factory, value):
+    operation = ctx.openapi.load_operation(
+        "GET /data",
+        {"responses": {"200": ctx.openapi.response({"type": "string", "enum": [value, "a"]})}},
+    )
+    with pytest.raises(InvalidSchema, match="Invalid Schema Object in response definition") as exc:
+        response_schema_conformance(check_context(), response_factory.core(content=b'"a"'), operation.Case())
+    assert exc.value.label == "GET /data"
 
 
 @pytest.mark.parametrize(

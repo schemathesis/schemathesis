@@ -97,6 +97,12 @@ def validate_documented_response(
                 location=SchemaLocation.response_schema(schema.specification.version),
                 location_path=unbundle_path(exc.instance_path, resolved.name_to_uri),
             ) from exc
+        # Schemas can hold values no JSON document can, e.g. a lone surrogate or a `datetime.date`.
+        except ValueError as exc:
+            location = SchemaLocation.response_schema(schema.specification.version)
+            raise InvalidSchema(
+                f"{location.message}\n\nError details:\n    {exc}", path=operation.path, method=operation.method
+            ) from exc
         assert validator is not None
 
     if resolved_content_type is None:

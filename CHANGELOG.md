@@ -11,6 +11,7 @@
 - Links never followed when `#regex:` extracts from a non-string request parameter.
 - Fuzzing phase shown as an error without details after several distinct failures in one operation.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
+- Runtime error on response schemas with lone surrogates in `enum` or `const`.
 - Error feedback ignoring bounds that spell out zero, like `must be greater than zero`.
 - Stateful phase sending almost no requests to APIs with thousands of links between operations.
 - Internal error on TLS failures mid-response and `requests` exceptions raised in hooks with plain text.
