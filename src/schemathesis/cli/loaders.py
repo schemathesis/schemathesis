@@ -242,7 +242,7 @@ def _candidate_modules(location: str) -> tuple[ModuleType, ...]:
     return (openapi, graphql)
 
 
-def should_try_more(exc: LoaderError) -> bool:
+def should_try_more(exc: LoaderError, location: str) -> bool:
     """Determine if alternative schema loading should be attempted."""
     import requests
     from yaml.reader import ReaderError
@@ -250,6 +250,14 @@ def should_try_more(exc: LoaderError) -> bool:
     if (isinstance(exc.__cause__, ReaderError) and "characters are not allowed" in str(exc.__cause__)) or (
         isinstance(exc.__cause__, JSONDecodeError)
         and ('"swagger"' in exc.__cause__.doc or '"openapi"' in exc.__cause__.doc)
+    ):
+        return False
+
+    # GraphQL definitions are not stored in JSON or YAML files, so a syntax error there is the actual problem
+    if (
+        exc.kind == LoaderErrorKind.SYNTAX_ERROR
+        and location.lower().endswith((".json", ".yaml", ".yml"))
+        and file_exists(location)
     ):
         return False
 
@@ -279,7 +287,7 @@ def _try_load_schema(
         try:
             return _load_schema(location, config, first, app)
         except LoaderError as exc:
-            if should_try_more(exc) or (
+            if should_try_more(exc, location) or (
                 exc.kind == LoaderErrorKind.OPEN_API_UNSPECIFIED_VERSION and is_introspection_file(location)
             ):
                 for module in rest:

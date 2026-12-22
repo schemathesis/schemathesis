@@ -1708,7 +1708,11 @@ def test_negative_mode_with_unsupported_regex_in_body(cli, ctx, snapshot_cli):
 
 
 @pytest.mark.skipif(not yaml.__with_libyaml__, reason="Pure-Python PyYAML words the error differently")
-@pytest.mark.parametrize(("suffix", "encoding"), [("\x00", "utf-8"), ("", "utf-16")], ids=["control-byte", "utf16"])
+@pytest.mark.parametrize(
+    ("suffix", "encoding"),
+    [("\x00", "utf-8"), ("", "utf-16"), ("x-tags: [a", "utf-8")],
+    ids=["control-byte", "utf16", "unclosed-list"],
+)
 def test_invalid_yaml(testdir, cli, simple_openapi, snapshot_cli, ctx, suffix, encoding):
     api = ctx.openapi.apps.success()
     schema_file = testdir.tmpdir / "schema.yaml"
