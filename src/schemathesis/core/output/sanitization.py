@@ -61,7 +61,7 @@ def sanitize_query(query: object, *, config: SanitizationConfig) -> object:
         )
     if isinstance(query, (list, tuple)):
         return sanitize_pairs(query, config=config)
-    output = _sanitized_copy(dict(query) if isinstance(query, Mapping) else query, config=config)
+    output = sanitized_copy(dict(query) if isinstance(query, Mapping) else query, config=config)
     if isinstance(output, dict) and RAW_QUERY_STRING_KEY in output:
         output[RAW_QUERY_STRING_KEY] = sanitize_query(output[RAW_QUERY_STRING_KEY], config=config)
     return output
@@ -77,12 +77,13 @@ def _sanitize_pair(pair: object, *, config: SanitizationConfig) -> object:
     if isinstance(pair, (list, tuple)) and len(pair) == 2 and isinstance(pair[0], str):
         # A pair follows the same rules as an entry of a mapping
         name, value = pair
-        value = _sanitized_copy({name: value}, config=config)[name]
+        value = sanitized_copy({name: value}, config=config)[name]
         return [name, value] if isinstance(pair, list) else (name, value)
-    return _sanitized_copy(pair, config=config)
+    return sanitized_copy(pair, config=config)
 
 
-def _sanitized_copy(value: T, *, config: SanitizationConfig) -> T:
+def sanitized_copy(value: T, *, config: SanitizationConfig) -> T:
+    """Copy of `value` with sensitive values replaced; the original is left as is."""
     output = deepclone(value)
     sanitize_value(output, config=config)
     return output

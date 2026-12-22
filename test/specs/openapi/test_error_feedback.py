@@ -1263,6 +1263,21 @@ def _build_format_observations(*items: tuple[tuple[str | int, ...], str]) -> tup
             [((0,), "email")],
             {"type": "object", "properties": {"x": {"type": "string"}}},
         ),
+        (
+            {
+                "oneOf": [
+                    {"type": "object", "properties": {"email": {"type": "string"}}},
+                    {"type": "object", "properties": {"email": {"type": "string", "minLength": 5}}},
+                ]
+            },
+            [(("email",), "email")],
+            {
+                "oneOf": [
+                    {"type": "object", "properties": {"email": {"type": "string", "format": "email"}}},
+                    {"type": "object", "properties": {"email": {"type": "string", "minLength": 5, "format": "email"}}},
+                ]
+            },
+        ),
     ],
     ids=[
         "string-property-format-injected",
@@ -1277,6 +1292,7 @@ def _build_format_observations(*items: tuple[tuple[str | int, ...], str]) -> tup
         "nested-path-format-injected",
         "empty-path-observation-skipped",
         "non-string-step-skipped",
+        "every-root-branch-gets-format",
     ],
 )
 def test_format_adjustment_applies_correctly(input_schema, items, expected, case_factory):

@@ -373,6 +373,19 @@ def _apply_format_to_property(prop: dict[str, Any], name: str) -> None:
     prop["format"] = name
 
 
+def _observed_properties(
+    schema: JsonSchema, observations: tuple[Observation, ...]
+) -> Iterator[tuple[Observation, dict[str, Any]]]:
+    """Every property schema the observations are about, paired with its observation."""
+    if not isinstance(schema, dict):
+        return
+    targets = _collect_object_targets(schema)
+    for observation in observations:
+        for target in targets:
+            for prop in _walk_to_properties(target, observation.parameter_path, schema.get(BUNDLE_STORAGE_KEY)):
+                yield observation, prop
+
+
 @ADJUSTMENTS.register
 class FormatAdjustment:
     """Set the `format` a 4xx reveals on string properties that declare none."""
@@ -387,18 +400,9 @@ class FormatAdjustment:
         schema: JsonSchema,
         observations: tuple[Observation, ...],
     ) -> JsonSchema:
-        if not isinstance(schema, dict):
-            return schema
-
-        targets = _collect_object_targets(schema)
-        if not targets:
-            return schema
-
-        for observation in observations:
+        for observation, prop in _observed_properties(schema, observations):
             assert isinstance(observation.payload, FormatPayload)
-            for target in targets:
-                for prop in _walk_to_properties(target, observation.parameter_path, schema.get(BUNDLE_STORAGE_KEY)):
-                    _apply_format_to_property(prop, observation.payload.name)
+            _apply_format_to_property(prop, observation.payload.name)
 
         return schema
 
@@ -417,18 +421,9 @@ class SizeBoundAdjustment:
         schema: JsonSchema,
         observations: tuple[Observation, ...],
     ) -> JsonSchema:
-        if not isinstance(schema, dict):
-            return schema
-
-        targets = _collect_object_targets(schema)
-        if not targets:
-            return schema
-
-        for observation in observations:
+        for observation, prop in _observed_properties(schema, observations):
             assert isinstance(observation.payload, SizeBoundPayload)
-            for target in targets:
-                for prop in _walk_to_properties(target, observation.parameter_path, schema.get(BUNDLE_STORAGE_KEY)):
-                    _apply_size_bound_to_property(prop, observation.payload)
+            _apply_size_bound_to_property(prop, observation.payload)
 
         return schema
 
@@ -495,19 +490,10 @@ class NumericBoundAdjustment:
         schema: JsonSchema,
         observations: tuple[Observation, ...],
     ) -> JsonSchema:
-        if not isinstance(schema, dict):
-            return schema
-
-        targets = _collect_object_targets(schema)
-        if not targets:
-            return schema
-
         is_2020_12 = is_draft_2020_12(operation.schema.adapter)
-        for observation in observations:
+        for observation, prop in _observed_properties(schema, observations):
             assert isinstance(observation.payload, NumericBoundPayload)
-            for target in targets:
-                for prop in _walk_to_properties(target, observation.parameter_path, schema.get(BUNDLE_STORAGE_KEY)):
-                    _apply_numeric_bound_to_property(prop, observation.payload, is_2020_12=is_2020_12)
+            _apply_numeric_bound_to_property(prop, observation.payload, is_2020_12=is_2020_12)
 
         return schema
 
@@ -542,18 +528,9 @@ class PatternAdjustment:
         schema: JsonSchema,
         observations: tuple[Observation, ...],
     ) -> JsonSchema:
-        if not isinstance(schema, dict):
-            return schema
-
-        targets = _collect_object_targets(schema)
-        if not targets:
-            return schema
-
-        for observation in observations:
+        for observation, prop in _observed_properties(schema, observations):
             assert isinstance(observation.payload, PatternPayload)
-            for target in targets:
-                for prop in _walk_to_properties(target, observation.parameter_path, schema.get(BUNDLE_STORAGE_KEY)):
-                    _apply_pattern_to_property(prop, observation.payload.regex)
+            _apply_pattern_to_property(prop, observation.payload.regex)
 
         return schema
 
@@ -646,26 +623,17 @@ class TypeMismatchAdjustment:
         schema: JsonSchema,
         observations: tuple[Observation, ...],
     ) -> JsonSchema:
-        if not isinstance(schema, dict):
-            return schema
-
-        targets = _collect_object_targets(schema)
-        if not targets:
-            return schema
-
-        for observation in observations:
+        for observation, prop in _observed_properties(schema, observations):
             assert isinstance(observation.payload, TypeMismatchPayload)
             type_name = observation.payload.type_name
-            for target in targets:
-                for prop in _walk_to_properties(target, observation.parameter_path, schema.get(BUNDLE_STORAGE_KEY)):
-                    if type_name in _JSON_SCHEMA_TYPES:
-                        _apply_type_correction(prop, type_name)
-                    elif type_name == "java.time.LocalDateTime":
-                        _apply_date_time_shape(prop, DateTimeShape.ZONELESS)
-                    else:
-                        format_name = _JAVA_TYPE_TO_FORMAT.get(type_name)
-                        if format_name is not None:
-                            _apply_format_to_property(prop, format_name)
+            if type_name in _JSON_SCHEMA_TYPES:
+                _apply_type_correction(prop, type_name)
+            elif type_name == "java.time.LocalDateTime":
+                _apply_date_time_shape(prop, DateTimeShape.ZONELESS)
+            else:
+                format_name = _JAVA_TYPE_TO_FORMAT.get(type_name)
+                if format_name is not None:
+                    _apply_format_to_property(prop, format_name)
 
         return schema
 
@@ -685,18 +653,9 @@ class DateTimeShapeAdjustment:
         schema: JsonSchema,
         observations: tuple[Observation, ...],
     ) -> JsonSchema:
-        if not isinstance(schema, dict):
-            return schema
-
-        targets = _collect_object_targets(schema)
-        if not targets:
-            return schema
-
-        for observation in observations:
+        for observation, prop in _observed_properties(schema, observations):
             assert isinstance(observation.payload, DateTimeShapePayload)
-            for target in targets:
-                for prop in _walk_to_properties(target, observation.parameter_path, schema.get(BUNDLE_STORAGE_KEY)):
-                    _apply_date_time_shape(prop, observation.payload.shape)
+            _apply_date_time_shape(prop, observation.payload.shape)
 
         return schema
 
@@ -724,18 +683,9 @@ class EnumAdjustment:
         schema: JsonSchema,
         observations: tuple[Observation, ...],
     ) -> JsonSchema:
-        if not isinstance(schema, dict):
-            return schema
-
-        targets = _collect_object_targets(schema)
-        if not targets:
-            return schema
-
-        for observation in observations:
+        for observation, prop in _observed_properties(schema, observations):
             assert isinstance(observation.payload, EnumPayload)
-            for target in targets:
-                for prop in _walk_to_properties(target, observation.parameter_path, schema.get(BUNDLE_STORAGE_KEY)):
-                    _apply_enum_to_property(prop, observation.payload.values)
+            _apply_enum_to_property(prop, observation.payload.values)
 
         return schema
 

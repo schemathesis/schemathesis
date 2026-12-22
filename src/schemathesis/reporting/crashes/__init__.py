@@ -16,7 +16,7 @@ import schemathesis
 from schemathesis.core import NOT_SET
 from schemathesis.core.failures import Failure, is_reproducible_failure
 from schemathesis.core.fs import file_exists
-from schemathesis.core.output.sanitization import sanitize_headers, sanitize_url, sanitize_value
+from schemathesis.core.output.sanitization import sanitize_headers, sanitize_url, sanitize_value, sanitized_copy
 from schemathesis.core.parameters import CONTAINER_TO_LOCATION, ParameterLocation
 from schemathesis.core.result import Ok
 from schemathesis.core.storage import atomic_write_text, retry_while_locked
@@ -471,9 +471,7 @@ def build_crashes_from_recorder(
         case_body = case.body
         # A JSON body can be rooted at a dict or a list; both may contain sensitive values.
         if isinstance(case_body, (dict, list)):
-            case_body = deepclone(case_body)
-            if enabled:
-                sanitize_value(case_body, config=sanitization)
+            case_body = sanitized_copy(case_body, config=sanitization) if enabled else deepclone(case_body)
 
         base_sequence.append(
             CrashStep(

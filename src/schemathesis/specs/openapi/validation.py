@@ -88,21 +88,9 @@ def validate_documented_response(
         ).response_schema_conformance.validate_formats
         try:
             validator = definition.get_validator(resolved.media_type, validate_formats=validate_formats)
-        except jsonschema_rs.ValidationError as exc:
-            raise InvalidSchema.from_jsonschema_error(
-                exc,
-                path=operation.path,
-                method=operation.method,
-                config=schema.config.output,
-                location=SchemaLocation.response_schema(schema.specification.version),
-                location_path=unbundle_path(exc.instance_path, resolved.name_to_uri),
-            ) from exc
-        # Schemas can hold values no JSON document can, e.g. a lone surrogate or a `datetime.date`.
         except ValueError as exc:
             location = SchemaLocation.response_schema(schema.specification.version)
-            raise InvalidSchema(
-                f"{location.message}\n\nError details:\n    {exc}", path=operation.path, method=operation.method
-            ) from exc
+            raise _invalid_response_schema(operation, exc, location, resolved.name_to_uri) from exc
         assert validator is not None
 
     if resolved_content_type is None:
@@ -229,6 +217,12 @@ def invalid_header_schema(
         hint=f"in `{name}` response header definition",
         version=operation.schema.specification.version,
     )
+    return _invalid_response_schema(operation, exc, location, name_to_uri)
+
+
+def _invalid_response_schema(
+    operation: APIOperation, exc: ValueError, location: SchemaLocation, name_to_uri: dict[str, str]
+) -> InvalidSchema:
     if isinstance(exc, jsonschema_rs.ValidationError):
         return InvalidSchema.from_jsonschema_error(
             exc,

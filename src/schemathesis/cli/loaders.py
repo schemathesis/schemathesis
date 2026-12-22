@@ -256,7 +256,7 @@ def should_try_more(exc: LoaderError, location: str) -> bool:
     # GraphQL definitions are not stored in JSON or YAML files, so a syntax error there is the actual problem
     if (
         exc.kind == LoaderErrorKind.SYNTAX_ERROR
-        and location.lower().endswith((".json", ".yaml", ".yml"))
+        and location.lower().endswith(TEXT_SCHEMA_EXTENSIONS)
         and file_exists(location)
     ):
         return False
@@ -382,4 +382,4 @@ def _is_binary_file(location: str) -> bool:
 
 def is_openapi_file(location: str) -> bool:
     name = os.path.basename(location).lower()
-    return any(name == f"{base}{ext}" for base in ("openapi", "swagger") for ext in (".json", ".yaml", ".yml"))
+    return any(name == f"{base}{ext}" for base in ("openapi", "swagger") for ext in TEXT_SCHEMA_EXTENSIONS)
