@@ -40,13 +40,13 @@ from schemathesis.core.errors import (
     not_found_message,
 )
 from schemathesis.core.failures import AuthScenario, IgnoredAuth, ServerError
-from schemathesis.core.output.sanitization import sanitize_value
+from schemathesis.core.output.sanitization import sanitize_value, sanitized_copy
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.result import Ok, Result
 from schemathesis.core.schema_analysis import SchemaWarning
 from schemathesis.core.statistic import ApiStatistic, StatefulInference
 from schemathesis.core.timing import Instant
-from schemathesis.core.transforms import UNRESOLVABLE, deepclone
+from schemathesis.core.transforms import UNRESOLVABLE
 from schemathesis.core.transport import CallOutcome, Response, StatusClass
 from schemathesis.core.warnings import SchemathesisWarning
 from schemathesis.filters import FilterUsage, OperationContext
@@ -309,8 +309,7 @@ class GrpcSchema(BaseSchema):
                 return f"{shlex.join(args)}\n# grpcurl cannot send this raw request body: {body!r}"
             body = message_to_json(decoded, input_type.file.pool)
         if sanitization.enabled and isinstance(body, (dict, list)):
-            body = deepclone(body)
-            sanitize_value(body, config=sanitization)
+            body = sanitized_copy(body, config=sanitization)
         text = _text_body(body, input_type)
         if text is None:
             args.extend(["-d", json.dumps(rewrite_json(body, input_type, _grpcurl_json))])

@@ -32,9 +32,8 @@ from schemathesis.core.failures import (
     labeled_command,
 )
 from schemathesis.core.jsonschema import make_validator
-from schemathesis.core.output.sanitization import sanitize_headers, sanitize_query, sanitize_value
+from schemathesis.core.output.sanitization import sanitize_headers, sanitize_query, sanitized_copy
 from schemathesis.core.parameters import CONTAINER_TO_LOCATION, ParameterLocation, plain_str_values
-from schemathesis.core.transforms import deepclone
 from schemathesis.core.transport import HttpMethod, Response, prepare_urlencoded
 from schemathesis.core.validation import has_invalid_characters, is_latin_1_encodable
 from schemathesis.engine.run import PhaseName
@@ -228,11 +227,11 @@ class Case(Generic[OperationT]):
                 if sanitization.enabled and name == "query":
                     value = sanitize_query(value, config=sanitization)
                 elif sanitization.enabled and isinstance(value, (Mapping, list)):
-                    value = deepclone(dict(value) if isinstance(value, Mapping) else value)
+                    value = dict(value) if isinstance(value, Mapping) else value
                     if isinstance(value, dict) and name == "headers":
                         sanitize_headers(value, config=sanitization)
                     else:
-                        sanitize_value(value, config=sanitization)
+                        value = sanitized_copy(value, config=sanitization)
                 if first:
                     first = False
                 else:

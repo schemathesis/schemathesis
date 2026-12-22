@@ -673,14 +673,22 @@ def test_urlencoded_body_with_media_type_parameters(ctx, declared_media_type):
     assert sorted(prepared.body.split("&")) == ["b=true", "x=1"]
 
 
-def test_urlencoded_body_with_undeclared_media_type(ctx):
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({"a": [1, 2], "b": "x"}, "a=1&a=2&b=x"),
+        ({"b": True, "n": None, "a": [False, None]}, "b=true&n=null&a=false&a=null"),
+    ],
+    ids=["plain", "json-literals"],
+)
+def test_urlencoded_body_with_undeclared_media_type(ctx, body, expected):
     operation = ctx.openapi.load_operation(
         "POST /form", {"requestBody": ctx.openapi.request_body({"type": "object"}, media_type="application/json")}
     )
-    case = operation.Case(body={"a": [1, 2], "b": "x"}, media_type="application/x-www-form-urlencoded")
+    case = operation.Case(body=body, media_type="application/x-www-form-urlencoded")
     kwargs = case.as_transport_kwargs(base_url="http://127.0.0.1:1")
     prepared = requests.Request(kwargs["method"], kwargs["url"], data=kwargs["data"]).prepare()
-    assert prepared.body == "a=1&a=2&b=x"
+    assert prepared.body == expected
 
 
 @pytest.mark.parametrize(
@@ -713,18 +721,6 @@ def test_urlencoded_body_follows_property_encoding(ctx, schema):
     kwargs = case.as_transport_kwargs(base_url="http://127.0.0.1:1")
     prepared = requests.Request(kwargs["method"], kwargs["url"], data=kwargs["data"]).prepare()
     assert prepared.body == "o%5Bx%5D=1"
-
-
-def test_urlencoded_body_with_undeclared_media_type_uses_json_wire_form(ctx):
-    operation = ctx.openapi.load_operation(
-        "POST /form", {"requestBody": ctx.openapi.request_body({"type": "object"}, media_type="application/json")}
-    )
-    case = operation.Case(
-        body={"b": True, "n": None, "a": [False, None]}, media_type="application/x-www-form-urlencoded"
-    )
-    kwargs = case.as_transport_kwargs(base_url="http://127.0.0.1:1")
-    prepared = requests.Request(kwargs["method"], kwargs["url"], data=kwargs["data"]).prepare()
-    assert prepared.body == "b=true&n=null&a=false&a=null"
 
 
 @pytest.mark.parametrize("media_type", JSON_MEDIA_TYPES)

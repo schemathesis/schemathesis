@@ -18,9 +18,10 @@ from schemathesis.core.output.sanitization import (
     sanitize_query,
     sanitize_url,
     sanitize_value,
+    sanitized_copy,
 )
 from schemathesis.core.parameters import DelimitedValue, ParameterLocation
-from schemathesis.core.transforms import TEMPLATE_PLACEHOLDER, deepclone, to_wire_string, to_wire_text
+from schemathesis.core.transforms import TEMPLATE_PLACEHOLDER, to_wire_string, to_wire_text
 from schemathesis.core.transport import USER_AGENT
 from schemathesis.generation.meta import CoveragePhaseData, CoverageScenario, FuzzingPhaseData, StatefulPhaseData
 from schemathesis.transport.serialization import COOKIE_SAFE_CHARACTERS, encode_cookie_text
@@ -252,11 +253,9 @@ def prepare_request(
             kwargs["params"] = sanitize_query(kwargs["params"], config=config)
         # A JSON body can be rooted at a dict or a list; both may contain sensitive values.
         if isinstance(kwargs.get("json"), (dict, list)):
-            kwargs["json"] = deepclone(kwargs["json"])
-            sanitize_value(kwargs["json"], config=config)
+            kwargs["json"] = sanitized_copy(kwargs["json"], config=config)
         if isinstance(kwargs.get("data"), Mapping):
-            kwargs["data"] = deepclone(dict(kwargs["data"]))
-            sanitize_value(kwargs["data"], config=config)
+            kwargs["data"] = sanitized_copy(dict(kwargs["data"]), config=config)
         elif isinstance(kwargs.get("data"), (list, tuple)):
             kwargs["data"] = sanitize_pairs(kwargs["data"], config=config)
         if kwargs.get("files"):

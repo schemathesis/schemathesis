@@ -8681,28 +8681,19 @@ def test_response_schema_conformance_with_unresolvable_reference(ctx, response_f
         assert response_schema_conformance(check_context(), response, case) is None
 
 
-@pytest.mark.parametrize("value", ["\ud800", datetime.date(2024, 1, 1), b"a"], ids=["lone-surrogate", "date", "bytes"])
-def test_response_headers_conformance_with_non_json_value_in_schema(ctx, response_factory, value):
+@pytest.mark.parametrize(
+    "schema",
+    [{"enum": ["\ud800", "a"]}, {"enum": [datetime.date(2024, 1, 1), "a"]}, {"enum": [b"a", "a"]}, {"type": "date"}],
+    ids=["lone-surrogate", "date", "bytes", "unknown-type"],
+)
+def test_response_headers_conformance_with_invalid_schema(ctx, response_factory, schema):
     operation = ctx.openapi.load_operation(
         "GET /data",
-        {
-            "responses": {
-                "200": {"description": "OK", "headers": {"X-Day": {"schema": {"type": "string", "enum": [value, "a"]}}}}
-            }
-        },
+        {"responses": {"200": {"description": "OK", "headers": {"X-Day": {"schema": schema}}}}},
     )
     with pytest.raises(InvalidSchema, match="Invalid Schema Object in `X-Day` response header definition") as exc:
         response_headers_conformance(check_context(), response_factory.core(headers={"X-Day": ["a"]}), operation.Case())
     assert exc.value.label == "GET /data"
-
-
-def test_response_headers_conformance_with_malformed_schema(ctx, response_factory):
-    operation = ctx.openapi.load_operation(
-        "GET /data",
-        {"responses": {"200": {"description": "OK", "headers": {"X-Day": {"schema": {"type": "date"}}}}}},
-    )
-    with pytest.raises(InvalidSchema, match="Invalid Schema Object in `X-Day` response header definition"):
-        response_headers_conformance(check_context(), response_factory.core(headers={"X-Day": ["a"]}), operation.Case())
 
 
 @pytest.mark.parametrize(("value", "is_valid"), [("42", True), ("not-an-integer", False)])
