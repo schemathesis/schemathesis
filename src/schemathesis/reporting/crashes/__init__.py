@@ -5,10 +5,12 @@ import json
 import os
 import re
 import time
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qsl, urlsplit
 
 import schemathesis
 from schemathesis.core import NOT_SET
@@ -39,6 +41,18 @@ _FILENAME_NON_ALNUM = re.compile(r"[^A-Za-z0-9]+")
 
 def _slug(text: str) -> str:
     return _FILENAME_NON_ALNUM.sub("_", text).strip("_") or "operation"
+
+
+def _query_to_dict(query: object, sent_url: str) -> dict[str, Any]:
+    """Query parameters by name; a repeated name holds the list of its values."""
+    if isinstance(query, Mapping):
+        return dict(query)
+    # Hooks may replace the query with name-value pairs or a raw string
+    pairs = query if isinstance(query, (list, tuple)) else parse_qsl(urlsplit(sent_url).query, keep_blank_values=True)
+    output: dict[str, Any] = {}
+    for name, value in pairs:
+        output.setdefault(name, []).extend(value if isinstance(value, (list, tuple)) else [value])
+    return {name: values[0] if len(values) == 1 else values for name, values in output.items()}
 
 
 def _failure_fingerprint(failure: Failure) -> str:
@@ -448,7 +462,7 @@ def build_crashes_from_recorder(
 
         case_path_parameters = dict(case.path_parameters)
         sanitize_mapping(case_path_parameters)
-        case_query = dict(case.query)
+        case_query = _query_to_dict(case.query, request.uri)
         sanitize_mapping(case_query)
         case_headers = dict(case.headers)
         sanitize_header_mapping(case_headers)
