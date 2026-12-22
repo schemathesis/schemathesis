@@ -208,6 +208,20 @@ def test_as_curl_command_sanitizes_raw_query(ctx, name, raw_query, expected):
     assert case.as_curl_command() == f"curl -X GET 'http://localhost/q?{expected}'"
 
 
+@pytest.mark.parametrize("container", [list, tuple])
+def test_as_curl_command_sanitizes_query_pairs(ctx, container):
+    operation = ctx.openapi.load_operation("GET /q", {})
+    query = container([("page", 1), ("api_key", "first"), ("page", 2), ("api_key", "second"), ("token", ["third"])])
+    case = operation.Case()
+    case.query = query
+    assert case.as_curl_command() == (
+        "curl -X GET 'http://localhost/q?"
+        "page=1&api_key=%5BFiltered%5D&page=2&api_key=%5BFiltered%5D&token=%5BFiltered%5D'"
+    )
+    # The request itself is still sent with the original values
+    assert case.query == query
+
+
 @pytest.mark.parametrize(
     ("body", "expected"),
     [
@@ -254,6 +268,27 @@ def test_as_curl_command_sanitizes_form_body(ctx, media_type, expected):
     assert "hunter2" not in command
     assert expected in command
     assert case.body == body
+
+
+@pytest.mark.parametrize("container", [list, tuple])
+def test_as_curl_command_sanitizes_form_pairs_from_custom_serializer(ctx, container):
+    @schemathesis.serializer("application/x-www-form-urlencoded")
+    def serialize_pairs(ctx, value):
+        return container((name, item) for name, items in value.items() for item in items)
+
+    operation = ctx.openapi.load_operation(
+        "POST /sign-in",
+        {
+            "requestBody": ctx.openapi.request_body({}, media_type="application/x-www-form-urlencoded"),
+        },
+    )
+    case = operation.Case(
+        body={"password": ["first", "second"], "page": [1, 2]}, media_type="application/x-www-form-urlencoded"
+    )
+    assert case.as_curl_command() == (
+        "curl -X POST -H 'Content-Type: application/x-www-form-urlencoded' "
+        "-d 'password=%5BFiltered%5D&password=%5BFiltered%5D&page=1&page=2' http://localhost/sign-in"
+    )
 
 
 @pytest.mark.parametrize(

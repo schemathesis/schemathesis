@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, quote_plus, urlsplit, urlunsplit
@@ -247,6 +247,8 @@ def prepare_request(
                 sanitize_value(kwargs["params"], config=config)
             elif isinstance(kwargs["params"], str):
                 kwargs["params"] = _sanitize_query_string(kwargs["params"], config=config)
+            elif isinstance(kwargs["params"], (list, tuple)):
+                kwargs["params"] = _sanitize_pairs(kwargs["params"], config=config)
         # A JSON body can be rooted at a dict or a list; both may contain sensitive values.
         if isinstance(kwargs.get("json"), (dict, list)):
             kwargs["json"] = deepclone(kwargs["json"])
@@ -254,6 +256,8 @@ def prepare_request(
         if isinstance(kwargs.get("data"), Mapping):
             kwargs["data"] = deepclone(dict(kwargs["data"]))
             sanitize_value(kwargs["data"], config=config)
+        elif isinstance(kwargs.get("data"), (list, tuple)):
+            kwargs["data"] = _sanitize_pairs(kwargs["data"], config=config)
         if kwargs.get("files"):
             kwargs["files"] = _sanitize_multipart_files(kwargs["files"], config=config)
 
@@ -265,6 +269,18 @@ def prepare_request(
         sanitize_headers(request.headers, config=config)
     _normalize_multipart_boundary(request)
     return request
+
+
+def _sanitize_pairs(
+    pairs: Sequence[tuple[object, object]], *, config: SanitizationConfig
+) -> list[tuple[object, object]]:
+    """Name-value pairs with the values of sensitive names replaced; order and repeated names are kept."""
+    return [
+        (name, config.replacement)
+        if is_sensitive_key(name, keys_to_sanitize=config.keys_to_sanitize, sensitive_markers=config.sensitive_markers)
+        else (name, value)
+        for name, value in pairs
+    ]
 
 
 def _sanitize_multipart_files(
