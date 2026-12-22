@@ -112,7 +112,9 @@ def test_unresolvable_reference_error_message(reference, message):
 
 
 @pytest.mark.parametrize("as_uri", [True, False], ids=["uri", "path"])
-@pytest.mark.parametrize("content", [b"&a [", b'{"User": {', b"\x81PNG"], ids=["yaml", "json", "binary"])
+@pytest.mark.parametrize(
+    "content", [b"&a [", b"x-limit: !!int x", b'{"User": {', b"\x81PNG"], ids=["yaml", "yaml-tag", "json", "binary"]
+)
 def test_malformed_file_is_a_resolution_error(tmp_path, monkeypatch, content, as_uri):
     monkeypatch.chdir(tmp_path)
     path = tmp_path / "models.yaml"

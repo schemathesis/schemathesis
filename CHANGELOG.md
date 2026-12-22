@@ -20,6 +20,7 @@
 - Stateful phase sending almost no requests to APIs with thousands of links between operations.
 - Runtime error on malformed response header schemas.
 - Internal error on TLS failures mid-response and `requests` exceptions raised in hooks with plain text.
+- Traceback on YAML values that do not match their explicit tag, like `!!int x`.
 - Unmasked secrets in reproduce commands when a raw query has percent-encoded names.
 
 ## [4.36.5](https://github.com/schemathesis/schemathesis/compare/v4.36.4...v4.36.5) - 2026-12-22
