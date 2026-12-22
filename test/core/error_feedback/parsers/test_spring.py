@@ -334,6 +334,8 @@ def test_spring_parser_reads_constraint_message_after_argument_messages(body, ct
         # `@Positive` / `@Negative` / `@PositiveOrZero` / `@NegativeOrZero` expand to "greater/less than 0".
         ("must be greater than 0", 0.0, BoundDirection.MIN, True),
         ("must be less than 0", 0.0, BoundDirection.MAX, True),
+        ("Price must be greater than zero", 0.0, BoundDirection.MIN, True),
+        ("must be greater than or equal to zero", 0.0, BoundDirection.MIN, False),
         ("must be less than or equal to 0", 0.0, BoundDirection.MAX, False),
         ("MUST BE GREATER THAN 5", 5.0, BoundDirection.MIN, True),
         ("Value shall be a positive number", 0.0, BoundDirection.MIN, True),
@@ -352,6 +354,8 @@ def test_spring_parser_reads_constraint_message_after_argument_messages(body, ct
         "negative-bound",
         "positive",
         "negative",
+        "zero-in-words",
+        "zero-in-words-inclusive",
         "negative-or-zero",
         "case-insensitive",
         "keyword-positive",

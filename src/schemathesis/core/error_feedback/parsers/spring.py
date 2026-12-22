@@ -54,7 +54,7 @@ _FORMAT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 
 # One Hibernate shape covers `@Min`, `@Max`, `@DecimalMin`, `@DecimalMax`, and `@Positive`-style bounds at 0.
 _NUMERIC_BOUND = re.compile(
-    r"\bmust be (?P<dir>greater|less) than(?P<inclusive>\s+or\s+equal\s+to)?\s+(?P<value>-?\d+(?:\.\d+)?)\b",
+    r"\bmust be (?P<dir>greater|less) than(?P<inclusive>\s+or\s+equal\s+to)?\s+(?P<value>-?\d+(?:\.\d+)?|zero)\b",
     re.IGNORECASE,
 )
 
@@ -173,11 +173,12 @@ def _classify(message: str) -> tuple[tuple[ObservationKind, ObservationPayload],
     numeric_match = _NUMERIC_BOUND.search(message)
     if numeric_match:
         direction = BoundDirection.MIN if numeric_match.group("dir").lower() == "greater" else BoundDirection.MAX
+        value = numeric_match.group("value")
         return (
             (
                 ObservationKind.NUMERIC_BOUND,
                 NumericBoundPayload(
-                    bound=parse_number(numeric_match.group("value")),
+                    bound=0.0 if value.lower() == "zero" else parse_number(value),
                     direction=direction,
                     exclusive=numeric_match.group("inclusive") is None,
                 ),
