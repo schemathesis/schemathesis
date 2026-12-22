@@ -628,6 +628,9 @@ class LoaderErrorKind(enum.StrEnum):
     HTTP_NOT_FOUND = "http_not_found"
     HTTP_FORBIDDEN = "http_forbidden"
 
+    # File access issues
+    UNREADABLE_FILE = "unreadable_file"
+
     # Content decoding issues
     SYNTAX_ERROR = "syntax_error"
     UNEXPECTED_CONTENT_TYPE = "unexpected_content_type"

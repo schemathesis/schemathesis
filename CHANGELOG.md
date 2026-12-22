@@ -4,6 +4,7 @@
 
 ### :bug: Fixed
 
+- Traceback on unreadable schema files.
 - Unmasked secrets in reproduce commands when query or form data is a list of pairs.
 - Error feedback ignoring Jackson errors from APIs that expect dates like `31-12-2026`.
 - Booleans sent as `True` and missing `null` values in undeclared `application/x-www-form-urlencoded` bodies.

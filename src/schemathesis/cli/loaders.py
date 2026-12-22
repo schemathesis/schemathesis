@@ -17,6 +17,7 @@ import click
 from schemathesis import auths, graphql, grpc, openapi
 from schemathesis.cli.constants import MISSING_BASE_URL_MESSAGE
 from schemathesis.cli.events import LoadingFinished, LoadingStarted
+from schemathesis.cli.ext.fs import describe_path_error
 from schemathesis.cli.validation import validate_tls_verify
 from schemathesis.config import ProjectConfig, ReportFormat
 from schemathesis.core import Specification, SpecificationFeature
@@ -157,11 +158,22 @@ def _event_stream(
 
 def load_schema(location: str, config: ProjectConfig) -> BaseSchema:
     """Load API schema automatically based on the provided configuration."""
+    if file_exists(location):
+        _ensure_readable(location)
     if config.app is None:
         return _try_load_schema(location, config, _candidate_modules(location))
     with inside_application():
         app = load_app(config.app)
     return _try_load_schema(location, config, _candidate_modules(location), app)
+
+
+def _ensure_readable(location: str) -> None:
+    try:
+        open(location, "rb").close()
+    except OSError as exc:
+        raise LoaderError(
+            LoaderErrorKind.UNREADABLE_FILE, "Could not read the API schema file", extras=[describe_path_error(exc)]
+        ) from exc
 
 
 def load_app(path: str) -> object:
@@ -347,8 +359,12 @@ def is_grpc_location(location: str) -> bool:
 
 
 def _is_binary_file(location: str) -> bool:
-    with open(location, "rb") as file:
-        data = file.read()
+    try:
+        with open(location, "rb") as file:
+            data = file.read()
+    except OSError:
+        # Loading the schema reports why the file is unreadable.
+        return False
     try:
         data.decode("utf-8")
     except UnicodeDecodeError:

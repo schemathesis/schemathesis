@@ -1716,6 +1716,15 @@ def test_invalid_yaml(testdir, cli, simple_openapi, snapshot_cli, ctx, suffix, e
     assert cli.run(str(schema_file), f"--url={api.base_url}/api") == snapshot_cli
 
 
+@pytest.mark.parametrize("filename", ["schema.json", "schema.graphql"])
+def test_unreadable_schema_file(cli, tmp_path, snapshot_cli, filename):
+    path = tmp_path / filename
+    path.touch(mode=0)
+    if os.access(path, os.R_OK):
+        pytest.skip("filesystem ignored mode 0 (likely running as root or Windows)")
+    assert cli.run(str(path), "--url=http://127.0.0.1:1") == snapshot_cli
+
+
 @pytest.mark.skipif(
     sys.version_info >= (3, 13) or platform.system() == "Windows",
     reason="Cover only tracebacks that highlight error positions in every line",
