@@ -33,6 +33,8 @@ from schemathesis.generation import GenerationMode
 from schemathesis.specs.openapi._hypothesis import _body_required_per_feedback
 from schemathesis.specs.openapi.definitions import OPENAPI_30, OPENAPI_31, SWAGGER_20
 from schemathesis.specs.openapi.error_feedback import (
+    DAY_FIRST_DATE_PATTERN,
+    DAY_FIRST_DATE_TIME_PATTERN,
     LOCAL_DATE_TIME_PATTERN,
     SPACED_LOCAL_DATE_TIME_PATTERN,
     AdditionalPropertiesAdjustment,
@@ -2085,8 +2087,10 @@ def _build_date_time_shape_observation(shape: DateTimeShape) -> Observation:
         (DateTimeShape.DATE, {"format": "date"}),
         (DateTimeShape.ZONELESS, {"pattern": LOCAL_DATE_TIME_PATTERN}),
         (DateTimeShape.ZONELESS_SPACED, {"pattern": SPACED_LOCAL_DATE_TIME_PATTERN}),
+        (DateTimeShape.DAY_FIRST_DATE, {"pattern": DAY_FIRST_DATE_PATTERN}),
+        (DateTimeShape.DAY_FIRST_DATE_TIME, {"pattern": DAY_FIRST_DATE_TIME_PATTERN}),
     ],
-    ids=["date", "zoneless", "spaced"],
+    ids=["date", "zoneless", "spaced", "day-first", "day-first-with-time"],
 )
 @pytest.mark.parametrize(
     "declared, is_replaced",
@@ -2106,6 +2110,22 @@ def test_date_time_shape_adjustment(shape, expected, declared, is_replaced, case
     schema = {"type": "object", "properties": {"started_at": {"type": "string", **declared}}}
     result = _apply_body_adjustment(DateTimeShapeAdjustment(), schema, (observation,), case_factory)
     assert result["properties"]["started_at"] == {"type": "string", **(expected if is_replaced else declared)}
+
+
+@pytest.mark.parametrize(
+    "shape, expected",
+    [
+        (DateTimeShape.DAY_FIRST_DATE, {"pattern": DAY_FIRST_DATE_PATTERN}),
+        # An ISO date is still possible there.
+        (DateTimeShape.ZONELESS, {"format": "date"}),
+    ],
+    ids=["day-first", "zoneless"],
+)
+def test_date_time_shape_adjustment_on_declared_date(shape, expected, case_factory):
+    observation = _build_date_time_shape_observation(shape)
+    schema = {"type": "object", "properties": {"started_at": {"type": "string", "format": "date"}}}
+    result = _apply_body_adjustment(DateTimeShapeAdjustment(), schema, (observation,), case_factory)
+    assert result["properties"]["started_at"] == {"type": "string", **expected}
 
 
 @pytest.mark.parametrize("schema", [True, {"type": "string"}], ids=["boolean", "not-an-object"])

@@ -60,6 +60,12 @@ _JACKSON_ZONE_REFUSED = re.compile(
     r"Text '(?P<accepted>\d{4}-\d{2}-\d{2}T[\d:.]+)(?:[Zz]|[+-]\d{2}:\d{2})' could not be parsed, "
     r"unparsed text found at index (?P<index>\d+)"
 )
+# Parsing took two digits of the year, so the server's own format starts with the day or the month.
+_JACKSON_YEAR_REFUSED = re.compile(r"Text '\d{4}-\d{2}-\d{2}[^']*' could not be parsed at index 2\b")
+_DAY_FIRST_SHAPES = {
+    "java.time.LocalDate": DateTimeShape.DAY_FIRST_DATE,
+    "java.time.LocalDateTime": DateTimeShape.DAY_FIRST_DATE_TIME,
+}
 _DATE_PARSE_APPENDED_SUFFIX = re.compile(r"T\d{2}:\d{2}:\d{2}$")
 
 # Inclusive bounds per Java primitive integer type.
@@ -184,6 +190,8 @@ def _constraints(message: str) -> list[tuple[ObservationKind, ObservationPayload
     if type_match is not None:
         constraints.append((ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=type_match)))
     shape = _match_date_time_shape(message)
+    if shape is None and type_match is not None and _JACKSON_YEAR_REFUSED.search(message) is not None:
+        shape = _DAY_FIRST_SHAPES.get(type_match)
     if shape is not None:
         constraints.append((ObservationKind.DATE_TIME_SHAPE, DateTimeShapePayload(shape=shape)))
     enum_values = _match_enum_values(message)

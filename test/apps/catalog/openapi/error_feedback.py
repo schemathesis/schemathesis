@@ -640,6 +640,10 @@ def _create_reservation_spaced(value: object) -> Any:
     return _local_date_time_response(value, accepted=ZONELESS_DATE_TIME.replace("T", " "), reason=" at index 10")
 
 
+def _create_reservation_day_first(value: object) -> Any:
+    return _local_date_time_response(value, accepted=r"^\d{2}-\d{2}-\d{4}\d{2}:\d{2}:\d{2}$", reason=" at index 2")
+
+
 def _local_date_time_response(value: object, *, accepted: str, reason: str) -> Any:
     if isinstance(value, str) and re.match(accepted, value):
         return "", 500
@@ -667,6 +671,11 @@ def local_date_time_planted_bug() -> OpenAPIApp:
 def spaced_local_date_time_planted_bug() -> OpenAPIApp:
     # `@JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")` never reaches the served schema.
     return _reservations_app(_create_reservation_spaced)
+
+
+def day_first_date_time_planted_bug() -> OpenAPIApp:
+    # `@JsonFormat(pattern = "dd-MM-yyyyHH:mm:ss")` never reaches the served schema.
+    return _reservations_app(_create_reservation_day_first)
 
 
 def midnight_appended_planted_bug() -> OpenAPIApp:

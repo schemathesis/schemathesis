@@ -94,6 +94,8 @@ def test_feedback_keeps_closed_body_closed_behind_error_envelope(ctx, cli, snaps
         (error_feedback_apps.jackson_typed_planted_bug_ref_bundled, 30),
         (error_feedback_apps.local_date_time_planted_bug, 10),
         (error_feedback_apps.spaced_local_date_time_planted_bug, 10),
+        # Only one of the tried separator combinations is right.
+        (error_feedback_apps.day_first_date_time_planted_bug, 50),
         (error_feedback_apps.midnight_appended_planted_bug, 10),
         (error_feedback_apps.jackson_overflow_planted_bug, 10),
         (error_feedback_apps.jackson_enum_planted_bug, 10),
@@ -115,6 +117,7 @@ def test_feedback_keeps_closed_body_closed_behind_error_envelope(ctx, cli, snaps
         "via_type_mismatch_ref_bundled",
         "via_zoneless_date_time",
         "via_spaced_date_time",
+        "via_day_first_date_time",
         "via_midnight_appended_to_date",
         "via_jackson_numeric_overflow",
         "via_enum",

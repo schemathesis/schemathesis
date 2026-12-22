@@ -577,18 +577,33 @@ LOCAL_DATE_TIME_PATTERN = (
     "^[1-9][0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|1[0-9]|2[0-8])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
 )
 SPACED_LOCAL_DATE_TIME_PATTERN = LOCAL_DATE_TIME_PATTERN.replace("T", " ")
+# The error reveals neither the order nor the separators: both leading numbers fit a day and a month, and every
+# common separator is tried.
+_DAY_FIRST_DATE = (
+    "("
+    + "|".join(
+        f"(0[1-9]|1[0-2]){separator}(0[1-9]|1[0-2]){separator}[1-9][0-9]{{3}}" for separator in ("-", "/", "[.]")
+    )
+    + ")"
+)
+DAY_FIRST_DATE_PATTERN = f"^{_DAY_FIRST_DATE}$"
+DAY_FIRST_DATE_TIME_PATTERN = f"^{_DAY_FIRST_DATE}[ T]?([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
 
 
 _DATE_TIME_SHAPE_KEYWORDS: dict[DateTimeShape, dict[str, str]] = {
     DateTimeShape.DATE: {"format": "date"},
     DateTimeShape.ZONELESS: {"pattern": LOCAL_DATE_TIME_PATTERN},
     DateTimeShape.ZONELESS_SPACED: {"pattern": SPACED_LOCAL_DATE_TIME_PATTERN},
+    DateTimeShape.DAY_FIRST_DATE: {"pattern": DAY_FIRST_DATE_PATTERN},
+    DateTimeShape.DAY_FIRST_DATE_TIME: {"pattern": DAY_FIRST_DATE_TIME_PATTERN},
 }
 
 
 def _apply_date_time_shape(prop: dict[str, Any], shape: DateTimeShape) -> None:
     """Restrict a string property to `shape`, replacing a declared `date-time`."""
-    if "string" not in get_type(prop) or prop.get("format", "date-time") != "date-time":
+    # A server that wants the day first refuses ISO dates too.
+    replaced = ("date-time", "date") if shape is DateTimeShape.DAY_FIRST_DATE else ("date-time",)
+    if "string" not in get_type(prop) or prop.get("format", "date-time") not in replaced:
         return
     # The default for `LocalDateTime` yields to the shape an error reveals; any other pattern is the schema's own.
     if prop.get("pattern", LOCAL_DATE_TIME_PATTERN) != LOCAL_DATE_TIME_PATTERN:
