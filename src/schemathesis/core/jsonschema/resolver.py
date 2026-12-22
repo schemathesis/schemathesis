@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
 from collections.abc import Callable
+from contextlib import suppress
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, BinaryIO, TextIO, cast
@@ -142,7 +144,12 @@ def _parse_document(content: bytes | TextIO | BinaryIO, location: str) -> Any:
     import yaml
 
     try:
-        return deserialize_yaml(content)
+        data = content if isinstance(content, bytes) else content.read()
+        # YAML refuses some valid JSON, e.g. an emoji written as two escapes.
+        # Deep nesting exceeds the recursion limit of the JSON parser on some Python versions.
+        with suppress(ValueError, RecursionError):
+            return json.loads(data)
+        return deserialize_yaml(data)
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
         # The parser calls the document "<byte string>" or similar, and splits the message into several lines
         problem = " ".join(re.sub(r'in "[^"]*", (?=line|position)', "at ", str(exc)).split())
