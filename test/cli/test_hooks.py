@@ -491,7 +491,8 @@ def _lifecycle_app(ctx, calls, *, interrupt=False):
     return app
 
 
-@pytest.mark.parametrize("args", [("run", "--max-examples=1"), ("fuzz", "--max-time=1")], ids=["run", "fuzz"])
+# Fuzzing completes once the only operation runs out of inputs; slow runners must not hit the time limit first.
+@pytest.mark.parametrize("args", [("run", "--max-examples=1"), ("fuzz", "--max-time=30")], ids=["run", "fuzz"])
 def test_setup_and_teardown_hooks_wrap_testing(ctx, cli, args):
     calls = []
     url = ctx.openapi.serve(_lifecycle_app(ctx, calls)).schema_url
