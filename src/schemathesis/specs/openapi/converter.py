@@ -594,13 +594,13 @@ def _repair_annotations(schema: dict[str, Any]) -> None:
         if (
             (keyword in ANNOTATION_KEYWORDS or (isinstance(keyword, str) and keyword.startswith("x-")))
             and keyword != BUNDLE_STORAGE_KEY
-            and not _is_json(value)
+            and not is_json(value)
             and contains_lone_surrogate(value)
         ):
             schema[keyword] = replace_lone_surrogates(value)
 
 
-def _is_json(value: object) -> bool:
+def is_json(value: object) -> bool:
     # Serializing is several times cheaper than walking a large example in Python.
     try:
         jsonschema_rs.canonical.json.to_string(value)
