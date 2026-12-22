@@ -899,6 +899,27 @@ def test_missing_file_in_resolution(ctx, testdir, cli, snapshot_cli):
     assert cli.run(str(raw_schema_path), f"--url={api.base_url}/api") == snapshot_cli
 
 
+def test_malformed_file_in_resolution(ctx, app_runner, testdir, cli, snapshot_cli):
+    # Operations that do not need the malformed file are still tested
+    user = {"$ref": "models.yaml#/User"}
+    paths = {
+        "/body": {"post": {"requestBody": ctx.openapi.request_body(user)}},
+        "/response": {"get": {"responses": {"200": ctx.openapi.response(user)}}},
+        "/unrelated": {"get": {"responses": {"200": {"description": "OK"}}}},
+    }
+    app = ctx.openapi.make_permissive_flask_app(ctx.openapi.build_schema(paths))
+    base_url = app_runner.openapi_url(app, path="")
+    root = testdir.mkdir("root")
+    (root / "models.yaml").write_text("User: {type: object}\nmalformed\nOrder: {type: object}\n", "utf8")
+    schema_path = root / "openapi.json"
+    schema_path.write_text(json.dumps(ctx.openapi.build_schema(paths)), "utf8")
+
+    assert (
+        cli.run(str(schema_path), f"--url={base_url}/api", "--phases=fuzzing", "--mode=positive", "--max-examples=1")
+        == snapshot_cli
+    )
+
+
 def test_unresolvable_operation(ctx, cli, app_runner, snapshot_cli):
     paths = {
         "/test": {
