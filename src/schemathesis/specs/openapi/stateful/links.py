@@ -13,8 +13,10 @@ from schemathesis.core.errors import (
     TransitionValidationError,
     format_transition,
 )
+from schemathesis.core.output import escape_surrogates
 from schemathesis.core.parameters import CONCRETE_LOCATIONS, ContainerName, ParameterLocation
 from schemathesis.core.result import Err, Ok, Result
+from schemathesis.core.validation import contains_lone_surrogate
 from schemathesis.generation.stateful.state_machine import ExtractedParam, StepOutput, Transition
 from schemathesis.schemas import APIOperation
 from schemathesis.specs.openapi import expressions
@@ -151,9 +153,13 @@ class OpenApiLink:
                 location = None
                 name = parameter
 
+            # Only literal text is sent as written; the rest of an expression is replaced with recorded data.
+            literals: list[object] = [expression]
             if isinstance(expression, str):
+                literals = []
                 try:
                     parsed = expressions.parser.parse(expression)
+                    literals.extend(node.value for node in parsed if isinstance(node, expressions.nodes.String))
                     for node in parsed:
                         if isinstance(node, expressions.nodes.NonBodyRequest) and not any(
                             p.name == node.parameter and p.location == node.location
@@ -167,6 +173,13 @@ class OpenApiLink:
                             )
                 except Exception as exc:
                     errors.append(TransitionValidationError(str(exc)))
+            if contains_lone_surrogate(literals):
+                errors.append(
+                    TransitionValidationError(
+                        f"Value `{escape_surrogates(str(expression))}` of parameter `{parameter}` "
+                        "contains a lone surrogate and cannot be sent"
+                    )
+                )
 
             if target_operation is None:
                 continue

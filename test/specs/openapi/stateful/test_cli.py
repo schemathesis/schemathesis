@@ -340,6 +340,55 @@ def test_invalid_parameter_reference(ctx, cli, snapshot_cli):
     assert cli.run(api.schema_url, "--phases=stateful", "-n 1") == snapshot_cli
 
 
+def test_lone_surrogates_in_link_parameters(ctx, cli, snapshot_cli):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/users": {
+                "post": {
+                    "responses": {
+                        "201": {
+                            "description": "Created",
+                            "links": {
+                                "Path": {"operationId": "getUser", "parameters": {"id": "\ud800x"}},
+                                "Embedded": {
+                                    "operationId": "getUser",
+                                    "parameters": {"id": "\ud800{$response.body#/id}"},
+                                },
+                                "Rest": {
+                                    "operationId": "getUser",
+                                    "parameters": {
+                                        "path.id": "$response.body#/id",
+                                        "query.tags": ["ok", "\ud800"],
+                                        "header.X-Tag": "\ud800",
+                                        "cookie.tag": "\ud800",
+                                    },
+                                },
+                                "Valid": {
+                                    "operationId": "getUser",
+                                    "parameters": {"id": "\u00e9\U0001f600{$response.body#/\ud800}"},
+                                },
+                            },
+                        }
+                    }
+                }
+            },
+            "/users/{id}": {
+                "get": {
+                    "operationId": "getUser",
+                    "parameters": [
+                        ctx.openapi.parameter("path", "id", {"type": "string"}),
+                        ctx.openapi.parameter("query", "tags", {"type": "array", "items": {"type": "string"}}),
+                        ctx.openapi.parameter("header", "X-Tag", {"type": "string"}),
+                        ctx.openapi.parameter("cookie", "tag", {"type": "string"}),
+                    ],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+        }
+    )
+    assert cli.run_openapi_app(app, "--phases=stateful", "--max-examples=2") == snapshot_cli
+
+
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_missing_body_parameter(ctx, cli, snapshot_cli):
     api = ctx.openapi.apps.stateful_users(OmitRequiredField())

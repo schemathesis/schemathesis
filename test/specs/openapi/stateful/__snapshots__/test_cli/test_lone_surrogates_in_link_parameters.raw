@@ -1,0 +1,70 @@
+Exit code: 1
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ✅  Loaded specification from http://127.0.0.1/openapi.json (in 0.00s)
+
+     Base URL:         http://127.0.0.1/
+     Specification:    Open API 3.0.2
+     Operations:       2 selected / 2 total
+
+ ✅  API capabilities:
+
+     Supports NULL byte in headers:                            ✓
+     Accepts backslash and control characters in URL paths:    ✓
+
+ 🚫  Stateful (in 0.00s)
+
+     Scenarios:    N
+     API Links:    N covered / 4 selected / 4 total
+
+     No tests were run
+
+==================================== ERRORS ====================================
+________________________________ Stateful tests ________________________________
+Invalid OpenAPI Links Definition
+
+The following API operations contain invalid link definitions:
+
+  POST /users -> [201] Embedded -> GET /users/{id}
+
+     - Value `\ud800{$response.body#/id}` of parameter `id` contains a lone surrogate and cannot be sent
+
+  POST /users -> [201] Path -> GET /users/{id}
+
+     - Value `\ud800x` of parameter `id` contains a lone surrogate and cannot be sent
+
+  POST /users -> [201] Rest -> GET /users/{id}
+
+     - Value `\ud800` of parameter `cookie.tag` contains a lone surrogate and cannot be sent
+     - Value `\ud800` of parameter `header.X-Tag` contains a lone surrogate and cannot be sent
+     - Value `['ok', '\ud800']` of parameter `query.tags` contains a lone surrogate and cannot be sent
+
+Need more help?
+    Join our Discord server: https://discord.gg/R9ASRAmHnA
+
+=================================== SUMMARY ====================================
+
+API Operations:
+  Selected: 2/2
+  Tested: 0
+  Skipped: 2
+    - Phase errored
+
+Test Phases:
+  ⏭  Examples (disabled)
+  ⏭  Coverage (disabled)
+  ⏭  Fuzzing (disabled)
+  🚫 Stateful
+
+Errors:
+  🚫 Invalid OpenAPI Links Definition: 1
+
+Test cases:
+  No test cases were generated
+
+Seed: 42
+
+=============================== 1 error in 1.00s ===============================
