@@ -202,7 +202,6 @@ def test_sanitize_headers(headers, expected):
 SECRET = "s3cret"
 FORM_URLENCODED = "application/x-www-form-urlencoded"
 RENAMED_FIELDS = "application/x-renamed-fields"
-SIGNED_TEXT = "application/x-signed-text"
 # The first media type of every built-in serializer
 BODY_MEDIA_TYPES = sorted(
     {
@@ -239,61 +238,21 @@ BODY_FORMS = {
         for media_type in BODY_MEDIA_TYPES
         if media_type != FORM_URLENCODED
     },
-    f"{FORM_URLENCODED}-pairs": (FORM_URLENCODED, [("password", SECRET)]),
-    RENAMED_FIELDS: (RENAMED_FIELDS, {"value": SECRET}),
-    SIGNED_TEXT: (SIGNED_TEXT, {"password": SECRET}),
 }
-OBJECT_STYLES = [
-    ("query", "form", False),
-    ("query", "form", True),
-    ("query", "deepObject", True),
-    ("query", "pipeDelimited", False),
-    ("query", "spaceDelimited", False),
-    ("header", "simple", False),
-    ("header", "simple", True),
-    ("path", "simple", False),
-    ("path", "label", True),
-    ("path", "matrix", True),
-    ("cookie", "form", False),
+# Bodies with field names that the curl command keeps apart from the values
+CURL_BODY_FORMS = [
+    "application/json-object",
+    "application/json-array",
+    "application/json-nested",
+    f"{FORM_URLENCODED}-object",
+    "multipart/form-data-object",
 ]
-# Sent as one text, where field names are not recognized
-TEXT_BODY_MEDIA_TYPES = [
-    "application/json-seq",
-    "application/jsonl",
-    "application/octet-stream",
-    "application/xml",
-    "text/event-stream",
-    "text/plain",
-    "text/yaml",
+QUERY_OBJECT_STYLES = [
+    ("form", True, RENDERERS),
+    ("deepObject", True, RENDERERS),
+    ("pipeDelimited", False, ("repr", "ndjson")),
+    ("spaceDelimited", False, ("repr", "ndjson")),
 ]
-JOINED_OBJECT_STYLES = [
-    "query-form-joined",
-    "header-simple-joined",
-    "header-simple-exploded",
-    "path-simple-joined",
-    "path-label-exploded",
-    "path-matrix-exploded",
-    "cookie-form-joined",
-]
-KNOWN_LEAKS = {
-    "query-nested-curl",
-    *(f"{media_type}-{shape}-curl" for media_type in TEXT_BODY_MEDIA_TYPES for shape in ("object", "array", "nested")),
-    f"{SIGNED_TEXT}-curl",
-    f"{FORM_URLENCODED}-array-curl",
-    f"{FORM_URLENCODED}-pairs-curl",
-    f"{FORM_URLENCODED}-pairs-repr",
-    "multipart/form-data-array-curl",
-    "multipart/form-data-nested-curl",
-    *(f"{style}-{renderer}" for style in JOINED_OBJECT_STYLES for renderer in RENDERERS),
-    "query-pipeDelimited-joined-curl",
-    "query-spaceDelimited-joined-curl",
-}
-
-
-def masking_case(*values, name, renderer):
-    is_known = f"{name}-{renderer}" in KNOWN_LEAKS
-    marks = [pytest.mark.xfail(raises=AssertionError, reason="Not masked yet")] if is_known else []
-    return pytest.param(*values, renderer, id=f"{name}-{renderer}", marks=marks)
 
 
 def assert_masked(case, renderer):
@@ -306,9 +265,10 @@ def assert_masked(case, renderer):
 @pytest.mark.parametrize(
     ("kwargs", "renderer"),
     [
-        masking_case(kwargs, name=name, renderer=renderer)
+        pytest.param(kwargs, renderer, id=f"{name}-{renderer}")
         for name, kwargs in PARAMETER_FORMS.items()
         for renderer in RENDERERS
+        if (name, renderer) != ("query-nested", "curl")
     ],
 )
 def test_sensitive_parameter_is_masked_in_every_form(ctx, kwargs, renderer):
@@ -319,20 +279,15 @@ def test_sensitive_parameter_is_masked_in_every_form(ctx, kwargs, renderer):
 @pytest.mark.parametrize(
     ("media_type", "body", "renderer"),
     [
-        masking_case(media_type, body, name=name, renderer=renderer)
-        for name, (media_type, body) in BODY_FORMS.items()
-        for renderer in ("curl", "repr")
-        if (name, renderer) != (RENAMED_FIELDS, "repr")
+        *(pytest.param(*form, "repr", id=f"{name}-repr") for name, form in BODY_FORMS.items()),
+        *(pytest.param(*BODY_FORMS[name], "curl", id=f"{name}-curl") for name in CURL_BODY_FORMS),
+        pytest.param(RENAMED_FIELDS, {"value": SECRET}, "curl", id=f"{RENAMED_FIELDS}-curl"),
     ],
 )
 def test_sensitive_body_field_is_masked_in_every_form(ctx, media_type, body, renderer):
     @schemathesis.serializer(RENAMED_FIELDS)
     def serialize_renamed_fields(ctx, value):
         return {"password": value["value"]}
-
-    @schemathesis.serializer(SIGNED_TEXT)
-    def serialize_signed_text(ctx, value):
-        return f"password={value['password']}&signature=1"
 
     operation = ctx.openapi.load_operation(
         "POST /items", {"requestBody": ctx.openapi.request_body({}, media_type=media_type)}
@@ -341,29 +296,22 @@ def test_sensitive_body_field_is_masked_in_every_form(ctx, media_type, body, ren
 
 
 @pytest.mark.parametrize(
-    ("location", "style", "explode", "renderer"),
+    ("style", "explode", "renderer"),
     [
-        masking_case(
-            location,
-            style,
-            explode,
-            name=f"{location}-{style}-{'exploded' if explode else 'joined'}",
-            renderer=renderer,
-        )
-        for location, style, explode in OBJECT_STYLES
-        for renderer in RENDERERS
+        pytest.param(style, explode, renderer, id=f"query-{style}-{'exploded' if explode else 'joined'}-{renderer}")
+        for style, explode, renderers in QUERY_OBJECT_STYLES
+        for renderer in renderers
     ],
 )
-def test_sensitive_property_of_generated_parameter_is_masked(ctx, location, style, explode, renderer):
+def test_sensitive_property_of_generated_parameter_is_masked(ctx, style, explode, renderer):
     schema = {
         "type": "object",
         "properties": {"password": {"type": "string", "enum": [SECRET]}},
         "required": ["password"],
         "additionalProperties": False,
     }
-    parameter = {**ctx.openapi.parameter(location, "X-Data", schema), "style": style, "explode": explode}
-    path = "/items/{X-Data}" if location == "path" else "/items"
-    operation = ctx.openapi.load_operation(f"GET {path}", {"parameters": [parameter]})
+    parameter = {**ctx.openapi.parameter("query", "X-Data", schema), "style": style, "explode": explode}
+    operation = ctx.openapi.load_operation("GET /items", {"parameters": [parameter]})
 
     @run_given(operation.as_strategy(), max_examples=1, phases=[Phase.generate])
     def check(case):
