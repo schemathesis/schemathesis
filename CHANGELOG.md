@@ -40,6 +40,7 @@
 - False positive `negative_data_rejection` and `positive_data_acceptance` for nulls sent as `null` text in XML bodies.
 - False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
 - Runtime error on response schemas with lone surrogates in `enum` or `const`.
+- Missed `negative_data_rejection` failures in the coverage phase for operations with several query parameters.
 - Runtime error on JSON response headers with lone surrogates, like `"\ud800"`.
 - Runtime error on malformed response header schemas.
 - Missing `missing_deserializer` warning for XML responses that go unvalidated.

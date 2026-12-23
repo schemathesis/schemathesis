@@ -3941,6 +3941,36 @@ def test_negative_data_rejection_single_element_array_beside_other_parameters(
     _assert_rejection(case, response, reported=reported)
 
 
+@pytest.mark.parametrize("is_required", [True, False], ids=["required", "optional"])
+def test_negative_data_rejection_reports_coverage_query_violation_beside_valid_parameter(
+    ctx, response_factory, is_required
+):
+    operation = ctx.openapi.load_operation(
+        "GET /items",
+        {
+            "parameters": [
+                ctx.openapi.parameter("query", "limit", {"type": "integer"}),
+                ctx.openapi.parameter("query", "flag", {"type": "boolean"}, required=is_required),
+            ],
+        },
+    )
+    unreported = []
+    for case in operation.schema.iter_coverage_cases(
+        operation,
+        generation_modes=[GenerationMode.NEGATIVE],
+        generation_config=operation.schema.config.generation,
+    ):
+        if case.meta.phase.data.scenario in (CoverageScenario.INCORRECT_TYPE, CoverageScenario.MISSING_PARAMETER):
+            response = response_factory.requests()
+            response.request.prepare_url("http://127.0.0.1/items", case.as_transport_kwargs()["params"])
+            try:
+                negative_data_rejection(check_context(), response, case)
+            except AcceptedNegativeData:
+                continue
+            unreported.append(response.request.path_url)
+    assert unreported == []
+
+
 def test_negative_data_rejection_single_element_array_serialization(ctx, response_factory):
     # `[67]` serializes as `page=67`, a valid integer, so a 200 is not a failure.
 
