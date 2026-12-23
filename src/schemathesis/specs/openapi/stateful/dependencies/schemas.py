@@ -255,12 +255,13 @@ def _is_interesting_schema(schema: Mapping[str, Any]) -> bool:
     if "$ref" in schema:
         return True
 
-    ty = schema.get("type")
+    declared = schema.get("type")
+    types = [ty for ty in (declared if isinstance(declared, list) else [declared]) if ty != "null"]
 
-    if ty in {"string", "number", "integer", "boolean", "null"}:
+    if all(ty in ("string", "number", "integer", "boolean") for ty in types):
         return False
 
-    if ty == "array":
+    if types == ["array"]:
         items = schema.get("items")
         if not isinstance(items, dict):
             return False

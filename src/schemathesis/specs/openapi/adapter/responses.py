@@ -23,6 +23,7 @@ from schemathesis.specs.openapi.adapter.references import (
     maybe_resolve_with_resolver,
     resolve_media_type_object,
 )
+from schemathesis.specs.openapi.adapter.validators import ensure_object
 from schemathesis.specs.openapi.converter import is_json, to_json_schema
 
 if TYPE_CHECKING:
@@ -464,6 +465,8 @@ def _iter_resolved_responses(
             continue
         status_code = str(key)
         response_resolver, source = maybe_resolve_with_resolver(response, resolver)
+        if "headers" in source:
+            _ensure_headers(source["headers"], response_resolver, status_code)
         resolved = source
         media_type_resolvers: dict[str, Resolver] = {}
         content = source.get("content", {})
@@ -476,6 +479,7 @@ def _iter_resolved_responses(
                 media_type_resolver, resolved_content[media_type] = _resolve_media_type(entry, response_resolver)
                 media_type_resolvers[media_type] = media_type_resolver
             resolved = {**source, "content": resolved_content}
+        _ensure_schemas(resolved.get("content", {}), status_code)
         new_scope = response_resolver.base_uri
         yield (
             status_code,
@@ -490,6 +494,26 @@ def _iter_resolved_responses(
                 cache=cache,
             ),
         )
+
+
+def _ensure_headers(headers: object, resolver: Resolver, status_code: str) -> None:
+    ensure_object(headers, f"`headers` of the `{status_code}` response")
+    for name, header in cast(dict[str, dict[str, Any]], headers).items():
+        ensure_object(header, f"Header `{name}` of the `{status_code}` response")
+        if "$ref" in header:
+            try:
+                maybe_resolve_with_resolver(header, resolver)
+            except RefResolutionError:
+                # A missing component leaves only this header unvalidated
+                pass
+
+
+def _ensure_schemas(content: Mapping[str, Mapping[str, Any]], status_code: str) -> None:
+    for media_type, entry in content.items():
+        for keyword in ("schema", "itemSchema"):
+            schema = entry.get(keyword)
+            if schema is not None and not isinstance(schema, (dict, bool)):
+                raise InvalidSchema(f"`{keyword}` for `{media_type}` in the `{status_code}` response must be an object")
 
 
 def _has_reference(entry: object) -> bool:
