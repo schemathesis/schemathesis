@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import click
 
 from schemathesis.cli.commands.fuzz.handlers.output import FuzzOutputHandler
-from schemathesis.cli.commands.run.handlers.base import EventHandler
+from schemathesis.cli.commands.run.handlers.base import BaseOutputHandler, EventHandler
 from schemathesis.cli.commands.run.handlers.crashes import CrashHandler
 from schemathesis.cli.commands.run.handlers.gitlab import GitLabReportHandler
 from schemathesis.cli.commands.run.handlers.har import HarHandler
@@ -260,17 +260,29 @@ def _execute_event_loop(
     ctx: BaseExecutionContext | None = None
     # Set when the loop ends abnormally; the process and the reports use it instead of the run's verdict.
     abnormal_exit_code: int | None = None
+    # The handler whose error ended the run, with the event it failed on.
+    failed: tuple[EventHandler, events.EngineEvent | None] | None = None
+    # Shown last, so a long summary does not push them out of sight.
+    handler_errors: list[tuple[EventHandler, Exception]] = []
 
     def shutdown() -> None:
         if ctx is not None:
             if abnormal_exit_code is not None:
                 ctx.on_aborted(abnormal_exit_code)
-            for h in handlers:
-                # A reporter failing at shutdown must not mask the exit code; mid-run handler errors abort instead.
-                try:
-                    h.shutdown(ctx)
-                except Exception as exc:
-                    display_handler_error(h, exc, config, ctx)
+            try:
+                for h in handlers:
+                    # A reporter failing at shutdown must not mask the exit code; mid-run handler errors abort instead.
+                    try:
+                        if failed is not None and isinstance(h, BaseOutputHandler):
+                            ctx.are_reports_closed = True
+                            h.on_handler_error(ctx, *failed)
+                        else:
+                            h.shutdown(ctx)
+                    except Exception as exc:
+                        handler_errors.append((h, exc))
+            finally:
+                for failed_handler, error in handler_errors:
+                    display_handler_error(failed_handler, error, config, ctx)
 
     try:
         ctx = context_factory(config)
@@ -279,7 +291,8 @@ def _execute_event_loop(
                 h.start(ctx)
             except Exception as exc:
                 if not isinstance(exc, click.Abort):
-                    display_handler_error(h, exc, config, ctx)
+                    failed = (h, None)
+                    handler_errors.append((h, exc))
                     raise click.Abort() from exc
                 raise
 
@@ -290,7 +303,8 @@ def _execute_event_loop(
                     h.handle_event(ctx, event)
                 except Exception as exc:
                     if not isinstance(exc, click.Abort):
-                        display_handler_error(h, exc, config, ctx)
+                        failed = (h, event)
+                        handler_errors.append((h, exc))
                         raise click.Abort() from exc
                     raise
 

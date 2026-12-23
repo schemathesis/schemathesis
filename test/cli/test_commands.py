@@ -4247,6 +4247,76 @@ def test_custom_handler_start_error(ctx, cli, snapshot_cli):
     assert shutdown_exit_codes == [2]
 
 
+@pytest.mark.parametrize(
+    "is_failing_on",
+    [
+        lambda event: isinstance(event, schemathesis.cli.LoadingStarted),
+        lambda event: isinstance(event, events.PhaseStarted) and event.phase.name == PhaseName.SETUP,
+        lambda event: isinstance(event, events.ScenarioFinished) and event.status == Status.FAILURE,
+        lambda event: isinstance(event, events.EngineFinished),
+    ],
+    ids=["loading-started", "setup-started", "failure-found", "last-event"],
+)
+def test_custom_handler_error_shows_results_so_far(ctx, cli, tmp_path, snapshot_cli, is_failing_on):
+    @schemathesis.cli.handler()
+    class BrokenHandler(schemathesis.cli.EventHandler):
+        def start(self, run_ctx) -> None:
+            run_ctx.add_report("Never written", tmp_path / "missing.txt")
+
+        def handle_event(self, run_ctx, event) -> None:
+            if is_failing_on(event):
+                raise RuntimeError("oops")
+
+    api = ctx.openapi.apps.success_and_failure()
+    assert (
+        cli.run(
+            api.schema_url,
+            "--phases=fuzzing,stateful",
+            "--max-examples=1",
+            "--checks=not_a_server_error",
+            f"--report-junit-path={tmp_path / 'junit.xml'}",
+            f"--report-har-path={tmp_path / 'recording.har'}",
+        )
+        == snapshot_cli
+    )
+
+
+def test_custom_handler_error_on_schema_loading_error(cli, tmp_path, snapshot_cli):
+    @schemathesis.cli.handler()
+    class BrokenHandler(schemathesis.cli.EventHandler):
+        def handle_event(self, run_ctx, event) -> None:
+            if isinstance(event, events.FatalError):
+                raise RuntimeError("oops")
+
+    schema_path = tmp_path / "schema.json"
+    schema_path.write_text("[]", encoding="utf-8")
+    assert cli.run(str(schema_path), f"--report-junit-path={tmp_path / 'junit.xml'}") == snapshot_cli
+
+
+@pytest.mark.snapshot(replace_traceback=True)
+def test_terminal_output_error_lists_reports(ctx, cli, tmp_path, snapshot_cli):
+    def broken_lines():
+        yield "First line"
+        raise RuntimeError("oops")
+
+    @schemathesis.cli.handler()
+    class BrokenSummary(schemathesis.cli.EventHandler):
+        def handle_event(self, run_ctx, event) -> None:
+            if isinstance(event, events.EngineFinished):
+                run_ctx.add_summary_line(broken_lines())
+
+    api = ctx.openapi.apps.success()
+    assert (
+        cli.run(
+            api.schema_url,
+            "--phases=fuzzing",
+            "--max-examples=1",
+            f"--report-junit-path={tmp_path / 'junit.xml'}",
+        )
+        == snapshot_cli
+    )
+
+
 def test_custom_handler_reads_statuses_before_the_schema_is_loaded(ctx, cli):
     statuses = []
 

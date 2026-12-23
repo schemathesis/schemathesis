@@ -1136,7 +1136,7 @@ class OutputHandler(BaseOutputHandler["ExecutionContext"]):
         elif isinstance(event, events.ScenarioFinished):
             self._on_scenario_finished(ctx, event)
         if isinstance(event, events.EngineFinished):
-            self._on_engine_finished(ctx, event)
+            self._display_results(ctx, event)
         elif isinstance(event, events.Interrupted):
             self._on_interrupted(event)
         elif isinstance(event, events.FatalError):
@@ -1603,12 +1603,12 @@ class OutputHandler(BaseOutputHandler["ExecutionContext"]):
             click.echo(style(f"  ⚠️ {entry}", fg="yellow"))
         click.echo()
 
-    def display_final_line(self, ctx: ExecutionContext, event: events.EngineFinished) -> None:
+    def display_final_line(self, ctx: ExecutionContext, *, running_time: float, stopped_by_error: bool) -> None:
         display_final_line(
             failures=ctx.statistic.total_failures,
             errors=len(ctx.errors),
             warnings=ctx.warnings.kind_count + len({kind for kind, _ in ctx.startup_warnings}),
-            running_time=event.running_time,
+            running_time=running_time,
             total_cases=ctx.statistic.total_cases,
             nothing_tested_reason=ctx.nothing_tested_reason,
             exit_code=ctx.exit_code,
@@ -1616,10 +1616,27 @@ class OutputHandler(BaseOutputHandler["ExecutionContext"]):
             warnings_fail_the_run=ctx.warning_collector.fails_the_run(),
             baseline_not_saved=ctx.baseline_write_error is not None,
             no_checks_ran=ctx.statistic.no_checks_ran,
-            interrupted=event.stop_reason == StopReason.INTERRUPTED,
+            interrupted=ctx.stop_reason == StopReason.INTERRUPTED,
+            stopped_by_error=stopped_by_error,
         )
 
-    def _on_engine_finished(self, ctx: ExecutionContext, event: events.EngineFinished) -> None:
+    def _display_partial_results(self, ctx: ExecutionContext, event: events.EngineEvent) -> None:
+        if isinstance(event, events.EngineFinished):
+            self._display_results(ctx, event, stopped_by_error=True)
+            return
+        self.handle_event(ctx, event)
+        phase = ctx.phase_in_progress
+        if phase is not None:
+            if phase.skip_reason is None:
+                self._on_interrupted(events.Interrupted(phase=phase.name))
+            status, _ = ctx.phases[phase.name]
+            self._on_phase_finished(ctx, events.PhaseFinished(phase=phase, status=status, payload=None))
+        self._display_results(ctx, None, stopped_by_error=True)
+
+    def _display_results(
+        self, ctx: ExecutionContext, finished: events.EngineFinished | None, *, stopped_by_error: bool = False
+    ) -> None:
+        """Print everything the run found; `finished` is `None` when the engine did not get to stop on its own."""
         self._flush_coverage()
         self._stop_cycle_line()
         assert self.loading_manager is None
@@ -1648,7 +1665,9 @@ class OutputHandler(BaseOutputHandler["ExecutionContext"]):
         if not ctx.warnings.is_empty:
             self.display_warnings_summary(ctx)
 
-        ctx.summary_lines.extend(reauth_summary_lines(event.payload))
-        ctx.summary_lines.extend(skipped_checks_lines(event))
+        if finished is not None:
+            ctx.summary_lines.extend(reauth_summary_lines(finished.payload))
+            ctx.summary_lines.extend(skipped_checks_lines(finished))
         display_summary_footer(ctx, summary)
-        self.display_final_line(ctx, event)
+        running_time = finished.running_time if finished is not None else self.started_at.elapsed
+        self.display_final_line(ctx, running_time=running_time, stopped_by_error=stopped_by_error)

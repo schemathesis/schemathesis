@@ -8,6 +8,8 @@ from pathlib import Path
 from queue import Queue
 from typing import IO, TYPE_CHECKING, Any, Generic, TypeVar
 
+import click
+
 from schemathesis.cli.events import LoadingStarted
 from schemathesis.cli.output import Indent, LoadingProgressManager, display_fatal_error, display_reports
 from schemathesis.core.errors import HookExecutionError, LoaderError
@@ -54,6 +56,27 @@ class BaseOutputHandler(EventHandler[T]):
         self.console.print(Indent(self.loading_manager.get_completion_message()))
         self.console.print()
         self.loading_manager = None
+
+    def on_handler_error(self, ctx: T, handler: EventHandler, event: events.EngineEvent | None) -> None:
+        """Show what the run found before `handler` failed on `event`, which is `None` for a failure in `start`."""
+        try:
+            if isinstance(event, events.FatalError) and handler is not self:
+                self._on_fatal_error(ctx, event)
+            elif handler is self or event is None or ctx.api_statistic is None:
+                self.shutdown(ctx)
+                display_reports(ctx)
+            else:
+                self._display_partial_results(ctx, event)
+                click.echo()
+        except click.Abort:
+            # Ends the display of a fatal error.
+            pass
+        finally:
+            self.shutdown(ctx)
+
+    def _display_partial_results(self, ctx: T, event: events.EngineEvent) -> None:
+        """Summarize an unfinished run; this handler has not seen `event` yet."""
+        raise NotImplementedError
 
     def _on_fatal_error(self, ctx: T, event: events.FatalError) -> None:
         try:

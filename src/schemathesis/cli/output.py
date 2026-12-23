@@ -126,6 +126,7 @@ def display_final_line(
     baseline_not_saved: bool = False,
     no_checks_ran: bool = False,
     interrupted: bool = False,
+    stopped_by_error: bool = False,
 ) -> None:
     parts = [
         pluralize(count, word)
@@ -136,7 +137,11 @@ def display_final_line(
     if nothing_tested_reason is not None:
         message = nothing_tested_reason
         color = "red"
-    # Counts after Ctrl-C cover only the part that ran, so the line says the run did not finish.
+    # Counts of a run cut short cover only the part that ran, so the line says the run did not finish.
+    elif stopped_by_error:
+        label = ", ".join([*parts, "stopped by an error"]) if parts else "Stopped by an error"
+        message = f"{label} after {running_time:.2f}s"
+        color = "red"
     elif interrupted:
         message = f"{', '.join([*parts, 'interrupted']) if parts else 'Interrupted'} after {running_time:.2f}s"
         color = "red" if failures or errors else "yellow"
@@ -564,6 +569,9 @@ def _display_extras(extras: list[str]) -> None:
 
 def display_reports(ctx: BaseExecutionContext) -> None:
     reports = ctx.all_reports()
+    if ctx.are_reports_closed:
+        # Some reports are created only after the point where the run ended.
+        reports = [(name, path) for name, path in reports if os.path.exists(path)]
     if reports:
         click.echo(style("Reports:", bold=True))
         for name, path in reports:
