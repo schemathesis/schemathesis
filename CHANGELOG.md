@@ -26,6 +26,7 @@
 
 - Aborted runs, errors and missing test cases on schemas containing lone Unicode surrogates.
 - Runtime error in the coverage phase on Python dates and times in `from_dict` schemas.
+- Fuzzing phase ending after about 30 requests on operations with varied XML responses.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
 - Numbers and booleans in `enum` or `const` ignored for header and cookie parameters without `type`.
 - Runtime error on response examples containing lone Unicode surrogates.

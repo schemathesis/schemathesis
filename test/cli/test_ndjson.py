@@ -749,6 +749,10 @@ def serve_numbered_responses(ctx, schema, make_response):
     return app
 
 
+def xml(body):
+    return Response(body, content_type="application/xml")
+
+
 MALFORMED_REQUESTS = {"unspecified_http_method", "malformed_content_type", "malformed_accept", "unsatisfiable_accept"}
 SEEN_EVERY_TIME = {"distinct": 1, "singletons": 0, "doubletons": 0, "discovering": 0, "discoveries": [1]}
 
@@ -800,6 +804,20 @@ def test_behavior_counts_follow_what_responses_say(cli, ctx, ndjson_path):
         (lambda index: jsonify({"id": f"id-{index}", "created": f"2020-01-{index % 28 + 1:02}"}), 2),
         (lambda index: jsonify({"items": [{"name": f"item-{number}"} for number in range(index % 3 + 1)]}), 3),
         (lambda index: jsonify(functools.reduce(lambda value, _: {"next": value}, range(10), index)), 8),
+        (lambda index: xml(f"<item name='{index}'><name>item-{index}</name></item>"), 3),
+        (lambda index: xml(f"<items>{'<item><name/></item>' * (index % 3 + 1)}</items>"), 3),
+        (lambda index: xml(f"<items>{'<item/>' * 8}<item><late/></item><total/></items>"), 3),
+        (lambda index: xml("<next>" * 10 + str(index) + "</next>" * 10), 8),
+        (lambda index: xml(f"<p{index}:item xmlns:p{index}='urn:items'><p{index}:name/></p{index}:item>"), 2),
+        (lambda index: xml("\n<?xml version='1.0'?><item><name/></item>"), 2),
+        (lambda index: xml("<?xml version='1.0' encoding='utf-16'?><item><name/></item>".encode("utf-16")), 2),
+        (lambda index: xml("<?xml version='1.0' encoding='nonexistent'?><item><name/></item>"), 1),
+        (lambda index: xml("<item><name></item>"), 1),
+        (lambda index: xml("<!DOCTYPE item [<!ENTITY name 'text'>]><item><name>&name;</name></item>"), 1),
+        (lambda index: xml("<!DOCTYPE item SYSTEM 'item.dtd'><item><name/></item>"), 2),
+        (lambda index: xml("<item><name/></item>".encode("utf-8-sig")), 2),
+        (lambda index: Response("<html><body><p>Not found</p></body></html>", content_type="text/html"), 1),
+        (lambda index: xml("<HTML xmlns='http://www.w3.org/1999/xhtml'><body/></HTML>"), 1),
     ],
     ids=[
         "empty-body",
@@ -810,6 +828,20 @@ def test_behavior_counts_follow_what_responses_say(cli, ctx, ndjson_path):
         "identifiers",
         "list-of-records",
         "deep-value",
+        "xml-values",
+        "xml-list-of-records",
+        "xml-long-list",
+        "xml-deep-value",
+        "xml-namespace-prefixes",
+        "xml-after-blank-line",
+        "xml-utf-16",
+        "xml-unknown-encoding",
+        "xml-malformed",
+        "xml-entities",
+        "xml-external-dtd",
+        "xml-byte-order-mark",
+        "html",
+        "xhtml",
     ],
 )
 def test_behavior_structure_ignores_values(cli, ctx, ndjson_path, make_response, distinct):

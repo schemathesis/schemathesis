@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import codecs
 import json
 import re
 import threading
 from collections.abc import Callable, Hashable, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
+from xml.parsers import expat
 
 if TYPE_CHECKING:
     from schemathesis.core.transport import Response
@@ -17,11 +19,15 @@ if TYPE_CHECKING:
 MAX_DEPTH = 8
 # Elements of a list share their structure, so the first few stand for the rest.
 MAX_LIST_ITEMS = 8
-# Names for bodies that are not JSON objects or arrays.
+# Names for bodies without a structure to read.
 TEXT = "<text>"
 VALUE = "<value>"
 # Path segment for list elements.
 ELEMENT = "[]"
+# Tells an XML attribute from a child element with the same name.
+ATTRIBUTE_PREFIX = "@"
+# What an XML document may begin with.
+XML_STARTS = (b"<", codecs.BOM_UTF8, codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 # Enough of a failure message to tell two apart without a stack trace making every response unique.
 TEXT_PREFIX_LENGTH = 120
 # A message is read this far, so a long stack trace costs no more than a short one.
@@ -78,6 +84,60 @@ def _paths(value: object, path: Path, depth: int) -> Iterator[Path]:
             yield from _paths(item, (*path, ELEMENT), depth + 1)
 
 
+def _refuse_declarations(name: str, system_id: str | None, public_id: str | None, has_declarations: int) -> None:
+    # Entities and default attributes may expand to far more than the response holds.
+    if has_declarations:
+        raise ValueError("Declarations inside the document")
+
+
+def _xml_paths(content: bytes) -> set[Path]:
+    """Paths of elements and attributes, or nothing if the content is not XML that is safe to read."""
+    paths: set[Path] = set()
+    # Path of each open element with the number of its children by name.
+    opened: list[tuple[Path, dict[str, int]]] = [((), {})]
+    # Open elements that are not descended into.
+    skipped = 0
+
+    def start(name: str, attributes: dict[str, str]) -> None:
+        nonlocal skipped
+        if skipped:
+            skipped += 1
+            return
+        parent, children = opened[-1]
+        # Whether HTML parses as XML depends on the page, so it always counts as text.
+        if not parent and name.rpartition(" ")[2].lower() == "html":
+            raise ValueError("HTML")
+        seen = children.get(name, 0)
+        if seen == MAX_LIST_ITEMS or len(parent) == MAX_DEPTH:
+            skipped = 1
+            return
+        children[name] = seen + 1
+        path = (*parent, name)
+        paths.add(path)
+        if len(path) < MAX_DEPTH:
+            paths.update((*path, ATTRIBUTE_PREFIX + attribute) for attribute in attributes)
+        opened.append((path, {}))
+
+    def end(_: str) -> None:
+        nonlocal skipped
+        if skipped:
+            skipped -= 1
+        else:
+            opened.pop()
+
+    # Namespaces are resolved, as servers may generate a new prefix for every response.
+    parser = expat.ParserCreate(namespace_separator=" ")
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.StartDoctypeDeclHandler = _refuse_declarations
+    try:
+        parser.Parse(content, True)
+    except (expat.ExpatError, LookupError, ValueError):
+        # An unknown encoding is a `LookupError`.
+        return set()
+    return paths
+
+
 def _status(exchange: Exchange) -> Iterator[Hashable]:
     yield exchange.response.status_code
 
@@ -90,7 +150,10 @@ def _structure(exchange: Exchange) -> Iterator[Hashable]:
         # Parsed apart from the response's own cache: checks read that cache through custom deserializers.
         payload = json.loads(response.content)
     except (ValueError, RecursionError):
-        yield (response.status_code, (TEXT,))
+        content = response.content.lstrip()
+        paths = _xml_paths(content) if content.startswith(XML_STARTS) else ()
+        for path in paths or ((TEXT,),):
+            yield (response.status_code, path)
         return
     if isinstance(payload, (dict, list)):
         for path in _paths(payload, (), 0):

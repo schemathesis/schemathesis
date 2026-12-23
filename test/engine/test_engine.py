@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import _thread
 import gc
+import itertools
 import json
 import math
 import platform
@@ -2815,7 +2816,8 @@ def test_fuzzing_does_not_copy_values_between_fields(ctx):
     assert [body for body in bodies if body["title"] == body["text"] and len(set(body["title"])) > 1] == []
 
 
-def serve_items(ctx):
+def serve_items(ctx, make_response=lambda index: flask.jsonify({})):
+    counter = itertools.count()
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -2828,7 +2830,7 @@ def serve_items(ctx):
 
     @app.route("/items")
     def items():
-        return flask.jsonify({})
+        return make_response(next(counter))
 
     return ctx.openapi.serve(app)
 
@@ -2861,6 +2863,20 @@ def test_fuzzing_stops_once_responses_repeat(ctx):
     api = serve_items(ctx)
     fuzz_items(api).execute()
     assert len([request for request in api.requests if request.path == "/items"]) == 31
+
+
+@pytest.mark.parametrize(
+    ("make_body", "requests"),
+    [
+        (lambda index: f"<items><item><field{index}/></item></items>", 100),
+        (lambda index: f"<items><item id='{index}'>{index}</item>{'<item/>' * index}</items>", 31),
+    ],
+    ids=["new-structure", "same-structure"],
+)
+def test_fuzzing_length_follows_structure_of_xml_responses(ctx, make_body, requests):
+    api = serve_items(ctx, lambda index: flask.Response(make_body(index), content_type="application/xml"))
+    fuzz_items(api).execute()
+    assert len([request for request in api.requests if request.path == "/items"]) == requests
 
 
 def test_fuzzing_stopped_once_responses_repeat_runs_again_in_the_next_turn(ctx):
