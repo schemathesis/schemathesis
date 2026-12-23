@@ -4589,6 +4589,99 @@ def test_negative_data_rejection_path_array_beside_other_path_parameter(
     _assert_rejection(case, response, reported=reported)
 
 
+PATH_INTEGERS = {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 2}
+PATH_OBJECT = {"type": "object", "properties": {"a": {"type": "integer"}}, "minProperties": 1}
+
+
+@pytest.mark.parametrize(
+    ("schema", "style", "value", "reported"),
+    [
+        (PATH_INTEGERS, {"style": "label"}, ".0", False),
+        (PATH_INTEGERS, {"style": "label"}, ".0,5", False),
+        (PATH_INTEGERS, {"style": "label"}, ".0,5,7", True),
+        (PATH_INTEGERS, {"style": "label"}, ".a", True),
+        (PATH_INTEGERS, {"style": "label", "explode": True}, ".0.5", False),
+        (PATH_INTEGERS, {"style": "matrix"}, ";ids=0,5", False),
+        (PATH_INTEGERS, {"style": "matrix", "explode": True}, ";ids=0;ids=5", False),
+        (PATH_INTEGERS, {"style": "matrix", "explode": True}, ";ids=0,5", True),
+        (PATH_OBJECT, {}, ",0", False),
+        (PATH_OBJECT, {}, "a,1", False),
+        (PATH_OBJECT, {}, "a,b", True),
+        (PATH_OBJECT, {}, "a", True),
+        (PATH_OBJECT, {"explode": True}, "a=1,b=2", False),
+        (PATH_OBJECT, {"style": "label"}, ".a,1", False),
+        (PATH_OBJECT, {"style": "label", "explode": True}, ".a=1.b=2", False),
+        (PATH_OBJECT, {"style": "matrix"}, ";ids=a,1", False),
+        (PATH_OBJECT, {"style": "matrix", "explode": True}, ";a=1;b=2", False),
+        (PATH_OBJECT, {"style": "matrix", "explode": True}, ";a=b", True),
+    ],
+    ids=[
+        "label-array-scalar",
+        "label-array",
+        "label-array-too-many-items",
+        "label-array-invalid-item",
+        "label-array-exploded",
+        "matrix-array",
+        "matrix-array-exploded",
+        "matrix-array-exploded-comma-in-item",
+        "simple-object-blank-name",
+        "simple-object",
+        "simple-object-invalid-member",
+        "simple-object-without-value",
+        "simple-object-exploded",
+        "label-object",
+        "label-object-exploded",
+        "matrix-object",
+        "matrix-object-exploded",
+        "matrix-object-exploded-invalid-member",
+    ],
+)
+def test_negative_data_rejection_reads_path_container_by_style(ctx, response_factory, schema, style, value, reported):
+    parameter = {"name": "ids", "in": "path", "required": True, "schema": schema, **style}
+    operation = ctx.openapi.load_operation("GET /items/{ids}", {"parameters": [parameter]})
+    case = operation.Case(
+        _meta=build_metadata(path_parameters=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
+        path_parameters={"ids": EncodedPath(value)},
+    )
+    _assert_rejection(case, response_factory.requests(), reported=reported)
+
+
+@pytest.mark.parametrize(
+    ("other", "value", "container", "sent", "reported"),
+    [
+        ({"schema": {"type": "integer"}}, "abc", PATH_INTEGERS, "1,2", True),
+        ({"schema": {"type": "integer"}}, "abc", PATH_OBJECT, "a,1", True),
+        ({"schema": {"type": "integer"}}, "5", PATH_INTEGERS, "1,2", False),
+        ({"schema": PATH_INTEGERS}, "a", PATH_INTEGERS, "1,2", True),
+        ({"schema": {"type": "integer"}, "style": "label"}, ".5", PATH_INTEGERS, "1,2", False),
+        ({"content": {"application/json": {"schema": {"enum": ["x"]}}}}, '"x"', PATH_INTEGERS, "1,2", False),
+        ({"content": {"application/json": {"schema": {"enum": ["x"]}}}}, '"y"', PATH_INTEGERS, "1,2", True),
+    ],
+    ids=[
+        "invalid-integer-beside-array",
+        "invalid-integer-beside-object",
+        "valid-integer-beside-array",
+        "invalid-array-beside-array",
+        "valid-label-integer-beside-array",
+        "valid-json-beside-array",
+        "invalid-json-beside-array",
+    ],
+)
+def test_negative_data_rejection_checks_every_path_parameter_beside_container(
+    ctx, response_factory, other, value, container, sent, reported
+):
+    parameters = [
+        {"name": "other", "in": "path", "required": True, **other},
+        {"name": "ids", "in": "path", "required": True, "schema": container},
+    ]
+    operation = ctx.openapi.load_operation("GET /items/{other}/{ids}", {"parameters": parameters})
+    case = operation.Case(
+        _meta=build_metadata(path_parameters=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
+        path_parameters={"other": EncodedPath(value), "ids": EncodedPath(sent)},
+    )
+    _assert_rejection(case, response_factory.requests(), reported=reported)
+
+
 def test_negative_data_rejection_path_string_numeric_serialization_with_other_negation(ctx, response_factory):
     operation = ctx.openapi.load_operation(
         "POST /api/run/{id}",
