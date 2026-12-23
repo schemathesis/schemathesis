@@ -1118,12 +1118,32 @@ def test_negative_data_rejection_array_of_arrays_query_parameter(ctx, response_f
         (NON_EMPTY_ARRAY_PARAMETER, {"extra": "1"}, True),
         (NON_EMPTY_ARRAY_PARAMETER, {"filter": "1", "extra": "1"}, False),
         (ARRAY_PARAMETER, {"extra": "1"}, False),
+        ({"anyOf": [{"type": "string"}, False]}, {}, True),
+        ({"anyOf": [{"type": "string"}, NON_EMPTY_ARRAY_PARAMETER]}, {}, True),
+        ({"anyOf": [{"type": "string"}, OBJECT_PARAMETER]}, {}, True),
+        ({"anyOf": [{"type": "string"}, OBJECT_PARAMETER]}, {"a": "1"}, False),
+        ({"anyOf": [{"type": "string"}, ARRAY_PARAMETER]}, {}, False),
+        ({"anyOf": [{"type": "string"}, {"type": "object"}]}, {}, False),
+        ({"anyOf": [{"type": "string"}, OBJECT_PARAMETER]}, {"filter": "x"}, False),
+        ({"anyOf": [{"type": "integer", "multipleOf": 0}, False]}, {}, False),
     ],
-    ids=["required-array-not-sent", "valid-array", "array-allows-empty"],
+    ids=[
+        "required-array-not-sent",
+        "valid-array",
+        "array-allows-empty",
+        "string-or-false-not-sent",
+        "string-or-non-empty-array-not-sent",
+        "string-or-object-not-sent",
+        "string-or-object-sent-as-members",
+        "string-or-array-allows-empty",
+        "string-or-object-allows-empty",
+        "string-or-object-sent-as-string",
+        "unreadable-schema-not-sent",
+    ],
 )
 def test_negative_data_rejection_container_query_parameter_beside_extra(ctx, response_factory, schema, query, reported):
     operation = ctx.openapi.load_operation(
-        "GET /items", {"parameters": [ctx.openapi.parameter("query", "filter", schema)]}
+        "GET /items", {"parameters": [ctx.openapi.parameter("query", "filter", schema)]}, version="3.1.0"
     )
     case = operation.Case(
         _meta=build_metadata(
