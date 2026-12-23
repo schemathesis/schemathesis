@@ -1532,6 +1532,19 @@ class OpenApiParameter(OpenApiComponent):
                 result[keyword] = value
         return result
 
+    def without_default_type(self, schema: JsonSchemaObject) -> JsonSchemaObject:
+        """`schema` without the `type` that generation adds to headers and cookies declared without one."""
+        default_type = self._get_default_type()
+        declared = self.validation_schema
+        if (
+            default_type is None
+            or schema.get("type") != default_type
+            or not isinstance(declared, dict)
+            or any(keyword in declared for keyword in ("type", *_TYPE_DECIDING_KEYWORDS))
+        ):
+            return schema
+        return {keyword: value for keyword, value in schema.items() if keyword != "type"}
+
     def accepts(self, value: str, validator_cls: type[jsonschema_rs.Validator]) -> bool:
         """Whether the parameter's own contract accepts `value`; unknown validity counts as accepted."""
         declared = self.validation_schema

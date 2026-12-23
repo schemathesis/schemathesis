@@ -194,17 +194,7 @@ KNOWN_30 = {
             "array-integers": 4,
             "array-strings": 56,
             "array-strings-open": 48,
-            "enum-untyped-booleans": 6,
-            "enum-untyped-integers": 12,
             "object-integer": 40,
-            "untyped-max-length": 12,
-            "untyped-min-length": 6,
-        },
-        FALSE_FAILURE: {
-            "enum-untyped-booleans": 6,
-            "enum-untyped-integers": 12,
-            "untyped-max-length": 12,
-            "untyped-min-length": 6,
         },
     },
     "cookie": {
@@ -213,21 +203,13 @@ KNOWN_30 = {
             "array-integers": 4,
             "array-strings": 60,
             "array-strings-open": 48,
-            "enum-untyped-booleans": 6,
-            "enum-untyped-integers": 12,
             "object-integer": 40,
-            "untyped-max-length": 12,
-            "untyped-min-length": 6,
         },
         FALSE_FAILURE: {
             "array-booleans": 12,
             "array-integers": 4,
             "array-strings": 60,
             "array-strings-open": 48,
-            "enum-untyped-booleans": 6,
-            "enum-untyped-integers": 12,
-            "untyped-max-length": 12,
-            "untyped-min-length": 6,
         },
     },
 }
@@ -254,25 +236,21 @@ ADDED_IN_31 = {
     },
     "header": {
         LABEL: {
-            "const-integer": 6,
             "integer-or-boolean-maximum": 6,
             "integer-or-string-maximum": 6,
             "nullable-string-min-1": 6,
         },
         FALSE_FAILURE: {
-            "const-integer": 6,
             "nullable-string-min-1": 6,
         },
     },
     "cookie": {
         LABEL: {
-            "const-integer": 6,
             "integer-or-boolean-maximum": 6,
             "integer-or-string-maximum": 6,
             "nullable-string-min-1": 6,
         },
         FALSE_FAILURE: {
-            "const-integer": 6,
             "nullable-string-min-1": 6,
         },
     },

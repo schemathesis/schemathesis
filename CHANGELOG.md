@@ -38,6 +38,7 @@
 - False positive `negative_data_rejection` for Swagger 2.0 arrays of arrays in path and header parameters.
 - False positive `positive_data_acceptance` and `negative_data_rejection` for XML strings with control characters or line breaks.
 - False positive `negative_data_rejection` and `positive_data_acceptance` for nulls sent as `null` text in XML bodies.
+- False positive `negative_data_rejection` for header and cookie parameters without `type` in the coverage phase.
 - False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
 - Runtime error on response schemas with lone surrogates in `enum` or `const`.
 - Missed `negative_data_rejection` failures in the coverage phase for operations with several query parameters.
