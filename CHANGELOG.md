@@ -61,6 +61,7 @@
 
 #### Reports and reproduction commands
 
+- JSON report showing a running phase as skipped when a custom event handler fails.
 - Unmasked secrets in reproduce commands when query or form data is a list of pairs.
 - Unmasked secrets in reproduce commands when a raw query has percent-encoded names.
 - HTML report showing `Stopped by user` when a custom event handler fails mid-run.

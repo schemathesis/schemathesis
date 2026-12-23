@@ -13,7 +13,7 @@ from schemathesis.cli.validation import validate_baseline_flags
 from schemathesis.config import SchemathesisWarning
 from schemathesis.core.failures import is_reproducible_failure
 from schemathesis.engine import Status, StopReason, events
-from schemathesis.engine.run import TESTING_PHASES, UNIT_PHASES, PhaseName, PhaseSkipReason
+from schemathesis.engine.run import TESTING_PHASES, UNIT_PHASES, Phase, PhaseName, PhaseSkipReason
 from schemathesis.engine.summary import PhaseStatuses, SummaryData
 
 # How telling each outcome is about a phase that ran several times: the summary keeps the highest.
@@ -35,6 +35,8 @@ class ExecutionContext(BaseExecutionContext):
             (PhaseName.SETUP, *TESTING_PHASES, PhaseName.TEARDOWN), (Status.SKIP, None)
         )
     )
+    # Started and not finished yet.
+    phase_in_progress: Phase | None = None
     baseline_update: bool = False
     baseline_prune: bool = False
     # Problems with the invocation itself, shown before the schema is loaded.
@@ -57,12 +59,11 @@ class ExecutionContext(BaseExecutionContext):
         super().on_event(event)
         if isinstance(event, events.SetupWarnings):
             collector.on_setup_warnings(event)
+        elif isinstance(event, events.PhaseStarted):
+            self.phase_in_progress = event.phase
         elif isinstance(event, events.PhaseFinished):
-            # A phase repeats under a time budget; a later pass that ran out of budget or was cut short
-            # must not downgrade what an earlier one already found.
-            current, _ = self.phases[event.phase.name]
-            if PHASE_STATUS_PRIORITY[event.status] >= PHASE_STATUS_PRIORITY[current]:
-                self.phases[event.phase.name] = (event.status, event.phase.skip_reason)
+            self.phase_in_progress = None
+            self._record_phase_status(event.phase, event.status)
             if (
                 event.phase.is_enabled
                 and event.status in (Status.FAILURE, Status.ERROR)
@@ -83,6 +84,20 @@ class ExecutionContext(BaseExecutionContext):
                 self.skip_reasons.setdefault(event.label, set()).add(event.skip_reason)
         elif isinstance(event, events.EngineFinished):
             self._write_baseline()
+
+    def _record_phase_status(self, phase: Phase, status: Status) -> None:
+        # A phase repeats under a time budget; a later pass that ran out of budget or was cut short
+        # must not downgrade what an earlier one already found.
+        current, _ = self.phases[phase.name]
+        if PHASE_STATUS_PRIORITY[status] >= PHASE_STATUS_PRIORITY[current]:
+            self.phases[phase.name] = (status, phase.skip_reason)
+
+    def on_aborted(self, exit_code: int) -> None:
+        super().on_aborted(exit_code)
+        phase = self.phase_in_progress
+        if phase is not None:
+            # A phase that is not going to run starts too, with the reason already set.
+            self._record_phase_status(phase, Status.INTERRUPTED if phase.skip_reason is None else Status.SKIP)
 
     def all_skipped_reason(self) -> str:
         unit_phases_off = all(
