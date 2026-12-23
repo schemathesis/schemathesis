@@ -2235,6 +2235,13 @@ def _bundle_parameter(
     name_to_uri = {}
     if schema is not None:
         definition = dict(definition)
+        if definition.get("content") is None:
+            definition.pop("content", None)
+        else:
+            ensure_object(
+                definition["content"],
+                f"`content` for {definition.get('in', '')} parameter `{definition.get('name', '<UNKNOWN>')}`",
+            )
         # A body is self-contained, so names local to it let bodies declaring the same schema bundle identically.
         # Other parameters are merged into one schema per location and need names unique across them.
         if definition.get("in") == ParameterLocation.BODY:
