@@ -16,6 +16,7 @@
 - Error feedback ignoring plain-text Jackson errors and `date-time` fields that refuse a time zone.
 - Misleading GraphQL error for malformed YAML and JSON schema files.
 - Links never followed when `#regex:` extracts from a non-string request parameter.
+- False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
 - Operations skipped in negative mode when a hook drops one of several parameter locations.
 - Runtime error in stateful tests on Open API links with lone surrogates in `parameters`.
 - Traceback on schema files with invalid YAML mappings, like a list used as a key.
