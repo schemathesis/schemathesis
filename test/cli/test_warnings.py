@@ -883,6 +883,26 @@ def test_low_valid_rate_for_graphql(ctx, cli, snapshot_cli):
     assert cli.run(api.schema_url, *LOW_VALID_RATE_ARGS, "--continue-on-failure") == snapshot_cli
 
 
+def test_low_valid_rate_for_grpc(ctx, cli, snapshot_cli):
+    server = ctx.grpc.apps.users()
+    # The server finds user 1 and not user 404.
+    module = ctx.write_pymodule(
+        """
+import itertools
+
+calls = itertools.count()
+
+@schemathesis.hook
+def map_body(context, body):
+    return {"userId": 404 if next(calls) % 10 else 1}
+        """
+    )
+
+    assert (
+        cli.run(server.target, "--include-name=pkg.Users/GetUser", *LOW_VALID_RATE_ARGS, hooks=module) == snapshot_cli
+    )
+
+
 GRAPHQL_SDL = """
 type Book {
   id: String!

@@ -109,6 +109,7 @@
 - Expired tokens never refreshed when GraphQL servers report `UNAUTHENTICATED` in a 200 response.
 - `teardown` hooks running before the last request finishes when Ctrl-C interrupts a starting phase.
 - Traceback or misleading output for baseline, WFC auth and `st replay` paths in inaccessible directories.
+- `low_valid_rate` warning advising examples or a dictionary, which have no effect on gRPC requests.
 - Missing `running without cache` message for unreadable cache directories on Python 3.14+.
 - `st replay` marking failures as fixed after sign-in redirects or undocumented responses.
 - Internal error on TLS failures mid-response and `requests` exceptions raised in hooks with plain text.

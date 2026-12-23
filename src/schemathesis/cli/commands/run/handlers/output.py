@@ -420,7 +420,12 @@ def _low_valid_rate_block(ctx: ExecutionContext) -> WarningBlock:
     if _status_codes_are_uninformative(ctx):
         tip = "Most requests came back with errors; provide argument values via a fuzz dictionary"
     elif unreachable_dominates:
-        tip = "Most requests addressed resources that do not exist; provide identifiers via examples or a dictionary"
+        assert ctx.specification is not None
+        if ctx.specification.supports_feature(SpecificationFeature.OPERATION_DICTIONARIES):
+            advice = "provide identifiers via examples or a dictionary"
+        else:
+            advice = "set values that exist on the server with a `map_body` hook, or `before_call` for coverage cases"
+        tip = f"Most requests addressed resources that do not exist; {advice}"
     elif conflicts_dominate:
         tip = (
             "Most requests collided with existing resources, often with values repeated across cases; "
