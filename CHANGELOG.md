@@ -38,6 +38,7 @@
 #### Request serialization
 
 - XML names, attributes and namespaces ignored under `allOf`, `anyOf`, `oneOf` and for `nullable` schemas.
+- Swagger 2.0 header arrays joined by commas regardless of `collectionFormat` in the coverage phase.
 - XML names, attributes and text nodes declared under `prefixItems` ignored in request bodies.
 - Runtime error on `Decimal` examples, defaults and enum values in JSON bodies of `from_dict` schemas.
 - Booleans sent as `True` and missing `null` values in undeclared `application/x-www-form-urlencoded` bodies.

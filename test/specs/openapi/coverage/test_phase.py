@@ -42,7 +42,8 @@ from schemathesis.generation.meta import (
     CoverageScenario,
     TestPhase,
 )
-from schemathesis.specs.openapi.checks import negative_data_rejection
+from schemathesis.openapi.checks import RejectedPositiveData
+from schemathesis.specs.openapi.checks import negative_data_rejection, positive_data_acceptance
 from schemathesis.specs.openapi.coverage._schema import OVERSIZED_STRING_LENGTH
 from schemathesis.specs.openapi.coverage._wire import quote_path_parameter
 from schemathesis.transport.prepare import prepare_request
@@ -10153,6 +10154,89 @@ def test_negative_data_rejection_for_nested_array_parameter(ctx, response_factor
 
     assert "0" not in reported
     assert {"null,null", "AAA", "null", "true", "0.5"} <= set(reported)
+
+
+def load_header_array_operation(ctx, **header):
+    parameters = [
+        {"name": "X-Ids", "in": "header", "required": True, "type": "array", **header},
+        {"name": "limit", "in": "header", "type": "integer"},
+    ]
+    return build_operation(ctx, parameters=parameters, method="get", version="2.0")
+
+
+INTEGERS = {"items": {"type": "integer"}, "minItems": 2, "maxItems": 3}
+NESTED = {"items": {"type": "array", "items": {"type": "integer"}, "collectionFormat": "pipes"}}
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ({**INTEGERS, "collectionFormat": "csv"}, {"0,0", "0,0,0"}),
+        ({**INTEGERS, "collectionFormat": "pipes"}, {"0|0", "0|0|0"}),
+        ({**INTEGERS, "collectionFormat": "ssv"}, {"0 0", "0 0 0"}),
+        ({**INTEGERS, "collectionFormat": "tsv"}, {"0\t0", "0\t0\t0"}),
+        # Not a header format, so there is no separator to use.
+        ({**INTEGERS, "collectionFormat": "multi"}, {"0,0", "0,0,0"}),
+        ({**INTEGERS, "collectionFormat": "pipes", "default": [1, 2]}, {"1|2", "0|0|0"}),
+        ({**INTEGERS, "collectionFormat": "pipes", "enum": [[1, 2], [3, 4]]}, {"1|2", "3|4"}),
+        ({**INTEGERS, "collectionFormat": "pipes", "x-example": [5, 6]}, {"5|6", "0|0|0"}),
+        ({**NESTED, "enum": [[[1, 2], [3]]]}, {"1|2,3"}),
+        ({**NESTED, "collectionFormat": "ssv", "enum": [[[1, 2], [3]]]}, {"1|2 3"}),
+        ({"collectionFormat": "ssv", "items": {"type": "string"}, "enum": [["a", "", "b"]]}, {"a  b"}),
+        ({"collectionFormat": "ssv", "items": {"type": "string"}, "default": ["a", "", "b"]}, {"a  b"}),
+        ({"collectionFormat": "ssv", "items": {"type": "string"}, "x-example": ["a", "", "b"]}, {"a  b"}),
+    ],
+    ids=[
+        "csv",
+        "pipes",
+        "ssv",
+        "tsv",
+        "multi",
+        "default",
+        "enum",
+        "example",
+        "nested",
+        "nested-ssv",
+        "blank-item-in-enum",
+        "blank-item-in-default",
+        "blank-item-in-example",
+    ],
+)
+def test_swagger_header_array_uses_declared_separator(ctx, response_factory, header, expected):
+    operation = load_header_array_operation(ctx, **header)
+    response = response_factory.requests(status_code=400)
+
+    sent = set()
+    for case in collect_cases(operation, GenerationMode.POSITIVE):
+        sent.add(case.headers["X-Ids"])
+        with pytest.raises(RejectedPositiveData):
+            positive_data_acceptance(check_context(), response, case)
+
+    assert expected <= sent
+    if "minItems" in header:
+        separator = {"pipes": "|", "ssv": " ", "tsv": "\t"}.get(header["collectionFormat"], ",")
+        assert {len(value.split(separator)) for value in sent} <= {2, 3}
+
+
+@pytest.mark.parametrize("collection_format", ["ssv", "tsv"])
+@pytest.mark.parametrize(
+    "header",
+    [
+        {"items": {"type": "string"}, "minItems": 2, "maxItems": 3},
+        {"items": {"type": "string", "enum": ["", "a"]}, "minItems": 2, "maxItems": 3},
+        {"items": {"type": "array", "items": {"type": "integer"}}, "minItems": 2, "maxItems": 3},
+    ],
+    ids=["strings", "enum", "nested"],
+)
+@pytest.mark.parametrize("modes", [[GenerationMode.POSITIVE], [GenerationMode.NEGATIVE], list(GenerationMode)])
+def test_whitespace_separated_header_keeps_outer_items(ctx, collection_format, header, modes):
+    # HTTP clients reject header values opening with whitespace, and servers trim it.
+    operation = load_header_array_operation(ctx, collectionFormat=collection_format, **header)
+
+    values = [case.headers["X-Ids"] for case in iter_cases(operation, *modes) if "X-Ids" in case.headers]
+
+    assert values
+    assert [value for value in values if value != value.strip()] == []
 
 
 @pytest.mark.parametrize("parameter", QUERY_PARAMETERS_ALLOWING_EMPTY, ids=["boolean", "enum", "min-length"])

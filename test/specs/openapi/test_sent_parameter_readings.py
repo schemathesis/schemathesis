@@ -127,13 +127,8 @@ KNOWN_20 = {
         LABEL: {
             "array-booleans": 18,
             "array-integers": 6,
-            "array-strings": 84,
+            "array-strings": 80,
             "array-strings-open": 72,
-        },
-        POSITIVE_LABEL: {
-            "array-booleans": 8,
-            "array-enum": 4,
-            "array-integers": 8,
         },
     },
 }
