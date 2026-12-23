@@ -1,4 +1,6 @@
+import flask
 import pytest
+from flask import jsonify
 
 import schemathesis
 from schemathesis.config import HttpBearerAuthConfig
@@ -76,6 +78,120 @@ def test_sign_up_keeps_generated_role_when_no_privileged_role_is_offered(ctx):
     _run(schemathesis.openapi.from_url(api.schema_url))
     sign_up = next(request.json() for request in api.requests if request.path == "/auth/register")
     assert sign_up["role"] == "MEMBER"
+
+
+_ACCOUNT = {
+    "type": "object",
+    "properties": {
+        "username": {"type": "string"},
+        "password": {"type": "string"},
+        "role": {"type": "string", "enum": ["USER", "ADMIN"]},
+    },
+    "required": ["username", "password", "role"],
+}
+_ACCOUNT_REFERENCE = {"$ref": "#/components/schemas/Account"}
+
+
+@pytest.mark.parametrize(
+    ("version", "body", "components"),
+    [
+        ("3.0.2", _ACCOUNT, {}),
+        ("3.0.2", _ACCOUNT_REFERENCE, {"Account": {"$ref": "#/components/schemas/User"}, "User": _ACCOUNT}),
+        ("3.0.2", {**_ACCOUNT, "nullable": True}, {}),
+        ("3.0.2", _ACCOUNT_REFERENCE, {"Account": {**_ACCOUNT, "nullable": True}}),
+        (
+            "3.0.2",
+            {
+                **_ACCOUNT,
+                "properties": {**_ACCOUNT["properties"], "password": {"$ref": "#/components/schemas/Password"}},
+                "nullable": True,
+            },
+            {"Password": {"type": "string"}},
+        ),
+        (
+            "3.1.0",
+            _ACCOUNT_REFERENCE,
+            {
+                "Account": {
+                    **_ACCOUNT,
+                    "properties": {
+                        "username": {"type": "string"},
+                        "password": {"$ref": "#/components/schemas/Password"},
+                        "role": {"$ref": "#/components/schemas/Role"},
+                    },
+                },
+                "Password": {"type": "string"},
+                "Role": {"type": "string", "enum": ["USER", "ADMIN"]},
+            },
+        ),
+        (
+            "3.1.0",
+            {
+                **_ACCOUNT,
+                "properties": {
+                    **_ACCOUNT["properties"],
+                    "nickname": {"$ref": "#/components/schemas/Nickname", "minLength": 3},
+                },
+            },
+            {"Nickname": {"type": "string"}},
+        ),
+    ],
+    ids=[
+        "inline",
+        "reference-to-reference",
+        "nullable",
+        "nullable-reference",
+        "nullable-with-field-reference",
+        "field-references",
+        "keyword-beside-field-reference",
+    ],
+)
+def test_sign_up_reads_credentials_from_every_schema_form(ctx, app_runner, version, body, components):
+    content = {"requestBody": {"content": {"application/json": {"schema": body}}}}
+    token = {"type": "object", "properties": {"token": {"type": "string"}}}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/register": {"post": {**content, "responses": {"201": {"description": "Created"}}}},
+            "/login": {
+                "post": {
+                    **content,
+                    "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": token}}}},
+                }
+            },
+            "/orders": {"get": {"security": [{"bearerAuth": []}], "responses": {"200": {"description": "OK"}}}},
+        },
+        version=version,
+        components={"schemas": components, "securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}},
+    )
+    accounts = {}
+
+    @app.post("/register")
+    def register():
+        account = flask.request.get_json(silent=True)
+        if (
+            not isinstance(account, dict)
+            or not isinstance(account.get("username"), str)
+            or len(account.get("nickname", "abc")) < 3
+        ):
+            return jsonify({}), 400
+        accounts[account["username"]] = account
+        return jsonify({}), 201
+
+    @app.post("/login")
+    def login():
+        credentials = flask.request.get_json(silent=True)
+        account = accounts.get(str(credentials.get("username"))) if isinstance(credentials, dict) else None
+        if account is None or account.get("password") != credentials.get("password") or account.get("role") != "ADMIN":
+            return jsonify({}), 401
+        return jsonify({"token": "secret-token"})
+
+    @app.get("/orders")
+    def orders():
+        authenticated = flask.request.headers.get("Authorization") == "Bearer secret-token"
+        return jsonify([]), 200 if authenticated else 401
+
+    stream = _run(schemathesis.openapi.from_url(app_runner.openapi_url(app)), modes=[GenerationMode.POSITIVE])
+    assert (_bootstrap(stream).status, set(_statuses(stream, "GET /orders"))) == (Status.SUCCESS, {200})
 
 
 def _configure_scheme(schema):

@@ -8,7 +8,13 @@ from typing import TYPE_CHECKING, cast
 
 from schemathesis.config import DynamicTokenAuthConfig
 from schemathesis.core.errors import InvalidSchema
-from schemathesis.core.jsonschema import make_validator
+from schemathesis.core.jsonschema import (
+    make_validator,
+    resolve_bundled_ref,
+    resolve_bundled_root,
+    schema_with_bundle,
+)
+from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
 from schemathesis.core.media_types import is_json
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.specs.openapi.auth_flow.detection import has_provided_auth
@@ -56,14 +62,23 @@ class OpenApiAuthFlow:
 
         # Use the body the flow came from: the first one that declares properties.
         body = next(
-            body for body in operation.body if isinstance(body.raw_schema, dict) and "properties" in body.raw_schema
+            body
+            for body in operation.body
+            if body.resolved_schema is not None and isinstance(body.resolved_schema.get("properties"), dict)
         )
-        schema = cast("JsonSchemaObject", body.optimized_schema)
+        schema = _object_schema(cast("JsonSchemaObject", body.optimized_schema))
+        # Keywords beside a `$ref` would be lost with it.
+        declared = {
+            name: resolve_bundled_ref(subschema, schema.get(BUNDLE_STORAGE_KEY))
+            if isinstance(subschema, dict) and subschema.keys() == {"$ref"}
+            else subschema
+            for name, subschema in schema["properties"].items()
+        }
         properties = {
             name: {**subschema, "minLength": 1}
             if isinstance(subschema, dict) and subschema.get("type") == "string" and "minLength" not in subschema
             else subschema
-            for name, subschema in schema["properties"].items()
+            for name, subschema in declared.items()
         }
         strategy = make_positive_strategy(
             {**schema, "type": "object", "required": list(properties), "properties": properties},
@@ -79,7 +94,7 @@ class OpenApiAuthFlow:
         except (Unsatisfiable, InvalidArgument, InvalidSchema):
             return None
         # Accounts with an ordinary role get only part of the API, so take the most privileged one available.
-        for name, subschema in schema["properties"].items():
+        for name, subschema in declared.items():
             if isinstance(subschema, dict) and isinstance(subschema.get("enum"), list):
                 privileged = privileged_value(subschema["enum"])
                 if privileged is not None:
@@ -111,6 +126,15 @@ class OpenApiAuthFlow:
         )
         # Statuses that trigger a new login were computed before the sign-up.
         schema.__dict__.pop("reauth_retry_statuses", None)
+
+
+def _object_schema(schema: JsonSchemaObject) -> JsonSchemaObject:
+    schema = resolve_bundled_root(schema)
+    if "properties" in schema:
+        return schema
+    # `nullable` objects are written as `anyOf` with `null`.
+    branches = (cast("JsonSchemaObject", schema_with_bundle(branch, schema)) for branch in schema["anyOf"])
+    return next(branch for branch in map(resolve_bundled_root, branches) if "properties" in branch)
 
 
 def _mint(name: str) -> str:

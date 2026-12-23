@@ -15,6 +15,7 @@
 - Traceback on schema files with invalid YAML mappings, like a list used as a key.
 - Traceback on YAML values that do not match their explicit tag, like `!!int x`.
 - Runtime error on YAML values with an explicit `!!timestamp` tag.
+- Internal error during automatic sign-up caused by `nullable` or `$ref` credentials schemas.
 - Valid JSON files rejected when referenced via `$ref`, e.g. with escaped emoji.
 - Single-line GraphQL definitions in files like `schema.txt` or `schema.yaml` rejected as invalid Open API.
 - Misleading GraphQL error for malformed YAML and JSON schema files.
