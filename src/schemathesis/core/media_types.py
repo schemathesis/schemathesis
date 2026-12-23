@@ -217,6 +217,16 @@ def is_xml(value: str) -> bool:
     return sub == "xml" or sub.endswith("+xml")
 
 
+def is_xml_lenient(value: str | None) -> bool:
+    """Detect an XML content type, treating a missing or malformed one as not XML."""
+    if value is None:
+        return False
+    try:
+        return is_xml(value)
+    except MalformedMediaType:
+        return False
+
+
 def is_xml_parts(media_type: tuple[str, str]) -> bool:
     _, sub = media_type
     return sub == "xml" or sub.endswith("+xml")

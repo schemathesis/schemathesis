@@ -3443,7 +3443,14 @@ def _with_child(child):
             {},
             "3.0.2",
             {"text": "\x00 \t\n\r\x1f\ud7ff\ud800\ue000\ufffd\ufffe\U00010000\U0010ffff"},
-            "<Root><text> \t\n\r\ud7ff\ue000\ufffd\U00010000\U0010ffff</text></Root>".encode(),
+            "<Root><text> \t\n&#13;\ud7ff\ue000\ufffd\U00010000\U0010ffff</text></Root>".encode(),
+        ),
+        (
+            {"type": "object", "properties": {"a": {"type": "string", "xml": {"attribute": True}}}},
+            {},
+            "3.0.2",
+            {"a": "\t\n\r", "b": "\t\r\n"},
+            b'<data a="&#9;&#10;&#13;"><b>\t&#13;\n</b></data>',
         ),
         (
             {"type": "object", "xml": {"name": "Root"}},
@@ -3608,6 +3615,7 @@ def _with_child(child):
         "array-items-with-referenced-property",
         "special-characters-escaped",
         "invalid-characters-dropped",
+        "whitespace-characters-kept",
         "invalid-names-sanitized",
         "non-ascii-names-kept",
         "invalid-primitive-item-names-sanitized",

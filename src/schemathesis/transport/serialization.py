@@ -12,6 +12,7 @@ from schemathesis.core.errors import UnboundPrefix
 from schemathesis.core.jsonschema.resolver import Resolver, make_root_resolver, resolve_reference_with_uri
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue
 from schemathesis.core.parameters import DelimitedValue, EncodedPath
+from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS_RE
 from schemathesis.core.transforms import to_wire_string, to_wire_text, transform
 
 # RFC 6265 cookie-octets, minus `%` so an encoded value decodes back unambiguously.
@@ -397,7 +398,7 @@ def _write_object(
                 attr_name = _sanitize_xml_name(child_tag)
 
             if attr_name not in attributes:  # Only keep first occurrence
-                attributes[attr_name] = f'{attr_name}="{_escape_xml(value)}"'
+                attributes[attr_name] = f'{attr_name}="{_escape_xml_attribute(value)}"'
             continue
 
         elements.append((child_name, value, property_schema, child_options, child_resolver))
@@ -542,16 +543,7 @@ def _write_namespace(buffer: StringIO, options: dict[str, Any]) -> None:
 
 
 def _drop_invalid_xml_characters(text: str) -> str:
-    return "".join(
-        char
-        for char in text
-        if (
-            char in "\t\n\r"
-            or 0x20 <= ord(char) <= 0xD7FF
-            or 0xE000 <= ord(char) <= 0xFFFD
-            or 0x10000 <= ord(char) <= 0x10FFFF
-        )
-    )
+    return XML_FORBIDDEN_CHARACTERS_RE.sub("", text)
 
 
 def _cdata_section(value: JsonValue) -> str:
@@ -573,8 +565,15 @@ def _escape_xml(value: JsonValue) -> str:
         ">": "&gt;",
         '"': "&quot;",
         "'": "&apos;",
+        # Parsers read a raw CR, alone or before LF, as LF
+        "\r": "&#13;",
     }
     return "".join(replacements.get(c, c) for c in cleaned)
+
+
+def _escape_xml_attribute(value: JsonValue) -> str:
+    # Parsers read raw whitespace characters in an attribute value as spaces
+    return _escape_xml(value).replace("\t", "&#9;").replace("\n", "&#10;")
 
 
 def _sanitize_xml_name(name: str) -> str:

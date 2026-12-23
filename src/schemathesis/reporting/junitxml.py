@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import platform
-import re
 from collections.abc import Container, Iterable
 from dataclasses import dataclass, field
 from io import StringIO
@@ -10,6 +9,7 @@ from types import TracebackType
 from typing import IO, TYPE_CHECKING
 from xml.etree import ElementTree
 
+from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS_RE
 from schemathesis.engine import Status
 from schemathesis.reporting.recorders import grouped_failures_from_recorder
 
@@ -22,9 +22,6 @@ if TYPE_CHECKING:
 
 
 TextOutput = IO[str] | StringIO | Path
-
-# Characters XML 1.0 forbids even as character references.
-_XML_ILLEGAL_CHARACTERS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
 
 @dataclass(slots=True)
@@ -168,4 +165,4 @@ def _append_outcomes(element: ElementTree.Element, kind: str, outcomes: list[_Re
 
 
 def _escape_illegal_characters(text: str) -> str:
-    return _XML_ILLEGAL_CHARACTERS.sub(lambda match: ascii(match.group())[1:-1], text)
+    return XML_FORBIDDEN_CHARACTERS_RE.sub(lambda match: ascii(match.group())[1:-1], text)

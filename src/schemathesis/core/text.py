@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import re
 from functools import lru_cache
+
+# Characters XML 1.0 forbids even as character references, except surrogates, which no text encoding can hold.
+XML_FORBIDDEN_CHARACTERS = "".join(map(chr, (*range(0x09), 0x0B, 0x0C, *range(0x0E, 0x20), 0xFFFE, 0xFFFF)))
+XML_FORBIDDEN_CHARACTERS_RE = re.compile(f"[{XML_FORBIDDEN_CHARACTERS}\ud800-\udfff]")
 
 
 @lru_cache(maxsize=2048)
