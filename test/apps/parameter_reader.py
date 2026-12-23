@@ -182,7 +182,8 @@ def read_query_object(definition, pairs, texts, schema, *, style, siblings):
         # Repeated members are read as their first or last; undeclared ones are read or ignored.
         return max(read_object(known, schema), read_object(known[::-1], schema), read_object(others, schema))
     if texts:
-        lowest = Reading.INVALID if definition["required"] else Reading.DISPUTED
+        # Members are sent under their own names, so this text is an extra parameter next to an object without members.
+        lowest = Reading.INVALID if definition["required"] and not schema.is_valid({}) else Reading.DISPUTED
         return max(lowest, *(read_scalar(text, schema) for text in texts))
     if not definition["required"]:
         return Reading.VALID

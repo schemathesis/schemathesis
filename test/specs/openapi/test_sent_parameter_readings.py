@@ -1,5 +1,4 @@
 import datetime
-from collections import defaultdict
 
 import jsonschema_rs
 import pytest
@@ -104,30 +103,6 @@ LABEL = "valid text in a negative case"
 POSITIVE_LABEL = "invalid text in a positive case"
 FALSE_FAILURE = "valid request reported"
 MISSED_FAILURE = "invalid request not reported"
-# Known wrong labels and verdicts: schema shape -> number of requests.
-KNOWN_20 = {
-    "query": {},
-    "path": {},
-    "header": {},
-}
-KNOWN_30 = {
-    "query": {
-        MISSED_FAILURE: {
-            "object-closed": 2,
-            "object-integer": 2,
-        },
-    },
-    "path": {},
-    "header": {},
-    "cookie": {},
-}
-# On top of the ones in 3.0.
-ADDED_IN_31 = {
-    "query": {},
-    "path": {},
-    "header": {},
-    "cookie": {},
-}
 
 
 def with_null(schema, version):
@@ -239,7 +214,7 @@ def find_differences(case, request, reading, response_factory):
 
 
 def collect_differences(ctx, response_factory, version, location):
-    differences = defaultdict(lambda: defaultdict(list))
+    differences = []
     for shape, definitions in iter_parameters(version, location):
         operation = load_operation(ctx, version, location, definitions)
         schemas = read_schemas(definitions, version)
@@ -250,18 +225,8 @@ def collect_differences(ctx, response_factory, version, location):
                 for kind in find_differences(case, request, reading, response_factory):
                     header = request.headers.get("X-Value") or request.headers.get("Cookie") or ""
                     scenario = CoverageScenario(case.meta.phase.data.scenario).value
-                    differences[kind][shape].append(f"{scenario}: {request.path_url} {header}".strip()[:100])
+                    differences.append(f"{kind} | {shape} | {scenario}: {request.path_url} {header}".strip()[:160])
     return differences
-
-
-def known_differences(version, location):
-    if version == "2.0":
-        return KNOWN_20[location]
-    known = {kind: dict(shapes) for kind, shapes in KNOWN_30[location].items()}
-    if version == "3.1.0":
-        for kind, shapes in ADDED_IN_31[location].items():
-            known.setdefault(kind, {}).update(shapes)
-    return known
 
 
 @pytest.mark.parametrize(
@@ -275,13 +240,5 @@ def known_differences(version, location):
 )
 def test_labels_and_verdicts_agree_with_the_text_a_server_reads(ctx, response_factory, version, location):
     differences = collect_differences(ctx, response_factory, version, location)
-    known = known_differences(version, location)
-    found = {kind: {shape: len(rows) for shape, rows in shapes.items()} for kind, shapes in differences.items()}
-    report = "\n".join(
-        f"{kind} | {shape}: {count} found, {known.get(kind, {}).get(shape, 0)} known\n    "
-        + "\n    ".join(dict.fromkeys(differences[kind][shape]))
-        for kind, shapes in found.items()
-        for shape, count in shapes.items()
-        if count != known.get(kind, {}).get(shape, 0)
-    )
-    assert found == known, f"{version} {location}\n{report}"
+
+    assert differences == [], "\n".join(dict.fromkeys(differences))
