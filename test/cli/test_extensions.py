@@ -1,7 +1,10 @@
+import json
 import re
 
 import pytest
 from flask import jsonify, request
+
+from schemathesis.cli.constants import ExitCode
 
 RECORDER = """
 from schemathesis.engine import events
@@ -408,3 +411,83 @@ def test_report_names_the_extension_that_suggested_a_value(ctx, cli, tmp_path):
         hooks=ctx.write_pymodule(SUGGEST_IN_SETUP),
     )
     assert re.search(r'"dictionary":\s*"codes",\s*"source_kind":\s*"suggestion"', report.read_text())
+
+
+BUDGET = """
+from schemathesis.engine import events
+
+
+@schemathesis.extension("budget")
+class Budget:
+    def __init__(self, settings):
+        self.reasons = settings.get("reasons", [])
+
+    def handle_event(self, ctx, event):
+        if isinstance(event, events.EngineFinished):
+            for reason in self.reasons:
+                ctx.fail_run("budget", "Budget exceeded", reason)
+            if not self.reasons:
+                ctx.exit_code = 1
+"""
+BUDGET_REASONS = ["12 requests, 10 allowed", "3 slow responses, 0 allowed"]
+
+
+@pytest.mark.parametrize("args", [("run", "--max-examples=1"), ("fuzz", "--max-time=1")], ids=["run", "fuzz"])
+@pytest.mark.parametrize(
+    ("reasons", "final_line"),
+    [(BUDGET_REASONS, "Budget exceeded in"), ([], "Run failed by an extension in")],
+    ids=["with-reasons", "exit-code-only"],
+)
+def test_extension_failing_the_run(ctx, cli, tmp_path, args, reasons, final_line):
+    api = ctx.openapi.apps.success()
+    report_path = tmp_path / "report.json"
+    result = cli.main(
+        args[0],
+        api.schema_url,
+        args[1],
+        f"--report-json-path={report_path}",
+        config={"hooks": ctx.write_pymodule(BUDGET), "extensions": {"budget": {"reasons": reasons}}},
+    )
+    assert result.exit_code == ExitCode.FAILURES, result.stdout
+    assert result.stdout.splitlines()[-1].strip("= ").startswith(final_line), result.stdout
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert (report["exit_code"], report["exit_reasons"]) == (
+        1,
+        [{"type": "budget", "title": "Budget exceeded", "message": reason} for reason in reasons],
+    )
+
+
+def test_extension_failing_a_run_with_warnings(ctx, cli, app_runner, snapshot_cli):
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+
+    @app.route("/items")
+    def items():
+        return jsonify({}), 404
+
+    assert (
+        cli.run_openapi_app(
+            app,
+            "--max-examples=1",
+            "--phases=fuzzing",
+            "--checks=not_a_server_error",
+            config={
+                "hooks": ctx.write_pymodule(BUDGET),
+                "extensions": {"budget": {"reasons": BUDGET_REASONS}},
+            },
+        )
+        == snapshot_cli
+    )
+
+
+def test_extension_reason_keeps_the_exit_code_of_an_empty_run(ctx, cli, tmp_path):
+    api = ctx.openapi.apps.success()
+    report_path = tmp_path / "report.json"
+    result = cli.run(
+        api.schema_url,
+        "--include-path=/unknown",
+        f"--report-json-path={report_path}",
+        config={"hooks": ctx.write_pymodule(BUDGET), "extensions": {"budget": {"reasons": BUDGET_REASONS[:1]}}},
+    )
+    assert result.exit_code == ExitCode.ERROR, result.stdout
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert (report["exit_code"], len(report["exit_reasons"])) == (2, 1)

@@ -135,6 +135,34 @@ Reports:
 
 `ctx.add_report` lists a file your handler writes next to the built-in reports: in the terminal's "Reports" section and, with `--report html`, as a link in the HTML report. Call it no later than `EngineFinished`.
 
+### Fail the run
+
+Call `ctx.fail_run` when your handler finds a problem that should fail the run, such as too many slow responses:
+
+```python
+elif isinstance(event, events.EngineFinished):
+    if self.slow_responses > 0:
+        ctx.fail_run(
+            "slow_responses",
+            "Too many slow responses",
+            f"{self.slow_responses} slow responses, 0 allowed",
+        )
+```
+
+The run exits with code `1` and its last line reads `Too many slow responses in 4.21s`. With `--report json`, the reason is in `exit_reasons`:
+
+```json
+"exit_reasons": [
+  {
+    "type": "slow_responses",
+    "title": "Too many slow responses",
+    "message": "3 slow responses, 0 allowed"
+  }
+]
+```
+
+Call it no later than `EngineFinished`.
+
 ## Troubleshooting
 
 **`No such option '--counter-initial'`.** The extension was not loaded. Set `SCHEMATHESIS_HOOKS` before the command and check that `cli_extensions.py` is importable from the current directory.

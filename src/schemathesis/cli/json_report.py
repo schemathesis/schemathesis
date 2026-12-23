@@ -15,7 +15,7 @@ from schemathesis.engine.run import INTERNAL_PHASES
 from schemathesis.engine.summary import running_time
 
 if TYPE_CHECKING:
-    from schemathesis.cli.context import BaseExecutionContext
+    from schemathesis.cli.context import BaseExecutionContext, ExitReason
     from schemathesis.engine import events
     from schemathesis.engine.summary import SummaryData
 
@@ -38,6 +38,7 @@ def build_document(
     finished: events.EngineFinished | None,
     fatal_error: events.FatalError | None,
     exit_code: int,
+    exit_reasons: list[ExitReason],
 ) -> dict[str, Any]:
     """`started_at` is `None` when the engine never started, `finished` when it never stopped."""
     operations = summary.operations
@@ -51,6 +52,9 @@ def build_document(
         "stop_reason": _stop_reason(finished, exit_code),
         "complete": finished is not None,
         "exit_code": exit_code,
+        "exit_reasons": [
+            {"type": reason.type, "title": reason.title, "message": reason.message} for reason in exit_reasons
+        ],
         "operations": {
             "total": operations.total,
             "selected": operations.selected,
@@ -151,6 +155,7 @@ class JsonReportHandler(EventHandler["BaseExecutionContext"]):
             finished=self.finished,
             fatal_error=self.fatal_error,
             exit_code=ctx.exit_code,
+            exit_reasons=ctx.exit_reasons,
         )
         self.output.parent.mkdir(parents=True, exist_ok=True)
         self.output.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")

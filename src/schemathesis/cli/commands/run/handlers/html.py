@@ -358,6 +358,8 @@ class HtmlReportHandler(EventHandler["BaseExecutionContext"]):
             started=self.started_at is not None,
             complete=self.finished is not None,
             exit_code=ctx.exit_code,
+            exit_reasons=ctx.exit_reason_titles,
+            warnings_fail_the_run=ctx.warning_collector.fails_the_run(),
             phase_errors=outcomes.errors,
             stopped_by_error=self.finished is None and ctx.exit_code != ExitCode.INTERRUPTED,
         )
