@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from schemathesis.cli.commands.run.warnings import WarningCollector
 from schemathesis.cli.constants import ExitCode
 from schemathesis.cli.events import LoadingFinished
+from schemathesis.cli.ext.fs import load_baseline
 from schemathesis.config import ConfigError, ReportFormat
 from schemathesis.core.cache.io import effective_directory
 from schemathesis.core.failures import RUN_CHECKS_LABEL
@@ -133,6 +134,8 @@ class BaseExecutionContext:
 
     def on_event(self, event: events.EngineEvent) -> None:
         if isinstance(event, LoadingFinished):
+            # The schema's title selects the project, which may have its own baseline.
+            self.statistic.baseline = load_baseline(event.config)
             self.find_operation_by_label = event.find_operation_by_label
             self.status_name_for_code = event.status_name_for_code
             self.api_schema = event.api_schema

@@ -21,6 +21,7 @@
 - False positive `negative_data_rejection` and `positive_data_acceptance` for nulls sent as `null` text in XML bodies.
 - Misleading GraphQL error for malformed YAML and JSON schema files.
 - Links never followed when `#regex:` extracts from a non-string request parameter.
+- Known failures reported as new in `st fuzz` when the baseline is set under `[[project]]`.
 - False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
 - Operations skipped in negative mode when a hook drops one of several parameter locations.
 - Runtime error in stateful tests on Open API links with lone surrogates in `parameters`.

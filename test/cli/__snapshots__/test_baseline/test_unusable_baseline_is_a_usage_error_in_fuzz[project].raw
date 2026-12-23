@@ -1,0 +1,10 @@
+Exit code: 2
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+Usage: schemathesis fuzz [OPTIONS] LOCATION
+Try 'schemathesis fuzz --help' for help.
+
+Error: Invalid value: Could not load baseline file 'schemathesis-baseline.json': Unterminated string starting at: line 1 column 2 (char 1)
