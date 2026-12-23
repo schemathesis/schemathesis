@@ -21,8 +21,9 @@ def open_file(file: Path, option: str | None) -> None:
             f"Could not create parent directory for '{display_path(file)}': {describe_path_error(exc)}",
             param_hint=option,
         ) from exc
-    existed = file.exists()
     try:
+        # Before Python 3.14, `exists` raises when a parent directory is not accessible.
+        existed = file.exists()
         file.open("a", encoding="utf-8").close()
     except (OSError, ValueError) as exc:
         raise click.BadParameter(

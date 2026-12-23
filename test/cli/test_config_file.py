@@ -210,10 +210,11 @@ def test_report_paths_sharing_one_file(cli, tmp_path, snapshot_cli):
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="chmod doesn't work the same way on Windows")
-def test_report_path_file_not_writable(cli, tmp_path, snapshot_cli):
+@pytest.mark.parametrize("mode", [0o555, 0o000], ids=["readonly", "inaccessible"])
+def test_report_path_file_not_writable(cli, tmp_path, snapshot_cli, mode):
     readonly = tmp_path / "readonly"
     readonly.mkdir()
-    os.chmod(readonly, 0o555)
+    os.chmod(readonly, mode)
     try:
         path = readonly / "report.xml"
         assert (
