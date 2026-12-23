@@ -2933,6 +2933,71 @@ def _with_child(child):
         ({"type": "array", "items": [{}]}, {}, "2.0", [1, "a"], b"<data>1</data><data>a</data>"),
         ({"type": "array", "items": True}, {}, "3.1.0", [1, "a"], b"<data>1</data><data>a</data>"),
         (
+            {
+                "type": "array",
+                "xml": {"nodeType": "element", "name": "OneTwoThree"},
+                "prefixItems": [
+                    {"type": "string", "xml": {"name": "One"}},
+                    {
+                        "type": "object",
+                        "xml": {"name": "Two"},
+                        "properties": {
+                            "unit": {"type": "string", "xml": {"nodeType": "attribute"}},
+                            "value": {"type": "number", "xml": {"nodeType": "text"}},
+                        },
+                    },
+                    {"type": "boolean", "xml": {"name": "Three"}},
+                ],
+            },
+            {},
+            "3.2.0",
+            ["Some text", {"unit": "cubits", "value": 42}, True],
+            b'<OneTwoThree><One>Some text</One><Two unit="cubits">42</Two><Three>true</Three></OneTwoThree>',
+        ),
+        (
+            {
+                "type": "array",
+                "xml": {"nodeType": "element", "name": "Report"},
+                "prefixItems": [
+                    {"type": "string", "xml": {"nodeType": "text"}},
+                    {"type": "number", "xml": {"name": "data"}},
+                    {"type": "string", "xml": {"nodeType": "cdata"}},
+                ],
+            },
+            {},
+            "3.2.0",
+            ["Some <preamble> text.", 42, "Some <postamble> text."],
+            b"<Report>Some &lt;preamble&gt; text.<data>42</data><![CDATA[Some <postamble> text.]]></Report>",
+        ),
+        (
+            {
+                "type": "array",
+                "xml": {"wrapped": True, "name": "list"},
+                "prefixItems": [{"$ref": "#/components/schemas/First"}, True],
+                "items": {"type": "string", "xml": {"name": "rest"}},
+            },
+            {"First": {"type": "string", "xml": {"name": "first"}}},
+            "3.1.0",
+            ["a", "b", "c", "d"],
+            b"<list><first>a</first><list>b</list><rest>c</rest><rest>d</rest></list>",
+        ),
+        (
+            {
+                "type": "array",
+                "xml": {"wrapped": True, "name": "list", "prefix": "p", "namespace": "http://p"},
+                "prefixItems": [
+                    {"type": "string", "xml": {"name": "inherited"}},
+                    {"type": "object", "xml": {"name": "own", "prefix": "q", "namespace": "http://q"}},
+                    {"type": "string"},
+                ],
+            },
+            {},
+            "3.1.0",
+            ["a", {}, "c"],
+            b'<p:list xmlns:p="http://p"><p:inherited>a</p:inherited><q:own xmlns:q="http://q"></q:own>'
+            b"<p:list>c</p:list></p:list>",
+        ),
+        (
             {"$ref": "#/components/schemas/Item"},
             {
                 "Item": {"$ref": "#/components/schemas/Base"},
@@ -3484,6 +3549,10 @@ def _with_child(child):
     ids=[
         "positional-array-items",
         "boolean-array-items",
+        "prefix-items-element-names",
+        "prefix-items-text-and-cdata-nodes",
+        "prefix-items-reference-boolean-and-rest",
+        "prefix-items-namespaces",
         "reference-alias-chain-root",
         "reference-alias-chain-property",
         "reference-alias-chain-array-items",
