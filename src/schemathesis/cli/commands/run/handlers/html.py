@@ -15,6 +15,7 @@ from schemathesis.cli.commands.run.handlers.output import (
     extraction_failure_steps,
     warning_blocks,
 )
+from schemathesis.cli.constants import ExitCode
 from schemathesis.cli.events import LoadingFinished, LoadingStarted
 from schemathesis.cli.output import UNMATCHED_FILTER_TIP, loader_error_tip, replay_command
 from schemathesis.core.errors import LoaderError
@@ -358,6 +359,7 @@ class HtmlReportHandler(EventHandler["BaseExecutionContext"]):
             complete=self.finished is not None,
             exit_code=ctx.exit_code,
             phase_errors=outcomes.errors,
+            stopped_by_error=self.finished is None and ctx.exit_code != ExitCode.INTERRUPTED,
         )
         write_report(data, self.output_dir)
 
@@ -382,7 +384,7 @@ class PhaseOutcomes(NamedTuple):
     errors: dict[str, int]
     # Phases that found a failure first.
     failed: set[str]
-    # The phase the run was in when the user stopped it.
+    # The phase the run was in when it was cut short.
     interrupted: str | None
 
 
@@ -426,7 +428,8 @@ def _phases(statuses: PhaseStatuses, outcomes: PhaseOutcomes) -> list[tuple[str,
     for phase, (status, skip_reason) in statuses.items():
         if phase in INTERNAL_PHASES:
             continue
-        if status == Status.SKIP:
+        # A cut phase never reports its own status, so it still reads as skipped.
+        if status == Status.SKIP and phase.display != outcomes.interrupted:
             phases.append((phase.display, "skipped", _skip_outcome(skip_reason)))
         else:
             phases.append((phase.display, *_phase_outcome(phase.display, status, outcomes)))

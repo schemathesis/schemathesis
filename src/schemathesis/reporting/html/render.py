@@ -393,6 +393,13 @@ def _errored_message(data: ReportData) -> Message:
     error = data.fatal_error
     if error is not None:
         return Message("No tests ran", error.title, esc(error.message), error.tip)
+    if data.started and data.stopped_by_error:
+        return Message(
+            f"Stopped by an error after {_duration(data)}",
+            "Stopped before any test case completed",
+            f"Error during the {data.last_phase.display} phase." if data.last_phase is not None else "",
+            "the terminal output shows the error.",
+        )
     # Requests that went out and errored are still tests that ran.
     subtitle = f"Finished in {_duration(data)}" if data.summary.test_cases.generated else "No tests ran"
     return Message(subtitle, "No operation could be tested", _error_counts(data), _error_tip(data))
@@ -474,7 +481,7 @@ def _verdict_line(data: ReportData) -> tuple[str, str]:
         return bar, text
     if data.summary.failures:
         return "", "Failures not tied to an operation"
-    if data.verdict is Verdict.ERRORED:
+    if data.verdict is Verdict.ERRORED and (data.summary.errors or not data.stopped_by_error):
         # Tested operations keep their errors in their rows.
         errored = sum(bool(row.errors) or row.status is OperationStatus.ERRORED for row in data.operations)
         return "", f"{pluralize(errored, 'operation')} errored" if errored else "Errors not tied to an operation"
@@ -489,6 +496,8 @@ def _verdict_line(data: ReportData) -> tuple[str, str]:
 def _stop_note(data: ReportData) -> str:
     if data.verdict is Verdict.INTERRUPTED:
         note: str | None = "Stopped by user, partial results"
+    elif data.stopped_by_error:
+        note = "Stopped by an error, partial results"
     else:
         note = data.stop_reason.skip_explanation if data.stop_reason is not StopReason.INTERRUPTED else None
     return f'<div class="hs-stop-note">{esc(note)}</div>' if note else ""
@@ -1072,7 +1081,11 @@ def _operations_table(data: ReportData, anchors: dict[str, str]) -> str:
             f'<div class="case-list">{"".join(cases)}</div></td></tr>'
         )
     if data.not_run_operations:
-        reason = data.stop_reason.skip_explanation or StopReason.INTERRUPTED.skip_explanation
+        reason = (
+            "Stopped by an error"
+            if data.stopped_by_error
+            else data.stop_reason.skip_explanation or StopReason.INTERRUPTED.skip_explanation
+        )
         footer_rows.append(
             '<tr class="not-run-row"><td colspan="3">'
             f"{esc(pluralize(data.not_run_operations, 'operation'))} not run: {esc(reason)}</td></tr>"
