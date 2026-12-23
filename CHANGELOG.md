@@ -51,6 +51,7 @@
 - Missed `negative_data_rejection` failures in the coverage phase for operations with several query parameters.
 - Runtime error on JSON response headers with lone surrogates, like `"\ud800"`.
 - Runtime error on malformed response header schemas.
+- Missed `negative_data_rejection` and `positive_data_acceptance` failures for JSON-encoded arrays in header and path parameters.
 - Missing `missing_deserializer` warning for XML responses that go unvalidated.
 
 #### Links and stateful testing

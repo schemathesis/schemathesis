@@ -9,7 +9,7 @@ from urllib.parse import unquote
 
 from packaging import version
 
-from schemathesis.core import string_to_boolean
+from schemathesis.core import media_types, string_to_boolean
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.jsonschema import (
     BUNDLE_STORAGE_KEY,
@@ -152,6 +152,8 @@ def array_separator(definition: JsonSchemaObject, location: ParameterLocation) -
         # Swagger 2.0 joins items with `collectionFormat`.
         if location in _SPLIT_LOCATIONS:
             return COLLECTION_FORMAT_DELIMITERS.get(definition.get("collectionFormat", "csv"))
+        return None
+    if media_types.is_json_lenient(next(iter(definition.get("content", {})), None)):
         return None
     if location == ParameterLocation.HEADER:
         return ","

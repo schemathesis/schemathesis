@@ -842,6 +842,55 @@ def test_negative_data_rejection_container_parameter_value(ctx, app_runner, loca
     _assert_rejection(case, response, reported=reported)
 
 
+STRING_ARRAY_PARAMETER = {"type": "array", "items": {"type": "string"}}
+
+
+@pytest.mark.parametrize(
+    ("location", "media_type", "schema", "sent", "mutation", "reported"),
+    [
+        (ParameterLocation.HEADER, "application/json", STRING_ARRAY_PARAMETER, "null", _CHANGE_TYPE_MUTATION, True),
+        (ParameterLocation.HEADER, "application/json", ARRAY_PARAMETER, "0", _CHANGE_TYPE_MUTATION, True),
+        (ParameterLocation.PATH, "application/json", STRING_ARRAY_PARAMETER, "null", _CHANGE_TYPE_MUTATION, True),
+        (ParameterLocation.HEADER, "application/json", ARRAY_PARAMETER, "[1, 2]", None, False),
+        (ParameterLocation.HEADER, "application/json", OBJECT_PARAMETER, '{"a": 1}', None, False),
+        (ParameterLocation.COOKIE, "application/json", ARRAY_PARAMETER, "[1, 2]", None, False),
+        (ParameterLocation.HEADER, "text/csv", ARRAY_PARAMETER, "1,2", None, False),
+    ],
+    ids=[
+        "null-header",
+        "integer-header",
+        "null-path",
+        "valid-array-header-beside-extra",
+        "valid-object-header-beside-extra",
+        "valid-array-cookie-beside-extra",
+        "valid-csv-header-beside-extra",
+    ],
+)
+def test_negative_data_rejection_encoded_container_parameter(
+    ctx, response_factory, location, media_type, schema, sent, mutation, reported
+):
+    path = "/items/{value}" if location == ParameterLocation.PATH else "/items"
+    parameter = {"name": "value", "in": location.value, "required": True, "content": {media_type: {"schema": schema}}}
+    operation = ctx.openapi.load_operation(f"GET {path}", {"parameters": [parameter]})
+    if mutation is None:
+        values = {"value": sent, "extra": "1"}
+        mutations = (_mutation(OperatorKind.NEGATE_CONSTRAINTS, ("additionalProperties",), location=location),)
+    else:
+        values = {"value": sent}
+        mutations = (_mutation(*mutation, "value", location),)
+    container = location.container_name
+    case = operation.Case(
+        _meta=build_metadata(
+            **{container: GenerationMode.NEGATIVE},
+            generation_modes=[GenerationMode.NEGATIVE],
+            parameter_location=location,
+            mutations=mutations,
+        ),
+        **{container: values},
+    )
+    _assert_rejection(case, response_factory.requests(), reported=reported)
+
+
 @pytest.mark.parametrize(
     ("declaration", "value", "reported"),
     [
@@ -7076,6 +7125,9 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
         assert positive_data_acceptance(check_context(), response, case) is None
 
 
+JSON_STRING_PAIR = {"application/json": {"schema": {"type": "array", "items": {"type": "string"}, "maxItems": 2}}}
+
+
 @pytest.mark.parametrize(
     ("version", "definition", "value", "reported"),
     [
@@ -7086,6 +7138,8 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
         ("3.0.2", {"in": "header"}, "a,b,c", False),
         ("3.0.2", {"in": "cookie"}, "a,b,c", False),
         ("3.2.0", {"in": "cookie", "style": "cookie"}, "a,b; ids=c", True),
+        ("3.0.2", {"in": "header", "content": JSON_STRING_PAIR}, '["a,b", "c"]', True),
+        ("3.0.2", {"in": "path", "required": True, "content": JSON_STRING_PAIR}, '["a,b", "c"]', True),
         ("3.0.2", {"in": "query", "explode": False}, "a,c", True),
         ("3.0.2", {"in": "query"}, "a,b,c", True),
         ("3.0.2", {"in": "query", "style": "pipeDelimited", "explode": False}, "a,b,c", True),
@@ -7119,6 +7173,8 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
         "header",
         "cookie",
         "cookie-repeated",
+        "header-json",
+        "path-json",
         "query-form-fits",
         "query-exploded",
         "query-pipe-commas-in-item",
@@ -7141,7 +7197,12 @@ def test_positive_data_acceptance_skips_array_misread_by_splitting(
     # A server reads `["a,b", "c"]`, sent as `a,b,c`, as three items.
     path = "/items/{ids}" if definition["in"] == "path" else "/items"
     schema = {"type": "array", "items": {"type": "string"}, "maxItems": 2}
-    parameter = {"name": "ids", **(schema if version == "2.0" else {"schema": schema}), **definition}
+    if version == "2.0":
+        parameter = {"name": "ids", **schema, **definition}
+    elif "content" in definition:
+        parameter = {"name": "ids", **definition}
+    else:
+        parameter = {"name": "ids", "schema": schema, **definition}
     operation = ctx.openapi.load_operation(f"GET {path}", {"parameters": [parameter]}, version=version)
     container = {"query": "query", "path": "path_parameters", "header": "headers", "cookie": "cookies"}[
         definition["in"]
