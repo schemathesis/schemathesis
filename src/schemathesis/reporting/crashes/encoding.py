@@ -4,13 +4,14 @@ import base64
 from typing import Any
 
 from schemathesis.core import NOT_SET
+from schemathesis.core.transforms import decimals_as_numbers
 
 _BYTES_TAG = "__schemathesis_bytes__"
 _ESCAPE_TAG = "__schemathesis_escaped__"
 
 
 def to_json_safe(value: Any) -> Any:
-    """Make a generated parameter value JSON-serializable: bytes -> base64 tag."""
+    """Make a generated parameter value JSON-serializable: bytes -> base64 tag, decimals -> numbers."""
     if isinstance(value, bytes):
         return {_BYTES_TAG: base64.b64encode(value).decode()}
     if isinstance(value, dict):
@@ -21,7 +22,7 @@ def to_json_safe(value: Any) -> Any:
         return encoded
     if isinstance(value, (list, tuple)):
         return [to_json_safe(item) for item in value]
-    return value
+    return decimals_as_numbers(value)
 
 
 def from_json_safe(value: Any) -> Any:

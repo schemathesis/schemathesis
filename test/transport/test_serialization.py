@@ -3,8 +3,10 @@ import dataclasses
 import json
 import platform
 import re
+import shlex
 import string
 from datetime import date
+from decimal import Decimal
 from email.parser import BytesParser
 from email.policy import HTTP
 from io import StringIO
@@ -2564,6 +2566,42 @@ def test_text_plain_body_written_as_json(ctx, transport, body, expected):
         schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
     case = schema["/echo"]["POST"].Case(body=body, media_type="text/plain")
     assert case.call().content == expected
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({"price": Decimal("1.5")}, '{"price": 1.5}'),
+        ({"price": Decimal("77.0")}, '{"price": 77}'),
+        ({"items": [{"price": Decimal("1.5")}, None]}, '{"items": [{"price": 1.5}, null]}'),
+        ({"range": (1, Decimal("1.5"))}, '{"range": [1, 1.5]}'),
+        ([Decimal("1.5"), "x"], '[1.5, "x"]'),
+        (Decimal("1.5"), "1.5"),
+    ],
+    ids=["fraction", "whole", "nested", "tuple", "array", "scalar"],
+)
+@pytest.mark.parametrize("transport", ["http", "wsgi"])
+def test_decimals_in_json_body_are_sent_as_numbers(ctx, transport, body, expected):
+    app = ctx.openapi.make_flask_app({"/echo": {"post": {"requestBody": ctx.openapi.request_body({})}}})
+
+    @app.route("/echo", methods=["POST"])
+    def echo():
+        return request.get_data()
+
+    if transport == "http":
+        schema = ctx.openapi.load_app_schema(app)
+    else:
+        schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+    operation = schema["/echo"]["POST"]
+    original = repr(body)
+    case = operation.Case(body=body)
+
+    response = case.call()
+
+    assert (response.text, response.request.body) == (expected, expected.encode())
+    assert f"-d {shlex.quote(expected)} " in case.as_curl_command()
+    assert hash(case) == hash(operation.Case(body=json.loads(expected)))
+    assert repr(body) == original
 
 
 def test_serialize_xml_with_boolean_schema(ctx):

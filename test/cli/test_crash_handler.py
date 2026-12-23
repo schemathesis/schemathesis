@@ -303,3 +303,25 @@ def test_crash_file_stores_structured_case(cli, ctx, tmp_path):
         "cookies": {},
         "media_type": "application/json",
     }
+
+
+def test_crash_file_stores_decimals_in_body_as_sent(cli, ctx, tmp_path):
+    app = ctx.openapi.make_flask_app({"/orders": {"post": {"requestBody": ctx.openapi.request_body({})}}})
+    app.add_url_rule("/orders", "orders", lambda: ("", 500), methods=["POST"])
+    module = ctx.write_pymodule(
+        """
+from decimal import Decimal
+
+@schemathesis.hook
+def before_call(ctx, case, kwargs):
+    case.body = {"prices": [Decimal("1.5"), Decimal("77.0")]}
+"""
+    )
+
+    result = cli.run_openapi_app(
+        app, "--max-examples=1", "--phases=fuzzing", "--checks=not_a_server_error", hooks=module
+    )
+
+    assert """-d '{"prices": [1.5, 77]}'""" in result.stdout
+    step = json.loads(_crash_files(crash_cache_dir(tmp_path))[0].read_text())["sequence"][0]
+    assert step["case_body"] == {"encoding": "json", "value": {"prices": [1.5, 77]}}
