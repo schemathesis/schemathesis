@@ -14,7 +14,7 @@ from schemathesis.core.media_types import is_json
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE, iter_decoded_pointer_segments
-from schemathesis.core.transport import status_label
+from schemathesis.core.transport import Response, status_label
 from schemathesis.reporting.crashes import CrashCheck, CrashFile, CrashLink, CrashStep
 
 if TYPE_CHECKING:
@@ -22,7 +22,6 @@ if TYPE_CHECKING:
 
     from schemathesis.checks import CheckContext
     from schemathesis.config import ProjectConfig
-    from schemathesis.core.transport import Response
     from schemathesis.engine.recorder import ScenarioRecorder
     from schemathesis.generation.case import Case
     from schemathesis.generation.stateful.state_machine import StepOutput
@@ -346,14 +345,17 @@ def _replay_sequence(
         except Exception as exc:
             return _errored_outcome(str(exc), elapsed=instant.elapsed_ms, step_outcomes=step_outcomes)
 
+        status_code = schema.response_status_code(response)
         if (
             rejected is None
-            and schema.classify_status(response.status_code).is_auth_failure
-            and not schema.classify_status(step.response_status).is_auth_failure
+            and schema.classify_status(status_code).is_auth_failure
+            and not schema.classify_status(
+                schema.response_status_code(_recorded_response(step, response))
+            ).is_auth_failure
         ):
             rejected = RejectedStep(
                 number=index + 1,
-                status=status_label(response.status_code, schema.status_name_for_code),
+                status=status_label(status_code, schema.status_name_for_code),
                 recorded_status=status_label(step.response_status, schema.status_name_for_code),
             )
 
@@ -417,6 +419,19 @@ def _replay_sequence(
         code_sample="\n".join(curls),
         unreplaced_masked=unreplaced,
         rejected=rejected,
+    )
+
+
+def _recorded_response(step: CrashStep, replayed: Response) -> Response:
+    """The response stored in the crash file, as if it answered the replayed request."""
+    return Response(
+        status_code=step.response_status,
+        headers={name: [value] for name, value in step.response_headers.items()},
+        content=step.response_body.encode(errors="replace"),
+        request=replayed.request,
+        elapsed=replayed.elapsed,
+        verify=replayed.verify,
+        encoding="utf-8",
     )
 
 
