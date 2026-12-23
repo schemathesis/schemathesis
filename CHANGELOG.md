@@ -50,6 +50,7 @@
 - False positive `negative_data_rejection` and `positive_data_acceptance` for nulls sent as `null` text in XML bodies.
 - False positive `negative_data_rejection` for header and cookie parameters without `type` in the coverage phase.
 - False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
+- Missed `negative_data_rejection` failures for arrays and objects in query parameters.
 - False positive `negative_data_rejection` and `positive_data_acceptance` for array cookies.
 - Runtime error on response schemas with lone surrogates in `enum` or `const`.
 - False positive `negative_data_rejection` for query objects whose required members are objects.

@@ -938,6 +938,186 @@ def test_negative_data_rejection_serialized_container_cookie(ctx, app_runner, de
     _assert_rejection(case, response, reported=reported)
 
 
+CLOSED_OBJECT_PARAMETER = {"type": "object", "properties": {"a": {"type": "integer"}}, "additionalProperties": False}
+NON_EMPTY_ARRAY_PARAMETER = {**ARRAY_PARAMETER, "minItems": 1, "maxItems": 2}
+OBJECT_WITH_ARRAY_PARAMETER = {
+    "type": "object",
+    "properties": {"a": {"type": "array", "items": {"type": "integer"}}, "b": {"type": "integer"}},
+}
+NESTED_OBJECT_PARAMETER = {"type": "object", "properties": {"a": {"type": "object"}}, "additionalProperties": False}
+DEEP_OBJECT = {"style": "deepObject", "explode": True}
+JOINED = {"explode": False}
+
+
+@pytest.mark.parametrize(
+    ("declaration", "query", "reported"),
+    [
+        ({"schema": ARRAY_PARAMETER}, {"filter": "abc"}, True),
+        ({"schema": ARRAY_PARAMETER}, {"filter": ["1", "abc"]}, True),
+        ({"schema": ARRAY_PARAMETER}, {"filter": {"a": 1}}, True),
+        ({"schema": ARRAY_PARAMETER}, {"filter": 0.0}, False),
+        ({"schema": ARRAY_PARAMETER}, {"filter": 0.5}, True),
+        ({"schema": ARRAY_PARAMETER, **JOINED}, {"filter": "1,-2.0"}, False),
+        ({"schema": OBJECT_PARAMETER}, {"a": 1.0}, False),
+        (
+            {"schema": {"type": "array", "items": {"type": "integer", "nullable": True}}},
+            {"filter": ["1", "null"]},
+            False,
+        ),
+        (
+            {"schema": {"type": "array", "items": {"type": "integer", "nullable": True}}},
+            {"filter": ["x", "null"]},
+            True,
+        ),
+        ({"schema": ARRAY_PARAMETER}, {"filter": ["1", "2"]}, False),
+        ({"schema": ARRAY_PARAMETER}, {"filter": 0}, False),
+        ({"schema": NON_EMPTY_ARRAY_PARAMETER}, {"filter": [1, 2, 3]}, True),
+        ({"schema": NON_EMPTY_ARRAY_PARAMETER}, {}, True),
+        ({"schema": NON_EMPTY_ARRAY_PARAMETER, "required": False}, {}, False),
+        ({"schema": NON_EMPTY_ARRAY_PARAMETER, "required": False}, {"filter": ""}, False),
+        ({"schema": ARRAY_PARAMETER}, {}, False),
+        ({"schema": NON_EMPTY_ARRAY_PARAMETER, **JOINED}, {"filter": "1,2"}, False),
+        ({"schema": NON_EMPTY_ARRAY_PARAMETER, **JOINED}, {"filter": "1,2,3"}, True),
+        ({"schema": NON_EMPTY_ARRAY_PARAMETER, **JOINED, "style": "pipeDelimited"}, {"filter": "1|2"}, False),
+        ({"schema": NON_EMPTY_ARRAY_PARAMETER, **JOINED, "style": "pipeDelimited"}, {"filter": "1,2"}, True),
+        ({"schema": {"type": "array", "items": OBJECT_PARAMETER}}, {"filter": ["a"]}, False),
+        ({"schema": {"anyOf": [ARRAY_PARAMETER]}}, {"filter": "abc"}, False),
+        ({"schema": {"type": "array", "items": {"pattern": "["}}}, {"filter": "abc"}, False),
+        ({"schema": {"type": "array", "items": {"type": "unknown"}}}, {"filter": "abc"}, False),
+        ({"schema": {**OBJECT_PARAMETER, "type": ["object", "integer"]}, **JOINED}, {"filter": "5"}, False),
+        ({"schema": OBJECT_WITH_ARRAY_PARAMETER}, {"a": "x", "b": "1"}, False),
+        ({"schema": OBJECT_WITH_ARRAY_PARAMETER}, {"a": "x", "b": "abc"}, True),
+        ({"schema": OBJECT_PARAMETER}, {"a": "abc"}, True),
+        ({"schema": OBJECT_PARAMETER}, {"a": ["x", "y"]}, True),
+        ({"schema": OBJECT_PARAMETER}, {"a": "1"}, False),
+        ({"schema": CLOSED_OBJECT_PARAMETER}, {"a": "1", "b": "2"}, False),
+        ({"schema": OBJECT_PARAMETER, **JOINED}, {"filter": "a,abc"}, True),
+        ({"schema": OBJECT_PARAMETER, **JOINED}, {"filter": "a,1"}, False),
+        ({"schema": OBJECT_PARAMETER, **JOINED}, {"filter": "a,1,b"}, True),
+        ({"schema": CLOSED_OBJECT_PARAMETER, **JOINED}, {"filter": "b,1"}, True),
+        ({"schema": OBJECT_PARAMETER, **DEEP_OBJECT}, {"filter[a]": "abc"}, True),
+        ({"schema": OBJECT_PARAMETER, **DEEP_OBJECT}, {"filter[a]": "1", "filter[b]": "x"}, False),
+        ({"schema": CLOSED_OBJECT_PARAMETER, **DEEP_OBJECT}, {"filter[b]": "x"}, True),
+        ({"schema": NESTED_OBJECT_PARAMETER, **DEEP_OBJECT}, {"filter[a][b]": "x"}, False),
+        ({"content": {"application/json": {"schema": ARRAY_PARAMETER}}}, {"filter": "null"}, True),
+        ({"content": {"application/json": {"schema": ARRAY_PARAMETER}}}, {"filter": "[1, 2]"}, False),
+        ({"content": {"application/json": {"schema": OBJECT_PARAMETER}}}, {"filter": '{"a": "x"}'}, True),
+        ({"content": {"application/json": {"schema": ARRAY_PARAMETER}}}, {}, True),
+        ({"content": {"application/json": {"schema": ARRAY_PARAMETER}}, "required": False}, {}, False),
+        ({"content": {"text/csv": {"schema": ARRAY_PARAMETER}}}, {"filter": "abc"}, False),
+    ],
+    ids=[
+        "array-scalar",
+        "array-invalid-item",
+        "array-object",
+        "array-whole-decimal",
+        "array-fraction",
+        "joined-array-whole-decimal",
+        "object-whole-decimal",
+        "array-valid-nullable-items",
+        "array-invalid-beside-null-item",
+        "array-valid",
+        "array-valid-scalar",
+        "array-too-many-items",
+        "array-not-sent",
+        "optional-array-not-sent",
+        "optional-array-blank",
+        "array-not-sent-allows-empty",
+        "joined-array-valid",
+        "joined-array-too-many-items",
+        "pipe-array-valid",
+        "pipe-array-other-separator",
+        "array-of-objects",
+        "array-under-any-of",
+        "array-schema-without-validator",
+        "array-unknown-item-type",
+        "joined-object-or-integer",
+        "object-array-member",
+        "object-invalid-beside-array-member",
+        "object-invalid-member",
+        "object-repeated-invalid-member",
+        "object-valid",
+        "object-undeclared-parameter",
+        "joined-object-invalid-member",
+        "joined-object-valid",
+        "joined-object-unpaired",
+        "joined-object-undeclared-member",
+        "deep-object-invalid-member",
+        "deep-object-valid",
+        "deep-object-undeclared-member",
+        "deep-object-nested-member",
+        "json-array-null",
+        "json-array-valid",
+        "json-object-invalid-member",
+        "json-array-not-sent",
+        "optional-json-array-not-sent",
+        "csv-content",
+    ],
+)
+def test_negative_data_rejection_container_query_parameter(ctx, app_runner, declaration, query, reported):
+    app = Flask(__name__)
+    app.add_url_rule("/items", "items", lambda: ("", 200))
+    operation = ctx.openapi.load_operation(
+        "GET /items", {"parameters": [{"name": "filter", "in": "query", "required": True, **declaration}]}
+    )
+    case = operation.Case(
+        _meta=build_metadata(
+            query=GenerationMode.NEGATIVE,
+            generation_modes=[GenerationMode.NEGATIVE],
+            parameter_location=ParameterLocation.QUERY,
+            mutations=(_mutation(*_CHANGE_TYPE_MUTATION, "filter"),),
+        ),
+        query=query,
+    )
+    response = case.call(base_url=app_runner.openapi_url(app, path=""))
+    _assert_rejection(case, response, reported=reported)
+
+
+@pytest.mark.parametrize(("value", "reported"), [("1|2,3", False), ("1|x,3", True)], ids=["valid", "invalid-item"])
+def test_negative_data_rejection_array_of_arrays_query_parameter(ctx, response_factory, value, reported):
+    items = {"type": "array", "collectionFormat": "pipes", "items": {"type": "integer"}}
+    operation = ctx.openapi.load_operation(
+        "GET /items",
+        {"parameters": [{"name": "filter", "in": "query", "required": True, "type": "array", "items": items}]},
+        version="2.0",
+    )
+    case = operation.Case(
+        _meta=build_metadata(
+            query=GenerationMode.NEGATIVE,
+            generation_modes=[GenerationMode.NEGATIVE],
+            parameter_location=ParameterLocation.QUERY,
+            mutations=(_mutation(*_CHANGE_TYPE_MUTATION, "filter"),),
+        ),
+        query={"filter": value},
+    )
+    _assert_rejection(case, response_factory.requests(), reported=reported)
+
+
+@pytest.mark.parametrize(
+    ("schema", "query", "reported"),
+    [
+        (NON_EMPTY_ARRAY_PARAMETER, {"extra": "1"}, True),
+        (NON_EMPTY_ARRAY_PARAMETER, {"filter": "1", "extra": "1"}, False),
+        (ARRAY_PARAMETER, {"extra": "1"}, False),
+    ],
+    ids=["required-array-not-sent", "valid-array", "array-allows-empty"],
+)
+def test_negative_data_rejection_container_query_parameter_beside_extra(ctx, response_factory, schema, query, reported):
+    operation = ctx.openapi.load_operation(
+        "GET /items", {"parameters": [ctx.openapi.parameter("query", "filter", schema)]}
+    )
+    case = operation.Case(
+        _meta=build_metadata(
+            query=GenerationMode.NEGATIVE,
+            generation_modes=[GenerationMode.NEGATIVE],
+            parameter_location=ParameterLocation.QUERY,
+            mutations=(_ADDITIONAL_PROPERTIES_MUTATION,),
+        ),
+        query=query,
+    )
+    _assert_rejection(case, response_factory.requests(), reported=reported)
+
+
 @pytest.mark.parametrize(
     ("declared_type", "value", "hinted"),
     [
