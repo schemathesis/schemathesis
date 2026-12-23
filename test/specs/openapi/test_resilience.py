@@ -1,10 +1,14 @@
+import json
+
 import pytest
 
 import schemathesis
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.parameters import SkippedParameter
 from schemathesis.core.result import Err, Ok
+from schemathesis.engine import events
 from schemathesis.specs.openapi.adapter.responses import ResolvedSchema
+from test.utils import EventStream
 
 
 def _schema(servers):
@@ -202,6 +206,77 @@ def test_malformed_request_body_node_v3(ctx, request_body):
     assert isinstance(result, Err)
     assert isinstance(result.err(), InvalidSchema)
     assert "Location:\n    paths -> /things -> post -> requestBody" in str(result.err())
+
+
+_BODY_V2 = {"parameters": [{"name": "body", "in": "body", "schema": {"type": "object"}}], **_OK_RESPONSES}
+
+
+@pytest.mark.parametrize(
+    ("version", "operation", "extra", "error"),
+    [
+        (
+            "3.0.2",
+            {"parameters": [{"name": "q", "in": "query", "content": []}], **_OK_RESPONSES},
+            {},
+            "Location:\n    paths -> /things -> post -> parameters",
+        ),
+        (
+            "3.0.2",
+            {"parameters": [{"$ref": "parameters.json#/Broken"}], **_OK_RESPONSES},
+            {},
+            "`content` for query parameter `q` must be an object",
+        ),
+        ("2.0", {"consumes": 5, **_BODY_V2}, {}, "Location:\n    paths -> /things -> post -> consumes"),
+        ("2.0", {"consumes": True, **_BODY_V2}, {}, "Location:\n    paths -> /things -> post -> consumes"),
+        ("2.0", {"consumes": [None], **_BODY_V2}, {}, "Location:\n    paths -> /things -> post -> consumes"),
+        ("2.0", {"consumes": [[5]], **_BODY_V2}, {}, "Location:\n    paths -> /things -> post -> consumes"),
+        ("2.0", _BODY_V2, {"consumes": [None]}, "Location:\n    consumes"),
+        ("3.0.2", None, {}, "Location:\n    paths -> /things -> post"),
+    ],
+    ids=[
+        "parameter-content",
+        "referenced-parameter-content",
+        "consumes-number",
+        "consumes-boolean",
+        "consumes-null-item",
+        "consumes-nested-list",
+        "global-consumes-null-item",
+        "operation",
+    ],
+)
+def test_malformed_operation_does_not_stop_the_run(ctx, tmp_path, version, operation, extra, error):
+    (tmp_path / "parameters.json").write_text(json.dumps({"Broken": {"name": "q", "in": "query", "content": []}}))
+    api = ctx.openapi.apps.success()
+    raw_schema = ctx.openapi.build_schema(
+        {"/things": {"post": operation}, "/api/success": {"get": _OK_RESPONSES}}, version=version, **extra
+    )
+    (tmp_path / "openapi.json").write_text(json.dumps(raw_schema))
+    schema = schemathesis.openapi.from_path(tmp_path / "openapi.json")
+    schema.config.update(base_url=api.base_url)
+
+    stream = EventStream(schema, max_examples=1).execute()
+
+    assert stream.find(events.FatalError) is None
+    errors = stream.find_all(events.NonFatalError)
+    assert {event.label for event in errors} == {"POST /things"}
+    assert all(isinstance(event.value, InvalidSchema) and error in str(event.value) for event in errors)
+    assert {request.path for request in api.requests} >= {"/api/success"}
+    assert stream.find(events.EngineFinished) is not None
+
+
+@pytest.mark.parametrize("operation_id", [[5], 5], ids=["list", "number"])
+def test_non_string_operation_id_is_ignored(ctx, operation_id):
+    api = ctx.openapi.apps.success()
+    raw_schema = ctx.openapi.build_schema(
+        {"/api/success": {"get": {"operationId": operation_id, **_OK_RESPONSES}}, "/ok": {"get": _OK_RESPONSES}}
+    )
+    schema = schemathesis.openapi.from_dict(raw_schema)
+    schema.config.update(base_url=api.base_url)
+
+    stream = EventStream(schema, max_examples=1).execute()
+
+    assert stream.find_all((events.FatalError, events.NonFatalError)) == []
+    assert {request.path for request in api.requests} >= {"/api/success", "/ok"}
 
 
 @pytest.mark.parametrize("security", [{"api_key": []}, "api_key"], ids=["mapping", "string"])

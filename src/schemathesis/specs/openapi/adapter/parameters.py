@@ -1864,7 +1864,7 @@ class OpenApiBody(OpenApiComponent):
             items = parameter.get("items")
             holds_files = isinstance(items, dict) and (items.get("type") == "file" or items.get("format") == "binary")
             if parameter.get("type") == "array" and not holds_files:
-                arrays[parameter["name"]] = parameter
+                arrays[name_as_written(parameter["name"])] = parameter
         return arrays
 
     def serialize_form_arrays(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -2256,6 +2256,9 @@ def _bundle_parameter(
             skipped.append(_skipped_parameter(definition, exc))
             return None
     elif "content" in definition:
+        location = definition.get("in", "")
+        name = definition.get("name", "<UNKNOWN>")
+        ensure_object(definition["content"], f"`content` for {location} parameter `{name}`")
         definition = dict(definition)
         try:
             updated_content: dict[str, Any] = {}
@@ -2346,6 +2349,17 @@ def _validated_parameters(parameters: object, label: str) -> Sequence[Mapping[st
     return parameters
 
 
+def _consumed_media_types(definition: Mapping[str, Any], default_media_types: list[str]) -> list[str]:
+    """Media types from `consumes` that a request can be sent with."""
+    media_types = definition.get("consumes", default_media_types) or []
+    if isinstance(media_types, str):
+        media_types = [media_types]
+    if not isinstance(media_types, (list, tuple)) or not all(isinstance(item, str) for item in media_types):
+        raise InvalidSchema("`consumes` must be a list of media types")
+    # Clients never send `*/*` as Content-Type
+    return [media_type for media_type in media_types if media_type != "*/*"]
+
+
 def iter_parameters_v2(
     definition: Mapping[str, Any],
     shared_parameters: Sequence[Mapping[str, Any]],
@@ -2357,16 +2371,6 @@ def iter_parameters_v2(
     skipped: list[SkippedParameter],
 ) -> Iterator[OperationParameter]:
     ensure_object(definition, "Operation definition")
-    media_types = definition.get("consumes", default_media_types)
-    # Clients never send `*/*` as Content-Type; drop it, falling back to the defaults when nothing remains
-    if media_types and any(m == "*/*" for m in media_types):
-        concrete = [m for m in media_types if m != "*/*"]
-        media_types = concrete or []
-    # `application/json` is the most common body media type
-    body_media_types = media_types or (OPENAPI_20_DEFAULT_BODY_MEDIA_TYPE,)
-    # `multipart/form-data` is the broadest form media type: it can contain files
-    form_data_media_types = media_types or (OPENAPI_20_DEFAULT_FORM_MEDIA_TYPE,)
-
     operation_parameters = _validated_parameters(definition.get("parameters", []), "'parameters'")
     shared_parameters = _validated_parameters(shared_parameters, "Path item 'parameters'")
 
@@ -2398,7 +2402,10 @@ def iter_parameters_v2(
                     and isinstance(schema.get("$ref"), str)
                 ):
                     resource_name = resource_name_from_ref(schema["$ref"])
-            for media_type in body_media_types:
+            # `application/json` is the most common body media type
+            for media_type in _consumed_media_types(definition, default_media_types) or (
+                OPENAPI_20_DEFAULT_BODY_MEDIA_TYPE,
+            ):
                 yield OpenApiBody.from_definition(
                     definition=parameter,
                     is_required=parameter.get("required", False),
@@ -2412,6 +2419,10 @@ def iter_parameters_v2(
 
     if form_parameters:
         form_data = form_data_to_json_schema(form_parameters)
+        # `multipart/form-data` is the broadest form media type: it can contain files
+        form_data_media_types = _consumed_media_types(definition, default_media_types) or (
+            OPENAPI_20_DEFAULT_FORM_MEDIA_TYPE,
+        )
         # Without a form media type in `consumes`, use multipart for file parameters, else urlencoded
         form_media_types = [m for m in form_data_media_types if is_form(m)]
         if not form_media_types:
@@ -2970,7 +2981,8 @@ COMBINED_FORM_DATA_MARKER = "x-schemathesis-form-parameter"
 
 def form_data_to_json_schema(parameters: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     parameter_data = (
-        (param["name"], extract_parameter_schema_v2(param), param.get("required", False)) for param in parameters
+        (name_as_written(param["name"]), extract_parameter_schema_v2(param), param.get("required", False))
+        for param in parameters
     )
 
     merged = _merge_parameters_to_object_schema(parameter_data, ParameterLocation.BODY)
