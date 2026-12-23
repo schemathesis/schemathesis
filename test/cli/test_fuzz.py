@@ -657,7 +657,16 @@ def test_fuzz_all_operations_have_schema_errors(cli, app_runner, ctx, snapshot_c
     assert cli.main("fuzz", url, "--max-time=30") == snapshot_cli
 
 
-def test_fuzz_section_max_time_overrides_root(cli, ctx, app_runner, tmp_path):
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"max-time": 60, "fuzz": {"max-time": 1}},
+        {"fuzz": {"max-time": 60}, "project": [{"title": "Test", "fuzz": {"max-time": 1}}]},
+        {"fuzz": {"max-time": 1}, "project": [{"title": "Test", "workers": 1}]},
+    ],
+    ids=["root", "project", "project-without-limit"],
+)
+def test_fuzz_section_max_time(cli, ctx, app_runner, tmp_path, config):
     app = ctx.openapi.make_flask_app(
         {
             "/users": {
@@ -678,7 +687,7 @@ def test_fuzz_section_max_time_overrides_root(cli, ctx, app_runner, tmp_path):
         app_runner.openapi_url(app),
         "--mode=positive",
         f"--report-json-path={report_path}",
-        config={"max-time": 60, "fuzz": {"max-time": 1}},
+        config=config,
     )
     report = json.loads(report_path.read_text())
     assert (result.exit_code, report["stop_reason"], report["running_time"] < 30) == (0, "max_time", True), (

@@ -28,6 +28,7 @@
 - Traceback on schema files with invalid YAML mappings, like a list used as a key.
 - Unreported failures and test cases in `st fuzz` when a scenario ends early.
 - Fuzzing phase shown as an error without details after several distinct failures in one operation.
+- `max-time` under `[project.fuzz]` ignored by `st fuzz`.
 - Runtime error on YAML values with an explicit `!!timestamp` tag.
 - Valid JSON files rejected when referenced via `$ref`, e.g. with escaped emoji.
 - XML names, attributes and text nodes declared under `prefixItems` ignored in request bodies.
