@@ -28,7 +28,14 @@ from schemathesis.core.transport import Response
 from schemathesis.engine import Status
 from schemathesis.failure_codes import get_failure_class
 from schemathesis.pytest._keys import _WORKER_AFTER_RUN_FAILURES_KEY
-from schemathesis.pytest.reporting import PYTEST_FORMATS, PytestReportOutcome, open_writers, write_to_writers
+from schemathesis.pytest.reporting import (
+    PYTEST_FORMATS,
+    PytestReportOutcome,
+    close_writers,
+    is_completed,
+    open_writers,
+    write_to_writers,
+)
 from schemathesis.reporting._command import get_command_representation
 from schemathesis.reporting.html.build import enabled_checks
 
@@ -400,6 +407,10 @@ class XdistReportingPlugin:
         # Controller side: schema id -> (writer configuration, records received so far, one JSON per line)
         self.spools: dict[str, tuple[dict, IO[str]]] = {}
         self.spool_files = ExitStack()
+        # Controller side: what tells a session that was cut short from a completed one.
+        self.is_aborted = False
+        self.is_limit_reached = False
+        self.has_lost_worker = False
 
     def pytest_configure(self, config: pytest.Config) -> None:
         workerinput = getattr(config, "workerinput", None)
@@ -409,6 +420,8 @@ class XdistReportingPlugin:
 
     def pytest_configure_node(self, node: WorkerController) -> None:
         node.workerinput[SCHEMATHESIS_SEED_KEY] = self.seed
+        # A crashed worker gets a replacement until `--max-worker-restart` is reached.
+        self.has_lost_worker = False
 
     @pytest.hookimpl(wrapper=True)
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> Generator[None, None, None]:
@@ -437,16 +450,34 @@ class XdistReportingPlugin:
             entry = self.spools[schema_id] = (writer_config, spool)
         return entry[1]
 
+    def pytest_internalerror(self) -> None:
+        # The controller may still exit as if tests only failed when the error happened in a worker.
+        self.is_aborted = True
+
     def pytest_testnodedown(self, node: WorkerController, error: object) -> None:
         # Workers that exit abnormally don't deliver their output; skip them instead of crashing the whole controller.
         workeroutput = getattr(node, "workeroutput", None)
         if workeroutput is None:
+            self.has_lost_worker = True
             return
+        if workeroutput["exitstatus"] == pytest.ExitCode.INTERRUPTED:
+            self.is_aborted = True
+        if workeroutput.get("shouldfail"):
+            self.is_limit_reached = True
         node.config.stash.setdefault(_WORKER_AFTER_RUN_FAILURES_KEY, []).extend(
             workeroutput.get(SCHEMATHESIS_AFTER_RUN_FAILURES_KEY, [])
         )
 
+    def _is_completed(self, session: pytest.Session, exitstatus: int) -> bool:
+        if self.is_aborted or self.has_lost_worker:
+            return False
+        if exitstatus == pytest.ExitCode.INTERRUPTED:
+            # The controller also exits this way at a limit such as `--maxfail`.
+            return self.is_limit_reached or bool(session.shouldfail)
+        return is_completed(exitstatus)
+
     def pytest_sessionfinish(self, session: pytest.Session, exitstatus: int) -> None:
+        completed = self._is_completed(session, exitstatus)
         multi = len(self.spools) > 1
         with self.spool_files:
             for schema_id, (writer_config, spool) in self.spools.items():
@@ -469,8 +500,7 @@ class XdistReportingPlugin:
                         )
                         _replay_allure_calls(writers, record.get("allure_calls", []))
                 finally:
-                    for writer in writers:
-                        writer.close()
+                    close_writers(writers, completed=completed)
 
 
 def _outcome_from_record(record: dict) -> PytestReportOutcome | None:

@@ -181,6 +181,22 @@ def write_to_writers(
             writer.write(recorder, elapsed_sec, tags=tags, status=status, message=message)
 
 
+def is_completed(exitstatus: int) -> bool:
+    """Whether the session ran to its end or to a limit such as `--maxfail`, with or without failures."""
+    return exitstatus in (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED)
+
+
+def close_writers(writers: list[ReportWriter], *, completed: bool) -> None:
+    from schemathesis.reporting.gitlab import GitLabReportWriter
+
+    for writer in writers:
+        # The other formats have no place for the state of the whole session.
+        if isinstance(writer, GitLabReportWriter):
+            writer.close(completed=completed)
+        else:
+            writer.close()
+
+
 class PytestReportDispatcher:
     """Records the calls each parametrized test makes into one `ScenarioRecorder` per test.
 

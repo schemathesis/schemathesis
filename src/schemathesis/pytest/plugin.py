@@ -61,6 +61,8 @@ from schemathesis.pytest.control_flow import FailuresWinOverSkips, fail_on_no_ma
 from schemathesis.pytest.reporting import (
     PYTEST_FORMATS,
     PytestReportOutcome,
+    close_writers,
+    is_completed,
     open_writers,
     write_report_locations,
     write_to_writers,
@@ -852,8 +854,7 @@ def _teardown_operation_reporting(item: SchemathesisFunction, label: str) -> Non
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     for dispatcher, writers in session.config.stash.get(_CASSETTE_KEY, {}).values():
         dispatcher.unregister()
-        for writer in writers:
-            writer.close()
+        close_writers(writers, completed=is_completed(exitstatus))
     _run_after_run_checks(session)
 
 
