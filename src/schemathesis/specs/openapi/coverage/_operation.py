@@ -802,6 +802,7 @@ def _coverage_context(
     is_required: bool,
     media_type: tuple[str, str] | None = None,
 ) -> CoverageContext:
+    is_xml = media_type is not None and media_types.is_xml_parts(media_type)
     return CoverageContext(
         session=run.session,
         root_schema=schema,
@@ -809,10 +810,12 @@ def _coverage_context(
         media_type=media_type,
         generation_modes=generation_modes,
         is_required=is_required,
-        custom_formats=run.custom_formats,
+        custom_formats=_build_custom_formats(run.generation_config, GenerationMode.POSITIVE, is_xml=True)
+        if is_xml
+        else run.custom_formats,
         validator_cls=run.validator_cls,
         update_pattern=run.update_pattern,
-        alphabet=alphabet_for(location, run.generation_config),
+        alphabet=alphabet_for(location, run.generation_config, is_xml=is_xml),
         allow_extra_parameters=run.generation_config.allow_extra_parameters,
     )
 

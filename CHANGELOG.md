@@ -12,6 +12,7 @@
 - Error feedback ignoring Jackson errors from APIs that expect dates like `31-12-2026`.
 - Single-line GraphQL definitions in files like `schema.txt` or `schema.yaml` rejected as invalid Open API.
 - Booleans sent as `True` and missing `null` values in undeclared `application/x-www-form-urlencoded` bodies.
+- False positive `positive_data_acceptance` and `negative_data_rejection` for XML strings with control characters or line breaks.
 - Aborted runs, errors and missing test cases on schemas containing lone Unicode surrogates.
 - Error feedback ignoring plain-text Jackson errors and `date-time` fields that refuse a time zone.
 - Misleading GraphQL error for malformed YAML and JSON schema files.

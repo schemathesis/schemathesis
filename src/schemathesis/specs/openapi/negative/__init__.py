@@ -24,7 +24,7 @@ from schemathesis.core.jsonschema import (
     resolve_bundled_root,
 )
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, as_object_schema
-from schemathesis.core.media_types import is_json, is_json_sequence
+from schemathesis.core.media_types import is_json, is_json_sequence, is_xml_lenient
 from schemathesis.core.mutations import MutationMetadata, OperatorKind
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import deepclone, query_value_as_sent, to_wire_string, to_wire_text
@@ -438,7 +438,7 @@ def negative_schema(
         )
 
     # Header names and values follow the same character rules for every caller.
-    alphabet = alphabet_for(location, generation_config)
+    alphabet = alphabet_for(location, generation_config, is_xml=is_xml_lenient(media_type))
     if location.is_in_header:
         custom_formats = {name: strategy for name, strategy in custom_formats.items() if name != HEADER_FORMAT}
 

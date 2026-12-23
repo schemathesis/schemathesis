@@ -5,6 +5,8 @@ import uuid
 from dataclasses import dataclass
 from unittest.mock import ANY
 from urllib.parse import unquote
+from xml.etree import ElementTree
+from xml.sax.saxutils import escape
 
 import jsonschema_rs
 import pytest
@@ -5992,6 +5994,29 @@ def test_xml_positive_string_lengths(ctx, name_schema, lengths):
         media_type="application/xml",
     )
     assert [len(case.body["name"]) for case in iter_cases(operation, GenerationMode.POSITIVE)] == lengths
+
+
+@pytest.mark.parametrize("mode", ALL_MODES, ids=["positive", "negative"])
+@pytest.mark.parametrize(
+    "items",
+    [
+        {"type": "string", "pattern": "^[\\x00-\\x1f]{1,2}$"},
+        {"type": "string", "format": "regex"},
+    ],
+    ids=["pattern", "format"],
+)
+def test_xml_body_has_no_forbidden_characters(ctx, items, mode):
+    operation = body_operation(
+        ctx,
+        {"type": "array", "items": items, "minItems": 10, "uniqueItems": True},
+        media_type="application/xml",
+        version="3.1.0",
+    )
+    for case in iter_cases(operation, mode):
+        if isinstance(case.body, list):
+            for item in case.body:
+                # XML parsers reject documents with forbidden characters
+                ElementTree.fromstring(f"<a>{escape(str(item))}</a>")
 
 
 def test_xml_optional_ref_object_property_populated_in_positive_cases(ctx):

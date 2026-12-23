@@ -2,12 +2,14 @@ import json
 from email.parser import BytesParser
 from email.policy import HTTP
 from pathlib import Path
+from xml.etree import ElementTree
+from xml.sax.saxutils import escape
 
 import jsonschema_rs
 import pytest
 import yaml
 from flask import jsonify, request
-from hypothesis import assume
+from hypothesis import Phase, assume
 from hypothesis import strategies as st
 
 import schemathesis
@@ -343,6 +345,80 @@ def test_event_stream_body_generation(ctx, version, media_type_object, expected)
     def test(case):
         assert validator.is_valid(case.body), f"Invalid body: {case.body!r}"
         assert _parse_sse_events(REQUESTS_TRANSPORT.serialize_case(case)["data"]) == case.body
+
+
+def iter_strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for name, item in value.items():
+            yield name
+            yield from iter_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from iter_strings(item)
+
+
+@pytest.mark.parametrize("mode", list(GenerationMode), ids=["positive", "negative"])
+@pytest.mark.parametrize(
+    ("media_type", "schema"),
+    [
+        ("application/xml", {"type": "object", "additionalProperties": {"type": "string"}}),
+        ("text/xml", {"type": "object", "properties": {"a": {"maxLength": 5}}, "required": ["a"]}),
+        (
+            "application/soap+xml; charset=utf-8",
+            {
+                "type": "object",
+                "properties": {"a": {"type": "string", "pattern": "^[^a-z]{2,4}$"}},
+                "patternProperties": {"^[^a-z]$": {"type": "string"}},
+                "required": ["a"],
+            },
+        ),
+        (
+            "application/xml",
+            {
+                "type": "object",
+                "properties": {name: {"type": "string", "format": name} for name in ("regex", "json-pointer")},
+                "required": ["regex", "json-pointer"],
+            },
+        ),
+    ],
+    ids=["extra-properties", "length", "patterns", "formats"],
+)
+def test_xml_body_has_no_forbidden_characters(ctx, media_type, schema, mode):
+    # The writer cannot send these characters, so the server would read a different string
+    operation = ctx.openapi.load_operation(
+        "POST /items", {"requestBody": ctx.openapi.request_body(schema, media_type=media_type)}, version="3.1.0"
+    )
+
+    # Forbidden characters are a small part of the alphabet
+    @run_given(operation.as_strategy(generation_mode=mode), max_examples=200, seed=1, phases=[Phase.generate])
+    def test(case):
+        for text in iter_strings(case.body):
+            # XML parsers reject documents with forbidden characters
+            ElementTree.fromstring(f"<a>{escape(text)}</a>")
+
+
+def test_xml_restriction_does_not_reach_json_body_with_same_schema(ctx):
+    schema = {
+        "type": "object",
+        "properties": {"a": {"type": "string", "pattern": "^[\\x00-\\x1f]$"}},
+        "required": ["a"],
+        "additionalProperties": False,
+    }
+    operation = ctx.openapi.load_operation(
+        "POST /items",
+        {"requestBody": {"content": {name: {"schema": schema} for name in ("application/xml", "application/json")}}},
+    )
+    generated = {"application/xml": set(), "application/json": set()}
+
+    @run_given(operation.as_strategy(generation_mode=GenerationMode.POSITIVE), max_examples=200, seed=1)
+    def test(case):
+        if case.body is not NOT_SET:
+            generated[case.media_type].add(case.body["a"])
+
+    assert generated["application/xml"] == {"\t", "\n", "\r"}
+    assert generated["application/json"] > {"\t", "\n", "\r"}
 
 
 @pytest.mark.parametrize(

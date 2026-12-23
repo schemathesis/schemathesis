@@ -50,7 +50,6 @@ from schemathesis.generation.dictionaries import (
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.hypothesis import custom_formats_cache, uniform_randoms
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY, build
-from schemathesis.generation.jsonschema.context import Alphabet
 from schemathesis.generation.meta import (
     CaseMetadata,
     ComponentInfo,
@@ -1121,24 +1120,32 @@ def jsonify_query_parameters(value: dict[str, Any], optional: frozenset[str]) ->
 
 
 def _custom_formats_cache_key(
-    generation_config: GenerationConfig, mode: GenerationMode
-) -> tuple[str | None, bool, str | None, GenerationMode]:
+    generation_config: GenerationConfig, mode: GenerationMode, *, is_xml: bool = False
+) -> tuple[str | None, bool, str | None, GenerationMode, bool]:
     # Keyed by the settings the strategies depend on, so an updated or different config never reuses another's entry.
-    return (generation_config.exclude_header_characters, generation_config.allow_x00, generation_config.codec, mode)
+    return (
+        generation_config.exclude_header_characters,
+        generation_config.allow_x00,
+        generation_config.codec,
+        mode,
+        is_xml,
+    )
 
 
-def _build_custom_formats(generation_config: GenerationConfig, mode: GenerationMode) -> dict[str, st.SearchStrategy]:
-    cache_key = _custom_formats_cache_key(generation_config, mode)
+def _build_custom_formats(
+    generation_config: GenerationConfig, mode: GenerationMode, *, is_xml: bool = False
+) -> dict[str, st.SearchStrategy]:
+    cache_key = _custom_formats_cache_key(generation_config, mode, is_xml=is_xml)
     cached = custom_formats_cache.get(cache_key)
     if cached is not MISSING:
         return cached
-    custom_formats = _build_custom_formats_uncached(generation_config, mode)
+    custom_formats = _build_custom_formats_uncached(generation_config, mode, is_xml=is_xml)
     custom_formats_cache[cache_key] = custom_formats
     return custom_formats
 
 
 def _build_custom_formats_uncached(
-    generation_config: GenerationConfig, mode: GenerationMode
+    generation_config: GenerationConfig, mode: GenerationMode, *, is_xml: bool
 ) -> dict[str, st.SearchStrategy]:
     custom_formats = {**get_default_format_strategies(), **STRING_FORMATS}
     header_values_kwargs: dict[str, Any] = {}
@@ -1173,7 +1180,7 @@ def _build_custom_formats_uncached(
     custom_formats["_bearer_auth"] = custom_formats[HEADER_FORMAT].map("Bearer {}".format)
     custom_formats.update(get_header_format_strategies(mode, custom_formats[HEADER_FORMAT]))
     # Pinned to the character set in use, since this map goes to callers that cannot pass one.
-    alphabet = Alphabet(allow_x00=generation_config.allow_x00, codec=generation_config.codec).as_strategy()
+    alphabet = alphabet_for(None, generation_config, is_xml=is_xml).as_strategy()
     for name, make_strategy in get_alphabet_format_strategies().items():
         custom_formats[name] = make_strategy(alphabet)
     return custom_formats
@@ -1308,14 +1315,15 @@ def _canonical_strategy(
 ) -> st.SearchStrategy[JsonValue]:
     """Strategy for a fully modeled document; raises `UnsupportedSchema` when the schema is not one."""
     # Header rules are about characters, so they become the alphabet; length and pattern keywords keep working.
-    alphabet = alphabet_for(location, generation_config)
+    is_xml = media_types.is_xml_lenient(media_type)
+    alphabet = alphabet_for(location, generation_config, is_xml=is_xml)
     if media_types.is_multipart(media_type):
         # Part names are quoted strings where servers disagree on whether `\` escapes, so no encoding of it survives.
         alphabet = replace(alphabet, exclude_name_characters="\\")
     if location is not None and location.is_in_header:
         formats = _build_header_formats(generation_config, GenerationMode.POSITIVE)
     else:
-        formats = _build_custom_formats(generation_config, GenerationMode.POSITIVE)
+        formats = _build_custom_formats(generation_config, GenerationMode.POSITIVE, is_xml=is_xml)
     return build(
         schema,
         draft=CANONICALIZE_DRAFT_BY_VALIDATOR[validator_cls],
@@ -1363,7 +1371,9 @@ def make_negative_strategy(
     target_descriptors: tuple | None = None,
     parameters: Sequence[OpenApiParameter] = (),
 ) -> st.SearchStrategy:
-    custom_formats = _build_custom_formats(generation_config, GenerationMode.NEGATIVE)
+    custom_formats = _build_custom_formats(
+        generation_config, GenerationMode.NEGATIVE, is_xml=media_types.is_xml_lenient(media_type)
+    )
     return st.deferred(
         lambda: negative_schema(
             schema,
