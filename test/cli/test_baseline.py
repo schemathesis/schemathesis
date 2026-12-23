@@ -303,11 +303,16 @@ def test_baseline_pointing_at_a_directory_is_a_usage_error(ctx, cli, tmp_path, s
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="chmod doesn't work the same way on Windows")
-def test_unreadable_baseline_is_a_usage_error(ctx, cli, tmp_path, snapshot_cli):
-    write_baseline(tmp_path, SERVER_ERROR)
-    (tmp_path / BASELINE).chmod(0)
-
-    assert run(cli, ctx.openapi.apps.failure(), config=WITH_BASELINE) == snapshot_cli
+@pytest.mark.parametrize("locked", [f"private/{BASELINE}", "private"], ids=["unreadable", "inaccessible"])
+def test_unreadable_baseline_is_a_usage_error(ctx, cli, tmp_path, snapshot_cli, locked):
+    private = tmp_path / "private"
+    private.mkdir()
+    write_baseline(private, SERVER_ERROR)
+    (tmp_path / locked).chmod(0)
+    try:
+        assert run(cli, ctx.openapi.apps.failure(), config={"baseline": f"private/{BASELINE}"}) == snapshot_cli
+    finally:
+        (tmp_path / locked).chmod(0o755)
 
 
 def test_baseline_under_a_file_is_reported(ctx, cli, tmp_path, snapshot_cli):

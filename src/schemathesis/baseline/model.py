@@ -7,6 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from schemathesis.core.fs import path_exists
 from schemathesis.core.version import SCHEMATHESIS_VERSION
 
 if TYPE_CHECKING:
@@ -94,7 +95,7 @@ class Baseline:
 
     @classmethod
     def load(cls, path: Path) -> Baseline:
-        if not path.exists():
+        if not path_exists(path):
             return cls(entries=[])
         raw = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):

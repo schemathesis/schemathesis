@@ -34,6 +34,7 @@
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
 - Runtime error on response examples containing lone Unicode surrogates.
 - Runtime error on response schemas with lone surrogates in `enum` or `const`.
+- Traceback or misleading output for baseline, WFC auth and `st replay` paths in inaccessible directories.
 - Internal error or incomplete crash files when hooks set `case.query` to a string or pairs.
 - Missing `missing_deserializer` warning for XML responses that go unvalidated.
 - Error feedback ignoring bounds that spell out zero, like `must be greater than zero`.

@@ -4,6 +4,7 @@ import contextlib
 import io
 import itertools
 import json
+import platform
 import re
 from dataclasses import replace
 from pathlib import Path
@@ -2065,6 +2066,29 @@ def test_replay_without_crashes_reports_none_found(cli, tmp_path, snapshot_cli, 
 
 def test_replay_nonexistent_path_errors(cli, tmp_path, snapshot_cli):
     assert cli.main("replay", str(tmp_path / "missing.json")) == snapshot_cli
+
+
+@pytest.mark.skipif(platform.system() == "Windows", reason="chmod doesn't work the same way on Windows")
+@pytest.mark.parametrize(
+    ("args", "locked", "mode"),
+    [
+        (["cache/crashes/api/crash.json"], "cache/crashes", 0o000),
+        (["cache/crashes"], "cache/crashes", 0o444),
+        (["cache/crashes"], "cache/crashes/api", 0o000),
+        (["Ab1Cd2"], "cache", 0o000),
+        ([], "cache", 0o000),
+    ],
+    ids=["file", "directory-entries", "subdirectory", "case-id", "configured-cache"],
+)
+def test_replay_path_without_access(cli, tmp_path, snapshot_cli, args, locked, mode):
+    directory = tmp_path / "cache" / "crashes" / "api"
+    directory.mkdir(parents=True)
+    (directory / "crash.json").write_text("{}")
+    (tmp_path / locked).chmod(mode)
+    try:
+        assert cli.main("replay", *args, config={"cache": {"directory": "cache"}}) == snapshot_cli
+    finally:
+        (tmp_path / locked).chmod(0o755)
 
 
 def test_replay_without_manifest_needs_schema_location(cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli):
