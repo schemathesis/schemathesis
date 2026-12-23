@@ -451,11 +451,11 @@ def _serialize_swagger2(definitions: DefinitionList) -> Generator[Callable | Non
             yield to_string(name)
         if type_ in ("array", "object"):
             outer = COLLECTION_FORMAT_DELIMITERS.get(collection_format)
-            if outer is None:
-                continue
             inner = inner_array_separator(definition)
-            if inner is not None:
+            if inner is not None and (outer is not None or location == "formData"):
                 yield delimited_nested(name, outer=outer, inner=inner)
+            elif outer is None:
+                continue
             elif location in ("query", "path"):
                 yield delimited_encoded(name, delimiter=outer)
             else:
@@ -543,9 +543,11 @@ def inner_array_text(value: object, separator: str) -> str:
 
 
 @conversion
-def delimited_nested(item: Generated, name: str, *, outer: str, inner: str) -> None:
+def delimited_nested(item: Generated, name: str, *, outer: str | None, inner: str) -> None:
+    """Join each inner array, then the resulting texts; without `outer` they stay separate values."""
     raw = item[name] if item[name] is not None else ()
-    item[name] = outer.join(inner_array_text(element, inner) for element in force_iterable(raw))
+    texts = [inner_array_text(element, inner) for element in force_iterable(raw)]
+    item[name] = texts if outer is None else outer.join(texts)
 
 
 @conversion

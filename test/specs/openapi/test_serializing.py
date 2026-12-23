@@ -5,7 +5,7 @@ from urllib.parse import unquote, urlsplit
 
 import pytest
 import requests
-from flask import request
+from flask import jsonify, request
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
@@ -529,6 +529,67 @@ def test_query_serialization_nested_swagger2(ctx, outer_format, inner_format, ex
         version="2.0",
     )
     assert_generates(ctx, raw_schema, (expected,), "query")
+
+
+INTEGER_FORM_ARRAY = {"name": "ids", "in": "formData", "type": "array", "items": {"type": "integer"}}
+NESTED_FORM_ARRAY = {**INTEGER_FORM_ARRAY, "items": {"type": "array", "items": {"type": "integer"}}}
+
+
+@pytest.mark.parametrize("transport", ["wsgi", "http"])
+@pytest.mark.parametrize("media_type", ["application/x-www-form-urlencoded", "multipart/form-data"])
+@pytest.mark.parametrize(
+    ("parameter", "value", "expected"),
+    [
+        (INTEGER_FORM_ARRAY, [1, 2], ["1,2"]),
+        ({**INTEGER_FORM_ARRAY, "collectionFormat": "csv"}, [1, 2], ["1,2"]),
+        ({**INTEGER_FORM_ARRAY, "collectionFormat": "ssv"}, [1, 2], ["1 2"]),
+        ({**INTEGER_FORM_ARRAY, "collectionFormat": "tsv"}, [1, 2], ["1\t2"]),
+        ({**INTEGER_FORM_ARRAY, "collectionFormat": "pipes"}, [1, 2], ["1|2"]),
+        ({**INTEGER_FORM_ARRAY, "collectionFormat": "multi"}, [1, 2], ["1", "2"]),
+        ({**NESTED_FORM_ARRAY, "collectionFormat": "pipes"}, [[1, 2], [3]], ["1,2|3"]),
+        ({**NESTED_FORM_ARRAY, "collectionFormat": "multi"}, [[1, 2], [3]], ["1,2", "3"]),
+        ({**INTEGER_FORM_ARRAY, "allowEmptyValue": True}, [1, 2], ["1,2"]),
+        ({**INTEGER_FORM_ARRAY, "allowEmptyValue": True}, "", [""]),
+        ({**INTEGER_FORM_ARRAY, "items": {"type": "string", "format": "binary"}}, [b"x", b"y"], ["x", "y"]),
+        ({**INTEGER_FORM_ARRAY, "items": {"type": "file"}}, [b"x", b"y"], ["x", "y"]),
+        (INTEGER_FORM_ARRAY, [None, True, {"a": 1}], ['null,true,{"a": 1}']),
+        (INTEGER_FORM_ARRAY, {"a": 1}, ['{"a": 1}']),
+        (INTEGER_FORM_ARRAY, None, [""]),
+    ],
+    ids=[
+        "default",
+        "csv",
+        "ssv",
+        "tsv",
+        "pipes",
+        "multi",
+        "nested-pipes",
+        "nested-multi",
+        "allow-empty-value",
+        "allow-empty-value-blank",
+        "binary-items",
+        "file-items",
+        "non-integer-items",
+        "object",
+        "null",
+    ],
+)
+def test_form_array_follows_collection_format_swagger2(ctx, transport, media_type, parameter, value, expected):
+    app = ctx.openapi.make_flask_app(
+        {"/upload": {"post": {"consumes": [media_type], "parameters": [parameter]}}}, version="2.0"
+    )
+
+    @app.route("/api/upload", methods=["POST"])
+    def upload():
+        return jsonify(request.form.getlist("ids"))
+
+    if transport == "wsgi":
+        schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+    else:
+        schema = ctx.openapi.load_app_schema(app)
+    case = schema["/upload"]["POST"].Case(body={"ids": value}, media_type=media_type)
+    assert case.call().json() == expected
+    assert case.body == {"ids": value}
 
 
 @pytest.mark.parametrize(("item", "expected"), [({}, {}), ({"key": 1}, {"key": "TEST"})])
@@ -1063,6 +1124,24 @@ def test_delimited_query_items_use_json_wire_form(ctx, parameter, version, expec
     assert fuzzing_rendered(operation, prepared_query_string) == {expected}
     assert examples_rendered(operation, prepared_query_string) == {expected}
     assert coverage_rendered(operation, prepared_query_string) == {expected}
+
+
+@pytest.mark.hypothesis_nested
+def test_delimited_form_items_use_json_wire_form(ctx):
+    parameter = {**swagger2_delimited_parameter("pipes"), "in": "formData", "example": _WIRE_FORM_ARRAY}
+    operation = ctx.openapi.load_operation(
+        "POST /teapot",
+        {"consumes": ["application/x-www-form-urlencoded"], "parameters": [parameter]},
+        version="2.0",
+    )
+
+    def sent_body(case):
+        return requests.Request(**case.as_transport_kwargs(base_url="http://127.0.0.1:1")).prepare().body
+
+    expected = {"color=null%7Ctrue%7Cfalse%7C1%7C1.5%7Cx"}
+    assert fuzzing_rendered(operation, sent_body) == expected
+    assert examples_rendered(operation, sent_body) == expected
+    assert coverage_rendered(operation, sent_body) == expected
 
 
 @pytest.mark.parametrize(

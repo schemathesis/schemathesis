@@ -4331,6 +4331,125 @@ def test_negative_data_rejection_splits_path_array_by_collection_format(
     _assert_rejection(case, response_factory.requests(), reported=reported)
 
 
+INTEGERS = {"type": "array", "items": {"type": "integer"}}
+STRINGS = {"type": "array", "items": {"type": "string"}}
+NESTED_INTEGERS = {"type": "array", "items": INTEGERS}
+
+
+def _call_with_form_array(ctx, media_type, definition, body, mode, status_code):
+    parameters = [
+        {"name": "ids", "in": "formData", "required": True, **definition},
+        {"name": "kind", "in": "formData", "type": "integer"},
+    ]
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"post": {"consumes": [media_type], "parameters": parameters}}}, version="2.0"
+    )
+
+    @app.route("/api/items", methods=["POST"])
+    def items():
+        return "", status_code
+
+    operation = ctx.openapi.load_app_schema(app)["/items"]["POST"]
+    case = operation.Case(
+        _meta=build_metadata(body=mode, generation_modes=[mode]),
+        body=body,
+        media_type=media_type,
+    )
+    return case, case.call()
+
+
+@pytest.mark.parametrize("media_type", [MULTIPART, URLENCODED])
+@pytest.mark.parametrize(
+    ("definition", "body", "reported"),
+    [
+        (INTEGERS, {"ids": 0}, False),
+        ({**INTEGERS, "maxItems": 2}, {"ids": [1, 2, 3]}, True),
+        (INTEGERS, {"ids": ["a"]}, True),
+        (INTEGERS, {"ids": [None]}, True),
+        (INTEGERS, {"ids": None}, False),
+        ({**INTEGERS, "minItems": 1}, {"ids": None}, True),
+        ({**INTEGERS, "collectionFormat": "pipes"}, {"ids": "1|2"}, False),
+        ({**INTEGERS, "collectionFormat": "pipes"}, {"ids": "1,2"}, True),
+        ({**INTEGERS, "collectionFormat": "multi"}, {"ids": 0}, False),
+        ({**INTEGERS, "collectionFormat": "multi", "maxItems": 2}, {"ids": [1, 2, 3]}, True),
+        ({**STRINGS, "minItems": 2}, {"ids": ["a,b"]}, False),
+        (NESTED_INTEGERS, {"ids": [0]}, False),
+        ({**NESTED_INTEGERS, "collectionFormat": "pipes"}, {"ids": [0, [1, 2]]}, False),
+        ({**NESTED_INTEGERS, "collectionFormat": "pipes", "maxItems": 1}, {"ids": [[1], [2]]}, True),
+        ({**NESTED_INTEGERS, "collectionFormat": "multi"}, {"ids": [0, 1]}, False),
+        ({**NESTED_INTEGERS, "collectionFormat": "multi"}, {"ids": [["a"]]}, True),
+        ({**NESTED_INTEGERS, "collectionFormat": "multi"}, {"ids": None}, True),
+        ({**INTEGERS, "allowEmptyValue": True}, {"ids": 0}, False),
+        ({**INTEGERS, "allowEmptyValue": True}, {"ids": ["a"]}, True),
+        (INTEGERS, {"ids": 0, "kind": "a"}, True),
+        (INTEGERS, {"ids": 0, "unknown": 1}, True),
+        (INTEGERS, {"kind": 1}, True),
+        (INTEGERS, [], True),
+    ],
+    ids=[
+        "scalar",
+        "too-many-items",
+        "invalid-item",
+        "null-item",
+        "null",
+        "null-with-min-items",
+        "pipes-text",
+        "pipes-other-separator",
+        "multi-scalar",
+        "multi-too-many-items",
+        "separator-in-item",
+        "nested-scalar",
+        "nested-pipes-scalar",
+        "nested-pipes-too-many-items",
+        "nested-multi-scalars",
+        "nested-multi-invalid-item",
+        "nested-multi-null",
+        "allow-empty-value-scalar",
+        "allow-empty-value-invalid-item",
+        "other-field-invalid",
+        "unknown-field",
+        "array-omitted",
+        "non-object",
+    ],
+)
+def test_negative_data_rejection_splits_form_array_by_collection_format(ctx, media_type, definition, body, reported):
+    case, response = _call_with_form_array(ctx, media_type, definition, body, GenerationMode.NEGATIVE, 200)
+    _assert_rejection(case, response, reported=reported)
+
+
+@pytest.mark.parametrize("media_type", [MULTIPART, URLENCODED])
+@pytest.mark.parametrize(
+    ("definition", "value", "reported"),
+    [
+        (INTEGERS, [1, 2], True),
+        ({**STRINGS, "maxItems": 2}, ["a,b", "c"], False),
+        ({**STRINGS, "maxItems": 2}, ["a", "c"], True),
+        ({**STRINGS, "maxItems": 2, "collectionFormat": "pipes"}, ["a,b", "c"], True),
+        ({**STRINGS, "maxItems": 2, "collectionFormat": "multi"}, ["a,b", "c"], True),
+        ({**NESTED_INTEGERS, "collectionFormat": "pipes"}, [[1, 2], [3]], True),
+        ({**INTEGERS, "allowEmptyValue": True}, "", True),
+        ({"type": "array", "items": {"type": "string", "pattern": "["}}, ["a,b"], True),
+    ],
+    ids=[
+        "integers",
+        "separator-in-item",
+        "separator-not-in-item",
+        "other-separator-in-item",
+        "multi-separator-in-item",
+        "nested",
+        "allow-empty-value-blank",
+        "schema-without-validator",
+    ],
+)
+def test_positive_data_acceptance_skips_form_array_misread_by_splitting(ctx, media_type, definition, value, reported):
+    case, response = _call_with_form_array(ctx, media_type, definition, {"ids": value}, GenerationMode.POSITIVE, 400)
+    if reported:
+        with pytest.raises(RejectedPositiveData):
+            positive_data_acceptance(check_context(), response, case)
+    else:
+        assert positive_data_acceptance(check_context(), response, case) is None
+
+
 @pytest.mark.parametrize(
     ("style", "path_parameters", "reported"),
     [

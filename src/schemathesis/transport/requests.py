@@ -658,7 +658,8 @@ def _collect_encoded_fields(ctx: SerializationContext, properties: Mapping[str, 
         if content_type is not None:
             result[name] = content_type
     for name, prop in properties.items():
-        if name in result or not isinstance(prop, dict):
+        # Swagger 2.0 arrays are joined into plain text.
+        if name in result or name in body.form_arrays or not isinstance(prop, dict):
             continue
         # Default nested-object / array form-parts to JSON so the wire payload is parsable.
         if _part_declares(prop, _declares_structure):

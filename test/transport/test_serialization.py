@@ -2268,7 +2268,7 @@ def test_multipart_optional_binary_property_keeps_filename(ctx, property_schema,
             },
             {"description": "hello", "tags": ["a", "b"], "upload": b"x", "unknown": "seen"},
             {
-                "form": {"description": ["hello"], "tags": ["a", "b"], "unknown": ["seen"]},
+                "form": {"description": ["hello"], "tags": ["a,b"], "unknown": ["seen"]},
                 "files": {"upload": ["upload"]},
             },
         ),

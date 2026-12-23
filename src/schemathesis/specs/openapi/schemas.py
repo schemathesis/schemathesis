@@ -832,9 +832,13 @@ class OpenApiSchema(BaseSchema):
     @override
     def prepare_request_body(self, case: Case) -> Body:
         body = case.body
-        if not isinstance(body, dict) or case.media_type is None or not media_types.is_form_urlencoded(case.media_type):
+        if not isinstance(body, dict) or case.media_type is None or not media_types.is_form(case.media_type):
             return body
         alternative = case.operation.get_body_for_media_type(case.media_type)
+        if alternative is not None:
+            body = alternative.serialize_form_arrays(body)
+        if not media_types.is_form_urlencoded(case.media_type):
+            return body
         if alternative is None:
             return jsonify_python_specific_types(body)
         # Each property is serialized like a query parameter, following the media type's `encoding`

@@ -143,7 +143,7 @@ def sent_text_is_valid(text: str, is_valid: Callable[[object], bool], expected_t
 
 
 _QUERY_ARRAY_SEPARATORS = {"form": ",", "pipeDelimited": "|", "spaceDelimited": " "}
-_SPLIT_LOCATIONS = (ParameterLocation.QUERY, ParameterLocation.PATH, ParameterLocation.HEADER)
+_SPLIT_LOCATIONS = (ParameterLocation.QUERY, ParameterLocation.PATH, ParameterLocation.HEADER, ParameterLocation.BODY)
 
 
 def array_separator(definition: JsonSchemaObject, location: ParameterLocation) -> str | None:
