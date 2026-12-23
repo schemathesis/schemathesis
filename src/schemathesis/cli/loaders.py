@@ -1,4 +1,4 @@
-"""Automatic detection and loading of OpenAPI, GraphQL and gRPC schemas."""
+"""Automatic detection and loading of OpenAPI, GraphQL, gRPC and SOAP schemas."""
 
 from __future__ import annotations
 
@@ -8,13 +8,16 @@ import os
 import re
 import sys
 import warnings
+from codecs import BOM_UTF8
 from collections.abc import Callable, Iterable
+from contextlib import suppress
 from json import JSONDecodeError
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qsl
 
 import click
 
-from schemathesis import auths, graphql, grpc, openapi
+from schemathesis import auths, graphql, grpc, openapi, soap
 from schemathesis.cli.constants import MISSING_BASE_URL_MESSAGE
 from schemathesis.cli.events import LoadingFinished, LoadingStarted
 from schemathesis.cli.ext.fs import describe_path_error
@@ -32,7 +35,7 @@ from schemathesis.core.errors import (
 )
 from schemathesis.core.fs import file_exists
 from schemathesis.engine.events import EventGenerator, FatalError, Interrupted
-from schemathesis.grpc.loaders import BUILD_HINT, require_extra
+from schemathesis.grpc.loaders import BUILD_HINT
 from schemathesis.wfc.errors import WFCError
 
 if TYPE_CHECKING:
@@ -62,6 +65,11 @@ _REPORT_FEATURES: tuple[tuple[SpecificationFeature, tuple[ReportFormat, ...], st
     ),
     (SpecificationFeature.WFC_REPORTS, (ReportFormat.WFC,), WFC_REPORT_MESSAGE),
 )
+# Query parameters SOAP servers publish their WSDL under.
+WSDL_PARAMETERS = ("wsdl", "singlewsdl")
+WSDL_NAMESPACE_MARKER = b"http://schemas.xmlsoap.org/wsdl/"
+# How much of a file is read to tell whether it is a WSDL document.
+WSDL_DETECTION_SIZE = 4096
 GRPC_DESCRIPTOR_SET_EXTENSIONS = (".binpb", ".pb", ".protoset")
 TEXT_SCHEMA_EXTENSIONS = (".json", ".yaml", ".yml")
 # The version key of an Open API document. An indented one without quotes could be a GraphQL field.
@@ -78,7 +86,10 @@ def into_event_stream(
 ) -> EventGenerator:
     validate_tls_verify(config.tls_verify)
     # Checked before any report handler creates its file.
-    if is_grpc_location(location):
+    modules = _candidate_modules(location)
+    if modules == (soap,):
+        _require_extra(soap.loaders.require_extra)
+    elif modules == (grpc,):
         if config.app is not None:
             raise click.UsageError(GRPC_APP_MESSAGE)
         _refuse_unsupported_reports(config, Specification.grpc(version=""))
@@ -89,13 +100,17 @@ def into_event_stream(
             for provider in auths.GLOBAL_AUTH_STORAGE.providers
         ):
             raise click.UsageError(GRPC_REQUESTS_AUTH_MESSAGE)
-        try:
-            require_extra()
-        except ImportError as exc:
-            raise click.ClickException(str(exc)) from None
+        _require_extra(grpc.loaders.require_extra)
     if location.endswith(".proto") and file_exists(location):
         raise click.UsageError(PROTO_FILE_MESSAGE)
     return _event_stream(location=location, config=config, filter_set=filter_set, engine_callback=engine_callback)
+
+
+def _require_extra(check: Callable[[], None]) -> None:
+    try:
+        check()
+    except ImportError as exc:
+        raise click.ClickException(str(exc)) from None
 
 
 def _refuse_unsupported_reports(config: ProjectConfig, specification: Specification) -> None:
@@ -236,6 +251,9 @@ def _is_factory(app: object) -> bool:
 
 def _candidate_modules(location: str) -> tuple[ModuleType, ...]:
     """Loader modules to try for `location`, most likely first."""
+    if is_wsdl_location(location):
+        # Any server can have a query parameter with this name.
+        return (soap,) if _is_wsdl_path(location) or file_exists(location) else (soap, openapi)
     if is_grpc_location(location):
         return (grpc,)
     if is_openapi_file(location):
@@ -297,6 +315,12 @@ def _try_load_schema(
         warnings.simplefilter("ignore", InsecureRequestWarning)
         try:
             return _load_schema(location, config, first, app)
+        except ImportError as exc:
+            # The location only looks like it needs the missing package.
+            for module in rest:
+                with suppress(LoaderError):
+                    return _load_schema(location, config, module, app)
+            raise exc
         except LoaderError as exc:
             is_unrecognized_file = file_exists(location) and exc.kind in (
                 LoaderErrorKind.OPEN_API_INVALID_SCHEMA,
@@ -321,6 +345,8 @@ def _load_schema(location: str, config: ProjectConfig, module: Any, app: object 
         if file_exists(location):
             if module is graphql:
                 raise click.UsageError("A GraphQL `--app` needs the path it serves GraphQL at, e.g. `/graphql`")
+            if module is soap:
+                return soap.loaders._from_path(location, config=config._parent, app=app)
             return openapi.loaders._from_path(location, config=config._parent, app=app)
         from schemathesis.transport import is_asgi_app
 
@@ -357,6 +383,29 @@ def is_specific_exception(exc: Exception) -> bool:
 def is_probably_graphql(location: str) -> bool:
     """Detect whether it is likely that the given location is a GraphQL endpoint."""
     return location.endswith(("/graphql", "/graphql/", ".graphql", ".gql"))
+
+
+def is_wsdl_location(location: str) -> bool:
+    if file_exists(location):
+        if location.lower().endswith(".wsdl"):
+            return True
+        if location.lower().endswith(TEXT_SCHEMA_EXTENSIONS):
+            return False
+        try:
+            with open(location, "rb") as file:
+                head = file.read(WSDL_DETECTION_SIZE)
+        except OSError:
+            # Loading the schema reports why the file is unreadable.
+            return False
+        # Schemas in other formats can mention the namespace, but only XML starts with a tag.
+        return head.removeprefix(BOM_UTF8).lstrip().startswith(b"<") and WSDL_NAMESPACE_MARKER in head
+    return _is_wsdl_path(location) or any(
+        name.lower() in WSDL_PARAMETERS for name, _ in parse_qsl(location.partition("?")[2], keep_blank_values=True)
+    )
+
+
+def _is_wsdl_path(location: str) -> bool:
+    return location.partition("?")[0].lower().endswith(".wsdl")
 
 
 def is_grpc_location(location: str) -> bool:

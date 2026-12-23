@@ -348,11 +348,16 @@ def _missing_test_data_block(ctx: ExecutionContext) -> WarningBlock:
     """Operations nothing ever served, grouped by what would make them reachable."""
     missing = ctx.warnings.missing_test_data
     if _status_codes_are_uninformative(ctx):
+        assert ctx.specification is not None
+        if ctx.specification.supports_feature(SpecificationFeature.OPERATION_DICTIONARIES):
+            tip = "Provide argument values via a fuzz dictionary so queries can return data"
+        else:
+            tip = "Check the URL and credentials, or set values that exist on the server with a `map_body` hook"
         return list_block(
             "Missing test data",
             missing,
             " never returned data, preventing tests from reaching your API's core logic",
-            ["Provide argument values via a fuzz dictionary so queries can return data"],
+            [tip],
             short_suffix="never returned data",
             affects_verdict=True,
         )
@@ -418,7 +423,12 @@ def _low_valid_rate_block(ctx: ExecutionContext) -> WarningBlock:
                     )
                 )
     if _status_codes_are_uninformative(ctx):
-        tip = "Most requests came back with errors; provide argument values via a fuzz dictionary"
+        assert ctx.specification is not None
+        if ctx.specification.supports_feature(SpecificationFeature.OPERATION_DICTIONARIES):
+            advice = "provide argument values via a fuzz dictionary"
+        else:
+            advice = "set values that the server accepts with a `map_body` hook"
+        tip = f"Most requests came back with errors; {advice}"
     elif unreachable_dominates:
         assert ctx.specification is not None
         if ctx.specification.supports_feature(SpecificationFeature.OPERATION_DICTIONARIES):
@@ -479,7 +489,7 @@ def warning_blocks(ctx: ExecutionContext) -> list[WarningBlock]:
                 "Base URL may be missing a path",
                 warnings.base_url_mismatch,
                 " returned only 404 Not Found",
-                [f"The schema declares a base path; try `--url {warnings.base_url_suggestion}`"],
+                [f"The schema declares a base path; try `{warnings.base_url_suggestion}`"],
                 short_suffix="returned only 404 responses",
                 affects_verdict=True,
             )

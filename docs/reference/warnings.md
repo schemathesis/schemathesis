@@ -23,7 +23,7 @@ Warnings appear in your CLI output and don't stop test execution but indicate ar
 | `rate_limited` | Most interactions returned 429 Too Many Requests | Slow requests down with `--rate-limit` |
 | `dictionary_mismatch` | Most entries of a dictionary fail the schema of the parameter they are bound to | Fix the entries, or bind the dictionary to a matching parameter |
 | `timeout_units` | `request-timeout` or `max_response_time` is 1000 seconds or more | Give the value in seconds |
-| `unsupported_field` | A gRPC request message has a `google.protobuf.Any` field | Fill the field with a `map_body` hook |
+| `unsupported_field` | A gRPC or SOAP request message has an optional field Schemathesis does not generate | Fill the field with a `map_body` hook |
 | `not_served` | Every request to an operation got a response saying the server does not serve it | Point `--url` at the server that serves it, or exclude it |
 | `low_valid_rate` (opt-in) | An operation accepted only a small share of the requests sent to it | Provide real identifiers, or align the schema with the constraints the API enforces |
 
@@ -254,7 +254,7 @@ Unsupported fields: 1 operation sent requests without some fields
 💡 Fill these fields with a `map_body` hook, or `before_call` for coverage cases
 ```
 
-**Trigger**: A gRPC request message has a `google.protobuf.Any` field, directly or in a nested message. Schemathesis leaves the field out of every request. To send one, set it in a [`map_body`](../guides/extending.md) hook; the coverage phase skips `map_body`, so set it in a `before_call` hook there.
+**Trigger**: A gRPC request message has a `google.protobuf.Any` field, or a SOAP request message has an optional element or attribute of an unsupported type, directly or in a nested message. Schemathesis leaves the field out of every request. To send one, set it in a [`map_body`](../guides/extending.md) hook; the coverage phase skips `map_body`, so set it in a `before_call` hook there.
 
 ### `not_served`
 

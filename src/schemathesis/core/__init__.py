@@ -42,6 +42,8 @@ class SpecificationFeature(enum.StrEnum):
     AUTH_BOOTSTRAP = "auth_bootstrap"
     # Telling served requests from refused ones by the response status code.
     STATUS_CODE_ANALYSIS = "status_code_analysis"
+    # Telling requests refused for their data from requests for resources that do not exist.
+    REJECTION_REASONS = "rejection_reasons"
     # Probing how the server handles HTTP edge cases (null bytes in headers, encoded path separators).
     HTTP_PROBES = "http_probes"
     # Filling dictionaries from API responses before testing starts.
@@ -73,6 +75,10 @@ class Specification:
     def grpc(cls, version: str) -> Specification:
         return cls(kind=SpecificationKind.GRPC, version=version)
 
+    @classmethod
+    def soap(cls, version: str) -> Specification:
+        return cls(kind=SpecificationKind.SOAP, version=version)
+
     @property
     def name(self) -> str:
         return f"{_DISPLAY_NAMES[self.kind]} {self.version}".strip()
@@ -88,6 +94,7 @@ class SpecificationKind(enum.StrEnum):
     OPENAPI = "openapi"
     GRAPHQL = "graphql"
     GRPC = "grpc"
+    SOAP = "soap"
 
 
 # Every kind needs an entry in both tables, so a new kind fails loudly instead of using another kind's values.
@@ -95,6 +102,7 @@ _DISPLAY_NAMES: dict[SpecificationKind, str] = {
     SpecificationKind.OPENAPI: "Open API",
     SpecificationKind.GRAPHQL: "GraphQL",
     SpecificationKind.GRPC: "gRPC",
+    SpecificationKind.SOAP: "SOAP",
 }
 _FEATURES: dict[SpecificationKind, frozenset[SpecificationFeature]] = {
     SpecificationKind.OPENAPI: frozenset(
@@ -105,6 +113,7 @@ _FEATURES: dict[SpecificationKind, frozenset[SpecificationFeature]] = {
             SpecificationFeature.EXAMPLES,
             SpecificationFeature.AUTH_BOOTSTRAP,
             SpecificationFeature.STATUS_CODE_ANALYSIS,
+            SpecificationFeature.REJECTION_REASONS,
             SpecificationFeature.HTTP_PROBES,
             SpecificationFeature.OPERATION_DICTIONARIES,
             SpecificationFeature.HTTP_REPORTS,
@@ -115,6 +124,7 @@ _FEATURES: dict[SpecificationKind, frozenset[SpecificationFeature]] = {
     ),
     SpecificationKind.GRAPHQL: frozenset(
         {
+            SpecificationFeature.REJECTION_REASONS,
             SpecificationFeature.STATEFUL_TESTING,
             SpecificationFeature.COVERAGE,
             SpecificationFeature.HTTP_PROBES,
@@ -126,10 +136,18 @@ _FEATURES: dict[SpecificationKind, frozenset[SpecificationFeature]] = {
     ),
     SpecificationKind.GRPC: frozenset(
         {
+            SpecificationFeature.REJECTION_REASONS,
             SpecificationFeature.STATUS_CODE_ANALYSIS,
             SpecificationFeature.SCHEMA_ANALYSIS,
             SpecificationFeature.STATEFUL_TESTING,
             SpecificationFeature.COVERAGE,
+        }
+    ),
+    SpecificationKind.SOAP: frozenset(
+        {
+            SpecificationFeature.SCHEMA_ANALYSIS,
+            SpecificationFeature.STATEFUL_TESTING,
+            SpecificationFeature.HTTP_REPORTS,
         }
     ),
 }

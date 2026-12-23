@@ -281,7 +281,12 @@ def _reference(
         # every `$ref` to this target shares it, so Hypothesis sees the cycle.
         ctx.cyclic = True
         return pending
-    ctx.pending[view.uri] = st.deferred(lambda: from_schema(target, ctx))
+    placeholder = st.deferred(lambda: from_schema(target, ctx))
+    if len(ctx.pending) == ctx.max_nested_references:
+        # Whether the target refers back to a schema still being built is unknown here, so it counts as recursive.
+        ctx.cyclic = True
+        return placeholder
+    ctx.pending[view.uri] = placeholder
     try:
         return from_schema(target, ctx)
     finally:
@@ -322,6 +327,7 @@ def _not(
             format_lengths=ctx.format_lengths,
             negating=ctx.negating,
             whole_floats=ctx.whole_floats,
+            max_nested_references=ctx.max_nested_references,
         )
         ctx.negating.add(excluded)
         try:

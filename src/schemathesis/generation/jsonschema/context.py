@@ -103,6 +103,8 @@ class StrategyContext:
     negating: set[jsonschema_rs.CanonicalSchema] = field(default_factory=set)
     # Whether integers may be generated as whole floats like `2.0`; only JSON keeps `2` and `2.0` apart.
     whole_floats: bool = False
+    # How many `$ref` targets to build inside each other; deeper ones are built when a value is drawn.
+    max_nested_references: int | None = None
 
     @property
     def building_cycle(self) -> bool:

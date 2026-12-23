@@ -267,6 +267,9 @@ XML_SCHEMA_INSTANCE_NAMESPACE = "http://www.w3.org/2001/XMLSchema-instance"
 
 
 def serialize_xml(case: Case, value: Body) -> dict[str, Any]:
+    # An encoded body is sent as is, whatever kind of schema the operation belongs to.
+    if isinstance(value, bytes):
+        return {"data": value}
     media_type = case.media_type
 
     assert media_type is not None

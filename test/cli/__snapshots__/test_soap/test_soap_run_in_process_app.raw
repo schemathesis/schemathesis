@@ -1,0 +1,59 @@
+Exit code: 1
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ✅  Loaded specification from /soap?wsdl (in 0.00s)
+
+     Application:      module:app
+     Specification:    SOAP
+     Operations:       1 selected / 4 total
+
+ ❌  Fuzzing (in 0.00s)
+
+     ❌ 1 failed
+
+=================================== FAILURES ===================================
+______________________________ Orders.GetCustomer ______________________________
+1. Test Case ID: <PLACEHOLDER>
+
+- ST122 Response violates the WSDL schema
+
+    The response does not match the schema of the output message
+
+    - /GetCustomerResponse: The content of element '{urn:orders}GetCustomerResponse' is not complete. Tag 'tns:email' expected.
+
+[200] OK:
+
+    `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><GetCustomerResponse xmlns="urn:orders"><name>Jane</name></GetCustomerResponse></soap:Body></soap:Envelope>`
+
+Reproduce with:
+
+    <PLACEHOLDER>
+
+    st replay <PLACEHOLDER>
+
+=================================== SUMMARY ====================================
+
+API Operations:
+  Selected: 1/4
+  Tested: 1
+
+Test Phases:
+  ⏭  Examples (not supported)
+  ⏭  Coverage (not supported)
+  ❌ Fuzzing
+  ⏭  Stateful (disabled)
+
+Failures:
+  ❌ ST122 Response violates the WSDL schema: 1
+
+For more information, run `st explain ST122`.
+
+Test cases:
+  N generated, N found N unique failures
+
+Seed: 42
+
+============================== 1 failure in 1.00s ==============================

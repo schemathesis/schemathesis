@@ -1,6 +1,6 @@
 # Schemathesis
 
-Schemathesis automatically generates property-based tests from OpenAPI and GraphQL schemas or gRPC service descriptors, chains operations into realistic workflows, and exercises the edge cases that break your API.
+Schemathesis automatically generates property-based tests from OpenAPI and GraphQL schemas, gRPC service descriptors or SOAP WSDL documents, chains operations into realistic workflows, and exercises the edge cases that break your API.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/schemathesis/schemathesis/master/img/demo.gif" alt="Schemathesis automatically finding a server error"/>
@@ -19,6 +19,7 @@ Schemathesis automatically generates property-based tests from OpenAPI and Graph
 | OpenAPI | 2.0 (Swagger), 3.0, 3.1, 3.2 |
 | GraphQL | June 2018 and later |
 | gRPC | Unary methods, see [the gRPC guide](guides/grpc.md) |
+| SOAP | 1.1 and 1.2 with WSDL 1.1, see [the SOAP guide](guides/soap.md) |
 
 ## Why teams choose Schemathesis
 

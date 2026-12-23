@@ -1,0 +1,57 @@
+Exit code: 1
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ✅  Loaded specification from http://127.0.0.1/soap?wsdl (in 0.00s)
+
+     Base URL:         http://127.0.0.1
+     Specification:    SOAP
+     Operations:       1 selected / 4 total
+
+ ❌  Fuzzing (in 0.00s)
+
+     ❌ 1 failed
+
+=================================== FAILURES ===================================
+______________________________ Orders.CancelOrder ______________________________
+1. Test Case ID: <PLACEHOLDER>
+
+- ST123 Undeclared SOAP fault
+
+    The fault detail is `{urn:audit}AuditFailure`, the operation declares `{urn:orders}OrderNotFound`
+
+[500] Internal Server Error:
+
+    `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault><faultcode>soap:Client</faultcode><faultstring>Audit failed</faultstring><detail><AuditFailure xmlns="urn:audit"><code>7</code></AuditFailure></detail></soap:Fault></soap:Body></soap:Envelope>`
+
+Reproduce with:
+
+    <PLACEHOLDER>
+
+    st replay <PLACEHOLDER>
+
+=================================== SUMMARY ====================================
+
+API Operations:
+  Selected: 1/4
+  Tested: 1
+
+Test Phases:
+  ⏭  Examples (not supported)
+  ⏭  Coverage (not supported)
+  ❌ Fuzzing
+  ⏭  Stateful (disabled)
+
+Failures:
+  ❌ ST123 Undeclared SOAP fault: 1
+
+For more information, run `st explain ST123`.
+
+Test cases:
+  N generated, N found N unique failures
+
+Seed: 42
+
+============================== 1 failure in 1.00s ==============================

@@ -1,0 +1,11 @@
+Exit code: 2
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+Usage: schemathesis run [OPTIONS] LOCATION
+Try 'schemathesis run --help' for help.
+
+Error: The `--url` option is required when specifying a schema via a file.
+Your schema declares a server at http://production.example/soap - pass `--url http://production.example/soap` if that is your target.

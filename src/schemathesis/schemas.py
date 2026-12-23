@@ -437,6 +437,10 @@ class BaseSchema(Mapping):
         """Absolute base URL the schema itself advertises, if any."""
         return None
 
+    def base_url_option(self, base_path: str) -> str:
+        """Command line option that adds `base_path`, which the schema declares, to the configured base URL."""
+        return f"--url {(self.config.base_url or '').rstrip('/')}{base_path}"
+
     def validate(self) -> None:
         return None
 

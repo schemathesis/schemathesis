@@ -36,6 +36,7 @@ from schemathesis.openapi.checks import (
     UnsupportedMethodResponse,
     UseAfterFree,
 )
+from schemathesis.soap.checks import MalformedSoapEnvelope, SoapSchemaViolation, UndeclaredSoapFault
 
 # Built-in failure classes, ordered by code.
 FAILURE_CLASSES: tuple[type[Failure], ...] = (
@@ -58,7 +59,10 @@ FAILURE_CLASSES: tuple[type[Failure], ...] = (
     MalformedGrpcMessage,
     UndeclaredGrpcFields,
     UndecodableGrpcRequest,
+    MalformedSoapEnvelope,
     AcceptServerError,
+    SoapSchemaViolation,
+    UndeclaredSoapFault,
     AcceptedNegativeData,
     RejectedPositiveData,
     MissingHeaderNotRejected,

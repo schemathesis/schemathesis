@@ -1,0 +1,45 @@
+Exit code: 0
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ✅  Loaded specification from http://127.0.0.1/soap?wsdl (in 0.00s)
+
+     Base URL:         http://127.0.0.1
+     Specification:    SOAP
+     Operations:       1 selected / 4 total
+
+ ✅  Fuzzing (in 0.00s)
+
+     ✅ 1 passed
+
+=================================== WARNINGS ===================================
+
+Low valid-input rate: 1 operation accepted few of the requests sent to it, leaving the logic behind them untested
+
+  - Orders.CancelOrder (fuzzing): 10% accepted (1/10, 9 rejected)
+
+💡 Most requests came back with errors; set values that the server accepts with a `map_body` hook
+
+=================================== SUMMARY ====================================
+
+API Operations:
+  Selected: 1/4
+  Tested: 1
+
+Test Phases:
+  ⏭  Examples (not supported)
+  ⏭  Coverage (not supported)
+  ✅ Fuzzing
+  ⏭  Stateful (disabled)
+
+Warnings:
+  ⚠️ Low valid-input rate: 1 operation accepted few of the requests sent to it
+
+Test cases:
+  N generated, N passed
+
+Seed: 42
+
+============================== 1 warning in 1.00s ==============================

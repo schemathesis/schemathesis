@@ -49,7 +49,7 @@ $ st run [OPTIONS] LOCATION
 
 !!! note "Required Parameter"
 
-    **LOCATION**: Path to an OpenAPI (`.json`, `.yaml`, `.yml`), GraphQL SDL, or gRPC descriptor-set (`.binpb`, `.pb`, `.protoset`) file; an OpenAPI or GraphQL URL; or a gRPC reflection target such as `grpc://localhost:50051`. This location defines the API surface to test.
+    **LOCATION**: Path to an OpenAPI (`.json`, `.yaml`, `.yml`), GraphQL SDL, WSDL (`.wsdl`), or gRPC descriptor-set (`.binpb`, `.pb`, `.protoset`) file; an OpenAPI, GraphQL or WSDL (`?wsdl`) URL; or a gRPC reflection target such as `grpc://localhost:50051`. This location defines the API surface to test.
 
 ### Basic Options
 

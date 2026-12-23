@@ -1,0 +1,31 @@
+Exit code: 2
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ✅  Loaded specification from http://127.0.0.1/soap?wsdl (in 0.00s)
+
+     Base URL:         http://127.0.0.1
+     Specification:    SOAP
+     Operations:       1 selected / 1 total
+
+=================================== SUMMARY ====================================
+
+API Operations:
+  Selected: 1/1
+  Tested: 0
+  Skipped: 1
+
+Test Phases:
+  ⏭  Examples (not supported)
+  ⏭  Coverage (not supported)
+  ⏭  Fuzzing (disabled)
+  ⏭  Stateful (not applicable)
+
+Test cases:
+  No test cases were generated
+
+Seed: 42
+
+======================== No links for stateful testing =========================

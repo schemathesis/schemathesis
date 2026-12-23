@@ -143,6 +143,14 @@ EXPLANATIONS: dict[str, Explanation] = {
             others, the same failure is ST101.
         """,
     ),
+    "ST120": Explanation(
+        summary="SOAP response that is not a well-formed envelope of the SOAP version the binding declares.",
+        notes="""
+            The response is not XML, has no `Envelope` root, has anything but an optional `Header` and one `Body`
+            in it, has several elements in `Body`, or has a fault without a code or a reason. Entity declarations
+            count too: SOAP forbids them. Error pages with a non-2xx status are not reported.
+        """,
+    ),
     "ST121": Explanation(
         summary=(
             "5xx for a request with an unparsable `Accept` header or one naming a media type the operation does "
@@ -152,6 +160,21 @@ EXPLANATIONS: dict[str, Explanation] = {
             Schemathesis sends `Accept: ;` and an `Accept` with an undeclared media type. Frameworks often parse
             `Accept` before any handler runs, so the error can affect every operation. Ignore an `Accept` you cannot
             parse or satisfy, or reject it with `400` or `406`.
+        """,
+    ),
+    "ST122": Explanation(
+        summary="SOAP response whose message does not match what the WSDL declares for the operation.",
+        notes="""
+            `Body` holds another element than the output message declares, or that element is not valid for its
+            XML Schema type: a required element is missing, a value has the wrong type. The same applies to the
+            detail of a declared fault. Fix the response, or the WSDL if the response is right.
+        """,
+    ),
+    "ST123": Explanation(
+        summary="SOAP fault whose detail is not one of the faults the WSDL declares for the operation.",
+        notes="""
+            Reported only for operations that declare faults, and only when the fault has a detail element.
+            Declare the fault in the port type and binding, or return a declared one.
         """,
     ),
     "ST201": Explanation(

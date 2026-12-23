@@ -649,6 +649,9 @@ class LoaderErrorKind(enum.StrEnum):
     GRPC_INVALID_DESCRIPTOR_SET = "grpc_invalid_descriptor_set"
     GRPC_REFLECTION_UNAVAILABLE = "grpc_reflection_unavailable"
 
+    # WSDL validation
+    WSDL_INVALID_DOCUMENT = "wsdl_invalid_document"
+
     # Unclassified
     UNCLASSIFIED = "unclassified"
 

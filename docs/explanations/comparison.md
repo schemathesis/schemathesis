@@ -1,6 +1,6 @@
 # Schemathesis Next to Other API Tools
 
-Already testing your API with Postman, Pact, Spectral or a security scanner? Schemathesis generates requests from your OpenAPI, GraphQL or gRPC schema and checks every response against it. It finds server errors, schema violations and accepted invalid data those tools leave out, so you run it next to them.
+Already testing your API with Postman, Pact, Spectral or a security scanner? Schemathesis generates requests from your OpenAPI, GraphQL, gRPC or SOAP schema and checks every response against it. It finds server errors, schema violations and accepted invalid data those tools leave out, so you run it next to them.
 
 | Tool kind | Use it for | What Schemathesis finds |
 |---|---|---|

@@ -1,0 +1,13 @@
+Exit code: 2
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ❌  Failed to load specification from /tmp/orders.wsdl after 0.00s
+
+ Schema Loading Error
+
+ The provided document does not appear to be a valid WSDL 1.1 description
+
+     invalid XML syntax: unclosed token: line 1, column 0

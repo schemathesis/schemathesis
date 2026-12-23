@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from copy import copy
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -180,6 +181,10 @@ def _replay_directory(
         return False, True, False
 
     project_config = ctx.obj.projects.get(schema.raw_schema)
+    if effective_base_url:
+        # The next crash directory can belong to another API of the same project.
+        schema.config = copy(schema.config)
+        schema.config.base_url = effective_base_url
     if schema.config.auth.is_defined:
         from schemathesis import auths
 

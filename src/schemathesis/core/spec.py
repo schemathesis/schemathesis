@@ -267,6 +267,8 @@ class ApiSchema(SchemaMetadata, Protocol):
 
     def declared_base_path(self) -> str: ...  # pragma: no cover
 
+    def base_url_option(self, base_path: str) -> str: ...  # pragma: no cover
+
     # Adaptations the engine invokes after probes uncover server behavior.
     def create_extra_data_source(self) -> ExtraDataSource | None: ...  # pragma: no cover
 

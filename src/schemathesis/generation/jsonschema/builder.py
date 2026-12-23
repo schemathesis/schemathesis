@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 from contextlib import contextmanager
+from functools import partial
 from typing import TYPE_CHECKING
 
 import jsonschema_rs
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
 # Returned for a schema with no valid values; callers compare by identity, so no other strategy needs building to check
 # it.
 EMPTY_STRATEGY: SearchStrategy = st.nothing()
+MAX_NESTED_REFERENCES = 40
 
 
 def build(
@@ -121,18 +123,25 @@ def _build(
     # Return the empty strategy so the caller reports an unsatisfiable schema; no other engine tries.
     if canonical_schema.satisfiability() is canonical.Satisfiability.NO:
         return EMPTY_STRATEGY
-    # Only Draft 4 treats `1.0` as a number and not an integer.
-    context = StrategyContext(
+    new_context = partial(
+        StrategyContext,
         root=canonical_schema,
         alphabet=alphabet,
         formats=formats,
         format_lengths=format_lengths,
+        # Only Draft 4 treats `1.0` as a number and not an integer.
         whole_floats=whole_floats and draft >= 6,
     )
+    context = new_context()
     # Merging an `allOf` canonicalizes again, so schema errors and unsupported-schema errors can come from this block
     # too.
     with _reported():
-        strategy = from_schema(canonical_schema, context)
+        try:
+            strategy = from_schema(canonical_schema, context)
+        except RecursionError:
+            # Every nested `$ref` takes several nested calls, so a long chain of them does not build at once.
+            context = new_context(max_nested_references=MAX_NESTED_REFERENCES)
+            strategy = from_schema(canonical_schema, context)
         if not context.cyclic:
             return strategy
         # Recursive targets build lazily, so the rest builds here, where an unsupported schema can still be reported.

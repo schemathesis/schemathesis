@@ -71,7 +71,7 @@ Response without a `Content-Type` header, though the schema documents a media ty
 
 For a response with no body, such as `204`, remove `content` from it in the schema.
 
-`--exclude-checks content_type_conformance,response_schema_conformance` turns it off, along with ST105, ST106, ST109, ST110, ST111, ST114, ST115, ST116, ST117, ST118.
+`--exclude-checks content_type_conformance,response_schema_conformance` turns it off, along with ST105, ST106, ST109, ST110, ST111, ST114, ST115, ST116, ST117, ST118, ST120, ST122, ST123.
 
 ### ST105 Undocumented Content-Type {#st105}
 
@@ -117,7 +117,7 @@ If `format` alone causes most failures, skip format validation while you fix the
 validate-formats = false
 ```
 
-`--exclude-checks response_schema_conformance,response_headers_conformance` turns it off, along with ST107, ST109, ST110, ST111, ST114, ST115, ST116, ST117, ST118.
+`--exclude-checks response_schema_conformance,response_headers_conformance` turns it off, along with ST107, ST109, ST110, ST111, ST114, ST115, ST116, ST117, ST118, ST120, ST122, ST123.
 
 ### ST109 JSON deserialization error {#st109}
 
@@ -127,7 +127,7 @@ Body that is not valid JSON, under a JSON `Content-Type` or with no `Content-Typ
 
 An empty body fails too (`Expecting value: line 1 column 1`): send JSON, or remove `content` from that response in the schema.
 
-`--exclude-checks response_schema_conformance` turns it off, along with ST110, ST111, ST114, ST115, ST116, ST117, ST118.
+`--exclude-checks response_schema_conformance` turns it off, along with ST110, ST111, ST114, ST115, ST116, ST117, ST118, ST120, ST122, ST123.
 
 ### ST110 Content deserialization error {#st110}
 
@@ -137,7 +137,7 @@ Body that the parser for its `Content-Type` cannot read, other than invalid JSON
 
 Errors raised by your `@schemathesis.deserializer` functions are reported here too.
 
-`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST111, ST114, ST115, ST116, ST117, ST118.
+`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST111, ST114, ST115, ST116, ST117, ST118, ST120, ST122, ST123.
 
 ### ST111 Unknown discriminator value {#st111}
 
@@ -147,7 +147,7 @@ Discriminator value that matches no schema in the `discriminator` mapping.
 
 One unknown value is reported per response, so rerunning after a fix can show the next one.
 
-`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST114, ST115, ST116, ST117, ST118.
+`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST114, ST115, ST116, ST117, ST118, ST120, ST122, ST123.
 
 ### ST112 Response time limit exceeded {#st112}
 
@@ -182,7 +182,7 @@ Reported by [`response_schema_conformance`](checks.md#response_schema_conformanc
 
 Null for a field the GraphQL schema declares non-nullable.
 
-`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST111, ST115, ST116, ST117, ST118.
+`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST111, ST115, ST116, ST117, ST118, ST120, ST122, ST123.
 
 ### ST115 Unexpected GraphQL response {#st115}
 
@@ -190,7 +190,7 @@ Reported by [`response_schema_conformance`](checks.md#response_schema_conformanc
 
 GraphQL response that is not a JSON object, such as a list, a string or null.
 
-`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST111, ST114, ST116, ST117, ST118.
+`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST111, ST114, ST116, ST117, ST118, ST120, ST122, ST123.
 
 ### ST116 GraphQL data does not match the query {#st116}
 
@@ -200,7 +200,7 @@ GraphQL `data` that does not match the query, such as a missing field or a value
 
 Checked only for successful responses without `errors`, whose `data` must be an object or `null`. Every requested field must be present under its alias, with no unrequested fields, a value of its declared type, and no `null` for a non-nullable field.
 
-`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST111, ST114, ST115, ST117, ST118.
+`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST111, ST114, ST115, ST117, ST118, ST120, ST122, ST123.
 
 ### ST117 Response does not decode as the declared message {#st117}
 
@@ -210,7 +210,7 @@ gRPC response or status details that do not decode as the declared message.
 
 A successful response must decode as the method's output message, and `grpc-status-details-bin` on an error must decode as `google.rpc.Status`. Required fields, wire types and `google.protobuf.Any` values of known types are checked as strict protobuf runtimes check them. Regenerate the descriptor set if the server's protos changed.
 
-`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST111, ST114, ST115, ST116, ST118.
+`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST111, ST114, ST115, ST116, ST118, ST120, ST122, ST123.
 
 ### ST118 Response has fields the schema does not declare {#st118}
 
@@ -220,7 +220,7 @@ gRPC response with fields its message, as the server reflects it, does not decla
 
 Applies to schemas loaded through reflection only: the server sends fields its own reflected descriptors lack, so the reflection data is stale or the response is built from a different message.
 
-`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST111, ST114, ST115, ST116, ST117.
+`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST111, ST114, ST115, ST116, ST117, ST120, ST122, ST123.
 
 ### ST119 Server could not decode the request {#st119}
 
@@ -232,6 +232,16 @@ Schemathesis sends requests that match the schema, so the server's message type 
 
 `--exclude-checks not_a_server_error` turns it off, along with ST101, ST102, ST113, ST121.
 
+### ST120 Response is not a valid SOAP envelope {#st120}
+
+Reported by [`response_schema_conformance`](checks.md#response_schema_conformance).
+
+SOAP response that is not a well-formed envelope of the SOAP version the binding declares.
+
+The response is not XML, has no `Envelope` root, has anything but an optional `Header` and one `Body` in it, has several elements in `Body`, or has a fault without a code or a reason. Entity declarations count too: SOAP forbids them. Error pages with a non-2xx status are not reported.
+
+`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST111, ST114, ST115, ST116, ST117, ST118, ST122, ST123.
+
 ### ST121 Server error on Accept header {#st121}
 
 Reported by [`not_a_server_error`](checks.md#not_a_server_error).
@@ -241,6 +251,26 @@ Reported by [`not_a_server_error`](checks.md#not_a_server_error).
 Schemathesis sends `Accept: ;` and an `Accept` with an undeclared media type. Frameworks often parse `Accept` before any handler runs, so the error can affect every operation. Ignore an `Accept` you cannot parse or satisfy, or reject it with `400` or `406`.
 
 `--exclude-checks not_a_server_error` turns it off, along with ST101, ST102, ST113, ST119.
+
+### ST122 Response violates the WSDL schema {#st122}
+
+Reported by [`response_schema_conformance`](checks.md#response_schema_conformance).
+
+SOAP response whose message does not match what the WSDL declares for the operation.
+
+`Body` holds another element than the output message declares, or that element is not valid for its XML Schema type: a required element is missing, a value has the wrong type. The same applies to the detail of a declared fault. Fix the response, or the WSDL if the response is right.
+
+`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST111, ST114, ST115, ST116, ST117, ST118, ST120, ST123.
+
+### ST123 Undeclared SOAP fault {#st123}
+
+Reported by [`response_schema_conformance`](checks.md#response_schema_conformance).
+
+SOAP fault whose detail is not one of the faults the WSDL declares for the operation.
+
+Reported only for operations that declare faults, and only when the fault has a detail element. Declare the fault in the port type and binding, or return a declared one.
+
+`--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST111, ST114, ST115, ST116, ST117, ST118, ST120, ST122.
 
 ## Input handling (ST2xx)
 

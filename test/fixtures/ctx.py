@@ -23,7 +23,15 @@ from test.apps.catalog.openapi import supervisor as openapi_supervisor
 from test.apps.catalog.openapi import under_declared_security as openapi_under_declared_security
 from test.apps.catalog.openapi import users as openapi_users
 from test.apps.catalog.openapi import wfc as openapi_wfc
-from test.apps.runtime import GraphQLApp, GraphQLServer, Modifier, OpenAPIApp, OpenAPIServer
+from test.apps.runtime import (
+    GraphQLApp,
+    GraphQLServer,
+    Modifier,
+    OpenAPIApp,
+    OpenAPIServer,
+    SoapApp,
+    SoapServer,
+)
 
 STARTED_SERVERS = pytest.StashKey[list[OpenAPIServer]]()
 
@@ -57,7 +65,11 @@ def _start(parent: Context, app: OpenAPIApp) -> OpenAPIServer: ...
 def _start(parent: Context, app: GraphQLApp) -> GraphQLServer: ...
 
 
-def _start(parent: Context, app: OpenAPIApp | GraphQLApp) -> OpenAPIServer | GraphQLServer:
+@overload
+def _start(parent: Context, app: SoapApp) -> SoapServer: ...
+
+
+def _start(parent: Context, app: OpenAPIApp | GraphQLApp | SoapApp) -> OpenAPIServer | GraphQLServer | SoapServer:
     app_runner = parent.request.getfixturevalue("app_runner")
     runner = app_runner.run_flask_app if app.kind == "flask" else app_runner.run_asgi_app
     server = app.make_server(port=runner(app.server))
@@ -358,6 +370,14 @@ class GrpcContext:
         return GrpcApps(parent=self.parent)
 
 
+@dataclass(slots=True)
+class SoapContext:
+    parent: Context
+
+    def serve(self, app: SoapApp) -> SoapServer:
+        return _start(self.parent, app)
+
+
 @dataclass
 class OpenApiContext:
     parent: Context
@@ -464,6 +484,10 @@ class Context:
     @property
     def grpc(self) -> GrpcContext:
         return GrpcContext(parent=self)
+
+    @property
+    def soap(self) -> SoapContext:
+        return SoapContext(parent=self)
 
     @property
     def _testdir(self):

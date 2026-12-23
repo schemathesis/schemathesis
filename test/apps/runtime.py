@@ -59,6 +59,28 @@ class GraphQLServer:
 
 
 @dataclass(slots=True)
+class SoapServer:
+    wsdl_url: str
+    base_url: str
+    port: int
+    wsgi_app: Flask
+
+
+@dataclass(slots=True)
+class SoapApp:
+    server: Flask
+    kind: Literal["flask"] = "flask"
+    endpoint: str = "/soap"
+    wsdl_query: str = "wsdl"
+
+    def make_server(self, port: int) -> SoapServer:
+        base_url = f"http://127.0.0.1:{port}"
+        return SoapServer(
+            wsdl_url=f"{base_url}{self.endpoint}?{self.wsdl_query}", base_url=base_url, port=port, wsgi_app=self.server
+        )
+
+
+@dataclass(slots=True)
 class OpenAPIApp:
     spec: Schema
     server: Flask | ASGIApp
