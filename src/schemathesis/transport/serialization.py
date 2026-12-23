@@ -360,10 +360,7 @@ def _write_object(
         elements.append((child_name, value, property_schema, child_options, child_resolver))
 
     for child_name, value, property_schema, child_options, child_resolver in elements:
-        node_type = child_options.get("nodeType")
-        # Text and CDATA nodes hold a scalar as this element's content, with no tag of their own
-        if node_type in ("text", "cdata") and not isinstance(value, (dict, list)):
-            children_buffer.write(_escape_xml(value) if node_type == "text" else _cdata_section(value))
+        if _write_text_node(children_buffer, value, child_options):
             continue
         push_namespace_if_any(stack, child_options)
         _validate_prefix(child_options, stack)
@@ -433,30 +430,48 @@ def _write_array(
             is_namespace_specified = True
             _write_namespace(buffer, options)
         buffer.write(">")
-    # Positional or boolean `items` carry no XML hints, so items are written under the inferred tag
-    items = (schema or {}).get("items", {})
-    if not isinstance(items, dict):
-        items = {}
-    items_resolver = resolver
-    if "$ref" in items:
-        items_resolver, items = _resolve_xml_schema(resolver, items)
-    # The array's namespace and prefix apply to its items only here, not to other arrays sharing the items schema.
-    items = dict(items)
-    child_options = dict(items.get("xml", {}))
-    # Items with their own namespace declare it on every element they write.
-    items_bind_prefix = "namespace" in child_options
-    if not is_namespace_specified and "namespace" in options:
-        child_options.setdefault("namespace", options["namespace"])
-    if "prefix" in options:
-        child_options.setdefault("prefix", options["prefix"])
-    items["xml"] = child_options
-    if not items_bind_prefix:
-        _validate_prefix(child_options, stack)
-    for item in obj:
-        _write_xml(buffer, item, child_tag, items, stack, items_resolver)
+    prefix_items = (schema or {}).get("prefixItems")
+    if not isinstance(prefix_items, list):
+        prefix_items = []
+    # Schemas for the leading items by position, then the one shared by the rest
+    entries = [*prefix_items[: len(obj)], (schema or {}).get("items", {})]
+    item_schemas = []
+    for items in entries:
+        # Positional or boolean `items` carry no XML hints, so items are written under the inferred tag
+        if not isinstance(items, dict):
+            items = {}
+        items_resolver = resolver
+        if "$ref" in items:
+            items_resolver, items = _resolve_xml_schema(resolver, items)
+        # The array's namespace and prefix apply to its items only here, not to other arrays sharing the items schema.
+        items = dict(items)
+        child_options = dict(items.get("xml", {}))
+        # Items with their own namespace declare it on every element they write.
+        items_bind_prefix = "namespace" in child_options
+        if not is_namespace_specified and "namespace" in options:
+            child_options.setdefault("namespace", options["namespace"])
+        if "prefix" in options:
+            child_options.setdefault("prefix", options["prefix"])
+        items["xml"] = child_options
+        if not items_bind_prefix:
+            _validate_prefix(child_options, stack)
+        item_schemas.append((items, items_resolver))
+    for index, item in enumerate(obj):
+        items, items_resolver = item_schemas[min(index, len(item_schemas) - 1)]
+        if not _write_text_node(buffer, item, items["xml"]):
+            _write_xml(buffer, item, child_tag, items, stack, items_resolver)
     if wrapped:
         buffer.write(f"</{tag}>")
     pop_namespace_if_any(stack, options)
+
+
+def _write_text_node(buffer: StringIO, value: JsonValue, options: dict[str, Any]) -> bool:
+    """Write a scalar with `nodeType: text` or `cdata` as its parent's content, with no tag of its own."""
+    node_type = options.get("nodeType")
+    if node_type not in ("text", "cdata") or isinstance(value, (dict, list)):
+        return False
+    buffer.write(_escape_xml(value) if node_type == "text" else _cdata_section(value))
+    return True
 
 
 def _write_primitive(
