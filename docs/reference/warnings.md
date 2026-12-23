@@ -284,7 +284,7 @@ An operation where almost every request is turned away has exercised the request
 
 The counts distinguish three causes, which need different fixes:
 
-- **Not found** - the requests were well-formed but addressed resources that do not exist. Provide real identifiers through `parameters` in an `[[operations]]` section, schema examples, or a [fuzz dictionary](../guides/fuzz-dictionary.md).
+- **Not found** - the requests were well-formed but addressed resources that do not exist. Provide real identifiers through `parameters` in an `[[operations]]` section, schema examples, or a [fuzz dictionary](../guides/fuzz-dictionary.md). For gRPC, set them in a [`map_body`](../guides/extending.md) hook, or `before_call` for coverage cases.
 - **Conflicts** - the requests were well-formed but clashed with the current state of a resource (`409`), usually a value that must be unique and that Schemathesis had already sent in an earlier case. Neither the schema nor the data is at fault. If the conflicts hide logic you need tested, a [`before_call`](hooks.md) hook can give unique fields fresh values.
 - **Rejected** - the API refused the data itself, so the schema is likely missing constraints the API enforces.
 
