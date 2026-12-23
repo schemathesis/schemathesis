@@ -867,6 +867,19 @@ def _reject_malformed_definition(
             raise unreadable_schema_error(exc, path=operation.path, method=operation.method) from None
 
 
+def reject_unsupported_values(
+    operation: APIOperation, cases: Generator[Case, None, None]
+) -> Generator[Case, None, None]:
+    """Report a schema value JSON cannot represent (e.g. `datetime.date` in a dict built in Python) as fuzzing does."""
+    try:
+        yield from cases
+    except ValueError as exc:
+        # Other errors, such as ones raised by custom formats, stay as they are.
+        if type(exc) is not ValueError or not str(exc).startswith("Unsupported type: "):
+            raise
+        raise unreadable_schema_error(exc, path=operation.path, method=operation.method) from None
+
+
 def _seed_parameters(run: CoverageRun) -> None:
     operation = run.operation
     template = run.template

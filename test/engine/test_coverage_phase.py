@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 from collections.abc import Callable
 
 import hypothesis
@@ -400,6 +401,39 @@ def test_coverage_phase_translates_yaml_pattern_as_float(ctx):
 
     errors = stream.find_all(events.NonFatalError, phase=PhaseName.COVERAGE)
     assert any(isinstance(event.value, InvalidRegexType) for event in errors), [type(e.value).__name__ for e in errors]
+
+
+def test_coverage_phase_reports_non_json_example_and_tests_other_operations(ctx, app_runner):
+    responses = {"200": {"description": "OK"}}
+    paths = {
+        "/dates": {
+            "get": {
+                "parameters": [
+                    {
+                        "name": "day",
+                        "in": "query",
+                        "schema": {"type": "string", "format": "date"},
+                        "example": datetime.date(2020, 1, 1),
+                    }
+                ],
+                "responses": responses,
+            }
+        },
+        "/other": {"get": {"responses": responses}},
+    }
+    app = ctx.openapi.make_flask_app(paths)
+    app.add_url_rule("/<path:anything>", "any", lambda anything: ("", 200))
+    schema = ctx.openapi.load_schema(paths)
+    schema.config.update(base_url=app_runner.openapi_url(app, path=""))
+
+    stream = _coverage_only(schema)
+
+    assert [event.info.format() for event in stream.find_all(events.NonFatalError)] == [
+        "Schema Error\n\nFailed to generate test cases for this API operation: Unsupported type: 'date'"
+    ]
+    assert {
+        event.label: event.status for event in stream.find_all(events.ScenarioFinished, phase=PhaseName.COVERAGE)
+    } == {"GET /dates": Status.ERROR, "GET /other": Status.SUCCESS}
 
 
 def test_coverage_phase_handles_keyboard_interrupt_during_iteration(ctx):
