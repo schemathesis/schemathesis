@@ -58,6 +58,7 @@ from schemathesis.specs.openapi.adapter.parameters import (
     filter_schema_valid_examples,
     listed_path_values,
 )
+from schemathesis.specs.openapi.checks import parameter_reads_as_valid
 from schemathesis.specs.openapi.coverage._schema import (
     CoverageContext,
     GeneratedValue,
@@ -480,7 +481,25 @@ class CaseEmitter:
                 return None
         if dedup is Dedup.WIRE_NEGATIVE_SET and not self.seen_negative.insert(_dedup_key(_wire_kwargs(case))):
             return None
+        if (
+            mode == GenerationMode.NEGATIVE
+            and parameter is not None
+            and parameter_location in CONCRETE_LOCATIONS
+            and self._parameter_reads_as_valid(data, parameter_location, parameter)
+        ):
+            return None
         return case
+
+    def _parameter_reads_as_valid(self, data: TemplateValue, location: ParameterLocation, name: str) -> bool:
+        """Whether a value generated to break a parameter's schema is valid once a server reads it from the request."""
+        container = data.raw.get(location.container_name, {})
+        parameter = self.operation.get_parameter_set(location).get(name)
+        if parameter is None or name not in container:
+            return False
+        # A value the schema accepts breaks a limit learned from the API's responses, so its reading does not matter.
+        return parameter_reads_as_valid(parameter, data.kwargs[location.container_name]) and not parameter.is_valid(
+            container[name]
+        )
 
 
 def _case_to_kwargs(case: Case) -> dict:

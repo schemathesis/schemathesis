@@ -3084,15 +3084,10 @@ def test_query_without_constraints_negative(ctx):
             ],
         ],
         [
+            # A server reads any text as a one-item array of strings.
             {"type": "array", "items": {"type": "string"}},
             False,
-            [
-                "http://127.0.0.1/foo?q=AAA",
-                "http://127.0.0.1/foo?q=null",
-                "http://127.0.0.1/foo?q=true",
-                "http://127.0.0.1/foo?q=0.5",
-                "http://127.0.0.1/foo?q=0",
-            ],
+            [],
         ],
         [
             {"type": "array", "items": {"type": "string", "pattern": "^[0-9]{3,5}$"}},
@@ -10369,6 +10364,171 @@ def test_empty_optional_query_value_is_not_negative_beside_only_optional_paramet
         for case in iter_cases(operation, *modes)
         if case.meta.generation.mode == GenerationMode.NEGATIVE and case.query.get("ids") == ""
     ] == []
+
+
+INTEGER = {"type": "integer"}
+INTEGER_ARRAY = {"type": "array", "items": INTEGER}
+STRING_ARRAY = {"type": "array", "items": {"type": "string"}}
+DATE_ARRAY = {"type": "array", "items": {"type": "string", "format": "date"}}
+OBJECT_WITH_INTEGER = {"type": "object", "properties": {"a": INTEGER}}
+NESTED_OBJECT = {"type": "object", "properties": {"a": OBJECT_WITH_INTEGER}}
+JOINED = {"explode": False}
+DEEP_OBJECT = {"style": "deepObject", "explode": True}
+UNKNOWN_MEMBER = "x-schemathesis-additional"
+
+
+def sent_negative_values(operation, **kwargs):
+    # The query or the last path segment, or the header or cookie text.
+    sent = []
+    for case in iter_cases(operation, GenerationMode.NEGATIVE, **kwargs):
+        if case.meta.phase.data.parameter != "x":
+            continue
+        transport_kwargs = case.as_transport_kwargs(base_url="http://127.0.0.1")
+        prepared = Request(
+            method="GET",
+            url=transport_kwargs["url"],
+            params=transport_kwargs.get("params"),
+            headers=transport_kwargs["headers"],
+            cookies=transport_kwargs.get("cookies"),
+        ).prepare()
+        in_url = unquote(prepared.path_url).removeprefix("/foo").lstrip("/")
+        sent.append(prepared.headers.get("x", prepared.headers.get("Cookie", in_url)))
+    return sent
+
+
+@pytest.mark.parametrize(
+    ("version", "location", "schema", "style", "valid", "invalid"),
+    [
+        ("3.0.2", "path", INTEGER_ARRAY, {}, {"0"}, {"0.5", "AAA"}),
+        ("3.0.2", "path", INTEGER_ARRAY, {"style": "label", "explode": True}, {".0", ".0.5"}, {".true", ".AAA"}),
+        ("3.0.2", "header", INTEGER_ARRAY, {}, {"0"}, {"0.5", "AAA"}),
+        ("3.0.2", "cookie", OBJECT_WITH_INTEGER, JOINED, {"x=,0"}, {"x=,null,null", "x=a,0.5"}),
+        ("3.0.2", "query", INTEGER_ARRAY, {}, {"?x=0"}, {"?x=0.5", "?x=AAA"}),
+        ("3.0.2", "query", INTEGER_ARRAY, {"style": "pipeDelimited", **JOINED}, {"?x=0"}, {"?x=0.5", "?x=AAA"}),
+        ("3.0.2", "query", OBJECT_WITH_INTEGER, JOINED, {"?x=", "?x=,0.5"}, {"?x=a,0.5", "?x=a,AAA"}),
+        ("3.0.2", "query", OBJECT_WITH_INTEGER, DEEP_OBJECT, {"?x=", "?x[]=0.5"}, {"?x[a]=0.5", "?x[a]=AAA"}),
+        (
+            "3.0.2",
+            "query",
+            {**OBJECT_WITH_INTEGER, "additionalProperties": False},
+            {},
+            {"?a=0&x-schemathesis-unknown-property=42"},
+            {"?a=0.5", "?x="},
+        ),
+        ("3.0.2", "query", {**INTEGER, "items": INTEGER}, {}, {""}, {"?x=0.5", "?x="}),
+        ("3.1.0", "query", {"type": ["integer", "boolean"], "maximum": 0}, {}, {"?x=1"}, {"?x=0.5", "?x=AAA"}),
+        ("3.1.0", "header", {"type": ["integer", "boolean"], "maximum": 0}, {}, {"1"}, {"0.5", "AAA"}),
+        ("3.0.2", "query", {**OBJECT_WITH_INTEGER, "required": ["a"]}, {}, {""}, {"?a=0.5"}),
+    ],
+    ids=[
+        "path-array",
+        "path-label-array",
+        "header-array",
+        "cookie-object",
+        "query-array",
+        "query-pipe-delimited-array",
+        "query-joined-object",
+        "query-deep-object",
+        "query-closed-object",
+        "query-nothing-sent",
+        "query-boolean-above-maximum",
+        "header-boolean-above-maximum",
+        "query-optional-object-without-members",
+    ],
+)
+def test_text_that_servers_read_as_valid_is_not_negative(ctx, version, location, schema, style, valid, invalid):
+    operation = build_operation(
+        ctx,
+        parameters=[{"name": "x", "in": location, "required": location == "path", "schema": schema, **style}],
+        path="/foo/{x}" if location == "path" else "/foo",
+        method="get",
+        version=version,
+    )
+
+    sent = set(sent_negative_values(operation))
+
+    assert sent & valid == set()
+    assert invalid - sent == set()
+
+
+@pytest.mark.parametrize(
+    ("version", "location", "definition", "expected"),
+    [
+        ("3.1.0", "path", {"schema": {"type": ["integer", "null"]}}, "null"),
+        ("3.0.2", "header", {"schema": DATE_ARRAY}, ""),
+        ("3.0.2", "query", {"schema": DATE_ARRAY}, "?x="),
+        ("3.0.2", "query", {"schema": {"type": "array", "items": INTEGER_ARRAY}}, "?x=0"),
+        ("3.0.2", "query", {"schema": {**STRING_ARRAY, "maxItems": 2}, **JOINED}, "?x=,,"),
+        ("3.0.2", "query", {"schema": NESTED_OBJECT, **DEEP_OBJECT}, "?x[a][a]=0.5"),
+        ("3.0.2", "query", {"schema": {"type": "object", "additionalProperties": INTEGER}}, f"?{UNKNOWN_MEMBER}=0.5"),
+        ("3.1.0", "header", {"schema": {**OBJECT_WITH_INTEGER, "type": ["object", "null"]}}, "0"),
+        ("3.1.0", "query", {"schema": {**OBJECT_WITH_INTEGER, "type": ["object", "null"]}, **JOINED}, "?x=0"),
+        ("3.0.2", "query", {"content": {"application/json": {"schema": INTEGER_ARRAY}}}, "?x=0"),
+        ("3.0.2", "header", {"schema": {"maxLength": 3}}, "AAAA"),
+        # No validator can be built for bytes, which YAML schemas may hold.
+        ("3.0.2", "query", {"schema": {"type": "array", "items": {**INTEGER, "default": b"0"}}}, "?x=AAA"),
+    ],
+    ids=[
+        "path-null",
+        "header-blank-array",
+        "query-blank-array",
+        "query-nested-array",
+        "query-joined-array",
+        "query-nested-object",
+        "query-map",
+        "header-nullable-object",
+        "query-nullable-object",
+        "query-json",
+        "header-untyped",
+        "query-bytes",
+    ],
+)
+def test_text_that_servers_may_reject_stays_negative(ctx, version, location, definition, expected):
+    operation = build_operation(
+        ctx,
+        parameters=[{"name": "x", "in": location, "required": location == "path", **definition}],
+        path="/foo/{x}" if location == "path" else "/foo",
+        method="get",
+        version=version,
+    )
+
+    assert expected in sent_negative_values(operation)
+
+
+@pytest.mark.parametrize("required", [True, False], ids=["required", "optional"])
+def test_text_that_servers_read_as_valid_is_not_negative_beside_other_parameters(ctx, required):
+    operation = build_operation(
+        ctx,
+        parameters=[
+            {"name": "x", "in": "query", "required": required, "schema": INTEGER_ARRAY},
+            {"name": "y", "in": "query", "schema": INTEGER},
+        ],
+        method="get",
+    )
+
+    sent = sent_negative_values(operation)
+
+    assert not {"?x=0", "?x=0&y=0"} & set(sent)
+    assert {"?x=0.5", "?x=0.5&y=0"} <= set(sent)
+
+
+def test_values_past_a_learned_limit_stay_negative(ctx):
+    operation = build_operation(
+        ctx, [{"name": "x", "in": "query", "required": True, "schema": {"type": "string"}}], method="get"
+    )
+    store = ErrorFeedbackStore()
+    store.record(
+        Observation(
+            operation_label=operation.label,
+            location=ParameterLocation.QUERY,
+            parameter_path=("x",),
+            kind=ObservationKind.SIZE_BOUND,
+            raw_message="size must be at least 5",
+            payload=SizeBoundPayload(min=5, max=None),
+        )
+    )
+
+    assert "?x=0000" in sent_negative_values(operation, error_feedback=store)
 
 
 def test_positive_multipart_upload_sends_a_named_real_file(ctx):
