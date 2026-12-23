@@ -41,6 +41,7 @@ from test.apps.catalog.openapi.modifiers.under_declared_security import (
     RespondWithStatus,
     RotateTokenOnLogin,
 )
+from test.apps.runtime import GraphQLApp
 from test.fixtures.crashes import FailingCheck, Link, LinkParameter, Step
 from test.utils import crash_cache_dir
 
@@ -2671,6 +2672,69 @@ def test_replay_masked_credentials(cli, ctx, tmp_path, snapshot_cli):
 
     assert result.exit_code == 1, result.output
     assert _replayed_authorization(api) == [f"Bearer {VALID_TOKEN}"]
+
+
+def _graphql_error(code):
+    return {"data": None, "errors": [{"message": "Error", "path": ["value"], "extensions": {"code": code}}]}
+
+
+def test_replay_graphql_rejected_credentials(cli, ctx, tmp_path, snapshot_cli):
+    app = Flask(__name__)
+
+    @app.post("/graphql")
+    def graphql():
+        is_authenticated = request.headers.get("Authorization") == f"Bearer {VALID_TOKEN}"
+        return jsonify(_graphql_error("INTERNAL_SERVER_ERROR" if is_authenticated else "UNAUTHENTICATED"))
+
+    api = ctx.graphql.serve(GraphQLApp(server=app, kind="flask", endpoint="/graphql"))
+    cli.run(
+        str(ctx.graphql.write_sdl("type Query { value: Int }")),
+        f"--url={api.schema_url}",
+        "--phases=fuzzing",
+        "--max-examples=1",
+        "--checks=not_a_server_error",
+        "-H",
+        f"Authorization: Bearer {VALID_TOKEN}",
+    )
+    crash_files = _list_crash_files(crash_cache_dir(tmp_path))
+    assert crash_files
+
+    assert cli.main("replay", "-H", "Authorization: Bearer nope") == snapshot_cli
+    assert _list_crash_files(crash_cache_dir(tmp_path)) == crash_files
+
+
+def test_replay_graphql_recorded_auth_failure_is_verified(cli, ctx, tmp_path):
+    # The recorded response was itself an auth error, so the same error on replay is a faithful reproduction.
+    app = Flask(__name__)
+    headers = {}
+
+    @app.post("/graphql")
+    def graphql():
+        return jsonify(_graphql_error("UNAUTHENTICATED")), headers
+
+    module = ctx.write_pymodule(
+        """
+@schemathesis.check
+def has_request_id(ctx, response, case):
+    assert "x-request-id" in response.headers
+"""
+    )
+    api = ctx.graphql.serve(GraphQLApp(server=app, kind="flask", endpoint="/graphql"))
+    cli.run(
+        str(ctx.graphql.write_sdl("type Query { value: Int }")),
+        f"--url={api.schema_url}",
+        "--phases=fuzzing",
+        "--max-examples=1",
+        "--checks=has_request_id",
+        hooks=module,
+    )
+    assert _list_crash_files(crash_cache_dir(tmp_path))
+    headers["X-Request-Id"] = "1"
+
+    result = cli.main("replay", hooks=module)
+
+    assert result.exit_code == 0, result.output
+    assert _list_crash_files(crash_cache_dir(tmp_path)) == []
 
 
 def test_replay_rejected_credentials_with_failing_check_keeps_every_file(
