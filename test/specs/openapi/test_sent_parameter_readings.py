@@ -185,9 +185,6 @@ KNOWN_30 = {
             "array-strings-open": 48,
             "object-integer": 40,
         },
-        FALSE_FAILURE: {
-            "array-strings": 4,
-        },
     },
 }
 # On top of the ones in 3.0.
