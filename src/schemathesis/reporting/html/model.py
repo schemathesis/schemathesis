@@ -204,7 +204,7 @@ class ReportData:
     # Oldest first; empty when nothing ran or the run has no phases (pytest).
     phase_spans: list[PhaseSpan]
     stop_reason: StopReason
-    # `started`: False if the schema failed to load; `complete`: False if `EngineFinished` never came (crash, Ctrl-C).
+    # `started`: False if it ended before testing; `complete`: False if `EngineFinished` never came (crash, Ctrl-C).
     started: bool
     complete: bool
     exit_code: int
@@ -249,7 +249,7 @@ class ReportData:
 
     @property
     def verdict(self) -> Verdict:
-        if self.fatal_error is not None or not self.started or self.stopped_by_error:
+        if self.fatal_error is not None or self.stopped_by_error:
             return Verdict.ERRORED
         # An in-engine Ctrl-C still produces `EngineFinished` (with `INTERRUPTED`) and the CLI exits 0.
         if not self.complete or self.stop_reason is StopReason.INTERRUPTED:

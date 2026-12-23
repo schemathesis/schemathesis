@@ -301,6 +301,35 @@ def before_load_schema(ctx, raw_schema):
     assert run_with_report(cli, report_dir, api.schema_url, exit_code=ExitCode.ERROR, hooks=module) == snapshot_html
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        """
+@schemathesis.hook
+def before_load_schema(ctx, raw_schema):
+    raise KeyboardInterrupt
+""",
+        """
+from schemathesis import cli
+from schemathesis.cli.events import LoadingFinished
+
+
+@cli.handler()
+class Interrupter(cli.EventHandler):
+    def handle_event(self, ctx, event):
+        if isinstance(event, LoadingFinished):
+            raise KeyboardInterrupt
+""",
+    ],
+    ids=["loading-schema", "schema-loaded"],
+)
+def test_html_report_interrupted_before_testing(ctx, cli, report_dir, snapshot_html, source):
+    api = ctx.openapi.apps.success()
+    module = ctx.write_pymodule(source)
+    html = run_with_report(cli, report_dir, api.schema_url, exit_code=ExitCode.INTERRUPTED, hooks=module)
+    assert html == snapshot_html
+
+
 def test_html_report_interrupted_before_any_case(ctx, cli, report_dir, snapshot_html):
     api = ctx.openapi.apps.success()
     module = ctx.write_pymodule(

@@ -342,12 +342,15 @@ class Message(NamedTuple):
 
 
 def _interrupted_message(data: ReportData) -> Message:
+    tip = "re-run the command below to get results."
+    if not data.started:
+        return Message("Stopped by user", "Stopped before testing started", tip=tip)
     detail = f"Ctrl-C during the {data.last_phase.display} phase." if data.last_phase is not None else ""
     return Message(
         f"Stopped by user after {_duration(data)}",
         "Stopped before any test case completed",
         detail,
-        "re-run the command below to get results.",
+        tip,
     )
 
 
