@@ -5,9 +5,11 @@ import tempfile
 from io import StringIO
 from pathlib import Path
 
+import click
 import pytest
 import yaml
 
+from schemathesis.cli import schemathesis as cli
 from schemathesis.config import ProjectConfig, SanitizationConfig
 from schemathesis.core.version import SCHEMATHESIS_VERSION
 from schemathesis.reporting._command import get_command_representation, sanitize_args
@@ -124,6 +126,51 @@ def test_writer_context_manager_no_error_without_open(writer_cls, kwargs):
 )
 def test_sanitize_args(args, expected):
     assert sanitize_args(args, config=SanitizationConfig()) == expected
+
+
+SECRET = "s3cret"
+SECRET_URLS = [f"http://user:{SECRET}@host/", f"https://host/?api_key={SECRET}"]
+UPPER_CASE_URL = f"HTTP://user:{SECRET}@host/"
+# By the placeholder in `--help`; any other option may still get a URL
+SECRET_VALUES = {
+    "URL": [*SECRET_URLS, UPPER_CASE_URL],
+    "NAME:VALUE": [f"Authorization: Bearer {SECRET}", f"X-API-Key:{SECRET}", f"Cookie: session={SECRET}"],
+    "USER:PASS": [f"user:{SECRET}"],
+}
+KNOWN_LEAKS = {
+    UPPER_CASE_URL,
+    f"--origin {UPPER_CASE_URL}",
+    f"--origin={UPPER_CASE_URL}",
+    f"--proxy user:{SECRET}@host:80",
+    f"--proxy=user:{SECRET}@host:80",
+}
+
+
+def options_with_secret():
+    # Every text option and argument of every command, in each spelling the command line accepts
+    for command in cli.commands.values():
+        for parameter in command.get_params(click.Context(command)):
+            if not isinstance(parameter.type, (click.types.StringParamType, click.Path)):
+                continue
+            if isinstance(parameter, click.Argument):
+                yield from ([value] for value in SECRET_VALUES["URL"])
+                continue
+            values = SECRET_VALUES.get(parameter.metavar, SECRET_URLS)
+            if parameter.name == "request_proxy":
+                values = [*values, f"user:{SECRET}@host:80"]
+            for flag in parameter.opts:
+                for value in values:
+                    yield [flag, value]
+                    yield [f"{flag}={value}" if flag.startswith("--") else f"{flag}{value}"]
+
+
+def test_sanitize_args_covers_every_option():
+    leaks = {
+        " ".join(args)
+        for args in options_with_secret()
+        if SECRET in " ".join(sanitize_args(args, config=SanitizationConfig()))
+    }
+    assert leaks == KNOWN_LEAKS
 
 
 @pytest.mark.parametrize(
