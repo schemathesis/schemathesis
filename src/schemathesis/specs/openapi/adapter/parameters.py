@@ -2567,6 +2567,7 @@ class OpenApiParameterSet(ParameterSet):
 
     __slots__ = (
         "items",
+        "_positions",
         "location",
         "adapter",
         "_schema",
@@ -2587,6 +2588,10 @@ class OpenApiParameterSet(ParameterSet):
         self.location = location
         self.adapter = adapter
         self.items = items or []
+        # Position in `items` by name; the first one wins when names repeat.
+        self._positions: dict[str, int] = {}
+        for position, item in enumerate(self.items):
+            self._positions.setdefault(item.name, position)
         self._schema: dict | NotSet = NOT_SET
         self._validation_schema: dict | NotSet = NOT_SET
         self._schema_cache: dict[frozenset[str], dict[str, Any]] = {}
@@ -2612,7 +2617,15 @@ class OpenApiParameterSet(ParameterSet):
                 return
         elif parameter.name in self:
             return
+        self._positions.setdefault(parameter.name, len(self.items))
         self.items.append(parameter)
+
+    def get(self, name: str) -> OpenApiParameter | None:
+        return self.items[self._positions[name]] if name in self else None
+
+    def __contains__(self, name: object) -> bool:
+        # Hooks may set `case.query` to pairs, which are not always hashable.
+        return isinstance(name, str) and name in self._positions
 
     def get_strict_validator(self) -> jsonschema_rs.Validator:
         if isinstance(self._strict_validator, NotSet):

@@ -45,6 +45,10 @@
 - Traceback on YAML values that do not match their explicit tag, like `!!int x`.
 - Unmasked secrets in reproduce commands when a raw query has percent-encoded names.
 
+### :racing_car: Performance
+
+- Up to 2.5x faster coverage phase on operations with hundreds of parameters.
+
 ## [4.36.5](https://github.com/schemathesis/schemathesis/compare/v4.36.4...v4.36.5) - 2026-12-22
 
 ### :bug: Fixed
