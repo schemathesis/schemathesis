@@ -337,13 +337,15 @@ def test_baseline_in_read_only_directory_is_reported(ctx, cli, tmp_path, snapsho
     )
 
 
-def test_unusable_baseline_is_a_usage_error_in_fuzz(ctx, cli, tmp_path, snapshot_cli):
+@pytest.mark.parametrize("config", [WITH_BASELINE, WITH_PROJECT_BASELINE], ids=["top-level", "project"])
+def test_unusable_baseline_is_a_usage_error_in_fuzz(ctx, cli, tmp_path, snapshot_cli, config):
     (tmp_path / BASELINE).write_text('{"', encoding="utf-8")
 
-    assert cli.main("fuzz", ctx.openapi.apps.failure().schema_url, "--max-time=1", config=WITH_BASELINE) == snapshot_cli
+    assert cli.main("fuzz", ctx.openapi.apps.failure().schema_url, "--max-time=1", config=config) == snapshot_cli
 
 
-def test_known_failure_is_summarized_in_fuzz(ctx, cli, tmp_path):
+@pytest.mark.parametrize("config", [WITH_BASELINE, WITH_PROJECT_BASELINE], ids=["top-level", "project"])
+def test_known_failure_is_summarized_in_fuzz(ctx, cli, tmp_path, config):
     write_baseline(tmp_path, SERVER_ERROR)
 
     result = cli.main(
@@ -351,7 +353,7 @@ def test_known_failure_is_summarized_in_fuzz(ctx, cli, tmp_path):
         ctx.openapi.apps.failure().schema_url,
         "--checks=not_a_server_error",
         "--max-time=1",
-        config=WITH_BASELINE,
+        config=config,
     )
 
     assert "Baseline:\n  Known failures: 1\n" in result.stdout, result.stdout
