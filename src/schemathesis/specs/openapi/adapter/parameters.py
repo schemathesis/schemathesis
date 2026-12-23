@@ -1844,6 +1844,21 @@ class OpenApiBody(OpenApiComponent):
         return counts
 
     @property
+    def form_arrays(self) -> dict[str, JsonSchemaObject]:
+        """Swagger 2.0 `formData` arrays that follow `collectionFormat`: all but arrays of files, sent one per file."""
+        arrays = {}
+        for parameter in self.definition.get(COMBINED_FORM_DATA_MARKER, ()):
+            items = parameter.get("items")
+            holds_files = isinstance(items, dict) and (items.get("type") == "file" or items.get("format") == "binary")
+            if parameter.get("type") == "array" and not holds_files:
+                arrays[parameter["name"]] = parameter
+        return arrays
+
+    def serialize_form_arrays(self, body: dict[str, Any]) -> dict[str, Any]:
+        serialize = self.adapter.get_parameter_serializer(list(self.form_arrays.values()))
+        return body if serialize is None else serialize(dict(body))
+
+    @property
     def required_form_properties(self) -> list[str]:
         """Names of the body properties the schema or its `allOf` branches require."""
         schema = self.resolved_schema
@@ -2947,7 +2962,7 @@ def form_data_to_json_schema(parameters: Sequence[Mapping[str, Any]]) -> dict[st
 
     merged = _merge_parameters_to_object_schema(parameter_data, ParameterLocation.BODY)
 
-    return {"schema": merged, COMBINED_FORM_DATA_MARKER: True}
+    return {"schema": merged, COMBINED_FORM_DATA_MARKER: list(parameters)}
 
 
 def parameters_to_json_schema(parameters: Iterable[OpenApiParameter], location: ParameterLocation) -> dict[str, Any]:

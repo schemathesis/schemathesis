@@ -68,7 +68,6 @@ from schemathesis.cli.options import (
 )
 from schemathesis.cli.validation import validate_auth_overlap, validate_wfc_user
 from schemathesis.config import (
-    FuzzConfig,
     HealthCheck,
     SchemathesisConfig,
     SchemathesisWarning,
@@ -259,18 +258,13 @@ def fuzz(
         codec=generation_codec,
     )
 
-    project = config.projects.get_default()
-    # `[fuzz] max-time` narrows the budget for this command; the root key applies to both commands.
-    configured = project.fuzz.max_time if project.fuzz.max_time is not None else project.max_time
-    fuzz_config = FuzzConfig(max_time=max_time if max_time is not None else configured)
-
     from schemathesis.cli.commands.fuzz import executor
 
     executor.execute(
         location=location,
         filter_set=filter_set,
         config=config.projects.get_default(),
-        fuzz_config=fuzz_config,
+        max_time=max_time,
         args=ctx.args,
         params=ctx.params,
     )

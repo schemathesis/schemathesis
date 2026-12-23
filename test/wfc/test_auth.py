@@ -657,17 +657,23 @@ def test_wfc_asgi_login_transport_error():
         provider.get(operation.Case(), context)
 
 
-def test_wfc_unreadable_file(cli, ctx, tmp_path):
+@pytest.mark.parametrize("locked", ["private/auth.json", "private"], ids=["unreadable", "inaccessible"])
+def test_wfc_unreadable_file(cli, ctx, tmp_path, locked):
     api = ctx.openapi.apps.wfc_login()
-    path = tmp_path / "auth.json"
+    private = tmp_path / "private"
+    private.mkdir()
+    path = private / "auth.json"
     path.write_text("{}")
-    path.chmod(0o000)
-    if os.access(path, os.R_OK):
-        pytest.skip("filesystem ignored chmod 0 (likely running as root or Windows)")
+    (tmp_path / locked).chmod(0o000)
+    try:
+        if os.access(path, os.R_OK):
+            pytest.skip("filesystem ignored chmod 0 (likely running as root or Windows)")
 
-    result = _run_wfc(cli, api, str(path), max_examples=1)
-    assert result.exit_code != 0
-    assert "failed to read" in result.stdout.lower()
+        result = _run_wfc(cli, api, str(path), max_examples=1)
+    finally:
+        (tmp_path / locked).chmod(0o755)
+    assert result.exit_code == 2, result.stdout
+    assert "Failed to read WFC auth file: [Errno 13] Permission denied" in result.stdout
 
 
 @pytest.mark.parametrize(

@@ -22,21 +22,25 @@
 - Misleading GraphQL error for malformed YAML and JSON schema files.
 - Links never followed when `#regex:` extracts from a non-string request parameter.
 - Known failures reported as new in `st fuzz` when the baseline is set under `[[project]]`.
+- `st replay` marking GraphQL failures as fixed when a 200 response reports rejected credentials.
 - False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
 - Operations skipped in negative mode when a hook drops one of several parameter locations.
 - Runtime error in stateful tests on Open API links with lone surrogates in `parameters`.
 - Traceback on schema files with invalid YAML mappings, like a list used as a key.
 - Unreported failures and test cases in `st fuzz` when a scenario ends early.
 - Fuzzing phase shown as an error without details after several distinct failures in one operation.
+- `max-time` under `[project.fuzz]` ignored by `st fuzz`.
 - Runtime error on YAML values with an explicit `!!timestamp` tag.
 - Valid JSON files rejected when referenced via `$ref`, e.g. with escaped emoji.
 - XML names, attributes and text nodes declared under `prefixItems` ignored in request bodies.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
 - Runtime error on response examples containing lone Unicode surrogates.
 - Runtime error on response schemas with lone surrogates in `enum` or `const`.
+- Traceback or misleading output for baseline, WFC auth and `st replay` paths in inaccessible directories.
 - Internal error or incomplete crash files when hooks set `case.query` to a string or pairs.
 - Missing `missing_deserializer` warning for XML responses that go unvalidated.
 - Error feedback ignoring bounds that spell out zero, like `must be greater than zero`.
+- Swagger 2.0 `formData` arrays sent as repeated keys regardless of `collectionFormat`.
 - Stateful phase sending almost no requests to APIs with thousands of links between operations.
 - Runtime error on JSON response headers with lone surrogates, like `"\ud800"`.
 - Runtime error on malformed response header schemas.
