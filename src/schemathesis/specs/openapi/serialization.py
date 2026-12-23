@@ -432,6 +432,14 @@ def _serialize_cookie_openapi3(
         yield to_string(name)
 
 
+def inner_array_separator(definition: Mapping[str, Any]) -> str | None:
+    """The text joining items of each inner array in a Swagger 2.0 array of arrays, if the parameter is one."""
+    items = definition.get("items")
+    if isinstance(items, dict) and items.get("type") == "array":
+        return COLLECTION_FORMAT_DELIMITERS.get(items.get("collectionFormat", "csv"), ",")
+    return None
+
+
 def _serialize_swagger2(definitions: DefinitionList) -> Generator[Callable | None, None, None]:
     for definition in definitions:
         name = name_as_written(definition["name"])
@@ -445,10 +453,8 @@ def _serialize_swagger2(definitions: DefinitionList) -> Generator[Callable | Non
             outer = COLLECTION_FORMAT_DELIMITERS.get(collection_format)
             if outer is None:
                 continue
-            items = definition.get("items")
-            if isinstance(items, dict) and items.get("type") == "array":
-                inner_format = items.get("collectionFormat", "csv")
-                inner = COLLECTION_FORMAT_DELIMITERS.get(inner_format, ",")
+            inner = inner_array_separator(definition)
+            if inner is not None:
                 yield delimited_nested(name, outer=outer, inner=inner)
             elif location in ("query", "path"):
                 yield delimited_encoded(name, delimiter=outer)
@@ -532,11 +538,14 @@ def reserved_kept(item: Generated, name: str) -> None:
         item[name] = _with_reserved_kept(value)
 
 
+def inner_array_text(value: object, separator: str) -> str:
+    return separator.join(map(to_wire_text, force_iterable(value)))
+
+
 @conversion
 def delimited_nested(item: Generated, name: str, *, outer: str, inner: str) -> None:
     raw = item[name] if item[name] is not None else ()
-    encoded = (inner.join(map(to_wire_text, force_iterable(elem))) for elem in force_iterable(raw))
-    item[name] = outer.join(encoded)
+    item[name] = outer.join(inner_array_text(element, inner) for element in force_iterable(raw))
 
 
 @conversion
