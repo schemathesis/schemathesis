@@ -33,6 +33,21 @@ if TYPE_CHECKING:
 _SURROGATE_ESCAPE_RE = re.compile(r"\\u[Dd][89a-fA-F][0-9a-fA-F]{2}")
 
 
+def documents_checked_part(schema: OpenApiSchema, check_name: str, operation: APIOperation, response: Response) -> bool:
+    """Whether the schema documents the part of `response` a conformance check validates; `True` for other checks."""
+    if check_name == "content_type_conformance":
+        return bool(schema.get_content_types(operation, response))
+    if check_name not in ("response_headers_conformance", "response_schema_conformance"):
+        return True
+    definition = operation.responses.find_by_status_code(response.status_code)
+    if definition is None:
+        return False
+    if check_name == "response_headers_conformance":
+        return bool(definition.headers)
+    resolved = definition.get_schema(response_content_type(response))
+    return resolved.schema is not None or definition.get_stream_schema(resolved.media_type).schema is not None
+
+
 def validate_documented_response(
     schema: OpenApiSchema, operation: APIOperation, response: Response, case: Case | None
 ) -> bool | None:

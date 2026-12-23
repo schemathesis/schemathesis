@@ -95,6 +95,7 @@
 - `teardown` hooks running before the last request finishes when Ctrl-C interrupts a starting phase.
 - Traceback or misleading output for baseline, WFC auth and `st replay` paths in inaccessible directories.
 - Missing `running without cache` message for unreadable cache directories on Python 3.14+.
+- `st replay` marking failures as fixed after sign-in redirects or undocumented responses.
 - Internal error on TLS failures mid-response and `requests` exceptions raised in hooks with plain text.
 
 ### :racing_car: Performance

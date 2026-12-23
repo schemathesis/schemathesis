@@ -90,7 +90,7 @@ from .operations import (
 from .serialization import _build_urlencoded_serializer
 from .stateful import LinkedBody, collect_transitions, create_state_machine, label_invalid_link_values
 from .utils import PathTemplate, compile_path_template, parse_spec_version, read_from_wire
-from .validation import validate_documented_response
+from .validation import documents_checked_part, validate_documented_response
 
 if TYPE_CHECKING:
     from typing import Self, TypeAlias
@@ -862,6 +862,10 @@ class OpenApiSchema(BaseSchema):
     ) -> bool | None:
         __tracebackhide__ = True
         return validate_documented_response(self, operation, response, case)
+
+    @override
+    def documents_checked_part(self, check_name: str, operation: APIOperation, response: Response) -> bool:
+        return documents_checked_part(self, check_name, operation, response)
 
     @override
     def evaluate_auth(self, ctx: CheckContext, response: Response, case: Case) -> bool | None:

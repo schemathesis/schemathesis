@@ -1,0 +1,11 @@
+Exit code: 2
+---
+Stdout:
+
+Replaying 1 case from /tmp/GET_data_not_a_server_error_testtest.json
+
+  ! ERROR  GET /data
+
+    replay was not authenticated: the API responded with a redirect to the `login` page where the recorded request got 500; check the credentials passed via config, -H, --auth or an auth hook
+
+============================== 1 errored in 1.00s ==============================
