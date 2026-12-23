@@ -3450,7 +3450,21 @@ def _with_child(child):
             {},
             "3.0.2",
             {"a:b": 1, "_id": 2, "1st": 3, "": 4, "a b": 5, "\ufb01": 6},
-            b"<Root><a_b>1</a_b><_id>2</_id><x_1st>3</x_1st><element>4</element><a_b>5</a_b><fi>6</fi></Root>",
+            b"<Root><a_b>1</a_b><_id>2</_id><x_1st>3</x_1st><element>4</element><a_b>5</a_b><_>6</_></Root>",
+        ),
+        (
+            {
+                "type": "object",
+                "xml": {"name": "\u540d\u524d"},
+                "properties": {"id": {"type": "integer", "xml": {"name": "\u00fc", "attribute": True}}},
+            },
+            {},
+            "3.0.2",
+            {"id": 1, "\u00e9": 2, "\u00e8": 3, "e\u0301": 4, "\u0661": 5},
+            (
+                '<\u540d\u524d \u00fc="1"><\u00e9>2</\u00e9><\u00e8>3</\u00e8><e\u0301>4</e\u0301>'
+                "<x_\u0661>5</x_\u0661></\u540d\u524d>"
+            ).encode(),
         ),
         (
             _with_child({"type": "array", "items": {"type": "string", "xml": {"name": "1 tag"}}}),
@@ -3595,6 +3609,7 @@ def _with_child(child):
         "special-characters-escaped",
         "invalid-characters-dropped",
         "invalid-names-sanitized",
+        "non-ascii-names-kept",
         "invalid-primitive-item-names-sanitized",
         "invalid-root-primitive-name-sanitized",
         "invalid-wrapped-root-array-name-sanitized",
@@ -3635,10 +3650,11 @@ def test_serialize_xml_body(ctx, schema, components, version, body, expected):
 
 
 SIMPLE_TEXT_STRATEGY = st.text(min_size=1, alphabet=st.sampled_from(string.ascii_letters))
+XML_NAME_STRATEGY = st.text(min_size=1)
 XML_OBJECT_STRATEGY = st.fixed_dictionaries(
     {},
     optional={
-        "name": SIMPLE_TEXT_STRATEGY,
+        "name": XML_NAME_STRATEGY,
         "namespace": SIMPLE_TEXT_STRATEGY,
         "prefix": SIMPLE_TEXT_STRATEGY,
         "attribute": st.booleans(),
@@ -3655,7 +3671,7 @@ SCHEMA_OBJECT_STRATEGY = st.deferred(
         st.fixed_dictionaries(
             {"type": st.just("object")},
             optional={
-                "properties": st.dictionaries(SIMPLE_TEXT_STRATEGY, SCHEMA_OBJECT_STRATEGY | PRIMITIVE_SCHEMA_STRATEGY)
+                "properties": st.dictionaries(XML_NAME_STRATEGY, SCHEMA_OBJECT_STRATEGY | PRIMITIVE_SCHEMA_STRATEGY)
             },
         )
         | st.fixed_dictionaries({"type": st.just("array"), "items": SCHEMA_OBJECT_STRATEGY})
