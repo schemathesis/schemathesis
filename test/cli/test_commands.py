@@ -2142,6 +2142,80 @@ def test_malformed_keyword(ctx, cli, snapshot_cli, phase):
     assert cli.run(str(schema_path), f"--url={api.base_url}/api", f"--phases={phase}") == snapshot_cli
 
 
+@pytest.mark.parametrize(
+    ("version", "response"),
+    [
+        ("3.0.2", {"headers": {"X-Rate": None}}),
+        ("2.0", {"headers": {"X-Rate": None}}),
+        ("3.0.2", {"headers": ["X-Rate"]}),
+        ("3.0.2", {"headers": {"X-Rate": {"$ref": "#/x-rates"}}}),
+        ("3.0.2", {"content": {"application/json": {"schema": ["id"]}}}),
+        ("3.1.0", {"content": {"application/json": {"schema": 5}}}),
+        (
+            "3.0.2",
+            {
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "anyOf": [
+                                {"type": "object", "properties": {"id": {"type": "integer"}}},
+                                {"type": [["null"]]},
+                            ]
+                        }
+                    }
+                }
+            },
+        ),
+        ("3.0.2", {"$ref": "/responses.json#/header"}),
+        ("3.0.2", {"$ref": "/responses.json#/headers"}),
+        ("3.0.2", {"$ref": "/responses.json#/schema"}),
+    ],
+    ids=[
+        "null-header",
+        "null-header-v2",
+        "headers-list",
+        "header-reference-to-list",
+        "schema-list",
+        "schema-number",
+        "nested-type-list",
+        "null-header-in-another-file",
+        "headers-list-in-another-file",
+        "schema-list-in-another-file",
+    ],
+)
+def test_malformed_response_definition(ctx, cli, snapshot_cli, version, response):
+    if "$ref" not in response:
+        response = {"description": "OK", **response}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/malformed": {"get": {"responses": {"200": response}}},
+            "/valid": {"get": {"responses": {"200": {"description": "OK"}}}},
+        },
+        version=version,
+        **{"x-rates": ["X-Rate"]},
+    )
+    requested = []
+
+    @app.route("/responses.json")
+    def responses():
+        return jsonify(
+            {
+                "header": {"description": "OK", "headers": {"X-Rate": None}},
+                "headers": {"description": "OK", "headers": ["X-Rate"]},
+                "schema": {"description": "OK", "content": {"application/json": {"schema": ["id"]}}},
+            }
+        )
+
+    @app.route("/<path:path>")
+    def endpoint(path):
+        requested.append(path.rsplit("/", 1)[-1])
+        return jsonify({"id": 1})
+
+    # Other operations are still tested
+    assert cli.run_openapi_app(app, "--max-examples=1", "--mode=positive") == snapshot_cli
+    assert "valid" in requested
+
+
 @pytest.mark.parametrize("phase", ["examples", "coverage", "fuzzing"])
 def test_non_string_pattern(ctx, cli, snapshot_cli, phase):
     app = ctx.openapi.make_flask_app(

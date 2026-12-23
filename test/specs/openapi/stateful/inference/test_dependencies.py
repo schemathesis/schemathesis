@@ -6251,6 +6251,36 @@ def test_nested_body_fk_links_through_nullable_array(ctx, version, lines, compon
     ]
 
 
+@pytest.mark.parametrize("keyword", ["anyOf", "oneOf"])
+@pytest.mark.parametrize(
+    ["alternative", "pointer"],
+    [
+        (SCHEMA_WITH_ID, "/id"),
+        ({**SCHEMA_WITH_ID, "type": ["object", "null"]}, "/id"),
+        ({"type": ["array", "null"], "items": SCHEMA_WITH_ID}, "/*/id"),
+    ],
+    ids=["object", "object-or-null", "array-or-null"],
+)
+def test_links_from_response_next_to_primitive_type_list(ctx, keyword, alternative, pointer):
+    schema = {keyword: [{"type": ["string", "null"]}, alternative]}
+    paths = {
+        **operation("post", "/warehouses", "201", schema, operation_id="createWarehouse"),
+        **operation("get", "/warehouses/{warehouse_id}", "200", SCHEMA_WITH_ID, [path_param("warehouse_id")]),
+    }
+    _, graph = analyze_dependencies(ctx, paths, version="3.1.0")
+    assert inferred_links(graph) == [
+        [
+            "#/paths/~1warehouses/post",
+            "201",
+            {
+                "operationRef": "#/paths/~1warehouses~1{warehouse_id}/get",
+                "parameters": {"path.warehouse_id": f"$response.body#{pointer}"},
+                "x-schemathesis": {"is_inferred": True},
+            },
+        ]
+    ]
+
+
 def test_nested_body_fk_links_from_producer_next_to_boolean_schema_reference(ctx):
     body = nested_object(
         "shipping", {"allOf": [component_ref("Any"), nested_object("warehouse_id", {"type": "string"})]}

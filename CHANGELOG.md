@@ -47,6 +47,8 @@
 - False positive `positive_data_acceptance` and `negative_data_rejection` for XML strings with control characters or line breaks.
 - False positive `negative_data_rejection` and `positive_data_acceptance` for nulls sent as `null` text in XML bodies.
 - False positive `negative_data_rejection` for header and cookie parameters without `type` in the coverage phase.
+- Internal error ending the whole run on malformed response headers or schemas, like `headers: null`.
+- Internal error on Open API 3.1 response schemas with a `type` list under `anyOf` or `oneOf`.
 - False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
 - False positive `negative_data_rejection` and `positive_data_acceptance` for array cookies.
 - Runtime error on response schemas with lone surrogates in `enum` or `const`.

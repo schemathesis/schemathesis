@@ -1,0 +1,71 @@
+Exit code: 1
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ✅  Loaded specification from http://127.0.0.1/openapi.json (in 0.00s)
+
+     Base URL:         http://127.0.0.1/
+     Specification:    Open API 3.1.0
+     Operations:       2 selected / 2 total
+
+ ✅  API capabilities:
+
+     Supports NULL byte in headers:                            ✓
+     Accepts backslash and control characters in URL paths:    ✓
+
+ 🚫  Examples (in 0.00s)
+
+     🚫 1 error  ⏭  1 skipped
+
+ 🚫  Coverage (in 0.00s)
+
+     ✅ 1 passed  🚫 1 error
+
+ 🚫  Fuzzing (in 0.00s)
+
+     ✅ 1 passed  🚫 1 error
+
+==================================== ERRORS ====================================
+________________________________ GET /malformed ________________________________
+Schema Error
+
+Invalid `schema` definition
+
+Location:
+    paths -> /malformed -> get -> responses -> 200 -> content -> application/json -> schema
+
+Problematic definition:
+    5
+
+Error details:
+    5 is not of types "boolean", "object"
+
+Ensure that the definition complies with the OpenAPI specification
+
+Need more help?
+    Join our Discord server: https://discord.gg/R9ASRAmHnA
+
+=================================== SUMMARY ====================================
+
+API Operations:
+  Selected: 2/2
+  Tested: 1
+  Errored: 1
+
+Test Phases:
+  🚫 Examples
+  🚫 Coverage
+  🚫 Fuzzing
+  ⏭  Stateful (not applicable)
+
+Errors:
+  🚫 Schema Error: 1
+
+Test cases:
+  N generated, N passed
+
+Seed: 42
+
+=============================== 1 error in 1.00s ===============================
