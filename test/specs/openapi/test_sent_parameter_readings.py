@@ -106,108 +106,27 @@ FALSE_FAILURE = "valid request reported"
 MISSED_FAILURE = "invalid request not reported"
 # Known wrong labels and verdicts: schema shape -> number of requests.
 KNOWN_20 = {
-    "query": {
-        LABEL: {
-            "array-booleans": 24,
-            "array-enum": 2,
-            "array-integers": 10,
-            "array-strings": 80,
-            "array-strings-open": 80,
-        },
-    },
-    "path": {
-        LABEL: {
-            "array-booleans": 9,
-            "array-integers": 3,
-            "array-strings": 32,
-            "array-strings-open": 27,
-        },
-    },
-    "header": {
-        LABEL: {
-            "array-booleans": 18,
-            "array-integers": 6,
-            "array-strings": 80,
-            "array-strings-open": 72,
-        },
-    },
+    "query": {},
+    "path": {},
+    "header": {},
 }
 KNOWN_30 = {
     "query": {
-        LABEL: {
-            "array-booleans": 24,
-            "array-enum": 2,
-            "array-integers": 10,
-            "array-strings": 80,
-            "array-strings-open": 80,
-            "integer-with-items": 2,
-            "object-closed": 10,
-            "object-integer": 42,
-            "object-required": 4,
-            "object-strings": 4,
-            "string-with-items": 32,
-            "string-with-unique-items": 12,
-        },
         MISSED_FAILURE: {
             "object-closed": 2,
             "object-integer": 2,
         },
     },
-    "path": {
-        LABEL: {
-            "array-booleans": 15,
-            "array-integers": 7,
-            "array-reference": 4,
-            "array-strings": 56,
-            "array-strings-open": 45,
-            "object-integer": 52,
-        },
-    },
-    "header": {
-        LABEL: {
-            "array-booleans": 12,
-            "array-integers": 4,
-            "array-strings": 56,
-            "array-strings-open": 48,
-            "object-integer": 40,
-        },
-    },
-    "cookie": {
-        LABEL: {
-            "array-booleans": 12,
-            "array-integers": 4,
-            "array-strings": 60,
-            "array-strings-open": 48,
-            "object-integer": 40,
-        },
-    },
+    "path": {},
+    "header": {},
+    "cookie": {},
 }
 # On top of the ones in 3.0.
 ADDED_IN_31 = {
-    "query": {
-        LABEL: {
-            "integer-or-boolean-maximum": 6,
-            "integer-or-string-maximum": 6,
-        },
-    },
-    "path": {
-        LABEL: {
-            "integer-or-boolean-maximum": 4,
-            "integer-or-string-maximum": 4,
-        },
-    },
-    "header": {
-        LABEL: {
-            "integer-or-boolean-maximum": 6,
-            "integer-or-string-maximum": 6,
-        },
-    },
-    "cookie": {
-        LABEL: {
-            "integer-or-boolean-maximum": 6,
-            "integer-or-string-maximum": 6,
-        },
-    },
+    "query": {},
+    "path": {},
+    "header": {},
+    "cookie": {},
 }
 
 
