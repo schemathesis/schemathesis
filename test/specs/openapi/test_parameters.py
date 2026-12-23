@@ -1188,6 +1188,71 @@ def test_non_string_parameter_name_with_array_value(ctx, version, name, location
         assert getattr(case, container)[written] in ("1,1", "1|1")
 
 
+@pytest.mark.parametrize(("name", "written"), [(5, "5"), (True, "true"), ([], "[]")], ids=["number", "true", "list"])
+@pytest.mark.parametrize(
+    ("definition", "value"),
+    [
+        ({"type": "string", "enum": ["a"]}, "a"),
+        (
+            {
+                "type": "array",
+                "items": {"type": "integer", "enum": [1]},
+                "minItems": 2,
+                "maxItems": 2,
+                "collectionFormat": "pipes",
+            },
+            "1|1",
+        ),
+    ],
+    ids=["string", "array"],
+)
+def test_non_string_form_field_name(ctx, name, written, definition, value):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/foo": {
+                "post": {
+                    "consumes": ["application/x-www-form-urlencoded"],
+                    "parameters": [{"name": name, "in": "formData", "required": True, **definition}],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        },
+        version="2.0",
+    )
+    received = []
+
+    @app.route("/api/foo", methods=["POST"])
+    def foo():
+        received.append(request.form.to_dict(flat=False))
+        return ""
+
+    schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+    assert schema.statistic.operations.selected == 1
+
+    @run_given(case=schema["/foo"]["POST"].as_strategy(), max_examples=1)
+    def test(case):
+        case.call()
+
+    assert received == [{written: [value]}]
+
+
+@pytest.mark.parametrize(
+    ("consumes", "parameter", "expected"),
+    [
+        ("application/json", {"name": "body", "in": "body", "schema": {"type": "object"}}, ["application/json"]),
+        ("text/plain", {"name": "body", "in": "body", "schema": {"type": "string"}}, ["text/plain"]),
+        ("multipart/form-data", {"name": "a", "in": "formData", "type": "string"}, ["multipart/form-data"]),
+        ("application/json", {"name": "a", "in": "formData", "type": "string"}, ["application/x-www-form-urlencoded"]),
+    ],
+    ids=["json-body", "text-body", "form", "form-without-form-media-type"],
+)
+def test_consumes_as_string(ctx, consumes, parameter, expected):
+    operation = ctx.openapi.load_operation(
+        "POST /foo", {"consumes": consumes, "parameters": [parameter]}, version="2.0"
+    )
+    assert [body.media_type for body in operation.body] == expected
+
+
 @pytest.mark.parametrize("location", ["query", "body"])
 @pytest.mark.parametrize("mode", list(GenerationMode), ids=[mode.value for mode in GenerationMode])
 def test_non_string_property_name(ctx, location, mode):

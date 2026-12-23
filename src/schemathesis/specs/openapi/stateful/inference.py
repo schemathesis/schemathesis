@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from werkzeug.exceptions import MethodNotAllowed, NotFound
 from werkzeug.routing import Map, MapAdapter, RequestRedirect, Rule
 
-from schemathesis.specs.openapi.operations import operation_reference
+from schemathesis.specs.openapi.operations import is_parsable_operation, operation_reference
 from schemathesis.specs.openapi.stateful.links import SCHEMATHESIS_LINK_EXTENSION
 
 if TYPE_CHECKING:
@@ -74,9 +74,11 @@ class LinkInferencer:
         operations = []
         parameter_names: dict[OperationReference, dict[str, str]] = {}
         for method, path, definition in schema._operations.iter_operations():
+            if not is_parsable_operation(definition):
+                continue
             operation_id = definition.get("operationId")
             operation: OperationById | OperationByRef
-            if operation_id:
+            if isinstance(operation_id, str) and operation_id:
                 operation = OperationById(operation_id, method=method, path=path)
             else:
                 operation = OperationByRef(operation_reference(path, method), method=method, path=path)
