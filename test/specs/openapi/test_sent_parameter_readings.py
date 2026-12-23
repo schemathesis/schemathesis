@@ -208,7 +208,6 @@ ADDED_IN_31 = {
         LABEL: {
             "integer-or-boolean-maximum": 6,
             "integer-or-string-maximum": 6,
-            "nullable-string-min-1": 6,
         },
         MISSED_FAILURE: {
             "any-of-string-false": 4,
@@ -227,20 +226,12 @@ ADDED_IN_31 = {
         LABEL: {
             "integer-or-boolean-maximum": 6,
             "integer-or-string-maximum": 6,
-            "nullable-string-min-1": 6,
-        },
-        FALSE_FAILURE: {
-            "nullable-string-min-1": 6,
         },
     },
     "cookie": {
         LABEL: {
             "integer-or-boolean-maximum": 6,
             "integer-or-string-maximum": 6,
-            "nullable-string-min-1": 6,
-        },
-        FALSE_FAILURE: {
-            "nullable-string-min-1": 6,
         },
     },
 }
