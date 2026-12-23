@@ -4,7 +4,7 @@ import enum
 import http.client
 import json
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from email.parser import BytesParser
 from email.policy import HTTP
@@ -52,6 +52,7 @@ from schemathesis.generation.meta import (
     REQUEST_SHAPE_PROBES,
     CoveragePhaseData,
     CoverageScenario,
+    ExamplesPhaseData,
     FuzzingPhaseData,
     StatefulPhaseData,
     coverage_scenario,
@@ -910,6 +911,131 @@ def _query_object_misses_required_member(parameter: OpenApiParameter, query: Map
     return any(name not in sent for name in required)
 
 
+def _is_negated_query_parameter(
+    phase_data: CoveragePhaseData | FuzzingPhaseData | StatefulPhaseData | ExamplesPhaseData, name: str
+) -> bool:
+    if isinstance(phase_data, CoveragePhaseData):
+        return phase_data.parameter_location == ParameterLocation.QUERY and phase_data.parameter == name
+    # Mutations of an object member are named after it, and their path starts at the parameter that holds it.
+    return isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)) and any(
+        mutation.parameter_location == ParameterLocation.QUERY
+        and name == (mutation.path[0] if mutation.path else mutation.parameter)
+        for mutation in phase_data.mutations
+    )
+
+
+def _is_required_array_missing(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
+    types = parameter_types(parameter.validation_schema)
+    return parameter.is_required and parameter.name not in query and "array" in types and "object" not in types
+
+
+def _query_parameter_reads_as_valid(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
+    """Whether a server gets a valid value for an array or object query parameter; `True` if that is unknown."""
+    definition = parameter.definition
+    schema = parameter.validation_schema
+    try:
+        is_valid = parameter.get_validator().is_valid
+    except Exception:
+        return True
+    if definition.get("in") != "query":
+        return True
+    value = query.get(parameter.name)
+    items = value if isinstance(value, list) else [value]
+    texts = [str(to_wire_text(item)) for item in items if item is not None]
+    if media_types.is_json_lenient(parameter.content_media_type):
+        if not texts:
+            return not parameter.is_required
+        return any(is_valid(_parse_json_header_value(text)) for text in texts)
+    # Without a top-level `type`, e.g. under `anyOf`, the item and property schemas to read the text with are unknown.
+    if "content" in definition or "type" not in resolve_bundled_root(as_object_schema(schema)):
+        return True
+    types = parameter_types(schema)
+    if any(sent_text_is_valid(text, is_valid, types) for text in texts):
+        return True
+    if "object" in types and _query_object_members_read_as_valid(parameter, query):
+        return True
+    return "array" in types and _query_array_reads_as_valid(parameter, texts, is_valid)
+
+
+def _query_array_reads_as_valid(
+    parameter: OpenApiParameter, texts: list[str], is_valid: Callable[[object], bool]
+) -> bool:
+    if texts in ([], [""]) and (not parameter.is_required or is_valid([])):
+        return True
+    schema = parameter.validation_schema
+    inner_separator = inner_array_separator(parameter.definition)
+    resolved = resolve_bundled_root(as_object_schema(schema))
+    item_schema = schema_with_bundle(resolved.get("items", {}), resolved)
+    if inner_separator is None and _allows_container_type(item_schema):
+        # No style defines how arrays and objects are written inside an array.
+        return True
+    separator = array_separator(parameter.definition, ParameterLocation.QUERY)
+    if separator is not None and len(texts) == 1:
+        texts = texts[0].split(separator)
+    texts = [_without_zero_fraction(text, item_schema) for text in texts]
+    if wire_items_are_valid(texts, is_valid, schema, inner_separator=inner_separator):
+        return True
+    if inner_separator is not None:
+        return False
+    validator = make_validator(item_schema, parameter.adapter.jsonschema_validator_cls)
+    # Items of different types are read one by one, e.g. `1` and `null` in an array of nullable integers.
+    types = parameter_types(item_schema)
+    readings: list[object] = []
+    for text in texts:
+        if validator.is_valid(text):
+            readings.append(text)
+        elif reads_as_null(text, validator.is_valid):
+            readings.append(None)
+        elif (coerced := coerce_wire_string(text, types)) is not None:
+            readings.append(coerced)
+        else:
+            return False
+    return is_valid(readings)
+
+
+def _without_zero_fraction(text: str, schema: JsonSchema) -> str:
+    """Write a whole number like `1.0` as `1` for an integer schema, since many servers read it as an integer."""
+    types = parameter_types(schema)
+    if "integer" not in types or "number" in types or "string" in types:
+        return text
+    number = coerce_wire_string(text, ["number"])
+    return str(int(number)) if isinstance(number, float) and number.is_integer() else text
+
+
+def _query_object_members_read_as_valid(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
+    definition = parameter.definition
+    schema = resolve_bundled_root(as_object_schema(parameter.validation_schema))
+    members = _member_schemas(parameter)
+    style = definition.get("style", "form")
+    if style == "deepObject":
+        prefix = f"{parameter.name}["
+        names = {key[len(prefix) :].split("]", 1)[0] for key in query if key.startswith(prefix)}
+    elif definition.get("explode", style == "form"):
+        # Undeclared members are sent as top-level query parameters, which servers read like any other extra one.
+        names = set()
+    else:
+        text = str(query.get(parameter.name) or "")
+        parts = text.split(",") if text else []
+        if len(parts) % 2:
+            return False
+        names = set(parts[::2])
+    if schema.get("additionalProperties") is False and "patternProperties" not in schema and names - members.keys():
+        return False
+    for name, value in sent_member_texts(parameter, query).items():
+        member = members[name]
+        if _allows_container_type(member):
+            continue
+        validator = try_make_validator(member, parameter.adapter.jsonschema_validator_cls)
+        items = value if isinstance(value, list) else [value]
+        texts = [_without_zero_fraction(str(to_wire_text(item)), member) for item in items]
+        # Servers may read any of the repeated values.
+        if validator is not None and not any(
+            sent_text_is_valid(text, validator.is_valid, parameter_types(member)) for text in texts
+        ):
+            return False
+    return True
+
+
 def _member_is_valid_on_wire(case: Case, query: Mapping[str, object], member: QueryObjectMember) -> bool:
     """Whether the text sent for an object member satisfies the member schema."""
     sent = sent_member_texts(member.parameter, query)
@@ -1716,6 +1842,17 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
                 ):
                     return False
                 if any(_query_object_misses_required_member(parameter, value) for parameter in container):
+                    return False
+                # Joined text is ambiguous when items hold the separator, so only negated parameters are read back.
+                if location == ParameterLocation.QUERY and any(
+                    not _query_parameter_reads_as_valid(parameter, value)
+                    for parameter in container
+                    if _allows_container_type(properties.get(parameter.name, {}))
+                    and (
+                        _is_negated_query_parameter(phase_data, parameter.name)
+                        or _is_required_array_missing(parameter, value)
+                    )
+                ):
                     return False
                 # Wire-serialized arrays and objects can't be re-validated, so only mutation metadata can tell.
                 if isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)) and any(

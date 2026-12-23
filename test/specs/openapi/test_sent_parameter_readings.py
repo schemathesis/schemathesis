@@ -114,12 +114,6 @@ KNOWN_20 = {
             "array-strings": 80,
             "array-strings-open": 80,
         },
-        MISSED_FAILURE: {
-            "array-booleans": 96,
-            "array-enum": 110,
-            "array-integers": 110,
-            "array-strings": 36,
-        },
     },
     "path": {
         LABEL: {
@@ -160,14 +154,8 @@ KNOWN_30 = {
             "string-with-unique-items": 12,
         },
         MISSED_FAILURE: {
-            "array-booleans": 96,
-            "array-enum": 110,
-            "array-integers": 110,
-            "array-reference": 168,
-            "array-strings": 36,
-            "object-closed": 110,
-            "object-integer": 66,
-            "object-required": 60,
+            "object-closed": 2,
+            "object-integer": 2,
         },
     },
     "path": {
