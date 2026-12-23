@@ -61,6 +61,7 @@
 
 - Unmasked secrets in reproduce commands when query or form data is a list of pairs.
 - Unmasked secrets in reproduce commands when a raw query has percent-encoded names.
+- HTML report showing `Stopped by user` when a custom event handler fails mid-run.
 - Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.
 - Traceback on report paths in directories without access on Python 3.13 and older.
 - Internal error or incomplete crash files when hooks set `case.query` to a string or pairs.

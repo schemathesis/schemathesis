@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 from schemathesis.core.failures import Severity
 from schemathesis.core.transport import StatusClass
-from schemathesis.engine import Status, StopReason
-from schemathesis.engine.run import INTERNAL_PHASES, PhaseName
+from schemathesis.engine import StopReason
+from schemathesis.engine.run import PhaseName
 
 if TYPE_CHECKING:
     from schemathesis.engine.summary import FailureGroup, SummaryData, WarningBlock
@@ -210,6 +210,8 @@ class ReportData:
     exit_code: int
     # Distinct errors per phase name.
     phase_errors: dict[str, int] = field(default_factory=dict)
+    # An error ended the run before `EngineFinished`; False when Ctrl-C did.
+    stopped_by_error: bool = False
 
     @property
     def tested_operations(self) -> int:
@@ -241,15 +243,11 @@ class ReportData:
 
     @property
     def executed_phase_count(self) -> int:
-        return sum(
-            1
-            for phase, (status, _) in self.summary.phases.items()
-            if phase not in INTERNAL_PHASES and status != Status.SKIP
-        )
+        return sum(kind != "skipped" for _, kind, _ in self.phases)
 
     @property
     def verdict(self) -> Verdict:
-        if self.fatal_error is not None or not self.started:
+        if self.fatal_error is not None or not self.started or self.stopped_by_error:
             return Verdict.ERRORED
         # An in-engine Ctrl-C still produces `EngineFinished` (with `INTERRUPTED`) and the CLI exits 0.
         if not self.complete or self.stop_reason is StopReason.INTERRUPTED:

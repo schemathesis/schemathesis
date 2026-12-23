@@ -1760,6 +1760,64 @@ class BrokenHandler(cli.EventHandler):
     assert html == snapshot_html
 
 
+# The exception escapes the engine, so the phase it lands in never finishes.
+@pytest.mark.parametrize(
+    ("exception", "exit_code"),
+    [('RuntimeError("broken handler")', ExitCode.ERROR), ("KeyboardInterrupt", ExitCode.INTERRUPTED)],
+    ids=["error", "ctrl-c"],
+)
+def test_html_report_handler_stops_run_during_phase(
+    ctx, cli, app_runner, report_dir, snapshot_html, exception, exit_code
+):
+    module = ctx.write_pymodule(
+        f"""
+from schemathesis import cli, engine
+
+
+@cli.handler()
+class BrokenHandler(cli.EventHandler):
+    def handle_event(self, ctx, event):
+        if isinstance(event, engine.events.ScenarioFinished):
+            raise {exception}
+"""
+    )
+    app = ctx.openapi.make_flask_app({"/api/first": {"get": {}}, "/api/second": {"get": {}}})
+
+    @app.route("/api/first")
+    @app.route("/api/second")
+    def success():
+        return "{}"
+
+    html = run_with_report(cli, report_dir, app_runner.openapi_url(app), exit_code=exit_code, hooks=module)
+    assert html == snapshot_html
+
+
+def test_html_report_fuzz_handler_error_before_any_case(ctx, cli, report_dir, snapshot_html):
+    module = ctx.write_pymodule(
+        """
+from schemathesis import cli, engine
+
+
+@cli.handler()
+class BrokenHandler(cli.EventHandler):
+    def handle_event(self, ctx, event):
+        if isinstance(event, engine.events.FuzzScenarioStarted):
+            raise RuntimeError("broken handler")
+"""
+    )
+    api = ctx.openapi.apps.success()
+    result = cli.main(
+        "fuzz",
+        api.schema_url,
+        "--max-time=2",
+        "--seed=42",
+        f"--report-html-path={report_dir}",
+        hooks=module,
+    )
+    assert result.exit_code == ExitCode.ERROR, result.stdout
+    assert read_report(report_dir) == snapshot_html
+
+
 def test_html_report_default_location(ctx, cli, tmp_path):
     api = ctx.openapi.apps.success()
     result = cli.run(
