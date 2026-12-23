@@ -15,7 +15,7 @@ from schemathesis.core.app_output import inside_application
 from schemathesis.core.deserialization import deserialize_yaml
 from schemathesis.core.errors import LoaderError, LoaderErrorKind
 from schemathesis.core.loaders import load_from_url, prepare_request_kwargs, raise_for_status, require_relative_url
-from schemathesis.core.transforms import stringify_keys
+from schemathesis.core.transforms import replace_decimals, stringify_keys
 from schemathesis.core.transport import decode_lossy
 from schemathesis.hooks import load_with_hooks
 from schemathesis.python import django, wsgi
@@ -236,9 +236,10 @@ def _from_dict(
         raise LoaderError(LoaderErrorKind.OPEN_API_INVALID_SCHEMA, SCHEMA_INVALID_ERROR)
 
     def build(project_config: ProjectConfig) -> OpenApiSchema:
-        # Built-in loaders only produce string keys; dicts parsed elsewhere, e.g. by a YAML 1.1 parser, may not.
+        # Built-in loaders only produce string keys and JSON numbers; dicts built elsewhere, e.g. in Python, may not.
         if stringify:
             stringify_keys(schema)
+            replace_decimals(schema)
         version = schema.get("openapi")
         # Unquoted YAML versions are numbers, and `3.10` reads as `3.1`, so the intended version is unknowable.
         if version is not None and not isinstance(version, str):

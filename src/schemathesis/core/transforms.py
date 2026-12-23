@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import marshal
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from decimal import Decimal
 from functools import lru_cache
 from typing import Any, overload
 
@@ -116,6 +118,29 @@ def stringify_keys(document: object) -> None:
                 continue
             seen.add(id(item))
             stack.extend(item)
+
+
+def replace_decimals(document: object) -> None:
+    """Write every finite `Decimal` in place as the number read from its JSON text, e.g. `Decimal("1.5")` as `1.5`."""
+    try:
+        # `marshal` raises on `Decimal`, and is faster than the walk below.
+        marshal.dumps(document)  # type: ignore[arg-type]  # Unsupported types are what this call detects
+        return
+    except ValueError:
+        pass
+    stack = [document]
+    # YAML anchors can make a container its own descendant.
+    seen: set[int] = set()
+    while stack:
+        item = stack.pop()
+        if not isinstance(item, (dict, list)) or id(item) in seen:
+            continue
+        seen.add(id(item))
+        for key, value in item.items() if isinstance(item, dict) else enumerate(item):
+            if isinstance(value, (dict, list)):
+                stack.append(value)
+            elif isinstance(value, Decimal) and value.is_finite():
+                item[key] = int(value) if value == value.to_integral_value() else float(value)
 
 
 def diff(left: Mapping[str, Any], right: Mapping[str, Any]) -> dict[str, Any]:
