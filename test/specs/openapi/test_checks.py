@@ -7218,6 +7218,7 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
         assert positive_data_acceptance(check_context(), response, case) is None
 
 
+SHORT_STRING_ITEMS = {"type": "array", "items": {"type": "string", "maxLength": 4}, "maxItems": 3}
 JSON_STRING_PAIR = {"application/json": {"schema": {"type": "array", "items": {"type": "string"}, "maxItems": 2}}}
 
 
@@ -7231,6 +7232,18 @@ JSON_STRING_PAIR = {"application/json": {"schema": {"type": "array", "items": {"
         ("3.0.2", {"in": "header"}, "a,b,c", False),
         ("3.0.2", {"in": "cookie"}, "a,b,c", False),
         ("3.2.0", {"in": "cookie", "style": "cookie"}, "a,b; ids=c", True),
+        ("3.0.2", {"in": "cookie", "schema": SHORT_STRING_ITEMS}, "00,00", False),
+        ("3.0.2", {"in": "cookie", "schema": SHORT_STRING_ITEMS, "style": "form", "explode": True}, "00,00", False),
+        ("3.0.2", {"in": "cookie", "schema": {"type": "array", "items": {"type": "integer"}}}, "1,2", False),
+        ("3.0.2", {"in": "cookie", "schema": {"type": "array", "items": {"enum": ["a", "b"]}}}, "a,b", False),
+        ("3.0.2", {"in": "cookie", "schema": {"type": "array", "minItems": 2}}, "a,b", False),
+        ("3.0.2", {"in": "cookie", "schema": SHORT_STRING_ITEMS}, "a,b", True),
+        ("3.0.2", {"in": "cookie", "schema": SHORT_STRING_ITEMS}, "00", True),
+        ("3.0.2", {"in": "cookie", "schema": {"type": "array", "items": {"type": "integer"}}}, "1", True),
+        ("3.0.2", {"in": "cookie", "schema": SHORT_STRING_ITEMS, "explode": False}, "00,00", True),
+        ("3.2.0", {"in": "cookie", "schema": SHORT_STRING_ITEMS, "style": "cookie"}, "00; ids=00", True),
+        ("3.2.0", {"in": "cookie", "schema": SHORT_STRING_ITEMS, "style": "cookie", "explode": False}, "00,00", True),
+        ("3.0.2", {"in": "header", "schema": SHORT_STRING_ITEMS, "explode": True}, "00,00", True),
         ("3.0.2", {"in": "header", "content": JSON_STRING_PAIR}, '["a,b", "c"]', True),
         ("3.0.2", {"in": "path", "required": True, "content": JSON_STRING_PAIR}, '["a,b", "c"]', True),
         ("3.0.2", {"in": "query", "explode": False}, "a,c", True),
@@ -7266,6 +7279,18 @@ JSON_STRING_PAIR = {"application/json": {"schema": {"type": "array", "items": {"
         "header",
         "cookie",
         "cookie-repeated",
+        "cookie-one-long-item",
+        "cookie-one-long-item-explicit-style",
+        "cookie-one-item-not-integer",
+        "cookie-one-item-outside-enum",
+        "cookie-one-item-below-min-items",
+        "cookie-one-item-fits",
+        "cookie-single-item",
+        "cookie-single-integer",
+        "cookie-joined",
+        "cookie-style-repeated",
+        "cookie-style-joined",
+        "header-exploded",
         "header-json",
         "path-json",
         "query-form-fits",
@@ -7287,7 +7312,7 @@ JSON_STRING_PAIR = {"application/json": {"schema": {"type": "array", "items": {"
 def test_positive_data_acceptance_skips_array_misread_by_splitting(
     ctx, response_factory, version, definition, value, reported
 ):
-    # A server reads `["a,b", "c"]`, sent as `a,b,c`, as three items.
+    # A server reads `["a,b", "c"]`, sent as `a,b,c`, as three items, or as a single one in an exploded cookie.
     path = "/items/{ids}" if definition["in"] == "path" else "/items"
     schema = {"type": "array", "items": {"type": "string"}, "maxItems": 2}
     if version == "2.0":

@@ -433,8 +433,8 @@ def _text_body_is_valid_as_sent(case: Case, media_type: str) -> bool:
         return True
 
 
-def _has_array_misread_by_splitting(case: Case) -> bool:
-    """Whether an array sent as one value, split on its separator as servers read it, violates the schema."""
+def _has_misread_array(case: Case) -> bool:
+    """Whether an array sent as one value violates the schema once a server reads its items from the text."""
     from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
 
     for parameter in case.operation.iter_parameters():
@@ -451,11 +451,20 @@ def _has_array_misread_by_splitting(case: Case) -> bool:
             validator = parameter.get_validator()
         except Exception:
             continue
-        if not wire_items_are_valid(
-            str(value).split(separator),
-            validator.is_valid,
-            schema,
-            inner_separator=inner_array_separator(parameter.definition),
+        text = str(value)
+        definition = parameter.definition
+        readings = [text.split(separator)]
+        if (
+            parameter.location == ParameterLocation.COOKIE
+            and definition.get("style", "form") == "form"
+            and definition.get("explode", True)
+        ):
+            # Exploded `form` arrays have no separator inside a cookie, so servers may read the text as the only item.
+            readings.append([text])
+        inner_separator = inner_array_separator(definition)
+        if not all(
+            wire_items_are_valid(items, validator.is_valid, schema, inner_separator=inner_separator)
+            for items in readings
         ):
             return True
     return False
@@ -1516,7 +1525,7 @@ def _openapi_positive_data_acceptance(ctx: CheckContext, response: Response, cas
         # The generated value never reaches the server, which reads an empty form instead.
         if _is_unnamed_form_body(case):
             return None
-        if _has_array_misread_by_splitting(case) or _has_form_array_misread_by_splitting(response, case):
+        if _has_misread_array(case) or _has_form_array_misread_by_splitting(response, case):
             return None
         message = f"Valid data should have been accepted\nExpected: {', '.join(config.expected_statuses)}"
         hint = _additional_properties_hint(case, response)
