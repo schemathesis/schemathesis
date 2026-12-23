@@ -4,7 +4,7 @@ import sys
 import time
 import unittest
 from collections.abc import Callable, Generator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from functools import partial
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
@@ -87,6 +87,8 @@ if TYPE_CHECKING:
     from schemathesis.schemas import BaseSchema
 
 _CASSETTE_KEY: pytest.StashKey[dict[int, tuple[PytestReportDispatcher, list[ReportWriter]]]] = pytest.StashKey()
+# Schemas of the selected tests that write reports, known once collection is over
+_SELECTED_SCHEMAS_KEY: pytest.StashKey[list[BaseSchema]] = pytest.StashKey()
 _ALLURE_FORWARDER_KEY: pytest.StashKey[AllureHookForwarder] = pytest.StashKey()
 _ALLURE_BUFFER_KEY: pytest.StashKey[AllureCallBuffer] = pytest.StashKey()
 _REPORT_OUTCOME_KEY: pytest.StashKey[PytestReportOutcome] = pytest.StashKey()
@@ -560,6 +562,35 @@ def _ensure_writer_entry(
     return entry
 
 
+def _get_reported_schema(item: pytest.Item) -> BaseSchema | None:
+    """The schema whose reports include this test, unless it comes from a fixture."""
+    item_cls = getattr(item, "cls", None)
+    if item_cls is not None and (schema := StatefulSchemaMark.get(item_cls)) is not None:
+        return schema
+    if isinstance(item, SchemathesisFunction) and item.operation_label is not None:
+        return SchemaHandleMark.get(item.test_function)
+    return None
+
+
+# Runs before the default loop, which ends the session on collection errors.
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtestloop(session: pytest.Session) -> None:
+    if session.config.option.collectonly:
+        return
+    schemas = {
+        _writers_key(schema): schema
+        for item in session.items
+        if (schema := _get_reported_schema(item)) is not None and _has_reports(schema.config.reports)
+    }
+    if not _is_xdist_worker(session.config):
+        session.config.stash[_SELECTED_SCHEMAS_KEY] = list(schemas.values())
+        return
+    from schemathesis.pytest.xdist import WORKER_OUTBOX_KEY
+
+    for schema in schemas.values():
+        session.config.stash[WORKER_OUTBOX_KEY].announce(schema)
+
+
 def _register_allure_forwarder(
     label: str,
     writers: Sequence[ReportWriter | AllureCallBuffer],
@@ -852,9 +883,17 @@ def _teardown_operation_reporting(item: SchemathesisFunction, label: str) -> Non
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
-    for dispatcher, writers in session.config.stash.get(_CASSETTE_KEY, {}).values():
+    completed = is_completed(exitstatus)
+    entries = session.config.stash.get(_CASSETTE_KEY, {})
+    if not completed and not entries:
+        # A missing report would hide that the session failed before its first result.
+        for schema in session.config.stash.get(_SELECTED_SCHEMAS_KEY, []):
+            # An error here would replace the one that ended the session.
+            with suppress(OSError, pytest.UsageError):
+                close_writers(_open_writers(schema, session.config), completed=False)
+    for dispatcher, writers in entries.values():
         dispatcher.unregister()
-        close_writers(writers, completed=is_completed(exitstatus))
+        close_writers(writers, completed=completed)
     _run_after_run_checks(session)
 
 

@@ -1153,11 +1153,13 @@ def test_gitlab_report_keeps_parametrized_and_stateful_findings(ctx, testdir, xd
     ]
 
 
-def _gitlab_status_and_findings(ctx, testdir, conftest, args):
+def _gitlab_status_and_findings(ctx, testdir, conftest, args, **modules):
     api = ctx.openapi.apps.success_and_failure()
     report_path = str(testdir.tmpdir.join("report.json"))
     operation = {"get": {"responses": {"200": {"description": "OK"}}}}
     testdir.makeconftest(conftest)
+    for name, source in modules.items():
+        testdir.makepyfile(**{name: source})
     _make_xdist_test(
         ctx,
         testdir,
@@ -1173,6 +1175,8 @@ def test_api(case):
         paths={"/api/failure": operation, "/api/success": operation},
     )
     result = testdir.runpytest(*args, no_reraise_ctrlc=True)
+    if not pathlib.Path(report_path).exists():
+        return result.ret, None, []
     report = load_json_or_fail(report_path)
     return result.ret, report["scan"]["status"], [v["location"]["path"] for v in report["vulnerabilities"]]
 
@@ -1258,6 +1262,110 @@ def test_gitlab_report_scan_status_via_xdist(ctx, testdir, conftest, args, exit_
         status,
         ["/api/failure"],
     )
+
+
+BROKEN_MODULE = {"test_broken": "import missing_module"}
+PASSING_MODULE = {"test_a_other": "def test_other(): pass"}
+FAILING_MODULE = {"test_a_other": "def test_other(): assert False"}
+INTERRUPTING_MODULE = {"test_a_other": "def test_other(): raise KeyboardInterrupt"}
+INTERRUPT_COLLECTION = """
+import pytest
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems():
+    raise KeyboardInterrupt
+"""
+CRASH_DURING_TEST = """
+import os
+
+def pytest_pyfunc_call():
+    os._exit(1)
+"""
+INTERRUPT_SECOND_TEST = BEFORE_SECOND_TEST.format(action="raise KeyboardInterrupt")
+
+
+@pytest.mark.parametrize(
+    ("modules", "conftest", "args", "status"),
+    [
+        (BROKEN_MODULE, "", (), "failure"),
+        (BROKEN_MODULE | PASSING_MODULE, "", ("-k", "other"), None),
+        (BROKEN_MODULE, "", ("--collect-only",), None),
+        (PASSING_MODULE, INTERRUPT_COLLECTION, ("-k", "other"), None),
+        ({}, INTERRUPT_SECOND_TEST, ("-k", "success"), "failure"),
+        ({}, INTERRUPT_SECOND_TEST, ("-k", "success", "-n", "1"), "failure"),
+        ({}, CRASH_DURING_TEST, ("-n", "1", "--max-worker-restart=0"), "failure"),
+        (INTERRUPTING_MODULE, "", ("-k", "other"), None),
+        (INTERRUPTING_MODULE, "", ("-k", "other", "-n", "1"), None),
+        (FAILING_MODULE, "", ("-x",), None),
+        (FAILING_MODULE, "", ("-x", "-n", "1"), None),
+    ],
+    ids=[
+        "collection-error",
+        "collection-error-not-selected",
+        "collection-error-collect-only",
+        "interrupted-before-selection",
+        "interrupted",
+        "interrupted-xdist",
+        "crashed-worker",
+        "interrupted-not-selected",
+        "interrupted-not-selected-xdist",
+        "failure-limit",
+        "failure-limit-xdist",
+    ],
+)
+def test_gitlab_report_when_session_ends_early(ctx, testdir, modules, conftest, args, status):
+    _, *report = _gitlab_status_and_findings(ctx, testdir, conftest, args, **modules)
+    assert report == [status, []]
+
+
+@pytest.mark.parametrize(
+    ("report", "modules", "conftest", "args", "expected"),
+    [
+        ("har_path", BROKEN_MODULE, "", (), "*No module named 'missing_module'"),
+        ("gitlab_path", BROKEN_MODULE, "", (), "*No module named 'missing_module'"),
+        ("har_path", {}, INTERRUPT_SECOND_TEST, ("-k", "success", "-n", "1"), "*received keyboard-interrupt*"),
+    ],
+    ids=["har", "gitlab", "har-xdist"],
+)
+def test_unusable_report_path_does_not_hide_why_session_ended(ctx, testdir, report, modules, conftest, args, expected):
+    testdir.makeconftest(conftest)
+    for name, source in modules.items():
+        testdir.makepyfile(**{name: source})
+    operation = {"get": {"responses": {"200": {"description": "OK"}}}}
+    _make_xdist_test(
+        ctx,
+        testdir,
+        f"""
+schema.config.reports.update({report}={str(testdir.tmpdir)!r})
+
+@schema.parametrize()
+def test_api(case):
+    pass
+""",
+        "http://127.0.0.1:1",
+        paths={"/api/failure": operation, "/api/success": operation},
+    )
+    result = testdir.runpytest(*args, no_reraise_ctrlc=True)
+    assert result.ret == pytest.ExitCode.INTERRUPTED
+    result.stdout.fnmatch_lines([expected])
+    assert "IsADirectoryError" not in result.stdout.str() + result.stderr.str()
+
+
+@pytest.mark.parametrize("args", [(), ("-n", "1")], ids=["in-process", "xdist"])
+def test_gitlab_report_keeps_findings_when_schema_with_same_report_is_not_reached(ctx, testdir, args):
+    schema = ctx.openapi.build_schema({"/last": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    last_module = f"""
+import schemathesis
+
+schema = schemathesis.openapi.from_dict({schema!r})
+schema.config.reports.update(gitlab_path="report.json")
+
+@schema.parametrize()
+def test_last(case):
+    pass
+"""
+    _, *report = _gitlab_status_and_findings(ctx, testdir, INTERRUPT_SECOND_TEST, args, test_z_last=last_module)
+    assert report == ["failure", ["/api/failure"]]
 
 
 def test_har_report_keeps_stateful_calls_out_of_later_parametrized_tests(ctx, testdir):
