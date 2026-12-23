@@ -126,6 +126,38 @@ def test_custom_format_with_huge_minimum_reports_slow_parameter(ctx):
     assert statuses == [Status.ERROR]
 
 
+# Only an array repeating one item fits the generation limit, so at most two values do.
+def test_array_beyond_generation_limits_reports_failed_health_check(ctx):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "post": {
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "array", "items": {"type": "boolean"}, "minItems": 30000}
+                    ),
+                }
+            }
+        }
+    )
+
+    @app.route("/items", methods=["POST"])
+    def items():
+        return jsonify({})
+
+    errors, statuses = _fuzz_errors(ctx.openapi.load_app_schema(app))
+    assert [event.info.format() for event in errors] == [
+        "Failed Health Check\n\n"
+        "Generated examples exceed size limits for this operation\n\n"
+        "Unable to identify the specific parameter. Common causes:\n"
+        "  - Arrays with large minItems (e.g., minItems: 1000)\n"
+        "  - Strings with large minLength (e.g., minLength: 10000)\n"
+        "  - Deeply nested objects with many required properties\n\n"
+        "Tip: Reduce minItems, minLength, or size constraints to realistic values or bypass this health check using "
+        "`--suppress-health-check=data_too_large`."
+    ]
+    assert statuses == [Status.ERROR]
+
+
 def test_custom_format_with_invalid_bounds_reports_invalid_argument(ctx):
     schemathesis.openapi.format("inverted", st.integers(min_value=5, max_value=1).map(str))
     schema = _schema_with_query(ctx, {"type": "string", "format": "inverted"})

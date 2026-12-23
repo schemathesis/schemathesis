@@ -2826,6 +2826,37 @@ def test_replay_recorded_auth_failure_is_verified(
     assert crash_file.exists() is kept
 
 
+def test_replay_ignored_auth_failure_is_fixed_once_credentials_are_enforced(cli, app_runner, ctx, tmp_path):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/data": {
+                "get": {
+                    "security": [{"BearerAuth": []}],
+                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
+                }
+            }
+        },
+        components={"securitySchemes": {"BearerAuth": {"type": "http", "scheme": "bearer"}}},
+    )
+    accepted_without_credentials = [True]
+
+    @app.route("/data")
+    def data():
+        if not accepted_without_credentials and request.headers.get("Authorization") != f"Bearer {VALID_TOKEN}":
+            return jsonify({"error": "no auth"}), 401
+        return jsonify({})
+
+    credentials = ("-H", f"Authorization: Bearer {VALID_TOKEN}")
+    cli.run(app_runner.openapi_url(app), "--phases=fuzzing", "--max-examples=1", "--checks=ignored_auth", *credentials)
+    assert _list_crash_files(crash_cache_dir(tmp_path))
+    accepted_without_credentials.clear()
+
+    result = cli.main("replay", *credentials)
+
+    assert result.exit_code == 0, result.output
+    assert _list_crash_files(crash_cache_dir(tmp_path)) == []
+
+
 def test_replay_chain_with_rejected_credentials_at_earlier_step_is_errored(
     cli, app_runner, ctx, tmp_path, crash_factory, snapshot_cli
 ):
