@@ -264,7 +264,7 @@ def _execute_event_loop(
     def shutdown() -> None:
         if ctx is not None:
             if abnormal_exit_code is not None:
-                ctx.exit_code = abnormal_exit_code
+                ctx.on_aborted(abnormal_exit_code)
             for h in handlers:
                 # A reporter failing at shutdown must not mask the exit code; mid-run handler errors abort instead.
                 try:

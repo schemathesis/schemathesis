@@ -241,7 +241,7 @@ class SummaryData:
         errors: set[events.NonFatalError],
         phases: PhaseStatuses,
         skip_reasons: dict[str, set[str]],
-        stop_reason: StopReason,
+        stop_reason: StopReason | None,
         warnings: WarningData,
         baseline_recorded: int | None = None,
         baseline_pruned: list[str] | None = None,
@@ -279,7 +279,7 @@ def _reduce_operations(
     errors: set[events.NonFatalError],
     phases: PhaseStatuses,
     skip_reasons: dict[str, set[str]],
-    stop_reason: StopReason,
+    stop_reason: StopReason | None,
     error_phases: tuple[PhaseName, ...] | None,
 ) -> OperationsSummary:
     errored = len(
@@ -304,7 +304,9 @@ def _reduce_operations(
     if without_checks:
         reasons.add("No checks ran")
     if skipped > len(explained.keys() | without_checks):
-        if stop_reason.skip_explanation is not None:
+        if stop_reason is None:
+            reasons.add("Stopped by an error")
+        elif stop_reason.skip_explanation is not None:
             reasons.add(stop_reason.skip_explanation)
         elif any(status == Status.ERROR for status, _ in phases.values()):
             reasons.add("Phase errored")

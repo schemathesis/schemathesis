@@ -10,7 +10,8 @@ from schemathesis.cli.commands.fuzz.handlers.output import FuzzOutputHandler
 from schemathesis.cli.events import LoadingFinished
 from schemathesis.cli.executor import is_built_in_handler
 from schemathesis.cli.json_report import JsonReportHandler
-from schemathesis.engine.events import ScenarioFinished
+from schemathesis.engine.events import FuzzScenarioStarted, PhaseStarted, ScenarioFinished, ScenarioStarted
+from schemathesis.engine.run import PhaseName
 
 
 @pytest.fixture
@@ -267,6 +268,118 @@ def test_handler_error_mid_run_records_running_time(ctx, cli, json_path):
         2,
         "error",
         True,
+    ), result.stdout
+
+
+DISABLED_PHASE = {"status": "skip", "skip_reason": "disabled"}
+NOT_STARTED_PHASE = {"status": "skip", "skip_reason": None}
+CUT_PHASE = {"status": "interrupted", "skip_reason": None}
+
+
+@pytest.mark.parametrize(
+    ("event_type", "phase", "enabled", "tested", "skip_reasons", "phases"),
+    [
+        pytest.param(
+            ScenarioFinished,
+            PhaseName.COVERAGE,
+            "coverage,fuzzing",
+            1,
+            ["Stopped by an error"],
+            {"examples": DISABLED_PHASE, "coverage": CUT_PHASE, "fuzzing": NOT_STARTED_PHASE},
+            id="first-phase",
+        ),
+        pytest.param(
+            ScenarioFinished,
+            PhaseName.FUZZING,
+            "coverage,fuzzing",
+            2,
+            [],
+            {
+                "examples": DISABLED_PHASE,
+                "coverage": {"status": "success", "skip_reason": None},
+                "fuzzing": CUT_PHASE,
+            },
+            id="second-phase",
+        ),
+        pytest.param(
+            PhaseStarted,
+            PhaseName.COVERAGE,
+            "fuzzing",
+            0,
+            ["Stopped by an error"],
+            {"examples": DISABLED_PHASE, "coverage": DISABLED_PHASE, "fuzzing": NOT_STARTED_PHASE},
+            id="disabled-phase",
+        ),
+    ],
+)
+def test_handler_error_during_phase(
+    ctx, cli, app_runner, json_path, event_type, phase, enabled, tested, skip_reasons, phases
+):
+    @schemathesis.cli.handler()
+    class BrokenInPhase(schemathesis.cli.EventHandler):
+        def handle_event(self, run_ctx, event) -> None:
+            if isinstance(event, event_type) and run_ctx.current_phase is phase:
+                raise RuntimeError("oops")
+
+    app = ctx.openapi.make_flask_app({"/first": {"get": {}}, "/second": {"get": {}}})
+    result = cli.run(
+        app_runner.openapi_url(app),
+        f"--phases={enabled}",
+        "--checks=not_a_server_error",
+        "--max-examples=1",
+        f"--report-json-path={json_path}",
+    )
+    report = load_report(json_path)
+    assert (report["operations"], report["phases"]) == (
+        {
+            "total": 2,
+            "selected": 2,
+            "tested": tested,
+            "errored": 0,
+            "skipped": 2 - tested,
+            "skip_reasons": skip_reasons,
+        },
+        {**phases, "stateful": NOT_STARTED_PHASE},
+    ), result.stdout
+
+
+@pytest.mark.parametrize(
+    ("command", "event_type", "phases"),
+    [
+        pytest.param(
+            ("run", "--phases=fuzzing"),
+            ScenarioStarted,
+            {
+                "examples": DISABLED_PHASE,
+                "coverage": DISABLED_PHASE,
+                "fuzzing": CUT_PHASE,
+                "stateful": NOT_STARTED_PHASE,
+            },
+            id="run",
+        ),
+        pytest.param(("fuzz", "--max-time=2"), FuzzScenarioStarted, None, id="fuzz"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("exception", "expected"),
+    [
+        pytest.param(RuntimeError, (2, "error", ["Stopped by an error"]), id="error"),
+        pytest.param(KeyboardInterrupt, (130, "interrupted", ["Interrupted"]), id="ctrl-c"),
+    ],
+)
+def test_run_cut_short_before_any_case(ctx, cli, json_path, command, event_type, phases, exception, expected):
+    @schemathesis.cli.handler()
+    class CutShort(schemathesis.cli.EventHandler):
+        def handle_event(self, run_ctx, event) -> None:
+            if isinstance(event, event_type):
+                raise exception
+
+    api = ctx.openapi.apps.success()
+    result = cli.main(command[0], api.schema_url, command[1], f"--report-json-path={json_path}")
+    report = load_report(json_path)
+    assert (report["exit_code"], report["stop_reason"], report["operations"]["skip_reasons"], report["phases"]) == (
+        *expected,
+        phases,
     ), result.stdout
 
 

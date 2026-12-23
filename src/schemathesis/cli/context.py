@@ -46,7 +46,8 @@ class BaseExecutionContext:
     errors: set[events.NonFatalError] = field(default_factory=set)
     # Keyed by operation label - a reason only applies to the operation it came from.
     skip_reasons: dict[str, set[str]] = field(default_factory=dict)
-    stop_reason: StopReason = StopReason.INTERRUPTED
+    # `None` until the engine stops, and for good when an error ends the run before that.
+    stop_reason: StopReason | None = None
     current_phase: PhaseName | None = None
     # Operations whose scenarios started and have not finished yet.
     operations_in_progress: list[str] = field(default_factory=list)
@@ -170,6 +171,12 @@ class BaseExecutionContext:
                 self.exit_code = ExitCode.ERROR
             else:
                 self.exit_code = ExitCode.FAILURES
+
+    def on_aborted(self, exit_code: int) -> None:
+        """Settle the state of a run that ended abnormally, usually before the engine could stop on its own."""
+        self.exit_code = exit_code
+        if self.stop_reason is None and exit_code == ExitCode.INTERRUPTED:
+            self.stop_reason = StopReason.INTERRUPTED
 
     def on_engine_finished(self, stop_reason: StopReason) -> None:
         """Settle the exit code once the engine stops."""

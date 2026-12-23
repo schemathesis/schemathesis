@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from schemathesis.cli.constants import ExitCode
 from schemathesis.cli.context import BaseExecutionContext
-from schemathesis.engine import Status, StopReason, events
+from schemathesis.engine import Status, events
 from schemathesis.engine.events import FuzzScenarioFinished
 from schemathesis.engine.summary import SummaryData
 
@@ -12,8 +12,6 @@ from schemathesis.engine.summary import SummaryData
 @dataclass
 class FuzzExecutionContext(BaseExecutionContext):
     """Execution state for `st fuzz`."""
-
-    stop_reason: StopReason = StopReason.COMPLETED
 
     def summary(self) -> SummaryData:
         # `st fuzz` has no phases, so the map stays empty and the report reports none.
