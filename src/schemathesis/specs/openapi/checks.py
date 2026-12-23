@@ -1775,6 +1775,8 @@ def _sent_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
         is_valid = parameter.get_validator().is_valid
     except Exception:
         return True
+    if media_types.is_json_lenient(parameter.content_media_type):
+        return is_valid(_parse_json_header_value(text))
     # Without a top-level `type`, e.g. under `anyOf`, the item and property schemas to read the text with are unknown.
     if "type" not in resolved or sent_text_is_valid(text, is_valid, types):
         return True
