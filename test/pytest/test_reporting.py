@@ -1153,6 +1153,113 @@ def test_gitlab_report_keeps_parametrized_and_stateful_findings(ctx, testdir, xd
     ]
 
 
+def _gitlab_status_and_findings(ctx, testdir, conftest, args):
+    api = ctx.openapi.apps.success_and_failure()
+    report_path = str(testdir.tmpdir.join("report.json"))
+    operation = {"get": {"responses": {"200": {"description": "OK"}}}}
+    testdir.makeconftest(conftest)
+    _make_xdist_test(
+        ctx,
+        testdir,
+        f"""
+schema.config.reports.update(gitlab_path=r"{report_path}")
+
+@schema.parametrize()
+@settings(max_examples=1)
+def test_api(case):
+    case.call_and_validate(checks=[schemathesis.checks.not_a_server_error])
+""",
+        base_url=api.base_url,
+        paths={"/api/failure": operation, "/api/success": operation},
+    )
+    result = testdir.runpytest(*args, no_reraise_ctrlc=True)
+    report = load_json_or_fail(report_path)
+    return result.ret, report["scan"]["status"], [v["location"]["path"] for v in report["vulnerabilities"]]
+
+
+# Runs before the second test, after the first one reported its failure.
+BEFORE_SECOND_TEST = """
+import os
+
+def pytest_runtest_protocol(item):
+    if "success" in item.nodeid:
+        {action}
+"""
+
+
+@pytest.mark.parametrize("xdist", [False, True], ids=["in-process", "xdist"])
+@pytest.mark.parametrize(
+    ("action", "args", "status", "findings"),
+    [
+        ("raise KeyboardInterrupt", (), "failure", ["/api/failure"]),
+        ("raise RuntimeError('broken plugin')", (), "failure", ["/api/failure"]),
+        ("pass", ("-x",), "success", ["/api/failure"]),
+        ("pass", ("-k", "success"), "success", []),
+    ],
+    ids=["interrupted", "internal-error", "failure-limit", "all-passed"],
+)
+def test_gitlab_report_scan_status(ctx, testdir, xdist, action, args, status, findings):
+    args = (*args, "-n", "1") if xdist else args
+    _, *report = _gitlab_status_and_findings(ctx, testdir, BEFORE_SECOND_TEST.format(action=action), args)
+    assert report == [status, findings]
+
+
+INTERRUPT_CONTROLLER = """
+def pytest_runtest_logreport(report):
+    if "success" in report.nodeid and hasattr(report, "node"):
+        raise KeyboardInterrupt
+"""
+FAIL_SECOND_TEST = """
+def pytest_runtest_setup(item):
+    if "success" in item.nodeid:
+        raise RuntimeError("broken setup")
+"""
+
+
+@pytest.mark.parametrize(
+    ("conftest", "args", "exit_code", "status"),
+    [
+        (INTERRUPT_CONTROLLER, (), pytest.ExitCode.INTERRUPTED, "failure"),
+        # The interrupted test counts towards the limit.
+        (
+            BEFORE_SECOND_TEST.format(action="raise KeyboardInterrupt"),
+            ("--maxfail=2",),
+            pytest.ExitCode.INTERRUPTED,
+            "failure",
+        ),
+        (
+            BEFORE_SECOND_TEST.format(action="item.session.shouldfail = 'time limit'"),
+            (),
+            pytest.ExitCode.INTERRUPTED,
+            "success",
+        ),
+        # Each worker has a single failure.
+        (FAIL_SECOND_TEST, ("-n", "2", "--maxfail=2"), pytest.ExitCode.INTERRUPTED, "success"),
+        (BEFORE_SECOND_TEST.format(action="os._exit(1)"), (), pytest.ExitCode.TESTS_FAILED, "success"),
+        (
+            BEFORE_SECOND_TEST.format(action="os._exit(1)"),
+            ("--max-worker-restart=0",),
+            pytest.ExitCode.TESTS_FAILED,
+            "failure",
+        ),
+    ],
+    ids=[
+        "controller-interrupted",
+        "worker-interrupted-at-failure-limit",
+        "worker-reached-limit",
+        "failure-limit-across-workers",
+        "crashed-worker-replaced",
+        "crashed-worker-not-replaced",
+    ],
+)
+def test_gitlab_report_scan_status_via_xdist(ctx, testdir, conftest, args, exit_code, status):
+    assert _gitlab_status_and_findings(ctx, testdir, conftest, ("-n", "1", *args)) == (
+        exit_code,
+        status,
+        ["/api/failure"],
+    )
+
+
 def test_har_report_keeps_stateful_calls_out_of_later_parametrized_tests(ctx, testdir):
     api = ctx.openapi.apps.linked_get_server_error()
     har_path = str(testdir.tmpdir.join("report.har"))
