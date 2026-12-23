@@ -14,7 +14,7 @@ An internal error occurred during the test run
       File "/package-root/cli/loaders.py", line XXX, in _event_stream
         yield from engine_callback(schema)
       File "/package-root/cli/commands/fuzz/executor.py", line XXX, in <lambda>
-        engine_callback=lambda schema: from_schema(schema).fuzz(fuzz_config),
+        engine_callback=lambda schema: from_schema(schema).fuzz(_resolve_fuzz_config(schema.config, max_time)),
       File "/test-root/cli/test_fuzz.py", line XXX, in fuzz
         raise RuntimeError("internal error")
     RuntimeError: internal error
