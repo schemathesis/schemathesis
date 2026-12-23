@@ -104,7 +104,7 @@ from schemathesis.specs.openapi.coverage._wire import (
     ensure_valid_path_parameter_schema,
 )
 from schemathesis.specs.openapi.formats import format_length_bounds, format_lengths_for
-from schemathesis.specs.openapi.utils import parameter_types, sent_text_is_valid
+from schemathesis.specs.openapi.utils import parameter_types, sent_text_is_valid, xml_null_readings
 from schemathesis.transport.serialization import Binary, contains_binary, json_sequence_readings
 
 # A string where these alone surround `format`: nothing else can widen what the generator produces.
@@ -3030,11 +3030,16 @@ def drop_negatives_any_draft_accepts(
     """Negatives a validator of any draft rejects; a value one draft accepts is a valid request under it."""
     validators = [validator for (validator,) in _make_branch_validators([schema], ctx, strict=False)]
     is_sent_as_sequence = ctx.wire.json_sequence_body()
+    is_sent_as_xml = ctx.wire.xml_body()
     for value in values:
         if value.generation_mode == GenerationMode.NEGATIVE and (
             any(_accepted_by_any(validators, reading) for reading in json_sequence_readings(value.value))
             if is_sent_as_sequence
             else _accepted_by_any(validators, value.value)
+            or (
+                is_sent_as_xml
+                and any(_accepted_by_any(validators, reading) for reading in xml_null_readings(value.value, schema))
+            )
         ):
             continue
         yield value
@@ -4056,7 +4061,7 @@ def _negative_properties(
                 # XML text content stringifies primitives; objects/arrays keep structure.
                 if is_xml and isinstance(v, (bool, int, float)) and validator.is_valid(str(v)):
                     continue
-                # Empty dict/None both serialize to empty string in XML
+                # Both go out as an empty element, which a server may read as ""
                 if is_xml and (v == {} or v is None) and validator.is_valid(""):
                     continue
             inner = value.description or ""
@@ -4667,7 +4672,7 @@ def _negative_type(
         strategies.pop("null", None)
         strategies.pop("array", None)
         strategies.pop("object", None)
-    # In XML, null and "" serialize to an empty element, same as an empty object.
+    # In XML, null and "" serialize to an empty element, which a server may read as an empty object.
     if "object" in types and ctx.wire.xml_body():
         strategies.pop("null", None)
         strategies.pop("string", None)

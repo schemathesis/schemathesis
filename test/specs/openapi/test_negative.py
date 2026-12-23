@@ -1004,6 +1004,45 @@ def test_negative_json_sequence_body_reads_as_an_invalid_stream(ctx):
 
 
 @pytest.mark.parametrize(
+    ("definition", "required"),
+    [
+        ({"type": "object", "properties": {"b": {"type": "integer"}}}, ["a"]),
+        ({"type": "array", "items": {"type": "integer"}, "xml": {"wrapped": True}}, ["a"]),
+        ({"enum": ["x", ""]}, ["a"]),
+        ({"$ref": "#/components/schemas/Empty"}, ["a"]),
+        ({"type": "integer", "xml": {"attribute": True}}, []),
+        ({"type": "integer", "xml": {"nodeType": "text"}}, []),
+    ],
+    ids=[
+        "object",
+        "wrapped-array",
+        "enum-with-empty-string",
+        "referenced-object",
+        "optional-attribute",
+        "optional-text",
+    ],
+)
+def test_xml_null_is_not_negative_if_its_empty_form_is_valid(ctx, definition, required):
+    # Servers ignoring `xsi:nil` read a null as an empty element.
+    operation = ctx.openapi.load_operation(
+        "POST /items",
+        {
+            "requestBody": ctx.openapi.request_body(
+                {"type": "object", "properties": {"a": definition}, "required": required},
+                media_type="application/xml",
+            )
+        },
+        components={"schemas": {"Empty": {"allOf": [{"type": "object"}, {"properties": {"b": {"type": "integer"}}}]}}},
+        version="3.2.0",
+    )
+
+    # A null takes the place of a whole object in about 1 of 100 cases.
+    @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=400, derandomize=True)
+    def test(case):
+        assert not isinstance(case.body, dict) or case.body.get("a", "") is not None, f"Reads as valid: {case.body!r}"
+
+
+@pytest.mark.parametrize(
     ("version", "media_type_object", "expected"),
     [
         ("3.2.0", {"itemSchema": {}}, False),

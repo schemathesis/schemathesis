@@ -58,6 +58,7 @@ from schemathesis.specs.openapi.utils import (
     parameter_types,
     sent_text_is_valid,
     wire_items_are_valid,
+    xml_null_readings,
 )
 from schemathesis.transport.serialization import Binary, contains_binary, json_sequence_readings
 
@@ -353,6 +354,9 @@ def negative_schema(
     is_sent_as_text = location != ParameterLocation.BODY
     # A JSON sequence body is negative only if every way a server may read it is
     is_sent_as_sequence = location == ParameterLocation.BODY and is_json_sequence(media_type)
+    # The same goes for nulls in an XML body
+    is_sent_as_xml = location == ParameterLocation.BODY and is_xml_lenient(media_type)
+    body_schema = schema
     if is_sent_as_text:
         container = validation_schema if validation_schema is not None else schema
         assert isinstance(container, dict)
@@ -477,6 +481,13 @@ def negative_schema(
         elif is_sent_as_sequence:
             strategy = strategy.filter(
                 lambda value: all(filter_values(reading, chosen) for reading in json_sequence_readings(value))
+            )
+        elif is_sent_as_xml:
+            strategy = strategy.filter(
+                lambda value: (
+                    filter_values(value, chosen)
+                    and all(filter_values(reading, chosen) for reading in xml_null_readings(value, body_schema))
+                )
             )
         else:
             strategy = strategy.filter(lambda value: filter_values(value, chosen))

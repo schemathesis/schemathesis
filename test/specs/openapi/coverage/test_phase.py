@@ -5954,9 +5954,7 @@ def test_xml_object_body_no_ambiguous_mutations(ctx):
 
 
 def test_xml_none_property_mutation_filtered_when_schema_accepts_empty_string(ctx):
-    # For XML string fields, _escape_xml(None) = "" (not "None").
-    # Schema {"type": "string", "maxLength": 0} accepts only "" — None should NOT be generated
-    # because it produces the same valid wire content.
+    # A null goes out as an empty element, which a server ignoring `xsi:nil` reads as "", valid here.
     cases = collect_cases(
         body_operation(
             ctx,
@@ -5971,6 +5969,55 @@ def test_xml_none_property_mutation_filtered_when_schema_accepts_empty_string(ct
     assert null_property_mutations == [], (
         f"None mutation for XML string field with maxLength:0 should be filtered, got: {null_property_mutations}"
     )
+
+
+@pytest.mark.parametrize(
+    ("definition", "required", "expected"),
+    [
+        ({"type": "integer"}, [], True),
+        ({"type": "string", "minLength": 1, "maxLength": 10}, [], True),
+        ({"type": "array", "items": {"type": "integer"}, "xml": {"wrapped": True}}, [], False),
+        ({"type": "array", "items": {"type": "integer"}, "minItems": 1, "xml": {"wrapped": True}}, [], True),
+        ({"type": "array", "items": {"type": "integer"}}, ["a"], False),
+        ({"type": "array", "items": {"type": "integer"}, "minItems": 1}, ["a"], True),
+        ({"type": "integer", "xml": {"attribute": True}}, [], False),
+        ({"type": "integer", "xml": {"attribute": True}}, ["a"], True),
+        ({"allOf": [{"type": "integer", "xml": None}]}, [], True),
+    ],
+    ids=[
+        "integer",
+        "non-empty-string",
+        "wrapped-array",
+        "non-empty-wrapped-array",
+        "unwrapped-array",
+        "non-empty-unwrapped-array",
+        "optional-attribute",
+        "required-attribute",
+        "empty-xml-in-branch",
+    ],
+)
+def test_xml_null_is_negative_only_if_its_empty_form_is_invalid(ctx, definition, required, expected):
+    operation = body_operation(
+        ctx, {"type": "object", "properties": {"a": definition}, "required": required}, media_type="application/xml"
+    )
+    assert ({"a": None} in [case.body for case in collect_cases(operation, GenerationMode.NEGATIVE)]) is expected
+
+
+@pytest.mark.parametrize(
+    ("definition", "expected"),
+    [
+        ({"type": "integer"}, True),
+        ({"type": "integer", "nullable": True}, False),
+        ({"type": "string", "maxLength": 10}, False),
+    ],
+    ids=["integer", "nullable-integer", "string"],
+)
+def test_xml_repeated_null_is_negative_only_if_one_of_them_is_invalid(ctx, definition, expected):
+    # An array goes out as repeated elements, and servers expecting a single one read just one of them.
+    operation = body_operation(ctx, {"type": "object", "properties": {"a": definition}}, media_type="application/xml")
+    assert (
+        {"a": [None, None]} in [case.body for case in collect_cases(operation, GenerationMode.NEGATIVE)]
+    ) is expected
 
 
 @pytest.mark.parametrize(

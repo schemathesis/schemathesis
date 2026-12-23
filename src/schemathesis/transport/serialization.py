@@ -11,7 +11,7 @@ from schemathesis.core.deserialization import SSE_LINE_RE
 from schemathesis.core.errors import UnboundPrefix
 from schemathesis.core.jsonschema import example_is_valid, schema_with_bundle, try_make_validator
 from schemathesis.core.jsonschema.resolver import Resolver, make_root_resolver, resolve_reference_with_uri
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, get_type
 from schemathesis.core.parameters import DelimitedValue, EncodedPath
 from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS_RE
 from schemathesis.core.transforms import to_wire_string, to_wire_text, transform
@@ -263,6 +263,7 @@ _XML_NAME_OTHER_CHARACTERS = (
 _XML_NAME_START = re.compile(f"[{_XML_NAME_START_CHARACTERS}]")
 # `:` would read as a namespace prefix
 _INVALID_XML_NAME_CHARACTER = re.compile(f"[^{_XML_NAME_START_CHARACTERS}{_XML_NAME_OTHER_CHARACTERS}]")
+XML_SCHEMA_INSTANCE_NAMESPACE = "http://www.w3.org/2001/XMLSchema-instance"
 
 
 def serialize_xml(case: Case, value: Body) -> dict[str, Any]:
@@ -340,7 +341,7 @@ def _compose_xml_schema(
     validator_cls: type,
     seen: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Add `xml` settings, `properties`, `items` and `prefixItems` from the branches that apply to `value`.
+    """Add `type`, `xml`, `properties`, `items` and `prefixItems` from the branches that apply to `value`.
 
     The schema's own settings win over the ones in its branches, and an earlier branch wins over a later one.
     """
@@ -357,8 +358,11 @@ def _compose_xml_schema(
     xml: dict[str, Any] = {}
     properties: dict[str, list[dict[str, Any]]] = {}
     items = []
+    types: set[str] = set()
     for layer in layers:
         xml = {**(layer.get("xml") or {}), **xml}
+        if "type" in layer:
+            types.update(get_type(layer))
         for name, subschema in layer.get("properties", {}).items():
             if isinstance(subschema, dict):
                 properties.setdefault(name, []).append(subschema)
@@ -371,6 +375,8 @@ def _compose_xml_schema(
     }
     if items:
         composed["items"] = _all_of(items)
+    if types:
+        composed["type"] = sorted(types)
     for layer in layers:
         if "prefixItems" in layer:
             composed["prefixItems"] = layer["prefixItems"]
@@ -484,13 +490,17 @@ def _write_object(
             else:
                 attr_name = _sanitize_xml_name(child_tag)
 
-            if attr_name not in attributes:  # Only keep first occurrence
+            # An attribute cannot hold a null, so it is left out
+            if value is not None and attr_name not in attributes:  # Only keep first occurrence
                 attributes[attr_name] = f'{attr_name}="{_escape_xml_attribute(value)}"'
             continue
 
         elements.append((child_name, value, property_schema, child_options, child_resolver))
 
     for child_name, value, property_schema, child_options, child_resolver in elements:
+        # An array without a wrapper has no element of its own to mark as null
+        if value is None and _is_unwrapped_array(property_schema):
+            continue
         if _write_text_node(children_buffer, value, child_options):
             continue
         push_namespace_if_any(stack, child_options)
@@ -550,7 +560,7 @@ def _write_array(
 ) -> None:
     options = (schema or {}).get("xml", {})
     push_namespace_if_any(stack, options)
-    wrapped = options.get("wrapped", False) or options.get("nodeType") == "element"
+    wrapped = is_wrapped_xml_array(options)
     # Items of an unwrapped array keep the inferred name, as the array has no element for its own `xml.name`
     if wrapped:
         tag = options.get("name", tag)
@@ -619,7 +629,9 @@ def _write_text_node(buffer: StringIO, value: JsonValue, options: dict[str, Any]
     node_type = options.get("nodeType")
     if node_type not in ("text", "cdata") or isinstance(value, (dict, list)):
         return False
-    buffer.write(_escape_xml(value) if node_type == "text" else _cdata_section(value))
+    # Text cannot hold a null, so it is left out
+    if value is not None:
+        buffer.write(_escape_xml(value) if node_type == "text" else _cdata_section(value))
     return True
 
 
@@ -637,7 +649,21 @@ def _write_primitive(
     buffer.write(f"<{tag}")
     if "namespace" in xml_options:
         _write_namespace(buffer, xml_options)
-    buffer.write(f">{_escape_xml(obj)}</{tag}>")
+    if obj is None:
+        # The element's own name may already use `xsi` for another namespace
+        prefix = "nil" if xml_options.get("prefix") == "xsi" else "xsi"
+        buffer.write(f' xmlns:{prefix}="{XML_SCHEMA_INSTANCE_NAMESPACE}" {prefix}:nil="true"></{tag}>')
+    else:
+        buffer.write(f">{_escape_xml(obj)}</{tag}>")
+
+
+def is_wrapped_xml_array(options: dict[str, Any]) -> bool:
+    """Whether an array with these `xml` hints has an element of its own around its items."""
+    return options.get("wrapped", False) or options.get("nodeType") == "element"
+
+
+def _is_unwrapped_array(schema: JsonSchemaObject) -> bool:
+    return set(get_type(schema)) - {"null"} == {"array"} and not is_wrapped_xml_array(schema.get("xml", {}))
 
 
 def _write_namespace(buffer: StringIO, options: dict[str, Any]) -> None:
@@ -659,7 +685,7 @@ def _cdata_section(value: JsonValue) -> str:
 
 def _escape_xml(value: JsonValue) -> str:
     """Escape special characters in XML content."""
-    if value is None or isinstance(value, ((int, float, bool))):
+    if isinstance(value, (int, float, bool)):
         return to_wire_string(value)
 
     cleaned = _drop_invalid_xml_characters(str(value))
