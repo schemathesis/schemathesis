@@ -47,7 +47,12 @@ from schemathesis.specs.openapi.negative.value_channel import (
     collect_value_targets,
     has_value_targets,
 )
-from schemathesis.specs.openapi.serialization import expanded_member, sends_members_as_query_parameters
+from schemathesis.specs.openapi.serialization import (
+    expanded_member,
+    inner_array_separator,
+    inner_array_text,
+    sends_members_as_query_parameters,
+)
 from schemathesis.specs.openapi.utils import (
     array_separator,
     parameter_types,
@@ -268,16 +273,25 @@ def _sent_array_separator(definition: JsonSchemaObject, location: ParameterLocat
 
 
 def _array_reads_as_valid(
-    item: object, separator: str | None, schema: JsonSchema, is_valid: Callable[[object], bool]
+    item: object,
+    separator: str | None,
+    inner_separator: str | None,
+    schema: JsonSchema,
+    is_valid: Callable[[object], bool],
 ) -> bool:
     items = item if isinstance(item, list) else [] if item is None else [item]
     if separator is None and any(isinstance(element, (dict, list)) for element in items):
         return False
-    # Joined items go out as text, an object or array among them as JSON.
-    texts = [to_wire_text(element) for element in items]
+    # Joined items go out as text, an object or array among them as JSON unless arrays have their own separator.
+    texts = [
+        to_wire_text(element) if inner_separator is None else inner_array_text(element, inner_separator)
+        for element in items
+    ]
     if separator is not None:
         texts = separator.join(texts).split(separator)
-    return (texts in ([], [""]) and is_valid([])) or wire_items_are_valid(texts, is_valid, schema)
+    return (texts in ([], [""]) and is_valid([])) or wire_items_are_valid(
+        texts, is_valid, schema, inner_separator=inner_separator
+    )
 
 
 def _object_reads_as_valid(item: object, is_valid: Callable[[object], bool]) -> bool:
@@ -357,11 +371,25 @@ def negative_schema(
             for parameter in parameters
             if "array" in types_by_parameter.get(parameter.name, [])
         }
+        inner_separators_by_array_parameter = {
+            parameter.name: inner_array_separator(parameter.definition)
+            for parameter in parameters
+            if parameter.name in separators_by_array_parameter
+        }
         exploded_object_parameters = {
             parameter.name
             for parameter in parameters
             if location == ParameterLocation.QUERY and sends_members_as_query_parameters(parameter.definition)
         }
+
+    def array_reads_as_valid(key: str, item: object, is_valid: Callable[[object], bool]) -> bool:
+        return _array_reads_as_valid(
+            item,
+            separators_by_array_parameter[key],
+            inner_separators_by_array_parameter[key],
+            schemas_by_parameter[key],
+            is_valid,
+        )
 
     def parameter_reads_as_valid(name: str | int, item: object, validator: jsonschema_rs.Validator) -> bool:
         key = str(name)
@@ -391,14 +419,12 @@ def negative_schema(
             return (
                 key in separators_by_array_parameter
                 and resolve_bundled_root(as_object_schema(schemas_by_parameter[key])).get("type") == "array"
-                and _array_reads_as_valid(item, separators_by_array_parameter[key], schemas_by_parameter[key], is_valid)
+                and array_reads_as_valid(key, item, is_valid)
             )
         if not isinstance(item, list) and sent_text_is_valid(to_wire_string(item), is_valid, types):
             return True
         # Serialization reshapes a value for a container: `0` for an array goes out as `[0]`, for an object as `{"": 0}`.
-        if key in separators_by_array_parameter and _array_reads_as_valid(
-            item, separators_by_array_parameter[key], schemas_by_parameter[key], is_valid
-        ):
+        if key in separators_by_array_parameter and array_reads_as_valid(key, item, is_valid):
             return True
         return "object" in types and _object_reads_as_valid(item, is_valid)
 

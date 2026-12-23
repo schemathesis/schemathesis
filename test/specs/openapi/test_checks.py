@@ -4288,6 +4288,50 @@ def test_negative_data_rejection_path_array_negated_to_scalar(ctx, response_fact
 
 
 @pytest.mark.parametrize(
+    ("collection_format", "items", "value", "reported"),
+    [
+        ("pipes", {"type": "integer"}, "1|2", False),
+        ("pipes", {"type": "integer"}, "1,2", True),
+        ("pipes", {"type": "array", "items": {"type": "integer"}}, "1,2|3", False),
+        ("pipes", {"type": "array", "items": {"type": "integer"}, "maxItems": 1}, "1,2|3", True),
+        ("csv", {"type": "array", "items": {"type": "integer"}}, "1,,2", False),
+        ("csv", {"type": "array", "items": {"type": "integer"}}, "1,a", True),
+        ("csv", {"type": "array", "items": {"type": "integer"}, "collectionFormat": "pipes"}, "1|2,3", False),
+        ("csv", {"type": "array", "items": {"type": "number"}}, "1.5,inf", False),
+        ("csv", {"type": "array", "items": {"type": "string"}, "minItems": 1}, "a,", False),
+    ],
+    ids=[
+        "flat",
+        "flat-other-separator",
+        "nested",
+        "nested-too-many-items",
+        "nested-blank-item",
+        "nested-non-numeric-item",
+        "nested-inner-format",
+        "nested-non-finite-item",
+        "nested-blank-string",
+    ],
+)
+def test_negative_data_rejection_splits_path_array_by_collection_format(
+    ctx, response_factory, collection_format, items, value, reported
+):
+    parameter = {
+        "name": "ids",
+        "in": "path",
+        "required": True,
+        "type": "array",
+        "items": items,
+        "collectionFormat": collection_format,
+    }
+    operation = ctx.openapi.load_operation("GET /items/{ids}", {"parameters": [parameter]}, version="2.0")
+    case = operation.Case(
+        _meta=build_metadata(path_parameters=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
+        path_parameters={"ids": value},
+    )
+    _assert_rejection(case, response_factory.requests(), reported=reported)
+
+
+@pytest.mark.parametrize(
     ("style", "path_parameters", "reported"),
     [
         ("simple", {"kind": 5, "ids": EncodedPath("a,b")}, False),
@@ -6892,6 +6936,7 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
         ("2.0", {"in": "header", "collectionFormat": "pipes"}, "a,b,c", True),
         ("2.0", {"in": "query", "collectionFormat": "multi"}, "a,b,c", True),
         ("2.0", {"in": "query", "collectionFormat": "pipes", "items": {"type": "array"}}, "a,b,c", True),
+        ("2.0", {"in": "query", "items": {"type": "array"}}, "a,b,c", False),
     ],
     ids=[
         "query-form",
@@ -6912,6 +6957,7 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
         "swagger-header-pipes-commas-in-item",
         "swagger-query-multi",
         "swagger-query-nested",
+        "swagger-query-nested-same-separator",
     ],
 )
 def test_positive_data_acceptance_skips_array_misread_by_splitting(

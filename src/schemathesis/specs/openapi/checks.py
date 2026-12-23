@@ -77,7 +77,11 @@ from schemathesis.specs.openapi._auth_retry import (
     remove_auth,
     set_auth_for_case,
 )
-from schemathesis.specs.openapi.serialization import COLLECTION_FORMAT_DELIMITERS, sends_members_as_query_parameters
+from schemathesis.specs.openapi.serialization import (
+    COLLECTION_FORMAT_DELIMITERS,
+    inner_array_separator,
+    sends_members_as_query_parameters,
+)
 from schemathesis.specs.openapi.utils import (
     array_separator,
     coerce_wire_string,
@@ -447,7 +451,12 @@ def _has_array_misread_by_splitting(case: Case) -> bool:
             validator = parameter.get_validator()
         except Exception:
             continue
-        if not wire_items_are_valid(str(value).split(separator), validator.is_valid, schema):
+        if not wire_items_are_valid(
+            str(value).split(separator),
+            validator.is_valid,
+            schema,
+            inner_separator=inner_array_separator(parameter.definition),
+        ):
             return True
     return False
 
@@ -863,7 +872,7 @@ def _member_is_valid_on_wire(case: Case, query: Mapping[str, object], member: Qu
 
 
 def _path_array_becomes_valid_after_serialization(case: Case) -> bool:
-    """Whether a negative array path parameter, sent comma-joined, splits into a valid array, e.g. `"hello,world"`."""
+    """Whether a negative array path parameter, sent as one text, splits into a valid array, e.g. `"hello,world"`."""
     from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
 
     meta = case.meta
@@ -885,14 +894,20 @@ def _path_array_becomes_valid_after_serialization(case: Case) -> bool:
         if not isinstance(parameter, OpenApiParameter):
             continue
         schema = parameter.validation_schema
-        if "array" not in parameter_types(schema) or parameter.definition.get("style", "simple") != "simple":
+        separator = array_separator(parameter.definition, ParameterLocation.PATH)
+        if "array" not in parameter_types(schema) or separator is None:
             continue
         try:
             validator = parameter.get_validator()
         except Exception:
             return True
         # `unquote` and splitting an empty string keep `str` subclasses, which the validator rejects.
-        if wire_items_are_valid(unquote(str(value)).split(","), validator.is_valid, schema):
+        if wire_items_are_valid(
+            unquote(str(value)).split(separator),
+            validator.is_valid,
+            schema,
+            inner_separator=inner_array_separator(parameter.definition),
+        ):
             return True
 
     return False
@@ -1714,7 +1729,12 @@ def _sent_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
     if (
         "array" in types
         and separator is not None
-        and wire_items_are_valid(text.split(separator) if text else [], is_valid, schema)
+        and wire_items_are_valid(
+            text.split(separator) if text else [],
+            is_valid,
+            schema,
+            inner_separator=inner_array_separator(parameter.definition),
+        )
     ):
         return True
     if "object" not in types:

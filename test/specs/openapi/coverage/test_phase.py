@@ -4,6 +4,7 @@ import string
 import uuid
 from dataclasses import dataclass
 from unittest.mock import ANY
+from urllib.parse import unquote
 
 import jsonschema_rs
 import pytest
@@ -9994,6 +9995,35 @@ def test_negative_data_rejection_for_empty_query_string(ctx, response_factory, p
             reported.append(str(exc))
 
     assert bool(reported) is reports_failure, reported
+
+
+@pytest.mark.parametrize("location", ["path", "header"])
+@pytest.mark.parametrize("collection_format", ["csv", "pipes"])
+def test_negative_data_rejection_for_nested_array_parameter(ctx, response_factory, location, collection_format):
+    # Servers read `0` as `[[0]]`, a valid array of integer arrays.
+    parameter = {
+        "name": "X-Ids",
+        "in": location,
+        "required": True,
+        "type": "array",
+        "items": {"type": "array", "items": {"type": "integer"}},
+        "collectionFormat": collection_format,
+    }
+    path = "/items/{X-Ids}" if location == "path" else "/items"
+    operation = build_operation(ctx, parameters=[parameter], path=path, method="get", version="2.0")
+    response = response_factory.requests(status_code=200)
+
+    reported = []
+    for case in collect_cases(operation, GenerationMode.NEGATIVE):
+        if case.meta.phase.data.scenario != CoverageScenario.INCORRECT_TYPE:
+            continue
+        try:
+            negative_data_rejection(check_context(), response, case)
+        except AcceptedNegativeData:
+            reported.append(unquote(case.get_container(ParameterLocation(location))["X-Ids"]))
+
+    assert "0" not in reported
+    assert {"null,null", "AAA", "null", "true", "0.5"} <= set(reported)
 
 
 @pytest.mark.parametrize("parameter", QUERY_PARAMETERS_ALLOWING_EMPTY, ids=["boolean", "enum", "min-length"])

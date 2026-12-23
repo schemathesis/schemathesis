@@ -116,10 +116,15 @@ def read_from_wire(operation: APIOperation, location: ParameterLocation, value: 
     return parsed
 
 
-def numeric_wire_value_is_valid(coerced: int | float | list[int | float], is_valid: Callable[[object], bool]) -> bool:
+def numeric_wire_value_is_valid(coerced: object, is_valid: Callable[[object], bool]) -> bool:
     # Values like `nan` or `1e400` parse as non-finite floats that servers may read as numbers.
-    values = coerced if isinstance(coerced, list) else [coerced]
-    return any(isinstance(value, float) and not math.isfinite(value) for value in values) or is_valid(coerced)
+    return _has_non_finite_number(coerced) or is_valid(coerced)
+
+
+def _has_non_finite_number(value: object) -> bool:
+    if isinstance(value, list):
+        return any(_has_non_finite_number(item) for item in value)
+    return isinstance(value, float) and not math.isfinite(value)
 
 
 def reads_as_null(text: str, is_valid: Callable[[object], bool]) -> bool:
@@ -142,9 +147,8 @@ _SPLIT_LOCATIONS = (ParameterLocation.QUERY, ParameterLocation.PATH, ParameterLo
 def array_separator(definition: JsonSchemaObject, location: ParameterLocation) -> str | None:
     """The text joining items of an array parameter sent as one value, if any."""
     if "type" in definition:
-        # Swagger 2.0 joins items with `collectionFormat`; nested arrays are split twice.
-        items = definition.get("items")
-        if location in _SPLIT_LOCATIONS and not (isinstance(items, dict) and items.get("type") == "array"):
+        # Swagger 2.0 joins items with `collectionFormat`.
+        if location in _SPLIT_LOCATIONS:
             return COLLECTION_FORMAT_DELIMITERS.get(definition.get("collectionFormat", "csv"))
         return None
     if location == ParameterLocation.HEADER:
@@ -158,15 +162,37 @@ def array_separator(definition: JsonSchemaObject, location: ParameterLocation) -
     return None
 
 
-def wire_items_are_valid(items: list[str], is_valid: Callable[[object], bool], schema: JsonSchema) -> bool:
-    if is_valid(items):
+def wire_items_are_valid(
+    items: list[str], is_valid: Callable[[object], bool], schema: JsonSchema, *, inner_separator: str | None
+) -> bool:
+    """Whether a server reading array items off the wire, split again on `inner_separator`, gets a valid array."""
+    if inner_separator is None and is_valid(items):
         return True
     # Items arrive as text, so `18` is the wire form of `[18]` for an integer array.
-    resolved = resolve_bundled_root(as_object_schema(schema))
-    item_types = parameter_types(schema_with_bundle(resolved.get("items", {}), resolved))
+    item_schema = _array_item_schema(schema)
+    if inner_separator is not None:
+        return _inner_arrays_are_valid(
+            [item.split(inner_separator) for item in items], is_valid, parameter_types(_array_item_schema(item_schema))
+        )
+    item_types = parameter_types(item_schema)
     coerced = [coerce_wire_string(item, item_types) for item in items]
-    numbers = [value for value in coerced if value is not None]
-    return len(numbers) == len(coerced) and numeric_wire_value_is_valid(numbers, is_valid)
+    return None not in coerced and numeric_wire_value_is_valid(coerced, is_valid)
+
+
+def _array_item_schema(schema: JsonSchema) -> JsonSchema:
+    resolved = resolve_bundled_root(as_object_schema(schema))
+    return schema_with_bundle(resolved.get("items", {}), resolved)
+
+
+def _inner_arrays_are_valid(arrays: list[list[str]], is_valid: Callable[[object], bool], item_types: list[str]) -> bool:
+    # An empty text is an array of one blank item or of none.
+    for reading in (arrays, [[] if array == [""] else array for array in arrays]):
+        coerced = [[coerce_wire_string(item, item_types) for item in array] for array in reading]
+        if is_valid(reading) or (
+            not any(None in array for array in coerced) and numeric_wire_value_is_valid(coerced, is_valid)
+        ):
+            return True
+    return False
 
 
 @dataclass(frozen=True)

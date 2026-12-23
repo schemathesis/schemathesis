@@ -1274,6 +1274,50 @@ def test_negative_array_path_parameter_keeps_decimal_items(ctx, extra, prefix):
     assert decimals != []
 
 
+@pytest.mark.hypothesis_nested
+@pytest.mark.parametrize(
+    ("location", "outer", "inner"),
+    [
+        ("path", "csv", "csv"),
+        ("path", "pipes", "csv"),
+        ("path", "csv", "pipes"),
+        ("query", "csv", "csv"),
+        ("query", "pipes", "csv"),
+        ("query", "multi", "csv"),
+        ("header", "pipes", "csv"),
+    ],
+)
+def test_negative_nested_array_parameter_is_invalid_as_sent(ctx, location, outer, inner):
+    # Servers split the sent text twice: `1,2` for an array of integer arrays is read as `[[1], [2]]`.
+    separators = {"csv": ",", "pipes": "|"}
+    items = {"type": "array", "items": {"type": "integer"}, "collectionFormat": inner}
+    schema = {"type": "array", "items": items, "collectionFormat": outer}
+    parameter = {"name": "value", "in": location, "required": True, **schema}
+    path = "/items/{value}" if location == "path" else "/items"
+    operation = ctx.openapi.load_operation(f"GET {path}", {"parameters": [parameter]}, version="2.0")
+    valid_as_sent = []
+    invalid_as_sent = []
+
+    @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=100, derandomize=True)
+    def test(case):
+        mutations = case.meta.phase.data.mutations
+        container = case.get_container(ParameterLocation(location)) or {}
+        if "value" not in container or not any(
+            mutation.schema_pointer.startswith("/properties/value") for mutation in mutations
+        ):
+            return
+        value = unquote(container["value"]) if location == "path" else container["value"]
+        texts = value if isinstance(value, list) else str(value).split(separators.get(outer))
+        # An empty text is an empty inner array.
+        numbers = [number for text in texts if text != "" for number in str(text).split(separators[inner])]
+        is_valid = all(re.fullmatch(r"-?[0-9]+", number) for number in numbers)
+        (valid_as_sent if is_valid else invalid_as_sent).append(value)
+
+    assert valid_as_sent == []
+    # Arrays with a wrong item among several stay negative.
+    assert any(re.search(r"[,|]", str(value)) for value in invalid_as_sent)
+
+
 INTEGER_MEMBER_OBJECT = {"type": "object", "properties": {"a": {"type": "integer"}}}
 
 
