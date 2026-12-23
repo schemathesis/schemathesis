@@ -17,6 +17,7 @@
 - False positive `positive_data_acceptance` and `negative_data_rejection` for XML strings with control characters or line breaks.
 - Aborted runs, errors and missing test cases on schemas containing lone Unicode surrogates.
 - Error feedback ignoring plain-text Jackson errors and `date-time` fields that refuse a time zone.
+- False positive `negative_data_rejection` and `positive_data_acceptance` for nulls sent as `null` text in XML bodies.
 - Misleading GraphQL error for malformed YAML and JSON schema files.
 - Links never followed when `#regex:` extracts from a non-string request parameter.
 - False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.

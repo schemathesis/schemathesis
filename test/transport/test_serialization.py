@@ -2933,6 +2933,7 @@ PREFIXED_ROOT_SCHEMA = {
 }
 PREFIXED_ITEM_XML = {"name": "item", "namespace": "http://x", "prefix": "p"}
 PREFIXED_CHILD_XML = {"prefix": "p", "namespace": "http://p"}
+XML_NIL = b'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"'
 
 
 def _with_child(child):
@@ -3254,7 +3255,7 @@ ALTERNATIVES = [
         (PREFIXED_ROOT_SCHEMA, {}, "3.0.2", 1, b'<p:root xmlns:p="http://x">1</p:root>'),
         (PREFIXED_ROOT_SCHEMA, {}, "3.0.2", 1.5, b'<p:root xmlns:p="http://x">1.5</p:root>'),
         (PREFIXED_ROOT_SCHEMA, {}, "3.0.2", True, b'<p:root xmlns:p="http://x">true</p:root>'),
-        (PREFIXED_ROOT_SCHEMA, {}, "3.0.2", None, b'<p:root xmlns:p="http://x">null</p:root>'),
+        (PREFIXED_ROOT_SCHEMA, {}, "3.0.2", None, b'<p:root xmlns:p="http://x" ' + XML_NIL + b"></p:root>"),
         (
             {"type": "array", "items": {"type": "string", "xml": PREFIXED_ITEM_XML}},
             {},
@@ -3531,7 +3532,118 @@ ALTERNATIVES = [
             {},
             "3.1.0",
             {"flag": True, "note": None, "mark": False},
-            b'<Root mark="false"><flag>true</flag><note>null</note></Root>',
+            b'<Root mark="false"><flag>true</flag><note ' + XML_NIL + b"></note></Root>",
+        ),
+        (
+            {"type": "array", "xml": {"name": "items", "wrapped": True}, "items": {"type": "integer"}},
+            {},
+            "2.0",
+            [1, None],
+            b"<items><items>1</items><items " + XML_NIL + b"></items></items>",
+        ),
+        (
+            {
+                "type": "object",
+                "xml": {"name": "root"},
+                "properties": {
+                    "a": {"type": ["integer", "null"], "xml": {"attribute": True, **PREFIXED_CHILD_XML}},
+                    "b": {"type": "integer", "xml": {"prefix": "p"}},
+                },
+            },
+            {},
+            "3.1.0",
+            {"a": None, "b": 1},
+            b'<root xmlns:p="http://p"><p:b>1</p:b></root>',
+        ),
+        (
+            {
+                "type": "object",
+                "xml": {"name": "root"},
+                "properties": {
+                    "text": {"type": ["string", "null"], "xml": {"nodeType": "text"}},
+                    "cdata": {"type": ["string", "null"], "xml": {"nodeType": "cdata"}},
+                },
+            },
+            {},
+            "3.2.0",
+            {"text": None, "cdata": None},
+            b"<root></root>",
+        ),
+        (
+            {
+                "type": "object",
+                "xml": {"name": "root"},
+                "properties": {
+                    "bare": {"type": ["array", "null"], "items": {"type": "string"}},
+                    "wrapped": {"type": ["array", "null"], "items": {"type": "string"}, "xml": {"wrapped": True}},
+                    "choice": {"anyOf": [{"type": "array"}, {"type": "null"}], "xml": {"wrapped": True}},
+                },
+            },
+            {},
+            "3.1.0",
+            {"bare": None, "wrapped": None, "choice": None},
+            b"<root><wrapped " + XML_NIL + b"></wrapped><choice " + XML_NIL + b"></choice></root>",
+        ),
+        (
+            _with_child({"type": "array", "items": {"type": "string"}, "nullable": True}),
+            {},
+            "3.0.2",
+            {"child": None},
+            b"<root></root>",
+        ),
+        (
+            {
+                "type": "object",
+                "xml": {"name": "root"},
+                "properties": {
+                    "choice": {"oneOf": [{"type": "array"}, {"type": "null"}]},
+                    "all": {"allOf": [{"type": ["array", "null"]}]},
+                    "reference": {"anyOf": [{"$ref": "#/components/schemas/List"}, {"type": "null"}]},
+                    "mixed": {"anyOf": [{"type": "array"}, {"type": "integer"}, {"type": "null"}]},
+                },
+            },
+            {"List": {"type": "array", "items": {"type": "string"}}},
+            "3.1.0",
+            {"choice": None, "all": None, "reference": None, "mixed": None},
+            b"<root><mixed " + XML_NIL + b"></mixed></root>",
+        ),
+        (
+            _with_child({"anyOf": [{"type": "integer", "xml": None}, {"type": "null"}]}),
+            {},
+            "3.1.0",
+            {"child": None},
+            b"<root><child " + XML_NIL + b"></child></root>",
+        ),
+        (
+            {
+                "type": "array",
+                "xml": {"name": "list", "nodeType": "element"},
+                "prefixItems": [{"type": ["string", "null"], "xml": {"nodeType": "text"}}],
+            },
+            {},
+            "3.2.0",
+            [None],
+            b"<list></list>",
+        ),
+        (
+            {"type": ["integer", "null"], "xml": {"name": "root", "prefix": "xsi", "namespace": "http://x"}},
+            {},
+            "3.1.0",
+            None,
+            b'<xsi:root xmlns:xsi="http://x" xmlns:nil="http://www.w3.org/2001/XMLSchema-instance" nil:nil="true">'
+            b"</xsi:root>",
+        ),
+        (
+            {
+                "type": "object",
+                "xml": {"name": "root", "prefix": "xsi", "namespace": "http://x"},
+                "properties": {"a": {"type": ["integer", "null"], "xml": {"prefix": "xsi"}}},
+            },
+            {},
+            "3.1.0",
+            {"a": None},
+            b'<xsi:root xmlns:xsi="http://x">'
+            b'<xsi:a xmlns:nil="http://www.w3.org/2001/XMLSchema-instance" nil:nil="true"></xsi:a></xsi:root>',
         ),
         (
             {"$ref": "#/components/schemas/Main"},
@@ -3805,7 +3917,17 @@ ALTERNATIVES = [
         "node-type-none-referenced-object",
         "node-type-none-next-to-reference-is-default",
         "node-type-none-scalar-written-as-element",
-        "boolean-and-null-as-json-text",
+        "boolean-as-json-text-and-null-as-nil-element",
+        "null-array-item",
+        "null-attribute-omitted-with-namespace-kept",
+        "null-text-and-cdata-omitted",
+        "null-unwrapped-array-omitted",
+        "null-unwrapped-array-omitted-openapi-3.0",
+        "null-composed-unwrapped-array-omitted",
+        "null-with-empty-xml-in-branch",
+        "null-text-item-omitted",
+        "null-with-own-xsi-prefix",
+        "null-with-xsi-prefix-bound-by-ancestor",
         "referenced-property-schema",
         "referenced-array-items",
         "nested-schema-references",

@@ -22,12 +22,14 @@ from schemathesis.core.jsonschema.types import (
     ALL_TYPES,
     JsonSchema,
     JsonSchemaObject,
+    JsonValue,
     as_object_schema,
     get_type,
     to_json_type_name,
 )
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.specs.openapi.serialization import COLLECTION_FORMAT_DELIMITERS
+from schemathesis.transport.serialization import is_wrapped_xml_array
 
 if TYPE_CHECKING:
     from schemathesis.schemas import APIOperation, APIOperationMap
@@ -193,6 +195,100 @@ def _inner_arrays_are_valid(arrays: list[list[str]], is_valid: Callable[[object]
         ):
             return True
     return False
+
+
+def xml_null_readings(value: JsonValue, schema: JsonSchema) -> list[JsonValue]:
+    """Values a server may read from an XML body holding nulls: from `xsi:nil`, or from the empty element alone."""
+    if not _contains_null(value):
+        return []
+    bundled = schema.get(BUNDLE_STORAGE_KEY) if isinstance(schema, dict) else None
+    if isinstance(value, list) and len(value) > 1 and "array" not in _allowed_types(schema, bundled, frozenset()):
+        # Several root elements are not an XML document.
+        return []
+    return [_read_xml_nulls(value, schema, bundled, reads_nil=reads_nil) for reads_nil in (True, False)]
+
+
+def _contains_null(value: JsonValue) -> bool:
+    if isinstance(value, dict):
+        return any(_contains_null(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_contains_null(item) for item in value)
+    return value is None
+
+
+def _read_xml_nulls(value: JsonValue, schema: JsonSchema, bundled: object, *, reads_nil: bool) -> JsonValue:
+    types = _allowed_types(schema, bundled, frozenset())
+    if isinstance(value, list) and "array" not in types and _repeats_null(value):
+        # The element is repeated, and a server expecting a single one may read the null.
+        value = None
+    if value is None:
+        return None if reads_nil else _empty_xml_element(types)
+    parts = _schema_parts(schema, bundled)
+    if isinstance(value, list):
+        # Positional items are written like items without a schema.
+        items: JsonSchema = next((part["items"] for part in parts if isinstance(part.get("items"), dict)), {})
+        return [_read_xml_nulls(item, items, bundled, reads_nil=reads_nil) for item in value]
+    if isinstance(value, dict):
+        output = {}
+        for name, item in value.items():
+            subschema = _xml_property(parts, name)
+            is_required = any(name in part.get("required", []) for part in parts)
+            if item is None and not is_required and not _has_xml_element(subschema, bundled):
+                # A null is sent the same way as an absent property.
+                continue
+            output[name] = _read_xml_nulls(item, subschema, bundled, reads_nil=reads_nil)
+        return output
+    return value
+
+
+def _repeats_null(items: list[JsonValue]) -> bool:
+    # Nested arrays without a wrapper are written as one flat run of elements.
+    return any(item is None or (isinstance(item, list) and _repeats_null(item)) for item in items)
+
+
+def _empty_xml_element(types: list[str]) -> JsonValue:
+    """What a server reads from an empty element, or null if no value of the declared types is written that way."""
+    if "string" in types:
+        return ""
+    if "object" in types:
+        return {}
+    if "array" in types:
+        return []
+    return None
+
+
+def _schema_parts(schema: JsonSchema, bundled: object) -> list[JsonSchemaObject]:
+    """The schema, its reference target and combinator branches, nearest first."""
+    parts: list[JsonSchemaObject] = []
+    pending = [schema]
+    while pending:
+        part = pending.pop(0)
+        if not isinstance(part, dict) or any(part is known for known in parts):
+            continue
+        parts.append(part)
+        pending.append(resolve_bundled_ref(part, bundled))
+        for keyword in ("allOf", "anyOf", "oneOf"):
+            pending.extend(part.get(keyword, []))
+    return parts
+
+
+def _has_xml_element(schema: JsonSchema, bundled: object) -> bool:
+    """Whether a property is written as an element of its own, unlike attributes, text and arrays without a wrapper."""
+    hints = {
+        key: value
+        for part in reversed(_schema_parts(schema, bundled))
+        for key, value in (part.get("xml") or {}).items()
+    }
+    if hints.get("attribute", False) or hints.get("nodeType") in ("attribute", "text", "cdata"):
+        return False
+    return is_wrapped_xml_array(hints) or "array" not in _allowed_types(schema, bundled, frozenset())
+
+
+def _xml_property(parts: list[JsonSchemaObject], name: str) -> JsonSchema:
+    for part in parts:
+        if name in part.get("properties", {}):
+            return part["properties"][name]
+    return next((part["additionalProperties"] for part in parts if "additionalProperties" in part), {})
 
 
 @dataclass(frozen=True)
