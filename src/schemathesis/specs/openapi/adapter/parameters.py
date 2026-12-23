@@ -134,7 +134,7 @@ EXAMPLE_USAGE_PROBABILITY = 0.20
 CONSTANTS_OVERLAY_PROBABILITY = 0.15
 
 # Keywords that settle a parameter's type on their own; a default beside them would narrow it.
-_TYPE_DECIDING_KEYWORDS = ("anyOf", "oneOf", "allOf", "not", "$ref")
+_TYPE_DECIDING_KEYWORDS = ("anyOf", "oneOf", "allOf", "not", "$ref", "enum", "const")
 
 
 def build_semantic_overlay(
@@ -1369,7 +1369,7 @@ class OpenApiComponent(ABC):
         # A missing `type` slows down data generation
         default_type = self._get_default_type()
         if isinstance(schema, dict):
-            # Next to a combinator or `$ref`, a default `type` would narrow what they allow (a `null` branch)
+            # Next to these keywords, a default `type` would narrow what they allow (a number in `enum`)
             if default_type is not None and not any(key in schema for key in _TYPE_DECIDING_KEYWORDS):
                 schema.setdefault("type", default_type)
         elif schema is True and default_type is not None:

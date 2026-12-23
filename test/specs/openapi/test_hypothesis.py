@@ -752,6 +752,31 @@ def test_cookie_values_keep_declared_literals(ctx, schema, expected):
         assert case.cookies == {"c": expected}
 
 
+@pytest.mark.parametrize("location", ["header", "cookie"])
+@pytest.mark.parametrize(
+    ("schema", "expected"),
+    [({"enum": ["a", 1]}, {"a", "1"}), ({"enum": [True]}, {"true"}), ({"const": 5}, {"5"})],
+    ids=["mixed-enum", "boolean-enum", "const"],
+)
+@pytest.mark.hypothesis_nested
+def test_untyped_header_and_cookie_literals_are_sent(ctx, location, schema, expected):
+    operation = ctx.openapi.load_operation(
+        "GET /data",
+        {
+            "parameters": [ctx.openapi.parameter(location, "value", schema)],
+        },
+        version="3.1.0",
+    )
+
+    seen = set()
+
+    @run_given(operation.as_strategy(generation_mode=GenerationMode.POSITIVE), max_examples=10)
+    def test(case):
+        seen.add((case.headers if location == "header" else case.cookies)["value"])
+
+    assert seen == expected
+
+
 @pytest.mark.hypothesis_nested
 def test_no_much_filtering_in_headers():
     strategy = make_positive_strategy(
