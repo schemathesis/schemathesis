@@ -6,7 +6,7 @@ import hashlib
 import json
 import tempfile
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from functools import cache, partial
 from pathlib import Path
 from random import Random
@@ -40,7 +40,7 @@ from schemathesis.reporting._command import get_command_representation
 from schemathesis.reporting.html.build import enabled_checks
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Iterable
 
     from xdist.workermanage import WorkerController
 
@@ -54,6 +54,8 @@ if TYPE_CHECKING:
 _RECORDS_ATTRIBUTE = "_schemathesis_records"
 # Records a worker has not sent to the controller yet
 WORKER_OUTBOX_KEY: pytest.StashKey[WorkerOutbox] = pytest.StashKey()
+# Key used in xdist workeroutput to pass records that no test report carried to the controller
+SCHEMATHESIS_RECORDS_KEY = "schemathesis_records"
 # Key used in xdist workeroutput to pass formatted `after_run` failures from workers to the controller
 SCHEMATHESIS_AFTER_RUN_FAILURES_KEY = "schemathesis_after_run_failures"
 # Key used in xdist workerinput to pass the run seed from the controller to workers
@@ -378,14 +380,18 @@ def _open_writers_from_config(
 
 
 class WorkerOutbox:
-    """Serialized records of a worker, sent to the controller with its next test report."""
+    """Serialized records of a worker, sent to the controller with its next test report or when it finishes."""
 
     __slots__ = ("pending", "schema_ids")
 
     def __init__(self) -> None:
-        # (schema id, writer configuration or None if this worker already sent it, record as JSON)
-        self.pending: list[tuple[str, dict | None, str]] = []
+        # (schema id, writer configuration or None if this worker already sent it, record as JSON or None if not run yet)
+        self.pending: list[tuple[str, dict | None, str | None]] = []
         self.schema_ids: set[str] = set()
+
+    def announce(self, schema: SchemaMetadata) -> None:
+        """Tell the controller about a schema before its first record."""
+        self.pending.append((_schema_id(schema), _serialize_writer_config(schema), None))
 
     def add(self, schema: SchemaMetadata, record: dict) -> None:
         schema_id = _schema_id(schema)
@@ -407,6 +413,8 @@ class XdistReportingPlugin:
         # Controller side: schema id -> (writer configuration, records received so far, one JSON per line)
         self.spools: dict[str, tuple[dict, IO[str]]] = {}
         self.spool_files = ExitStack()
+        # Controller side: schema id -> writer configuration of the schemas workers are going to test
+        self.announced: dict[str, dict] = {}
         # Controller side: what tells a session that was cut short from a completed one.
         self.is_aborted = False
         self.is_limit_reached = False
@@ -428,8 +436,7 @@ class XdistReportingPlugin:
         outbox = self.outbox
         if outbox is None:
             # Records go to disk before other plugins see the report, as some keep every report until the end.
-            for schema_id, writer_config, record in report.__dict__.pop(_RECORDS_ATTRIBUTE, ()):
-                self._spool(schema_id, writer_config).write(record + "\n")
+            self._receive(report.__dict__.pop(_RECORDS_ATTRIBUTE, ()))
             return (yield)
         if not outbox.pending:
             return (yield)
@@ -440,6 +447,14 @@ class XdistReportingPlugin:
         finally:
             # Workers keep their reports until the end too; the records are already on their way to the controller.
             del report.__dict__[_RECORDS_ATTRIBUTE]
+
+    def _receive(self, records: Iterable[tuple[str, dict | None, str | None]]) -> None:
+        for schema_id, writer_config, record in records:
+            if record is not None:
+                self._spool(schema_id, writer_config).write(record + "\n")
+            else:
+                assert writer_config is not None
+                self.announced[schema_id] = writer_config
 
     def _spool(self, schema_id: str, writer_config: dict | None) -> IO[str]:
         entry = self.spools.get(schema_id)
@@ -464,6 +479,7 @@ class XdistReportingPlugin:
             self.is_aborted = True
         if workeroutput.get("shouldfail"):
             self.is_limit_reached = True
+        self._receive(workeroutput.get(SCHEMATHESIS_RECORDS_KEY, ()))
         node.config.stash.setdefault(_WORKER_AFTER_RUN_FAILURES_KEY, []).extend(
             workeroutput.get(SCHEMATHESIS_AFTER_RUN_FAILURES_KEY, [])
         )
@@ -477,7 +493,20 @@ class XdistReportingPlugin:
         return is_completed(exitstatus)
 
     def pytest_sessionfinish(self, session: pytest.Session, exitstatus: int) -> None:
+        if self.outbox is not None:
+            # An interrupted test has no report to carry its records.
+            session.config.workeroutput[SCHEMATHESIS_RECORDS_KEY] = self.outbox.pending  # type: ignore[attr-defined]
+            return
         completed = self._is_completed(session, exitstatus)
+        if not completed and not self.spools:
+            for schema_id, writer_config in self.announced.items():
+                suffix = schema_id[:8] if len(self.announced) > 1 else None
+                # An error here would replace the one that ended the session.
+                with suppress(OSError, pytest.UsageError):
+                    writers = _open_writers_from_config(
+                        writer_config, session.config, started_at=self.started_at, suffix=suffix
+                    )
+                    close_writers(writers, completed=False)
         multi = len(self.spools) > 1
         with self.spool_files:
             for schema_id, (writer_config, spool) in self.spools.items():
