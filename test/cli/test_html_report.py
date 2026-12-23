@@ -1762,22 +1762,31 @@ class BrokenHandler(cli.EventHandler):
 
 # The exception escapes the engine, so the phase it lands in never finishes.
 @pytest.mark.parametrize(
-    ("exception", "exit_code"),
-    [('RuntimeError("broken handler")', ExitCode.ERROR), ("KeyboardInterrupt", ExitCode.INTERRUPTED)],
-    ids=["error", "ctrl-c"],
+    ("condition", "exception", "exit_code"),
+    [
+        ("isinstance(event, events.ScenarioFinished)", 'RuntimeError("broken handler")', ExitCode.ERROR),
+        ("isinstance(event, events.ScenarioFinished)", "KeyboardInterrupt", ExitCode.INTERRUPTED),
+        (
+            "isinstance(event, events.PhaseStarted) and event.phase.name.display == 'Coverage'",
+            'RuntimeError("broken handler")',
+            ExitCode.ERROR,
+        ),
+    ],
+    ids=["error", "ctrl-c", "error-in-disabled-phase"],
 )
 def test_html_report_handler_stops_run_during_phase(
-    ctx, cli, app_runner, report_dir, snapshot_html, exception, exit_code
+    ctx, cli, app_runner, report_dir, snapshot_html, condition, exception, exit_code
 ):
     module = ctx.write_pymodule(
         f"""
-from schemathesis import cli, engine
+from schemathesis import cli
+from schemathesis.engine import events
 
 
 @cli.handler()
 class BrokenHandler(cli.EventHandler):
     def handle_event(self, ctx, event):
-        if isinstance(event, engine.events.ScenarioFinished):
+        if {condition}:
             raise {exception}
 """
     )
