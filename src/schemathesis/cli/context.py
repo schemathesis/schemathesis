@@ -25,6 +25,16 @@ if TYPE_CHECKING:
     from schemathesis.schemas import APIOperation, BaseSchema
 
 
+@dataclass(frozen=True, slots=True)
+class ExitReason:
+    """Why an extension failed the run."""
+
+    # Stable identifier for scripts reading the JSON report.
+    type: str
+    title: str
+    message: str
+
+
 @dataclass
 class BaseExecutionContext:
     """Shared execution state for CLI commands (run, fuzz)."""
@@ -37,6 +47,7 @@ class BaseExecutionContext:
     api_statistic: ApiStatistic | None = None
     statistic: Statistic = field(default_factory=Statistic)
     exit_code: int = ExitCode.OK
+    exit_reasons: list[ExitReason] = field(default_factory=list)
     # Why a run that completed cleanly still tested nothing.
     nothing_tested_reason: str | None = None
     initialization_lines: list[str | Generator[str, None, None]] = field(default_factory=list)
@@ -97,6 +108,17 @@ class BaseExecutionContext:
     def add_report(self, name: str, path: str | Path) -> None:
         """List a report an extension writes next to the built-in ones, in the terminal and the HTML report."""
         self.reports.append((name, Path(path)))
+
+    def fail_run(self, type: str, title: str, message: str) -> None:
+        """Fail the run for a reason of the extension's own; an exit code that is already non-zero stays."""
+        self.exit_reasons.append(ExitReason(type=type, title=title, message=message))
+        if self.exit_code == ExitCode.OK:
+            self.exit_code = ExitCode.FAILURES
+
+    @property
+    def exit_reason_titles(self) -> list[str]:
+        """Distinct titles, in the order extensions gave them."""
+        return list(dict.fromkeys(reason.title for reason in self.exit_reasons))
 
     def all_reports(self) -> list[tuple[str, Path]]:
         """Every report this run writes: enabled built-in formats, then the ones extensions added."""

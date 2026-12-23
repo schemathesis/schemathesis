@@ -1612,6 +1612,8 @@ class OutputHandler(BaseOutputHandler["ExecutionContext"]):
             total_cases=ctx.statistic.total_cases,
             nothing_tested_reason=ctx.nothing_tested_reason,
             exit_code=ctx.exit_code,
+            exit_reasons=ctx.exit_reason_titles,
+            warnings_fail_the_run=ctx.warning_collector.fails_the_run(),
             baseline_not_saved=ctx.baseline_write_error is not None,
             no_checks_ran=ctx.statistic.no_checks_ran,
             interrupted=event.stop_reason == StopReason.INTERRUPTED,

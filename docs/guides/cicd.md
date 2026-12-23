@@ -146,7 +146,7 @@ Fail the CI job on a non-zero exit code:
 | Exit code | Meaning |
 |-----------|---------|
 | `0` | All checks passed |
-| `1` | A check failed, a bug was reported, or a warning listed in `fail-on` fired |
+| `1` | A check failed, a bug was reported, a warning listed in `fail-on` fired, or an extension failed the run |
 | `2` | Schemathesis could not run: config, schema or internal error, or nothing tested |
 | `130` | Run interrupted (Ctrl+C) before it finished |
 
@@ -199,6 +199,8 @@ The full report also contains `schemathesis_version`, `command`, `seed`, `starte
 If the API already has failures you are not fixing yet, a [baseline](baseline.md) keeps CI red only for new ones.
 
 A run that never finished has `complete: false` and a `stop_reason` of `interrupted` after Ctrl+C or `error` otherwise; a schema loading or internal error is listed in `errors`.
+
+When an [extension](extending-cli.md#fail-the-run) fails the run, `exit_reasons` lists why; match on `exit_reasons[].type`.
 
 Check `operations.tested` to catch a run that tested nothing, and `failures[].type` (the failure class name) to react to specific kinds of failures. The report is written to `schemathesis-report/json-<timestamp>.json`; pass `--report-json-path` for a fixed name.
 

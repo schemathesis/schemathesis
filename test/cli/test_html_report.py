@@ -849,6 +849,47 @@ def test_html_report_baseline_not_written(ctx, cli, tmp_path, report_dir, snapsh
     assert html.replace(repr(baseline)[1:-1], "<BASELINE>") == snapshot_html
 
 
+@pytest.mark.parametrize(
+    ("statement", "note"),
+    [
+        ('ctx.fail_run("budget", "Budget exceeded", "12 requests, 10 allowed")', "Exit code 1: Budget exceeded"),
+        ("ctx.exit_code = 1", "Exit code 1: Run failed by an extension"),
+    ],
+    ids=["with-reason", "exit-code-only"],
+)
+def test_html_report_run_failed_by_an_extension(ctx, cli, app_runner, report_dir, statement, note):
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+
+    @app.route("/items")
+    def items():
+        return jsonify({}), 404
+
+    module = ctx.write_pymodule(
+        f"""
+from schemathesis.engine import events
+
+
+@schemathesis.extension("budget")
+class Budget:
+    def __init__(self, settings):
+        pass
+
+    def handle_event(self, ctx, event):
+        if isinstance(event, events.EngineFinished):
+            {statement}
+"""
+    )
+    html = run_with_report(
+        cli,
+        report_dir,
+        app_runner.openapi_url(app),
+        "--checks=not_a_server_error",
+        exit_code=ExitCode.FAILURES,
+        hooks=module,
+    )
+    assert re.findall(r'<(?:a|span) class="hs-exit"[^>]*>([^<]+)<', html) == [note]
+
+
 def test_html_report_no_checks_ran(ctx, cli, report_dir, snapshot_html):
     api = ctx.openapi.apps.success()
     html = run_with_report(cli, report_dir, api.schema_url, config={"checks": {"enabled": False}})

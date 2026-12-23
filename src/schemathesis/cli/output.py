@@ -121,6 +121,8 @@ def display_final_line(
     total_cases: int,
     nothing_tested_reason: str | None = None,
     exit_code: int = 0,
+    exit_reasons: list[str],
+    warnings_fail_the_run: bool,
     baseline_not_saved: bool = False,
     no_checks_ran: bool = False,
     interrupted: bool = False,
@@ -146,9 +148,16 @@ def display_final_line(
         reason = ", ".join([*parts, "baseline not saved"]) if parts else "Baseline not saved"
         message = f"{reason} in {running_time:.2f}s"
         color = "red"
-    # Without failures or errors, a failing exit code comes from `fail-on` warnings; it may name only some, so no count.
-    elif warnings and exit_code == ExitCode.FAILURES:
+    elif exit_reasons:
+        message = f"{', '.join(exit_reasons)} in {running_time:.2f}s"
+        color = "red"
+    # `fail-on` may name only some of the warnings, so no count.
+    elif warnings_fail_the_run:
         message = f"Warnings fail the run in {running_time:.2f}s"
+        color = "red"
+    # Only an extension can set an exit code that nothing above explains.
+    elif exit_code != ExitCode.OK:
+        message = f"Run failed by an extension in {running_time:.2f}s"
         color = "red"
     elif parts:
         message = f"{', '.join(parts)} in {running_time:.2f}s"

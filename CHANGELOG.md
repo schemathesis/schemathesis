@@ -2,6 +2,10 @@
 
 ## [Unreleased](https://github.com/schemathesis/schemathesis/compare/v4.36.5...HEAD) - TBD
 
+### :rocket: Added
+
+- `ctx.fail_run` for extensions to fail a run, with reasons in the JSON report's `exit_reasons`. [#6564](https://github.com/schemathesis/schemathesis/issues/6564)
+
 ### :bug: Fixed
 
 #### Schema loading
@@ -64,6 +68,7 @@
 - Unmasked secrets in reproduce commands when query or form data is a list of pairs.
 - Unmasked secrets in reproduce commands when a raw query has percent-encoded names.
 - HTML report showing `Stopped by user` when a custom event handler fails mid-run.
+- `No issues found` or `Warnings fail the run` shown for runs failed by an extension. [#6564](https://github.com/schemathesis/schemathesis/issues/6564)
 - Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.
 - Traceback on report paths in directories without access on Python 3.13 and older.
 - `success` scan status in GitLab reports of runs cut short by an error or Ctrl-C.

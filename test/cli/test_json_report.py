@@ -47,6 +47,7 @@ def test_report_shape(ctx, cli, json_path):
         "stop_reason": "completed",
         "complete": True,
         "exit_code": 0,
+        "exit_reasons": [],
         "operations": {
             "total": 1,
             "selected": 1,

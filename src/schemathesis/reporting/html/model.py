@@ -208,6 +208,8 @@ class ReportData:
     started: bool
     complete: bool
     exit_code: int
+    exit_reasons: list[str] = field(default_factory=list)
+    warnings_fail_the_run: bool = False
     # Distinct errors per phase name.
     phase_errors: dict[str, int] = field(default_factory=dict)
     # An error ended the run before `EngineFinished`; False when Ctrl-C did.
@@ -271,9 +273,13 @@ class ReportData:
         baseline = self.summary.baseline
         if baseline is not None and baseline.write_error:
             return f"Exit code {self.exit_code}: baseline not saved", "note-baseline"
-        # Rendering links this to the first warning.
-        if self.warnings:
-            return f"Exit code {self.exit_code}: warnings fail the run", "warnings"
-        if self.startup_warnings:
-            return f"Exit code {self.exit_code}: warnings fail the run", "w-heading"
+        if self.exit_reasons:
+            return f"Exit code {self.exit_code}: {', '.join(self.exit_reasons)}", ""
+        if self.warnings_fail_the_run:
+            # Rendering links `warnings` to the first warning.
+            target = "warnings" if self.warnings else "w-heading"
+            return f"Exit code {self.exit_code}: warnings fail the run", target
+        # Other codes come from errors, like an event handler that crashed after the last test.
+        if self.exit_code == 1:
+            return f"Exit code {self.exit_code}: Run failed by an extension", ""
         return f"Exit code {self.exit_code}", ""
