@@ -54,9 +54,6 @@ class ExecutionContext(BaseExecutionContext):
         collector = self.warning_collector
         if isinstance(event, LoadingFinished):
             validate_baseline_flags(event.config.baseline, update=self.baseline_update, prune=self.baseline_prune)
-            # Unmatched filter warnings are checked against the configuration the schema was loaded with.
-            self.config = event.config
-            collector.config = event.config
         super().on_event(event)
         if isinstance(event, events.SetupWarnings):
             collector.on_setup_warnings(event)
