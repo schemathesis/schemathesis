@@ -129,7 +129,7 @@ class GitLabReportWriter:
                     self.vulnerabilities[key] = vulnerability
                 vulnerability.add(failure)
 
-    def close(self) -> None:
+    def close(self, *, completed: bool = True) -> None:
         assets_directory = self.output.with_suffix("")
         if assets_directory == self.output:
             assets_directory = self.output.with_name(f"{self.output.name}.assets")
@@ -146,7 +146,7 @@ class GitLabReportWriter:
             "version": SCHEMA_VERSION,
             "scan": {
                 "type": "api_fuzzing",
-                "status": "success",
+                "status": "success" if completed else "failure",
                 "start_time": self.start_time,
                 "end_time": _timestamp(time.time()),
                 "analyzer": TOOL,
