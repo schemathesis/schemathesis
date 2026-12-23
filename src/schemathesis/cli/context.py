@@ -134,7 +134,9 @@ class BaseExecutionContext:
 
     def on_event(self, event: events.EngineEvent) -> None:
         if isinstance(event, LoadingFinished):
-            # The schema's title selects the project, which may have its own baseline.
+            # The schema's title selects the project, which may have its own baseline and warnings.
+            self.config = event.config
+            self.warning_collector.config = event.config
             self.statistic.baseline = load_baseline(event.config)
             self.find_operation_by_label = event.find_operation_by_label
             self.status_name_for_code = event.status_name_for_code
