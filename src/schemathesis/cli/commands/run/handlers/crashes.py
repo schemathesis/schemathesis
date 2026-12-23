@@ -88,14 +88,16 @@ def _run(
         )
 
         failed: set[str] = set()
-        succeeded: set[str] = set()
+        # Names of the checks that passed, by operation label
+        passed: dict[str, set[str]] = {}
         while True:
             item = queue.get()
             if item is None:
                 break
+            failing_case_ids = item.recorder.failing_case_ids()
+            # A scenario passes even if it repeats failures known from the baseline
+            failed |= _operation_labels(item.recorder, failing_case_ids)
             if not item.success:
-                failing_case_ids = item.recorder.failing_case_ids()
-                failed |= _operation_labels(item.recorder, failing_case_ids)
                 # The writer keeps the first crash per failure, and the output reports the latest case of a shrunk one
                 if item.recorder.shrinks_failures:
                     failing_case_ids.reverse()
@@ -107,10 +109,14 @@ def _run(
                     ):
                         writer.write(crash)
             else:
-                succeeded |= _operation_labels(item.recorder, item.recorder.cases.keys())
+                for case_id, checks in item.recorder.checks.items():
+                    label = item.recorder.cases[case_id].value.operation.label
+                    passed.setdefault(label, set()).update(
+                        check.name for check in checks if check.status == Status.SUCCESS
+                    )
 
-        for operation in succeeded - failed:
-            writer.remove_by_operation(operation)
+        for operation in passed.keys() - failed:
+            writer.remove_by_operation(operation, checks=passed[operation])
     except OSError:
         pass
 

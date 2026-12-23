@@ -14,7 +14,7 @@ Schemathesis records every failing case to disk during a run. `st replay` re-sen
 
 When `st run` or `st fuzz` finds a failing case, it writes that case to a crash file under the project cache directory - `.schemathesis/<project-slug>/cache/crashes/` by default, where the slug is `default` unless your config names the project. Each schema location gets its own subdirectory there, so runs against different APIs from one directory keep their crashes apart. Set `cache.directory` in `schemathesis.toml` to move it. No flag turns recording on.
 
-A single case that broke several checks becomes one crash file per check, all sharing the same case ID. A later run that finds the same failure replaces the file with its own case; `st replay` still accepts case IDs from up to 20 earlier runs. Each crash also stores the schema location and base URL from the run, so replay can reload the schema on its own. Crash files for operations that pass on a later run against the same schema are removed.
+A single case that broke several checks becomes one crash file per check, all sharing the same case ID. A later run that finds the same failure replaces the file with its own case; `st replay` still accepts case IDs from up to 20 earlier runs. Each crash also stores the schema location and base URL from the run, so replay can reload the schema on its own. A later run against the same schema removes a crash file when its operation passes and the check that failed ran again.
 
 !!! tip "Add it to `.gitignore`"
     Crash files live alongside the rest of the per-project cache. Ignore `.schemathesis/` unless you deliberately want to share captured failures.

@@ -15,6 +15,7 @@ from schemathesis.config import SanitizationConfig
 from schemathesis.core.failures import Failure
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.reporting.crashes import MANIFEST_FILENAME
+from test.apps.catalog.openapi import sign_up
 from test.utils import crash_cache_dir
 
 
@@ -176,6 +177,93 @@ def test_crash_file_written_for_failures_in_errored_scenario(cli, ctx, tmp_path)
         check["name"] for f in crash_files for step in json.loads(f.read_text())["sequence"] for check in step["checks"]
     }
     assert checks == {"status_code_conformance"}
+
+
+SERVER_ERROR = ({"error": "boom"}, 500)
+BAD_GATEWAY = ("Bad Gateway", 502)
+OK = ({}, 200)
+
+
+@pytest.mark.parametrize(
+    ("check", "response", "command", "is_kept"),
+    [
+        ("status_code_conformance", SERVER_ERROR, "run", True),
+        ("status_code_conformance", SERVER_ERROR, "fuzz", True),
+        ("status_code_conformance", OK, "run", True),
+        ("no_internal_error", BAD_GATEWAY, "run", True),
+        ("no_internal_error", OK, "run", False),
+        ("no_internal_error", OK, "fuzz", False),
+    ],
+    ids=[
+        "run-without-the-check",
+        "fuzz-without-the-check",
+        "run-without-the-check-on-fixed-operation",
+        "check-does-not-apply",
+        "fixed-run",
+        "fixed-fuzz",
+    ],
+)
+def test_crash_file_is_removed_only_when_its_check_passes(
+    cli, ctx, app_runner, tmp_path, check, response, command, is_kept
+):
+    responses = {"200": {"description": "OK"}, "500": {"description": "Error"}}
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": responses}}})
+    sent = [SERVER_ERROR]
+
+    @app.route("/items")
+    def items():
+        return sent[-1]
+
+    module = ctx.write_pymodule(
+        """
+@schemathesis.check
+def no_internal_error(ctx, response, case):
+    if response.status_code == 502:
+        return True
+    assert response.status_code != 500
+"""
+    )
+    url = app_runner.openapi_url(app)
+    cli.run(url, "--max-examples=1", "--phases=fuzzing", "--checks=no_internal_error", hooks=module)
+    recorded = _crash_files(crash_cache_dir(tmp_path))
+    assert len(recorded) == 1
+
+    sent.append(response)
+    limits = ["--max-time=1"] if command == "fuzz" else ["--max-examples=1", "--phases=fuzzing"]
+    cli.main(command, url, f"--checks={check}", *limits, hooks=module)
+
+    assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])
+
+
+def test_known_failure_keeps_its_crash_file(cli, ctx, tmp_path):
+    arguments = [ctx.openapi.apps.failure().schema_url, "--max-examples=1", "--phases=fuzzing"]
+    cli.run(*arguments, "--baseline=baseline.json")
+    recorded = _crash_files(crash_cache_dir(tmp_path))
+    assert len(recorded) == 1
+
+    result = cli.run(*arguments, "--baseline=baseline.json")
+
+    assert (result.exit_code, _crash_files(crash_cache_dir(tmp_path))) == (0, recorded)
+
+
+def test_sign_up_keeps_crash_file_of_its_operation(cli, ctx, tmp_path):
+    api = sign_up.sign_up_and_login("ok")
+    is_broken = [True]
+
+    @api.server.before_request
+    def register_error():
+        if is_broken[-1] and request.path == "/auth/register":
+            return jsonify({"error": "boom"}), 500
+
+    url = ctx.openapi.serve(api).schema_url
+    cli.run(url, "--max-examples=1", "--phases=fuzzing", "--include-path=/auth/register", "--checks=not_a_server_error")
+    recorded = _crash_files(crash_cache_dir(tmp_path))
+    assert len(recorded) == 1
+
+    is_broken.append(False)
+    cli.run(url, "--phases=examples")
+
+    assert _crash_files(crash_cache_dir(tmp_path)) == recorded
 
 
 def test_no_crash_file_when_cache_disabled(cli, ctx, tmp_path, snapshot_cli):

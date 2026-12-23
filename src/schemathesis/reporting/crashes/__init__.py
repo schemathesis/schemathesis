@@ -5,7 +5,7 @@ import json
 import os
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Set
 from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -290,15 +290,16 @@ class CrashWriter:
         atomic_write_text(path, json.dumps(replace(crash, aliases=aliases).to_dict(), indent=2))
         self._written.add(filename)
 
-    def remove_by_operation(self, operation: str) -> None:
+    def remove_by_operation(self, operation: str, *, checks: Set[str]) -> None:
+        """Remove crash files of `operation` recorded for any of `checks`."""
         for path in self._directory.glob("*.json"):
             if path.name == MANIFEST_FILENAME:
                 continue
             try:
-                data = json.loads(path.read_text())
-            except (OSError, json.JSONDecodeError):
+                crash = CrashFile.from_dict(json.loads(path.read_text()))
+            except (OSError, KeyError, TypeError, ValueError):
                 continue
-            if isinstance(data, dict) and data.get("operation") == operation:
+            if crash.operation == operation and any(check.name in checks for check in crash.sequence[-1].checks):
                 try:
                     retry_while_locked(partial(path.unlink, missing_ok=True))
                 except PermissionError:

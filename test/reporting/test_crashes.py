@@ -155,7 +155,7 @@ def test_remove_by_operation_matches_exact_operation(tmp_path, case_factory):
     writer.write(_crash(operation="GET /users", fingerprint="aaaaaaaa"))
     writer.write(_crash(operation="GET /users/{id}", fingerprint="bbbbbbbb"))
 
-    writer.remove_by_operation("GET /users")
+    writer.remove_by_operation("GET /users", checks={"not_a_server_error"})
 
     remaining = sorted(
         json.loads(f.read_text())["operation"] for f in tmp_path.glob("*.json") if f.name != MANIFEST_FILENAME
@@ -171,7 +171,7 @@ def test_remove_by_operation_skips_unreadable_file(tmp_path, content):
     writer.write(_crash(operation="GET /users", fingerprint="aaaaaaaa"))
     (tmp_path / "foreign.json").write_text(content)
 
-    writer.remove_by_operation("GET /users")
+    writer.remove_by_operation("GET /users", checks={"not_a_server_error"})
 
     remaining = {f.name for f in tmp_path.glob("*.json") if f.name != MANIFEST_FILENAME}
     assert remaining == {"foreign.json"}
@@ -187,7 +187,7 @@ def test_remove_by_operation_skips_a_file_it_cannot_delete(tmp_path):
     tmp_path.chmod(0o500)
 
     try:
-        writer.remove_by_operation("GET /users")
+        writer.remove_by_operation("GET /users", checks={"not_a_server_error"})
     finally:
         tmp_path.chmod(0o700)
 
@@ -207,7 +207,7 @@ def test_remove_by_operation_tolerates_concurrent_removal(tmp_path):
     def remove() -> None:
         barrier.wait()
         try:
-            CrashWriter(directory=tmp_path).remove_by_operation("GET /users")
+            CrashWriter(directory=tmp_path).remove_by_operation("GET /users", checks={"not_a_server_error"})
         except OSError as exc:
             errors.append(exc)
 
