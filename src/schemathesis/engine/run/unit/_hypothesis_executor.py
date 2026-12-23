@@ -88,8 +88,9 @@ def run_test(
         )
         yield from error_events
 
-    if status == Status.SUCCESS and has_new_failures(recorder, ctx.config.load_baseline()):
-        status = Status.FAILURE
+    # Generation may skip the test after a failure was already found.
+    if status in (Status.SUCCESS, Status.SKIP) and has_new_failures(recorder, ctx.config.load_baseline()):
+        status, skip_reason = Status.FAILURE, None
 
     missing = MissingPathParameters.get(test_function)
     if missing:

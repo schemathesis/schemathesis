@@ -326,6 +326,42 @@ def filter_case(context, case):
     assert cli.run(api.schema_url, "--max-examples=10", hooks=module) == snapshot_cli
 
 
+def test_hook_drops_every_value_after_failure(ctx, cli, snapshot_cli):
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"parameters": [ctx.openapi.parameter("query", "limit", {"type": "integer"})]}}}
+    )
+
+    @app.route("/items")
+    def items():
+        return jsonify({}), 500
+
+    module = ctx.write_pymodule(
+        """
+responses = []
+
+@schemathesis.hook
+def after_call(context, case, response):
+    responses.append(response)
+
+@schemathesis.hook
+def map_query(context, query):
+    return None if responses else query
+"""
+    )
+    assert (
+        cli.run_openapi_app(
+            app,
+            "--phases=fuzzing",
+            "--mode=negative",
+            "--checks=not_a_server_error",
+            "--max-examples=5",
+            "--seed=1",
+            hooks=module,
+        )
+        == snapshot_cli
+    )
+
+
 def test_filter_failure_drops_a_failure(ctx, cli, snapshot_cli):
     api = ctx.openapi.apps.failure()
     module = ctx.write_pymodule(

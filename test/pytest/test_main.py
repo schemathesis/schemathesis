@@ -575,6 +575,102 @@ def test_(case):
     result.stdout.re_match_lines([r".*Impossible to generate negative test cases.*"])
 
 
+@pytest.mark.parametrize(
+    ("statement", "outcomes", "expected"),
+    [
+        ("case.validate_response(response)", {"failed": 1}, ["*- ST101 Server error*", "*curl -X GET*"]),
+        ("assert response.status_code < 500, 'Own assertion'", {"failed": 1}, ["*AssertionError: Own assertion*"]),
+        (
+            "pytest.raises(AssertionError, case.validate_response, response)",
+            {"skipped": 1},
+            ["*Impossible to generate*"],
+        ),
+        ("assume(response.status_code < 500)", {"skipped": 1}, ["*Impossible to generate*"]),
+    ],
+    ids=["failed-check", "failed-assertion", "handled-failure", "rejected-case"],
+)
+def test_hook_drops_every_value_after_first_response(ctx, app_runner, testdir, statement, outcomes, expected):
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"parameters": [ctx.openapi.parameter("query", "limit", {"type": "integer"})]}}}
+    )
+
+    @app.route("/items")
+    def items():
+        return jsonify({}), 500
+
+    testdir.make_test(
+        f"""
+from hypothesis import assume
+
+schema = schemathesis.openapi.from_url("{app_runner.openapi_url(app)}")
+schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
+schema.config.phases.coverage.enabled = False
+responses = []
+
+@schema.hook
+def map_query(context, query):
+    return None if responses else query
+
+@schema.parametrize()
+@settings(max_examples=5)
+def test_(case):
+    response = case.call()
+    responses.append(response)
+    {statement}
+"""
+    )
+    result = testdir.runpytest("-rs")
+    result.assert_outcomes(**outcomes)
+    result.stdout.fnmatch_lines(expected)
+
+
+def test_hook_drops_every_value_after_failure_in_test_method(ctx, testdir):
+    testdir.make_test(
+        """
+schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
+schema.config.phases.coverage.enabled = False
+cases = []
+
+@schema.hook
+def map_query(context, query):
+    return None if cases else query
+
+class TestItems:
+    @schema.parametrize()
+    @settings(max_examples=5)
+    def test_(self, case):
+        cases.append(case)
+        raise AssertionError("Own assertion")
+""",
+        paths={"/items": {"get": {"parameters": [ctx.openapi.parameter("query", "limit", {"type": "integer"})]}}},
+    )
+    result = testdir.runpytest()
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["*AssertionError: Own assertion*"])
+
+
+def test_skip_raised_by_test_after_failure_is_kept(ctx, testdir):
+    testdir.make_test(
+        """
+import unittest
+
+cases = []
+
+@schema.parametrize()
+@settings(max_examples=5)
+def test_(case):
+    cases.append(case)
+    if len(cases) > 1:
+        raise unittest.SkipTest("Enough cases")
+    raise AssertionError
+""",
+        paths={"/items": {"get": {"parameters": [ctx.openapi.parameter("query", "limit", {"type": "integer"})]}}},
+    )
+    result = testdir.runpytest("-rs")
+    result.assert_outcomes(skipped=1)
+    result.stdout.fnmatch_lines(["*Enough cases*"])
+
+
 def test_do_not_skip_partially_negated(ctx, testdir):
     # The body schema can't be negated, but the query parameter can.
     testdir.make_test(

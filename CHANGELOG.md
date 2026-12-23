@@ -7,6 +7,7 @@
 - Traceback on unreadable schema files.
 - Unmasked secrets in reproduce commands when query or form data is a list of pairs.
 - XML names, attributes and namespaces ignored under `allOf`, `anyOf`, `oneOf` and for `nullable` schemas.
+- Operations with failures reported as skipped in negative mode when a hook drops generated values.
 - False positive `negative_data_rejection` for Swagger 2.0 arrays of arrays in path and header parameters.
 - Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.
 - Traceback ending the whole run when a `$ref` points to malformed YAML or JSON.
