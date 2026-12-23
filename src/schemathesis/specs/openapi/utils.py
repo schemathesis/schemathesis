@@ -157,6 +157,11 @@ def array_separator(definition: JsonSchemaObject, location: ParameterLocation) -
         return ","
     if location == ParameterLocation.PATH and definition.get("style", "simple") == "simple":
         return ","
+    if location == ParameterLocation.COOKIE and "schema" in definition:
+        # An exploded `cookie`-style array repeats the cookie for each item.
+        if definition.get("style") == "cookie" and definition.get("explode", True):
+            return f"; {definition['name']}="
+        return ","
     if location == ParameterLocation.QUERY:
         style = definition.get("style", "form")
         if not definition.get("explode", style == "form"):
