@@ -15,6 +15,7 @@ from schemathesis.cli.output import make_console, make_progress_bar
 from schemathesis.cli.validation import validate_auth_overlap, validate_wfc_user
 from schemathesis.core import storage
 from schemathesis.core.app_output import hidden_application_output
+from schemathesis.core.fs import path_exists
 from schemathesis.core.output.sanitization import sanitized
 from schemathesis.core.timing import Instant
 
@@ -64,37 +65,45 @@ def replay(
     ctx.obj.projects.override.update(
         headers=headers or None, basic_auth=auth, wfc_auth=auth_wfc, wfc_user=auth_wfc_user
     )
-    if path is None:
-        units = [
-            (directory, files, str(directory))
-            for directory in _all_crash_dirs(ctx)
-            if (files := _crash_files_in(directory))
-        ]
-        if not units:
-            click.echo("No crash files found.")
-            return
-    else:
-        target = Path(path)
-        if target.is_file():
-            units = [(target.parent, [target], str(target))]
-        elif target.is_dir():
+    try:
+        if path is None:
             units = [
                 (directory, files, str(directory))
-                for directory in _with_schema_directories(target)
+                for directory in _all_crash_dirs(ctx)
                 if (files := _crash_files_in(directory))
             ]
             if not units:
                 click.echo("No crash files found.")
                 return
-        elif not target.suffix:
-            found = _find_by_case_id(ctx, path)
-            if found is None:
-                click.echo(f"Error: no crash file found for case ID: {path}", err=True)
-                sys.exit(ExitCode.ERROR)
-            units = [(found[0], found[1], str(target))]
         else:
-            click.echo(f"Error: path not found: {target}", err=True)
-            sys.exit(ExitCode.ERROR)
+            target = Path(path)
+            exists = path_exists(target)
+            if exists and target.is_file():
+                units = [(target.parent, [target], str(target))]
+            elif exists and target.is_dir():
+                units = [
+                    (directory, files, str(directory))
+                    for directory in _with_schema_directories(target)
+                    if (files := _crash_files_in(directory))
+                ]
+                if not units:
+                    click.echo("No crash files found.")
+                    return
+            elif not target.suffix:
+                found = _find_by_case_id(ctx, path)
+                if found is None:
+                    click.echo(f"Error: no crash file found for case ID: {path}", err=True)
+                    sys.exit(ExitCode.ERROR)
+                units = [(found[0], found[1], str(target))]
+            else:
+                click.echo(f"Error: path not found: {target}", err=True)
+                sys.exit(ExitCode.ERROR)
+    except OSError as exc:
+        raise click.BadParameter(
+            f"Path {exc.filename!r} is not readable.",
+            ctx=ctx,
+            param_hint="'[PATH]'" if path is not None else None,
+        ) from exc
 
     console = make_console()
     has_failing_or_changed = False
@@ -273,9 +282,9 @@ def _all_crash_dirs(ctx: click.Context) -> list[Path]:
 
 def _with_schema_directories(crashes_directory: Path) -> list[Path]:
     # Crash files sit in one subdirectory per schema location, or directly inside for older versions.
-    if not crashes_directory.is_dir():
+    if not path_exists(crashes_directory) or not crashes_directory.is_dir():
         return []
-    return [crashes_directory, *sorted(p for p in crashes_directory.iterdir() if p.is_dir())]
+    return [crashes_directory, *sorted(p for p in crashes_directory.iterdir() if path_exists(p) and p.is_dir())]
 
 
 def _crash_files_in(directory: Path) -> list[Path]:

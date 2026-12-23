@@ -9,6 +9,8 @@ from typing import Any
 
 import jsonschema_rs
 
+from schemathesis.core.fs import path_exists
+
 from .auth import AuthenticationInfo, Header, LoginEndpoint, PayloadUsernamePassword, TokenHandling
 from .errors import WFCLoadError, WFCValidationError
 
@@ -24,12 +26,11 @@ def _validator() -> jsonschema_rs.Validator:
 def load_from_file(path: str | Path) -> list[AuthenticationInfo]:
     """Load a WFC authentication document from a JSON or YAML file."""
     path_obj = Path(path)
-    if not path_obj.exists():
-        raise WFCLoadError(f"WFC auth file not found: {path}")
-    if not path_obj.is_file():
-        raise WFCLoadError(f"WFC auth path is not a file: {path}")
-
     try:
+        if not path_exists(path_obj):
+            raise WFCLoadError(f"WFC auth file not found: {path}")
+        if not path_obj.is_file():
+            raise WFCLoadError(f"WFC auth path is not a file: {path}")
         content = path_obj.read_text(encoding="utf-8")
     except OSError as exc:
         raise WFCLoadError(f"Failed to read WFC auth file: {exc}") from exc

@@ -7,3 +7,14 @@ def file_exists(path: str) -> bool:
     except OSError:
         # For example, path could be too long
         return False
+
+
+def path_exists(path: pathlib.Path) -> bool:
+    """Whether the path exists; raises `OSError` if that cannot be checked, e.g. without access to its directory."""
+    try:
+        # `Path.exists()` hides permission errors on Python 3.14+.
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        # A null byte in the path raises `ValueError`
+        return False
+    return True
