@@ -10,13 +10,15 @@ from queue import Queue
 import pytest
 import requests
 from flask import jsonify, request
-from hypothesis import assume
+from hypothesis import assume, reject
+from hypothesis import strategies as st
 from hypothesis.errors import Flaky, Unsatisfiable
 from werkzeug.exceptions import InternalServerError
 
 import schemathesis
 import schemathesis.auths
 from schemathesis.config import FuzzConfig, OperationConfig, OperationsConfig, SchemathesisConfig
+from schemathesis.core import INTERNAL_BUFFER_SIZE, SCHEMATHESIS_TEST_CASE_HEADER
 from schemathesis.core.errors import SerializationNotPossible
 from schemathesis.core.rate_limit import RATE_LIMIT_AUTO_MAX_RETRIES, RATE_LIMIT_AUTO_REPORT_THRESHOLD
 from schemathesis.core.result import Ok
@@ -334,6 +336,109 @@ def test_fuzz_finds_failure_with_continue_on_failure(ctx):
     finished = _finished_scenarios(collected)
     assert len(finished) >= 3
     assert _finished_scenarios(collected, status=Status.FAILURE)
+
+
+# The ways Hypothesis ends a scenario in the middle: a rejected value, an exhausted filter, too much data.
+ENDS_SCENARIO = pytest.mark.parametrize(
+    "ending",
+    [st.builds(reject), st.none().filter(lambda _: False), st.binary(min_size=INTERNAL_BUFFER_SIZE + 1)],
+    ids=["rejected", "exhausted-filter", "oversized"],
+)
+
+
+def _fuzz_until_second_step(ctx, ending):
+    app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
+    received = app.config["captured_requests"]
+
+    @app.route("/items")
+    def items():
+        return {}, 500
+
+    schema = ctx.openapi.load_app_schema(app)
+    schema.config.generation.update(database="none")
+
+    @schema.hook
+    def before_generate_case(context, strategy):
+        return strategy.flatmap(lambda case: ending if received else st.just(case))
+
+    # The time limit only guards against a run that never ends on its own.
+    collected = _fuzz_events(schema, FuzzConfig(max_time=30))
+    return {
+        "received": len(received),
+        "started": len([event for event in collected if isinstance(event, events.FuzzScenarioStarted)]),
+        "finished": [(event.status, len(event.recorder.cases)) for event in _finished_scenarios(collected)],
+        "errors": [str(event.value) for event in _non_fatal_errors(collected)],
+        "stop_reason": collected[-1].stop_reason,
+    }
+
+
+@ENDS_SCENARIO
+def test_fuzz_failure_in_scenario_that_ends_early_stops_the_run(ctx, ending):
+    assert _fuzz_until_second_step(ctx, ending) == {
+        "received": 1,
+        "started": 1,
+        "finished": [(Status.FAILURE, 1)],
+        "errors": [],
+        "stop_reason": StopReason.FAILURE_LIMIT,
+    }
+
+
+@ENDS_SCENARIO
+def test_fuzz_check_error_in_scenario_that_ends_early_stops_the_run(ctx, ending):
+    @schemathesis.check
+    def always_errors(ctx, response, case):
+        raise RuntimeError("deliberate error")
+
+    assert _fuzz_until_second_step(ctx, ending) == {
+        "received": 1,
+        "started": 1,
+        "finished": [(Status.ERROR, 1)],
+        "errors": ["deliberate error"],
+        "stop_reason": StopReason.COMPLETED,
+    }
+
+
+@ENDS_SCENARIO
+def test_fuzz_reports_every_received_request_once(ctx, ending):
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"parameters": [ctx.openapi.parameter("query", "id", {"enum": list(range(10))})]}}}
+    )
+
+    received = []
+
+    @app.route("/items")
+    def items():
+        received.append(request.headers[SCHEMATHESIS_TEST_CASE_HEADER])
+        return {}, 500
+
+    schema = ctx.openapi.load_app_schema(app)
+    schema.config.seed = 1
+    schema.config.continue_on_failure = True
+    schema.config.generation.update(modes=[GenerationMode.POSITIVE], database="none")
+    schema.config.checks.update(included_check_names=["not_a_server_error"])
+
+    @schema.hook
+    def before_generate_case(context, strategy):
+        return strategy.flatmap(lambda case: ending if case.query.get("id") == 9 else st.just(case))
+
+    collected = []
+    stream = from_schema(schema).fuzz(FuzzConfig(max_time=30))
+    # Read the stream to its end, as the scenario running at the stop is reported too.
+    for event in stream:
+        collected.append(event)
+        if len(_finished_scenarios(collected)) == 20:
+            stream.stop()
+
+    finished = _finished_scenarios(collected)
+    assert _non_fatal_errors(collected) == []
+    # The scenario running at the stop is short anyway.
+    assert min(len(event.recorder.cases) for event in finished[:20]) < 6
+    assert {event.status for event in finished} == {Status.FAILURE}
+    assert [
+        (case_id, [check.name for check in event.recorder.checks[case_id]])
+        for event in finished
+        for case_id in event.recorder.cases
+    ] == [(case_id, ["not_a_server_error"]) for case_id in received]
 
 
 def test_fuzz_max_time_stop_reason(ctx):
@@ -1270,9 +1375,11 @@ def test_fuzz_keeps_running_when_server_state_changes_which_links_apply(ctx):
         }
     )
     calls = [0]
+    received = []
 
     @app.route("/toggle")
     def toggle():
+        received.append(request.headers[SCHEMATHESIS_TEST_CASE_HEADER])
         calls[0] += 1
         if calls[0] % 2:
             return {"id": 1}
@@ -1280,6 +1387,7 @@ def test_fuzz_keeps_running_when_server_state_changes_which_links_apply(ctx):
 
     @app.route("/items/<item_id>")
     def get_item(item_id):
+        received.append(request.headers[SCHEMATHESIS_TEST_CASE_HEADER])
         return {}
 
     schema = ctx.openapi.load_app_schema(app)
@@ -1288,3 +1396,6 @@ def test_fuzz_keeps_running_when_server_state_changes_which_links_apply(ctx):
     collected = _fuzz_events(schema, FuzzConfig(max_time=3))
     assert [event.value for event in _non_fatal_errors(collected)] == []
     assert collected[-1].stop_reason == StopReason.MAX_TIME
+    reported = {case_id for event in _finished_scenarios(collected) for case_id in event.recorder.checks}
+    # The time limit may cut off the last request.
+    assert set(received[:-1]) - reported == set()

@@ -19,6 +19,7 @@
 - Operations skipped in negative mode when a hook drops one of several parameter locations.
 - Runtime error in stateful tests on Open API links with lone surrogates in `parameters`.
 - Traceback on schema files with invalid YAML mappings, like a list used as a key.
+- Unreported failures and test cases in `st fuzz` when a scenario ends early.
 - Fuzzing phase shown as an error without details after several distinct failures in one operation.
 - Runtime error on YAML values with an explicit `!!timestamp` tag.
 - Valid JSON files rejected when referenced via `$ref`, e.g. with escaped emoji.

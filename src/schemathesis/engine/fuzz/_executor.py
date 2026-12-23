@@ -578,18 +578,9 @@ def _run_forever_thread(
     # Set once a scenario is rejected because every input in it was already sent.
     rejected_duplicates = False
 
-    @st.composite
-    def scheduler(draw: hypothesis.strategies.DrawFn) -> tuple[ScenarioRecorder, dict[str, list[Response]]]:
+    def send_steps(draw: DrawFn, recorder: ScenarioRecorder, rate_limited_by_case: dict[str, list[Response]]) -> None:
         """Compose a scenario: weighted-random producers, then link-biased follow-ups."""
         nonlocal rejected_duplicates
-        if _must_stop_worker(ctx, weighted_operations=weighted_operations, scenario_started=scenario_started):
-            raise _StopFuzzing
-
-        # Capture timing before any draws so elapsed_time covers HTTP calls made in the strategy.
-        scenario_started_at = time.monotonic()
-        recorder = ScenarioRecorder(label=FUZZ_TESTS_LABEL, config=ctx.config.output)
-        # 429s each step waited out before its final response; they get the same checks.
-        rate_limited_by_case: dict[str, list[Response]] = {}
         excluded_operations: set[str] = set()
 
         last_step: tuple[APIOperation, Case, Response] | None = None
@@ -647,18 +638,45 @@ def _run_forever_thread(
             # Rejecting lets Hypothesis end the session once scenarios rarely find an input not sent yet.
             rejected_duplicates = True
             hypothesis.reject()
+
+    def start_scenario(started_at: float) -> None:
+        _start_scenario(
+            scenario_cell, started_at=started_at, suite_id=suite_id, worker_id=worker_id, event_queue=event_queue
+        )
+
+    @st.composite
+    def scheduler(draw: DrawFn) -> tuple[ScenarioRecorder, dict[str, list[Response]]]:
+        """Send a scenario's steps; one that ends early keeps the steps sent so far."""
+        if _must_stop_worker(ctx, weighted_operations=weighted_operations, scenario_started=scenario_started):
+            raise _StopFuzzing
+
+        # Capture timing before any draws so elapsed_time covers HTTP calls made in the strategy.
+        scenario_started_at = time.monotonic()
+        recorder = ScenarioRecorder(label=FUZZ_TESTS_LABEL, config=ctx.config.output)
+        # 429s each step waited out before its final response; they get the same checks.
+        rate_limited_by_case: dict[str, list[Response]] = {}
+        try:
+            send_steps(draw, recorder, rate_limited_by_case)
+        except UnsatisfiedAssumption:
+            if not recorder.interactions:
+                raise
+        except BaseException:
+            if recorder.interactions:
+                # Hypothesis skips the test body after this exception, so the responses are checked here.
+                scenario_started.set()
+                start_scenario(scenario_started_at)
+                try:
+                    fuzz_test((recorder, rate_limited_by_case))
+                except Exception:
+                    # Already kept for the report. Hypothesis may ignore it here, which would keep the worker running.
+                    raise _StopFuzzing from None
+            raise
         # A draw Hypothesis rejects must not spend the one scenario allowed past the time limit.
         scenario_started.set()
         if not recorder.cases and ctx.has_to_stop:
             # The run stopped before any request got a response, so there is no scenario to report.
             raise _StopFuzzing
-        _start_scenario(
-            scenario_cell,
-            started_at=scenario_started_at,
-            suite_id=suite_id,
-            worker_id=worker_id,
-            event_queue=event_queue,
-        )
+        start_scenario(scenario_started_at)
         return recorder, rate_limited_by_case
 
     # Any seed takes precedence over `derandomize`, so deterministic mode skips a generated one.
