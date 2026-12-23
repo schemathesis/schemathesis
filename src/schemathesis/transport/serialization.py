@@ -9,6 +9,7 @@ from urllib.parse import quote, unquote
 from schemathesis.core import Body
 from schemathesis.core.deserialization import SSE_LINE_RE
 from schemathesis.core.errors import UnboundPrefix
+from schemathesis.core.jsonschema import example_is_valid, schema_with_bundle, try_make_validator
 from schemathesis.core.jsonschema.resolver import Resolver, make_root_resolver, resolve_reference_with_uri
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue
 from schemathesis.core.parameters import DelimitedValue, EncodedPath
@@ -269,12 +270,17 @@ def serialize_xml(case: Case, value: Body) -> dict[str, Any]:
     assert media_type is not None
 
     body = case.operation.get_body_for_media_type(media_type)
+    validator_cls = case.operation.schema.adapter.jsonschema_validator_cls
     if body is None:
-        return serialize_xml_with_schema(value, {}, resource_name=None)
-    return serialize_xml_with_schema(value, body.optimized_schema, resource_name=body.resource_name)
+        return serialize_xml_with_schema(value, {}, resource_name=None, validator_cls=validator_cls)
+    return serialize_xml_with_schema(
+        value, body.optimized_schema, resource_name=body.resource_name, validator_cls=validator_cls
+    )
 
 
-def serialize_xml_with_schema(value: Any, schema: JsonSchema, resource_name: str | None) -> dict[str, Any]:
+def serialize_xml_with_schema(
+    value: Any, schema: JsonSchema, resource_name: str | None, validator_cls: type
+) -> dict[str, Any]:
     """Serialize a generated Python object as an XML string.
 
     Schemas may contain additional information for fine-tuned XML serialization.
@@ -286,6 +292,8 @@ def serialize_xml_with_schema(value: Any, schema: JsonSchema, resource_name: str
     resolver = make_root_resolver(definition)
     if "$ref" in definition:
         resolver, definition = _resolve_xml_schema(resolver, definition)
+    if not COMPOSITION_KEYWORDS.isdisjoint(definition):
+        definition = _compose_xml_schema(resolver, definition, value, validator_cls)
     if isinstance(value, ((Binary, str))) and definition.get("format") in ("binary", "file"):
         # Opaque payloads are already the wire representation and have no XML structure to wrap.
         return {"data": value.data if isinstance(value, Binary) else value}
@@ -294,16 +302,18 @@ def serialize_xml_with_schema(value: Any, schema: JsonSchema, resource_name: str
     buffer = StringIO()
     # Collect all namespaces to ensure that all child nodes with prefixes have proper namespaces in their parent nodes
     namespace_stack: list[str] = []
-    _write_xml(buffer, value, tag, definition, namespace_stack, resolver)
+    _write_xml(buffer, value, tag, definition, namespace_stack, resolver, validator_cls)
     data = buffer.getvalue()
     return {"data": data.encode("utf8")}
 
 
-def _resolve_xml_schema(resolver: Resolver, schema: dict[str, Any]) -> tuple[Resolver, dict[str, Any]]:
+def _resolve_xml_schema(
+    resolver: Resolver, schema: dict[str, Any], seen: set[str] | None = None
+) -> tuple[Resolver, dict[str, Any]]:
     """Follow a `$ref` chain to the schema it ends at, keeping the `xml` hints declared along the way."""
     # A hint declared closer to the referencing schema overrides the same hint further down the chain
     xml: dict[str, Any] = {}
-    seen: set[str] = set()
+    seen = set() if seen is None else seen
     while "$ref" in schema:
         hints = schema.get("xml", {})
         # Next to `$ref`, `nodeType: none` is the default and leaves the node type to the referenced schema
@@ -311,12 +321,87 @@ def _resolve_xml_schema(resolver: Resolver, schema: dict[str, Any]) -> tuple[Res
             hints = {key: value for key, value in hints.items() if key != "nodeType"}
         xml = {**hints, **xml}
         uri, target_resolver, target = resolve_reference_with_uri(resolver, schema["$ref"])
-        # A chain that loops back ends at the last schema before the loop
-        if uri in seen:
+        # A chain that loops back or reaches a boolean schema ends at the last schema before it
+        if uri in seen or not isinstance(target, dict):
             break
         seen.add(uri)
         resolver, schema = target_resolver, target
     return resolver, {**schema, "xml": {**schema.get("xml", {}), **xml}}
+
+
+COMPOSITION_KEYWORDS = frozenset(("allOf", "anyOf", "oneOf"))
+
+
+def _compose_xml_schema(
+    resolver: Resolver,
+    schema: dict[str, Any],
+    value: JsonValue,
+    validator_cls: type,
+    seen: set[str] | None = None,
+) -> dict[str, Any]:
+    """Add `xml` settings, `properties`, `items` and `prefixItems` from the branches that apply to `value`.
+
+    The schema's own settings win over the ones in its branches, and an earlier branch wins over a later one.
+    """
+    # References already followed for this value, so a branch that leads back to its own schema is skipped
+    seen = set() if seen is None else seen
+    layers = [schema]
+    for branch in _applicable_branches(resolver, schema, value, validator_cls):
+        if "$ref" in branch:
+            # Every reference points into the bundle at the root, so all branches share one resolver
+            _, branch = _resolve_xml_schema(resolver, branch, seen)
+        if not COMPOSITION_KEYWORDS.isdisjoint(branch):
+            branch = _compose_xml_schema(resolver, branch, value, validator_cls, seen)
+        layers.append(branch)
+    xml: dict[str, Any] = {}
+    properties: dict[str, list[dict[str, Any]]] = {}
+    items = []
+    for layer in layers:
+        xml = {**(layer.get("xml") or {}), **xml}
+        for name, subschema in layer.get("properties", {}).items():
+            if isinstance(subschema, dict):
+                properties.setdefault(name, []).append(subschema)
+        if isinstance(layer.get("items"), dict):
+            items.append(layer["items"])
+    composed = {
+        **schema,
+        "xml": xml,
+        "properties": {name: _all_of(declarations) for name, declarations in properties.items()},
+    }
+    if items:
+        composed["items"] = _all_of(items)
+    for layer in layers:
+        if "prefixItems" in layer:
+            composed["prefixItems"] = layer["prefixItems"]
+            break
+    return composed
+
+
+def _applicable_branches(
+    resolver: Resolver, schema: dict[str, Any], value: JsonValue, validator_cls: type
+) -> list[dict[str, Any]]:
+    """All `allOf` branches, and the `anyOf` / `oneOf` branches that accept `value`, or all of them if none does."""
+    applicable = []
+    for keyword in ("allOf", "anyOf", "oneOf"):
+        # A nullable schema keeps its settings when the value is null, so the null branch is not an alternative
+        branches = [
+            branch for branch in schema.get(keyword, []) if isinstance(branch, dict) and branch != {"type": "null"}
+        ]
+        if keyword != "allOf" and len(branches) > 1:
+            accepting = [
+                branch
+                for branch in branches
+                if example_is_valid(
+                    value, try_make_validator(schema_with_bundle(branch, resolver.schema), validator_cls)
+                )
+            ]
+            branches = accepting or branches
+        applicable.extend(branches)
+    return applicable
+
+
+def _all_of(schemas: list[dict[str, Any]]) -> dict[str, Any]:
+    return schemas[0] if len(schemas) == 1 else {"allOf": schemas}
 
 
 def _write_xml(
@@ -326,14 +411,15 @@ def _write_xml(
     schema: dict[str, Any] | None,
     namespace_stack: list[str],
     resolver: Resolver,
+    validator_cls: type,
 ) -> None:
     # `tag` is the inferred name; an array's `xml.name` names only its wrapping element, so arrays apply it themselves
     if isinstance(value, list):
-        _write_array(buffer, value, tag, schema, namespace_stack, resolver)
+        _write_array(buffer, value, tag, schema, namespace_stack, resolver, validator_cls)
         return
     tag = (schema or {}).get("xml", {}).get("name", tag)
     if isinstance(value, dict):
-        _write_object(buffer, value, tag, schema, namespace_stack, resolver)
+        _write_object(buffer, value, tag, schema, namespace_stack, resolver, validator_cls)
     else:
         _write_primitive(buffer, value, tag, schema, namespace_stack)
 
@@ -362,6 +448,7 @@ def _write_object(
     schema: dict[str, Any] | None,
     stack: list[str],
     resolver: Resolver,
+    validator_cls: type,
 ) -> None:
     options = (schema or {}).get("xml", {})
     push_namespace_if_any(stack, options)
@@ -380,7 +467,7 @@ def _write_object(
     # Elements go out after every attribute is read, so they can use any attribute's prefix regardless of order.
     elements = []
     for child_name, value, property_schema, child_resolver in _iter_child_nodes(
-        obj, schema, resolver, stack, namespaces
+        obj, schema, resolver, validator_cls, stack, namespaces
     ):
         child_options = property_schema.get("xml", {})
         child_tag = child_options.get("name", child_name)
@@ -407,7 +494,7 @@ def _write_object(
             continue
         push_namespace_if_any(stack, child_options)
         _validate_prefix(child_options, stack)
-        _write_xml(children_buffer, value, child_name, property_schema, stack, child_resolver)
+        _write_xml(children_buffer, value, child_name, property_schema, stack, child_resolver, validator_cls)
         pop_namespace_if_any(stack, child_options)
 
     # Write namespace declarations for attributes and `nodeType: none` objects
@@ -427,6 +514,7 @@ def _iter_child_nodes(
     obj: dict[str, JsonValue],
     schema: JsonSchemaObject | None,
     resolver: Resolver,
+    validator_cls: type,
     stack: list[str],
     namespaces: dict[str, str],
 ) -> Iterator[tuple[str, JsonValue, JsonSchemaObject, Resolver]]:
@@ -436,6 +524,8 @@ def _iter_child_nodes(
         child_resolver = resolver
         if "$ref" in property_schema:
             child_resolver, property_schema = _resolve_xml_schema(resolver, property_schema)
+        if not COMPOSITION_KEYWORDS.isdisjoint(property_schema):
+            property_schema = _compose_xml_schema(child_resolver, property_schema, value, validator_cls)
         options = property_schema.get("xml", {})
         # An object with `nodeType: none` has no element of its own; its nodes belong to the enclosing element
         if options.get("nodeType") == "none" and isinstance(value, dict):
@@ -443,7 +533,7 @@ def _iter_child_nodes(
             if "namespace" in options and options.get("prefix") and options["prefix"] not in stack:
                 stack.append(options["prefix"])
                 namespaces[options["prefix"]] = options["namespace"]
-            yield from _iter_child_nodes(value, property_schema, child_resolver, stack, namespaces)
+            yield from _iter_child_nodes(value, property_schema, child_resolver, validator_cls, stack, namespaces)
         else:
             yield child_name, value, property_schema, child_resolver
 
@@ -455,6 +545,7 @@ def _write_array(
     schema: dict[str, Any] | None,
     stack: list[str],
     resolver: Resolver,
+    validator_cls: type,
 ) -> None:
     options = (schema or {}).get("xml", {})
     push_namespace_if_any(stack, options)
@@ -486,26 +577,40 @@ def _write_array(
         items_resolver = resolver
         if "$ref" in items:
             items_resolver, items = _resolve_xml_schema(resolver, items)
-        # The array's namespace and prefix apply to its items only here, not to other arrays sharing the items schema.
-        items = dict(items)
-        child_options = dict(items.get("xml", {}))
-        # Items with their own namespace declare it on every element they write.
-        items_bind_prefix = "namespace" in child_options
-        if not is_namespace_specified and "namespace" in options:
-            child_options.setdefault("namespace", options["namespace"])
-        if "prefix" in options:
-            child_options.setdefault("prefix", options["prefix"])
-        items["xml"] = child_options
-        if not items_bind_prefix:
-            _validate_prefix(child_options, stack)
-        item_schemas.append((items, items_resolver))
+        is_composed = not COMPOSITION_KEYWORDS.isdisjoint(items)
+        if not is_composed:
+            items = _with_array_namespace(items, options, stack, is_namespace_specified)
+        item_schemas.append((items, items_resolver, is_composed))
     for index, item in enumerate(obj):
-        items, items_resolver = item_schemas[min(index, len(item_schemas) - 1)]
+        items, items_resolver, is_composed = item_schemas[min(index, len(item_schemas) - 1)]
+        if is_composed:
+            # The branches that apply differ between items
+            items = _compose_xml_schema(items_resolver, items, item, validator_cls)
+            items = _with_array_namespace(items, options, stack, is_namespace_specified)
         if not _write_text_node(buffer, item, items["xml"]):
-            _write_xml(buffer, item, child_tag, items, stack, items_resolver)
+            _write_xml(buffer, item, child_tag, items, stack, items_resolver, validator_cls)
     if wrapped:
         buffer.write(f"</{tag}>")
     pop_namespace_if_any(stack, options)
+
+
+def _with_array_namespace(
+    items: dict[str, Any], options: dict[str, Any], stack: list[str], is_namespace_specified: bool
+) -> dict[str, Any]:
+    """Add the array's namespace and prefix to its items schema, unless the items declare their own."""
+    # The array's namespace and prefix apply to its items only here, not to other arrays sharing the items schema.
+    items = dict(items)
+    child_options = dict(items.get("xml", {}))
+    # Items with their own namespace declare it on every element they write.
+    items_bind_prefix = "namespace" in child_options
+    if not is_namespace_specified and "namespace" in options:
+        child_options.setdefault("namespace", options["namespace"])
+    if "prefix" in options:
+        child_options.setdefault("prefix", options["prefix"])
+    items["xml"] = child_options
+    if not items_bind_prefix:
+        _validate_prefix(child_options, stack)
+    return items
 
 
 def _write_text_node(buffer: StringIO, value: JsonValue, options: dict[str, Any]) -> bool:

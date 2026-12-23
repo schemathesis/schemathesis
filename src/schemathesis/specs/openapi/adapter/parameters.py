@@ -1580,12 +1580,13 @@ class RequestBodySchemaCache:
 
 
 def _resolve_form_part(schema: dict[str, Any], root_schema: dict[str, Any]) -> dict[str, Any]:
-    """A form property schema and its `items` with `$ref` resolved."""
-    schema = resolve_with_root_bundle(schema, root_schema)
+    """A form property schema and its `items` with `$ref` resolved, keeping the bundle for `$ref`s inside them."""
+    schema = resolve_bundled_root(as_object_schema(schema_with_bundle(schema, root_schema)))
     items = schema.get("items")
     # Empty `items` stay empty, so an unconstrained array does not look like one with an item schema.
     if isinstance(items, dict) and items:
-        schema = {**schema, "items": resolve_with_root_bundle(items, root_schema)}
+        items = resolve_bundled_root(as_object_schema(schema_with_bundle(items, root_schema)))
+        schema = {**schema, "items": items}
     return schema
 
 
