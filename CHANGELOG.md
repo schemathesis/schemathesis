@@ -76,6 +76,7 @@
 - Fuzzing phase shown as an error without details after several distinct failures in one operation.
 - `st replay` marking GraphQL failures as fixed when a 200 response reports rejected credentials.
 - Expired tokens never refreshed when GraphQL servers report `UNAUTHENTICATED` in a 200 response.
+- `teardown` hooks running before the last request finishes when Ctrl-C interrupts a starting phase.
 - Traceback or misleading output for baseline, WFC auth and `st replay` paths in inaccessible directories.
 - Missing `running without cache` message for unreadable cache directories on Python 3.14+.
 - Internal error on TLS failures mid-response and `requests` exceptions raised in hooks with plain text.

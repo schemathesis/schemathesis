@@ -1516,6 +1516,62 @@ def test_keyboard_interrupt_while_stateful_phase_waits_for_a_response(ctx, cli):
     assert [thread.name for thread in threading.enumerate() if thread.name == "schemathesis_stateful_tests"] == []
 
 
+@pytest.mark.parametrize(
+    "args",
+    [("run", "--phases=stateful", "--max-examples=1"), ("fuzz", "--max-time=30", "--workers=1")],
+    ids=["stateful", "fuzz"],
+)
+def test_keyboard_interrupt_while_workers_start(ctx, cli, app_runner, args):
+    app = ctx.openapi.make_flask_app(linked_users())
+    calls = []
+    is_sent = threading.Event()
+
+    @app.route("/users", methods=["POST"])
+    @app.route("/users/<user_id>")
+    def users(user_id=None):
+        is_sent.set()
+        time.sleep(0.25)
+        calls.append("response")
+        return jsonify({"id": 1}), 201
+
+    @app.route("/cleanup")
+    def cleanup():
+        calls.append("teardown")
+        return ""
+
+    schema_url = app_runner.openapi_url(app)
+    module = ctx.write_pymodule(
+        f"""
+from urllib.request import urlopen
+
+@schemathesis.hook
+def teardown(ctx, schema):
+    urlopen("{urljoin(schema_url, "/cleanup")}").close()
+"""
+    )
+
+    # The main thread stays in `Thread.start` until the worker sends a request, as on a busy machine
+    def interrupt_on_start(frame, event, arg):
+        if (
+            event == "return"
+            and frame.f_code is threading.Thread.start.__code__
+            and frame.f_locals["self"].name.startswith("schemathesis_")
+        ):
+            sys.setprofile(None)
+            assert is_sent.wait(timeout=30)
+            signal.raise_signal(signal.SIGINT)
+
+    command, *options = args
+    sys.setprofile(interrupt_on_start)
+    try:
+        result = cli.main(command, schema_url, *options, hooks=module)
+    finally:
+        sys.setprofile(None)
+
+    assert result.exit_code == 130, result.stdout
+    assert calls == ["response", "teardown"]
+
+
 # Ctrl-C lands while the CLI displays an event, between the steps of a phase.
 def test_keyboard_interrupt_while_handling_an_event(ctx, cli):
     interrupted = []

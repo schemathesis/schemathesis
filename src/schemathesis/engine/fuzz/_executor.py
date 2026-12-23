@@ -27,7 +27,7 @@ from schemathesis.engine._rate_limit_retry import TRANSPORT_ERRORS, send_tracked
 from schemathesis.engine.control import BudgetExpired
 from schemathesis.engine.errors import build_code_sample, is_inconsistent_replay
 from schemathesis.engine.recorder import ScenarioRecorder
-from schemathesis.engine.run import PhaseName, relay_events
+from schemathesis.engine.run import PhaseName, deferred_interrupt, relay_events
 from schemathesis.generation import derive_worker_seed, overrides
 from schemathesis.generation.hypothesis import examples
 from schemathesis.generation.hypothesis.reporting import FILTER_CASE_EXHAUSTED_MESSAGE, build_unsatisfiable_error
@@ -263,10 +263,12 @@ def _run_forever(
         for worker_id in range(ctx.config.workers)
         if active_operations
     ]
-    for thread in threads:
-        thread.start()
     try:
-        yield from _relay_events(ctx, event_queue=event_queue, threads=threads)
+        # Ctrl-C while workers start must stop them as well as one during the relay
+        with deferred_interrupt():
+            for thread in threads:
+                thread.start()
+            yield from _relay_events(ctx, event_queue=event_queue, threads=threads)
     except KeyboardInterrupt:
         ctx.stop()
         yield events.Interrupted(phase=None)
@@ -278,7 +280,7 @@ def _run_forever(
         # Stopped workers finish their in-flight call and exit; join them, as a Python API caller's process lives on.
         for thread in threads:
             # A dropped stream may be closed on one of its own workers
-            if thread is not threading.current_thread():
+            if thread.is_alive() and thread is not threading.current_thread():
                 thread.join()
     outage = ctx.server.take_report(None)
     if outage is not None:
