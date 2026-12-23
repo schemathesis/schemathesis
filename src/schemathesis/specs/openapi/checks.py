@@ -28,7 +28,7 @@ from schemathesis.core.jsonschema import (
     schema_with_bundle,
     try_make_validator,
 )
-from schemathesis.core.jsonschema.types import JsonSchema, as_object_schema
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, as_object_schema
 from schemathesis.core.mutations import Mutation, OperatorKind, render_mutations
 from schemathesis.core.parameters import (
     CONCRETE_LOCATIONS,
@@ -461,6 +461,37 @@ def _has_array_misread_by_splitting(case: Case) -> bool:
     return False
 
 
+def _has_form_array_misread_by_splitting(response: Response, case: Case) -> bool:
+    """Whether a Swagger 2.0 form array, split as its `collectionFormat` says, violates the schema."""
+    body = case.operation.get_body_for_media_type(case.media_type)
+    if body is None or not body.form_arrays:
+        return False
+    fields = _sent_form_fields(response, body.media_type) or {}
+    validator = try_make_validator(body.optimized_schema, _get_openapi_schema(case).adapter.jsonschema_validator_cls)
+    return validator is not None and any(
+        name in fields and not _form_array_is_valid_as_sent(parameter, fields[name], validator)
+        for name, parameter in body.form_arrays.items()
+    )
+
+
+def _form_array_is_valid_as_sent(
+    parameter: JsonSchemaObject, texts: Sequence[str | None], validator: jsonschema_rs.Validator
+) -> bool:
+    name = parameter["name"]
+    # These arrays are never sent as typed parts.
+    texts = cast("list[str]", texts)
+
+    def is_valid(value: object) -> bool:
+        return not _has_errors_at(validator, {name: value}, name)
+
+    separator = array_separator(parameter, ParameterLocation.BODY)
+    items = texts if separator is None else texts[0].split(separator)
+    # `allowEmptyValue` accepts a blank text as is.
+    return is_valid(texts[0]) or wire_items_are_valid(
+        items, is_valid, parameter, inner_separator=inner_array_separator(parameter)
+    )
+
+
 def _is_unnamed_form_body(case: Case) -> bool:
     """Whether a form body has no named fields to send, e.g. a top-level array."""
     # Bytes go out verbatim and may already be a complete form.
@@ -527,17 +558,26 @@ def _form_body_is_valid_as_sent(response: Response, case: Case, media_type: str)
         validator_cls = _get_openapi_schema(case).adapter.jsonschema_validator_cls
         validator = make_validator(alternative.optimized_schema, validator_cls)
         properties = maybe_resolve_bundled(alternative.optimized_schema).get("properties", {})
+        arrays = alternative.form_arrays
         # A field missing from the wire was never received; empty lists and objects send nothing at all.
         sent: dict[str, object] = {
             name: value
             for name, value in body.items()
-            if name not in fields and not is_urlencoded and value not in ([], {})
+            if name not in fields and name not in arrays and not is_urlencoded and value not in ([], {})
         }
         for name, texts in fields.items():
             if None in texts:
                 # Typed parts are not plain text, so they keep the generated value.
                 if name in body:
                     sent[name] = body[name]
+                continue
+            if name in arrays:
+                # A blank text may also be read as an empty array.
+                if not _form_array_is_valid_as_sent(arrays[name], texts, validator) and (
+                    texts != [""] or _has_errors_at(validator, {name: []}, name)
+                ):
+                    return False
+                sent[name] = texts
                 continue
             if _deep_object_member(name, properties) is not None:
                 # Object members are read as in a query: the text sent, or the repeated value that fits the member.
@@ -553,7 +593,11 @@ def _form_body_is_valid_as_sent(response: Response, case: Case, media_type: str)
                 (reading for reading in readings if not _has_errors_at(validator, {**sent, name: reading}, name)),
                 readings[0],
             )
-        return validator.is_valid(_merge_bracketed_names(sent, properties, validator_cls, alternative.optimized_schema))
+        instance = _merge_bracketed_names(sent, properties, validator_cls, alternative.optimized_schema)
+        # Arrays are already checked as split text.
+        return all(
+            error.instance_path and error.instance_path[0] in arrays for error in validator.iter_errors(instance)
+        )
     except Exception:
         # Schemas the validator cannot read - can't tell whether the sent body is valid
         return False
@@ -1434,7 +1478,7 @@ def _openapi_positive_data_acceptance(ctx: CheckContext, response: Response, cas
         # The generated value never reaches the server, which reads an empty form instead.
         if _is_unnamed_form_body(case):
             return None
-        if _has_array_misread_by_splitting(case):
+        if _has_array_misread_by_splitting(case) or _has_form_array_misread_by_splitting(response, case):
             return None
         message = f"Valid data should have been accepted\nExpected: {', '.join(config.expected_statuses)}"
         hint = _additional_properties_hint(case, response)

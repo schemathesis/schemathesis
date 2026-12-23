@@ -35,6 +35,7 @@
 - Internal error or incomplete crash files when hooks set `case.query` to a string or pairs.
 - Missing `missing_deserializer` warning for XML responses that go unvalidated.
 - Error feedback ignoring bounds that spell out zero, like `must be greater than zero`.
+- Swagger 2.0 `formData` arrays sent as repeated keys regardless of `collectionFormat`.
 - Stateful phase sending almost no requests to APIs with thousands of links between operations.
 - Runtime error on JSON response headers with lone surrogates, like `"\ud800"`.
 - Runtime error on malformed response header schemas.
