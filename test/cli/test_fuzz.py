@@ -29,6 +29,7 @@ from schemathesis.engine import Status, StopReason, events
 from schemathesis.engine.events import EngineFinished
 from schemathesis.engine.fuzz._executor import FUZZ_TESTS_LABEL
 from schemathesis.engine.recorder import ScenarioRecorder
+from schemathesis.engine.run import PhaseName
 from schemathesis.engine.statistic import Statistic
 from schemathesis.engine.summary import SummaryData, WarningData
 from test.apps.fragments import handlers
@@ -710,6 +711,34 @@ def test_fuzz_custom_handler_error(cli, app_runner, ctx, snapshot_cli):
 
     url = _make_fuzz_app(ctx, app_runner)
     assert cli.main("fuzz", url, "--max-time=30") == snapshot_cli
+
+
+@pytest.mark.parametrize(
+    "is_failing_on",
+    [
+        lambda event: isinstance(event, events.PhaseStarted) and event.phase.name == PhaseName.SETUP,
+        lambda event: isinstance(event, events.FuzzScenarioFinished),
+        lambda event: isinstance(event, EngineFinished),
+    ],
+    ids=["setup-started", "failure-found", "last-event"],
+)
+def test_fuzz_custom_handler_error_shows_results_so_far(cli, ctx, tmp_path, snapshot_cli, is_failing_on):
+    @schemathesis.cli.handler()
+    class BrokenHandler(EventHandler):
+        def handle_event(self, run_ctx, event) -> None:
+            if is_failing_on(event):
+                raise RuntimeError("oops")
+
+    api = ctx.openapi.apps.failure()
+    result = cli.main(
+        "fuzz",
+        api.schema_url,
+        "--max-time=0",
+        "--workers=1",
+        "--checks=not_a_server_error",
+        f"--report-junit-path={tmp_path / 'junit.xml'}",
+    )
+    assert result == snapshot_cli
 
 
 def test_fuzz_custom_handler_and_reports(cli, app_runner, ctx, tmp_path, snapshot_cli):

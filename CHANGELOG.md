@@ -84,6 +84,7 @@
 #### Reports and reproduction commands
 
 - JSON report showing a running phase as skipped when a custom event handler fails.
+- Missing failures, summary and report paths in the terminal when a custom event handler fails.
 - Unmasked secrets in reproduce commands when query or form data is a list of pairs.
 - Unmasked secrets in reproduce commands when a raw query has percent-encoded names.
 - Crash files deleted by later runs that did not repeat the failed check.

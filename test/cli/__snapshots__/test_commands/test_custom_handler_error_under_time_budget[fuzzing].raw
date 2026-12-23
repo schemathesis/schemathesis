@@ -15,6 +15,29 @@ Schemathesis dev
      Supports NULL byte in headers:                            ✓
      Accepts backslash and control characters in URL paths:    ✓
 
+ ⚡  Fuzzing (interrupted after 0.00s)
+
+     ✅ 1 passed
+
+=================================== SUMMARY ====================================
+
+API Operations:
+  Selected: 1/1
+  Tested: 1
+
+Test Phases:
+  ⏭  Examples (disabled)
+  ⏭  Coverage (disabled)
+  ⚡ Fuzzing
+  ⏭  Stateful
+
+Test cases:
+  N generated, N passed
+
+Seed: 42
+
+======================= Stopped by an error after 0.00s ========================
+
 CLI Handler Error
 
 An error occurred within your custom CLI handler `BrokenHandler`.

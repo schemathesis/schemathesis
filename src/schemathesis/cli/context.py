@@ -54,6 +54,8 @@ class BaseExecutionContext:
     summary_lines: list[str | Generator[str, None, None]] = field(default_factory=list)
     # Reports written by extensions, as (name, path).
     reports: list[tuple[str, Path]] = field(default_factory=list)
+    # Set once a failed handler has ended the run and no report is being written anymore.
+    are_reports_closed: bool = False
     errors: set[events.NonFatalError] = field(default_factory=set)
     # Keyed by operation label - a reason only applies to the operation it came from.
     skip_reasons: dict[str, set[str]] = field(default_factory=dict)

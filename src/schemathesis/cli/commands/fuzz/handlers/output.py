@@ -34,6 +34,7 @@ from schemathesis.core.version import SCHEMATHESIS_VERSION
 from schemathesis.engine import Status, StopReason
 from schemathesis.engine.events import (
     EngineFinished,
+    EngineStarted,
     FatalError,
     FuzzScenarioFinished,
     Interrupted,
@@ -212,14 +213,16 @@ class FuzzOutputHandler(BaseOutputHandler["FuzzExecutionContext"]):
     loading_manager: LoadingProgressManager | None
     setup_manager: SetupProgressManager | None
     progress_manager: FuzzProgressManager
+    started_at: Instant
 
-    __slots__ = ("console", "loading_manager", "setup_manager", "progress_manager")
+    __slots__ = ("console", "loading_manager", "setup_manager", "progress_manager", "started_at")
 
     def __init__(self) -> None:
         self.console = make_console()
         self.loading_manager = None
         self.setup_manager = None
         self.progress_manager = FuzzProgressManager(console=self.console)
+        self.started_at = Instant()
 
     def start(self, ctx: FuzzExecutionContext) -> None:
         display_header(SCHEMATHESIS_VERSION)
@@ -231,6 +234,8 @@ class FuzzOutputHandler(BaseOutputHandler["FuzzExecutionContext"]):
             self._finish_loading()
             if ctx.initialization_lines:
                 print_lines(ctx.initialization_lines)
+        elif isinstance(event, EngineStarted):
+            self.started_at = Instant()
         elif isinstance(event, PhaseStarted):
             if event.phase.name == PhaseName.SETUP:
                 self.setup_manager = SetupProgressManager(console=self.console)
@@ -269,11 +274,24 @@ class FuzzOutputHandler(BaseOutputHandler["FuzzExecutionContext"]):
             self.setup_manager.stop()
             self.setup_manager = None
 
-    def _render_report(self, ctx: FuzzExecutionContext, event: EngineFinished) -> None:
+    def _display_partial_results(self, ctx: FuzzExecutionContext, event: events.EngineEvent) -> None:
+        if isinstance(event, EngineFinished):
+            self.progress_manager.stop()
+            self._render_report(ctx, event, stopped_by_error=True)
+            return
+        self.handle_event(ctx, event)
+        self.handle_event(ctx, Interrupted(phase=ctx.current_phase))
+        self.progress_manager.stop()
+        self._render_report(ctx, None, stopped_by_error=True)
+
+    def _render_report(
+        self, ctx: FuzzExecutionContext, finished: EngineFinished | None, *, stopped_by_error: bool = False
+    ) -> None:
+        """Print everything the run found; `finished` is `None` when the engine did not get to stop on its own."""
         from rich.text import Text
 
-        is_interrupted = event.stop_reason is StopReason.INTERRUPTED
-        without_checks = ctx.statistic.no_checks_ran and not event.failures
+        is_interrupted = finished is None or finished.stop_reason is StopReason.INTERRUPTED
+        without_checks = ctx.statistic.no_checks_ran and not (finished is not None and finished.failures)
         message = self.progress_manager.get_completion_message(
             is_interrupted=is_interrupted, without_checks=without_checks
         )
@@ -299,22 +317,25 @@ class FuzzOutputHandler(BaseOutputHandler["FuzzExecutionContext"]):
 
         # The final line says why nothing was tested; a stop reason next to it would read as a normal run.
         if ctx.nothing_tested_reason is None:
-            click.echo(f"Stop reason: {event.stop_reason.skip_explanation or 'Completed'}")
+            stop_reason = "Error" if finished is None else finished.stop_reason.skip_explanation or "Completed"
+            click.echo(f"Stop reason: {stop_reason}")
             click.echo()
 
         display_summary_counts(summary)
-        ctx.summary_lines.extend(reauth_summary_lines(event.payload))
+        if finished is not None:
+            ctx.summary_lines.extend(reauth_summary_lines(finished.payload))
         display_summary_footer(ctx, summary)
         display_final_line(
             failures=ctx.statistic.total_failures,
             errors=len(ctx.errors),
             warnings=ctx.warning_collector.data.kind_count,
-            running_time=event.running_time,
+            running_time=finished.running_time if finished is not None else self.started_at.elapsed,
             total_cases=ctx.statistic.total_cases,
             nothing_tested_reason=ctx.nothing_tested_reason,
             exit_code=ctx.exit_code,
             exit_reasons=ctx.exit_reason_titles,
             warnings_fail_the_run=ctx.warning_collector.fails_the_run(),
             no_checks_ran=ctx.statistic.no_checks_ran,
-            interrupted=event.stop_reason == StopReason.INTERRUPTED,
+            interrupted=is_interrupted,
+            stopped_by_error=stopped_by_error,
         )
