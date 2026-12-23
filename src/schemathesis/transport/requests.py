@@ -715,7 +715,8 @@ def _serialize_part_value(
     _, serializer = pair
     if serializer is xml_serializer:
         # The part is its own XML document, so its root comes from the part schema.
-        result = serialize_xml_with_schema(value, schema, resource_name=resource_name)
+        validator_cls = ctx.case.operation.schema.adapter.jsonschema_validator_cls
+        result = serialize_xml_with_schema(value, schema, resource_name=resource_name, validator_cls=validator_cls)
     else:
         result = serializer(ctx, value)
     if "json" in result:

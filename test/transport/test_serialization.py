@@ -795,6 +795,12 @@ def _received_part(part):
             {"x": "1"},
             [["f", "application/xml", "<item><x>1</x></item>"]],
         ),
+        (
+            "application/xml",
+            {"$ref": "#/components/schemas/Derived"},
+            {"x": "1"},
+            [["f", "application/xml", "<item><x>1</x></item>"]],
+        ),
         ("model/stl", FILE_LIST_SCHEMA, 0, [["f", "model/stl", "0"]]),
         ("model/stl", FILE_LIST_SCHEMA, 0.5, [["f", "model/stl", "0.5"]]),
         ("model/stl", FILE_LIST_SCHEMA, True, [["f", "model/stl", "true"]]),
@@ -846,6 +852,7 @@ def _received_part(part):
         "xml-name",
         "xml-property-name",
         "xml-ref",
+        "xml-ref-to-all-of",
         "file-list-integer",
         "file-list-number",
         "file-list-boolean",
@@ -881,7 +888,12 @@ def test_multipart_part_encoded_with_its_content_type(ctx, transport, content_ty
                 }
             }
         },
-        components={"schemas": {"Item": {"type": "object", "xml": {"name": "item"}}}},
+        components={
+            "schemas": {
+                "Item": {"type": "object", "xml": {"name": "item"}},
+                "Derived": {"allOf": [{"allOf": [{"$ref": "#/components/schemas/Item"}]}]},
+            }
+        },
     )
 
     @app.route("/upload", methods=["POST"])
@@ -2927,6 +2939,20 @@ def _with_child(child):
     return {"type": "object", "xml": {"name": "root"}, "properties": {"child": child}}
 
 
+def _object_with(properties, name=None):
+    schema = {"type": "object", "properties": properties}
+    return schema if name is None else {**schema, "xml": {"name": name}}
+
+
+ALTERNATIVES = [
+    {
+        **_object_with({"kind": {"enum": ["first"]}, "a": {}, "b": {"xml": {"attribute": True}}}, "first"),
+        "required": ["kind"],
+    },
+    {**_object_with({"kind": {"enum": ["second"]}, "a": {"xml": {"attribute": True}}}, "second"), "required": ["kind"]},
+]
+
+
 @pytest.mark.parametrize(
     ("schema", "components", "version", "body", "expected"),
     [
@@ -3063,6 +3089,166 @@ def _with_child(child):
             "3.0.2",
             1,
             b"<Item>1</Item>",
+        ),
+        (
+            {"allOf": [_object_with({"a": {"type": "integer", "xml": {"attribute": True}}}, name="root")]},
+            {},
+            "3.0.2",
+            {"a": 0},
+            b'<root a="0"></root>',
+        ),
+        (
+            {"$ref": "#/components/schemas/Pet"},
+            {
+                "Pet": {
+                    "allOf": [
+                        {"$ref": "#/components/schemas/NewPet"},
+                        _object_with({"id": {"type": "integer", "xml": {"attribute": True}}}),
+                    ]
+                },
+                "NewPet": {"allOf": [{"$ref": "#/components/schemas/Named"}, {"type": "object"}]},
+                "Named": _object_with({"name": {"$ref": "#/components/schemas/Name"}}),
+                "Name": {"type": "string", "xml": {"name": "title", "attribute": True}},
+            },
+            "3.0.2",
+            {"id": 1, "name": "x"},
+            b'<Pet id="1" title="x"></Pet>',
+        ),
+        (
+            {
+                "xml": {"name": "own"},
+                "properties": {"a": {"minimum": 0, "xml": {"name": "own-a"}}},
+                "allOf": [
+                    _object_with(
+                        {"a": {"type": "integer", "xml": {"name": "first-a", "attribute": True}}}, name="first"
+                    ),
+                    _object_with({"a": {"xml": {"attribute": False}}, "b": {"xml": {"name": "second-b"}}}),
+                ],
+            },
+            {},
+            "3.0.2",
+            {"a": 1, "b": 2},
+            b'<own own-a="1"><second-b>2</second-b></own>',
+        ),
+        (
+            {"$ref": "#/components/schemas/Node"},
+            {
+                "Node": {
+                    "allOf": [
+                        {"$ref": "#/components/schemas/Node"},
+                        _object_with(
+                            {
+                                "id": {"type": "integer", "xml": {"attribute": True}},
+                                "child": {"$ref": "#/components/schemas/Node"},
+                            }
+                        ),
+                    ]
+                }
+            },
+            "3.0.2",
+            {"id": 1, "child": {"id": 2}},
+            b'<Node id="1"><child id="2"></child></Node>',
+        ),
+        (
+            {
+                "allOf": [
+                    True,
+                    {"$ref": "#/components/schemas/Anything"},
+                    {"xml": None},
+                    _object_with({"a": True, "b": {"xml": {"attribute": True}}}),
+                ]
+            },
+            {"Anything": True},
+            "3.1.0",
+            {"a": 1, "b": 2},
+            b'<data b="2"><a>1</a></data>',
+        ),
+        (
+            {"oneOf": ALTERNATIVES},
+            {},
+            "3.0.2",
+            {"kind": "second", "a": 1},
+            b'<second a="1"><kind>second</kind></second>',
+        ),
+        (
+            {"anyOf": ALTERNATIVES},
+            {},
+            "3.0.2",
+            {"kind": "second", "a": 1},
+            b'<second a="1"><kind>second</kind></second>',
+        ),
+        ({"oneOf": ALTERNATIVES}, {}, "3.0.2", {"b": 1}, b'<first b="1"></first>'),
+        (
+            {
+                "oneOf": [
+                    _object_with({"a": {"maximum": 5, "exclusiveMaximum": True, "xml": {"name": "low"}}}),
+                    _object_with({"a": {"minimum": 5, "xml": {"name": "high"}}}),
+                ]
+            },
+            {},
+            "3.0.2",
+            {"a": 9},
+            b"<data><high>9</high></data>",
+        ),
+        (
+            _with_child({"type": "integer", "nullable": True, "xml": {"attribute": True}}),
+            {},
+            "3.0.2",
+            {"child": 1},
+            b'<root child="1"></root>',
+        ),
+        (
+            _with_child(
+                {
+                    "nullable": True,
+                    "allOf": [
+                        {
+                            "type": "array",
+                            "xml": {"name": "list", "wrapped": True},
+                            "items": {"type": "string", "xml": {"name": "item"}},
+                        }
+                    ],
+                }
+            ),
+            {},
+            "3.0.2",
+            {"child": ["x"]},
+            b"<root><list><item>x</item></list></root>",
+        ),
+        (
+            {
+                "type": "array",
+                "xml": {"name": "list", "wrapped": True, "prefix": "p", "namespace": "http://p"},
+                "items": {
+                    "oneOf": [
+                        {"type": "integer", "xml": {"name": "number"}},
+                        {"type": "string", "xml": {"name": "text", "prefix": "q", "namespace": "http://q"}},
+                    ]
+                },
+            },
+            {},
+            "3.0.2",
+            [1, "a"],
+            b'<p:list xmlns:p="http://p"><p:number>1</p:number><q:text xmlns:q="http://q">a</q:text></p:list>',
+        ),
+        (
+            {
+                "anyOf": [
+                    {
+                        "type": "array",
+                        "xml": {"name": "list", "nodeType": "element"},
+                        "prefixItems": [
+                            {"anyOf": [{"type": "string", "xml": {"name": "first"}}, {"type": "null"}]},
+                            {"anyOf": [{"type": "string", "xml": {"nodeType": "text"}}, {"type": "null"}]},
+                        ],
+                    },
+                    {"type": "null"},
+                ]
+            },
+            {},
+            "3.2.0",
+            ["a", "b"],
+            b"<list><first>a</first>b</list>",
         ),
         (PREFIXED_ROOT_SCHEMA, {}, "3.0.2", "str", b'<p:root xmlns:p="http://x">str</p:root>'),
         (PREFIXED_ROOT_SCHEMA, {}, "3.0.2", 1, b'<p:root xmlns:p="http://x">1</p:root>'),
@@ -3580,6 +3766,19 @@ def _with_child(child):
         "reference-alias-xml-overrides-target",
         "reference-sibling-xml-attribute",
         "reference-cycle",
+        "all-of-attribute",
+        "all-of-nested-references",
+        "all-of-own-settings-win",
+        "all-of-cycle",
+        "all-of-boolean-schemas",
+        "one-of-matching-branch",
+        "any-of-matching-branch",
+        "one-of-no-matching-branch",
+        "one-of-boolean-exclusive-bounds",
+        "nullable-attribute",
+        "nullable-all-of-wrapped-array",
+        "one-of-array-items",
+        "nullable-prefix-items",
         "scalar-under-prefixed-root-string",
         "scalar-under-prefixed-root-integer",
         "scalar-under-prefixed-root-float",
