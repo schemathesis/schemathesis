@@ -27,27 +27,25 @@ if TYPE_CHECKING:
 class CrashHandler(BackgroundWriterHandler["_Process"]):
     """CLI event handler that writes crash reproduction files on test failures."""
 
-    __slots__ = ("cache_directory", "schema_location", "base_url", "tls_verify", "sanitization")
+    __slots__ = ("cache_directory", "schema_location", "tls_verify", "sanitization")
 
     def __init__(
         self,
         *,
         cache_directory: Path | None,
         schema_location: str,
-        base_url: str,
         tls_verify: bool | str | None,
         sanitization: SanitizationConfig,
     ) -> None:
         super().__init__()
         self.cache_directory = cache_directory
         self.schema_location = schema_location
-        self.base_url = base_url
         self.tls_verify = tls_verify
         self.sanitization = sanitization
 
     def handle_event(self, ctx: BaseExecutionContext, event: events.EngineEvent) -> None:
         if isinstance(event, LoadingFinished):
-            self._start_worker(event.config.named_project_title(event.title))
+            self._start_worker(event.config.named_project_title(event.title), event.config.base_url or "")
         elif isinstance(event, (events.ScenarioFinished, events.FuzzScenarioFinished)) and event.status in (
             Status.FAILURE,
             Status.ERROR,
@@ -55,7 +53,7 @@ class CrashHandler(BackgroundWriterHandler["_Process"]):
         ):
             self.queue.put(_Process(recorder=event.recorder, success=event.status == Status.SUCCESS))
 
-    def _start_worker(self, project_title: str | None) -> None:
+    def _start_worker(self, project_title: str | None, base_url: str) -> None:
         assert self.worker is None
         directory = effective_directory(self.cache_directory, project_title) / "crashes"
         self._start_writer(
@@ -63,7 +61,7 @@ class CrashHandler(BackgroundWriterHandler["_Process"]):
             _run,
             directory=directory,
             schema_location=self.schema_location,
-            base_url=self.base_url,
+            base_url=base_url,
             tls_verify=self.tls_verify,
             sanitization=self.sanitization,
         )

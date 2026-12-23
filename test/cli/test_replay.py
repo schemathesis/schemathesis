@@ -592,6 +592,31 @@ def test_replay_file_schema_of_a_moved_project_from_another_directory(cli, ctx, 
     ), result.output
 
 
+@pytest.mark.parametrize(
+    ("options", "setting"),
+    [(["--origin={base_url}"], None), ([], {"origin": "{base_url}"})],
+    ids=["option", "config"],
+)
+def test_replay_after_run_with_origin(cli, ctx, tmp_path, options, setting):
+    api = ctx.openapi.apps.failure()
+    schema = {
+        **api.spec,
+        "servers": [{"url": "http://production.example/api"}],
+        "paths": {path.removeprefix("/api"): item for path, item in api.spec["paths"].items()},
+    }
+    (tmp_path / "openapi.json").write_text(json.dumps(schema))
+    options = [option.format(base_url=api.base_url) for option in options]
+    config = setting and {key: value.format(base_url=api.base_url) for key, value in setting.items()}
+    cli.run("openapi.json", *options, "--max-examples=1", "--phases=fuzzing", config=config)
+
+    result = cli.main("replay", "--keep", config=config)
+
+    assert (result.exit_code, re.findall(r"^  ([+x!] [A-Z]+) (.+)$", result.stdout, re.MULTILINE)) == (
+        1,
+        [("x FAILED", "GET /failure")],
+    ), result.output
+
+
 def test_replay_applies_per_operation_headers(cli, app_runner, ctx, crash_factory, tmp_path):
     received = []
 
