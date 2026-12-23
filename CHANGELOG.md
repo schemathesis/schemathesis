@@ -13,6 +13,7 @@
 - Traceback on unreadable schema files.
 - Traceback ending the whole run when a `$ref` points to malformed YAML or JSON.
 - Traceback on schema files with invalid YAML mappings, like a list used as a key.
+- Runtime error on parameters with both `schema` and `content: null`.
 - Traceback on YAML values that do not match their explicit tag, like `!!int x`.
 - Runtime error on YAML values with an explicit `!!timestamp` tag.
 - Internal error during automatic sign-up caused by `nullable` or `$ref` credentials schemas.

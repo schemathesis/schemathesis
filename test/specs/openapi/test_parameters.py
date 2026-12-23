@@ -834,6 +834,38 @@ def test_non_object_parameter_schema(ctx, parameter, message):
             pass
 
 
+@pytest.mark.parametrize(
+    ("location", "container"),
+    [("query", "query"), ("header", "headers"), ("path", "path_parameters"), ("cookie", "cookies")],
+    ids=["query", "header", "path", "cookie"],
+)
+@pytest.mark.parametrize("mode", list(GenerationMode), ids=[mode.value for mode in GenerationMode])
+def test_null_content_next_to_schema_is_ignored(ctx, location, container, mode):
+    path = "/items/{key}" if location == "path" else "/items"
+    parameter = ctx.openapi.parameter(location, "key", {"type": "string", "enum": ["a"]})
+    operations = [
+        ctx.openapi.load_operation(f"GET {path}", {"parameters": [definition]})
+        for definition in (parameter, {**parameter, "content": None})
+    ]
+    expected, actual = (
+        [
+            getattr(case, container)
+            for case in operation.schema.iter_coverage_cases(
+                operation, generation_modes=[mode], generation_config=operation.schema.config.generation
+            )
+        ]
+        for operation in operations
+    )
+    assert expected
+    assert actual == expected
+
+
+def test_non_object_content_next_to_schema_is_a_schema_error(ctx):
+    parameter = {**ctx.openapi.parameter("query", "key", {"type": "string"}), "content": []}
+    with pytest.raises(InvalidSchema, match="paths -> /items -> get -> parameters -> 0"):
+        ctx.openapi.load_operation("GET /items", {"parameters": [parameter]})
+
+
 def test_content_parameter_without_schema_takes_any_value(ctx):
     operation = ctx.openapi.load_operation(
         "GET /x",
