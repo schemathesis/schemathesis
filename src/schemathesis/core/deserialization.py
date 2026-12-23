@@ -52,11 +52,10 @@ def _iter_matching_deserializers(media_type: str) -> Iterator[tuple[str, Respons
 
 
 def has_deserializer(media_type: str) -> bool:
-    """True if a registered or built-in (JSON, YAML, XML, plain text) deserializer handles `media_type`."""
+    """True if a registered deserializer (JSON and YAML included) handles `media_type`, or it is plain text."""
     return (
         media_types.is_json(media_type)
         or media_types.is_yaml(media_type)
-        or media_types.is_xml(media_type)
         or media_types.is_plain_text(media_type)
         or any(_iter_matching_deserializers(media_type))
     )
@@ -97,7 +96,8 @@ def deserializer(*media_types: str) -> Callable[[ResponseDeserializer], Response
         - Raise an exception when deserialization fails; Schemathesis reports it
         - `ctx.operation` is the API operation under test (always set)
         - `ctx.case` is the generated test case (`None` when validating responses directly)
-        - Validation skips responses with unsupported media types without a warning
+        - Validation skips responses in media types without a deserializer; the `missing_deserializer` warning
+          lists those declared with an object or array schema
         - Handle unexpected data, especially during negative testing
 
     """

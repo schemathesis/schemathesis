@@ -48,8 +48,10 @@ Reproduce with:
 
 =================================== WARNINGS ===================================
 
-Schema validation skipped: 1 operation cannot validate text/csv responses due to missing deserializers
+Schema validation skipped: 1 operation cannot validate responses in 2 media types due to missing deserializers
 
+application/xml (1 operation):
+  - GET /users (200)
 text/csv (1 operation):
   - GET /users (200)
 
@@ -73,7 +75,7 @@ Failures:
 For more information, run `st explain ST103`.
 
 Warnings:
-  ⚠️ Schema validation skipped: 1 operation cannot validate text/csv responses
+  ⚠️ Schema validation skipped: 1 operation cannot validate responses in 2 media types
 
 Test cases:
   N generated, N found N unique failures
