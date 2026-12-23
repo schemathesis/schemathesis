@@ -337,10 +337,13 @@ class OperationLoader:
                             continue
                         response_resolver, response = maybe_resolve_with_resolver(response, path_resolver)
                         defined_links = response.get(links_keyword)
-                        if defined_links is not None:
+                        if isinstance(defined_links, dict):
                             statistic.transitions.total += len(defined_links)
                             if is_selected:
                                 collected_links.extend((response_resolver, link) for link in defined_links.values())
+                        elif defined_links is not None:
+                            # Counted, so the stateful phase runs and reports it
+                            statistic.transitions.total += 1
             except SCHEMA_PARSING_ERRORS:
                 complete_walk = False
                 continue

@@ -222,7 +222,7 @@ class LinkInferencer:
                 continue
             seen.add(key)
             response = operation.responses.find_by_status_code(entry.status_code)
-            links: dict[str, dict[str, dict]]
+            links: dict[str, dict[str, dict]] | None
             if response is None:
                 links = {}
                 definition = {self._links_keyword: links}
@@ -230,7 +230,9 @@ class LinkInferencer:
                 operation.definition.raw.setdefault("responses", {})[status_code] = definition
                 operation.responses.add(status_code, definition)
             else:
-                links = response.source.setdefault(self._links_keyword, {})
+                links = response.extendable_links()
+                if links is None:
+                    continue
 
             for link in self._build_links_from_matches(matches, entry.expression):
                 # Inference runs again on every `--max-time` cycle with the same observations

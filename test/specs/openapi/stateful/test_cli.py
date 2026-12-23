@@ -303,6 +303,132 @@ def test_dangling_link_with_inferred_links(ctx, cli, snapshot_cli, link):
     assert cli.run_openapi_app(app, "--phases=stateful", "--max-examples=2") == snapshot_cli
 
 
+CREATED_WITH_ID = {
+    "description": "Created",
+    "headers": {"Location": {"schema": {"type": "string"}}},
+    "content": {
+        "application/json": {
+            "schema": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]},
+        }
+    },
+}
+
+
+def _serve_items(ctx, links, *, version="3.0.2", is_shared=False, headers=None):
+    created = {**CREATED_WITH_ID, "x-links" if version == "2.0" else "links": links}
+    if version == "2.0":
+        created = {"description": "Created", "schema": {"type": "object"}, "x-links": links}
+    paths = {
+        "/ok": {"get": {"responses": {"200": {"description": "OK"}}}},
+        "/items": {
+            "post": {"responses": {"201": {"$ref": "#/components/responses/Created"} if is_shared else created}}
+        },
+        "/items/{id}": {
+            "get": {
+                "operationId": "getItem",
+                "parameters": [
+                    {"name": "id", "in": "path", "required": True, "type": "integer"}
+                    if version == "2.0"
+                    else ctx.openapi.parameter("path", "id", {"type": "integer"})
+                ],
+            }
+        },
+    }
+    extra = {}
+    if is_shared:
+        paths["/copies"] = {"post": {"responses": {"201": {"$ref": "#/components/responses/Created"}}}}
+        extra["components"] = {"responses": {"Created": created}}
+    app = ctx.openapi.make_flask_app(paths, version=version, **extra)
+    app.add_url_rule("/ok", "ok", lambda: jsonify({}))
+    app.add_url_rule("/items", "items", lambda: (jsonify({"id": 424242}), 201, headers or {}), methods=["POST"])
+    app.add_url_rule("/copies", "copies", lambda: (jsonify({"id": 424242}), 201), methods=["POST"])
+    app.add_url_rule("/items/<item_id>", "item", lambda item_id: jsonify({}))
+    return ctx.openapi.serve(app)
+
+
+@pytest.mark.parametrize(
+    ("links", "kwargs", "target", "message"),
+    [
+        ([], {}, "links -> ?", "`links` must be an object, got array"),
+        (5, {}, "links -> ?", "`links` must be an object, got integer"),
+        ([], {"is_shared": True}, "links -> ?", "`links` must be an object, got array"),
+        ([], {"headers": {"Location": "/items/424242"}}, "links -> ?", "`links` must be an object, got array"),
+        ([], {"version": "2.0"}, "x-links -> ?", "`x-links` must be an object, got array"),
+        ({"L": None}, {}, "L -> ?", "Link definition must be an object, got null"),
+        ({"L": {"$ref": [5]}}, {}, "L -> [5]", "Reference '[5]' could not be resolved"),
+        ({"L": {"operationId": []}}, {}, "L -> ?", "`operationId` must be a string, got array"),
+        ({"L": {"operationId": 5}}, {}, "L -> ?", "`operationId` must be a string, got integer"),
+        ({"L": {"operationRef": [5]}}, {}, "L -> ?", "`operationRef` must be a string, got array"),
+        (
+            {"L": {"operationId": "getItem", "parameters": [5]}},
+            {},
+            "L -> GET /items/{id}",
+            "`parameters` must be an object, got array",
+        ),
+        (
+            {"L": {"operationId": "getItem", "x-schemathesis": [5]}},
+            {},
+            "L -> GET /items/{id}",
+            "`x-schemathesis` must be an object, got array",
+        ),
+        (
+            {"L": {"operationId": "getItem", "x-schemathesis": True}},
+            {},
+            "L -> GET /items/{id}",
+            "`x-schemathesis` must be an object, got boolean",
+        ),
+    ],
+    ids=[
+        "links-list",
+        "links-number",
+        "shared-links-list",
+        "links-list-with-location-header",
+        "swagger-2-links-list",
+        "null-link",
+        "reference-list",
+        "operation-id-list",
+        "operation-id-number",
+        "operation-ref-list",
+        "parameters-list",
+        "extension-list",
+        "extension-boolean",
+    ],
+)
+def test_malformed_link_is_reported(ctx, cli, links, kwargs, target, message):
+    api = _serve_items(ctx, links, **kwargs)
+
+    result = cli.run(api.schema_url, "--max-examples=1", "-c", "not_a_server_error")
+
+    assert result.exit_code == ExitCode.TESTS_FAILED, result.stdout
+    assert "Invalid OpenAPI Links Definition" in result.stdout
+    assert f"  POST /items -> [201] {target}\n\n     - {message}\n" in result.stdout
+    # Swagger 2.0 apps are served under `/api`
+    sent = {(request.method, request.path.removeprefix("/api")) for request in api.requests}
+    assert {("GET", "/ok"), ("POST", "/items")} <= sent
+
+
+@pytest.mark.parametrize(
+    ("links", "kwargs"),
+    [
+        (None, {}),
+        (None, {"is_shared": True}),
+        (None, {"headers": {"Location": "/items/424242"}}),
+        ({"L": {"operationId": "getItem", "parameters": None}}, {}),
+        ({"L": {"operationId": "getItem", "x-schemathesis": None}}, {}),
+    ],
+    ids=["links", "shared-links", "links-with-location-header", "parameters", "extension"],
+)
+def test_null_in_links_keeps_inferred_links(ctx, cli, links, kwargs):
+    api = _serve_items(ctx, links, **kwargs)
+
+    result = cli.run(
+        api.schema_url, "--phases=fuzzing,stateful", "--mode=positive", "--max-examples=5", "-c", "not_a_server_error"
+    )
+
+    assert result.exit_code == ExitCode.OK, result.stdout
+    assert ("GET", "/items/424242") in {(request.method, request.path) for request in api.requests}
+
+
 def test_not_enough_links(ctx, cli, snapshot_cli):
     api = ctx.openapi.apps.users_crud()
     assert cli.run(api.schema_url, "--phases=stateful", "--include-method=POST") == snapshot_cli

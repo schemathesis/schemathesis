@@ -16,6 +16,7 @@ from schemathesis.core.transforms import format_body_key
 from schemathesis.specs.openapi.adapter.parameters import ParameterLocation
 from schemathesis.specs.openapi.adapter.references import maybe_resolve_with_resolver
 from schemathesis.specs.openapi.adapter.responses import OpenApiResponse, OpenApiResponses
+from schemathesis.specs.openapi.adapter.validators import ensure_object
 from schemathesis.specs.openapi.stateful.dependencies import naming
 from schemathesis.specs.openapi.stateful.dependencies.inputs import (
     align_created_identifiers,
@@ -416,7 +417,10 @@ def inject_links(schema: OpenApiSchema) -> int:
     for response_links in schema.analysis.dependency_graph.iter_links():
         operation = _find_operation_by_reference(schema, response_links.producer_operation_ref, operation_cache)
         response = operation.responses.get(response_links.status_code)
-        links = response.source.setdefault(schema.adapter.links_keyword, {})
+        links = response.extendable_links()
+        if links is None:
+            # Reported by link validation
+            continue
         _, reader_paths = shared.get(id(response.source), (None, ()))
 
         entry = normalized_cache.get(id(links))
@@ -475,7 +479,11 @@ def _unshare_responses(schema: OpenApiSchema) -> dict[int, tuple[Mapping[str, An
         if definition is None:
             kept.setdefault(id(response.source), (response.source, []))[1].append(path)
         else:
-            raw_responses[key] = {**definition, links_keyword: dict(definition.get(links_keyword, {}))}
+            links = definition.get(links_keyword)
+            if links is None:
+                links = {}
+            # Malformed links are kept as is, so link validation can report them
+            raw_responses[key] = {**definition, links_keyword: dict(links) if isinstance(links, dict) else links}
     return kept
 
 
@@ -556,10 +564,15 @@ def _find_operation_by_reference(schema: OpenApiSchema, reference: str, cache: d
 def _normalize_link(
     link: Mapping[str, Any], resolver: Resolver, schema: OpenApiSchema, cache: dict[str, APIOperation]
 ) -> NormalizedLink:
+    ensure_object(link, "Link definition")
     _, link = maybe_resolve_with_resolver(link, resolver)
     operation = find_link_target(schema, link, cache)
+    parameters = link.get("parameters")
+    if parameters is None:
+        parameters = {}
+    ensure_object(parameters, "`parameters`")
 
-    normalized_params = _normalize_parameter_keys(link.get("parameters", {}), operation)
+    normalized_params = _normalize_parameter_keys(parameters, operation)
 
     return NormalizedLink(
         path=operation.path,

@@ -346,18 +346,28 @@ class OpenApiResponse:
                 value = replace_lone_surrogates(value)
             yield name, value
 
-    def iter_links(self) -> Iterator[tuple[str, Mapping[str, Any]]]:
+    def iter_links(self) -> Iterator[tuple[str, object]]:
         # Links inferred after this response was built are added to the source only
         links = self.source.get(self.adapter.links_keyword)
-        if links is None:
+        if not isinstance(links, dict):
             return
         for name, link in links.items():
-            try:
-                _, link = maybe_resolve_with_resolver(link, self.resolver)
-            except RefResolutionError:
-                # Kept as is, so link validation can report the dangling reference
-                pass
+            # Malformed links are kept as is, so link validation can report them
+            if isinstance(link, dict):
+                try:
+                    _, link = maybe_resolve_with_resolver(link, self.resolver)
+                except RefResolutionError:
+                    # Kept as is, so link validation can report the dangling reference
+                    pass
             yield name, link
+
+    def extendable_links(self) -> dict[str, Any] | None:
+        """Links of this response to add inferred ones to; `None` if the schema declares them as another type."""
+        keyword = self.adapter.links_keyword
+        if self.source.get(keyword) is None:
+            cast("dict[str, Any]", self.source)[keyword] = {}
+        links = self.source[keyword]
+        return links if isinstance(links, dict) else None
 
 
 @dataclass(slots=True)
