@@ -743,7 +743,16 @@ def _single_element_array_becomes_valid_after_serialization(response: Response, 
 
     if not neutralized:
         return False
-    mutations = meta.phase.data.mutations
+    phase_data = meta.phase.data
+    # Valid values of other parameters do not make up for the one the coverage phase negated.
+    if (
+        isinstance(phase_data, CoveragePhaseData)
+        and phase_data.parameter_location == location
+        and phase_data.parameter in case.operation.query
+        and (location, phase_data.parameter) not in neutralized
+    ):
+        return False
+    mutations = phase_data.mutations
     if not mutations:
         # Without mutation records, any negative component outside the query still makes the request invalid.
         return all(
