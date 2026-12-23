@@ -1391,7 +1391,11 @@ def _to_hashable_key(value: T, _encode: Callable = _encode) -> tuple[type, str |
         except (TypeError, ValueError):
             pass
         converted = _convert_bytes_for_hashing(value)
-        serialized = _encode(converted)
+        try:
+            serialized = _encode(converted)
+        except TypeError:
+            # The value holds something besides bytes that JSON cannot represent; this error names its type.
+            serialized = jsonschema_rs.canonical.json.to_string(converted)
         return type(value), _digest(serialized)
     return type(value), value
 

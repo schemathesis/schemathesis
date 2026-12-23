@@ -1,3 +1,4 @@
+import datetime
 import json
 import re
 import string
@@ -1153,6 +1154,45 @@ def test_lone_surrogate_in_constraint_is_reported(ctx, value_schema, location, m
     with pytest.raises(InvalidSchema, match="surrogates not allowed") as exc:
         iter_cases(operation, mode)
     assert (exc.value.path, exc.value.method) == ("/foo", "post")
+
+
+NON_JSON_DATE = datetime.date(2020, 1, 1)
+
+
+@pytest.mark.parametrize("version", ["2.0", "3.0.2", "3.1.0"])
+@pytest.mark.parametrize("location", ["query", "body"])
+@pytest.mark.parametrize(
+    ("value_schema", "expected"),
+    [
+        ({"type": "string", "default": NON_JSON_DATE}, "date"),
+        ({"type": "string", "example": NON_JSON_DATE}, "date"),
+        ({"type": "string", "examples": [NON_JSON_DATE]}, "date"),
+        ({"type": "string", "enum": [NON_JSON_DATE]}, "date"),
+        ({"type": "string", "enum": [b"a", NON_JSON_DATE]}, "date"),
+        ({"type": "string", "default": datetime.time(1, 2, 3)}, "time"),
+        ({"type": "string", "default": datetime.datetime(2020, 1, 1, 2, 3, 4)}, "datetime"),
+    ],
+    ids=["default", "example", "examples", "enum", "enum-with-bytes", "time", "datetime"],
+)
+def test_non_json_value_in_schema_is_reported(ctx, value_schema, expected, location, version):
+    # A schema built in Python can hold values that JSON has no form for.
+    if location == "query":
+        definition = value_schema if version == "2.0" else {"schema": value_schema}
+        operation = build_operation(ctx, [{"name": "value", "in": "query", **definition}], version=version)
+    else:
+        body = {"type": "object", "properties": {"value": value_schema}, "required": ["value"]}
+        operation = body_operation(ctx, body, version=version)
+    with pytest.raises(InvalidSchema, match=f"Unsupported type: '{expected}'") as exc:
+        iter_cases(operation, *ALL_MODES)
+    assert (exc.value.path, exc.value.method) == ("/foo", "post")
+
+
+@pytest.mark.parametrize("keyword", ["anyOf", "oneOf"])
+def test_non_json_value_in_negated_branch_is_reported(ctx, keyword):
+    branches = [{"type": "string", "default": NON_JSON_DATE}, {"type": "integer"}]
+    operation = body_operation(ctx, {keyword: branches})
+    with pytest.raises(InvalidSchema, match="Unsupported type: 'date'"):
+        iter_cases(operation, GenerationMode.NEGATIVE)
 
 
 @pytest.mark.parametrize(

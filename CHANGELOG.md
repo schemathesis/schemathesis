@@ -18,6 +18,7 @@
 #### Data generation
 
 - Aborted runs, errors and missing test cases on schemas containing lone Unicode surrogates.
+- Runtime error in the coverage phase on Python dates and times in `from_dict` schemas.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
 - Runtime error on response examples containing lone Unicode surrogates.
 

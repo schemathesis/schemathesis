@@ -328,10 +328,10 @@ class OpenApiSchema(BaseSchema):
         error_feedback: ErrorFeedbackStore | None = None,
         session: GenerationSession | None = None,
     ) -> Iterator[Case]:
-        from schemathesis.specs.openapi.coverage._operation import iter_coverage_cases
+        from schemathesis.specs.openapi.coverage._operation import iter_coverage_cases, reject_unsupported_values
 
         phases_config = self.config.phases_for(operation=operation)
-        return iter_coverage_cases(
+        cases = iter_coverage_cases(
             operation=operation,
             generation_modes=generation_modes,
             generate_duplicate_query_parameters=phases_config.coverage.generate_duplicate_query_parameters,
@@ -351,6 +351,7 @@ class OpenApiSchema(BaseSchema):
                 if isinstance(value, dict)
             ),
         )
+        return reject_unsupported_values(operation, cases)
 
     @override
     def revalidate_case_metadata(self, case: Case) -> None:
