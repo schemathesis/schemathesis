@@ -57,7 +57,7 @@ from schemathesis.pytest._lifecycle import (
     stop_extensions,
 )
 from schemathesis.pytest._subtests import HAS_CORE_SUBTESTS, is_subtest_report
-from schemathesis.pytest.control_flow import fail_on_no_matches
+from schemathesis.pytest.control_flow import FailuresWinOverSkips, fail_on_no_matches
 from schemathesis.pytest.reporting import (
     PYTEST_FORMATS,
     PytestReportOutcome,
@@ -442,7 +442,7 @@ def pytest_pyfunc_call(pyfuncitem: pytest.Function) -> Generator[None, object, N
     __tracebackhide__ = True
     if isinstance(pyfuncitem, SchemathesisFunction):
         try:
-            with reported_failures(), ignore_hypothesis_output():
+            with reported_failures(), ignore_hypothesis_output(), FailuresWinOverSkips(pyfuncitem.obj):
                 yield
         except InvalidArgument as exc:
             raise _translate_invalid_argument(exc) from None

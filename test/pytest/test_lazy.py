@@ -506,6 +506,38 @@ def test_(case):
     result.stdout.re_match_lines([r".*Impossible to generate negative test cases.*"])
 
 
+def test_hook_drops_every_value_after_failure(ctx, testdir):
+    testdir.make_test(
+        """
+responses = []
+
+@pytest.fixture
+def api_schema():
+    schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
+    schema.config.phases.coverage.enabled = False
+
+    @schema.hook
+    def map_query(context, query):
+        return None if responses else query
+
+    return schema
+
+lazy_schema = schemathesis.pytest.from_fixture("api_schema")
+
+@lazy_schema.parametrize()
+@settings(max_examples=5)
+def test_(case):
+    responses.append(case)
+    raise AssertionError("Own assertion")
+""",
+        paths={"/items": {"get": {"parameters": [ctx.openapi.parameter("query", "limit", {"type": "integer"})]}}},
+    )
+    result = testdir.runpytest()
+    result.assert_outcomes(passed=1, failed=1)
+    result.stdout.fnmatch_lines(["*AssertionError: Own assertion*"])
+    result.stdout.no_fnmatch_line("*Impossible to generate*")
+
+
 def test_trimmed_output(testdir):
     testdir.make_test(
         """

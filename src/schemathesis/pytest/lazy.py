@@ -26,7 +26,7 @@ from schemathesis.pytest._keys import track_schema
 from schemathesis.pytest._lifecycle import SchemaFixtureMark
 from schemathesis.pytest._subtests import make_subtests
 from schemathesis.pytest._test_builder import build_operation_test, schema_error_suffix
-from schemathesis.pytest.control_flow import fail_on_no_matches
+from schemathesis.pytest.control_flow import FailuresWinOverSkips, fail_on_no_matches
 from schemathesis.pytest.warnings import emit_schema_warnings
 from schemathesis.python._constants.orchestrator import make_constants_value_source
 from schemathesis.schemas import BaseSchema
@@ -291,7 +291,7 @@ def run_subtest(
 
     with subtests.test(label=operation.label):
         try:
-            with reported_failures():
+            with reported_failures(), FailuresWinOverSkips(sub_test):
                 sub_test(**fixtures)
         except SkipTest as exc:
             raise pytest.skip.Exception(str(exc)).with_traceback(exc.__traceback__) from None
