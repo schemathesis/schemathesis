@@ -66,6 +66,7 @@
 - HTML report showing `Stopped by user` when a custom event handler fails mid-run.
 - Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.
 - Traceback on report paths in directories without access on Python 3.13 and older.
+- `success` scan status in GitLab reports of runs cut short by an error or Ctrl-C.
 - Internal error or incomplete crash files when hooks set `case.query` to a string or pairs.
 
 #### `st fuzz`

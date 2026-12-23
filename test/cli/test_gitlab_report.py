@@ -1,4 +1,5 @@
 import json
+import platform
 import re
 
 import pytest
@@ -60,7 +61,8 @@ def test_report_without_failures(ctx, cli, tmp_path):
     cli.run_and_assert(api.schema_url, f"--report-gitlab-path={path}", "--max-examples=1", "--phases=fuzzing")
 
     report = normalize(load_json_or_fail(path))
-    assert (report["vulnerabilities"], report["scan"]["scanned_resources"]) == (
+    assert (report["scan"]["status"], report["vulnerabilities"], report["scan"]["scanned_resources"]) == (
+        "success",
         [],
         [{"method": "GET", "type": "url", "url": "http://127.0.0.1:PORT/api/success"}],
     )
@@ -74,7 +76,132 @@ def test_report_when_schema_never_loads(cli, tmp_path):
     cli.run_and_assert(str(schema), f"--report-gitlab-path={path}", exit_code=ExitCode.ERROR)
 
     report = normalize(load_json_or_fail(path))
-    assert (report["version"], report["scan"]["type"], report["vulnerabilities"]) == ("15.0.7", "api_fuzzing", [])
+    assert (
+        report["version"],
+        report["scan"]["type"],
+        report["scan"]["status"],
+        report["vulnerabilities"],
+    ) == ("15.0.7", "api_fuzzing", "failure", [])
+
+
+HANDLER_CRASH = """
+from schemathesis import cli
+from schemathesis.engine import events
+
+
+@cli.handler()
+class BrokenHandler(cli.EventHandler):
+    def handle_event(self, ctx, event):
+        if isinstance(event, (events.ScenarioFinished, events.FuzzScenarioFinished)):
+            raise RuntimeError("broken handler")
+"""
+INTERRUPT_IN_HANDLER = HANDLER_CRASH.replace('RuntimeError("broken handler")', "KeyboardInterrupt")
+INTERRUPT_IN_ENGINE = """
+@schemathesis.hook
+def before_call(ctx, case, **kwargs):
+    raise KeyboardInterrupt
+"""
+
+
+@pytest.mark.parametrize(
+    ("command", "hooks", "exit_code"),
+    [
+        (("run", "--phases=fuzzing", "--max-examples=1"), HANDLER_CRASH, ExitCode.ERROR),
+        (("fuzz", "--max-time=2"), HANDLER_CRASH, ExitCode.ERROR),
+        (("run", "--phases=fuzzing", "--max-examples=1"), INTERRUPT_IN_HANDLER, ExitCode.INTERRUPTED),
+        (("run", "--phases=fuzzing", "--max-examples=1"), INTERRUPT_IN_ENGINE, ExitCode.INTERRUPTED),
+        (("fuzz", "--max-time=2"), INTERRUPT_IN_ENGINE, ExitCode.INTERRUPTED),
+        # The engine finishes normally here, but there was nothing to scan.
+        (("run", "--include-path=/unknown"), None, ExitCode.ERROR),
+    ],
+    ids=[
+        "run-handler-crash",
+        "fuzz-handler-crash",
+        "interrupt-in-handler",
+        "interrupt-in-engine",
+        "fuzz-interrupt-in-engine",
+        "nothing-tested",
+    ],
+)
+def test_aborted_run_is_a_failed_scan(ctx, cli, tmp_path, command, hooks, exit_code):
+    api = ctx.openapi.apps.success()
+    path = tmp_path / "report.json"
+
+    result = cli.main(
+        command[0],
+        api.schema_url,
+        *command[1:],
+        f"--report-gitlab-path={path}",
+        hooks=ctx.write_pymodule(hooks) if hooks is not None else None,
+    )
+
+    assert (result.exit_code, load_json_or_fail(path)["scan"]["status"]) == (exit_code, "failure"), result.stdout
+
+
+@pytest.mark.parametrize(
+    ("limit", "stop_reason"),
+    [("--max-failures=1", "failure_limit"), ("--max-time=1", "max_time")],
+    ids=["max-failures", "max-time"],
+)
+def test_run_stopped_by_a_limit_is_a_successful_scan(ctx, cli, tmp_path, limit, stop_reason):
+    api = ctx.openapi.apps.success_and_failure()
+    path = tmp_path / "report.json"
+    json_path = tmp_path / "summary.json"
+
+    cli.run_and_assert(
+        api.schema_url,
+        limit,
+        f"--report-gitlab-path={path}",
+        f"--report-json-path={json_path}",
+        "--phases=fuzzing",
+        "--max-examples=1",
+        "--checks=not_a_server_error",
+        exit_code=ExitCode.FAILURES,
+    )
+
+    assert (load_json_or_fail(json_path)["stop_reason"], load_json_or_fail(path)["scan"]["status"]) == (
+        stop_reason,
+        "success",
+    )
+
+
+DYING_SERVER = """
+import os
+
+from flask import Flask, jsonify
+
+app = Flask(__name__)
+
+
+@app.route("/openapi.json")
+def schema():
+    paths = {"/data": {"get": {"responses": {"200": {"description": "OK"}}}}}
+    return jsonify({"openapi": "3.0.2", "info": {"title": "Test", "version": "1"}, "paths": paths})
+
+
+@app.route("/data")
+def data():
+    os._exit(1)
+
+
+app.run(port=int(os.environ["PORT"]))
+"""
+
+
+@pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
+def test_run_stopped_by_an_unavailable_server_is_a_failed_scan(cli, subprocess_runner, tmp_path):
+    port = subprocess_runner.run_app(DYING_SERVER)
+    path = tmp_path / "report.json"
+
+    result = cli.run(
+        f"http://127.0.0.1:{port}/openapi.json",
+        f"--report-gitlab-path={path}",
+        "--phases=fuzzing",
+        "--max-examples=1",
+    )
+
+    assert "server stopped responding" in result.stdout, result.stdout
+    assert (result.exit_code, load_json_or_fail(path)["scan"]["status"]) == (ExitCode.FAILURES, "failure")
 
 
 def test_report_format_uses_default_path(ctx, cli, tmp_path):
