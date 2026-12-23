@@ -120,14 +120,20 @@ def stringify_keys(document: object) -> None:
             stack.extend(item)
 
 
+def _has_no_decimals(value: object) -> bool:
+    try:
+        # Raises on `Decimal`, and is faster than looking at every value.
+        marshal.dumps(value)  # type: ignore[arg-type]  # Unsupported types are what this call detects
+    except ValueError:
+        # Other types fail too, so there may still be none.
+        return False
+    return True
+
+
 def replace_decimals(document: object) -> None:
     """Write every finite `Decimal` in place as the number read from its JSON text, e.g. `Decimal("1.5")` as `1.5`."""
-    try:
-        # `marshal` raises on `Decimal`, and is faster than the walk below.
-        marshal.dumps(document)  # type: ignore[arg-type]  # Unsupported types are what this call detects
+    if _has_no_decimals(document):
         return
-    except ValueError:
-        pass
     stack = [document]
     # YAML anchors can make a container its own descendant.
     seen: set[int] = set()
@@ -140,7 +146,24 @@ def replace_decimals(document: object) -> None:
             if isinstance(value, (dict, list)):
                 stack.append(value)
             elif isinstance(value, Decimal) and value.is_finite():
-                item[key] = int(value) if value == value.to_integral_value() else float(value)
+                item[key] = _decimal_as_number(value)
+
+
+def _decimal_as_number(value: Decimal) -> int | float:
+    return int(value) if value == value.to_integral_value() else float(value)
+
+
+def decimals_as_numbers(value: object) -> object:
+    """`value` with every finite `Decimal` as a JSON number, copied if it holds any."""
+    if _has_no_decimals(value):
+        return value
+    if isinstance(value, Decimal) and value.is_finite():
+        return _decimal_as_number(value)
+    if isinstance(value, dict):
+        return {key: decimals_as_numbers(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [decimals_as_numbers(item) for item in value]
+    return value
 
 
 def diff(left: Mapping[str, Any], right: Mapping[str, Any]) -> dict[str, Any]:

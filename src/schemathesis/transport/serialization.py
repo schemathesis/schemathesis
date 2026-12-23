@@ -14,7 +14,7 @@ from schemathesis.core.jsonschema.resolver import Resolver, make_root_resolver, 
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, get_type
 from schemathesis.core.parameters import DelimitedValue, EncodedPath
 from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS_RE
-from schemathesis.core.transforms import to_wire_string, to_wire_text, transform
+from schemathesis.core.transforms import decimals_as_numbers, to_wire_string, to_wire_text, transform
 
 # RFC 6265 cookie-octets, minus `%` so an encoded value decodes back unambiguously.
 COOKIE_SAFE_CHARACTERS = "".join(chr(code) for code in range(0x21, 0x7F) if chr(code) not in '",;\\%')
@@ -145,7 +145,7 @@ def serialize_json(value: Body) -> dict[str, Any]:
         # argument in `requests.request` and `werkzeug.Client.open` which makes these cases indistinguishable.
         # Therefore we explicitly create such payload
         return {"data": b"null"}
-    return {"json": value}
+    return {"json": decimals_as_numbers(value)}
 
 
 def serialize_json_sequence(value: Body, record_start: str) -> bytes:

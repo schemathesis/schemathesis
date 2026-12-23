@@ -914,6 +914,37 @@ def test_from_dict_decimals_are_sent_as_json_numbers(ctx, price, media_type, exp
     }
 
 
+def add_decimal_to_schema(context, raw_schema):
+    content = raw_schema["paths"]["/orders"]["post"]["requestBody"]["content"]
+    content["application/json"]["schema"]["properties"]["price"]["enum"] = [PRICE]
+
+
+def replace_body_before_call(context, case, kwargs):
+    case.body = {"price": PRICE}
+
+
+@pytest.mark.parametrize(
+    ("name", "hook"),
+    [("before_load_schema", add_decimal_to_schema), ("before_call", replace_body_before_call)],
+    ids=["before-load-schema", "before-call"],
+)
+def test_decimals_added_by_hooks_are_sent_as_json_numbers(ctx, name, hook):
+    body = {"type": "object", "properties": {"price": {"type": "number"}}, "required": ["price"]}
+    app = ctx.openapi.make_flask_app({"/orders": {"post": {"requestBody": ctx.openapi.request_body(body)}}})
+    app.add_url_rule("/orders", "orders", lambda: "", methods=["POST"])
+    schemathesis.hook(name)(hook)
+    schema = ctx.openapi.load_app_schema(app)
+
+    stream = EventStream(schema, phases=[PhaseName.COVERAGE], modes=[GenerationMode.POSITIVE]).execute()
+
+    assert [event.info.format() for event in stream.find_all(events.NonFatalError)] == []
+    assert b'{"price": 1.5}' in {
+        interaction.request.body
+        for event in stream.find_all(events.ScenarioFinished)
+        for interaction in event.recorder.interactions.values()
+    }
+
+
 def test_yaml_values_without_json_type_load_as_their_text(tmp_path):
     # JSON has neither bytes nor dates, so such values stay the text written in the document.
     path = tmp_path / "openapi.yaml"
