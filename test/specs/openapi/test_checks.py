@@ -3166,17 +3166,64 @@ def test_negative_data_rejection_ignores_huge_integer_wire_value(ctx, response_f
     assert negative_data_rejection(check_context(), response_factory.requests(), case) is None
 
 
-def test_negative_data_rejection_reports_non_string_path_value(ctx, response_factory):
+INTEGER_OR_BOOLEAN = {"type": ["integer", "boolean"], "maximum": 0}
+
+
+@pytest.mark.parametrize(
+    ("schema", "value", "reported"),
+    [
+        ({"type": "string", "minLength": 3}, 5, True),
+        ({"type": "string"}, 5, False),
+        ({"type": "string"}, 1, False),
+        (INTEGER_OR_BOOLEAN, 1, False),
+        (INTEGER_OR_BOOLEAN, EncodedPath("1"), False),
+        (INTEGER_OR_BOOLEAN, 5, True),
+        (INTEGER_OR_BOOLEAN, "abc", True),
+        ({**INTEGER_OR_BOOLEAN, "enum": [0, False]}, 1, True),
+        ({"anyOf": [{"type": "integer", "maximum": 0}, {"type": "boolean"}]}, 1, False),
+        ({"type": "integer", "maximum": 0}, 1, True),
+    ],
+    ids=[
+        "number-becomes-short-string",
+        "number-becomes-string",
+        "boolean-text-for-string",
+        "boolean-text",
+        "encoded-boolean-text",
+        "integer-above-maximum",
+        "not-integer-or-boolean",
+        "boolean-outside-enum",
+        "boolean-text-any-of",
+        "boolean-text-for-integer",
+    ],
+)
+def test_negative_data_rejection_validates_path_value_as_sent(ctx, response_factory, schema, value, reported):
     operation = ctx.openapi.load_operation(
-        "GET /items/{id}",
-        {"parameters": [ctx.openapi.parameter("path", "id", {"type": "string", "minLength": 3})]},
+        "GET /items/{id}", {"parameters": [ctx.openapi.parameter("path", "id", schema)]}, version="3.1.0"
     )
     case = operation.Case(
         _meta=build_metadata(path_parameters=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
-        path_parameters={"id": 5},
+        path_parameters={"id": value},
     )
-    with pytest.raises(AcceptedNegativeData, match="Invalid data should have been rejected"):
-        negative_data_rejection(check_context(), response_factory.requests(), case)
+    _assert_rejection(case, response_factory.requests(), reported=reported)
+
+
+@pytest.mark.parametrize(("other", "reported"), [(1, False), (3, True)], ids=["valid", "invalid"])
+def test_negative_data_rejection_checks_path_parameter_beside_boolean_text(ctx, response_factory, other, reported):
+    operation = ctx.openapi.load_operation(
+        "GET /items/{id}/{other}",
+        {
+            "parameters": [
+                ctx.openapi.parameter("path", "id", INTEGER_OR_BOOLEAN),
+                ctx.openapi.parameter("path", "other", {"enum": [1, 2]}),
+            ]
+        },
+        version="3.1.0",
+    )
+    case = operation.Case(
+        _meta=build_metadata(path_parameters=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
+        path_parameters={"id": 1, "other": other},
+    )
+    _assert_rejection(case, response_factory.requests(), reported=reported)
 
 
 def test_negative_data_rejection_ignores_non_finite_element_in_query_array(ctx, response_factory):

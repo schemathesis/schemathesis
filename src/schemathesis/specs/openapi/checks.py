@@ -1281,6 +1281,18 @@ def _headers_as_read(headers: Mapping[str, object]) -> dict[str, object]:
     return {name: value.strip(" \t") if isinstance(value, str) else value for name, value in headers.items()}
 
 
+def _path_values_as_read(values: Mapping[str, object], container: OpenApiParameterSet) -> dict[str, object]:
+    """Path values with invalid ones replaced by the text sent, read as a boolean where the schema allows it."""
+    read = dict(values)
+    for name, value in values.items():
+        parameter = container.get(name)
+        if parameter is not None and not parameter.is_valid(value):
+            read[name] = _boolean_from_wire_text(
+                to_wire_text(value), parameter.validation_schema, parameter.adapter.jsonschema_validator_cls
+            )
+    return read
+
+
 def _non_body_negative_values_match_schema(response: Response, case: Case) -> bool:
     """Whether every negative non-body value still matches its original schema."""
     meta = case.meta
@@ -1314,6 +1326,8 @@ def _non_body_negative_values_match_schema(response: Response, case: Case) -> bo
         if location == ParameterLocation.HEADER:
             v = _headers_as_read(v)
         try:
+            if location == ParameterLocation.PATH:
+                v = _path_values_as_read(v, container)
             if not container.get_strict_validator().is_valid(v):
                 # At least one parameter is invalid
                 return False

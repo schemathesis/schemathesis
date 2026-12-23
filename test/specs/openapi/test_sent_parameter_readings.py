@@ -207,9 +207,6 @@ ADDED_IN_31 = {
             "integer-or-boolean-maximum": 4,
             "integer-or-string-maximum": 4,
         },
-        FALSE_FAILURE: {
-            "integer-or-boolean-maximum": 4,
-        },
     },
     "header": {
         LABEL: {
