@@ -30,6 +30,7 @@
 - Stateful phase sending almost no requests to APIs with thousands of links between operations.
 - Runtime error on JSON response headers with lone surrogates, like `"\ud800"`.
 - Runtime error on malformed response header schemas.
+- Expired tokens never refreshed when GraphQL servers report `UNAUTHENTICATED` in a 200 response.
 - Missing `running without cache` message for unreadable cache directories on Python 3.14+.
 - Internal error on TLS failures mid-response and `requests` exceptions raised in hooks with plain text.
 - Traceback on YAML values that do not match their explicit tag, like `!!int x`.

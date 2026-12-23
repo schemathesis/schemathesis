@@ -803,8 +803,12 @@ class ReauthState:
     _token_independent: set[str] = field(default_factory=set)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def should_retry(self, status_code: int, label: str) -> bool:
-        return status_code in self.retry_on_statuses and not self.disabled and label not in self._token_independent
+    def should_retry(self, statuses: set[int], label: str) -> bool:
+        return (
+            not self.retry_on_statuses.isdisjoint(statuses)
+            and not self.disabled
+            and label not in self._token_independent
+        )
 
     def note_refresh_failure(self) -> None:
         with self._lock:
@@ -813,12 +817,12 @@ class ReauthState:
             if self._consecutive_failures >= REAUTH_BREAKER_THRESHOLD:
                 self.disabled = True
 
-    def note_replay(self, status_code: int, label: str, *, succeeded: bool) -> None:
+    def note_replay(self, statuses: set[int], label: str, *, succeeded: bool) -> None:
         with self._lock:
             self._consecutive_failures = 0
             if succeeded:
                 self.reauth_count += 1
-            elif status_code in self.retry_on_statuses:
+            elif not self.retry_on_statuses.isdisjoint(statuses):
                 self._token_independent.add(label)
 
 
@@ -860,10 +864,12 @@ def reauth_and_replay(case: Case, response: Response, state: ReauthState, recall
 
     Return the replay, or `response` when nothing was refreshed; negated-security cases keep their expected 401.
     """
+    schema = case.operation.schema
+    # `retry_on` may name the HTTP status or the one the body reports, e.g. an unauthenticated GraphQL error in a 200
     if not (
-        state.should_retry(response.status_code, case.operation.label)
-        and case._has_explicit_auth
-        and not case.operation.schema.is_security_param_negated(case)
+        case._has_explicit_auth
+        and state.should_retry({response.status_code, schema.response_status_code(response)}, case.operation.label)
+        and not schema.is_security_param_negated(case)
     ):
         return response
     try:
@@ -876,8 +882,9 @@ def reauth_and_replay(case: Case, response: Response, state: ReauthState, recall
     except Exception:
         # Replay could not complete (e.g. transport error); keep the response we already have.
         return response
-    succeeded = case.operation.schema.classify_status(replay.status_code) is StatusClass.SUCCESS
-    state.note_replay(replay.status_code, case.operation.label, succeeded=succeeded)
+    status_code = schema.response_status_code(replay)
+    succeeded = schema.classify_status(status_code) is StatusClass.SUCCESS
+    state.note_replay({replay.status_code, status_code}, case.operation.label, succeeded=succeeded)
     return replay
 
 

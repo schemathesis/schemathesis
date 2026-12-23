@@ -28,6 +28,7 @@ from schemathesis.specs.openapi.auths import (
     DynamicTokenAuthProvider,
     HttpBearerAuthProvider,
 )
+from test.apps.runtime import GraphQLApp
 from test.utils import refusing_url
 
 OAUTH2_SCHEME = {"type": "oauth2", "flows": {"password": {"tokenUrl": "/api/auth", "scopes": {}}}}
@@ -1570,3 +1571,71 @@ def test_grpc_reauth_on_unauthenticated_by_default(ctx):
     set_on_case(case, AuthContext(operation=operation, app=None), schema.auth)
     case.call_and_validate(checks=[not_a_server_error])
     assert [dict(call.metadata).get("authorization") for call in server.calls] == ["Bearer old", "Bearer new"]
+
+
+# GraphQL servers report an expired token in `errors` of a 200 response.
+def _serve_graphql(ctx, *, accepts):
+    app = Flask(__name__)
+    sent = []
+
+    @app.post("/graphql")
+    def graphql():
+        token = request.headers.get("Authorization")
+        if token is not None:
+            sent.append(token)
+        if accepts(token):
+            return jsonify({"data": {"value": 1}})
+        error = {"message": "Expired", "path": ["value"], "extensions": {"code": "UNAUTHENTICATED"}}
+        return jsonify({"data": None, "errors": [error]})
+
+    return ctx.graphql.serve(GraphQLApp(server=app, kind="flask", endpoint="/graphql")), sent
+
+
+@pytest.mark.parametrize("retry_on", [None, [200]], ids=["default", "http-status"])
+def test_graphql_reauth_on_unauthenticated_error(ctx, retry_on):
+    api, sent = _serve_graphql(ctx, accepts=lambda token: token == "Bearer new")
+    schema = ctx.graphql.load_sdl("type Query { value: Int }")
+    tokens = iter(["old", "new"])
+
+    @schema.auth(retry_on=retry_on)
+    class TokenAuth:
+        def get(self, case, context):
+            return next(tokens)
+
+        def set(self, case, data, context):
+            case.headers["Authorization"] = f"Bearer {data}"
+
+    operation = schema["Query"]["value"]
+    case = operation.Case(body="{ value }")
+    set_on_case(case, AuthContext(operation=operation, app=None), schema.auth)
+
+    response = case.call_and_validate(base_url=api.schema_url, checks=[not_a_server_error])
+
+    assert response.json() == {"data": {"value": 1}}
+    assert sent == ["Bearer old", "Bearer new"]
+
+
+def test_graphql_unauthenticated_after_successful_relogin_stops_refreshing(ctx, cli):
+    api, sent = _serve_graphql(ctx, accepts=lambda token: False)
+    sdl = ctx.graphql.write_sdl("type Query { value(id: Int!): Int }")
+    module = ctx.write_pymodule(
+        """
+import itertools
+
+TOKENS = itertools.count(1)
+
+@schemathesis.auth()
+class TokenAuth:
+    def get(self, case, context):
+        return next(TOKENS)
+
+    def set(self, case, data, context):
+        case.headers["Authorization"] = f"Bearer {data}"
+"""
+    )
+
+    cli.run(str(sdl), f"--url={api.schema_url}", "--phases=fuzzing", "--max-examples=5", hooks=module)
+
+    # The first request, its replay, and later requests that reuse the replay's token.
+    assert len(sent) > 2
+    assert sent == ["Bearer 1"] + ["Bearer 2"] * (len(sent) - 1)
