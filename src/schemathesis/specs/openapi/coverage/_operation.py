@@ -36,7 +36,7 @@ from schemathesis.core.parameters import (
 )
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE, deepclone, is_array_index, resolve_path, split_body_key
-from schemathesis.core.validation import contains_lone_surrogate
+from schemathesis.core.validation import contains_lone_surrogate, has_surrounding_whitespace
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.case import Case
 from schemathesis.generation.coverage import GenerationSession
@@ -66,10 +66,11 @@ from schemathesis.specs.openapi.coverage._schema import (
     cover_schema_iter,
     drop_negatives_any_draft_accepts,
 )
-from schemathesis.specs.openapi.coverage._wire import stringify_value
+from schemathesis.specs.openapi.coverage._wire import stringify_items, stringify_value
 from schemathesis.specs.openapi.error_feedback import apply_adjustments
 from schemathesis.specs.openapi.formats import alphabet_for
-from schemathesis.specs.openapi.utils import declared_methods, parameter_types
+from schemathesis.specs.openapi.serialization import inner_array_separator
+from schemathesis.specs.openapi.utils import array_separator, declared_methods, parameter_types
 from schemathesis.transport.prepare import prepare_path
 from schemathesis.transport.serialization import Binary, quote_generated
 
@@ -113,6 +114,7 @@ class Template:
     __slots__ = (
         "_components",
         "_content_type_header",
+        "_header_array_levels",
         "_json_encoded",
         "_listed_path_values",
         "_optional_query",
@@ -132,6 +134,7 @@ class Template:
         optional_query: frozenset[str],
         json_encoded: frozenset[tuple[str, str]],
         listed_path_values: dict[str, frozenset[str]],
+        header_array_levels: dict[str, int],
     ) -> None:
         self._components: dict[ParameterLocation, ComponentInfo] = {}
         self._parameter_modes: dict[ParameterLocation, dict[str, GenerationMode]] = {}
@@ -140,6 +143,8 @@ class Template:
         self._optional_query = optional_query
         self._json_encoded = json_encoded
         self._listed_path_values = listed_path_values
+        # Nesting levels of Swagger 2.0 header arrays, which are joined by their `collectionFormat`.
+        self._header_array_levels = header_array_levels
         # Declared `Content-Type` header name and the body media types its schema accepts.
         self._content_type_header: tuple[str, frozenset[str]] | None = None
         # A required body that never produced a value, or a required parameter without a positive
@@ -205,6 +210,16 @@ class Template:
         if headers is not None:
             self._template["headers"] = headers
 
+    def _header_text_or_items(self, name: str, value: object) -> object:
+        """A header value as text, or as text items for the serializer to join."""
+        levels = self._header_array_levels.get(name)
+        if levels is not None and isinstance(value, list):
+            items = stringify_items(value, "headers", levels)
+            # HTTP clients reject headers that start with whitespace, e.g. blank items joined by spaces.
+            if not has_surrounding_whitespace(self._serializers["headers"]({name: items})[name]):
+                return items
+        return stringify_value(value, "headers")
+
     def _serialize(self, kwargs: dict[str, Any], components: dict[ParameterLocation, ComponentInfo]) -> dict[str, Any]:
         output = {}
         for container_name, value in kwargs.items():
@@ -214,6 +229,8 @@ class Template:
                 value = {
                     name: item
                     if (container_name, name) in self._json_encoded
+                    else self._header_text_or_items(name, item)
+                    if container_name == "headers"
                     else stringify_value(item, container_name)
                     for name, item in value.items()
                 }
@@ -1747,6 +1764,12 @@ def iter_coverage_cases(
             if _json_media_type(parameter) is not None
         ),
         listed_path_values=listed_path_values(operation.path_parameters),
+        header_array_levels={
+            parameter.name: 1 if inner_array_separator(parameter.definition) is None else 2
+            for parameter in operation.headers
+            if parameter.definition.get("type") == "array"
+            and array_separator(parameter.definition, ParameterLocation.HEADER) is not None
+        },
     )
 
     responses = list(operation.responses.iter_examples())

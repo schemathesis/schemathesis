@@ -26,6 +26,13 @@ def stringify_value(val: Any, container_name: str) -> Any:
     return val
 
 
+def stringify_items(value: Any, container_name: str, levels: int) -> Any:
+    """Turn `value` into text, keeping its `levels` outer lists for the serializer to join."""
+    if levels and isinstance(value, list):
+        return [stringify_items(item, container_name, levels - 1) for item in value]
+    return stringify_value(value, container_name)
+
+
 def quote_path_parameter(value: Any) -> str:
     if isinstance(value, str):
         if value == ".":
