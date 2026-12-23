@@ -124,6 +124,9 @@ class HtmlReportHandler(EventHandler["BaseExecutionContext"]):
             self._close_open_phases(event.timestamp)
 
     def _on_phase_started(self, event: events.PhaseStarted) -> None:
+        # A phase that is not going to run starts too, with the reason already set.
+        if event.phase.skip_reason is not None:
+            return
         self.last_phase = event.phase.name
         if event.phase.name not in INTERNAL_PHASES:
             self.phase_started[event.phase.name] = event.timestamp
