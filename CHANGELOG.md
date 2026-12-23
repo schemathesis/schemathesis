@@ -9,6 +9,7 @@
 - False positive `negative_data_rejection` for Swagger 2.0 arrays of arrays in path and header parameters.
 - Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.
 - Traceback ending the whole run when a `$ref` points to malformed YAML or JSON.
+- Traceback on report paths in directories without access on Python 3.13 and older.
 - Error feedback ignoring Jackson errors from APIs that expect dates like `31-12-2026`.
 - Single-line GraphQL definitions in files like `schema.txt` or `schema.yaml` rejected as invalid Open API.
 - Booleans sent as `True` and missing `null` values in undeclared `application/x-www-form-urlencoded` bodies.
