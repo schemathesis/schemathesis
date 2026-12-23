@@ -95,13 +95,13 @@ def _run(ctx: EngineContext) -> CacheReport | None:
         return None
 
     directory = effective_directory(cache_config.directory, ctx.config.named_project_title(ctx.schema.title))
-    manifest_path = directory / MANIFEST_FILENAME
     try:
-        manifest_present = manifest_path.is_file()
+        # `Path.is_file()` hides permission errors on Python 3.14+.
+        (directory / MANIFEST_FILENAME).stat()
+    except FileNotFoundError:
+        return None
     except OSError:
         return CacheReport(available=False)
-    if not manifest_present:
-        return None
     loaded = load(directory)
     if loaded is None:
         # Present but unreadable; report it so the user notices.

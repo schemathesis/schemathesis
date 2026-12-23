@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import platform
 from pathlib import Path
 
@@ -96,6 +97,24 @@ def test_cache_row_shows_unavailable_when_corrupt(ctx, cli, snapshot_cli, tmp_pa
         )
         == snapshot_cli
     )
+
+
+def test_cache_row_shows_unavailable_when_directory_is_unreadable(ctx, cli, snapshot_cli, tmp_path):
+    api = ctx.openapi.apps.success()
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir(mode=0)
+    try:
+        if os.access(cache_dir, os.R_OK):
+            pytest.skip("filesystem ignored mode 0 (likely running as root or Windows)")
+        result = cli.run(
+            api.schema_url,
+            "--max-examples=1",
+            "--phases=fuzzing",
+            config={"cache": {"directory": str(cache_dir)}},
+        )
+    finally:
+        cache_dir.chmod(0o755)
+    assert result == snapshot_cli
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="chmod does not make a directory read-only on Windows")
