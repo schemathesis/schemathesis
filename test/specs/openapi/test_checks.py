@@ -891,6 +891,9 @@ def test_negative_data_rejection_encoded_container_parameter(
     _assert_rejection(case, response_factory.requests(), reported=reported)
 
 
+SHORT_STRINGS_PARAMETER = {"type": "array", "items": {"type": "string", "maxLength": 4}, "maxItems": 3}
+
+
 @pytest.mark.parametrize(
     ("declaration", "value", "reported"),
     [
@@ -902,6 +905,18 @@ def test_negative_data_rejection_encoded_container_parameter(
         ({"schema": ARRAY_PARAMETER, "style": "cookie"}, [1, 2], False),
         ({"schema": ARRAY_PARAMETER, "style": "cookie"}, ["t", "u"], True),
         ({"schema": ARRAY_PARAMETER, "style": "cookie", "explode": False}, [1, 2], False),
+        ({"schema": SHORT_STRINGS_PARAMETER}, ["", "", "", ""], False),
+        ({"schema": SHORT_STRINGS_PARAMETER}, ["a", "b", "c", "d"], True),
+        ({"schema": SHORT_STRINGS_PARAMETER, "explode": False}, ["", "", "", ""], True),
+        (
+            {
+                "schema": {"type": "array", "items": {"type": "string"}, "maxItems": 2},
+                "style": "cookie",
+                "explode": True,
+            },
+            ["a", "b", "c"],
+            True,
+        ),
         ({"content": {"application/json": {"schema": {"type": "array", "items": {"type": "string"}}}}}, None, True),
     ],
     ids=[
@@ -913,6 +928,10 @@ def test_negative_data_rejection_encoded_container_parameter(
         "valid-repeated-cookie",
         "repeated-cookie",
         "valid-joined-cookie-style",
+        "valid-as-single-item",
+        "invalid-as-single-item",
+        "too-many-joined-items",
+        "too-many-repeated-cookies",
         "json-null",
     ],
 )

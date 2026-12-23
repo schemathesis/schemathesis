@@ -1809,22 +1809,23 @@ def _sent_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
     # Without a top-level `type`, e.g. under `anyOf`, the item and property schemas to read the text with are unknown.
     if "type" not in resolved or sent_text_is_valid(text, is_valid, types):
         return True
+    style = parameter.definition.get("style", "form" if parameter.location == ParameterLocation.COOKIE else "simple")
+    explode = parameter.definition.get("explode", style == "form")
     separator = array_separator(parameter.definition, parameter.location)
-    if (
-        "array" in types
-        and separator is not None
-        and wire_items_are_valid(
+    if "array" in types and separator is not None:
+        if wire_items_are_valid(
             text.split(separator) if text else [],
             is_valid,
             schema,
             inner_separator=inner_array_separator(parameter.definition),
-        )
-    ):
-        return True
+        ):
+            return True
+        # Exploded `form` arrays have no separator inside a cookie, so servers may read the text as the only item.
+        if style == "form" and explode and is_valid([text]):
+            return True
     if "object" not in types:
         return False
-    style = parameter.definition.get("style", "form" if parameter.location == ParameterLocation.COOKIE else "simple")
-    return is_valid(_object_from_text(text, resolved, explode=parameter.definition.get("explode", style == "form")))
+    return is_valid(_object_from_text(text, resolved, explode=explode))
 
 
 def _object_from_text(
