@@ -2562,6 +2562,53 @@ def test_path_schema_leaves_nothing_to_negate(ctx, path_schema, version):
             pass
 
 
+LIMIT_HEADER = {"name": "X-Limit", "in": "header", "required": True, "schema": {"type": "integer"}}
+LIMIT_QUERY = {"name": "limit", "in": "query", "required": True, "schema": {"type": "integer"}}
+
+
+def _load_negative_only_operation(ctx, parameters, *, dropping_hooks):
+    operation = ctx.openapi.load_operation("GET /items", {"parameters": parameters})
+    operation.schema.config.generation.update(modes=[GenerationMode.NEGATIVE], allow_extra_parameters=False)
+    for name in dropping_hooks:
+        operation.schema.hook(name)(lambda context, value: None)
+    return operation
+
+
+# Headers and query are sent as text, so a string of digits is still a valid integer.
+@pytest.mark.parametrize(
+    ("dropping_hook", "dropped", "kept", "name"),
+    [("map_headers", "headers", "query", "limit"), ("map_query", "query", "headers", "X-Limit")],
+    ids=["headers", "query"],
+)
+def test_location_dropped_by_hook_leaves_other_locations_negated(ctx, dropping_hook, dropped, kept, name):
+    operation = _load_negative_only_operation(ctx, [LIMIT_HEADER, LIMIT_QUERY], dropping_hooks=[dropping_hook])
+    cases = []
+
+    @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=10, seed=1)
+    def test(case):
+        cases.append(case)
+
+    assert cases
+    for case in cases:
+        assert not getattr(case, dropped)
+        assert not re.fullmatch("-?[0-9]+", str(getattr(case, kept).get(name))), case
+
+
+@pytest.mark.parametrize(
+    ("parameters", "dropping_hooks"),
+    [([LIMIT_QUERY], ["map_query"]), ([LIMIT_HEADER, LIMIT_QUERY], ["map_headers", "map_query"])],
+    ids=["one-location", "two-locations"],
+)
+def test_every_location_dropped_by_hooks_leaves_nothing_to_negate(ctx, parameters, dropping_hooks):
+    operation = _load_negative_only_operation(ctx, parameters, dropping_hooks=dropping_hooks)
+
+    with pytest.raises(SkipTest, match="Impossible to generate negative test cases"):
+
+        @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=1)
+        def test(case):
+            pass
+
+
 # Rejecting a stateful step would discard the whole scenario.
 @pytest.mark.parametrize(
     ("body_schema", "media_type"),

@@ -147,10 +147,12 @@ def openapi_cases(
     media_type: str | None = None,
     phase: TestPhase = TestPhase.FUZZING,
     feedback: FeedbackSources = NO_FEEDBACK,
+    unnegated_locations: frozenset[ParameterLocation] = frozenset(),
 ) -> Any:
     """Strategy for `Case` instances that keeps explicit `path_parameters`, `headers`, `cookies`, `query` and `body`.
 
     A partial explicit container gets its missing parameters generated; optional ones may stay absent.
+    Locations in `unnegated_locations` stay valid in a negative case.
     """
     started_at = Instant()
 
@@ -172,9 +174,10 @@ def openapi_cases(
             ParameterLocation.QUERY: query,
         },
         body_is_generated=body is NOT_SET,
+        unnegated_locations=unnegated_locations,
     )
     if generation_mode.is_negative and negated is None and phase != TestPhase.STATEFUL:
-        # No location can hold a negated value, so reject before drawing any value.
+        # No location can hold a negated value, so reject the case, or skip the test in negative-only mode.
         _reject_without_negated_values(generation_config)
 
     pairs = _dictionary_pairs(operation, generation_config)
@@ -227,14 +230,30 @@ def openapi_cases(
     else:
         body_ = ValueContainer(value=body, location="body", generator=None, meta=None)
 
-    # Reject a negative case with no negated values, or skip the test when only negative mode is enabled.
+    # Hooks may drop every negated value, so negate the locations this case kept valid.
     # A stateful step is exempt: rejecting it discards the whole scenario, so it goes out as a positive one.
     if (
-        generation_mode.is_negative
+        negated is not None
         and phase != TestPhase.STATEFUL
         and not any_negated_values([query_, cookies_, headers_, path_parameters_, body_])
     ):
-        _reject_without_negated_values(generation_config)
+        return draw(
+            openapi_cases(
+                operation=operation,
+                hooks=hooks,
+                auth_storage=auth_storage,
+                generation_mode=generation_mode,
+                path_parameters=path_parameters,
+                headers=headers,
+                cookies=cookies,
+                query=query,
+                body=body,
+                media_type=media_type,
+                phase=phase,
+                feedback=feedback,
+                unnegated_locations=unnegated_locations | negated,
+            )
+        )
 
     effective_generation_mode, phase_data = _describe_generation(
         generation_mode, phase, (query_, cookies_, headers_, path_parameters_, body_)
@@ -984,6 +1003,7 @@ def _draw_negated_locations(
     *,
     explicit: dict[ParameterLocation, dict[str, Any] | None],
     body_is_generated: bool,
+    unnegated_locations: frozenset[ParameterLocation],
 ) -> set[ParameterLocation] | None:
     """Pick which negatable locations a negative case breaks; `None` leaves every location negative."""
     if not generation_mode.is_negative:
@@ -1009,6 +1029,7 @@ def _draw_negated_locations(
         candidates.append(location)
     if body_is_generated and operation.body and any(item.is_negatable for item in operation.body.items):
         candidates.append(ParameterLocation.BODY)
+    candidates = [location for location in candidates if location not in unnegated_locations]
     if not candidates:
         return None
     # Breaking every location at once lets the first check a server runs hide how it handles the others.
