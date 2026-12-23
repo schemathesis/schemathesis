@@ -1579,6 +1579,83 @@ def test_negative_data_rejection_on_query_object_without_required_member(
     _assert_rejection(case, case.call(), reported=reported)
 
 
+_NESTED_MEMBER = {
+    "type": "object",
+    "properties": {
+        "x": {"type": "integer"},
+        "items": {"type": "array", "items": {"type": "integer"}},
+        "deep": {"$ref": "#/components/schemas/Deep"},
+    },
+    "required": ["x"],
+    "additionalProperties": False,
+}
+
+
+@pytest.mark.parametrize("style", ["deepObject", "form"])
+@pytest.mark.parametrize(
+    ("member", "value", "reported"),
+    [
+        (_NESTED_MEMBER, {"a": {"x": 0}}, False),
+        (_NESTED_MEMBER, {"a": {"x": 0, "items": [1, 2]}}, False),
+        (_NESTED_MEMBER, {"a": {"x": 0, "items": []}}, False),
+        (_NESTED_MEMBER, {"a": {"x": 0, "deep": {"y": 1}}}, False),
+        ({"type": "object"}, {"a": {}}, False),
+        (_NESTED_MEMBER, {"a": {"items": [1, 2]}}, True),
+        (_NESTED_MEMBER, {"a": {"x": "abc"}}, True),
+        (_NESTED_MEMBER, {"a": {"x": {"y": 1}}}, True),
+        (_NESTED_MEMBER, {"a": {"x": 0, "deep": {"z": 1}}}, True),
+        (_NESTED_MEMBER, {"a": {"x": 0, "unknown": 1}}, True),
+        (_NESTED_MEMBER, {"ab": {"x": 0}}, True),
+        (_NESTED_MEMBER, {}, True),
+    ],
+    ids=[
+        "valid",
+        "valid-array",
+        "valid-empty-array",
+        "valid-reference",
+        "valid-empty-object",
+        "without-nested-required",
+        "text-as-integer",
+        "object-as-integer",
+        "reference-without-required",
+        "undeclared-nested",
+        "other-member",
+        "nothing-sent",
+    ],
+)
+def test_negative_data_rejection_on_query_object_with_nested_required_member(
+    ctx, response_factory, style, member, value, reported
+):
+    operation = ctx.openapi.load_operation(
+        "GET /items",
+        {
+            "parameters": [
+                {
+                    "name": "filter",
+                    "in": "query",
+                    "required": True,
+                    "style": style,
+                    "explode": True,
+                    "schema": {"type": "object", "properties": {"a": member, "ab": {}}, "required": ["a"]},
+                }
+            ],
+            "responses": {"200": {"description": "OK"}},
+        },
+        components={
+            "schemas": {"Deep": {"type": "object", "properties": {"y": {"type": "integer"}}, "required": ["y"]}}
+        },
+    )
+    case = operation.Case(
+        _meta=build_metadata(
+            query=GenerationMode.NEGATIVE,
+            generation_modes=[GenerationMode.NEGATIVE],
+            mutations=(_ADDITIONAL_PROPERTIES_MUTATION,),
+        ),
+        query=operation.get_parameter_serializer("query")({"filter": deepclone(value), "extra": "1"}),
+    )
+    _assert_rejection(case, response_factory.requests(), reported=reported)
+
+
 _QUERY_TYPE_MUTATION = _mutation(OperatorKind.CHANGE_TYPE, ("type",), parameter="key")
 _HEADER_KEY_MUTATION = _mutation(
     OperatorKind.NEGATE_CONSTRAINTS, ("minimum",), parameter="X-Key", location=ParameterLocation.HEADER

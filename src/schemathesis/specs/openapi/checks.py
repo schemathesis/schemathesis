@@ -880,8 +880,41 @@ def sent_member_texts(parameter: OpenApiParameter, query: Mapping[str, object]) 
     }
 
 
+def _nested_names(key: str, query: Mapping[str, object]) -> set[str]:
+    prefix = f"{key}["
+    return {name[len(prefix) :].split("]", 1)[0] for name in query if name.startswith(prefix)}
+
+
+def _nested_member_is_valid(
+    parameter: OpenApiParameter, key: str, schema: JsonSchema, query: Mapping[str, object]
+) -> bool:
+    """Whether a server gets a valid value for an object member sent under `key`; `True` if that is unknown."""
+    types = parameter_types(schema)
+    if key in query:
+        validator = try_make_validator(schema, parameter.adapter.jsonschema_validator_cls)
+        text = str(to_wire_text(query[key]))
+        return (
+            validator is None
+            or sent_text_is_valid(text, validator.is_valid, types)
+            # An empty object or array is sent as an empty value
+            or (text == "" and (validator.is_valid({}) or validator.is_valid([])))
+        )
+    if "array" in types:
+        return True
+    if "object" not in types:
+        return False
+    resolved = resolve_bundled_root(as_object_schema(schema))
+    members = property_schemas(resolved)
+    names = _nested_names(key, query)
+    if resolved.get("additionalProperties") is False and "patternProperties" not in resolved and names - members.keys():
+        return False
+    return names.issuperset(resolved.get("required", [])) and all(
+        _nested_member_is_valid(parameter, f"{key}[{name}]", members[name], query) for name in names & members.keys()
+    )
+
+
 def _query_object_misses_required_member(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
-    """Whether a required or sent object query parameter reaches the wire without one of its required members."""
+    """Whether a required or sent object query parameter reaches the wire without a required member or a valid nested one."""
     definition = parameter.definition
     schema = parameter.validation_schema
     # `content` parameters have no `schema` and are sent as one encoded value
@@ -899,13 +932,25 @@ def _query_object_misses_required_member(parameter: OpenApiParameter, query: Map
             return False
         # Members are sent as top-level parameters, so an absent object reads the same as one without members
         is_sent = False
+        member_keys = {name: name for name in required}
     else:
+        member_keys = {name: f"{parameter.name}[{name}]" for name in required}
         is_sent = any(
             key.startswith(f"{parameter.name}[") or (key == parameter.name and query[key] not in ("", []))
             for key in query
         )
     if not (is_sent or parameter.is_required):
         return False
+    # An object member is sent as one parameter per nested value, like `filter[a][x]`
+    members = _member_schemas(parameter)
+    required = [
+        name
+        for name in required
+        if not (
+            _nested_names(member_keys[name], query)
+            and _nested_member_is_valid(parameter, member_keys[name], members.get(name, {}), query)
+        )
+    ]
     sent = sent_member_texts(parameter, query)
     return any(name not in sent for name in required)
 
