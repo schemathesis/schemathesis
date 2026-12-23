@@ -25,6 +25,7 @@ from schemathesis.transport.prepare import (
     prepare_cookies,
     prepare_headers,
     prepare_path,
+    prepare_url,
     replaces_body,
     serialize_cookies,
 )
@@ -69,6 +70,15 @@ def _auth_headers(
     return {name: value for name, value in prepared.headers.items() if before.get(name) != value}
 
 
+def _prepend_query(url_query: str, params: Any) -> str:
+    """Query string that network transports send for a URL with `url_query` and separate `params`."""
+    import requests
+
+    prepared = requests.PreparedRequest()
+    prepared.prepare_url(f"http://{wsgi.HOST}/?{url_query}", params)
+    return urlsplit(cast("str", prepared.url)).query
+
+
 def _without_none(headers: Mapping[str, Any]) -> dict[str, Any]:
     # Werkzeug sends `None` as the text "None"; other transports drop such headers.
     return {name: value for name, value in headers.items() if value is not None}
@@ -101,9 +111,12 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         if media_type and not isinstance(case.body, NotSet) and not _is_raw_multipart(media_type, extra.get("data")):
             final_headers.setdefault("Content-Type", media_type)
 
+        url = urlsplit(prepare_url(case, base_url))
+        path = case.operation.schema.get_full_path(prepare_path(case.path, case.path_parameters))
         data = {
             "method": case.method,
-            "path": case.operation.schema.get_full_path(prepare_path(case.path, case.path_parameters)),
+            # Werkzeug rejects a query in the path next to `query_string`.
+            "path": path.partition("?")[0],
             # Convert to regular dict for Werkzeug compatibility
             "headers": _without_none(final_headers),
             "query_string": prepare_query(case),
@@ -112,12 +125,14 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
 
         if base_url is not None:
             # Werkzeug reads a path in its `base_url` as the mount point, so it only gets the origin.
-            url = urlsplit(case.operation.schema.build_request_url(case, base_url))
             data["path"] = url.path
             data["base_url"] = urlunsplit((url.scheme, url.netloc, "", "", ""))
 
         if params_override is not None:
             merge_params_override(data, "query_string", params_override)
+
+        if url.query:
+            data["query_string"] = _prepend_query(url.query, data["query_string"])
 
         return data
 

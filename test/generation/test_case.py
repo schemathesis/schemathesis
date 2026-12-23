@@ -1328,6 +1328,49 @@ def test_call_base_url_override_wsgi_graphql():
     assert (response.status_code, response.request.url) == (200, "http://localhost/graphql")
 
 
+@pytest.mark.parametrize("from_config", [True, False], ids=["config", "call"])
+@pytest.mark.parametrize(
+    ("query", "params", "expected"),
+    [
+        ({}, None, "tenant=a%20b"),
+        ({"page": 1, "tag": ["x", None], "absent": None}, None, "tenant=a%20b&page=1&tag=x"),
+        ({"page": 1}, {"page": 2}, "tenant=a%20b&page=2"),
+        ({"page": 1}, "sort=id", "tenant=a%20b&page=1&sort=id"),
+    ],
+    ids=["no-query", "case-query", "params", "raw-params"],
+)
+def test_call_wsgi_graphql_keeps_base_url_query(ctx, from_config, query, params, expected):
+    app = flask.Flask(__name__)
+
+    @app.route("/graphql", methods=["POST"])
+    def echo():
+        return {"query": flask.request.query_string.decode()}
+
+    schema = ctx.graphql.load_sdl("type Query { hello: String }")
+    schema.app = app
+    base_url = "http://localhost/graphql?tenant=a%20b"
+    if from_config:
+        schema.config.update(base_url=base_url)
+    case = schema["Query"]["hello"].Case(body="{ hello }", query=query)
+
+    response = case.call(params=params, base_url=None if from_config else base_url)
+
+    assert (response.json(), response.request.url) == ({"query": expected}, f"http://localhost/graphql?{expected}")
+
+
+@pytest.mark.parametrize("base_url", [None, "http://localhost"], ids=["default", "call"])
+def test_call_wsgi_keeps_query_declared_in_path(ctx, base_url):
+    app = flask.Flask(__name__)
+
+    @app.route("/items")
+    def echo():
+        return {"query": flask.request.query_string.decode()}
+
+    case = ctx.openapi.load_operation("GET /items?action=list").Case(query={"page": 1})
+
+    assert case.call(app=app, base_url=base_url).json() == {"query": "action=list&page=1"}
+
+
 @pytest.mark.hypothesis_nested
 def test_call_and_validate_refreshes_expired_graphql_token(ctx):
     app = flask.Flask(__name__)
