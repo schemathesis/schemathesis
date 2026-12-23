@@ -13,6 +13,7 @@ from schemathesis.core.errors import (
     TransitionValidationError,
     format_transition,
 )
+from schemathesis.core.jsonschema.types import to_json_type_name
 from schemathesis.core.output import escape_surrogates
 from schemathesis.core.parameters import CONCRETE_LOCATIONS, ContainerName, ParameterLocation
 from schemathesis.core.result import Err, Ok, Result
@@ -27,14 +28,28 @@ if TYPE_CHECKING:
 SCHEMATHESIS_LINK_EXTENSION = "x-schemathesis"
 
 
+def _ensure_string(value: object, name: str) -> None:
+    if not isinstance(value, str):
+        raise InvalidSchema(f"`{name}` must be a string, got {to_json_type_name(value)}")
+
+
+def malformed_links_error(name: str, source: str, status_code: str, message: str) -> InvalidTransition:
+    """Error for links that are too malformed to name their target."""
+    return InvalidTransition(
+        name=name, source=source, target="?", status_code=status_code, errors=[TransitionValidationError(message)]
+    )
+
+
 def find_link_target(
     schema: OpenApiSchema, definition: Mapping[str, Any], cache: dict[str, APIOperation]
 ) -> APIOperation:
     """Resolve a link's target operation, memoized per pass (resolving rebuilds it; the result is read-only)."""
     operation_id = definition.get("operationId")
     if operation_id is not None:
+        _ensure_string(operation_id, "operationId")
         key = f"id:{operation_id}"
     elif "operationRef" in definition:
+        _ensure_string(definition["operationRef"], "operationRef")
         key = f"ref:{definition['operationRef']}"
     else:
         raise InvalidSchema(
@@ -87,20 +102,23 @@ class OpenApiLink:
         self,
         name: str,
         status_code: str,
-        definition: dict[str, Any],
+        definition: object,
         source: OpenApiOperation,
         operation_cache: dict[str, APIOperation] | None = None,
     ):
         self.name = name
         self.status_code = status_code
         self.source = source
-        errors = []
+        errors: list[TransitionValidationError] = []
+        if not isinstance(definition, dict):
+            message = f"Link definition must be an object, got {to_json_type_name(definition)}"
+            raise malformed_links_error(name, source.label, status_code, message)
 
         cache = operation_cache if operation_cache is not None else {}
         target_operation: APIOperation | None = None
         reference = definition.get("$ref")
         if reference is not None:
-            target = reference
+            target = str(reference)
             errors.append(TransitionValidationError(f"Reference '{reference}' could not be resolved"))
         else:
             try:
@@ -115,7 +133,18 @@ class OpenApiLink:
                 errors.append(TransitionValidationError(str(exc)))
 
         extension = definition.get(SCHEMATHESIS_LINK_EXTENSION)
-        self.parameters = self._normalize_parameters(definition.get("parameters", {}), errors, target_operation)
+        if extension and not isinstance(extension, dict):
+            message = f"`{SCHEMATHESIS_LINK_EXTENSION}` must be an object, got {to_json_type_name(extension)}"
+            errors.append(TransitionValidationError(message))
+            extension = None
+        parameters = definition.get("parameters")
+        if parameters is None:
+            parameters = {}
+        elif not isinstance(parameters, dict):
+            message = f"`parameters` must be an object, got {to_json_type_name(parameters)}"
+            errors.append(TransitionValidationError(message))
+            parameters = {}
+        self.parameters = self._normalize_parameters(parameters, errors, target_operation)
         self.body = definition.get("requestBody", NOT_SET)
         self.merge_body = extension.get("merge_body", True) if extension else True
         self.is_inferred = extension.get("is_inferred", False) if extension else False

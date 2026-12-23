@@ -16,6 +16,7 @@ from schemathesis.core.errors import (
     RefResolutionError,
     SerializationNotPossible,
 )
+from schemathesis.core.jsonschema.types import to_json_type_name
 from schemathesis.core.parameters import CONCRETE_LOCATIONS, ContainerName, ParameterLocation
 from schemathesis.core.result import Ok
 from schemathesis.core.transforms import UNRESOLVABLE, to_wire_string
@@ -40,7 +41,7 @@ from schemathesis.generation.value import prune_overwritten_body_constants
 from schemathesis.schemas import APIOperation
 from schemathesis.specs.openapi.stateful.dependencies.inputs import is_optional_body_field
 from schemathesis.specs.openapi.stateful.link_values import plan_link_values
-from schemathesis.specs.openapi.stateful.links import OpenApiLink
+from schemathesis.specs.openapi.stateful.links import OpenApiLink, malformed_links_error
 from schemathesis.specs.openapi.utils import read_from_wire
 
 if TYPE_CHECKING:
@@ -139,6 +140,12 @@ def collect_transitions(operations: list[APIOperation]) -> ApiTransitions:
     errors = []
     for operation in operations:
         for status_code, response in operation.responses.items():
+            keyword = response.adapter.links_keyword
+            links = response.source.get(keyword)
+            if links is not None and not isinstance(links, dict):
+                message = f"`{keyword}` must be an object, got {to_json_type_name(links)}"
+                errors.append(malformed_links_error(keyword, operation.label, status_code, message))
+                continue
             for name, link in response.iter_links():
                 try:
                     link = OpenApiLink(name, status_code, link, operation, operation_cache)
