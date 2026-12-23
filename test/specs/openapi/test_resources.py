@@ -3067,7 +3067,12 @@ def test_multiple_captured_resources_are_reused(ctx):
 
 
 # At most three items exist at once, so deleting them shrinks the pool to nothing between test cases.
-def test_deleting_captured_resources_does_not_end_fuzzing_early(ctx):
+@pytest.mark.parametrize(
+    "other_parameters",
+    [[], [("query", "force", {"type": "boolean"})]],
+    ids=["id_only", "with_another_parameter"],
+)
+def test_deleting_captured_resources_does_not_end_fuzzing_early(ctx, other_parameters):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -3092,7 +3097,10 @@ def test_deleting_captured_resources_does_not_end_fuzzing_early(ctx):
             "/items/{id}": {
                 "delete": {
                     "operationId": "deleteItem",
-                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
+                    "parameters": [
+                        ctx.openapi.parameter("path", "id", {"type": "integer"}),
+                        *(ctx.openapi.parameter(*parameter) for parameter in other_parameters),
+                    ],
                     "responses": {"204": {"description": "Deleted"}, "404": {"description": "Not found"}},
                 }
             },
