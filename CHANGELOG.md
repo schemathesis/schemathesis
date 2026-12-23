@@ -4,51 +4,80 @@
 
 ### :bug: Fixed
 
+#### Schema loading
+
 - Traceback on unreadable schema files.
-- Unmasked secrets in reproduce commands when query or form data is a list of pairs.
-- XML names, attributes and namespaces ignored under `allOf`, `anyOf`, `oneOf` and for `nullable` schemas.
-- Operations with failures reported as skipped in negative mode when a hook drops generated values.
-- False positive `negative_data_rejection` for Swagger 2.0 arrays of arrays in path and header parameters.
-- Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.
 - Traceback ending the whole run when a `$ref` points to malformed YAML or JSON.
-- Traceback on report paths in directories without access on Python 3.13 and older.
-- Error feedback ignoring Jackson errors from APIs that expect dates like `31-12-2026`.
-- Single-line GraphQL definitions in files like `schema.txt` or `schema.yaml` rejected as invalid Open API.
-- Booleans sent as `True` and missing `null` values in undeclared `application/x-www-form-urlencoded` bodies.
-- False positive `positive_data_acceptance` and `negative_data_rejection` for XML strings with control characters or line breaks.
-- Aborted runs, errors and missing test cases on schemas containing lone Unicode surrogates.
-- Error feedback ignoring plain-text Jackson errors and `date-time` fields that refuse a time zone.
-- False positive `negative_data_rejection` and `positive_data_acceptance` for nulls sent as `null` text in XML bodies.
-- Misleading GraphQL error for malformed YAML and JSON schema files.
-- Links never followed when `#regex:` extracts from a non-string request parameter.
-- Known failures reported as new in `st fuzz` when the baseline is set under `[[project]]`.
-- `st replay` marking GraphQL failures as fixed when a 200 response reports rejected credentials.
-- False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
-- Operations skipped in negative mode when a hook drops one of several parameter locations.
-- Runtime error in stateful tests on Open API links with lone surrogates in `parameters`.
 - Traceback on schema files with invalid YAML mappings, like a list used as a key.
-- Unreported failures and test cases in `st fuzz` when a scenario ends early.
-- Fuzzing phase shown as an error without details after several distinct failures in one operation.
-- `max-time` under `[project.fuzz]` ignored by `st fuzz`.
+- Traceback on YAML values that do not match their explicit tag, like `!!int x`.
 - Runtime error on YAML values with an explicit `!!timestamp` tag.
 - Valid JSON files rejected when referenced via `$ref`, e.g. with escaped emoji.
-- XML names, attributes and text nodes declared under `prefixItems` ignored in request bodies.
+- Single-line GraphQL definitions in files like `schema.txt` or `schema.yaml` rejected as invalid Open API.
+- Misleading GraphQL error for malformed YAML and JSON schema files.
+
+#### Data generation
+
+- Aborted runs, errors and missing test cases on schemas containing lone Unicode surrogates.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
 - Runtime error on response examples containing lone Unicode surrogates.
-- Runtime error on response schemas with lone surrogates in `enum` or `const`.
-- Traceback or misleading output for baseline, WFC auth and `st replay` paths in inaccessible directories.
-- Internal error or incomplete crash files when hooks set `case.query` to a string or pairs.
-- Missing `missing_deserializer` warning for XML responses that go unvalidated.
-- Error feedback ignoring bounds that spell out zero, like `must be greater than zero`.
+
+#### Negative testing
+
+- Operations with failures reported as skipped in negative mode when a hook drops generated values.
+- Operations skipped in negative mode when a hook drops one of several parameter locations.
+
+#### Request serialization
+
+- XML names, attributes and namespaces ignored under `allOf`, `anyOf`, `oneOf` and for `nullable` schemas.
+- XML names, attributes and text nodes declared under `prefixItems` ignored in request bodies.
+- Booleans sent as `True` and missing `null` values in undeclared `application/x-www-form-urlencoded` bodies.
 - Swagger 2.0 `formData` arrays sent as repeated keys regardless of `collectionFormat`.
-- Stateful phase sending almost no requests to APIs with thousands of links between operations.
+
+#### Checks and response validation
+
+- False positive `negative_data_rejection` for Swagger 2.0 arrays of arrays in path and header parameters.
+- False positive `positive_data_acceptance` and `negative_data_rejection` for XML strings with control characters or line breaks.
+- False positive `negative_data_rejection` and `positive_data_acceptance` for nulls sent as `null` text in XML bodies.
+- False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
+- Runtime error on response schemas with lone surrogates in `enum` or `const`.
 - Runtime error on JSON response headers with lone surrogates, like `"\ud800"`.
 - Runtime error on malformed response header schemas.
+- Missing `missing_deserializer` warning for XML responses that go unvalidated.
+
+#### Links and stateful testing
+
+- Links never followed when `#regex:` extracts from a non-string request parameter.
+- Runtime error in stateful tests on Open API links with lone surrogates in `parameters`.
+- Stateful phase sending almost no requests to APIs with thousands of links between operations.
+
+#### Error feedback
+
+- Error feedback ignoring Jackson errors from APIs that expect dates like `31-12-2026`.
+- Error feedback ignoring plain-text Jackson errors and `date-time` fields that refuse a time zone.
+- Error feedback ignoring bounds that spell out zero, like `must be greater than zero`.
+
+#### Reports and reproduction commands
+
+- Unmasked secrets in reproduce commands when query or form data is a list of pairs.
+- Unmasked secrets in reproduce commands when a raw query has percent-encoded names.
+- Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.
+- Traceback on report paths in directories without access on Python 3.13 and older.
+- Internal error or incomplete crash files when hooks set `case.query` to a string or pairs.
+
+#### `st fuzz`
+
+- Known failures reported as new in `st fuzz` when the baseline is set under `[[project]]`.
+- Unreported failures and test cases in `st fuzz` when a scenario ends early.
+- `max-time` under `[project.fuzz]` ignored by `st fuzz`.
+
+#### CLI and configuration
+
+- Fuzzing phase shown as an error without details after several distinct failures in one operation.
+- `st replay` marking GraphQL failures as fixed when a 200 response reports rejected credentials.
 - Expired tokens never refreshed when GraphQL servers report `UNAUTHENTICATED` in a 200 response.
+- Traceback or misleading output for baseline, WFC auth and `st replay` paths in inaccessible directories.
 - Missing `running without cache` message for unreadable cache directories on Python 3.14+.
 - Internal error on TLS failures mid-response and `requests` exceptions raised in hooks with plain text.
-- Traceback on YAML values that do not match their explicit tag, like `!!int x`.
-- Unmasked secrets in reproduce commands when a raw query has percent-encoded names.
 
 ### :racing_car: Performance
 
