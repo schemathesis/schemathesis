@@ -179,14 +179,6 @@ KNOWN_30 = {
             "array-strings-open": 45,
             "object-integer": 52,
         },
-        FALSE_FAILURE: {
-            "array-booleans": 12,
-            "array-integers": 6,
-            "array-reference": 4,
-            "array-strings": 44,
-            "array-strings-open": 36,
-            "object-integer": 52,
-        },
     },
     "header": {
         LABEL: {

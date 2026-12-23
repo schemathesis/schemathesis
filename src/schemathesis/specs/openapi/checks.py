@@ -293,12 +293,12 @@ def _parse_json_header_value(value: str) -> object:
     return value if contains_lone_surrogate(parsed) else parsed
 
 
-def _object_pairs_from_text(value: str, *, explode: bool) -> list[list[str]] | None:
+def _object_pairs_from_text(value: str, *, explode: bool, separator: str = ",") -> list[list[str]] | None:
     """Key-value pairs of an object sent as `k=v,k=v` when exploded and `k,v,k,v` otherwise, if they all pair up."""
     if explode:
-        pairs = [item.split("=", 1) for item in value.split(",")]
+        pairs = [item.split("=", 1) for item in value.split(separator)]
     else:
-        items = value.split(",")
+        items = value.split(separator)
         pairs = [items[i : i + 2] for i in range(0, len(items), 2)]
     if any(len(pair) != 2 for pair in pairs):
         return None
@@ -924,8 +924,8 @@ def _member_is_valid_on_wire(case: Case, query: Mapping[str, object], member: Qu
     return validator is None or sent_text_is_valid(str(text), validator.is_valid, parameter_types(member.schema))
 
 
-def _path_array_becomes_valid_after_serialization(case: Case) -> bool:
-    """Whether a negative array path parameter, sent as one text, splits into a valid array, e.g. `"hello,world"`."""
+def _path_container_becomes_valid_after_serialization(case: Case) -> bool:
+    """Whether path parameters, an array or object among them, read as valid from the URL, e.g. `"hello,world"`."""
     from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
 
     meta = case.meta
@@ -940,30 +940,59 @@ def _path_array_becomes_valid_after_serialization(case: Case) -> bool:
 
     container = case.path_parameters or {}
     operation_container = case.operation.path_parameters
+    has_container = False
     for param_name, value in container.items():
-        if param_name not in operation_container or not isinstance(value, str):
+        if param_name not in operation_container:
             continue
         parameter = operation_container.get(param_name)
         if not isinstance(parameter, OpenApiParameter):
             continue
-        schema = parameter.validation_schema
-        separator = array_separator(parameter.definition, ParameterLocation.PATH)
-        if "array" not in parameter_types(schema) or separator is None:
-            continue
-        try:
-            validator = parameter.get_validator()
-        except Exception:
-            return True
+        if isinstance(value, str) and _allows_container_type(parameter.validation_schema):
+            has_container = True
         # `unquote` and splitting an empty string keep `str` subclasses, which the validator rejects.
-        if wire_items_are_valid(
-            unquote(str(value)).split(separator),
-            validator.is_valid,
-            schema,
-            inner_separator=inner_array_separator(parameter.definition),
+        text = unquote(str(value)) if isinstance(value, str) else to_wire_text(value)
+        if not _path_text_reads_as_valid(parameter, text):
+            return False
+
+    return has_container
+
+
+def _path_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
+    """Whether a server reading `text`, sent for a path parameter in its declared style, gets a valid value."""
+    definition = parameter.definition
+    schema = parameter.validation_schema
+    types = parameter_types(schema)
+    try:
+        is_valid = parameter.get_validator().is_valid
+    except Exception:
+        return True
+    if media_types.is_json_lenient(parameter.content_media_type):
+        return is_valid(_parse_json_header_value(text))
+    style = definition.get("style", "simple")
+    explode = definition.get("explode", False)
+    prefix = {"label": ".", "matrix": f";{parameter.name}="}.get(style, "")
+    separator = array_separator(definition, ParameterLocation.PATH)
+    if prefix:
+        separator = prefix if explode else ","
+    if text.startswith(prefix):
+        unprefixed = text[len(prefix) :]
+        if sent_text_is_valid(unprefixed, is_valid, types):
+            return True
+        if (
+            "array" in types
+            and separator is not None
+            and wire_items_are_valid(
+                unprefixed.split(separator), is_valid, schema, inner_separator=inner_array_separator(definition)
+            )
         ):
             return True
-
-    return False
+    if style == "matrix" and explode:
+        # Members of an exploded object take the place of the parameter name.
+        prefix = separator = ";"
+    if "object" not in types or "schema" not in definition or separator is None or not text.startswith(prefix):
+        return False
+    resolved = resolve_bundled_root(as_object_schema(schema))
+    return is_valid(_object_from_text(text[len(prefix) :], resolved, explode=explode, separator=separator))
 
 
 def _declares_type(schema: JsonSchema, name: str) -> bool:
@@ -1161,7 +1190,7 @@ def _openapi_negative_data_rejection(ctx: CheckContext, response: Response, case
         and not _body_negation_is_only_forbidden_property(case)
         and not _single_element_array_becomes_valid_after_serialization(response, case)
         and not _type_mutations_become_valid_after_serialization(case)
-        and not _path_array_becomes_valid_after_serialization(case)
+        and not _path_container_becomes_valid_after_serialization(case)
         and not _non_body_negative_values_match_schema(response, case)
         and not _negative_body_replaced_by_caller(ctx, case)
     ):
@@ -1796,11 +1825,13 @@ def _sent_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
     return is_valid(_object_from_text(text, resolved, explode=parameter.definition.get("explode", style == "form")))
 
 
-def _object_from_text(text: str, schema: dict[str, Any], *, explode: bool) -> dict[str, object] | None:
+def _object_from_text(
+    text: str, schema: dict[str, Any], *, explode: bool, separator: str = ","
+) -> dict[str, object] | None:
     """An object sent as one text, as a server reads it."""
     if not text:
         return {}
-    pairs = _object_pairs_from_text(text, explode=explode)
+    pairs = _object_pairs_from_text(text, explode=explode, separator=separator)
     if pairs is None:
         return None
     properties = property_schemas(schema)
