@@ -76,6 +76,7 @@
 - JSON report showing a running phase as skipped when a custom event handler fails.
 - Unmasked secrets in reproduce commands when query or form data is a list of pairs.
 - Unmasked secrets in reproduce commands when a raw query has percent-encoded names.
+- Crash files deleted by later runs that did not repeat the failed check.
 - HTML report showing `Stopped by user` when a custom event handler fails mid-run.
 - `No issues found` or `Warnings fail the run` shown for runs failed by an extension. [#6564](https://github.com/schemathesis/schemathesis/issues/6564)
 - Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.
