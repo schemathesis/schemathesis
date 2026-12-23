@@ -96,7 +96,7 @@ def test_missing_deserializer_warning_grouped_by_media_type(cli, ctx, snapshot_c
 
 
 def test_missing_deserializer_warning_names_unvalidated_media_type(cli, ctx, snapshot_cli):
-    # JSON responses are validated; only the CSV variant is skipped
+    # JSON responses are validated; only the CSV and XML variants are skipped
     body = {"type": "object", "properties": {"id": {"type": "integer"}}}
     schema_path = ctx.openapi.write_schema(
         {
@@ -105,7 +105,11 @@ def test_missing_deserializer_warning_names_unvalidated_media_type(cli, ctx, sna
                     "responses": {
                         "200": {
                             "description": "Success",
-                            "content": {"application/json": {"schema": body}, "text/csv": {"schema": body}},
+                            "content": {
+                                "application/json": {"schema": body},
+                                "application/xml": {"schema": body},
+                                "text/csv": {"schema": body},
+                            },
                         }
                     }
                 }

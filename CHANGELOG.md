@@ -27,6 +27,7 @@
 - Runtime error on response examples containing lone Unicode surrogates.
 - Runtime error on response schemas with lone surrogates in `enum` or `const`.
 - Internal error or incomplete crash files when hooks set `case.query` to a string or pairs.
+- Missing `missing_deserializer` warning for XML responses that go unvalidated.
 - Error feedback ignoring bounds that spell out zero, like `must be greater than zero`.
 - Stateful phase sending almost no requests to APIs with thousands of links between operations.
 - Runtime error on JSON response headers with lone surrogates, like `"\ud800"`.

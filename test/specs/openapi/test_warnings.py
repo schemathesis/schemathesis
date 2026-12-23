@@ -106,7 +106,17 @@ def test_detect_missing_deserializers_primitive_type(ctx):
     assert len(warnings) == 0
 
 
-def test_detect_missing_deserializers_with_registered_deserializer(ctx):
+@pytest.mark.parametrize(
+    ("declared", "registered"),
+    [
+        ("application/msgpack", "application/msgpack"),
+        ("application/xml", "application/xml"),
+        ("application/xml", "application/*"),
+        ("application/problem+xml", "application/xml"),
+    ],
+    ids=["exact", "xml", "xml-wildcard", "xml-suffix"],
+)
+def test_detect_missing_deserializers_with_registered_deserializer(ctx, declared, registered):
     operation = ctx.openapi.load_operation(
         "GET /users",
         {
@@ -114,14 +124,14 @@ def test_detect_missing_deserializers_with_registered_deserializer(ctx):
                 "200": ctx.openapi.response(
                     {"type": "object", "properties": {"id": {"type": "integer"}}},
                     description="Success",
-                    media_type="application/msgpack",
+                    media_type=declared,
                 )
             }
         },
     )
 
-    @schemathesis.deserializer("application/msgpack")
-    def msgpack_deserializer(ctx, response):
+    @schemathesis.deserializer(registered)
+    def custom_deserializer(ctx, response):
         return {}
 
     warnings = detect_missing_deserializers(operation)
