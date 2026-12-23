@@ -5064,9 +5064,11 @@ def test_positive_untyped_schema_with_keywords(ctx, schema):
         (ParameterLocation.PATH, {"format": "uuid"}, ["e3e70682-c209-1cac-a29f-6fbed82c07cd"]),
         (ParameterLocation.QUERY, {"maxLength": 2}, []),
         (ParameterLocation.HEADER, {"maxLength": 2}, ["00", "0"]),
+        (ParameterLocation.HEADER, {"enum": ["a", 1]}, ["a", "1"]),
+        (ParameterLocation.COOKIE, {"const": 5}, ["5"]),
         (ParameterLocation.BODY, {"maxLength": 2}, []),
     ],
-    ids=["path", "path-uuid", "query", "header", "form-urlencoded"],
+    ids=["path", "path-uuid", "query", "header", "header-enum", "cookie-const", "form-urlencoded"],
 )
 def test_positive_untyped_schema_with_keywords_does_not_widen_string_locations(ctx, location, schema, expected):
     path = "/items/{value}" if location == ParameterLocation.PATH else "/items"
