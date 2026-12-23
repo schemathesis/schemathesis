@@ -843,16 +843,38 @@ def test_negative_data_rejection_container_parameter_value(ctx, app_runner, loca
 
 
 @pytest.mark.parametrize(
-    ("schema", "value"),
-    [(ARRAY_PARAMETER, ["t", "u"]), (OBJECT_PARAMETER, {"a": "t"})],
-    ids=["array", "object"],
+    ("declaration", "value", "reported"),
+    [
+        ({"schema": ARRAY_PARAMETER}, ["t", "u"], True),
+        ({"schema": OBJECT_PARAMETER}, {"a": "t"}, True),
+        ({"schema": ARRAY_PARAMETER}, [1], False),
+        ({"schema": ARRAY_PARAMETER}, [1, 2], False),
+        ({"schema": ARRAY_PARAMETER, "explode": False}, [1, 2], False),
+        ({"schema": ARRAY_PARAMETER, "style": "cookie"}, [1, 2], False),
+        ({"schema": ARRAY_PARAMETER, "style": "cookie"}, ["t", "u"], True),
+        ({"schema": ARRAY_PARAMETER, "style": "cookie", "explode": False}, [1, 2], False),
+        ({"content": {"application/json": {"schema": {"type": "array", "items": {"type": "string"}}}}}, None, True),
+    ],
+    ids=[
+        "array",
+        "object",
+        "valid-single-item",
+        "valid-array",
+        "valid-joined-array",
+        "valid-repeated-cookie",
+        "repeated-cookie",
+        "valid-joined-cookie-style",
+        "json-null",
+    ],
 )
-def test_negative_data_rejection_serialized_container_cookie(ctx, app_runner, schema, value):
+def test_negative_data_rejection_serialized_container_cookie(ctx, app_runner, declaration, value, reported):
     # Generated cases hold cookie values in their serialized form.
     app = Flask(__name__)
     app.add_url_rule("/items", "items", lambda: ("", 200))
     operation = ctx.openapi.load_operation(
-        "GET /items", {"parameters": [ctx.openapi.parameter("cookie", "X-Filter", schema)]}
+        "GET /items",
+        {"parameters": [{"name": "X-Filter", "in": "cookie", "required": True, **declaration}]},
+        version="3.2.0",
     )
     case = operation.Case(
         _meta=build_metadata(
@@ -864,7 +886,7 @@ def test_negative_data_rejection_serialized_container_cookie(ctx, app_runner, sc
         cookies=operation.get_parameter_serializer("cookie")({"X-Filter": value}),
     )
     response = case.call(base_url=app_runner.openapi_url(app, path=""))
-    _assert_rejection(case, response, reported=True)
+    _assert_rejection(case, response, reported=reported)
 
 
 @pytest.mark.parametrize(
@@ -7062,6 +7084,8 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
         ("3.0.2", {"in": "query", "style": "spaceDelimited", "explode": False}, "a b c", False),
         ("3.0.2", {"in": "path", "required": True}, "a,b,c", False),
         ("3.0.2", {"in": "header"}, "a,b,c", False),
+        ("3.0.2", {"in": "cookie"}, "a,b,c", False),
+        ("3.2.0", {"in": "cookie", "style": "cookie"}, "a,b; ids=c", True),
         ("3.0.2", {"in": "query", "explode": False}, "a,c", True),
         ("3.0.2", {"in": "query"}, "a,b,c", True),
         ("3.0.2", {"in": "query", "style": "pipeDelimited", "explode": False}, "a,b,c", True),
@@ -7093,6 +7117,8 @@ def test_positive_data_acceptance_skips_non_object_form_body(ctx, response_facto
         "query-space",
         "path-simple",
         "header",
+        "cookie",
+        "cookie-repeated",
         "query-form-fits",
         "query-exploded",
         "query-pipe-commas-in-item",
@@ -7117,7 +7143,9 @@ def test_positive_data_acceptance_skips_array_misread_by_splitting(
     schema = {"type": "array", "items": {"type": "string"}, "maxItems": 2}
     parameter = {"name": "ids", **(schema if version == "2.0" else {"schema": schema}), **definition}
     operation = ctx.openapi.load_operation(f"GET {path}", {"parameters": [parameter]}, version=version)
-    container = {"query": "query", "path": "path_parameters", "header": "headers"}[definition["in"]]
+    container = {"query": "query", "path": "path_parameters", "header": "headers", "cookie": "cookies"}[
+        definition["in"]
+    ]
     case = operation.Case(**{container: {"ids": value}}, _meta=build_metadata())
     response = _opaque_rejection(response_factory)
     if reported:

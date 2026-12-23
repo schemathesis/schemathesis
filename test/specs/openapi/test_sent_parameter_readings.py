@@ -206,10 +206,7 @@ KNOWN_30 = {
             "object-integer": 40,
         },
         FALSE_FAILURE: {
-            "array-booleans": 12,
-            "array-integers": 4,
-            "array-strings": 60,
-            "array-strings-open": 48,
+            "array-strings": 4,
         },
     },
 }
