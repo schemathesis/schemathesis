@@ -46,6 +46,7 @@
 - Missed `negative_data_rejection` failures for path parameters next to an array in the same path.
 - False positive `positive_data_acceptance` and `negative_data_rejection` for XML strings with control characters or line breaks.
 - False positive `negative_data_rejection` and `positive_data_acceptance` for nulls sent as `null` text in XML bodies.
+- False positive `negative_data_rejection` for path parameters that accept both integers and booleans.
 - False positive `negative_data_rejection` for header and cookie parameters without `type` in the coverage phase.
 - False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
 - False positive `negative_data_rejection` and `positive_data_acceptance` for array cookies.
