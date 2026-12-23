@@ -46,6 +46,7 @@
 - False positive `negative_data_rejection` for Swagger 2.0 arrays of arrays in path and header parameters.
 - False positive `negative_data_rejection` for arrays and objects in path parameters.
 - Missed `negative_data_rejection` failures for path parameters next to an array in the same path.
+- False positive `negative_data_rejection` for blank nullable header and cookie parameters with `minLength: 1`.
 - False positive `positive_data_acceptance` and `negative_data_rejection` for XML strings with control characters or line breaks.
 - False positive `negative_data_rejection` and `positive_data_acceptance` for nulls sent as `null` text in XML bodies.
 - False positive `negative_data_rejection` for path parameters that accept both integers and booleans.

@@ -2392,7 +2392,8 @@ def _negative_min_length(
     if value == 1:
         # Only "" is shorter; it may also break `pattern`, which a negative case can afford.
         value = ""
-        if ctx.wire.representable(value) and seen.insert(value):
+        # A server may read a blank parameter as null, which is valid for a nullable one.
+        if ctx.wire.representable(value) and not _reads_as_valid(ctx, schema)(value) and seen.insert(value):
             yield NegativeValue(
                 value,
                 scenario=CoverageScenario.STRING_BELOW_MIN_LENGTH,

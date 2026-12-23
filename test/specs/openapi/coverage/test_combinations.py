@@ -622,6 +622,48 @@ def test_negative_maxlength_emitted_with_unsatisfiable_pattern(nctx):
             CoverageScenario.STRING_ABOVE_MAX_LENGTH,
             ["AAAA"],
         ),
+        (
+            ParameterLocation.HEADER,
+            {"type": ["string", "null"], "minLength": 1},
+            CoverageScenario.STRING_BELOW_MIN_LENGTH,
+            [],
+        ),
+        (
+            ParameterLocation.COOKIE,
+            {"type": ["string", "null"], "minLength": 1},
+            CoverageScenario.STRING_BELOW_MIN_LENGTH,
+            [],
+        ),
+        (
+            ParameterLocation.QUERY,
+            {"type": ["string", "null"], "minLength": 1},
+            CoverageScenario.STRING_BELOW_MIN_LENGTH,
+            [],
+        ),
+        (
+            ParameterLocation.HEADER,
+            {"type": ["string", "null"], "minLength": 2},
+            CoverageScenario.STRING_BELOW_MIN_LENGTH,
+            ["0"],
+        ),
+        (
+            ParameterLocation.HEADER,
+            {"type": "string", "minLength": 1},
+            CoverageScenario.STRING_BELOW_MIN_LENGTH,
+            [""],
+        ),
+        (
+            ParameterLocation.COOKIE,
+            {"type": ["integer", "string"], "minLength": 1},
+            CoverageScenario.STRING_BELOW_MIN_LENGTH,
+            [""],
+        ),
+        (
+            ParameterLocation.BODY,
+            {"type": ["string", "null"], "minLength": 1},
+            CoverageScenario.STRING_BELOW_MIN_LENGTH,
+            [""],
+        ),
     ],
     ids=[
         "query-boolean-max-length",
@@ -636,10 +678,17 @@ def test_negative_maxlength_emitted_with_unsatisfiable_pattern(nctx):
         "query-untyped-max-length",
         "query-untyped-min-length",
         "header-untyped-max-length",
+        "header-nullable-blank",
+        "cookie-nullable-blank",
+        "query-nullable-blank",
+        "header-nullable-min-length",
+        "header-string-blank",
+        "cookie-integer-blank",
+        "body-nullable-blank",
     ],
 )
 def test_length_violations_avoid_text_read_as_another_type(ctx_factory, location, schema, scenario, expected):
-    # `0` breaks a string length limit, yet a server reads it as `false` or `0`, both valid.
+    # `0` or a blank text breaks a string length limit, yet a server reads it as `false`, `0` or null, all valid.
     ctx = ctx_factory(location=location, generation_modes=[GenerationMode.NEGATIVE])
     assert scenario_values(ctx, schema, scenario) == expected
 
