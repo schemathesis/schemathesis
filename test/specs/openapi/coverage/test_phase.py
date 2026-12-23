@@ -5056,6 +5056,21 @@ def test_positive_untyped_schema_with_keywords_does_not_widen_string_locations(c
     assert [getattr(case, container).get("value", NOT_SET) for case in cases] == expected
 
 
+@pytest.mark.parametrize("location", [ParameterLocation.HEADER, ParameterLocation.COOKIE])
+@pytest.mark.parametrize(
+    ("schema", "expected"),
+    [
+        ({"maxLength": 3}, [None, "AAAA"]),
+        ({"minLength": 2}, [None, "A"]),
+    ],
+    ids=["max-length", "min-length"],
+)
+def test_untyped_header_and_cookie_negatives_are_not_read_as_valid(ctx, location, schema, expected):
+    # Without `type`, a server may read `true` or `0` as a boolean or a number, which length limits do not apply to.
+    operation = build_operation(ctx, parameters=[ctx.openapi.parameter(location, "value", schema)], method="get")
+    assert targeted_values(operation, GenerationMode.NEGATIVE, LOCATION_TO_CONTAINER[location], "value") == expected
+
+
 def test_positive_number_boundary_respects_exclusive_bounds(ctx):
     # Boolean `exclusiveMinimum: true` + `exclusiveMaximum: true` combined with `minimum: 0`
     # / `maximum: 1` (legacy OpenAPI 3.0 form). The boundary generator's `+= 1` / `-= 1`

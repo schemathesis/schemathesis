@@ -851,6 +851,32 @@ def _representable_values(
     return (value for value in values if context.wire.representable(value.value))
 
 
+def _parameter_values(
+    run: CoverageRun, parameter: OpenApiParameter, schema: JsonSchemaObject
+) -> Generator[GeneratedValue, None, None]:
+    """Values of one parameter, valid ones first."""
+    declared = parameter.without_default_type(schema)
+    if declared is schema:
+        walks = [(schema, run.generation_modes)]
+    else:
+        # Valid values stay strings, but breaking a type the document does not declare is no violation.
+        walks = [
+            (walked, [mode])
+            for walked, mode in ((schema, GenerationMode.POSITIVE), (declared, GenerationMode.NEGATIVE))
+            if mode in run.generation_modes
+        ]
+    for walked, modes in walks:
+        context = _coverage_context(
+            run,
+            walked,
+            parameter.location,
+            modes,
+            is_required=parameter.is_required,
+            media_type=_json_media_type(parameter),
+        )
+        yield from _representable_values(context, cover_schema_iter(context, walked))
+
+
 def _reject_malformed_definition(
     operation: APIOperation, schema: JsonSchemaObject, validator_cls: type[jsonschema_rs.Validator]
 ) -> None:
@@ -927,15 +953,7 @@ def _seed_parameters(run: CoverageRun) -> None:
         pool_value = correlated.get((location, name))
         if pool_value is not None:
             schema = _with_captured_value_first(schema, pool_value, validator_cls)
-        context = _coverage_context(
-            run,
-            schema,
-            location,
-            generation_modes,
-            is_required=parameter.is_required,
-            media_type=_json_media_type(parameter),
-        )
-        gen = _representable_values(context, cover_schema_iter(context, schema))
+        gen = _parameter_values(run, parameter, schema)
         if parameter.wire_bounds:
             gen = _drop_negatives_the_schema_accepts(gen, parameter.without_wire_bounds(schema), validator_cls)
         if GenerationMode.POSITIVE not in generation_modes and not _is_content_type_header(location, name):
