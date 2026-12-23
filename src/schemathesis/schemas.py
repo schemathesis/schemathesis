@@ -664,6 +664,10 @@ class BaseSchema(Mapping):
     ) -> bool | None:
         raise NotImplementedError
 
+    def documents_checked_part(self, check_name: str, operation: APIOperation, response: Response) -> bool:
+        """Whether the schema documents what a check compares `response` with. Default: every check judges it."""
+        return True
+
     def parse_rejection(self, operation: APIOperation, case: Case, response: Response) -> tuple[Observation, ...]:
         """Field-level observations a rejection includes outside its body, e.g. gRPC status details. Default: none."""
         return ()

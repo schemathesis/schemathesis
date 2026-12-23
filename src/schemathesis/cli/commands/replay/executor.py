@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.curl import get_excluded_headers
@@ -38,6 +39,9 @@ class ReplayStatus(Enum):
 
 # A single passing replay does not prove a fix; an intermittent failure needs more attempts to show itself.
 MAX_REPLAY_ATTEMPTS = 3
+
+# Last path segment of the pages APIs send unauthenticated requests to.
+SIGN_IN_SEGMENT_RE = re.compile(r"(?:log|sign)[_-]?in|sso|auth|authenticate|authorize", re.IGNORECASE)
 
 
 @dataclass(slots=True)
@@ -124,6 +128,8 @@ def _replay_with_retries(
 ) -> ReplayOutcome:
     """Replay until every check has failed at least once, or the attempt budget runs out."""
     failure_counts: Counter[str] = Counter()
+    # Checks some attempt could not verify, which leaves too few clean replays to call them fixed.
+    unverified: dict[str, CheckOutcome] = {}
     first_failing: ReplayOutcome | None = None
     outcome: ReplayOutcome | None = None
     rejected_attempt: ReplayOutcome | None = None
@@ -144,6 +150,9 @@ def _replay_with_retries(
         attempts += 1
         failed = [check.name for check in outcome.check_outcomes if check.status is ReplayStatus.FAILED]
         failure_counts.update(failed)
+        unverified.update(
+            {check.name: check for check in outcome.check_outcomes if check.status is ReplayStatus.ERRORED}
+        )
         if failed and first_failing is None:
             first_failing = outcome
         if all(
@@ -160,7 +169,8 @@ def _replay_with_retries(
         # Report the attempt that failed, so its response and failures are the ones shown.
         reported = first_failing or outcome
         check_outcomes = [
-            _final_check_outcome(check, failure_counts[check.name], attempts) for check in reported.check_outcomes
+            _final_check_outcome(unverified.get(check.name, check), failure_counts[check.name], attempts)
+            for check in reported.check_outcomes
         ]
     rejected = rejected_attempt.rejected if rejected_attempt is not None else None
     return _unverified_without_recorded_values(
@@ -358,6 +368,15 @@ def _replay_sequence(
                 status=status_label(status_code, schema.status_name_for_code),
                 recorded_status=status_label(step.response_status, schema.status_name_for_code),
             )
+        # An `ignored_auth` failure is fixed once the API refuses the request, so there a redirect is the fix.
+        if rejected is None and all(check.name != "ignored_auth" for check in recorded_checks):
+            sign_in_page = _sign_in_page(response.request.url or "", response)
+            if sign_in_page is not None and sign_in_page != _sign_in_page(step.url, _recorded_response(step, response)):
+                rejected = RejectedStep(
+                    number=index + 1,
+                    status=f"a redirect to the `{sign_in_page}` page",
+                    recorded_status=status_label(step.response_status, schema.status_name_for_code),
+                )
 
         for parameter in _masked_parameters(step, replacement):
             if parameter not in unreplaced and _sent_value(response.request, *parameter) in (None, replacement):
@@ -380,11 +399,13 @@ def _replay_sequence(
 
     elapsed = instant.elapsed_ms
     assert terminal_response is not None
-    checked = step_outputs[_checked_index(sequence)]
+    checked_index = _checked_index(sequence)
+    checked = step_outputs[checked_index]
     try:
         check_outcomes, check_failures = _evaluate_checks(
             case=checked.case,
             response=checked.response,
+            recorded_response=_recorded_response(sequence[checked_index], checked.response),
             recorded_checks=recorded_checks,
             recorder=recorder,
             transport_kwargs={"base_url": base_url, "session": session},
@@ -433,6 +454,14 @@ def _recorded_response(step: CrashStep, replayed: Response) -> Response:
         verify=replayed.verify,
         encoding="utf-8",
     )
+
+
+def _sign_in_page(url: str, response: Response) -> str | None:
+    """Last path segment of the sign-in page that `url` is or `response` redirects to, if any."""
+    if 300 <= response.status_code < 400:
+        url = urljoin(url, response.headers.get("location", [""])[0])
+    segment = urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]
+    return segment if SIGN_IN_SEGMENT_RE.fullmatch(segment) else None
 
 
 def replayed_steps(sequence: list[CrashStep]) -> list[CrashStep]:
@@ -534,6 +563,7 @@ def _evaluate_checks(
     *,
     case: Case,
     response: Response,
+    recorded_response: Response,
     recorded_checks: list[CrashCheck],
     recorder: ScenarioRecorder,
     transport_kwargs: dict[str, Any],
@@ -571,6 +601,7 @@ def _evaluate_checks(
         on_failure=on_failure,
     )
 
+    schema = case.operation.schema
     check_outcomes: list[CheckOutcome] = []
     for check in recorded_checks:
         if check.name not in runnable:
@@ -579,6 +610,18 @@ def _evaluate_checks(
             )
         elif check.name in failed_check_names:
             check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.FAILED))
+        # When the schema has nothing for the recorded response either, a schema change fixed the failure.
+        elif not schema.documents_checked_part(check.name, case.operation, response) and schema.documents_checked_part(
+            check.name, case.operation, recorded_response
+        ):
+            status = status_label(schema.response_status_code(response), schema.status_name_for_code)
+            check_outcomes.append(
+                CheckOutcome(
+                    name=check.name,
+                    status=ReplayStatus.ERRORED,
+                    note=f"the schema documents nothing to compare the {status} response with",
+                )
+            )
         else:
             check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.FIXED))
 

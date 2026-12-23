@@ -1,0 +1,11 @@
+Exit code: 2
+---
+Stdout:
+
+Replaying 1 case from /tmp/GET_data_response_headers_conformance_testtest.json
+
+  ! ERROR  GET /data
+
+    ! response_headers_conformance  the schema documents nothing to compare the 404 response with
+
+============================== 1 errored in 1.00s ==============================

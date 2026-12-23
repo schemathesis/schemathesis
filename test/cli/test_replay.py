@@ -12,7 +12,7 @@ from urllib.parse import parse_qs
 
 import pytest
 import strawberry
-from flask import Flask, Response, jsonify, request
+from flask import Flask, Response, jsonify, redirect, request
 from rich.console import Console
 
 import schemathesis
@@ -222,6 +222,85 @@ def test_replay_response_schema_conformance_fixed(cli, app_runner, ctx, crash_fa
 
     assert cli.main("replay", str(crash_file)) == snapshot_cli
     assert not crash_file.exists()
+
+
+DOCUMENTED_RESPONSES = {
+    "200": {
+        "description": "OK",
+        "headers": {"X-Id": {"schema": {"type": "integer"}, "required": True}},
+        "content": {"application/json": {"schema": {"type": "object", "required": ["id"]}}},
+    },
+    "404": {"description": "Not found"},
+}
+VALID_RESPONSE = ('{"id": 1}', 200, {"Content-Type": "application/json", "X-Id": "1"})
+
+
+def _write_conformance_crashes(app_runner, ctx, crash_factory, crash_dir, checks, responses) -> list[Path]:
+    # Each replay gets the next response, then the last one again.
+    app = ctx.openapi.make_flask_app({"/data": {"get": {"responses": DOCUMENTED_RESPONSES}}})
+    pending = list(responses)
+    app.add_url_rule("/data", view_func=lambda: pending.pop(0) if len(pending) > 1 else pending[0])
+    schema_url = app_runner.openapi_url(app)
+    crash_dir.mkdir(parents=True, exist_ok=True)
+    return [
+        _write_crash(
+            crash_dir,
+            crash_factory,
+            url=f"{schema_url.rsplit('/', 1)[0]}/data",
+            schema_location=schema_url,
+            path_template="/data",
+            status=200,
+            body="{}",
+            check=check,
+        )
+        for check in checks
+    ]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [("Bad Gateway", 502, {"Content-Type": "text/html"}), ('{"error": "Not found"}', 404)],
+    ids=["undocumented-status", "status-without-content"],
+)
+@pytest.mark.parametrize(
+    "check", ["response_schema_conformance", "response_headers_conformance", "content_type_conformance"]
+)
+def test_replay_response_with_nothing_to_compare_is_errored(
+    cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli, check, response
+):
+    (crash_file,) = _write_conformance_crashes(app_runner, ctx, crash_factory, tmp_path, [check], [response])
+
+    assert cli.main("replay", str(crash_file)) == snapshot_cli
+    assert crash_file.exists()
+
+
+@pytest.mark.parametrize(
+    "check", ["response_schema_conformance", "response_headers_conformance", "content_type_conformance"]
+)
+def test_replay_response_conformance_fixed(cli, app_runner, ctx, crash_factory, tmp_path, check):
+    (crash_file,) = _write_conformance_crashes(app_runner, ctx, crash_factory, tmp_path, [check], [VALID_RESPONSE])
+
+    result = cli.main("replay", str(crash_file))
+
+    assert result.exit_code == 0, result.output
+    assert not crash_file.exists()
+
+
+def test_replay_attempt_with_nothing_to_compare_does_not_count_as_a_pass(
+    cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli
+):
+    crash_dir = crash_cache_dir(tmp_path)
+    server_error, conformance = _write_conformance_crashes(
+        app_runner,
+        ctx,
+        crash_factory,
+        crash_dir,
+        ["not_a_server_error", "response_schema_conformance"],
+        [("{}", 404), VALID_RESPONSE],
+    )
+
+    assert cli.main("replay") == snapshot_cli
+    assert _list_crash_files(crash_dir) == [conformance]
 
 
 def test_replay_base_url_override(cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli):
@@ -2945,6 +3024,77 @@ def test_replay_attempts_rejected_for_credentials_do_not_count_as_passes(
     assert result.exit_code == exit_code, result.output
     assert verdict in result.output
     assert crash_file.exists()
+
+
+@pytest.mark.parametrize(
+    "location", ["/login?next=/data", "https://sso.example.com/authorize?client_id=1"], ids=["same-host", "other-host"]
+)
+def test_replay_redirected_to_sign_in_is_errored(cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli, location):
+    crash_file = _get_crash(
+        ctx, app_runner, crash_factory, tmp_path, lambda: redirect(location), path="/data", body="{}"
+    )
+
+    assert cli.main("replay", str(crash_file)) == snapshot_cli
+    assert crash_file.exists()
+
+
+@pytest.mark.parametrize(
+    ("path", "location", "recorded"),
+    [
+        ("/data", "/data/1", {}),
+        ("/login", "/login/", {}),
+        (
+            "/data",
+            "/login",
+            {"status": 302, "response_headers": {"Location": ["/login"]}, "check": "status_code_conformance"},
+        ),
+    ],
+    ids=["another-page", "operation-is-sign-in", "recorded-sign-in-redirect"],
+)
+def test_replay_fixed_with_redirect(cli, app_runner, ctx, crash_factory, tmp_path, path, location, recorded):
+    app = ctx.openapi.make_flask_app(
+        {path: {"get": {"responses": {"200": {"description": "OK"}, "302": {"description": "Found"}}}}}
+    )
+    app.add_url_rule(path, view_func=lambda: redirect(location))
+    schema_url = app_runner.openapi_url(app)
+    crash_file = _write_crash(
+        tmp_path,
+        crash_factory,
+        url=f"{schema_url.rsplit('/', 1)[0]}{path}",
+        schema_location=schema_url,
+        path_template=path,
+        body="{}",
+        **{"status": 500, **recorded},
+    )
+
+    result = cli.main("replay", str(crash_file))
+
+    assert result.exit_code == 0, result.output
+    assert not crash_file.exists()
+
+
+def test_replay_ignored_auth_is_fixed_once_the_server_redirects_to_sign_in(cli, app_runner, ctx, tmp_path):
+    app = ctx.openapi.make_flask_app(
+        {"/data": {"get": {"security": [{"BearerAuth": []}]}}},
+        components={"securitySchemes": {"BearerAuth": {"type": "http", "scheme": "bearer"}}},
+    )
+    views = [lambda: jsonify({})]
+    app.add_url_rule("/data", "data", lambda: views[-1]())
+    app.add_url_rule("/login", "login", lambda: "Sign in")
+    cli.run(
+        app_runner.openapi_url(app),
+        "--phases=fuzzing",
+        "--max-examples=1",
+        "--checks=ignored_auth",
+        "--output-sanitize=false",
+    )
+    assert _list_crash_files(crash_cache_dir(tmp_path))
+    views.append(lambda: redirect("/login"))
+
+    result = cli.main("replay")
+
+    assert result.exit_code == 0, result.output
+    assert _list_crash_files(crash_cache_dir(tmp_path)) == []
 
 
 def test_replay_failure_of_in_process_app(ctx, cli, snapshot_cli):
