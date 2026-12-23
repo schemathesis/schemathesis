@@ -1,6 +1,7 @@
 import io
 import json
 import platform
+from decimal import Decimal
 
 import jsonschema_rs
 import pytest
@@ -16,9 +17,12 @@ from schemathesis.core.jsonschema.resolver import make_root_resolver, resolve_re
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.result import Err, Ok
 from schemathesis.core.transport import Response as HTTPResponse
+from schemathesis.engine import events
+from schemathesis.engine.run import PhaseName
+from schemathesis.generation import GenerationMode
 from schemathesis.openapi.checks import JsonSchemaError
 from schemathesis.specs.openapi import adapter
-from test.utils import make_schema, run_given
+from test.utils import EventStream, make_schema, run_given
 
 
 @pytest.mark.parametrize("base_path", ["/v1", "/v1/"])
@@ -849,6 +853,65 @@ paths:
             "responses": {"200": {"description": "OK"}},
         }
     ] * 2
+
+
+PRICE = Decimal("1.5")
+
+
+@pytest.mark.parametrize(
+    ("price", "media_type", "expected"),
+    [
+        ({"type": "number", "default": PRICE}, {}, b"1.5"),
+        ({"type": "number", "example": PRICE}, {}, b"1.5"),
+        ({"type": "number", "examples": [PRICE]}, {}, b"1.5"),
+        ({"type": "number", "enum": [PRICE]}, {}, b"1.5"),
+        ({"type": "number"}, {"example": {"price": PRICE}}, b"1.5"),
+        ({"type": "number"}, {"examples": {"first": {"value": {"price": PRICE}}}}, b"1.5"),
+        ({"type": "integer", "enum": [Decimal(10)]}, {}, b"10"),
+        ({"type": "integer", "enum": [Decimal("10.0")]}, {}, b"10"),
+        ({"type": "integer", "enum": [Decimal(100000000000000000001)]}, {}, b"100000000000000000001"),
+        ({"type": "number", "enum": [Decimal("0.12345678901234567890")]}, {}, b"0.12345678901234568"),
+    ],
+    ids=[
+        "default",
+        "example",
+        "examples",
+        "enum",
+        "media-type-example",
+        "media-type-examples",
+        "integer",
+        "integer-with-zero-fraction",
+        "integer-above-int64",
+        "more-digits-than-a-float",
+    ],
+)
+def test_from_dict_decimals_are_sent_as_json_numbers(ctx, price, media_type, expected):
+    body = {"type": "object", "properties": {"price": price}, "required": ["price"]}
+    paths = {
+        "/orders": {
+            "post": {"requestBody": {"required": True, "content": {"application/json": {"schema": body, **media_type}}}}
+        }
+    }
+    app = ctx.openapi.make_flask_app(paths)
+    app.add_url_rule("/orders", "orders", lambda: "", methods=["POST"])
+    api = ctx.openapi.serve(app)
+    schema = ctx.openapi.load_schema(paths)
+    schema.config.update(base_url=api.base_url)
+
+    stream = EventStream(
+        schema,
+        phases=[PhaseName.EXAMPLES, PhaseName.COVERAGE, PhaseName.FUZZING],
+        modes=[GenerationMode.POSITIVE],
+        max_examples=10,
+    ).execute()
+
+    assert [event.info.format() for event in stream.find_all(events.NonFatalError)] == []
+    # Fuzzing can reach the same value on its own, so only what the coverage phase takes from the schema counts.
+    assert b'{"price": ' + expected + b"}" in {
+        interaction.request.body
+        for event in stream.find_all(events.ScenarioFinished, phase=PhaseName.COVERAGE)
+        for interaction in event.recorder.interactions.values()
+    }
 
 
 def test_yaml_values_without_json_type_load_as_their_text(tmp_path):
