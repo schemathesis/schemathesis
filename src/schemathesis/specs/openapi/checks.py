@@ -983,6 +983,22 @@ def _is_required_array_missing(parameter: OpenApiParameter, query: Mapping[str, 
     return parameter.is_required and parameter.name not in query and "array" in types and "object" not in types
 
 
+def _is_required_query_parameter_absent(
+    parameter: OpenApiParameter, query: Mapping[str, object], container: OpenApiParameterSet
+) -> bool:
+    """Whether a required query parameter is not sent, and no valid value of it is sent as nothing."""
+    if not parameter.is_required or parameter.name in query:
+        return False
+    # Undeclared names may be members of an object, which are sent without the name of the parameter.
+    if any(name not in container for name in query):
+        return False
+    try:
+        validator = parameter.get_validator()
+    except Exception:
+        return False
+    return not validator.is_valid([]) and not validator.is_valid({})
+
+
 def _query_parameter_reads_as_valid(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
     """Whether a server gets a valid value for an array or object query parameter; `True` if that is unknown."""
     definition = parameter.definition
@@ -1910,6 +1926,10 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
                 ):
                     return False
                 if any(_query_object_misses_required_member(parameter, value) for parameter in container):
+                    return False
+                if location == ParameterLocation.QUERY and any(
+                    _is_required_query_parameter_absent(parameter, value, container) for parameter in container
+                ):
                     return False
                 # Joined text is ambiguous when items hold the separator, so only negated parameters are read back.
                 if location == ParameterLocation.QUERY and any(

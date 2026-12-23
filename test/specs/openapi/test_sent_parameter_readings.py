@@ -194,9 +194,6 @@ ADDED_IN_31 = {
             "integer-or-boolean-maximum": 6,
             "integer-or-string-maximum": 6,
         },
-        MISSED_FAILURE: {
-            "any-of-string-false": 4,
-        },
     },
     "path": {
         LABEL: {
