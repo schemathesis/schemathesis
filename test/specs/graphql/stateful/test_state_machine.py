@@ -480,6 +480,47 @@ def test_create_returning_null_gives_later_steps_nothing(ctx):
     assert (called, productive) == ({"Mutation.addBook"}, set())
 
 
+def test_scenario_continues_when_an_id_has_no_producer(ctx):
+    @strawberry.type
+    class Query:
+        @strawberry.field
+        def project(self) -> _Project | None:
+            return None
+
+    @strawberry.type
+    class Mutation:
+        @strawberry.mutation
+        def addBook(self, title: str) -> _Book:
+            return _Book(id=strawberry.ID("1"), title=title)
+
+        # Never called, as nothing returns a project
+        @strawberry.mutation
+        def assignBook(self, bookId: strawberry.ID, projectId: strawberry.ID) -> bool:
+            return True
+
+    api = ctx.graphql.apps.from_schema(strawberry.Schema(Query, Mutation))
+    schema = schemathesis.graphql.from_url(api.schema_url)
+    called = []
+
+    class Recording(schema.as_state_machine()):
+        def after_call(self, response, case):
+            super().after_call(response, case)
+            called.append(case.operation.label)
+
+    Recording.run(
+        settings=hypothesis.settings(
+            max_examples=1,
+            stateful_step_count=6,
+            deadline=None,
+            database=None,
+            derandomize=True,
+            phases=[hypothesis.Phase.generate],
+            suppress_health_check=list(hypothesis.HealthCheck),
+        )
+    )
+    assert called == ["Mutation.addBook"] * 6
+
+
 def test_rules_cover_every_handle_kind_and_skip_unseedable_consumers(ctx):
     cls = create_state_machine(
         ctx.graphql.load_sdl("""

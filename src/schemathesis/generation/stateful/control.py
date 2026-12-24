@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
@@ -174,7 +174,9 @@ class TransitionController:
     def _root_calls(self, label: str) -> int:
         return len(self.statistic.get(label, {}))
 
-    def allow_root_transition(self, source: str, bundles: dict[str, CaseInsensitiveDict]) -> bool:
+    def allow_root_transition(
+        self, source: str, bundles: dict[str, CaseInsensitiveDict], has_dependent_step: Callable[[], bool]
+    ) -> bool:
         if self._is_skipped(source):
             return False
         if self._root_calls(source) < MAX_ROOT_SOURCES:
@@ -185,20 +187,21 @@ class TransitionController:
         for name, values in bundles.items():
             if values:
                 history.update(self.transitions.producer_labels_for_bundle(name))
-        if not all(
-            incoming.source.label not in history
-            or not self.allow_transition(incoming.source.label, incoming.target.label)
+        has_open_transition = any(
+            incoming.source.label in history and self.allow_transition(incoming.source.label, incoming.target.label)
             for transitions in self.transitions.operations.values()
             for incoming in transitions.incoming
-            if transitions.incoming
-        ):
+        )
+        available = [root for root in self.roots if not self._is_skipped(root)]
+        has_new_root = any(self._root_calls(root) < MAX_ROOT_SOURCES for root in available)
+        # An open transition may still be impossible, e.g. if it also needs a value that no response has returned
+        if has_open_transition and (has_new_root or has_dependent_step()):
             return False
         if source in self.productive_roots:
             return True
         # Calling a root again after it gave later steps nothing tends to repeat the same dead end,
         # so prefer any other root and spread calls evenly once every root is in that state.
-        available = [root for root in self.roots if not self._is_skipped(root)]
-        if any(self._root_calls(root) < MAX_ROOT_SOURCES or root in self.productive_roots for root in available):
+        if has_new_root or any(root in self.productive_roots for root in available):
             return False
         return self._root_calls(source) == min(self._root_calls(root) for root in available)
 

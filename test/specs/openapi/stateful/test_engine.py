@@ -595,6 +595,49 @@ def test_operation_without_generatable_data_is_reported_by_name(ctx, stop_event,
     )
 
 
+def test_scenario_continues_when_a_link_status_code_is_never_returned(ctx, stop_event):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/users": {
+                "post": {
+                    "responses": {
+                        "200": {
+                            "description": "Updated",
+                            "links": {
+                                "Update": {"operationId": "updateUser", "parameters": {"userId": "$response.body#/id"}}
+                            },
+                        },
+                        "201": {
+                            "description": "Created",
+                            "links": {
+                                "Get": {"operationId": "getUser", "parameters": {"userId": "$response.body#/id"}}
+                            },
+                        },
+                    }
+                }
+            },
+            "/users/{userId}": {
+                "get": {"operationId": "getUser", "parameters": _by_id("userId")},
+                "put": {"operationId": "updateUser", "parameters": _by_id("userId")},
+            },
+        }
+    )
+
+    @app.route("/users", methods=["POST"])
+    def create():
+        return jsonify({"id": 1}), 201
+
+    @app.route("/users/<int:user_id>", methods=["GET", "PUT"])
+    def read_or_update(user_id):
+        return jsonify({"id": user_id})
+
+    result = _run_items_app(ctx, app, stop_event, max_examples=10)
+
+    assert [str(error.value) for error in result.errors] == []
+    steps = {len(event.recorder.cases) for event in result.events if isinstance(event, events.ScenarioFinished)}
+    assert steps == {6}
+
+
 def test_inferred_link_passes_a_scalar_response_body(ctx, stop_event):
     app = ctx.openapi.make_flask_app(
         {
