@@ -299,6 +299,7 @@ class GraphQLSchema(BaseSchema):
         )
 
         usage = FilterUsage(self.filter_set)
+        context = OperationContext(operation=dummy_operation)
         for type_name, root_type in (("queryType", RootType.QUERY), ("mutationType", RootType.MUTATION)):
             type_def = raw_schema.get(type_name)
             if type_def is not None:
@@ -310,9 +311,9 @@ class GraphQLSchema(BaseSchema):
                             if self._is_hidden_federation_field(root_type, field["name"], dummy_operation):
                                 continue
                             statistic.operations.total += 1
-                            if not self._should_skip(dummy_operation):
+                            if self.filter_set.match(context):
                                 statistic.operations.selected += 1
-                            usage.record(OperationContext(operation=dummy_operation))
+                            usage.record(context)
         statistic.unmatched_filters = usage.results()
         return statistic
 
