@@ -64,6 +64,7 @@ def execute(engine: EngineContext, phase: Phase) -> events.EventGenerator:
     progress = PhaseProgress()
 
     try:
+        engine.control.raise_dropped_interrupt()
         # Ctrl-C while the worker starts must stop it as well as one during the relay
         with (
             deferred_interrupt(),

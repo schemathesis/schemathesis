@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import struct
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -420,6 +421,16 @@ def always_suggest(operation: APIOperation, *schemas: dict, parameter: str) -> N
     operation.schema.suggestions.add(
         schemas, source="hooks", operation=operation.label, parameter=parameter, probability=1.0
     )
+
+
+class _InterruptedOnDeletion:
+    def __del__(self):
+        signal.raise_signal(signal.SIGINT)
+
+
+def interrupt_during_finalization() -> None:
+    instance = _InterruptedOnDeletion()
+    del instance
 
 
 def raise_on_event(

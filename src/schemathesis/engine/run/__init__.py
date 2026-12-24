@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from types import FrameType
 
     from schemathesis.engine.context import EngineContext
+    from schemathesis.engine.control import ExecutionControl
     from schemathesis.engine.events import EventGenerator
     from schemathesis.generation.case import Case
 
@@ -146,14 +147,52 @@ def report_outage(engine: EngineContext, phase: PhaseName, progress: PhaseProgre
 
 # Set while the main thread relays events, so Ctrl-C waits for a point where the run can stop cleanly.
 _pending_interrupt: threading.Event | None = None
+# Control of the run on the main thread, so it learns of Ctrl-C even if Python drops the exception.
+_interruptible_control: ExecutionControl | None = None
 
 
 def _record_interrupt(signum: int, frame: FrameType | None) -> None:
     pending = _pending_interrupt
     # Outside a relay, or on a second press, Ctrl-C raises as usual
     if pending is None or pending.is_set():
+        if _interruptible_control is not None:
+            _interruptible_control.has_received_interrupt = True
         signal.default_int_handler(signum, frame)
     pending.set()
+
+
+def _is_default_interrupt_handler() -> bool:
+    # Only the default handler raises `KeyboardInterrupt`; custom and ignored handlers are left alone.
+    return threading.current_thread() is threading.main_thread() and signal.getsignal(signal.SIGINT) in (
+        signal.default_int_handler,
+        _record_interrupt,
+    )
+
+
+def _restore_interrupt_handler() -> None:
+    # A stream closed from another thread leaves the handler in place, where it acts as the default one
+    if (
+        _pending_interrupt is None
+        and _interruptible_control is None
+        and threading.current_thread() is threading.main_thread()
+        and signal.getsignal(signal.SIGINT) is _record_interrupt
+    ):
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+
+
+@contextmanager
+def recorded_interrupt(control: ExecutionControl) -> Generator[None]:
+    """Record Ctrl-C on the run's control as well as raising it."""
+    global _interruptible_control
+    if _is_default_interrupt_handler():
+        signal.signal(signal.SIGINT, _record_interrupt)
+        _interruptible_control = control
+    try:
+        yield
+    finally:
+        if _interruptible_control is control:
+            _interruptible_control = None
+        _restore_interrupt_handler()
 
 
 @contextmanager
@@ -166,11 +205,7 @@ def deferred_interrupt() -> Generator[threading.Event]:
         yield _pending_interrupt
         return
     interrupted = threading.Event()
-    # Only the default handler raises `KeyboardInterrupt`; custom and ignored handlers are left alone.
-    if is_main_thread and signal.getsignal(signal.SIGINT) in (
-        signal.default_int_handler,
-        _record_interrupt,
-    ):
+    if _is_default_interrupt_handler():
         signal.signal(signal.SIGINT, _record_interrupt)
         _pending_interrupt = interrupted
     try:
@@ -178,12 +213,7 @@ def deferred_interrupt() -> Generator[threading.Event]:
     finally:
         if _pending_interrupt is interrupted:
             _pending_interrupt = None
-        # A stream closed from another thread leaves the handler in place, where it acts as the default one
-        if (
-            threading.current_thread() is threading.main_thread()
-            and signal.getsignal(signal.SIGINT) is _record_interrupt
-        ):
-            signal.signal(signal.SIGINT, signal.default_int_handler)
+        _restore_interrupt_handler()
 
 
 def relay_events(event_queue: queue.Queue[T], threads: Sequence[threading.Thread], *, timeout: float) -> Generator[T]:

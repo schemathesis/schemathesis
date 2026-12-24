@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 
     from schemathesis.core.transport import Response
     from schemathesis.engine.context import EngineContext
+    from schemathesis.engine.control import ExecutionControl
     from schemathesis.engine.events import EventGenerator
     from schemathesis.generation.case import Case
     from schemathesis.generation.feedback import FeedbackSources
@@ -81,6 +82,7 @@ def _preflight_operations(
     feedback_by_label: dict[str, FeedbackSources],
     generation_modes_by_label: dict[str, list],
     event_queue: queue.Queue[events.EngineEvent],
+    control: ExecutionControl,
 ) -> tuple[list[APIOperation], dict[str, list]]:
     """Return active operations and only the generation modes that can produce cases."""
     from hypothesis.errors import Unsatisfiable
@@ -88,6 +90,7 @@ def _preflight_operations(
     active_operations = []
     active_generation_modes_by_label = {}
     for operation in operations:
+        control.raise_dropped_interrupt()
         last_exc: Exception | None = None
         skip_reason: str | None = None
         viable_modes = []
@@ -246,6 +249,7 @@ def _run_forever(
         feedback_by_label=feedback_by_label,
         generation_modes_by_label=generation_modes_by_label,
         event_queue=event_queue,
+        control=ctx.control,
     )
     plan = build_fuzz_plan(ctx, operations=active_operations)
     scenario_started = threading.Event()
@@ -269,6 +273,7 @@ def _run_forever(
         if active_operations
     ]
     try:
+        ctx.control.raise_dropped_interrupt()
         # Ctrl-C while workers start must stop them as well as one during the relay
         with deferred_interrupt():
             for thread in threads:

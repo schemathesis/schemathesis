@@ -31,8 +31,8 @@ from schemathesis.generation import GenerationMode
 from schemathesis.specs.openapi.stateful._link_chooser import collect_link_candidates
 from test.apps.catalog.openapi import basic
 from test.apps.fragments import handlers
-from test.apps.fragments.schemas import linked_users
-from test.utils import run_given
+from test.apps.fragments.schemas import linked_users, success
+from test.utils import interrupt_during_finalization, run_given
 
 
 def _make_flaky_repro_schema(ctx):
@@ -936,6 +936,30 @@ def test_fuzz_interrupted_by_keyboard_interrupt(ctx):
     assert isinstance(interrupted, events.Interrupted)
     for _ in stream:
         pass
+
+
+# Python drops exceptions raised in `__del__` and in garbage collection callbacks.
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
+@pytest.mark.parametrize("paths", [success(), linked_users()], ids=["last-operation", "first-operation"])
+def test_fuzz_stops_on_ctrl_c_dropped_while_preparing(ctx, paths):
+    schema = ctx.openapi.load_app_schema(ctx.openapi.make_flask_app(paths))
+    prepared = set()
+
+    @schema.hook
+    def before_generate_case(context, strategy):
+        prepared.add(context.operation.label)
+        interrupt_during_finalization()
+        return strategy
+
+    collected = _fuzz_events(schema, FuzzConfig(max_time=5))
+    assert [type(event) for event in collected[-3:]] == [
+        events.Interrupted,
+        events.PhaseFinished,
+        events.EngineFinished,
+    ]
+    assert collected[-1].stop_reason == StopReason.INTERRUPTED
+    assert _finished_scenarios(collected) == []
+    assert len(prepared) == 1
 
 
 # Ctrl-C lands while the first scenario is reported; its results and those of the other worker are not read yet.
