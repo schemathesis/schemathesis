@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import lru_cache
 from typing import TYPE_CHECKING, Final
 
 from schemathesis.core.cache import MISSING, BoundedCache
@@ -20,6 +21,7 @@ canonical_form_cache: Final[BoundedCache] = BoundedCache(maxsize=512)
 _first_param_cache: Final[BoundedCache] = BoundedCache(maxsize=1024)
 
 
+@lru_cache(maxsize=1)
 def uniform_randoms() -> SearchStrategy[Random]:
     """`Random` instances whose draws follow the distribution they name, for probability gates and weighted picks."""
     from hypothesis import strategies as st
