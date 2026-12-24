@@ -124,6 +124,7 @@
 - Sporadic `KeyError` runtime errors with multiple workers on free-threaded Python.
 - Traceback or misleading output for baseline, WFC auth and `st replay` paths in inaccessible directories.
 - `low_valid_rate` warning advising examples or a dictionary, which have no effect on gRPC requests.
+- Repeated logins and unrecovered `401` responses after an auth token expires during a run.
 - `Failed to load configuration file from None` shown for an unreadable `schemathesis.toml` in the current directory.
 - Missing `running without cache` message for unreadable cache directories on Python 3.14+.
 - `st replay` marking failures as fixed after sign-in redirects or undocumented responses.

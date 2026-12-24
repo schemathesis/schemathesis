@@ -58,7 +58,7 @@ if TYPE_CHECKING:
     from requests.structures import CaseInsensitiveDict
     from werkzeug.test import TestResponse
 
-    from schemathesis.auths import AuthStorage
+    from schemathesis.auths import AuthStorage, CacheEntry
     from schemathesis.engine.recorder import ScenarioRecorder
     from schemathesis.generation import GenerationMode
     from schemathesis.schemas import APIOperation
@@ -109,6 +109,8 @@ class Case(Generic[OperationT]):
     _has_explicit_auth: bool
     # Auth passed to the strategy that generated this case; `reapply_auth()` prefers it over global sources.
     _auth_storage: AuthStorage | None
+    # Cache entries this case's credentials came from, so a rejected request expires these and not newer ones.
+    _cached_credentials: tuple[CacheEntry, ...]
     # WFC auth entry this case ran under, when several are in play.
     _auth_identity: str | None
     # Base URL the latest `call` sent this case to; `None` means the operation's own.
@@ -134,6 +136,7 @@ class Case(Generic[OperationT]):
         "_auth",
         "_has_explicit_auth",
         "_auth_storage",
+        "_cached_credentials",
         "_auth_identity",
         "_base_url",
         "_generated_credentials",
@@ -175,6 +178,7 @@ class Case(Generic[OperationT]):
         object.__setattr__(self, "_auth", _auth)
         object.__setattr__(self, "_has_explicit_auth", _has_explicit_auth)
         object.__setattr__(self, "_auth_storage", None)
+        object.__setattr__(self, "_cached_credentials", ())
         object.__setattr__(self, "_auth_identity", None)
         object.__setattr__(self, "_base_url", None)
         object.__setattr__(self, "_generated_credentials", [])
@@ -424,6 +428,7 @@ class Case(Generic[OperationT]):
             derived._auth = self._auth
             derived._has_explicit_auth = self._has_explicit_auth
             derived._auth_storage = self._auth_storage
+            derived._cached_credentials = self._cached_credentials
             derived._auth_identity = self._auth_identity
         return derived
 

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import time
+from collections import Counter
 from xml.etree import ElementTree
 
 import pytest
@@ -1121,6 +1123,56 @@ def test_expired_token_is_refreshed_for_a_multi_user_document(cli, ctx, tmp_path
     assert len(protected) > 1, f"need repeat requests to outlive the token, got {len(protected)}"
     assert len(logins) > 1, f"token never refreshed: {logins}"
     assert set(logins) == {"one"}, f"escalated away from a refreshable identity: {logins}"
+
+
+def test_expired_token_is_refreshed_after_another_user_was_refused(cli, ctx, tmp_path):
+    responses = {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}}
+    app = ctx.openapi.make_flask_app(
+        {
+            # Its 403 shows that the accounts exist, so later refusals are final.
+            "/first": {"get": {"responses": {**responses, "403": {"description": "Forbidden"}}}},
+            "/second/{id}": {
+                "get": {
+                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "responses": responses,
+                }
+            },
+        }
+    )
+    issued = itertools.count(1)
+    uses = Counter()
+    second = []
+
+    @app.route("/api/login", methods=["POST"])
+    def login():
+        return jsonify({"access_token": f"{request.json['user']}-{next(issued)}"})
+
+    def accepts(token):
+        uses[token] += 1
+        return token.startswith("two") and uses[token] <= 3
+
+    @app.route("/first")
+    def first():
+        token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        if token.startswith("one"):
+            return jsonify({}), 403
+        return jsonify({}), 200 if accepts(token) else 401
+
+    @app.route("/second/<value>")
+    def get_second(value):
+        token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        status = 200 if accepts(token) else 401
+        second.append((token.partition("-")[0], status))
+        return jsonify({}), status
+
+    auth = _write(tmp_path, EXPIRING_AUTH)
+    cli.run_openapi_app(app, "--max-examples=10", f"--auth-wfc={auth}", "--phases=fuzzing", "--mode=positive")
+
+    assert ("one", 401) in second
+    accepted = [status for user, status in second if user == "two"]
+    # Three requests per token, then one refusal and a login.
+    assert accepted.count(200) > 3, f"token never refreshed: {second}"
+    assert (401, 401) not in itertools.pairwise(accepted)
 
 
 def test_escalation_walks_the_chain_on_401(cli, ctx, tmp_path):

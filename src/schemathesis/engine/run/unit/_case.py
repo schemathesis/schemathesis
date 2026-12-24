@@ -243,7 +243,7 @@ def _call_with_reauth(
     transport_kwargs: TransportKwargs,
     pending_events: list[events.EngineEvent],
 ) -> tuple[list[Response], Response]:
-    """Call the server, retrying on rate limits and replaying once after expired auth."""
+    """Call the server, retrying on rate limits and replaying after expired auth."""
     try:
         return send_tracked(ctx, case, transport_kwargs=transport_kwargs, emit=pending_events.append)
     except TRANSPORT_ERRORS as error:

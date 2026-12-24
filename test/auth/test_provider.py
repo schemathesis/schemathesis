@@ -57,15 +57,16 @@ def test_cache(auth_provider_class, token, case_factory):
     def timer():
         return current_time
 
-    context = AuthContext(operation=case_factory().operation, app=None)
+    case = case_factory()
+    context = AuthContext(operation=case.operation, app=None)
     provider = CachingAuthProvider(auth_provider_class(), timer=timer)
-    assert provider.get(None, context) == token
-    assert provider.get(None, context) == token
+    assert provider.get(case, context) == token
+    assert provider.get(case, context) == token
     assert provider.provider.get_calls == 1
     current_time += provider.refresh_interval
-    assert provider.get(None, context) == token
+    assert provider.get(case, context) == token
     assert provider.provider.get_calls == 2
-    assert provider.get(None, context) == token
+    assert provider.get(case, context) == token
     assert provider.provider.get_calls == 2
 
 

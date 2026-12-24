@@ -97,7 +97,7 @@ def send_tracked(
 ) -> tuple[list[Response], Response]:
     """Send a request the outage tracker remembers, waiting out rate limits when configured.
 
-    Expired auth is replayed once; `after_response` sees every attempt that got a response, each retried 429 included.
+    Expired auth is replayed; `after_response` sees every attempt that got a response, each retried 429 included.
     A request still waiting when the time budget runs out raises `BudgetExpired`.
     """
     call = send or (lambda kwargs: case.call(**kwargs))

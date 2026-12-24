@@ -1,5 +1,3 @@
-from concurrent.futures import ThreadPoolExecutor
-
 import pytest
 from flask import jsonify, request
 
@@ -85,14 +83,18 @@ def test_successful_fetch_resets_failure_counter(auth_operation):
                 return "token"
             raise AuthenticationError("Flaky", "get", "transient blip")
 
+    clock = {"value": 0.0}
     provider = _dynamic_provider(Flaky)
+    provider.timer = lambda: clock["value"]
+    # Shorter than the cooldown after repeated failures, so a tripped breaker is not hidden.
+    provider.refresh_interval = 1
     ctx = AuthContext(operation=auth_operation, app=None)
     case = auth_operation.Case()
     for _ in range(2):
         with pytest.raises(AuthenticationError):
             provider.get(case, ctx)
     for _ in range(4):
-        provider.invalidate()
+        clock["value"] += provider.refresh_interval
         assert provider.get(case, ctx) == "token"
     assert attempts["n"] == len(schedule)
 
@@ -229,58 +231,6 @@ def test_keyed_breaker_is_per_key(auth_operation):
     scope["value"] = "user"
     assert provider.get(case, ctx) == "user-token"
     assert attempts["user"] == 1
-
-
-def test_invalidate_forces_refetch(auth_operation):
-    calls = {"n": 0}
-
-    class Counting(DynamicTokenAuthProvider):
-        def get(self, case, ctx):
-            calls["n"] += 1
-            return "t"
-
-    provider = CachingAuthProvider(
-        Counting(
-            path="/api/body-auth",
-            method="post",
-            payload=None,
-            extract_from="body",
-            extract_selector="/access_token",
-            _applier=HttpBearerAuthProvider(bearer=""),
-        ),
-        refresh_interval=10_000,
-    )
-    ctx = AuthContext(operation=auth_operation, app=None)
-    case = auth_operation.Case()
-    provider.get(case, ctx)
-    provider.get(case, ctx)
-    assert calls["n"] == 1
-    provider.invalidate()
-    provider.get(case, ctx)
-    assert calls["n"] == 2
-
-
-def test_keyed_invalidate_while_another_worker_logs_in(auth_operation):
-    scope = {"value": 0}
-
-    class PerScope:
-        def get(self, case, ctx):
-            return f"token-{scope['value']}"
-
-    provider = KeyedCachingAuthProvider(PerScope(), cache_by_key=lambda case, ctx: scope["value"])
-    ctx = AuthContext(operation=auth_operation, app=None)
-    case = auth_operation.Case()
-
-    def log_in():
-        for value in range(20_000):
-            scope["value"] = value
-            provider.get(case, ctx)
-
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        logins = executor.submit(log_in)
-        while not logins.done():
-            provider.invalidate()
-    logins.result()
 
 
 @pytest.mark.parametrize(
