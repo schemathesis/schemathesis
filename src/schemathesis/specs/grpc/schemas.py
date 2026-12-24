@@ -41,11 +41,10 @@ from schemathesis.core.failures import AuthScenario, IgnoredAuth, ServerError
 from schemathesis.core.output.sanitization import sanitize_value, sanitized_copy
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.result import Ok, Result
-from schemathesis.core.schema_analysis import SchemaWarning
+from schemathesis.core.schema_analysis import SchemaWarning, UnsupportedFieldWarning
 from schemathesis.core.statistic import ApiStatistic, StatefulInference
 from schemathesis.core.transforms import UNRESOLVABLE
 from schemathesis.core.transport import CallOutcome, Response, StatusClass
-from schemathesis.core.warnings import SchemathesisWarning
 from schemathesis.filters import FilterUsage, OperationContext
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.body_cases import body_cases
@@ -455,7 +454,7 @@ class GrpcSchema(BaseSchema):
     @override
     def _measure_statistic(self) -> ApiStatistic:
         statistic = ApiStatistic()
-        usage = FilterUsage(self.filter_set) if not self.filter_set.is_empty() else None
+        usage = FilterUsage(self.filter_set)
         streaming_selected = False
         for service in self.services.values():
             for method in service.methods:
@@ -467,10 +466,8 @@ class GrpcSchema(BaseSchema):
                     else:
                         streaming_selected = True
                 # A filter naming a streaming method matched something, even though it is not tested.
-                if usage is not None:
-                    usage.record(OperationContext(operation=operation))
-        if usage is not None:
-            statistic.unmatched_filters = usage.results()
+                usage.record(OperationContext(operation=operation))
+        statistic.unmatched_filters = usage.results()
         if streaming_selected and statistic.operations.selected == 0:
             statistic.unsupported_selection = "Only streaming methods are selected; streaming is not supported"
         return statistic
@@ -478,7 +475,9 @@ class GrpcSchema(BaseSchema):
     @override
     def iter_schema_warnings(self) -> list[SchemaWarning]:
         return [
-            UnsupportedFieldWarning(operation_label=operation.label, field=name)
+            UnsupportedFieldWarning(
+                operation_label=operation.label, field=name, reason="`google.protobuf.Any` is not generated"
+            )
             for operation in self._iter_operations()
             for name in message_schema(operation.definition.raw.input_type).any_fields
         ]
@@ -638,22 +637,6 @@ class GrpcSchema(BaseSchema):
     @override
     def create_extra_data_source(self) -> None:
         return None
-
-
-@dataclass(slots=True)
-class UnsupportedFieldWarning(SchemaWarning):
-    """A request field Schemathesis leaves out of every generated message."""
-
-    operation_label: str | None
-    field: str
-
-    @property
-    def kind(self) -> SchemathesisWarning:
-        return SchemathesisWarning.UNSUPPORTED_FIELD
-
-    @property
-    def message(self) -> str:
-        return f"`{self.field}` - `google.protobuf.Any` is not generated"
 
 
 def request_payload(case: Case) -> bytes:

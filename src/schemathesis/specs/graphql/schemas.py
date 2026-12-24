@@ -298,7 +298,7 @@ class GraphQLSchema(BaseSchema):
             definition=OperationDefinition(raw={}),
         )
 
-        usage = FilterUsage(self.filter_set) if not self.filter_set.is_empty() else None
+        usage = FilterUsage(self.filter_set)
         for type_name, root_type in (("queryType", RootType.QUERY), ("mutationType", RootType.MUTATION)):
             type_def = raw_schema.get(type_name)
             if type_def is not None:
@@ -312,10 +312,8 @@ class GraphQLSchema(BaseSchema):
                             statistic.operations.total += 1
                             if not self._should_skip(dummy_operation):
                                 statistic.operations.selected += 1
-                            if usage is not None:
-                                usage.record(OperationContext(operation=dummy_operation))
-        if usage is not None:
-            statistic.unmatched_filters = usage.results()
+                            usage.record(OperationContext(operation=dummy_operation))
+        statistic.unmatched_filters = usage.results()
         return statistic
 
     @override
