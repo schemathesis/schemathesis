@@ -53,6 +53,7 @@ from schemathesis.transport.serialization import contains_binary
 
 if TYPE_CHECKING:
     from schemathesis.config import GenerationConfig, ProjectConfig
+    from schemathesis.core.mutations import MutationMetadata
     from schemathesis.schemas import APIOperation
 
 # An entry index, the entry's value converted to the target's type, and whether it matches the target's schema.
@@ -462,6 +463,19 @@ def _as_sent(value: EntryValue, location: ParameterLocation) -> EntryValue:
     return value
 
 
+def _with_entries(
+    existing: GeneratedValue, value: JsonValue, meta: MutationMetadata | None, new_draws: list[DictionaryDraw]
+) -> GeneratedValue:
+    """`existing` holding `value`, which `new_draws` filled with dictionary entries."""
+    return replace(
+        existing,
+        value=value,
+        meta=meta,
+        dictionary_draws=(*existing.dictionary_draws, *new_draws),
+        constants_draws=prune_overwritten_constants(existing.constants_draws, value),
+    )
+
+
 def build_dictionary_overlay_strategy(
     inner: st.SearchStrategy,
     *,
@@ -551,13 +565,7 @@ def build_dictionary_overlay_strategy(
             overwritten = {draw_.parameter_name for draw_ in new_draws}
             meta = meta.without(lambda mutation: mutation.parameter is not None and mutation.parameter in overwritten)
 
-        return replace(
-            existing,
-            value=new_value,
-            meta=meta,
-            dictionary_draws=(*existing.dictionary_draws, *new_draws),
-            constants_draws=prune_overwritten_constants(existing.constants_draws, new_value),
-        )
+        return _with_entries(existing, new_value, meta, new_draws)
 
     return overlay()
 
@@ -840,13 +848,7 @@ def build_body_dictionary_overlay_strategy(
                 lambda mutation: any(path_matches_pattern(mutation.path, pattern) for pattern in overwritten_segments)
             )
 
-        return replace(
-            existing,
-            value=value,
-            meta=meta,
-            dictionary_draws=(*existing.dictionary_draws, *new_draws),
-            constants_draws=prune_overwritten_constants(existing.constants_draws, value),
-        )
+        return _with_entries(existing, value, meta, new_draws)
 
     return overlay()
 

@@ -12,6 +12,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     number_limit,
     observe_at,
     parse_number,
+    size_range_from_match,
     split_field_path,
 )
 from schemathesis.core.error_feedback.store import (
@@ -22,7 +23,6 @@ from schemathesis.core.error_feedback.store import (
     ObservationKind,
     ObservationPayload,
     PatternPayload,
-    SizeBoundPayload,
     TypeMismatchPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
@@ -137,12 +137,7 @@ def _classify(message: str) -> tuple[tuple[ObservationKind, ObservationPayload],
         return ((ObservationKind.MUST_NOT_BE_BLANK, None),)
     size_match = _SIZE_BOUND.search(message)
     if size_match:
-        return (
-            (
-                ObservationKind.SIZE_BOUND,
-                SizeBoundPayload(min=int(size_match.group(1)), max=int(size_match.group(2))),
-            ),
-        )
+        return (size_range_from_match(size_match),)
     range_match = _RANGE_BOUND.search(message)
     if range_match:
         return inclusive_range(parse_number(range_match.group(1)), parse_number(range_match.group(2)))

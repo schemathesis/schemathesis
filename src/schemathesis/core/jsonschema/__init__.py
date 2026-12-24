@@ -388,6 +388,12 @@ def property_schemas(schema: JsonSchema) -> dict[str, JsonSchema]:
     return {name: schema_with_bundle(subschema, schema) for name, subschema in properties.items()}
 
 
+def require_property(schema: JsonSchemaObject, name: str) -> None:
+    required = schema.setdefault("required", [])
+    if name not in required:
+        required.append(name)
+
+
 def maybe_resolve_bundled(schema: dict[str, Any]) -> dict[str, Any]:
     """Follow `$ref` into a sibling `x-bundled` map; return `schema` as-is when not a bundled-ref node."""
     return resolve_bundled_ref(schema, schema.get(BUNDLE_STORAGE_KEY))

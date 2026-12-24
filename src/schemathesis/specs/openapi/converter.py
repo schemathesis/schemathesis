@@ -638,7 +638,7 @@ def _upgrade_legacy_exclusive_bounds(schema: dict[str, Any]) -> None:
             continue
 
         bound = schema.get(bound_key)
-        if isinstance(bound, bool) or not isinstance(bound, (int, float)):
+        if not is_numeric_bound(bound):
             # `exclusive* = true` without a numeric bound can't be represented in modern drafts.
             schema.pop(exclusive_key, None)
             continue

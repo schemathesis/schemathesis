@@ -24,6 +24,7 @@ from schemathesis.core.error_feedback.store import (
     PatternPayload,
     TypeMismatchPayload,
 )
+from schemathesis.core.jsonschema.numeric import is_numeric_bound
 from schemathesis.core.parameters import ParameterLocation
 
 if TYPE_CHECKING:
@@ -101,7 +102,7 @@ def _bound_classifier(value_key: str, direction: BoundDirection) -> CodeHandler:
 
     def handler(issue: dict) -> tuple[ClassificationResult, ...]:
         bound = issue.get(value_key)
-        if not isinstance(bound, (int, float)) or isinstance(bound, bool):
+        if not is_numeric_bound(bound):
             return ()
         # zod 3 names the checked type `type`, zod 4 names it `origin`.
         type_name = issue.get("type", issue.get("origin"))

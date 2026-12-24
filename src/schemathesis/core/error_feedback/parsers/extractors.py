@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING
 
 from schemathesis.core.error_feedback.store import (
@@ -116,11 +116,32 @@ def iter_texts(
                     yield from (value for key in item_keys if isinstance(value := item.get(key), str))
 
 
+def match_message(
+    handlers: Iterable[tuple[re.Pattern[str], Callable[[re.Match[str]], ClassificationResult | None]]], message: str
+) -> ClassificationResult | None:
+    """The result for the first pattern that matches `message`."""
+    for pattern, handler in handlers:
+        match = pattern.match(message)
+        if match is not None:
+            return handler(match)
+    return None
+
+
 def size_limit(limit: int, direction: BoundDirection) -> ClassificationResult:
     """One side of a size bound."""
     if direction is BoundDirection.MIN:
         return ObservationKind.SIZE_BOUND, SizeBoundPayload(min=limit, max=None)
     return ObservationKind.SIZE_BOUND, SizeBoundPayload(min=None, max=limit)
+
+
+def size_range(low: int, high: int) -> ClassificationResult:
+    """Both sides of a size bound."""
+    return ObservationKind.SIZE_BOUND, SizeBoundPayload(min=low, max=high)
+
+
+def size_range_from_match(match: re.Match[str]) -> ClassificationResult:
+    """Size bounds captured in match groups 1 and 2."""
+    return size_range(int(match.group(1)), int(match.group(2)))
 
 
 def number_limit(bound: float, direction: BoundDirection, *, exclusive: bool) -> ClassificationResult:
@@ -142,7 +163,7 @@ def size_bound_exact() -> RegexHandler:
 
     def handler(match: re.Match[str]) -> ClassificationResult:
         value = int(match.group(1))
-        return ObservationKind.SIZE_BOUND, SizeBoundPayload(min=value, max=value)
+        return size_range(value, value)
 
     return handler
 

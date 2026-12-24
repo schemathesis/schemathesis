@@ -6,7 +6,7 @@ import sys
 import uuid
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.failures import Failure
@@ -186,6 +186,12 @@ def _sanitize_parameters(
         containers[query] = sanitize_query(containers[query], config=config)
 
 
+def _write_line(stream: IO[str], data: dict[str, Any]) -> None:
+    stream.write(json.dumps(data, separators=(",", ":")))
+    stream.write("\n")
+    stream.flush()
+
+
 class NdjsonWriter(StreamWriter):
     """Write engine events to NDJSON (newline-delimited JSON) format."""
 
@@ -203,9 +209,7 @@ class NdjsonWriter(StreamWriter):
                 "seed": seed,
             }
         }
-        stream.write(json.dumps(data, separators=(",", ":")))
-        stream.write("\n")
-        stream.flush()
+        _write_line(stream, data)
 
     def write_event(self, event: events.EngineEvent) -> None:
         """Serialize and write one engine event as a NDJSON line."""
@@ -216,9 +220,7 @@ class NdjsonWriter(StreamWriter):
             return
         event_name = type(event).__name__
         data = {event_name: serialize(event, sanitization=self._sanitization)}
-        stream.write(json.dumps(data, separators=(",", ":")))
-        stream.write("\n")
-        stream.flush()
+        _write_line(stream, data)
 
     def _write_scenario_finished(self, event: events.ScenarioFinished) -> None:
         # Only `ScenarioFinished` grows with case count; streaming its recorder bounds memory by the largest case.

@@ -11,7 +11,7 @@ from schemathesis.config._auth import AuthConfig
 from schemathesis.config._checks import ChecksConfig
 from schemathesis.config._dictionaries import DictionaryDefinition
 from schemathesis.config._diff_base import DiffBase
-from schemathesis.config._env import resolve
+from schemathesis.config._env import resolve, resolve_headers
 from schemathesis.config._error import ConfigError
 from schemathesis.config._generation import GenerationConfig
 from schemathesis.config._parameters import load_parameters
@@ -385,9 +385,7 @@ class OperationConfig(DiffBase):
         return cls(
             filter_set=filter_set,
             enabled=data.get("enabled", True),
-            headers={resolve(key): resolve(value) for key, value in data.get("headers", {}).items()}
-            if "headers" in data
-            else None,
+            headers=resolve_headers(data),
             proxy=resolve(data.get("proxy")),
             continue_on_failure=data.get("continue-on-failure", None),
             tls_verify=resolve(data.get("tls-verify")),

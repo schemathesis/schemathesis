@@ -88,7 +88,7 @@ from schemathesis.core.jsonschema.types import (
     to_json_type_name,
 )
 from schemathesis.core.parameters import EXTRA_PROPERTY_LOCATIONS, HEADER_LOCATIONS, ParameterLocation
-from schemathesis.core.transforms import deepclone, jsonify_python_specific_types
+from schemathesis.core.transforms import deepclone, encode_pointer, jsonify_python_specific_types
 from schemathesis.core.validation import contains_unicode_surrogate_pair, has_invalid_characters, is_latin_1_encodable
 from schemathesis.generation import GenerationMode
 from schemathesis.generation._cache import schema_cache_key
@@ -806,7 +806,7 @@ class CoverageContext:
         if len(elements) < length:
             raise Unsatisfiable
         # A shared element would let one caller's edit show up in another array.
-        return [deepclone(element) if isinstance(element, (dict, list)) else element for element in elements[:length]]
+        return [_unshared(element) for element in elements[:length]]
 
     def _draw_distinct(self, batch: st.SearchStrategy[list[JsonValue]], length: int) -> list[JsonValue]:
         """Up to this many distinct elements from batches of draws; fewer when the domain runs out."""
@@ -853,7 +853,7 @@ class CoverageContext:
             if name in result or name in declared:
                 continue
             # A shared value would let one caller's edit show up under every other name.
-            result[name] = deepclone(filler) if isinstance(filler, (dict, list)) else filler
+            result[name] = _unshared(filler)
         return result
 
     def _long_string_matching(self, schema: JsonSchemaObject, length: int) -> str:
@@ -905,7 +905,7 @@ class CoverageContext:
             if cached is UNSATISFIABLE_RESULT:
                 raise Unsatisfiable
             if cached is not MISSING:
-                return deepclone(cached) if isinstance(cached, (dict, list)) else cached
+                return _unshared(cached)
         try:
             value = self._generate_from_schema_inner(schema)
         except Unsatisfiable:
@@ -915,7 +915,7 @@ class CoverageContext:
         if isinstance(value, list) and isinstance(schema, dict) and _honors_contains(schema):
             value = _ensure_contains_bounds(self, value, schema)
         if cache_key is not None:
-            self.session.values[cache_key] = deepclone(value) if isinstance(value, (dict, list)) else value
+            self.session.values[cache_key] = _unshared(value)
         return value
 
     def _generate_from_schema_inner(self, schema: JsonSchemaObject) -> Any:
@@ -1066,8 +1066,7 @@ class CoverageContext:
     def _try_enum(self, schema: JsonSchemaObject) -> Any:
         if "enum" not in schema:
             return NOT_SET
-        is_valid_value = _validity_check(schema, self)
-        enum_values = [v for v in schema["enum"] if is_valid_value is None or is_valid_value(v)]
+        enum_values = _valid_enum_values(schema, self)
         if not enum_values:
             raise Unsatisfiable
         return cached_draw(self.session, st.sampled_from(enum_values))
@@ -1174,8 +1173,7 @@ class CoverageContext:
         items = schema["items"]
         min_items = schema.get("minItems", 0)
         if "enum" in items:
-            is_valid_value = _validity_check(items, self)
-            enum_values = [v for v in items["enum"] if is_valid_value is None or is_valid_value(v)]
+            enum_values = _valid_enum_values(items, self)
             if not enum_values:
                 # Nothing matches, so only an empty array can conform.
                 if min_items:
@@ -1402,11 +1400,20 @@ def _to_hashable_key(value: T, _encode: Callable = _encode) -> tuple[type, str |
     return type(value), value
 
 
+def _unshared(value: Any) -> Any:
+    """A copy of a container; other values cannot be edited in place."""
+    return deepclone(value) if isinstance(value, (dict, list)) else value
+
+
 def _canonical_json(value: object) -> str | None:
     try:
         return jsonschema_rs.canonical.json.to_string(value)
     except (TypeError, ValueError):
         return None
+
+
+def _canonical_json_of(generated: GeneratedValue) -> str | None:
+    return generated.canonical if generated.canonical is not None else _canonical_json(generated.value)
 
 
 def _key_from_canonical(value: object, canonical: str | None) -> tuple:
@@ -2065,7 +2072,7 @@ def _exclusive_positive(ctx: CoverageContext, schema: JsonSchemaObject) -> Gener
         ctx.session.values[cache_key] = value
     if value is not UNSATISFIABLE_RESULT:
         yield PositiveValue(
-            deepclone(value) if isinstance(value, (dict, list)) else value,
+            _unshared(value),
             scenario=CoverageScenario.DEFAULT_POSITIVE_TEST,
             description="Valid value",
         )
@@ -2385,13 +2392,10 @@ def _negative_min_length(
             )
     else:
         try:
-            min_length = max_length = value - 1
-            new_schema = {**schema, "minLength": min_length, "maxLength": max_length}
-            new_schema.pop("enum", None)
-            new_schema.pop("const", None)
-            new_schema["type"] = "string"
+            length = value - 1
+            new_schema = _with_exact_length(schema, length)
             if "pattern" in new_schema and ctx.update_pattern is not None:
-                new_schema["pattern"] = ctx.update_pattern(schema["pattern"], min_length, max_length)
+                new_schema["pattern"] = ctx.update_pattern(schema["pattern"], length, length)
             try:
                 value = ctx.generate_from_schema(new_schema)
             except Unsatisfiable:
@@ -2400,7 +2404,7 @@ def _negative_min_length(
                 if "pattern" in fallback:
                     del fallback["minLength"]
                     del fallback["maxLength"]
-                    value = ctx.generate_from_schema(fallback)[:max_length]
+                    value = ctx.generate_from_schema(fallback)[:length]
                 elif fallback != new_schema:
                     value = ctx.generate_from_schema(fallback)
                 else:
@@ -2429,11 +2433,7 @@ def _negative_max_length(
             # Bypass Hypothesis, whose buffer cannot hold strings this long; any character breaks the bound.
             new_value = "a" * target_length
         else:
-            min_length = max_length = target_length
-            new_schema = {**schema, "minLength": min_length, "maxLength": max_length}
-            new_schema.pop("enum", None)
-            new_schema.pop("const", None)
-            new_schema["type"] = "string"
+            new_schema = _with_exact_length(schema, target_length)
             new_value = _generate_oversized_string(ctx, new_schema, target_length)
             if new_value is not None:
                 new_value = _not_read_as_valid(ctx, schema, new_schema, new_value)
@@ -2704,6 +2704,21 @@ def _allows_every_type(schema: JsonSchemaObject) -> bool:
         and not _implies_object_type(schema)
         and not _implies_array_type(schema)
     )
+
+
+def _valid_enum_values(schema: JsonSchemaObject, ctx: CoverageContext) -> list[Any]:
+    """The `enum` members that match the other keywords of `schema`."""
+    is_valid_value = _validity_check(schema, ctx)
+    return [value for value in schema["enum"] if is_valid_value is None or is_valid_value(value)]
+
+
+def _with_exact_length(schema: JsonSchemaObject, length: int) -> JsonSchemaObject:
+    """`schema` for strings of `length`, free of the values it lists."""
+    updated = {**schema, "minLength": length, "maxLength": length}
+    updated.pop("enum", None)
+    updated.pop("const", None)
+    updated["type"] = "string"
+    return updated
 
 
 def cover_schema_iter(
@@ -3070,7 +3085,7 @@ def _collect_anchors(schema: Any, pointer: str, anchors: dict[str, str]) -> None
         if isinstance(name, str):
             anchors.setdefault(f"#{name}", pointer)
         for key, value in schema.items():
-            _collect_anchors(value, f"{pointer}/{key.replace('~', '~0').replace('/', '~1')}", anchors)
+            _collect_anchors(value, f"{pointer}/{encode_pointer(key)}", anchors)
     elif isinstance(schema, list):
         for idx, item in enumerate(schema):
             _collect_anchors(item, f"{pointer}/{idx}", anchors)
@@ -3689,8 +3704,7 @@ def _positive_array(
     ):
         length = min_items or 1
         item_schema = schema["items"]
-        is_valid_value = _validity_check(item_schema, ctx)
-        enum_values = [v for v in item_schema["enum"] if is_valid_value is None or is_valid_value(v)]
+        enum_values = _valid_enum_values(item_schema, ctx)
         if schema.get("uniqueItems") and length > 1:
             for i, variant in enumerate(enum_values):
                 others = [enum_values[j] for j in range(len(enum_values)) if j != i]
@@ -3723,7 +3737,7 @@ def _positive_array(
         prefix_parts = _canonical_json(prefix_values)
         for item in cover_schema_iter(ctx, sub_schema):
             candidate = [*prefix_values, item.value]
-            item_canonical = item.canonical if item.canonical is not None else _canonical_json(item.value)
+            item_canonical = _canonical_json_of(item)
             canonical = None
             if prefix_parts is not None and item_canonical is not None:
                 canonical = f"[{item_canonical}]" if prefix_parts == "[]" else f"{prefix_parts[:-1]},{item_canonical}]"
@@ -3859,16 +3873,13 @@ def _iter_positive_object(
         # Seed only present values; seeding `None` would drop real `null` cases for nullable optionals.
         if name in template:
             seen.insert(template[name])
-        for new in cover_schema_iter(ctx, sub_schema):
-            canonical = new.canonical if new.canonical is not None else _canonical_json(new.value)
-            key = new.deduplication_key or _key_from_canonical(new.value, canonical)
-            if seen.insert(new.value, key=key):
-                yield PositiveValue(
-                    {**template, name: new.value},
-                    scenario=_nested_scenario(new, CoverageScenario.VALID_OBJECT),
-                    description=f"Object with valid '{name}' value: {new.description}",
-                    canonical=object_json.with_entry(name, canonical),
-                )
+        for new, canonical in _iter_unseen(ctx, sub_schema, seen):
+            yield PositiveValue(
+                {**template, name: new.value},
+                scenario=_nested_scenario(new, CoverageScenario.VALID_OBJECT),
+                description=f"Object with valid '{name}' value: {new.description}",
+                canonical=object_json.with_entry(name, canonical),
+            )
         seen.clear()
     additional_properties = schema.get("additionalProperties")
     if isinstance(additional_properties, dict):
@@ -3878,16 +3889,24 @@ def _iter_positive_object(
         additional_key = _pick_property_name(schema, existing_keys, ctx)
         if additional_key is None:
             return
-        for new in cover_schema_iter(ctx, additional_properties):
-            canonical = new.canonical if new.canonical is not None else _canonical_json(new.value)
-            key = new.deduplication_key or _key_from_canonical(new.value, canonical)
-            if seen.insert(new.value, key=key):
-                yield PositiveValue(
-                    {**template, additional_key: new.value},
-                    scenario=CoverageScenario.OBJECT_ADDITIONAL_PROPERTY,
-                    description=f"Object with additional property: {new.description}",
-                    canonical=object_json.with_entry(additional_key, canonical),
-                )
+        for new, canonical in _iter_unseen(ctx, additional_properties, seen):
+            yield PositiveValue(
+                {**template, additional_key: new.value},
+                scenario=CoverageScenario.OBJECT_ADDITIONAL_PROPERTY,
+                description=f"Object with additional property: {new.description}",
+                canonical=object_json.with_entry(additional_key, canonical),
+            )
+
+
+def _iter_unseen(
+    ctx: CoverageContext, schema: JsonSchema, seen: HashSet
+) -> Iterator[tuple[GeneratedValue, str | None]]:
+    """Values for `schema` that `seen` lacks, with their canonical JSON."""
+    for generated in cover_schema_iter(ctx, schema):
+        canonical = _canonical_json_of(generated)
+        key = generated.deduplication_key or _key_from_canonical(generated.value, canonical)
+        if seen.insert(generated.value, key=key):
+            yield generated, canonical
 
 
 def select_combinations(optional: list[str]) -> Iterator[frozenset[str]]:

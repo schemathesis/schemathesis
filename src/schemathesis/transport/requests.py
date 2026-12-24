@@ -39,8 +39,8 @@ from schemathesis.transport.prepare import (
     prepare_cookies,
     prepare_headers,
     prepare_url,
-    replaces_body,
     scalars_as_json_text,
+    serialize_body,
     serialize_containers,
     serialize_cookies,
 )
@@ -216,13 +216,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
 
         url = prepare_url(case, base_url)
 
-        # Handle serialization. A body the caller passes replaces the generated one, so that one is not serialized:
-        # transports pick one of `data` and `json` when given both, which can drop the caller's body.
-        if serializer is not None and not replaces_body(kwargs):
-            context = SerializationContext(case=case)
-            extra = serializer(context, case.operation.schema.prepare_request_body(case))
-        else:
-            extra = {}
+        extra = serialize_body(case, serializer, kwargs)
 
         if case._auth is not None:
             extra["auth"] = case._auth

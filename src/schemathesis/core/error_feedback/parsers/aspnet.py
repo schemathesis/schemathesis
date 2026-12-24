@@ -10,6 +10,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     RegexHandler,
     inclusive_range,
     lowercase_first_letter,
+    match_message,
     messages_by_field,
     named_format,
     numeric_bound,
@@ -17,6 +18,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     parse_number,
     pattern_from_match,
     size_bound,
+    size_range_from_match,
     split_field_path,
 )
 from schemathesis.core.error_feedback.store import (
@@ -24,7 +26,6 @@ from schemathesis.core.error_feedback.store import (
     Observation,
     ObservationKind,
     ParameterPath,
-    SizeBoundPayload,
     TypeMismatchPayload,
 )
 
@@ -83,10 +84,6 @@ _STATIC_PATTERNS: tuple[tuple[re.Pattern[str], ClassificationResult], ...] = (
 )
 
 
-def _string_length_range(match: re.Match[str]) -> ClassificationResult:
-    return ObservationKind.SIZE_BOUND, SizeBoundPayload(min=int(match.group(1)), max=int(match.group(2)))
-
-
 _DOTNET_TYPES: dict[str, str] = {
     "Byte": "integer",
     "SByte": "integer",
@@ -107,7 +104,7 @@ _DOTNET_TYPES: dict[str, str] = {
 _DYNAMIC_PATTERNS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     (
         re.compile(r"^'.+?' must be between (\d+) and (\d+) characters\..*$"),
-        _string_length_range,
+        size_range_from_match,
     ),
     (
         re.compile(r"^The field .+? must be a string or array type with a minimum length of '(\d+)'\.$"),
@@ -119,7 +116,7 @@ _DYNAMIC_PATTERNS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     ),
     (
         re.compile(r"^The field .+? must be a string with a minimum length of (\d+) and a maximum length of (\d+)\.$"),
-        _string_length_range,
+        size_range_from_match,
     ),
     (
         re.compile(r"^The length of '.+?' must be at least (\d+) characters?\..*$"),
@@ -155,10 +152,9 @@ def _classify(message: str) -> tuple[ClassificationResult, ...]:
     for pattern, result in _STATIC_PATTERNS:
         if pattern.match(message):
             return (result,)
-    for pattern, handler in _DYNAMIC_PATTERNS:
-        match = pattern.match(message)
-        if match is not None:
-            return (handler(match),)
+    classification = match_message(_DYNAMIC_PATTERNS, message)
+    if classification is not None:
+        return (classification,)
     conversion = _JSON_CONVERSION.match(message)
     if conversion is not None:
         type_name = _DOTNET_TYPES.get(conversion.group(1))

@@ -305,9 +305,7 @@ def iter_resources_from_response(
         sub_search_schema: Mapping[str, Any] = unwrapped.schema
         sub_search_resolver = unwrapped.resolver
         if cardinality == Cardinality.MANY:
-            items = sub_search_schema.get("items")
-            if isinstance(items, dict):
-                sub_search_resolver, sub_search_schema = maybe_resolve_with_resolver(items, sub_search_resolver)
+            sub_search_resolver, sub_search_schema = _enter_items(sub_search_schema, sub_search_resolver)
         properties = sub_search_schema.get("properties")
         if isinstance(properties, dict):
             for property_name, subschema in properties.items():
@@ -406,6 +404,12 @@ def _envelope_identifier_pointer(envelope: Mapping[str, Any], resource_name: str
         if naming.normalize_for_matching(name) == identifier:
             return f"/{encode_pointer(name)}"
     return None
+
+
+def _enter_items(schema: Mapping[str, Any], resolver: Resolver) -> tuple[Resolver, Mapping[str, Any]]:
+    """The schema of the items of a list, or `schema` itself when it declares none."""
+    items = schema.get("items")
+    return maybe_resolve_with_resolver(items, resolver) if isinstance(items, dict) else (resolver, schema)
 
 
 def _is_referenced_array(schema: Mapping[str, Any], resolver: Resolver) -> bool:
@@ -799,9 +803,7 @@ def referenced_schema_names(response: OpenApiResponse, pointer: str) -> dict[str
             current_resolver, current = maybe_resolve_with_resolver(
                 subschema if isinstance(subschema, dict) else {}, entry_resolver
             )
-        items = current.get("items")
-        if isinstance(items, dict):
-            current_resolver, current = maybe_resolve_with_resolver(items, current_resolver)
+        current_resolver, current = _enter_items(current, current_resolver)
     except (RefResolutionError, InvalidSchema):
         # An object behind a broken reference refers to nothing
         return {}
@@ -826,10 +828,8 @@ def declared_field_values(response: OpenApiResponse, pointer: str, field: str) -
     # References up to the field were resolved when the output was extracted; the field's own are resolved below.
     for name in [*(decode_pointer(part) for part in pointer.split("/") if part), field]:
         current_resolver, current = maybe_resolve_with_resolver(current, current_resolver)
-        items = current.get("items")
         # A list's fields are those of its items.
-        if isinstance(items, dict):
-            current_resolver, current = maybe_resolve_with_resolver(items, current_resolver)
+        current_resolver, current = _enter_items(current, current_resolver)
         entry = _collect_properties(current, current_resolver).get(name)
         # A field declared without a schema (`true`) may hold anything.
         if entry is None or not isinstance(entry[1], dict):

@@ -7,6 +7,7 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
+    match_message,
     numeric_bound,
     observe,
     size_bound,
@@ -114,11 +115,7 @@ def _classify_detail(detail: str) -> ClassificationResult | None:
     for pattern, result in _STATIC_DETAILS:
         if pattern.match(detail):
             return result
-    for pattern, handler in _DYNAMIC_DETAILS:
-        match = pattern.match(detail)
-        if match is not None:
-            return handler(match)
-    return None
+    return match_message(_DYNAMIC_DETAILS, detail)
 
 
 def _classify(body: object) -> tuple[ParameterPath, ClassificationResult] | None:

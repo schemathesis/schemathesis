@@ -14,6 +14,7 @@ from schemathesis.config._dictionaries import (
     EntrySchema,
     EntryValue,
     ParameterDictionaryBinding,
+    is_entry_value,
 )
 
 if TYPE_CHECKING:
@@ -107,4 +108,4 @@ def _fixed_values(schema: JsonSchemaObject) -> list[EntryValue] | None:
         members = view.values
     else:
         return None
-    return [member for member in members if isinstance(member, (str, int, float)) and not isinstance(member, bool)]
+    return [member for member in members if is_entry_value(member)]

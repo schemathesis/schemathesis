@@ -17,6 +17,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     observe_at,
     required_handler,
     size_limit,
+    size_range,
     split_field_path,
 )
 from schemathesis.core.error_feedback.store import (
@@ -26,7 +27,6 @@ from schemathesis.core.error_feedback.store import (
     Observation,
     ObservationKind,
     ParameterPath,
-    SizeBoundPayload,
     TypeMismatchPayload,
 )
 
@@ -94,7 +94,7 @@ def _len_handler(issue: dict) -> tuple[ClassificationResult, ...]:
     value = int_or_none(issue.get("param"))
     if value is None:
         return ()
-    return ((ObservationKind.SIZE_BOUND, SizeBoundPayload(min=value, max=value)),)
+    return (size_range(value, value),)
 
 
 def _bound_handler(direction: BoundDirection, exclusive: bool) -> DictHandler:

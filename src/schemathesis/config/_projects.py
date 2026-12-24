@@ -12,7 +12,7 @@ from schemathesis.config._cache import CacheConfig
 from schemathesis.config._checks import ChecksConfig
 from schemathesis.config._dictionaries import DictionaryDefinition
 from schemathesis.config._diff_base import DiffBase
-from schemathesis.config._env import resolve, resolve_nested
+from schemathesis.config._env import resolve, resolve_headers, resolve_nested
 from schemathesis.config._error import ConfigError, invalid_workers_message
 from schemathesis.config._fuzz import FuzzConfig
 from schemathesis.config._generation import GenerationConfig
@@ -224,9 +224,7 @@ class ProjectConfig(DiffBase):
             baseline=resolve(data.get("baseline")),
             base_url=resolve(data.get("base-url")),
             origin=resolve(data.get("origin")),
-            headers={resolve(key): resolve(value) for key, value in data.get("headers", {}).items()}
-            if "headers" in data
-            else None,
+            headers=resolve_headers(data),
             hooks_=resolve_nested(data.get("hooks")),
             workers=data.get("workers", DEFAULT_WORKERS),
             proxy=resolve(data.get("proxy")),

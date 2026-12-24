@@ -10,6 +10,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     RegexHandler,
     location_for_method,
     location_for_name,
+    match_message,
     numeric_bound,
     observe_at,
     size_bound,
@@ -137,11 +138,7 @@ def _classify(message: str) -> ClassificationResult | None:
     for prefix, result in _PREFIX_MESSAGES:
         if message.startswith(prefix):
             return result
-    for pattern, handler in _REGEX_PATTERNS:
-        match = pattern.match(message)
-        if match is not None:
-            return handler(match)
-    return None
+    return match_message(_REGEX_PATTERNS, message)
 
 
 def _has_string_list_leaf(value: object, depth: int = 0) -> bool:

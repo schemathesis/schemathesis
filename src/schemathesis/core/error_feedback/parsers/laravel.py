@@ -8,6 +8,7 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
+    match_message,
     messages_by_field,
     named_format,
     numeric_bound,
@@ -118,11 +119,7 @@ def _classify(message: str) -> ClassificationResult | None:
     for pattern, result in _STATIC_PATTERNS:
         if pattern.match(message):
             return result
-    for pattern, handler in _DYNAMIC_PATTERNS:
-        match = pattern.match(message)
-        if match is not None:
-            return handler(match)
-    return None
+    return match_message(_DYNAMIC_PATTERNS, message)
 
 
 def _extract_errors(body: object) -> LaravelShape | None:

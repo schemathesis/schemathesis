@@ -4,13 +4,13 @@ import re
 from typing import TYPE_CHECKING
 
 from schemathesis.core.error_feedback.parsers import PARSERS
-from schemathesis.core.error_feedback.parsers.extractors import observe
+from schemathesis.core.error_feedback.parsers.extractors import observe, size_limit
 from schemathesis.core.error_feedback.store import (
+    BoundDirection,
     Observation,
     ObservationKind,
     ParameterPath,
     PatternPayload,
-    SizeBoundPayload,
 )
 
 if TYPE_CHECKING:
@@ -111,17 +111,13 @@ class ConfluentParser:
         if _COERCE_EMPTY_STRING.search(message) is not None:
             path = _find_unique_empty_string_path(case.body)
             if path is not None:
-                observations.append(
-                    observe(
-                        operation, path, (ObservationKind.SIZE_BOUND, SizeBoundPayload(min=1, max=None)), message, case
-                    )
-                )
+                observations.append(observe(operation, path, size_limit(1, BoundDirection.MIN), message, case))
         elif _EMPTY_BATCH.search(message) is not None:
             observations.append(
                 observe(
                     operation,
                     _DATA_FIELD,
-                    (ObservationKind.SIZE_BOUND, SizeBoundPayload(min=1, max=None)),
+                    size_limit(1, BoundDirection.MIN),
                     message,
                     case,
                 )
