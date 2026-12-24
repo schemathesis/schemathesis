@@ -17,7 +17,7 @@ from werkzeug.exceptions import InternalServerError
 
 import schemathesis
 import schemathesis.auths
-from schemathesis.config import FuzzConfig, OperationConfig, OperationsConfig, SchemathesisConfig
+from schemathesis.config import FuzzConfig, HealthCheck, OperationConfig, OperationsConfig, SchemathesisConfig
 from schemathesis.core import INTERNAL_BUFFER_SIZE, SCHEMATHESIS_TEST_CASE_HEADER
 from schemathesis.core.errors import SerializationNotPossible
 from schemathesis.core.rate_limit import RATE_LIMIT_AUTO_MAX_RETRIES, RATE_LIMIT_AUTO_REPORT_THRESHOLD
@@ -85,6 +85,18 @@ def _collect_until_finished(schema, *, count=1, config=None):
             stream.stop()
             break
     stream.generator.close()
+    return collected
+
+
+def _fuzz_scenarios(schema, *, count):
+    collected = []
+    # The time limit only guards against a run that never ends on its own.
+    stream = from_schema(schema).fuzz(FuzzConfig(max_time=30))
+    # Read the stream to its end, as the scenario running at the stop is reported too.
+    for event in stream:
+        collected.append(event)
+        if len(_finished_scenarios(collected)) == count:
+            stream.stop()
     return collected
 
 
@@ -421,14 +433,7 @@ def test_fuzz_reports_every_received_request_once(ctx, ending):
     def before_generate_case(context, strategy):
         return strategy.flatmap(lambda case: ending if case.query.get("id") == 9 else st.just(case))
 
-    collected = []
-    stream = from_schema(schema).fuzz(FuzzConfig(max_time=30))
-    # Read the stream to its end, as the scenario running at the stop is reported too.
-    for event in stream:
-        collected.append(event)
-        if len(_finished_scenarios(collected)) == 20:
-            stream.stop()
-
+    collected = _fuzz_scenarios(schema, count=20)
     finished = _finished_scenarios(collected)
     assert _non_fatal_errors(collected) == []
     # The scenario running at the stop is short anyway.
@@ -1399,3 +1404,56 @@ def test_fuzz_keeps_running_when_server_state_changes_which_links_apply(ctx):
     reported = {case_id for event in _finished_scenarios(collected) for case_id in event.recorder.checks}
     # The time limit may cut off the last request.
     assert set(received[:-1]) - reported == set()
+
+
+def test_fuzz_keeps_running_when_hook_suggests_values(ctx):
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"parameters": [ctx.openapi.parameter("query", "key", {"type": "boolean"})]}}}
+    )
+    received = []
+
+    @app.route("/items")
+    def items():
+        received.append(request.headers[SCHEMATHESIS_TEST_CASE_HEADER])
+        return {}
+
+    schema = ctx.openapi.load_app_schema(app)
+    schema.config.seed = 1
+    schema.config.generation.update(database="none")
+    schema.config.checks.update(included_check_names=["not_a_server_error"])
+
+    @schema.hook
+    def after_call(context, case, response):
+        context.suggest({"const": f"value-{len(received)}"}, parameter="query.key")
+
+    collected = _fuzz_scenarios(schema, count=50)
+    assert _non_fatal_errors(collected) == []
+    assert [case_id for event in _finished_scenarios(collected) for case_id in event.recorder.cases] == received
+
+
+def test_fuzz_keeps_running_when_oversized_scenario_is_drawn_differently_again(ctx):
+    app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
+
+    @app.route("/items")
+    def items():
+        return {}
+
+    schema = ctx.openapi.load_app_schema(app)
+    schema.config.seed = 1
+    schema.config.generation.update(modes=[GenerationMode.POSITIVE], database="none")
+    schema.config.suppress_health_check = [HealthCheck.all]
+    draws = []
+
+    # The preflight takes the first draw; the second one opens the run and is too large to finish.
+    @schema.hook
+    def before_generate_case(context, strategy):
+        def pick(case):
+            draws.append(case)
+            ending = st.binary(min_size=INTERNAL_BUFFER_SIZE + 1) if len(draws) == 2 else st.none()
+            return st.tuples(st.integers(0, min(len(draws), 3)), ending).map(lambda _: case)
+
+        return strategy.flatmap(pick)
+
+    collected = _fuzz_scenarios(schema, count=5)
+    assert _non_fatal_errors(collected) == []
+    assert len(_finished_scenarios(collected)) >= 5

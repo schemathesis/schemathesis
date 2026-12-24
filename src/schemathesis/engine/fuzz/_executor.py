@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from warnings import catch_warnings
 
-from hypothesis.errors import Flaky, FlakyStrategyDefinition, Unsatisfiable, UnsatisfiedAssumption
+from hypothesis.errors import Flaky, FlakyFailure, FlakyStrategyDefinition, Unsatisfiable, UnsatisfiedAssumption
 from hypothesis.strategies import one_of, sampled_from
 from urllib3.exceptions import InsecureRequestWarning
 
@@ -303,6 +303,14 @@ def _report_once(
         )
 
 
+def _is_inconsistent_generation(exc: BaseException) -> bool:
+    """Whether server state or suggested values changed what a replayed scenario draws."""
+    # The error arrives grouped when it was taken for a failure of the scenario.
+    if isinstance(exc, FlakyFailure):
+        return all(_is_inconsistent_generation(error) for error in exc.exceptions)
+    return isinstance(exc, FlakyStrategyDefinition) or is_inconsistent_replay(exc)
+
+
 def _draw_operation(
     draw: DrawFn,
     ctx: EngineContext,
@@ -359,6 +367,9 @@ def _draw_case(
         excluded_operations.add(operation.label)
         return None
     except Exception as exc:
+        if _is_inconsistent_generation(exc):
+            # Not an error of the operation; the worker continues in a fresh session.
+            raise
         excluded_operations.add(operation.label)
         _report_once(exc, label=operation.label, seen_labels=seen_error_labels, event_queue=event_queue)
         return None
@@ -720,8 +731,8 @@ def _run_forever_thread(
                 warnings.filterwarnings("ignore", category=InsecureRequestWarning)
                 session()
         except (FailureGroup, Exception, KeyboardInterrupt) as exc:
-            if (isinstance(exc, FlakyStrategyDefinition) or is_inconsistent_replay(exc)) and not ctx.has_to_stop:
-                # Server state changed what a replayed scenario drew; keep fuzzing in a fresh session.
+            if _is_inconsistent_generation(exc) and not ctx.has_to_stop:
+                # Keep fuzzing in a fresh session.
                 if seed is not None:
                     seed += 1
                 continue
