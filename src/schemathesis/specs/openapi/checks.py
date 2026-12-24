@@ -462,13 +462,16 @@ def _has_misread_array(case: Case) -> bool:
         ):
             # Exploded `form` arrays have no separator inside a cookie, so servers may read the text as the only item.
             readings.append([text])
-        inner_separator = inner_array_separator(definition)
-        if not all(
-            wire_items_are_valid(items, validator.is_valid, schema, inner_separator=inner_separator)
-            for items in readings
-        ):
+        if not all(_items_read_as_valid(parameter, items, validator.is_valid) for items in readings):
             return True
     return False
+
+
+def _items_read_as_valid(parameter: OpenApiParameter, items: list[str], is_valid: Callable[[object], bool]) -> bool:
+    """Whether a server reading the item texts of an array parameter gets a valid array."""
+    return wire_items_are_valid(
+        items, is_valid, parameter.validation_schema, inner_separator=inner_array_separator(parameter.definition)
+    )
 
 
 def _has_form_array_misread_by_splitting(response: Response, case: Case) -> bool:
@@ -895,6 +898,15 @@ def _nested_names(key: str, query: Mapping[str, object]) -> set[str]:
     return {name[len(prefix) :].split("]", 1)[0] for name in query if name.startswith(prefix)}
 
 
+def _has_forbidden_member(schema: JsonSchemaObject, members: Mapping[str, JsonSchema], names: set[str]) -> bool:
+    """Whether some name is not among the declared members of an object that allows no others."""
+    return (
+        schema.get("additionalProperties") is False
+        and "patternProperties" not in schema
+        and not names.issubset(members)
+    )
+
+
 def _nested_member_is_valid(
     parameter: OpenApiParameter, key: str, schema: JsonSchema, query: Mapping[str, object]
 ) -> bool:
@@ -916,7 +928,7 @@ def _nested_member_is_valid(
     resolved = resolve_bundled_root(as_object_schema(schema))
     members = property_schemas(resolved)
     names = _nested_names(key, query)
-    if resolved.get("additionalProperties") is False and "patternProperties" not in resolved and names - members.keys():
+    if _has_forbidden_member(resolved, members, names):
         return False
     return names.issuperset(resolved.get("required", [])) and all(
         _nested_member_is_valid(parameter, f"{key}[{name}]", members[name], query) for name in names & members.keys()
@@ -999,6 +1011,11 @@ def _is_required_query_parameter_absent(
     return not validator.is_valid([]) and not validator.is_valid({})
 
 
+def _has_top_level_type(schema: JsonSchema) -> bool:
+    """Whether the schema tells how to read a text; under `anyOf` and alike, item and property schemas are unknown."""
+    return "type" in resolve_bundled_root(as_object_schema(schema))
+
+
 def _query_parameter_reads_as_valid(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
     """Whether a server gets a valid value for an array or object query parameter; `True` if that is unknown."""
     definition = parameter.definition
@@ -1016,8 +1033,7 @@ def _query_parameter_reads_as_valid(parameter: OpenApiParameter, query: Mapping[
         if not texts:
             return not parameter.is_required
         return any(is_valid(_parse_json_header_value(text)) for text in texts)
-    # Without a top-level `type`, e.g. under `anyOf`, the item and property schemas to read the text with are unknown.
-    if "content" in definition or "type" not in resolve_bundled_root(as_object_schema(schema)):
+    if "content" in definition or not _has_top_level_type(schema):
         return True
     types = parameter_types(schema)
     if any(sent_text_is_valid(text, is_valid, types) for text in texts):
@@ -1043,7 +1059,7 @@ def _query_array_reads_as_valid(
     if separator is not None and len(texts) == 1:
         texts = texts[0].split(separator)
     texts = [_without_zero_fraction(text, item_schema) for text in texts]
-    if wire_items_are_valid(texts, is_valid, schema, inner_separator=inner_separator):
+    if _items_read_as_valid(parameter, texts, is_valid):
         return True
     if inner_separator is not None:
         return False
@@ -1078,8 +1094,7 @@ def _query_object_members_read_as_valid(parameter: OpenApiParameter, query: Mapp
     members = _member_schemas(parameter)
     style = definition.get("style", "form")
     if style == "deepObject":
-        prefix = f"{parameter.name}["
-        names = {key[len(prefix) :].split("]", 1)[0] for key in query if key.startswith(prefix)}
+        names = _nested_names(parameter.name, query)
     elif definition.get("explode", style == "form"):
         # Undeclared members are sent as top-level query parameters, which servers read like any other extra one.
         names = set()
@@ -1089,15 +1104,14 @@ def _query_object_members_read_as_valid(parameter: OpenApiParameter, query: Mapp
         if len(parts) % 2:
             return False
         names = set(parts[::2])
-    if schema.get("additionalProperties") is False and "patternProperties" not in schema and names - members.keys():
+    if _has_forbidden_member(schema, members, names):
         return False
     for name, value in sent_member_texts(parameter, query).items():
         member = members[name]
         if _allows_container_type(member):
             continue
         validator = try_make_validator(member, parameter.adapter.jsonschema_validator_cls)
-        items = value if isinstance(value, list) else [value]
-        texts = [_without_zero_fraction(str(to_wire_text(item)), member) for item in items]
+        texts = [_without_zero_fraction(text, member) for text in _query_texts(value)]
         # Servers may read any of the repeated values.
         if validator is not None and not any(
             sent_text_is_valid(text, validator.is_valid, parameter_types(member)) for text in texts
@@ -1177,9 +1191,7 @@ def _path_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
         if (
             "array" in types
             and separator is not None
-            and wire_items_are_valid(
-                unprefixed.split(separator), is_valid, schema, inner_separator=inner_array_separator(definition)
-            )
+            and _items_read_as_valid(parameter, unprefixed.split(separator), is_valid)
         ):
             return True
     if style == "matrix" and explode:
@@ -2021,8 +2033,7 @@ def _sent_value(container: Mapping[str, object], name: str, location: ParameterL
 def parameter_reads_as_valid(parameter: OpenApiParameter, container: Mapping[str, object]) -> bool:
     """Whether servers read what is sent for a parameter as a valid value; `False` if that is unknown or disputed."""
     schema = parameter.validation_schema
-    # Without a top-level `type`, e.g. under `anyOf`, the item and property schemas to read the text with are unknown.
-    if "content" in parameter.definition or "type" not in resolve_bundled_root(as_object_schema(schema)):
+    if "content" in parameter.definition or not _has_top_level_type(schema):
         return False
     try:
         is_valid = parameter.get_validator().is_valid
@@ -2085,9 +2096,7 @@ def _query_reads_as_valid(
     if "array" in types:
         items = texts[0].split(separator) if separator is not None and len(texts) == 1 else texts
         # Servers read a blank text as no items or as one blank item.
-        if (texts != [""] or is_valid([])) and wire_items_are_valid(
-            items, is_valid, schema, inner_separator=inner_array_separator(definition)
-        ):
+        if (texts != [""] or is_valid([])) and _items_read_as_valid(parameter, items, is_valid):
             return True
     if "object" not in types or sends_members_apart:
         return False
@@ -2112,19 +2121,13 @@ def _sent_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
         return True
     if media_types.is_json_lenient(parameter.content_media_type):
         return is_valid(_parse_json_header_value(text))
-    # Without a top-level `type`, e.g. under `anyOf`, the item and property schemas to read the text with are unknown.
-    if "type" not in resolved or sent_text_is_valid(text, is_valid, types):
+    if not _has_top_level_type(schema) or sent_text_is_valid(text, is_valid, types):
         return True
     style = parameter.definition.get("style", "form" if parameter.location == ParameterLocation.COOKIE else "simple")
     explode = parameter.definition.get("explode", style == "form")
     separator = array_separator(parameter.definition, parameter.location)
     if "array" in types and separator is not None:
-        if wire_items_are_valid(
-            text.split(separator) if text else [],
-            is_valid,
-            schema,
-            inner_separator=inner_array_separator(parameter.definition),
-        ):
+        if _items_read_as_valid(parameter, text.split(separator) if text else [], is_valid):
             return True
         # Exploded `form` arrays have no separator inside a cookie, so servers may read the text as the only item.
         if style == "form" and explode and is_valid([text]):

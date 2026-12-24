@@ -169,26 +169,28 @@ def test_custom_format_with_invalid_bounds_reports_invalid_argument(ctx):
 
 
 @pytest.mark.parametrize(
-    ("message", "expected"),
+    ("make_error", "expected_type", "expected_message"),
     [
-        ("boom", "Unexpected error during testing of this API operation: boom"),
-        ("", "Unexpected error during testing of this API operation"),
+        (
+            lambda value: AssertionError("boom"),
+            InternalError,
+            "Unexpected error during testing of this API operation: boom",
+        ),
+        (lambda value: AssertionError(""), InternalError, "Unexpected error during testing of this API operation"),
+        (lambda value: IndexError("boom"), IndexError, "boom"),
+        (
+            lambda value: _compile_pattern(0.0),
+            InvalidRegexType,
+            "Invalid `pattern` value: expected a string. If your schema is in YAML, ensure `pattern` values are quoted",
+        ),
     ],
-    ids=["with-message", "without-message"],
+    ids=["assertion", "assertion-without-message", "index", "non-string-pattern"],
 )
-def test_assertion_error_in_hook_reports_internal_error(ctx, message, expected):
+def test_error_in_hook_is_reported(ctx, make_error, expected_type, expected_message):
     schema = _schema_with_query(ctx, {"type": "string"})
-    schema.hook("before_generate_query")(_fail_with(lambda value: AssertionError(message)))
+    schema.hook("before_generate_query")(_fail_with(make_error))
     errors, statuses = _fuzz_errors(schema)
-    assert [(type(event.value), str(event.value)) for event in errors] == [(InternalError, expected)]
-    assert statuses == [Status.ERROR]
-
-
-def test_index_error_in_hook_is_reported_as_raised(ctx):
-    schema = _schema_with_query(ctx, {"type": "string"})
-    schema.hook("before_generate_query")(_fail_with(lambda value: IndexError("boom")))
-    errors, statuses = _fuzz_errors(schema)
-    assert [(type(event.value), str(event.value)) for event in errors] == [(IndexError, "boom")]
+    assert [(type(event.value), str(event.value)) for event in errors] == [(expected_type, expected_message)]
     assert statuses == [Status.ERROR]
 
 
@@ -268,19 +270,6 @@ def test_generation_changing_between_replays_is_not_reported_as_error(ctx):
     ).execute()
     assert [(type(event.value), str(event.value)) for event in stream.find_all(events.NonFatalError)] == []
     assert [event.status for event in stream.find_all(events.ScenarioFinished)] == [Status.SUCCESS]
-
-
-def test_non_string_pattern_in_hook_reports_invalid_regex_type(ctx):
-    schema = _schema_with_query(ctx, {"type": "string"})
-    schema.hook("before_generate_query")(_fail_with(lambda value: _compile_pattern(0.0)))
-    errors, statuses = _fuzz_errors(schema)
-    assert [(type(event.value), str(event.value)) for event in errors] == [
-        (
-            InvalidRegexType,
-            "Invalid `pattern` value: expected a string. If your schema is in YAML, ensure `pattern` values are quoted",
-        )
-    ]
-    assert statuses == [Status.ERROR]
 
 
 def _invalid_regex_error():

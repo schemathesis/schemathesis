@@ -12,6 +12,7 @@ from schemathesis.cli.executor import is_built_in_handler
 from schemathesis.cli.json_report import JsonReportHandler
 from schemathesis.engine.events import FuzzScenarioStarted, PhaseStarted, ScenarioFinished, ScenarioStarted
 from schemathesis.engine.run import PhaseName
+from test.utils import raise_on_event
 
 
 @pytest.fixture
@@ -236,11 +237,7 @@ def test_fatal_error_records_process_exit_code(cli, json_path, schema_files, com
 
 @pytest.mark.parametrize("command", [("run", "--max-examples=1"), ("fuzz", "--max-time=1")], ids=["run", "fuzz"])
 def test_handler_error_records_process_exit_code(ctx, cli, json_path, command):
-    @schemathesis.cli.handler()
-    class Broken(schemathesis.cli.EventHandler):
-        def handle_event(self, run_ctx, event) -> None:
-            if isinstance(event, LoadingFinished):
-                raise RuntimeError("oops")
+    raise_on_event(LoadingFinished, RuntimeError("oops"))
 
     api = ctx.openapi.apps.success()
     result = cli.main(command[0], api.schema_url, command[1], f"--report-json-path={json_path}")
@@ -250,11 +247,7 @@ def test_handler_error_records_process_exit_code(ctx, cli, json_path, command):
 
 
 def test_handler_error_mid_run_records_running_time(ctx, cli, json_path):
-    @schemathesis.cli.handler()
-    class BrokenOnScenario(schemathesis.cli.EventHandler):
-        def handle_event(self, run_ctx, event) -> None:
-            if isinstance(event, ScenarioFinished):
-                raise RuntimeError("oops")
+    raise_on_event(ScenarioFinished, RuntimeError("oops"))
 
     api = ctx.openapi.apps.success()
     result = cli.run(api.schema_url, "--max-examples=1", f"--report-json-path={json_path}")
@@ -369,11 +362,7 @@ def test_handler_error_during_phase(
     ],
 )
 def test_run_cut_short_before_any_case(ctx, cli, json_path, command, event_type, phases, exception, expected):
-    @schemathesis.cli.handler()
-    class CutShort(schemathesis.cli.EventHandler):
-        def handle_event(self, run_ctx, event) -> None:
-            if isinstance(event, event_type):
-                raise exception
+    raise_on_event(event_type, exception)
 
     api = ctx.openapi.apps.success()
     result = cli.main(command[0], api.schema_url, command[1], f"--report-json-path={json_path}")

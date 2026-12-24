@@ -35,7 +35,7 @@ from schemathesis.engine.summary import SummaryData, WarningData
 from test.apps.fragments import handlers
 from test.apps.fragments.handlers import null_name_lookup
 from test.apps.fragments.schemas import linked_users, null_name_response, null_name_responses
-from test.utils import allure_results, load_ndjson
+from test.utils import allure_results, load_ndjson, raise_on_event
 
 
 class _RaisingEngine:
@@ -704,30 +704,23 @@ def test_fuzz_section_max_time(cli, ctx, app_runner, tmp_path, config):
 
 
 def test_fuzz_custom_handler_error(cli, app_runner, ctx, snapshot_cli):
-    @schemathesis.cli.handler()
-    class BrokenHandler(EventHandler):
-        def handle_event(self, run_ctx, event) -> None:
-            raise AttributeError("oops")
+    raise_on_event(object, AttributeError("oops"))
 
     url = _make_fuzz_app(ctx, app_runner)
     assert cli.main("fuzz", url, "--max-time=30") == snapshot_cli
 
 
 @pytest.mark.parametrize(
-    "is_failing_on",
+    ("event_type", "condition"),
     [
-        lambda event: isinstance(event, events.PhaseStarted) and event.phase.name == PhaseName.SETUP,
-        lambda event: isinstance(event, events.FuzzScenarioFinished),
-        lambda event: isinstance(event, EngineFinished),
+        (events.PhaseStarted, lambda event: event.phase.name == PhaseName.SETUP),
+        (events.FuzzScenarioFinished, lambda event: True),
+        (EngineFinished, lambda event: True),
     ],
     ids=["setup-started", "failure-found", "last-event"],
 )
-def test_fuzz_custom_handler_error_shows_results_so_far(cli, ctx, tmp_path, snapshot_cli, is_failing_on):
-    @schemathesis.cli.handler()
-    class BrokenHandler(EventHandler):
-        def handle_event(self, run_ctx, event) -> None:
-            if is_failing_on(event):
-                raise RuntimeError("oops")
+def test_fuzz_custom_handler_error_shows_results_so_far(cli, ctx, tmp_path, snapshot_cli, event_type, condition):
+    raise_on_event(event_type, RuntimeError("oops"), condition=condition)
 
     api = ctx.openapi.apps.failure()
     result = cli.main(

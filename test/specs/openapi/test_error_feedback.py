@@ -2109,39 +2109,25 @@ def _build_date_time_shape_observation(shape: DateTimeShape) -> Observation:
     ids=["date", "zoneless", "spaced", "day-first", "day-first-with-time"],
 )
 @pytest.mark.parametrize(
-    "declared, is_replaced",
+    "declared, replaced_for",
     [
-        ({}, True),
-        ({"format": "date-time"}, True),
+        ({}, set(DateTimeShape)),
+        ({"format": "date-time"}, set(DateTimeShape)),
         # Written for a `LocalDateTime` before the server revealed more.
-        ({"pattern": LOCAL_DATE_TIME_PATTERN}, True),
-        ({"format": "email"}, False),
-        ({"pattern": "^2026"}, False),
-        ({"type": "integer"}, False),
+        ({"pattern": LOCAL_DATE_TIME_PATTERN}, set(DateTimeShape)),
+        # Other shapes still allow an ISO date.
+        ({"format": "date"}, {DateTimeShape.DAY_FIRST_DATE}),
+        ({"format": "email"}, set()),
+        ({"pattern": "^2026"}, set()),
+        ({"type": "integer"}, set()),
     ],
-    ids=["undeclared", "date-time", "default-pattern", "other-format", "own-pattern", "not-a-string"],
+    ids=["undeclared", "date-time", "default-pattern", "date", "other-format", "own-pattern", "not-a-string"],
 )
-def test_date_time_shape_adjustment(shape, expected, declared, is_replaced, case_factory):
+def test_date_time_shape_adjustment(shape, expected, declared, replaced_for, case_factory):
     observation = _build_date_time_shape_observation(shape)
     schema = {"type": "object", "properties": {"started_at": {"type": "string", **declared}}}
     result = _apply_body_adjustment(DateTimeShapeAdjustment(), schema, (observation,), case_factory)
-    assert result["properties"]["started_at"] == {"type": "string", **(expected if is_replaced else declared)}
-
-
-@pytest.mark.parametrize(
-    "shape, expected",
-    [
-        (DateTimeShape.DAY_FIRST_DATE, {"pattern": DAY_FIRST_DATE_PATTERN}),
-        # An ISO date is still possible there.
-        (DateTimeShape.ZONELESS, {"format": "date"}),
-    ],
-    ids=["day-first", "zoneless"],
-)
-def test_date_time_shape_adjustment_on_declared_date(shape, expected, case_factory):
-    observation = _build_date_time_shape_observation(shape)
-    schema = {"type": "object", "properties": {"started_at": {"type": "string", "format": "date"}}}
-    result = _apply_body_adjustment(DateTimeShapeAdjustment(), schema, (observation,), case_factory)
-    assert result["properties"]["started_at"] == {"type": "string", **expected}
+    assert result["properties"]["started_at"] == {"type": "string", **(expected if shape in replaced_for else declared)}
 
 
 @pytest.mark.parametrize("schema", [True, {"type": "string"}], ids=["boolean", "not-an-object"])

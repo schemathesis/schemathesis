@@ -42,7 +42,14 @@ from schemathesis.specs.openapi.adapter.parameters import (
 )
 from schemathesis.specs.openapi.diagnostics import find_slow_parameter, find_unsatisfiable_parameter
 from schemathesis.transport.serialization import Binary, quote_all
-from test.utils import assert_requests_call, find_first, run_given, to_float32
+from test.utils import (
+    assert_requests_call,
+    find_first,
+    iter_strings,
+    lone_surrogate_operation,
+    run_given,
+    to_float32,
+)
 
 
 @pytest.fixture
@@ -602,19 +609,6 @@ CONSTRAINED_HEADER_SCHEMAS = [
 ]
 
 
-def _strings_in(value):
-    # Arrays and objects join into one header value, so each inner string must be valid on its own.
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, list):
-        for item in value:
-            yield from _strings_in(item)
-    elif isinstance(value, dict):
-        for name, item in value.items():
-            yield name
-            yield from _strings_in(item)
-
-
 @pytest.mark.parametrize("subschema", CONSTRAINED_HEADER_SCHEMAS, ids=str)
 def test_constrained_headers_are_valid(subschema):
     strategy = make_positive_strategy(
@@ -633,7 +627,8 @@ def test_constrained_headers_are_valid(subschema):
 
     @run_given(strategy, max_examples=25)
     def test(headers):
-        for value in _strings_in(headers["X-Foo"]):
+        # Arrays and objects join into one header value, so each inner string must be valid on its own.
+        for value in iter_strings(headers["X-Foo"]):
             assert is_valid_header({"X-Foo": value}), repr(value)
 
 
@@ -728,7 +723,7 @@ def test_negative_cookie_values_use_cookie_octets(ctx):
     # A `;` inside a value splits it on the wire, so the server may read a valid prefix.
     @run_given(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=30)
     def test(case):
-        for value in _strings_in(case.cookies or {}):
+        for value in iter_strings(case.cookies or {}):
             assert set(value) <= COOKIE_OCTETS, repr(value)
 
 
@@ -3151,14 +3146,6 @@ def test_schema_with_a_non_json_value_is_reported(ctx, value, count):
     )
     with pytest.raises(InvalidSchema, match="Unsupported type"):
         generate_many(operation.as_strategy(), 1)
-
-
-def lone_surrogate_operation(ctx, location, schema):
-    if location == "query":
-        definition = {"parameters": [ctx.openapi.parameter("query", "value", schema)]}
-    else:
-        definition = {"requestBody": ctx.openapi.request_body(schema)}
-    return ctx.openapi.load_operation("POST /items", definition)
 
 
 @pytest.mark.parametrize("mode", list(GenerationMode))

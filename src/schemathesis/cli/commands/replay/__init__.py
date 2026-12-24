@@ -67,28 +67,14 @@ def replay(
     )
     try:
         if path is None:
-            units = [
-                (directory, files, str(directory))
-                for directory in _all_crash_dirs(ctx)
-                if (files := _crash_files_in(directory))
-            ]
-            if not units:
-                click.echo("No crash files found.")
-                return
+            units = _units_in(_all_crash_dirs(ctx))
         else:
             target = Path(path)
             exists = path_exists(target)
             if exists and target.is_file():
                 units = [(target.parent, [target], str(target))]
             elif exists and target.is_dir():
-                units = [
-                    (directory, files, str(directory))
-                    for directory in _with_schema_directories(target)
-                    if (files := _crash_files_in(directory))
-                ]
-                if not units:
-                    click.echo("No crash files found.")
-                    return
+                units = _units_in(_with_schema_directories(target))
             elif not target.suffix:
                 found = _find_by_case_id(ctx, path)
                 if found is None:
@@ -104,6 +90,9 @@ def replay(
             ctx=ctx,
             param_hint="'[PATH]'" if path is not None else None,
         ) from exc
+    if not units:
+        click.echo("No crash files found.")
+        return
 
     console = make_console()
     has_failing_or_changed = False
@@ -285,6 +274,10 @@ def _with_schema_directories(crashes_directory: Path) -> list[Path]:
     if not path_exists(crashes_directory) or not crashes_directory.is_dir():
         return []
     return [crashes_directory, *sorted(p for p in crashes_directory.iterdir() if path_exists(p) and p.is_dir())]
+
+
+def _units_in(directories: list[Path]) -> list[tuple[Path, list[Path], str]]:
+    return [(directory, files, str(directory)) for directory in directories if (files := _crash_files_in(directory))]
 
 
 def _crash_files_in(directory: Path) -> list[Path]:

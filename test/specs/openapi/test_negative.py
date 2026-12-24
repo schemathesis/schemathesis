@@ -52,7 +52,7 @@ from schemathesis.specs.openapi.negative.mutations import (
 )
 from schemathesis.specs.openapi.negative.utils import can_negate
 from schemathesis.transport.requests import REQUESTS_TRANSPORT
-from test.utils import assert_requests_call, find_first, run_given
+from test.utils import assert_requests_call, find_first, iter_strings, run_given
 
 MAX_EXAMPLES = 15
 SUPPRESSED_HEALTH_CHECKS = [HealthCheck.too_slow, HealthCheck.filter_too_much, HealthCheck.data_too_large]
@@ -1669,16 +1669,6 @@ def test_prevent_unsatisfiable_schema(schema, new_type, expected):
     assert schema == expected
 
 
-def _strings_in(value):
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, dict):
-        return [string for key, item in value.items() for string in [key, *_strings_in(item)]]
-    if isinstance(value, list):
-        return [string for item in value for string in _strings_in(item)]
-    return []
-
-
 def test_negative_body_strings_respect_codec_and_null_byte_settings():
     # Without schema-level targets every case breaks one value of a generated valid body.
     strategy = negative_schema(
@@ -1694,7 +1684,7 @@ def test_negative_body_strings_respect_codec_and_null_byte_settings():
 
     @run_given(strategy, max_examples=10)
     def check(generated):
-        assert [string for string in _strings_in(generated.value) if not string.isascii() or "\x00" in string] == []
+        assert [string for string in iter_strings(generated.value) if not string.isascii() or "\x00" in string] == []
 
 
 def _mutation_context(location, media_type=None):
