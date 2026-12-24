@@ -197,10 +197,9 @@ def relay_events(event_queue: queue.Queue[T], threads: Sequence[threading.Thread
                 if interrupted.is_set() or (not any(thread.is_alive() for thread in threads) and event_queue.empty()):
                     break
                 continue
-            # Stop before handling the event, so producers learn about the interrupt as soon as possible
+            yield event
             if interrupted.is_set():
                 break
-            yield event
     if interrupted.is_set():
         raise KeyboardInterrupt
 

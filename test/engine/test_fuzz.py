@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import queue
+import signal
 import threading
 import time
 import uuid
@@ -935,6 +936,30 @@ def test_fuzz_interrupted_by_keyboard_interrupt(ctx):
     assert isinstance(interrupted, events.Interrupted)
     for _ in stream:
         pass
+
+
+# Ctrl-C lands while the first scenario is reported; its results and those of the other worker are not read yet.
+def test_fuzz_interrupted_reports_every_received_request(ctx):
+    app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
+    received = []
+
+    @app.route("/items")
+    def items():
+        received.append(request.headers[SCHEMATHESIS_TEST_CASE_HEADER])
+        raise InternalServerError
+
+    schema = ctx.openapi.load_app_schema(app)
+    schema.config.update(workers=2)
+    collected = []
+    is_interrupted = False
+    for event in from_schema(schema).fuzz(FuzzConfig(max_time=30)):
+        collected.append(event)
+        if isinstance(event, events.FuzzScenarioStarted) and not is_interrupted:
+            is_interrupted = True
+            signal.raise_signal(signal.SIGINT)
+    assert collected[-1].stop_reason == StopReason.INTERRUPTED
+    reported = [case_id for event in _finished_scenarios(collected) for case_id in event.recorder.checks]
+    assert sorted(reported) == sorted(received)
 
 
 def test_fuzz_exception_thrown_into_stream_stops_workers(ctx):
