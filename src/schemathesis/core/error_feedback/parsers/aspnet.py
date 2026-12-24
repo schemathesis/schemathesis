@@ -8,22 +8,22 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
+    inclusive_range,
     lowercase_first_letter,
     messages_by_field,
+    named_format,
     numeric_bound,
     observe,
     parse_number,
+    pattern_from_match,
     size_bound,
     split_field_path,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    FormatPayload,
-    NumericBoundPayload,
     Observation,
     ObservationKind,
     ParameterPath,
-    PatternPayload,
     SizeBoundPayload,
     TypeMismatchPayload,
 )
@@ -75,24 +75,16 @@ def _walk(errors: AspNetShape) -> Iterator[WalkPair]:
                 yield (path, message)
 
 
-def _format(name: str) -> ClassificationResult:
-    return ObservationKind.FORMAT, FormatPayload(name=name)
-
-
 _STATIC_PATTERNS: tuple[tuple[re.Pattern[str], ClassificationResult], ...] = (
     (re.compile(r"^The .+? field is required\.$"), (ObservationKind.MUST_NOT_BE_BLANK, None)),
-    (re.compile(r"^The .+? field is not a valid e-mail address\.$"), _format("email")),
+    (re.compile(r"^The .+? field is not a valid e-mail address\.$"), named_format("email")),
     (re.compile(r"^'.+?' must not be empty\.$"), (ObservationKind.MUST_NOT_BE_BLANK, None)),
-    (re.compile(r"^'.+?' is not a valid email address\.$"), _format("email")),
+    (re.compile(r"^'.+?' is not a valid email address\.$"), named_format("email")),
 )
 
 
 def _string_length_range(match: re.Match[str]) -> ClassificationResult:
     return ObservationKind.SIZE_BOUND, SizeBoundPayload(min=int(match.group(1)), max=int(match.group(2)))
-
-
-def _regex_pattern(match: re.Match[str]) -> ClassificationResult:
-    return ObservationKind.PATTERN, PatternPayload(regex=match.group(1))
 
 
 _DOTNET_TYPES: dict[str, str] = {
@@ -147,7 +139,7 @@ _DYNAMIC_PATTERNS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     ),
     (
         re.compile(r"^The field .+? must match the regular expression '(.+)'\.$"),
-        _regex_pattern,
+        pattern_from_match,
     ),
 )
 
@@ -174,18 +166,7 @@ def _classify(message: str) -> tuple[ClassificationResult, ...]:
     for pattern in _INCLUSIVE_RANGE_PATTERNS:
         match = pattern.match(message)
         if match is not None:
-            low = parse_number(match.group(1))
-            high = parse_number(match.group(2))
-            return (
-                (
-                    ObservationKind.NUMERIC_BOUND,
-                    NumericBoundPayload(bound=low, direction=BoundDirection.MIN, exclusive=False),
-                ),
-                (
-                    ObservationKind.NUMERIC_BOUND,
-                    NumericBoundPayload(bound=high, direction=BoundDirection.MAX, exclusive=False),
-                ),
-            )
+            return inclusive_range(parse_number(match.group(1)), parse_number(match.group(2)))
     return ()
 
 

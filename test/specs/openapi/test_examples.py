@@ -3709,6 +3709,12 @@ def test_oneof_branch_isolation(ctx, body_schema, expected):
     assert _extract_json_body_examples(ctx, body_schema) == expected
 
 
+CAT_OR_DOG = [
+    {"required": ["cat"], "properties": {"cat": {"type": "string", "example": "meow"}}},
+    {"required": ["dog"], "properties": {"dog": {"type": "string", "example": "woof"}}},
+]
+
+
 @pytest.mark.parametrize(
     ("body_schema", "expected"),
     [
@@ -3722,24 +3728,14 @@ def test_oneof_branch_isolation(ctx, body_schema, expected):
             [{"media_type": "application/json", "value": {"name": "base", "extra": "extra"}}],
         ),
         (
-            {
-                "oneOf": [
-                    {"required": ["cat"], "properties": {"cat": {"type": "string", "example": "meow"}}},
-                    {"required": ["dog"], "properties": {"dog": {"type": "string", "example": "woof"}}},
-                ]
-            },
+            {"oneOf": CAT_OR_DOG},
             [
                 {"media_type": "application/json", "value": {"cat": "meow"}},
                 {"media_type": "application/json", "value": {"dog": "woof"}},
             ],
         ),
         (
-            {
-                "anyOf": [
-                    {"required": ["cat"], "properties": {"cat": {"type": "string", "example": "meow"}}},
-                    {"required": ["dog"], "properties": {"dog": {"type": "string", "example": "woof"}}},
-                ]
-            },
+            {"anyOf": CAT_OR_DOG},
             [
                 {"media_type": "application/json", "value": {"cat": "meow"}},
                 {"media_type": "application/json", "value": {"dog": "woof"}},
@@ -3748,10 +3744,7 @@ def test_oneof_branch_isolation(ctx, body_schema, expected):
         (
             {
                 "allOf": [{"properties": {"kind": {"type": "string", "example": "pet"}}}],
-                "oneOf": [
-                    {"required": ["cat"], "properties": {"cat": {"type": "string", "example": "meow"}}},
-                    {"required": ["dog"], "properties": {"dog": {"type": "string", "example": "woof"}}},
-                ],
+                "oneOf": CAT_OR_DOG,
             },
             [
                 {"media_type": "application/json", "value": {"kind": "pet", "cat": "meow"}},
@@ -3763,16 +3756,7 @@ def test_oneof_branch_isolation(ctx, body_schema, expected):
             [{"media_type": "application/json", "value": {"cat": "meow"}}],
         ),
         (
-            {
-                "properties": {
-                    "pet": {
-                        "oneOf": [
-                            {"required": ["cat"], "properties": {"cat": {"type": "string", "example": "meow"}}},
-                            {"required": ["dog"], "properties": {"dog": {"type": "string", "example": "woof"}}},
-                        ]
-                    }
-                }
-            },
+            {"properties": {"pet": {"oneOf": CAT_OR_DOG}}},
             [
                 {"media_type": "application/json", "value": {"pet": {"cat": "meow"}}},
                 {"media_type": "application/json", "value": {"pet": {"dog": "woof"}}},

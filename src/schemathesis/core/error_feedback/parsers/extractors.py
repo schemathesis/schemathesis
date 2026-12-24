@@ -13,6 +13,7 @@ from schemathesis.core.error_feedback.store import (
     ObservationKind,
     ObservationPayload,
     ParameterPath,
+    PatternPayload,
     SizeBoundPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
@@ -57,19 +58,30 @@ def location_for_name(operation: APIOperation, name: str, case: Case) -> Paramet
     return None
 
 
-def observe(
-    operation: APIOperation, path: ParameterPath, classification: ClassificationResult, raw_message: str, case: Case
+def observe_at(
+    operation_label: str,
+    location: ParameterLocation,
+    path: ParameterPath,
+    classification: ClassificationResult,
+    raw_message: str,
 ) -> Observation:
-    """Observation about the field at `path`, located where the request sends it."""
+    """Observation about the field at `path` of a known location."""
     kind, payload = classification
     return Observation(
-        operation_label=operation.label,
-        location=location_for_parameter(operation, path, case),
+        operation_label=operation_label,
+        location=location,
         parameter_path=path,
         kind=kind,
         raw_message=raw_message,
         payload=payload,
     )
+
+
+def observe(
+    operation: APIOperation, path: ParameterPath, classification: ClassificationResult, raw_message: str, case: Case
+) -> Observation:
+    """Observation about the field at `path`, located where the request sends it."""
+    return observe_at(operation.label, location_for_parameter(operation, path, case), path, classification, raw_message)
 
 
 _FIELD_PATH_SEGMENT = re.compile(r"([^.\[\]]+)|\[(\d+)\]")
@@ -128,13 +140,30 @@ def numeric_bound(*, direction: BoundDirection, exclusive: bool) -> RegexHandler
     return handler
 
 
+def inclusive_range(low: float, high: float) -> tuple[ClassificationResult, ...]:
+    """Both sides of a numeric range that includes its bounds."""
+    return tuple(
+        (ObservationKind.NUMERIC_BOUND, NumericBoundPayload(bound=bound, direction=direction, exclusive=False))
+        for bound, direction in ((low, BoundDirection.MIN), (high, BoundDirection.MAX))
+    )
+
+
+def pattern_from_match(match: re.Match[str]) -> ClassificationResult:
+    """Pattern captured in match group 1."""
+    return ObservationKind.PATTERN, PatternPayload(regex=match.group(1))
+
+
+def named_format(name: str) -> ClassificationResult:
+    return ObservationKind.FORMAT, FormatPayload(name=name)
+
+
 def required_handler(_data: dict) -> tuple[ClassificationResult, ...]:
     return ((ObservationKind.MUST_NOT_BE_BLANK, None),)
 
 
 def format_handler(format_name: str) -> DictHandler:
     def handler(_data: dict) -> tuple[ClassificationResult, ...]:
-        return ((ObservationKind.FORMAT, FormatPayload(name=format_name)),)
+        return (named_format(format_name),)
 
     return handler
 

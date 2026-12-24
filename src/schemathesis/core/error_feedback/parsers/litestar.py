@@ -7,6 +7,7 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     location_for_parameter,
+    observe_at,
     parse_number,
     split_field_path,
 )
@@ -168,19 +169,9 @@ class LitestarParser:
             classification = _classify(message)
             if classification is None:
                 continue
-            kind, payload = classification
             path = _resolve_path(issue["key"], message)
             location = _SOURCE_LOCATIONS.get(issue["source"], location_for_parameter(operation, path, case))
-            observations.append(
-                Observation(
-                    operation_label=operation.label,
-                    location=location,
-                    parameter_path=path,
-                    kind=kind,
-                    raw_message=message,
-                    payload=payload,
-                )
-            )
+            observations.append(observe_at(operation.label, location, path, classification, message))
         return tuple(observations)
 
 

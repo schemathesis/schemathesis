@@ -3,6 +3,25 @@ from __future__ import annotations
 from typing import Any
 
 
+def _success_flag_operation() -> dict[str, Any]:
+    return {
+        "responses": {
+            "200": {
+                "description": "OK",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {"success": {"type": "boolean"}},
+                            "required": ["success"],
+                        }
+                    }
+                },
+            }
+        }
+    }
+
+
 def success() -> dict[str, Any]:
     return {"/api/success": {"get": {"responses": {"200": {"description": "Success"}}}}}
 
@@ -361,49 +380,11 @@ def upload_file() -> dict[str, Any]:
 
 def always_incorrect() -> dict[str, Any]:
     # Server always returns non-2xx; used by the missing-test-data warning checks.
-    return {
-        "/api/always_incorrect": {
-            "get": {
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"success": {"type": "boolean"}},
-                                    "required": ["success"],
-                                }
-                            }
-                        },
-                    }
-                }
-            }
-        }
-    }
+    return {"/api/always_incorrect": {"get": _success_flag_operation()}}
 
 
 def empty() -> dict[str, Any]:
-    return {
-        "/api/empty": {
-            "get": {
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"success": {"type": "boolean"}},
-                                    "required": ["success"],
-                                }
-                            }
-                        },
-                    }
-                }
-            }
-        }
-    }
+    return {"/api/empty": {"get": _success_flag_operation()}}
 
 
 def empty_string() -> dict[str, Any]:
@@ -437,26 +418,7 @@ def recursive() -> dict[str, Any]:
 
 
 def invalid_response() -> dict[str, Any]:
-    return {
-        "/api/invalid_response": {
-            "get": {
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"success": {"type": "boolean"}},
-                                    "required": ["success"],
-                                }
-                            }
-                        },
-                    }
-                }
-            }
-        }
-    }
+    return {"/api/invalid_response": {"get": _success_flag_operation()}}
 
 
 def invalid_path_parameter() -> dict[str, Any]:
@@ -480,26 +442,7 @@ def missing_path_parameter() -> dict[str, Any]:
 
 
 def reserved() -> dict[str, Any]:
-    return {
-        "/api/foo:bar": {
-            "get": {
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"success": {"type": "boolean"}},
-                                    "required": ["success"],
-                                }
-                            }
-                        },
-                    }
-                }
-            }
-        }
-    }
+    return {"/api/foo:bar": {"get": _success_flag_operation()}}
 
 
 def conformance() -> dict[str, Any]:
@@ -590,26 +533,7 @@ READ_WRITE_COMPONENTS: dict[str, Any] = {"schemas": {"ReadWrite": _READ_WRITE_SC
 
 def text() -> dict[str, Any]:
     # Schema declares JSON; handler returns text/plain — used to test content-type checks.
-    return {
-        "/api/text": {
-            "get": {
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"success": {"type": "boolean"}},
-                                    "required": ["success"],
-                                }
-                            }
-                        },
-                    }
-                }
-            }
-        }
-    }
+    return {"/api/text": {"get": _success_flag_operation()}}
 
 
 def plain_text_body() -> dict[str, Any]:
@@ -625,49 +549,11 @@ def plain_text_body() -> dict[str, Any]:
 
 def teapot() -> dict[str, Any]:
     # Handler returns 418 (an undocumented status); used to verify status_code_conformance.
-    return {
-        "/api/teapot": {
-            "post": {
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"success": {"type": "boolean"}},
-                                    "required": ["success"],
-                                }
-                            }
-                        },
-                    }
-                }
-            }
-        }
-    }
+    return {"/api/teapot": {"post": _success_flag_operation()}}
 
 
 def malformed_json() -> dict[str, Any]:
-    return {
-        "/api/malformed_json": {
-            "get": {
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"success": {"type": "boolean"}},
-                                    "required": ["success"],
-                                }
-                            }
-                        },
-                    }
-                }
-            }
-        }
-    }
+    return {"/api/malformed_json": {"get": _success_flag_operation()}}
 
 
 def invalid() -> dict[str, Any]:

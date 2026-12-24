@@ -50,7 +50,7 @@ def test_base_url_override(ctx, loader, make_url, base_url):
     assert operation.base_url == "http://example.com"
 
 
-@pytest.mark.parametrize(
+each_url_loader = pytest.mark.parametrize(
     ("app", "path", "loader"),
     [
         (basic.success, "/openapi.json", schemathesis.openapi.from_url),
@@ -58,6 +58,9 @@ def test_base_url_override(ctx, loader, make_url, base_url):
     ],
     ids=["openapi", "graphql"],
 )
+
+
+@each_url_loader
 # The server's TLS certificate is untrusted, so loading succeeds only if `verify=False` is forwarded.
 def test_uri_loader_custom_kwargs(app_runner, app, path, loader):
     server = app().server
@@ -68,14 +71,7 @@ def test_uri_loader_custom_kwargs(app_runner, app, path, loader):
     assert [(headers["X-Test"], headers["User-Agent"]) for headers in received] == [("foo", USER_AGENT)]
 
 
-@pytest.mark.parametrize(
-    ("app", "path", "loader"),
-    [
-        (basic.success, "/openapi.json", schemathesis.openapi.from_url),
-        (bookstore.books, "/graphql", schemathesis.graphql.from_url),
-    ],
-    ids=["openapi", "graphql"],
-)
+@each_url_loader
 def test_uri_loader_transport_from_config(app_runner, tmp_path, app, path, loader):
     server = app().server
     received = []
@@ -101,14 +97,7 @@ def test_uri_loader_transport_from_config(app_runner, tmp_path, app, path, loade
     assert received == [("foo", "Basic dGVzdDp0ZXN0", running.cert_der)]
 
 
-@pytest.mark.parametrize(
-    ("app", "path", "loader"),
-    [
-        (basic.success, "/openapi.json", schemathesis.openapi.from_url),
-        (bookstore.books, "/graphql", schemathesis.graphql.from_url),
-    ],
-    ids=["openapi", "graphql"],
-)
+@each_url_loader
 # The schema URL refuses connections, so loading succeeds only through the proxy, which responds as the API itself.
 def test_uri_loader_proxy_from_config(app_runner, app, path, loader):
     config = schemathesis.Config.from_dict({"proxy": app_runner.openapi_url(app().server, path="")})
@@ -178,14 +167,7 @@ def redirect_to(app_runner):
     return start
 
 
-@pytest.mark.parametrize(
-    ("app", "path", "loader"),
-    [
-        (basic.success, "/openapi.json", schemathesis.openapi.from_url),
-        (bookstore.books, "/graphql", schemathesis.graphql.from_url),
-    ],
-    ids=["openapi", "graphql"],
-)
+@each_url_loader
 def test_redirect_to_another_host_drops_credentials(app_runner, redirect_to, app, path, loader):
     server = app().server
     received = []

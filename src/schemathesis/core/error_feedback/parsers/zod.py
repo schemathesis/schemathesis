@@ -11,6 +11,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     enum_from_values,
     location_for_parameter,
     observe,
+    observe_at,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
@@ -239,16 +240,7 @@ class ZodParser:
                     location is not ParameterLocation.BODY or kind is not ObservationKind.MUST_NOT_BE_BLANK
                 ):
                     continue
-                observations.append(
-                    Observation(
-                        operation_label=operation.label,
-                        location=location,
-                        parameter_path=path,
-                        kind=kind,
-                        raw_message=raw_message,
-                        payload=payload,
-                    )
-                )
+                observations.append(observe_at(operation.label, location, path, (kind, payload), raw_message))
         return tuple(observations)
 
 

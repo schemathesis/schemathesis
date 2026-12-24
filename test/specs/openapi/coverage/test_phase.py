@@ -4079,15 +4079,7 @@ def test_unexpected_methods_ignore_invalid_operation_on_templated_sibling(ctx):
     )
     operation = schema["/items/headers"]["GET"]
     schema.config.phases.coverage.unexpected_methods = {"patch", "put"}
-    assert [
-        case.method
-        for case in schema.iter_coverage_cases(
-            operation,
-            generation_modes=[GenerationMode.NEGATIVE],
-            generation_config=schema.config.generation,
-        )
-        if case.meta.phase.data.scenario == CoverageScenario.UNSPECIFIED_HTTP_METHOD
-    ] == ["PATCH"]
+    assert [case.method for case in _unspecified_method_cases(operation)] == ["PATCH"]
 
 
 @pytest.mark.parametrize(
@@ -4114,15 +4106,7 @@ def test_unexpected_methods_skip_sibling_parameter_missing_from_template(ctx, ui
     )
     operation = schema["/items/headers"]["GET"]
     schema.config.phases.coverage.unexpected_methods = {"patch"}
-    assert [
-        case.method
-        for case in schema.iter_coverage_cases(
-            operation,
-            generation_modes=[GenerationMode.NEGATIVE],
-            generation_config=schema.config.generation,
-        )
-        if case.meta.phase.data.scenario == CoverageScenario.UNSPECIFIED_HTTP_METHOD
-    ] == probed
+    assert [case.method for case in _unspecified_method_cases(operation)] == probed
 
 
 @pytest.mark.parametrize("mode", [GenerationMode.POSITIVE, GenerationMode.NEGATIVE])

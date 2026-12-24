@@ -1525,6 +1525,42 @@ _ITEM_SCHEMA = _object_schema(
 )
 
 
+def _send_items_after_group(cli, ctx, request_body):
+    """Bodies the examples phase sends to `POST /items` once `POST /groups` returned the `G-REAL` id."""
+    app = ctx.openapi.make_flask_app(
+        {
+            "/groups": {
+                "post": {
+                    "responses": {
+                        "201": _json_response(
+                            _object_schema(
+                                {"data": _object_schema({"id": {"type": "string"}}, required=["id"])},
+                                required=["data"],
+                            ),
+                            description="",
+                        )
+                    }
+                }
+            },
+            "/items": {"post": {"requestBody": request_body, "responses": {"201": {"description": ""}}}},
+        },
+        components={"schemas": {"Item": _ITEM_SCHEMA}},
+    )
+    sent = []
+
+    @app.route("/groups", methods=["POST"])
+    def create_group():
+        return jsonify({"data": {"id": "G-REAL"}}), 201
+
+    @app.route("/items", methods=["POST"])
+    def create_items():
+        sent.append(request.get_json())
+        return "", 201
+
+    cli.run_openapi_app(app, "--phases=examples", "--mode=positive", config=_examples_fill_missing_config())
+    return sent
+
+
 @pytest.mark.parametrize(
     ("data_schema", "example", "expected"),
     [
@@ -1556,45 +1592,10 @@ _ITEM_SCHEMA = _object_schema(
 )
 def test_examples_phase_keeps_example_fields_around_nested_captured_id(cli, ctx, data_schema, example, expected):
     request_body_extra = {} if example is None else {"example": {"data": example}}
-    app = ctx.openapi.make_flask_app(
-        {
-            "/groups": {
-                "post": {
-                    "responses": {
-                        "201": _json_response(
-                            _object_schema(
-                                {"data": _object_schema({"id": {"type": "string"}}, required=["id"])},
-                                required=["data"],
-                            ),
-                            description="",
-                        )
-                    }
-                }
-            },
-            "/items": {
-                "post": {
-                    "requestBody": _json_request_body(
-                        _object_schema({"data": data_schema}, required=["data"], additionalProperties=False),
-                        **request_body_extra,
-                    ),
-                    "responses": {"201": {"description": ""}},
-                }
-            },
-        },
-        components={"schemas": {"Item": _ITEM_SCHEMA}},
+    request_body = _json_request_body(
+        _object_schema({"data": data_schema}, required=["data"], additionalProperties=False), **request_body_extra
     )
-    sent = []
-
-    @app.route("/groups", methods=["POST"])
-    def create_group():
-        return jsonify({"data": {"id": "G-REAL"}}), 201
-
-    @app.route("/items", methods=["POST"])
-    def create_items():
-        sent.append(request.get_json()["data"])
-        return "", 201
-
-    cli.run_openapi_app(app, "--phases=examples", "--mode=positive", config=_examples_fill_missing_config())
+    sent = [body["data"] for body in _send_items_after_group(cli, ctx, request_body)]
 
     with_captured_id = [data for data in sent if "G-REAL" in str(data)]
     if expected is not None:
@@ -1615,42 +1616,8 @@ def test_examples_phase_keeps_example_fields_around_nested_captured_id(cli, ctx,
     ids=["inline", "ref", "captured-id-not-allowed"],
 )
 def test_examples_phase_fills_captured_id_into_example_that_provides_required_fields(cli, ctx, body_schema, expected):
-    app = ctx.openapi.make_flask_app(
-        {
-            "/groups": {
-                "post": {
-                    "responses": {
-                        "201": _json_response(
-                            _object_schema(
-                                {"data": _object_schema({"id": {"type": "string"}}, required=["id"])},
-                                required=["data"],
-                            ),
-                            description="",
-                        )
-                    }
-                }
-            },
-            "/items": {
-                "post": {
-                    "requestBody": _json_request_body(body_schema, example={"name": "x", "groupId": "G-EX"}),
-                    "responses": {"201": {"description": ""}},
-                }
-            },
-        },
-        components={"schemas": {"Item": _ITEM_SCHEMA}},
-    )
-    sent = []
-
-    @app.route("/groups", methods=["POST"])
-    def create_group():
-        return jsonify({"data": {"id": "G-REAL"}}), 201
-
-    @app.route("/items", methods=["POST"])
-    def create_items():
-        sent.append(request.get_json())
-        return "", 201
-
-    cli.run_openapi_app(app, "--phases=examples", "--mode=positive", config=_examples_fill_missing_config())
+    request_body = _json_request_body(body_schema, example={"name": "x", "groupId": "G-EX"})
+    sent = _send_items_after_group(cli, ctx, request_body)
 
     assert [body for body in sent if body["groupId"] == "G-REAL"] == expected
 

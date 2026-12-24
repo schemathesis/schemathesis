@@ -89,6 +89,19 @@ def wfc_login_plain() -> OpenAPIApp:
     return OpenAPIApp(spec=spec, server=app, kind="flask")
 
 
+def _role_gated_delete() -> dict[str, object]:
+    return {
+        "delete": {
+            "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+            "responses": {
+                "204": {"description": "Deleted"},
+                "401": {"description": "Unauthorized"},
+                "403": {"description": "Forbidden"},
+            },
+        }
+    }
+
+
 WFC_ROLES = ("viewer", "editor", "admin")
 
 # Enough 404s that a run which stops learning after the first one can never reach the denial.
@@ -96,36 +109,9 @@ _MISSING_BEFORE_DENIAL = 3
 
 _ROLE_GATED = {
     "/api/open": {"get": {"responses": {"200": {"description": "OK"}}}},
-    "/api/editor-only/{itemId}": {
-        "delete": {
-            "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}}],
-            "responses": {
-                "204": {"description": "Deleted"},
-                "401": {"description": "Unauthorized"},
-                "403": {"description": "Forbidden"},
-            },
-        }
-    },
-    "/api/admin-only/{itemId}": {
-        "delete": {
-            "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}}],
-            "responses": {
-                "204": {"description": "Deleted"},
-                "401": {"description": "Unauthorized"},
-                "403": {"description": "Forbidden"},
-            },
-        }
-    },
-    "/api/admin-boom/{itemId}": {
-        "delete": {
-            "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}}],
-            "responses": {
-                "204": {"description": "Deleted"},
-                "401": {"description": "Unauthorized"},
-                "403": {"description": "Forbidden"},
-            },
-        }
-    },
+    "/api/editor-only/{itemId}": _role_gated_delete(),
+    "/api/admin-only/{itemId}": _role_gated_delete(),
+    "/api/admin-boom/{itemId}": _role_gated_delete(),
     "/api/missing-first/{itemId}": {
         "delete": {
             "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}}],
@@ -136,16 +122,7 @@ _ROLE_GATED = {
             },
         }
     },
-    "/api/nobody/{itemId}": {
-        "delete": {
-            "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}}],
-            "responses": {
-                "204": {"description": "Deleted"},
-                "401": {"description": "Unauthorized"},
-                "403": {"description": "Forbidden"},
-            },
-        }
-    },
+    "/api/nobody/{itemId}": _role_gated_delete(),
     "/api/validated": {
         "post": {
             "requestBody": {
@@ -337,16 +314,7 @@ def wfc_accounts_seeded_later() -> OpenAPIApp:
     """No account exists until `POST /api/seed`; like Spring, unknown credentials get 401 on every endpoint."""
     spec = build_schema(
         {
-            "/api/admin-only/{itemId}": {
-                "delete": {
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}}],
-                    "responses": {
-                        "204": {"description": "Deleted"},
-                        "401": {"description": "Unauthorized"},
-                        "403": {"description": "Forbidden"},
-                    },
-                }
-            },
+            "/api/admin-only/{itemId}": _role_gated_delete(),
             "/api/ping": {"get": {"responses": {"200": {"description": "OK"}}}},
             "/api/seed": {"post": {"responses": {"200": {"description": "Seeded"}}}},
             "/api/whoami": {

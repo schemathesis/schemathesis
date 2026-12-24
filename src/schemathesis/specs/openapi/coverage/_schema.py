@@ -1716,9 +1716,9 @@ def _merge_keyword(merged: dict[str, Any], key: str, value: Any) -> bool:
         _merge_allowed_values(merged, key, value)
     elif current is NOT_SET:
         merged[key] = value
-    elif key in _TIGHTEST_LOWER and _is_number(current) and _is_number(value):
+    elif key in _TIGHTEST_LOWER and is_numeric_bound(current) and is_numeric_bound(value):
         merged[key] = max(current, value)
-    elif key in _TIGHTEST_UPPER and _is_number(current) and _is_number(value):
+    elif key in _TIGHTEST_UPPER and is_numeric_bound(current) and is_numeric_bound(value):
         merged[key] = min(current, value)
     elif key == "required" and isinstance(current, list) and isinstance(value, list):
         merged[key] = list(dict.fromkeys(current + value))
@@ -1772,10 +1772,6 @@ def _allowed_value_key(value: Any) -> object:
     except (TypeError, ValueError):
         # Not a JSON value (e.g. bytes out of a YAML document); nothing else compares equal to it.
         return ("python", repr(value))
-
-
-def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def _intersect_types(current: Any, value: Any) -> Any:
@@ -1888,9 +1884,8 @@ def _not_read_as_valid(
         return None
 
 
-def _generate_template_with_deflation_fallback(
-    ctx: CoverageContext, schema: JsonSchemaObject, template_schema: JsonSchemaObject
-) -> Any:
+def _generate_container_template(ctx: CoverageContext, schema: JsonSchemaObject, ty: str) -> Any:
+    template_schema = _get_template_schema(schema, ty, ctx)
     try:
         return ctx.generate_from_schema(template_schema)
     except Unsatisfiable:
@@ -2160,14 +2155,11 @@ def _cover_positive_for_type(
         schema = _merge_pattern_properties_into_declared(schema)
 
     if ty == "object" or ty == "array":
-        template_schema = _get_template_schema(schema, ty, ctx)
-        template = _generate_template_with_deflation_fallback(ctx, schema, template_schema)
+        template = _generate_container_template(ctx, schema, ty)
     elif ty is None and _implies_object_type(schema):
-        template_schema = _get_template_schema(schema, "object", ctx)
-        template = _generate_template_with_deflation_fallback(ctx, schema, template_schema)
+        template = _generate_container_template(ctx, schema, "object")
     elif ty is None and _implies_array_type(schema):
-        template_schema = _get_template_schema(schema, "array", ctx)
-        template = _generate_template_with_deflation_fallback(ctx, schema, template_schema)
+        template = _generate_container_template(ctx, schema, "array")
     else:
         # Another type's values need no container template, and one that cannot be built must not take them along.
         template = None
@@ -2833,17 +2825,13 @@ def cover_schema_iter(
                     if isinstance(template, dict):
                         yield from _negative_property_names(ctx, template, value)
                 elif key == "required":
-                    template = template or _generate_template_with_deflation_fallback(
-                        ctx, schema, _get_template_schema(schema, "object", ctx)
-                    )
+                    template = template or _generate_container_template(ctx, schema, "object")
                     yield from _negative_required(ctx, template, value)
                 elif key == "additionalProperties" and schema.get("type") in ["object", None]:
                     if value is False and "pattern" not in schema:
                         if not ctx.allow_extra_parameters and ctx.location in EXTRA_PROPERTY_LOCATIONS:
                             continue
-                        template = template or _generate_template_with_deflation_fallback(
-                            ctx, schema, _get_template_schema(schema, "object", ctx)
-                        )
+                        template = template or _generate_container_template(ctx, schema, "object")
                         unexpected_key = _unexpected_property_key(
                             schema, set(template) | set(schema.get("properties", {}))
                         )
@@ -2856,9 +2844,7 @@ def cover_schema_iter(
                             location=ctx.current_path,
                         )
                     elif isinstance(value, dict):
-                        template = template or _generate_template_with_deflation_fallback(
-                            ctx, schema, _get_template_schema(schema, "object", ctx)
-                        )
+                        template = template or _generate_container_template(ctx, schema, "object")
                         existing_keys = set(schema.get("properties", {}).keys()) | set(template.keys())
                         additional_key = _pick_property_name(schema, existing_keys, ctx)
                         if additional_key is None:
@@ -2875,9 +2861,7 @@ def cover_schema_iter(
                     # More properties would also break `additionalProperties: false`.
                     if additional_properties is False:
                         continue
-                    template = template or _generate_template_with_deflation_fallback(
-                        ctx, schema, _get_template_schema(schema, "object", ctx)
-                    )
+                    template = template or _generate_container_template(ctx, schema, "object")
                     obj_value = dict(template)
                     existing_keys = set(obj_value.keys())
                     needed = value + 1 - len(existing_keys)
@@ -3227,7 +3211,7 @@ def _ensure_object_template_with_baseline(
 ) -> Generator[GeneratedValue, None, Any]:
     # Outer type excludes object: emit one all-valid object as a negative baseline; per-property negatives never do.
     if template is None:
-        template = _generate_template_with_deflation_fallback(ctx, schema, _get_template_schema(schema, "object", ctx))
+        template = _generate_container_template(ctx, schema, "object")
     if not baseline_emitted and isinstance(template, dict) and _type_excludes_object(schema):
         yield NegativeValue(
             template,

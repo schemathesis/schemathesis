@@ -124,8 +124,8 @@ def test_missing_deserializer_warning_names_unvalidated_media_type(cli, ctx, sna
     )
 
 
-def test_missing_deserializer_warning_with_fail_on(cli, ctx, tmp_path, monkeypatch):
-    schema_path = ctx.openapi.write_schema(
+def _write_msgpack_schema(ctx):
+    return ctx.openapi.write_schema(
         {
             "/users": {
                 "get": {
@@ -140,6 +140,10 @@ def test_missing_deserializer_warning_with_fail_on(cli, ctx, tmp_path, monkeypat
             }
         }
     )
+
+
+def test_missing_deserializer_warning_with_fail_on(cli, ctx, tmp_path, monkeypatch):
+    schema_path = _write_msgpack_schema(ctx)
 
     config_file = tmp_path / "schemathesis.toml"
     config_file.write_text("""
@@ -158,21 +162,7 @@ fail-on = ["missing_deserializer"]
 
 
 def test_warnings_off_via_cli(cli, ctx):
-    schema_path = ctx.openapi.write_schema(
-        {
-            "/users": {
-                "get": {
-                    "responses": {
-                        "200": ctx.openapi.response(
-                            {"type": "object", "properties": {"id": {"type": "integer"}}},
-                            description="Success",
-                            media_type="application/msgpack",
-                        )
-                    }
-                }
-            }
-        }
-    )
+    schema_path = _write_msgpack_schema(ctx)
 
     api = ctx.openapi.apps.success()
     result = cli.run(str(schema_path), f"--url={api.base_url}/api", "--warnings=off", "--max-examples=1")

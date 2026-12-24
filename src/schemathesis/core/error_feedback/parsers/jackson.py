@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from schemathesis.core.error_feedback.field_inference import infer_path_from_request
 from schemathesis.core.error_feedback.parsers import PARSERS
+from schemathesis.core.error_feedback.parsers.extractors import observe_at
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     DateTimeShape,
@@ -225,16 +226,7 @@ def _append_constraint_observations(
         return
     location, slot_path = slot
     for kind, payload in constraints:
-        observations.append(
-            Observation(
-                operation_label=operation_label,
-                location=location,
-                parameter_path=slot_path,
-                kind=kind,
-                raw_message=message,
-                payload=payload,
-            )
-        )
+        observations.append(observe_at(operation_label, location, slot_path, (kind, payload), message))
 
 
 def _append_observations_for_message(

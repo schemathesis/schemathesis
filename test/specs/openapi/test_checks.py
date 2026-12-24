@@ -5256,7 +5256,7 @@ def test_response_schema_conformance_forbidden_property_message(ctx, response_fa
     assert exc_info.value.message.startswith('Property "secret" is not allowed')
 
 
-@pytest.mark.parametrize(
+nested_write_only_property = pytest.mark.parametrize(
     ("property_schema", "object_type", "version"),
     [
         pytest.param({"$ref": "#/components/schemas/Secret"}, "object", "3.0.2", id="reference"),
@@ -5278,6 +5278,9 @@ def test_response_schema_conformance_forbidden_property_message(ctx, response_fa
         pytest.param({"writeOnly": True}, ["object", "null"], "3.1.0", id="object-null-union"),
     ],
 )
+
+
+@nested_write_only_property
 def test_response_schema_conformance_rejects_nested_write_only_property(
     ctx, response_factory, property_schema, object_type, version
 ):
@@ -5296,28 +5299,7 @@ def test_response_schema_conformance_rejects_nested_write_only_property(
         operation.Case().validate_response(response, checks=[response_schema_conformance])
 
 
-@pytest.mark.parametrize(
-    ("property_schema", "object_type", "version"),
-    [
-        pytest.param({"$ref": "#/components/schemas/Secret"}, "object", "3.0.2", id="reference"),
-        pytest.param({"allOf": [{"$ref": "#/components/schemas/Secret"}]}, "object", "3.0.2", id="allOf-reference"),
-        pytest.param({"allOf": [{"writeOnly": True}, {"type": "string"}]}, "object", "3.0.2", id="allOf-inline"),
-        pytest.param(
-            {"anyOf": [{"$ref": "#/components/schemas/Secret"}, {"type": "null"}]},
-            "object",
-            "3.1.0",
-            id="anyOf-nullable",
-        ),
-        pytest.param(
-            {"$ref": "#/components/schemas/Secret", "nullable": True},
-            "object",
-            "3.0.2",
-            id="openapi-30-nullable",
-        ),
-        pytest.param({"writeOnly": True}, None, "3.0.2", id="untyped-object"),
-        pytest.param({"writeOnly": True}, ["object", "null"], "3.1.0", id="object-null-union"),
-    ],
-)
+@nested_write_only_property
 def test_response_schema_conformance_accepts_missing_nested_write_only_property(
     ctx, response_factory, property_schema, object_type, version
 ):

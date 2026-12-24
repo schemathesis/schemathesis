@@ -131,7 +131,7 @@ class ComponentInfo:
 
 
 @dataclass(slots=True)
-class FuzzingPhaseData:
+class GeneratedPhaseData:
     description: str | None
     parameter: str | None
     parameter_location: ParameterLocation | None
@@ -139,22 +139,16 @@ class FuzzingPhaseData:
     mutations: tuple[Mutation, ...] = ()
 
 
-@dataclass(slots=True)
-class StatefulPhaseData:
-    description: str | None
-    parameter: str | None
-    parameter_location: ParameterLocation | None
-    location: str | None
-    mutations: tuple[Mutation, ...] = ()
+class FuzzingPhaseData(GeneratedPhaseData):
+    __slots__ = ()
 
 
-@dataclass(slots=True)
-class ExamplesPhaseData:
-    description: str | None
-    parameter: str | None
-    parameter_location: ParameterLocation | None
-    location: str | None
-    mutations: tuple[Mutation, ...] = ()
+class StatefulPhaseData(GeneratedPhaseData):
+    __slots__ = ()
+
+
+class ExamplesPhaseData(GeneratedPhaseData):
+    __slots__ = ()
 
 
 PhaseData = ExamplesPhaseData | FuzzingPhaseData | StatefulPhaseData
@@ -164,6 +158,7 @@ _PHASE_DATA_TYPES: dict[TestPhase, type[PhaseData]] = {
     TestPhase.FUZZING: FuzzingPhaseData,
     TestPhase.STATEFUL: StatefulPhaseData,
 }
+_PHASE_DATA_TYPES_BY_NAME = {cls.__name__: cls for cls in _PHASE_DATA_TYPES.values()}
 
 
 def build_phase_data(
@@ -304,7 +299,7 @@ class CaseMetadata:
         }
         if isinstance(phase_data, CoveragePhaseData):
             phase_data_dict["scenario"] = phase_data.scenario.value
-        elif isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData, ExamplesPhaseData)):
+        else:
             phase_data_dict["mutations"] = [m.to_dict() for m in phase_data.mutations]
         return {
             "generation": {
@@ -425,24 +420,9 @@ class CaseMetadata:
                 parameter=phase_data_raw["parameter"],
                 parameter_location=param_loc,
             )
-        elif phase_data_type == "FuzzingPhaseData":
-            phase_data = FuzzingPhaseData(
-                description=phase_data_raw["description"],
-                parameter=phase_data_raw["parameter"],
-                parameter_location=param_loc,
-                location=phase_data_raw["location"],
-                mutations=_load_mutations(phase_data_raw),
-            )
-        elif phase_data_type == "StatefulPhaseData":
-            phase_data = StatefulPhaseData(
-                description=phase_data_raw["description"],
-                parameter=phase_data_raw["parameter"],
-                parameter_location=param_loc,
-                location=phase_data_raw["location"],
-                mutations=_load_mutations(phase_data_raw),
-            )
         else:
-            phase_data = ExamplesPhaseData(
+            phase_data_cls = _PHASE_DATA_TYPES_BY_NAME.get(phase_data_type, ExamplesPhaseData)
+            phase_data = phase_data_cls(
                 description=phase_data_raw["description"],
                 parameter=phase_data_raw["parameter"],
                 parameter_location=param_loc,

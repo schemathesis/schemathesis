@@ -8,16 +8,16 @@ from typing import TYPE_CHECKING
 from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
+    enum_from_values,
     numeric_bound,
+    observe_at,
     size_bound,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    EnumPayload,
     FormatPayload,
     Observation,
     ObservationKind,
-    ObservationPayload,
     ParameterPath,
     PatternPayload,
     TypeMismatchPayload,
@@ -54,9 +54,8 @@ def _enum(match: re.Match[str]) -> ClassificationResult | None:
         values = json.loads(match.group("values"))
     except ValueError:
         return None
-    if not isinstance(values, list) or not values or not all(isinstance(value, str) for value in values):
-        return None
-    return ObservationKind.ENUM, EnumPayload(values=tuple(values))
+    classified = enum_from_values(values)
+    return classified[0] if classified else None
 
 
 def _pattern(match: re.Match[str]) -> ClassificationResult:
@@ -102,24 +101,6 @@ def _classify(reason: str) -> ClassificationResult | None:
     return None
 
 
-def _observation(
-    operation: APIOperation,
-    location: ParameterLocation,
-    path: ParameterPath,
-    kind: ObservationKind,
-    message: str,
-    payload: ObservationPayload = None,
-) -> Observation:
-    return Observation(
-        operation_label=operation.label,
-        location=location,
-        parameter_path=path,
-        kind=kind,
-        raw_message=message,
-        payload=payload,
-    )
-
-
 @PARSERS.register
 class KinOpenApiParser:
     """Parser for kin-openapi request validation errors, as sent by oapi-codegen middlewares."""
@@ -162,23 +143,24 @@ def _reason_observations(
     operation: APIOperation, location: ParameterLocation, path: ParameterPath, reason: str, text: str
 ) -> tuple[Observation, ...]:
     if _MISSING_PROPERTY.match(reason) is not None:
-        return (_observation(operation, location, path, ObservationKind.MUST_NOT_BE_BLANK, text),)
+        return (observe_at(operation.label, location, path, (ObservationKind.MUST_NOT_BE_BLANK, None), text),)
     unsupported = _UNSUPPORTED_PROPERTY.match(reason)
     if unsupported is not None:
         # The object rejects unknown keys, so invented extras would be refused too.
-        forbids = _observation(operation, location, path, ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES, text)
+        forbids = observe_at(
+            operation.label, location, path, (ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES, None), text
+        )
         # Dropping a declared property by name is only safe at the top level.
         if path:
             return (forbids,)
         name = (unsupported.group("name"),)
-        return (_observation(operation, location, name, ObservationKind.UNEXPECTED_PROPERTY, text), forbids)
+        return (observe_at(operation.label, location, name, (ObservationKind.UNEXPECTED_PROPERTY, None), text), forbids)
     if not path:
         return ()
     result = _classify(reason)
     if result is None:
         return ()
-    kind, payload = result
-    return (_observation(operation, location, path, kind, text, payload),)
+    return (observe_at(operation.label, location, path, result, text),)
 
 
 __all__ = ["KinOpenApiParser"]

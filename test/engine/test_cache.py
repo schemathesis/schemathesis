@@ -37,6 +37,20 @@ def _seed(directory: Path, entries: list[Entry]) -> None:
     write(directory, _manifest(), entries)
 
 
+def _seed_method_not_allowed(directory: Path) -> None:
+    _seed(
+        directory,
+        [
+            Entry(
+                id=1,
+                kind=Kind.METHOD_NOT_ALLOWED,
+                operation="POST /missing",
+                request=Request(method="POST", headers={"content-type": "application/json"}, body={"name": "x"}),
+            )
+        ],
+    )
+
+
 def _engine_for(schema) -> EngineContext:
     return EngineContext(schema=schema, stop_event=threading.Event())
 
@@ -244,21 +258,7 @@ def test_method_not_allowed_confirmed_with_configured_auth_hydrates_skip(ctx, tm
     schema = schemathesis.openapi.from_url(api.schema_url)
     configure_auth(schema)
     _point_cache_at(schema, tmp_path)
-    _seed(
-        tmp_path,
-        [
-            Entry(
-                id=1,
-                kind=Kind.METHOD_NOT_ALLOWED,
-                operation="POST /missing",
-                request=Request(
-                    method="POST",
-                    headers={"content-type": "application/json"},
-                    body={"name": "x"},
-                ),
-            )
-        ],
-    )
+    _seed_method_not_allowed(tmp_path)
     engine = _engine_for(schema)
 
     report = engine.cache.run()
@@ -285,17 +285,7 @@ def test_method_not_allowed_skipped_when_auth_provider_fails(ctx, tmp_path):
             case.headers["Authorization"] = f"Bearer {data}"
 
     _point_cache_at(schema, tmp_path)
-    _seed(
-        tmp_path,
-        [
-            Entry(
-                id=1,
-                kind=Kind.METHOD_NOT_ALLOWED,
-                operation="POST /missing",
-                request=Request(method="POST", headers={"content-type": "application/json"}, body={"name": "x"}),
-            )
-        ],
-    )
+    _seed_method_not_allowed(tmp_path)
 
     assert _engine_for(schema).cache.run() == cache.CacheReport(replayed=0, dropped=0, skipped=1)
     assert api.requests == []

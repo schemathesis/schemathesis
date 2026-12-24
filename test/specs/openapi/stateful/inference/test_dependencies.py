@@ -164,6 +164,35 @@ RECIPIENT_WITH_KEY = {
     "properties": {"id": component_ref("RecipientKey")},
     "required": ["id"],
 }
+RECIPIENT_DEVICE_COMPONENTS = {
+    "schemas": {
+        "Recipient": RECIPIENT_WITH_KEY,
+        "RecipientKey": {"type": "string"},
+        "DeviceDetails": {
+            "type": "object",
+            "properties": {"name": {"type": "string"}, "recipient_id": component_ref("RecipientKey")},
+            "required": ["name", "recipient_id"],
+        },
+        "Device": {
+            "type": "object",
+            "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "recipient_id": {"type": "string"}},
+            "required": ["id"],
+        },
+    }
+}
+ORDER_WITH_NESTED_WAREHOUSE = {
+    "type": "object",
+    "properties": {
+        "id": {"type": "string"},
+        "shipping": {"type": "object", "properties": {"warehouse_id": {"type": "string"}}},
+    },
+    "required": ["id"],
+}
+PRODUCT_WITH_PRICE = {
+    "type": "object",
+    "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "price": {"type": "number"}},
+    "required": ["id", "name", "price"],
+}
 
 
 @pytest.fixture
@@ -1316,26 +1345,7 @@ def snapshot_json(snapshot):
                     operation_id="createDevice",
                 ),
             },
-            {
-                "schemas": {
-                    "Recipient": RECIPIENT_WITH_KEY,
-                    "RecipientKey": {"type": "string"},
-                    "DeviceDetails": {
-                        "type": "object",
-                        "properties": {"name": {"type": "string"}, "recipient_id": component_ref("RecipientKey")},
-                        "required": ["name", "recipient_id"],
-                    },
-                    "Device": {
-                        "type": "object",
-                        "properties": {
-                            "id": {"type": "string"},
-                            "name": {"type": "string"},
-                            "recipient_id": {"type": "string"},
-                        },
-                        "required": ["id"],
-                    },
-                }
-            },
+            RECIPIENT_DEVICE_COMPONENTS,
             id="requestbody-field-ref-to-producer-schema",
         ),
         pytest.param(
@@ -1360,26 +1370,7 @@ def snapshot_json(snapshot):
                     }
                 },
             },
-            {
-                "schemas": {
-                    "Recipient": RECIPIENT_WITH_KEY,
-                    "RecipientKey": {"type": "string"},
-                    "DeviceDetails": {
-                        "type": "object",
-                        "properties": {"name": {"type": "string"}, "recipient_id": component_ref("RecipientKey")},
-                        "required": ["name", "recipient_id"],
-                    },
-                    "Device": {
-                        "type": "object",
-                        "properties": {
-                            "id": {"type": "string"},
-                            "name": {"type": "string"},
-                            "recipient_id": {"type": "string"},
-                        },
-                        "required": ["id"],
-                    },
-                }
-            },
+            RECIPIENT_DEVICE_COMPONENTS,
             id="requestbody-multiple-content-types-same-schema",
         ),
         pytest.param(
@@ -2245,19 +2236,7 @@ def snapshot_json(snapshot):
             },
             {
                 "schemas": {
-                    "Order": {
-                        "type": "object",
-                        "properties": {
-                            "id": {"type": "string"},
-                            "shipping": {
-                                "type": "object",
-                                "properties": {
-                                    "warehouse_id": {"type": "string"},
-                                },
-                            },
-                        },
-                        "required": ["id"],
-                    },
+                    "Order": ORDER_WITH_NESTED_WAREHOUSE,
                 }
             },
             id="nested-fk-to-nonexistent-resource",
@@ -2320,19 +2299,7 @@ def snapshot_json(snapshot):
             },
             {
                 "schemas": {
-                    "Order": {
-                        "type": "object",
-                        "properties": {
-                            "id": {"type": "string"},
-                            "shipping": {
-                                "type": "object",
-                                "properties": {
-                                    "warehouse_id": {"type": "string"},
-                                },
-                            },
-                        },
-                        "required": ["id"],
-                    },
+                    "Order": ORDER_WITH_NESTED_WAREHOUSE,
                     "Warehouse": SCHEMA_WITH_ID,
                 }
             },
@@ -2499,19 +2466,7 @@ def snapshot_json(snapshot):
             },
             {
                 "schemas": {
-                    "Order": {
-                        "type": "object",
-                        "properties": {
-                            "id": {"type": "string"},
-                            "shipping": {
-                                "type": "object",
-                                "properties": {
-                                    "warehouse_id": {"type": "string"},
-                                },
-                            },
-                        },
-                        "required": ["id"],
-                    },
+                    "Order": ORDER_WITH_NESTED_WAREHOUSE,
                     "Warehouse": SCHEMA_WITH_ID,
                 }
             },
@@ -2527,19 +2482,7 @@ def snapshot_json(snapshot):
             },
             {
                 "schemas": {
-                    "Order": {
-                        "type": "object",
-                        "properties": {
-                            "id": {"type": "string"},
-                            "shipping": {
-                                "type": "object",
-                                "properties": {
-                                    "warehouse_id": {"type": "string"},
-                                },
-                            },
-                        },
-                        "required": ["id"],
-                    },
+                    "Order": ORDER_WITH_NESTED_WAREHOUSE,
                     "Warehouse": SCHEMA_WITH_ID,
                 }
             },
@@ -9829,15 +9772,6 @@ def test_resource_name_from_path_with_param(path, param_name, expected):
 
 
 def test_schema_inference_discovers_state_corruption(cli, snapshot_cli, ctx):
-    product_schema = {
-        "type": "object",
-        "properties": {
-            "id": {"type": "string"},
-            "name": {"type": "string"},
-            "price": {"type": "number"},
-        },
-        "required": ["id", "name", "price"],
-    }
     app = ctx.openapi.make_flask_app(
         {
             "/products": {
@@ -9855,7 +9789,7 @@ def test_schema_inference_discovers_state_corruption(cli, snapshot_cli, ctx):
                             "required": ["name", "price"],
                         }
                     ),
-                    "responses": {"201": ctx.openapi.response(product_schema, description="Product created")},
+                    "responses": {"201": ctx.openapi.response(PRODUCT_WITH_PRICE, description="Product created")},
                 }
             },
             "/products/{productId}": {
@@ -9863,7 +9797,7 @@ def test_schema_inference_discovers_state_corruption(cli, snapshot_cli, ctx):
                     "operationId": "getProduct",
                     "parameters": [ctx.openapi.parameter("path", "productId", {"type": "string"})],
                     "responses": {
-                        "200": ctx.openapi.response(product_schema, description="Product details"),
+                        "200": ctx.openapi.response(PRODUCT_WITH_PRICE, description="Product details"),
                         "404": {"description": "Not found"},
                     },
                 },
@@ -10156,16 +10090,6 @@ def test_stateful_discovers_invalid_resource_id_bug(cli, snapshot_cli, ctx):
 
 
 def test_schema_inference_link_extraction_fails_due_to_producer_missing_id(cli, snapshot_cli, ctx):
-    product_schema = {
-        "type": "object",
-        "properties": {
-            "id": {"type": "string"},
-            "name": {"type": "string"},
-            "price": {"type": "number"},
-        },
-        "required": ["id", "name", "price"],
-    }
-
     app = ctx.openapi.make_flask_app(
         {
             "/products": {
@@ -10181,7 +10105,7 @@ def test_schema_inference_link_extraction_fails_due_to_producer_missing_id(cli, 
                             "required": ["name", "price"],
                         }
                     ),
-                    "responses": {"201": ctx.openapi.response(product_schema, description="Product created")},
+                    "responses": {"201": ctx.openapi.response(PRODUCT_WITH_PRICE, description="Product created")},
                 }
             },
             "/products/{productId}": {
@@ -10189,7 +10113,7 @@ def test_schema_inference_link_extraction_fails_due_to_producer_missing_id(cli, 
                     "operationId": "getProduct",
                     "parameters": [ctx.openapi.parameter("path", "productId", {"type": "string"})],
                     "responses": {
-                        "200": ctx.openapi.response(product_schema, description="Product details"),
+                        "200": ctx.openapi.response(PRODUCT_WITH_PRICE, description="Product details"),
                         "404": {"description": "Not found"},
                     },
                 }

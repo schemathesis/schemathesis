@@ -8,6 +8,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     DictHandler,
     format_handler,
+    inclusive_range,
     int_or_none,
     number_or_none,
     observe,
@@ -106,16 +107,7 @@ def _range_handler(violation: dict) -> tuple[ClassificationResult, ...]:
     high = number_or_none(params.get("{{ max }}"))
     if low is None or high is None:
         return ()
-    return (
-        (
-            ObservationKind.NUMERIC_BOUND,
-            NumericBoundPayload(bound=low, direction=BoundDirection.MIN, exclusive=False),
-        ),
-        (
-            ObservationKind.NUMERIC_BOUND,
-            NumericBoundPayload(bound=high, direction=BoundDirection.MAX, exclusive=False),
-        ),
-    )
+    return inclusive_range(low, high)
 
 
 def _regex_handler(violation: dict) -> tuple[ClassificationResult, ...]:

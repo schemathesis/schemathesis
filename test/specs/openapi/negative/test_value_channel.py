@@ -246,22 +246,34 @@ def test_apply_value_channel_drops_first_required_key_of_nested_object():
     )
 
 
-@given(data=st.data())
-@settings(deadline=None, suppress_health_check=_SUPPRESSED, max_examples=10)
-def test_unsatisfiable_body_schema_does_not_abort_generation(data):
-    # `from_schema` raises on unsatisfiable schemas; the value channel must not crash the schema channel's cases.
-    schema = {"type": "string", "minLength": 5, "maxLength": 3}
-    result = data.draw(
+def _draw_negative_body(data, schema, *, media_type="application/json"):
+    return data.draw(
         negative_schema(
             schema,
             operation_name="POST /widgets/",
             location=ParameterLocation.BODY,
-            media_type="application/json",
+            media_type=media_type,
             custom_formats=get_default_format_strategies(),
             generation_config=GenerationConfig(),
             validator_cls=jsonschema_rs.Draft4Validator,
         )
     )
+
+
+def _is_changed_by_value_channel(result):
+    return (
+        not isinstance(result.value, bytes)
+        and result.meta is not None
+        and any(m.channel == MutationChannel.VALUE for m in result.meta.mutations)
+    )
+
+
+@given(data=st.data())
+@settings(deadline=None, suppress_health_check=_SUPPRESSED, max_examples=10)
+def test_unsatisfiable_body_schema_does_not_abort_generation(data):
+    # `from_schema` raises on unsatisfiable schemas; the value channel must not crash the schema channel's cases.
+    schema = {"type": "string", "minLength": 5, "maxLength": 3}
+    result = _draw_negative_body(data, schema)
     assert isinstance(result, GeneratedValue)
 
 
@@ -280,23 +292,9 @@ def test_value_channel_does_not_emit_still_valid_bodies(data):
         "additionalProperties": False,
     }
     real_validator = jsonschema_rs.Draft4Validator(schema, validate_formats=True)
-    result = data.draw(
-        negative_schema(
-            schema,
-            operation_name="POST /widgets/",
-            location=ParameterLocation.BODY,
-            media_type="application/json",
-            custom_formats=get_default_format_strategies(),
-            generation_config=GenerationConfig(),
-            validator_cls=jsonschema_rs.Draft4Validator,
-        )
-    )
+    result = _draw_negative_body(data, schema)
     assert isinstance(result, GeneratedValue)
-    if (
-        not isinstance(result.value, bytes)
-        and result.meta is not None
-        and any(m.channel == MutationChannel.VALUE for m in result.meta.mutations)
-    ):
+    if _is_changed_by_value_channel(result):
         assert not real_validator.is_valid(result.value), f"still-valid body emitted as negative: {result.value!r}"
 
 
@@ -315,23 +313,9 @@ def test_value_channel_falls_back_when_violator_is_a_noop_with_binary_sibling(da
         "additionalProperties": False,
     }
     real_validator = jsonschema_rs.Draft4Validator(schema, validate_formats=True)
-    result = data.draw(
-        negative_schema(
-            schema,
-            operation_name="POST /upload/",
-            location=ParameterLocation.BODY,
-            media_type="multipart/form-data",
-            custom_formats=get_default_format_strategies(),
-            generation_config=GenerationConfig(),
-            validator_cls=jsonschema_rs.Draft4Validator,
-        )
-    )
+    result = _draw_negative_body(data, schema, media_type="multipart/form-data")
     assert isinstance(result, GeneratedValue)
-    if (
-        not isinstance(result.value, bytes)
-        and result.meta is not None
-        and any(m.channel == MutationChannel.VALUE for m in result.meta.mutations)
-    ):
+    if _is_changed_by_value_channel(result):
         stripped = _strip_binary(result.value)
         assert not real_validator.is_valid(stripped), f"still-valid body emitted as negative: {result.value!r}"
 
@@ -348,17 +332,7 @@ def test_value_channel_handles_binary_bodies(data):
         },
         "required": ["file", "caption"],
     }
-    result = data.draw(
-        negative_schema(
-            schema,
-            operation_name="POST /upload/",
-            location=ParameterLocation.BODY,
-            media_type="multipart/form-data",
-            custom_formats=get_default_format_strategies(),
-            generation_config=GenerationConfig(),
-            validator_cls=jsonschema_rs.Draft4Validator,
-        )
-    )
+    result = _draw_negative_body(data, schema, media_type="multipart/form-data")
     assert isinstance(result, GeneratedValue)
 
 
@@ -368,17 +342,7 @@ def test_value_channel_falls_back_when_violator_is_a_noop(data):
     # `violate_multiple_of` adds 1, still a multiple of 1; unrevalidated, a 200 would fail `negative_data_rejection`.
     schema = {"type": "integer", "multipleOf": 1}
     validator = jsonschema_rs.Draft4Validator(schema)
-    result = data.draw(
-        negative_schema(
-            schema,
-            operation_name="POST /widgets/",
-            location=ParameterLocation.BODY,
-            media_type="application/json",
-            custom_formats=get_default_format_strategies(),
-            generation_config=GenerationConfig(),
-            validator_cls=jsonschema_rs.Draft4Validator,
-        )
-    )
+    result = _draw_negative_body(data, schema)
     assert isinstance(result, GeneratedValue)
     if not isinstance(result.value, bytes):
         assert not validator.is_valid(result.value)

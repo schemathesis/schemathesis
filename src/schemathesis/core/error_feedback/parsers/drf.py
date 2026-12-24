@@ -11,6 +11,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     location_for_method,
     location_for_name,
     numeric_bound,
+    observe_at,
     size_bound,
 )
 from schemathesis.core.error_feedback.store import (
@@ -200,16 +201,6 @@ class DRFParser:
             classification = _classify(message)
             if classification is None:
                 continue
-            kind, payload = classification
             field_path, location = _locate_field(operation, path, case)
-            observations.append(
-                Observation(
-                    operation_label=operation.label,
-                    location=location,
-                    parameter_path=field_path,
-                    kind=kind,
-                    raw_message=message,
-                    payload=payload,
-                )
-            )
+            observations.append(observe_at(operation.label, location, field_path, classification, message))
         return tuple(observations)

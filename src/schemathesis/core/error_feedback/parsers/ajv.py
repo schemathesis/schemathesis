@@ -11,8 +11,11 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     RegexHandler,
     enum_from_values,
     location_for_method,
+    named_format,
     numeric_bound,
     observe,
+    observe_at,
+    pattern_from_match,
     required_handler,
     size_bound,
 )
@@ -219,11 +222,7 @@ _FASTIFY_REQUIRED = re.compile(r"have required property '(.+?)'")
 
 
 def _fastify_format(match: re.Match[str]) -> ClassificationResult:
-    return ObservationKind.FORMAT, FormatPayload(name=match.group(1))
-
-
-def _fastify_pattern(match: re.Match[str]) -> ClassificationResult:
-    return ObservationKind.PATTERN, PatternPayload(regex=match.group(1))
+    return named_format(match.group(1))
 
 
 def _fastify_type(match: re.Match[str]) -> ClassificationResult:
@@ -232,7 +231,7 @@ def _fastify_type(match: re.Match[str]) -> ClassificationResult:
 
 _FASTIFY_PHRASE_HANDLERS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     (re.compile(r'^match format "(.+?)"$'), _fastify_format),
-    (re.compile(r'^match pattern "(.+?)"$'), _fastify_pattern),
+    (re.compile(r'^match pattern "(.+?)"$'), pattern_from_match),
     (re.compile(r"^be (integer|number|string|boolean|array|object|null)$"), _fastify_type),
     (re.compile(r"^NOT have fewer than (\d+) characters$"), size_bound(direction=BoundDirection.MIN)),
     (re.compile(r"^NOT have more than (\d+) characters$"), size_bound(direction=BoundDirection.MAX)),
@@ -282,29 +281,13 @@ def _fastify_observations(body: dict, operation_label: str) -> tuple[Observation
         if required_match is not None:
             full_path = (*path, required_match.group(1))
             observations.append(
-                Observation(
-                    operation_label=operation_label,
-                    location=location,
-                    parameter_path=full_path,
-                    kind=ObservationKind.MUST_NOT_BE_BLANK,
-                    raw_message=message,
-                    payload=None,
-                )
+                observe_at(operation_label, location, full_path, (ObservationKind.MUST_NOT_BE_BLANK, None), message)
             )
             continue
         if not path:
             continue
         for kind, payload in _classify_fastify_phrase(phrase):
-            observations.append(
-                Observation(
-                    operation_label=operation_label,
-                    location=location,
-                    parameter_path=path,
-                    kind=kind,
-                    raw_message=message,
-                    payload=payload,
-                )
-            )
+            observations.append(observe_at(operation_label, location, path, (kind, payload), message))
     return tuple(observations)
 
 

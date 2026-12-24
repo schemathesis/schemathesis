@@ -9,6 +9,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
     messages_by_field,
+    named_format,
     numeric_bound,
     observe,
     size_bound,
@@ -16,7 +17,6 @@ from schemathesis.core.error_feedback.parsers.extractors import (
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    FormatPayload,
     Observation,
     ObservationKind,
     ParameterPath,
@@ -62,20 +62,16 @@ def _walk(body: LaravelShape) -> Iterator[WalkPair]:
                 yield (key_path, message)
 
 
-def _format(name: str) -> ClassificationResult:
-    return ObservationKind.FORMAT, FormatPayload(name=name)
-
-
 def _type_mismatch(type_name: str) -> ClassificationResult:
     return ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=type_name)
 
 
 _STATIC_PATTERNS: tuple[tuple[re.Pattern[str], ClassificationResult], ...] = (
     (re.compile(r"^The .+? field is required\.$"), (ObservationKind.MUST_NOT_BE_BLANK, None)),
-    (re.compile(r"^The .+? field must be a valid email address\.$"), _format("email")),
-    (re.compile(r"^The .+? field must be a valid URL\.$"), _format("uri")),
-    (re.compile(r"^The .+? field must be a valid UUID\.$"), _format("uuid")),
-    (re.compile(r"^The .+? field must be a valid date\.$"), _format("date")),
+    (re.compile(r"^The .+? field must be a valid email address\.$"), named_format("email")),
+    (re.compile(r"^The .+? field must be a valid URL\.$"), named_format("uri")),
+    (re.compile(r"^The .+? field must be a valid UUID\.$"), named_format("uuid")),
+    (re.compile(r"^The .+? field must be a valid date\.$"), named_format("date")),
     (re.compile(r"^The .+? field must be an integer\.$"), _type_mismatch("integer")),
     (re.compile(r"^The .+? field must be a number\.$"), _type_mismatch("number")),
     (re.compile(r"^The .+? field must be true or false\.$"), _type_mismatch("boolean")),
