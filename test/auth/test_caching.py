@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from flask import jsonify, request
 
@@ -256,6 +258,29 @@ def test_invalidate_forces_refetch(auth_operation):
     provider.invalidate()
     provider.get(case, ctx)
     assert calls["n"] == 2
+
+
+def test_keyed_invalidate_while_another_worker_logs_in(auth_operation):
+    scope = {"value": 0}
+
+    class PerScope:
+        def get(self, case, ctx):
+            return f"token-{scope['value']}"
+
+    provider = KeyedCachingAuthProvider(PerScope(), cache_by_key=lambda case, ctx: scope["value"])
+    ctx = AuthContext(operation=auth_operation, app=None)
+    case = auth_operation.Case()
+
+    def log_in():
+        for value in range(20_000):
+            scope["value"] = value
+            provider.get(case, ctx)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        logins = executor.submit(log_in)
+        while not logins.done():
+            provider.invalidate()
+    logins.result()
 
 
 @pytest.mark.parametrize(

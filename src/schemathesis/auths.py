@@ -363,7 +363,8 @@ class KeyedCachingAuthProvider(CachingAuthProvider[Auth]):
         return self.cache_by_key(case, context)
 
     def invalidate(self) -> None:
-        for entry in self.cache_entries.values():
+        # Other workers may add entries during the loop; `list` copies the values in one atomic step.
+        for entry in list(self.cache_entries.values()):
             if entry is not None:
                 entry.expires = -math.inf
 

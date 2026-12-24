@@ -117,6 +117,7 @@
 
 - Fuzzing phase shown as an error without details after several distinct failures in one operation.
 - `st replay` not reaching the server after runs with `--origin` or the `origin` setting.
+- Sporadic runtime error on 401 responses when using `cache_by_key` auth with multiple workers.
 - `st replay` marking GraphQL failures as fixed when a 200 response reports rejected credentials.
 - Expired tokens never refreshed when GraphQL servers report `UNAUTHENTICATED` in a 200 response.
 - `teardown` hooks running before the last request finishes when Ctrl-C interrupts a starting phase.
