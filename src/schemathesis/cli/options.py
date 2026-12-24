@@ -22,7 +22,6 @@ from schemathesis.cli.validation import (
     validate_origin,
     validate_preserve_bytes,
     validate_rate_limit,
-    validate_request_cert_key,
     validate_schema_location,
     validate_warnings,
 )
@@ -293,7 +292,6 @@ REQUEST_CERT_KEY = OptionSpec(
     type=click.Path(exists=True),
     default=None,
     show_default=False,
-    callback=validate_request_cert_key,
 )
 
 OUTPUT_SANITIZE = OptionSpec(
