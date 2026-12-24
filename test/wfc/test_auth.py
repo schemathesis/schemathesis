@@ -25,6 +25,7 @@ from schemathesis.wfc.loader import load_from_dict
 from schemathesis.wfc.providers import LoginEndpointAuthProvider
 from test.apps.catalog.openapi import wfc as wfc_apps
 from test.apps.catalog.openapi.wfc import WFC_PASSWORD, WFC_SESSION, WFC_TOKEN, WFC_USERNAME
+from test.apps.fragments.schemas import linked_users
 from test.utils import allure_results, load_ndjson, refusing_url
 
 CREDENTIALS = {
@@ -1383,6 +1384,27 @@ def test_assignment_is_restored_from_cache(cli, ctx, tmp_path):
     second = [r for r in api.requests[first:] if r.method == "DELETE" and "admin-only" in r.path]
     assert second, "second run never reached the gated operation"
     assert {(r.headers.get("Authorization") or "").removeprefix("ApiKey ") for r in second} == {"admin"}
+
+
+def test_stateful_moves_on_from_refused_users(cli, ctx, tmp_path):
+    app = ctx.openapi.make_flask_app(linked_users())
+    sent = []
+
+    @app.route("/users", methods=["POST"])
+    @app.route("/users/<user_id>")
+    def users(user_id=None):
+        user = request.headers.get("Authorization", "").removeprefix("ApiKey ")
+        sent.append((request.method, user))
+        if user != "editor":
+            return jsonify({}), 401
+        return jsonify({"id": 1}), 201 if request.method == "POST" else 200
+
+    auth = _write(tmp_path, ROLE_AUTH)
+    cli.run_openapi_app(app, "--max-examples=20", f"--auth-wfc={auth}", "--phases=stateful")
+
+    created_by = [user for method, user in sent if method == "POST"]
+    assert list(dict.fromkeys(created_by)) == ["viewer", "", "editor"]
+    assert ("GET", "editor") in sent
 
 
 def test_failure_names_the_identity(cli, ctx, tmp_path, snapshot_cli):

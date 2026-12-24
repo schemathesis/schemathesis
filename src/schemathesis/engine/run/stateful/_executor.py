@@ -62,6 +62,7 @@ from schemathesis.generation.stateful.state_machine import (
 )
 from schemathesis.generation.metrics import MetricCollector
 from schemathesis.resources import record_delete_attempt, record_interaction
+from schemathesis.wfc.escalation import record_auth_outcome
 
 if TYPE_CHECKING:
     import uuid
@@ -439,10 +440,11 @@ def _validate_step_response(
     ctx: StatefulContext,
     check_context_cache: CheckContextCache,
 ) -> None:
-    """Feed the response to link calibration, the supervisor, behavior counts and error feedback, then run the checks."""
+    """Feed the response to calibration, auth escalation, the supervisor, behaviors and feedback, then run the checks."""
     ctx.metric_collector.store(case, response)
     observations = _parse_step_observations(engine, case, response)
     _calibrate_link(engine, response, observations=observations, step_input=step_input, recorder=recorder)
+    record_auth_outcome(case, response.status_code)
     engine.supervisor.observe(case, response, cache_writer=engine.cache.writer)
     engine.record_behavior(case, response)
     _feed_error_feedback(engine, case, response, observations=observations, recorder=recorder)
