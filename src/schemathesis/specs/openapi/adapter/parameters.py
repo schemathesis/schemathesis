@@ -917,7 +917,7 @@ def build_hybrid_strategy(
         else None
     )
 
-    variant_keys = [jsonschema_rs.canonical.json.to_string(v.overlay) for v in captured_variants]
+    variant_keys = [variant.key for variant in captured_variants]
 
     @st.composite
     def hybrid(draw: st.DrawFn) -> Any:
@@ -995,7 +995,8 @@ def _deep_merge_overlay(target: dict[str, Any], overlay: dict[str, Any]) -> None
         elif _is_item_overlay(value) and isinstance(current, list) and current:
             _merge_item_overlay(current, value[0])
         else:
-            target[key] = value
+            # Later cases reuse the overlay, so it must not change with this one.
+            target[key] = deepclone(value) if isinstance(value, (dict, list)) else value
 
 
 def _merge_item_overlay(items: list[Any], overlay: dict[str, Any]) -> None:
@@ -2758,14 +2759,13 @@ class OpenApiParameterSet(ParameterSet):
         from schemathesis.openapi.generation.filters import is_valid_path
 
         allowed = _get_explicit_intent_path_names(parameters=self.items)
-        fitting = [
-            variant
-            for variant in variants
-            if is_valid_path(
-                _quote_path_safe(cast("dict[str, Any]", variant.overlay), quote_all), allow_encoded_slash_for=allowed
-            )
-        ]
-        return fitting, usage_tracker
+        for variant in variants:
+            if variant.fits_path is None:
+                variant.fits_path = is_valid_path(
+                    _quote_path_safe(cast("dict[str, Any]", variant.overlay), quote_all),
+                    allow_encoded_slash_for=allowed,
+                )
+        return [variant for variant in variants if variant.fits_path], usage_tracker
 
     def _build_strategy(
         self,

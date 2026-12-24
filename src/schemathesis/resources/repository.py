@@ -59,6 +59,7 @@ class ResourceRepository:
     __slots__ = (
         "_descriptors_by_operation",
         "_resource_buckets",
+        "_snapshots",
         "_example_turns",
         "_context_order",
         "_origin_fields",
@@ -71,6 +72,8 @@ class ResourceRepository:
         self._descriptors_by_operation: dict[str, list[ResourceDescriptor]] = defaultdict(list)
         # resource_name -> context_key -> instances
         self._resource_buckets: dict[str, dict[str, deque[ResourceInstance]]] = {}
+        # resource_name -> all instances and the ones the API returned, until the next change
+        self._snapshots: dict[str, tuple[tuple[ResourceInstance, ...], tuple[ResourceInstance, ...]]] = {}
         self._example_turns: dict[str, int] = {}
         # Context insertion order, for FIFO eviction
         self._context_order: dict[str, deque[str]] = {}
@@ -91,24 +94,25 @@ class ResourceRepository:
         return self._descriptors_by_operation.get(operation_label, ())
 
     def iter_instances(self, resource_name: str) -> tuple[ResourceInstance, ...]:
-        """Cached instances of a resource type across all contexts."""
+        """Cached instances of a resource type across all contexts; the same tuple while they do not change."""
         # Under the lock: workers record responses into these buckets while others draw from them.
         with self._lock:
-            context_buckets = self._resource_buckets.get(resource_name)
-            if not context_buckets:
-                return ()
-            instances: list[ResourceInstance] = []
-            for bucket in context_buckets.values():
-                instances.extend(bucket)
+            snapshot = self._snapshots.get(resource_name)
+            if snapshot is None:
+                instances = tuple(
+                    instance for bucket in self._resource_buckets.get(resource_name, {}).values() for instance in bucket
+                )
+                snapshot = (instances, tuple(instance for instance in instances if not instance.from_example))
+                self._snapshots[resource_name] = snapshot
+            instances, live = snapshot
             # Spec examples stand in until the API returns real values, then still come up every few draws:
             # a plausible id the API never issued reaches error paths that real ones do not.
-            live = tuple(instance for instance in instances if not instance.from_example)
             if not live or len(live) == len(instances):
-                return tuple(instances)
+                return instances
             turn = self._example_turns.get(resource_name, 0) + 1
             self._example_turns[resource_name] = turn
             if turn % EXAMPLE_DRAW_PERIOD == 0:
-                return tuple(instances)
+                return instances
             return live
 
     def track_origin(self, fields: Iterable[tuple[str, str]]) -> None:
@@ -160,6 +164,8 @@ class ResourceRepository:
                 removed += len(bucket) - len(kept)
                 bucket.clear()
                 bucket.extend(kept)
+            if removed:
+                self._snapshots.pop(resource_name, None)
             if isinstance(value, (str, int)):
                 self._created.discard((resource_name, resource_field, value))
         return removed
@@ -351,6 +357,7 @@ class ResourceRepository:
                 context_order.append(context_key)
 
             context_buckets[context_key].append(instance)
+            self._snapshots.pop(resource_name, None)
 
 
 def _wrap_extracted_values(values: Iterable[Any], descriptor: ResourceDescriptor) -> list[dict[str, Any]]:

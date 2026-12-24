@@ -10,6 +10,7 @@ from urllib.parse import unquote
 import jsonschema_rs
 
 from schemathesis.core import NOT_SET, deserialization
+from schemathesis.core.cache import MISSING, BoundedCache
 from schemathesis.core.errors import InvalidSchema, MalformedMediaType
 from schemathesis.core.jsonschema import BUNDLE_STORAGE_KEY, make_validator, schema_with_bundle
 from schemathesis.core.jsonschema.bundler import BundleError
@@ -52,6 +53,9 @@ RECENCY_DECAY_FACTOR = 3.0
 MAX_TRACKED_VARIANTS = 10000
 # A variant deleted N times weighs `DELETE_ATTEMPT_DECAY ** N`.
 DELETE_ATTEMPT_DECAY = 0.3
+
+# Operation locations whose captured variants are kept between cases; each may refer to thousands of instances.
+MAX_PREPARED_LOCATIONS = 32
 
 
 class VariantUsageTracker:
@@ -142,12 +146,33 @@ class ParameterRequirement:
     resource_field: str
 
 
-@dataclass(slots=True, frozen=True)
+@dataclass(slots=True)
 class CapturedVariant:
     """A pool overlay deep-merged into the case body, with the captured instance behind each slot value."""
 
     overlay: dict[str, Any] | list[Any]
     draws: tuple[PoolDraw, ...]
+    # Whether path segments can hold the values; `None` until checked.
+    fits_path: bool | None = None
+    _key: str | None = None
+
+    @property
+    def key(self) -> str:
+        """Identity of the values, under which their use is tracked."""
+        if self._key is None:
+            self._key = jsonschema_rs.canonical.json.to_string(self.overlay)
+        return self._key
+
+
+@dataclass(slots=True, frozen=True)
+class _PreparedVariants:
+    """Variants for one operation location, usable while everything they were built from stays the same."""
+
+    schema: JsonSchema
+    instances: tuple[tuple[ResourceInstance, ...], ...]
+    # Deleted values are only ever added, so their number tells whether they changed.
+    deleted: int
+    variants: list[CapturedVariant]
 
 
 def _build_pool_draw(slot: InputSlot, instance: ResourceInstance, value: object) -> PoolDraw:
@@ -353,6 +378,7 @@ class OpenApiExtraDataSource(ExtraDataSource):
         self._tombstoned: set[tuple[str, Any]] = set()
         # Operation locations that were offered captured values at least once.
         self._offered: set[tuple[str, ParameterLocation]] = set()
+        self._prepared: BoundedCache = BoundedCache(maxsize=MAX_PREPARED_LOCATIONS)
         # Body fields below the top level, e.g. `data/0/groupId`, by operation label.
         self._nested_body_requirements: dict[str, list[tuple[tuple[str, ...], ParameterRequirement]]] = {}
         for (label, location, name), requirement in requirements.items():
@@ -423,7 +449,25 @@ class OpenApiExtraDataSource(ExtraDataSource):
         if not slots:
             return None
 
+        key = (operation.label, location)
+        instances = {
+            name: self.repository.iter_instances(name)
+            for name in dict.fromkeys(slot.requirement.resource_name for slot in slots)
+        }
+        deleted = len(self._tombstoned)
+        prepared = self._prepared.get(key)
+        if (
+            prepared is not MISSING
+            and prepared.deleted == deleted
+            and len(prepared.instances) == len(instances)
+            and all(before is now for before, now in zip(prepared.instances, instances.values(), strict=True))
+            and prepared.schema == schema
+        ):
+            return prepared.variants
+
         variants: list[CapturedVariant]
+        # Chained picks look the instances up again, which advances the turn of spec examples.
+        is_reusable = True
         if len(slots) == 1:
             slot = slots[0]
             variants = [
@@ -439,32 +483,41 @@ class OpenApiExtraDataSource(ExtraDataSource):
                         ),
                     ),
                 )
-                for value, instance in self._collect_values(slot.requirement)
+                for value, instance in self._collect_values(slot.requirement, instances[slot.requirement.resource_name])
             ]
         else:
-            variants = self._collect_object_variants(slots, location)
+            variants = self._collect_object_variants(slots, location, instances)
+            if not variants:
+                variants = self._chain_picks(slots, location)
+                is_reusable = False
 
         validator_cls = operation.schema.adapter.jsonschema_validator_cls
         validators = {
             slot.lookup_key: _build_property_validator(slot.leaf_schema, schema, validator_cls) for slot in slots
         }
         variants = [v for v in variants if _variant_satisfies_paths(v.overlay, slots, validators)]
-        key = (operation.label, location)
         if variants:
             self._offered.add(key)
+            if is_reusable:
+                self._prepared[key] = _PreparedVariants(
+                    schema=schema, instances=tuple(instances.values()), deleted=deleted, variants=variants
+                )
             return variants
         # Once offered, an empty list keeps the same draws for Hypothesis after every captured value is deleted.
         return [] if key in self._offered else None
 
-    def _collect_object_variants(self, slots: list[_VariantSlot], location: ParameterLocation) -> list[CapturedVariant]:
+    def _collect_object_variants(
+        self,
+        slots: list[_VariantSlot],
+        location: ParameterLocation,
+        instances_by_resource: dict[str, tuple[ResourceInstance, ...]],
+    ) -> list[CapturedVariant]:
         """Collect complete value sets that preserve relationships between properties."""
-        resource_names = dict.fromkeys(slot.requirement.resource_name for slot in slots)
-
         variants: list[CapturedVariant] = []
         seen: set[str] = set()
 
-        for resource_name in resource_names:
-            for instance in self.repository.iter_instances(resource_name):
+        for resource_name, instances in instances_by_resource.items():
+            for instance in instances:
                 filled: dict[str, Any] = {}
                 # Context-only slots attribute to `instance` too, as its context was captured with it.
                 draws: list[PoolDraw] = []
@@ -490,12 +543,12 @@ class OpenApiExtraDataSource(ExtraDataSource):
                     key = jsonschema_rs.canonical.json.to_string(overlay)
                     if key not in seen:
                         seen.add(key)
-                        variants.append(CapturedVariant(overlay=overlay, draws=tuple(draws)))
+                        variants.append(CapturedVariant(overlay=overlay, draws=tuple(draws), _key=key))
 
-        if variants:
-            return variants
+        return variants
 
-        # No instance covers every slot: chain picks across resources, each constrained by earlier ones.
+    def _chain_picks(self, slots: list[_VariantSlot], location: ParameterLocation) -> list[CapturedVariant]:
+        """One value set picked across resources, each pick constrained by earlier ones."""
         chosen: dict[str, Any] = {}
         constraints: list[tuple[str, ParameterRequirement, Any]] = []
         chained_draws: list[PoolDraw] = []
@@ -524,13 +577,14 @@ class OpenApiExtraDataSource(ExtraDataSource):
                         value=best[0],
                     )
                 )
-        if chosen:
-            variants.append(CapturedVariant(overlay=_assemble_variant(slots, chosen), draws=tuple(chained_draws)))
-        return variants
+        if not chosen:
+            return []
+        return [CapturedVariant(overlay=_assemble_variant(slots, chosen), draws=tuple(chained_draws))]
 
-    def _collect_values(self, requirement: ParameterRequirement) -> list[tuple[Any, ResourceInstance]]:
+    def _collect_values(
+        self, requirement: ParameterRequirement, instances: tuple[ResourceInstance, ...]
+    ) -> list[tuple[Any, ResourceInstance]]:
         """Unique non-tombstoned values with their source instances."""
-        instances = self.repository.iter_instances(requirement.resource_name)
         values: list[tuple[Any, ResourceInstance]] = []
         seen: set[DedupKey] = set()
 
