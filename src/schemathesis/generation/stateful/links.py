@@ -1,0 +1,180 @@
+"""State machine that sends values from responses of some operations in request bodies of others."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from hypothesis import strategies as st
+from hypothesis.stateful import Bundle, MultipleResults, multiple, precondition, rule
+
+from schemathesis.core import NOT_SET
+from schemathesis.core.parameters import ParameterLocation
+from schemathesis.core.result import Ok
+from schemathesis.core.transforms import UNRESOLVABLE
+from schemathesis.generation.hypothesis import add_database_key
+from schemathesis.generation.meta import TestPhase
+from schemathesis.generation.stateful.control import (
+    BundleTransitions,
+    OperationTransitions,
+    TransitionEdge,
+    TransitionEndpoint,
+)
+from schemathesis.generation.stateful.state_machine import (
+    BundleStateMachine,
+    ExtractedParam,
+    normalize_name,
+    unique_rule_name,
+)
+
+if TYPE_CHECKING:
+    from schemathesis.core import Body, NotSet
+    from schemathesis.generation.feedback import FeedbackSources
+    from schemathesis.generation.stateful.state_machine import StepOutput
+    from schemathesis.schemas import APIOperation, BaseSchema
+
+
+@dataclass(frozen=True, slots=True)
+class BodyLink:
+    """A request body field of `target` filled with a response field of `source`."""
+
+    # Operation labels; an operation linked to itself repeats its own request with the new value.
+    source: str
+    target: str
+    # Where the value is in the response, as the schema's `resolve_link_value` reads it.
+    source_field: str
+    # Name of the field in generated bodies of the target.
+    target_field: str
+
+
+@dataclass(frozen=True, slots=True)
+class Produced:
+    """Values a call returned for later steps, with the request that got them."""
+
+    case_id: str
+    body: Body | NotSet
+    # Source field -> value.
+    values: dict[str, object]
+
+
+class LinkedBodyStateMachine(BundleStateMachine):
+    """State machine whose steps follow `BodyLink`s."""
+
+    def _produce(self, output: StepOutput | None, fields: tuple[str, ...]) -> MultipleResults[Produced]:
+        if output is None:
+            return multiple()
+        values = {
+            field: value
+            for field in fields
+            if (value := self.schema.resolve_link_value(field, output, NOT_SET)) is not UNRESOLVABLE
+        }
+        if not values:
+            return multiple()
+        return multiple(Produced(case_id=output.case.id, body=output.case.body, values=values))
+
+
+def create_linked_body_state_machine(
+    schema: BaseSchema,
+    operations: Mapping[str, APIOperation],
+    links: Sequence[BodyLink],
+    feedback: FeedbackSources | None,
+) -> type[LinkedBodyStateMachine]:
+    """State machine with a rule for each source operation and for each link; `operations` are keyed by label."""
+    # Source label -> response fields its links read, in link order and without repeats.
+    fields_by_source: dict[str, dict[str, None]] = {}
+    for link in links:
+        fields_by_source.setdefault(link.source, {})[link.source_field] = None
+    produced = {label: tuple(fields) for label, fields in fields_by_source.items()}
+    bundles = {label: Bundle(f"{label}.produced") for label in produced}
+    transitions = BundleTransitions(
+        operations={label: OperationTransitions() for label in operations},
+        bundle_sources={bundle.name: [label] for label, bundle in bundles.items()},
+    )
+    attrs: dict[str, object] = {
+        "schema": schema,
+        "_transitions": transitions,
+        "_root_labels": frozenset(produced),
+    }
+    root_rules = []
+    for label, fields in produced.items():
+        attrs[bundles[label].name] = bundles[label]
+        name = unique_rule_name(normalize_name(label), attrs)
+        attrs[name] = _root_rule(name, operations[label], fields, bundles[label], feedback)
+        root_rules.append(name)
+    attrs["root_rules"] = frozenset(root_rules)
+    for link in links:
+        edge = TransitionEdge(source=TransitionEndpoint(link.source), target=TransitionEndpoint(link.target))
+        transitions.operations[link.source].outgoing.append(edge)
+        transitions.operations[link.target].incoming.append(edge)
+        name = unique_rule_name(normalize_name(f"{link.source}_to_{link.target}"), attrs)
+        attrs[name] = _link_rule(
+            name, link, operations[link.target], bundles[link.source], bundles.get(link.target), produced, feedback
+        )
+    machine = type(LinkedBodyStateMachine.__name__, (LinkedBodyStateMachine,), attrs)
+    add_database_key(machine, "\n".join(attrs))
+    return machine
+
+
+def _root_rule(
+    rule_name: str, operation: APIOperation, fields: tuple[str, ...], target: Bundle, feedback: FeedbackSources | None
+) -> Callable[..., MultipleResults[Produced]]:
+    label = operation.label
+    strategy = operation.as_strategy(phase=TestPhase.STATEFUL, feedback=feedback)
+
+    def body(self: LinkedBodyStateMachine, data: st.DataObject) -> MultipleResults[Produced]:
+        case = data.draw(strategy)
+        output = self._run_case(case, rule_name=rule_name, parent_id=None)
+        result = self._produce(output, fields)
+        if result.values:
+            self.control.record_productive_root(label)
+        return result
+
+    def allowed(self: LinkedBodyStateMachine) -> bool:
+        return self.control.allow_root_transition(label, self.bundles)
+
+    body.__name__ = rule_name
+    return precondition(allowed)(rule(target=target, data=st.data())(body))
+
+
+def _link_rule(
+    rule_name: str,
+    link: BodyLink,
+    operation: APIOperation,
+    source: Bundle,
+    target: Bundle | None,
+    produced: dict[str, tuple[str, ...]],
+    feedback: FeedbackSources | None,
+) -> Callable[..., MultipleResults[Produced] | None]:
+    strategy = operation.as_strategy(phase=TestPhase.STATEFUL, feedback=feedback)
+    # E.g. a page token is only valid with the arguments of the request that got it.
+    repeats_request = link.source == link.target
+
+    def call(self: LinkedBodyStateMachine, data: st.DataObject, parent: Produced) -> StepOutput | None:
+        if link.source_field not in parent.values:
+            return None
+        value = parent.values[link.source_field]
+        case = data.draw(strategy)
+        if repeats_request:
+            case.body = parent.body
+        self.schema.write_link_value(case, ParameterLocation.BODY, link.target_field, NOT_SET, value)
+        # Replay takes the value again from the same field of the parent's response.
+        linked = {link.target_field: ExtractedParam(definition=link.source_field, value=Ok(value), is_required=True)}
+        return self._run_case(case, rule_name=rule_name, parent_id=parent.case_id, linked=linked)
+
+    def allowed(self: LinkedBodyStateMachine) -> bool:
+        return self.control.allow_transition(link.source, link.target)
+
+    if target is None:
+
+        def consume(self: LinkedBodyStateMachine, data: st.DataObject, parent: Produced) -> None:
+            call(self, data, parent)
+
+        consume.__name__ = rule_name
+        return precondition(allowed)(rule(data=st.data(), parent=source)(consume))
+
+    def forward(self: LinkedBodyStateMachine, data: st.DataObject, parent: Produced) -> MultipleResults[Produced]:
+        return self._produce(call(self, data, parent), produced[link.target])
+
+    forward.__name__ = rule_name
+    return precondition(allowed)(rule(target=target, data=st.data(), parent=source)(forward))

@@ -71,6 +71,7 @@ from schemathesis.specs.grpc.converter import (
     decode_body,
     float32_values,
     is_well_known,
+    json_fields,
     map_entry,
     message_schema,
     message_to_json,
@@ -79,7 +80,6 @@ from schemathesis.specs.grpc.converter import (
 )
 from schemathesis.specs.grpc.formats import message_values
 from schemathesis.specs.grpc.stateful import (
-    GrpcLink,
     LinkedValue,
     create_state_machine,
     infer_links,
@@ -111,6 +111,7 @@ if TYPE_CHECKING:
     from schemathesis.filters import FilterSet
     from schemathesis.generation.case import Case
     from schemathesis.generation.coverage import GenerationSession
+    from schemathesis.generation.stateful.links import BodyLink
     from schemathesis.generation.stateful.state_machine import APIStateMachine, StepOutput
     from schemathesis.hooks import HookDispatcher
     from schemathesis.resources import ResourcePool
@@ -609,8 +610,8 @@ class GrpcSchema(BaseSchema):
         return StatefulInference(inferred=count, total=count, selected=count)
 
     @cached_property
-    def _links_by_source(self) -> dict[str, list[GrpcLink]]:
-        links: dict[str, list[GrpcLink]] = {}
+    def _links_by_source(self) -> dict[str, list[BodyLink]]:
+        links: dict[str, list[BodyLink]] = {}
         for link in infer_links(self._iter_operations()):
             links.setdefault(link.source, []).append(link)
         return links
@@ -633,6 +634,14 @@ class GrpcSchema(BaseSchema):
     def resolve_link_value(self, definition: object, output: StepOutput, recorded: object) -> object:
         assert isinstance(definition, str)
         return response_value(output.case.operation, output.response, definition) or UNRESOLVABLE
+
+    @override
+    def write_link_value(
+        self, case: Case, location: ParameterLocation, name: str, recorded: object, value: object
+    ) -> None:
+        assert isinstance(value, str)
+        field = json_fields(case.operation.definition.raw.input_type)[name]
+        case.body = with_value(case.operation, case.body, field, value)
 
     @override
     def create_extra_data_source(self) -> None:
