@@ -179,6 +179,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
 
         client = session or wsgi.get_client(application)
         raise_app_exceptions = case.operation.schema.raise_app_exceptions
+        passed_cookies = cookies or {}
         cookies = prepare_cookies({**(serialize_cookies(case) or {}), **(cookies or {})})
 
         config = case.operation.schema.config
@@ -204,6 +205,12 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         if captured.exception is not None and raise_app_exceptions:
             raise captured.exception
 
+        if session is not None:
+            # The client's own cookies go out next to the ones set for this call.
+            client_cookies = {name: value for name, value in response.request.cookies.items() if name not in cookies}
+            passed_cookies = {**client_cookies, **passed_cookies}
+            cookies = {**client_cookies, **cookies}
+
         requests_kwargs = REQUESTS_TRANSPORT.serialize_case(
             case,
             base_url=base_url or normalize_base_url(case.operation.base_url, host=wsgi.HOST),
@@ -216,9 +223,9 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         requests_kwargs.update(body)
         requests_kwargs["headers"] = _without_none(requests_kwargs["headers"])
 
-        headers = {}
+        response_headers: dict[str, list[str]] = {}
         for name, value in response.headers:
-            headers.setdefault(name.lower(), []).append(value)
+            response_headers.setdefault(name.lower(), []).append(value)
 
         if media_types.is_sse(response.content_type):
             # An event stream may never end; stop reading once the request timeout passes in total.
@@ -235,7 +242,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
 
         return Response(
             status_code=response.status_code,
-            headers=headers,
+            headers=response_headers,
             content=content,
             request=requests.Request(**requests_kwargs).prepare(),
             elapsed=elapsed,
@@ -243,7 +250,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             encoding=response.mimetype_params.get("charset"),
             verify=False,
             stream_cut_short=stream_cut_short,
-            _override=Override.from_send_kwargs(kwargs),
+            _override=Override.from_send_kwargs({"headers": headers, "params": params, "cookies": passed_cookies}),
             _explicit_auth=kwargs.get("auth") is not None
             or (auth is not None and "Authorization" not in excluded_headers),
             app_exception=captured.exception,

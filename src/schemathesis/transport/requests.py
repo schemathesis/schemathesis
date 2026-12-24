@@ -318,6 +318,9 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         if max_redirects:
             session.max_redirects = max_redirects
         session.headers = {}
+        # The session's own cookies go out unless the case sets the same ones.
+        case_cookies = data.get("cookies") or {}
+        session_cookies = {cookie.name: cookie.value for cookie in session.cookies if cookie.name not in case_cookies}
 
         verify = data.get("verify", True)
 
@@ -339,7 +342,9 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             return Response.from_requests(
                 response,
                 verify=verify,
-                _override=Override.from_send_kwargs(kwargs),
+                _override=Override.from_send_kwargs(
+                    {**kwargs, "cookies": {**session_cookies, **(kwargs.get("cookies") or {})}}
+                ),
                 _explicit_auth=kwargs.get("auth") is not None or session.auth is not None,
             )
         except requests.exceptions.RequestException as exc:
