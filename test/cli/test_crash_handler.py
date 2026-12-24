@@ -33,10 +33,11 @@ def _failing_recorder(case_factory, response_factory, *, label: str = "GET /user
     return recorder
 
 
-def _passing_recorder(case_factory, *, label: str = "GET /users") -> ScenarioRecorder:
+def _passing_recorder(case_factory, response_factory, *, label: str = "GET /users") -> ScenarioRecorder:
     recorder = ScenarioRecorder(label=label)
     case = case_factory()
     recorder.record_case(parent_id=None, case=case, transition=None, is_transition_applied=False)
+    recorder.record_response(case_id=case.id, response=response_factory.core())
     recorder.record_check_success(name="not_a_server_error", case_id=case.id)
     return recorder
 
@@ -66,7 +67,7 @@ def test_passing_scenario_does_not_delete_failing_crash(case_factory, response_f
     crashes_dir = tmp_path / "crashes"
     queue: Queue = Queue()
     queue.put(_Process(recorder=_failing_recorder(case_factory, response_factory, label="GET /users"), success=False))
-    queue.put(_Process(recorder=_passing_recorder(case_factory, label="GET /users"), success=True))
+    queue.put(_Process(recorder=_passing_recorder(case_factory, response_factory, label="GET /users"), success=True))
     queue.put(None)
 
     _drive(queue, crashes_dir)
@@ -99,7 +100,9 @@ def test_passing_operation_removes_only_stale_crash(case_factory, response_facto
     assert _crash_files(crashes_dir)
 
     heal_queue: Queue = Queue()
-    heal_queue.put(_Process(recorder=_passing_recorder(case_factory, label="GET /users"), success=True))
+    heal_queue.put(
+        _Process(recorder=_passing_recorder(case_factory, response_factory, label="GET /users"), success=True)
+    )
     heal_queue.put(None)
     _drive(heal_queue, crashes_dir)
 
@@ -231,6 +234,70 @@ def no_internal_error(ctx, response, case):
     sent.append(response)
     limits = ["--max-time=1"] if command == "fuzz" else ["--max-examples=1", "--phases=fuzzing"]
     cli.main(command, url, f"--checks={check}", *limits, hooks=module)
+
+    assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])
+
+
+VALID_ITEM = ({"id": 1}, 200, {"X-Limit": "5"})
+WRONG_BODY = ({"id": "x"}, 200)
+WRONG_HEADER = ({"id": 1}, 200, {"X-Limit": "x"})
+WRONG_CONTENT_TYPE = ("id", 200, {"Content-Type": "text/csv"})
+UNAUTHORIZED = ({}, 401)
+NOT_FOUND = ({}, 404)
+
+
+@pytest.mark.parametrize(
+    ("check", "broken", "response", "command", "is_kept"),
+    [
+        ("response_schema_conformance", WRONG_BODY, UNAUTHORIZED, "run", True),
+        ("response_schema_conformance", WRONG_BODY, UNAUTHORIZED, "fuzz", True),
+        ("response_schema_conformance", WRONG_BODY, NOT_FOUND, "run", True),
+        ("response_schema_conformance", WRONG_BODY, VALID_ITEM, "run", False),
+        ("response_headers_conformance", WRONG_HEADER, UNAUTHORIZED, "run", True),
+        ("response_headers_conformance", WRONG_HEADER, NOT_FOUND, "run", True),
+        ("response_headers_conformance", WRONG_HEADER, VALID_ITEM, "run", False),
+        ("content_type_conformance", WRONG_CONTENT_TYPE, UNAUTHORIZED, "run", True),
+        ("content_type_conformance", WRONG_CONTENT_TYPE, NOT_FOUND, "run", True),
+        ("content_type_conformance", WRONG_CONTENT_TYPE, VALID_ITEM, "run", False),
+    ],
+    ids=[
+        "body-not-documented",
+        "body-not-documented-in-fuzz",
+        "body-of-undocumented-status",
+        "body-fixed",
+        "headers-not-documented",
+        "headers-of-undocumented-status",
+        "headers-fixed",
+        "content-type-not-documented",
+        "content-type-of-undocumented-status",
+        "content-type-fixed",
+    ],
+)
+def test_crash_file_is_kept_when_response_has_nothing_to_compare(
+    cli, ctx, app_runner, tmp_path, check, broken, response, command, is_kept
+):
+    item = {"type": "object", "properties": {"id": {"type": "integer"}}}
+    success = {
+        "description": "OK",
+        "headers": {"X-Limit": {"schema": {"type": "integer"}}},
+        "content": {"application/json": {"schema": item}},
+    }
+    responses = {"200": success, "401": {"description": "Unauthorized"}}
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": responses}}})
+    sent = [broken]
+
+    @app.route("/items")
+    def items():
+        return sent[-1]
+
+    url = app_runner.openapi_url(app)
+    cli.run(url, "--max-examples=1", "--phases=fuzzing", f"--checks={check}")
+    recorded = _crash_files(crash_cache_dir(tmp_path))
+    assert len(recorded) == 1
+
+    sent.append(response)
+    limits = ["--max-time=1"] if command == "fuzz" else ["--max-examples=1", "--phases=fuzzing"]
+    cli.main(command, url, f"--checks={check}", *limits)
 
     assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])
 
