@@ -1,5 +1,8 @@
+import gc
 import json
 import pathlib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
@@ -60,32 +63,50 @@ def _wide_properties(block_count: int, field_count: int) -> dict[str, Any]:
 
 LARGE_PAYLOAD = _load("large_payload")
 STATEFUL_USERS = _load("stateful_users")
-WIDE_PROPERTIES = _wide_properties(12, 10)
-# The CLI path costs ~60x the engine path per case, so its variant is sized down to match.
-WIDE_PROPERTIES_CLI = _wide_properties(3, 4)
+# CodSpeed recommends under 2M allocations per benchmark, which limits the schemas and example counts here.
+WIDE_PROPERTIES = _wide_properties(6, 6)
+# The CLI run sends every case, the engine run stops at the first failure.
+WIDE_PROPERTIES_CLI = _wide_properties(2, 2)
 
 
-def _execute(raw_schema: dict[str, Any], phase: str, *, no_shrink: bool = False) -> None:
+@contextmanager
+def _garbage_collection() -> Iterator[None]:
+    # Benchmarks run with the collector off, so peaks would include garbage that a real run frees.
+    gc.enable()
+    try:
+        yield
+    finally:
+        gc.disable()
+
+
+def _execute(
+    raw_schema: dict[str, Any], phase: str, *, continue_on_failure: bool = False, max_examples: int | None = None
+) -> None:
     schema = schemathesis.openapi.from_dict(raw_schema)
-    schema.config.update(base_url="http://127.0.0.1:8080/", suppress_health_check=list(HealthCheck))
+    schema.config.update(
+        base_url="http://127.0.0.1:8080/",
+        suppress_health_check=list(HealthCheck),
+        continue_on_failure=continue_on_failure,
+    )
     # A fresh draw sequence per round measures exploration, not memory: replayed examples and an
     # unseeded generator both move the number of cases a round produces.
-    schema.config.generation.update(database="none", deterministic=True, no_shrink=no_shrink)
+    schema.config.generation.update(database="none", deterministic=True, max_examples=max_examples)
     schema.config.seed = 1
     schema.config.phases.update(phases=[phase])
-    for _ in from_schema(schema).execute():
-        pass
+    with _garbage_collection():
+        for _ in from_schema(schema).execute():
+            pass
 
 
 @pytest.mark.benchmark(group="engine-run")
 def test_large_payload_fuzzing(benchmark):
-    # Every stub response fails a check, so shrinking would measure shrink attempts instead of exploration
-    benchmark(_execute, LARGE_PAYLOAD, "fuzzing", no_shrink=True)
+    # Every stub response fails a check, which would otherwise end the phase after one case per operation
+    benchmark(_execute, LARGE_PAYLOAD, "fuzzing", continue_on_failure=True, max_examples=15)
 
 
 @pytest.mark.benchmark(group="engine-run")
 def test_large_payload_coverage(benchmark):
-    benchmark(_execute, LARGE_PAYLOAD, "coverage")
+    benchmark(_execute, LARGE_PAYLOAD, "coverage", continue_on_failure=True)
 
 
 @pytest.mark.benchmark(group="engine-run")
@@ -95,7 +116,7 @@ def test_wide_properties_coverage(benchmark):
 
 @pytest.mark.benchmark(group="engine-run")
 def test_stateful_users(benchmark):
-    benchmark(_execute, STATEFUL_USERS, "stateful")
+    benchmark(_execute, STATEFUL_USERS, "stateful", max_examples=20)
 
 
 def _run_cli(path: str) -> None:
@@ -103,11 +124,20 @@ def _run_cli(path: str) -> None:
 
     from schemathesis.cli import schemathesis as cli
 
-    CliRunner().invoke(
-        cli,
-        ["run", str(path), "--phases=coverage", "--continue-on-failure", "-u", "http://127.0.0.1:8080/", "--seed=1"],
-        catch_exceptions=False,
-    )
+    with _garbage_collection():
+        CliRunner().invoke(
+            cli,
+            [
+                "run",
+                str(path),
+                "--phases=coverage",
+                "--continue-on-failure",
+                "-u",
+                "http://127.0.0.1:8080/",
+                "--seed=1",
+            ],
+            catch_exceptions=False,
+        )
 
 
 @pytest.mark.benchmark(group="cli-run")
