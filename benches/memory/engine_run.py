@@ -1,26 +1,15 @@
 import gc
 import json
-import pathlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
 import pytest
-import yaml
 
-import schemathesis
-from schemathesis.config import HealthCheck
-from schemathesis.engine import from_schema
+from benches.engine import LARGE_PAYLOAD, STATEFUL_USERS, load_for_phase, run_engine
 from tools.stub_call import install_stub_call
 
-CURRENT_DIR = pathlib.Path(__file__).parent.absolute()
-
-
 install_stub_call()
-
-
-def _load(name: str) -> dict[str, Any]:
-    return yaml.safe_load((CURRENT_DIR.parent / "schemas" / f"{name}.yaml").read_text())
 
 
 def _wide_properties(block_count: int, field_count: int) -> dict[str, Any]:
@@ -61,8 +50,6 @@ def _wide_properties(block_count: int, field_count: int) -> dict[str, Any]:
     }
 
 
-LARGE_PAYLOAD = _load("large_payload")
-STATEFUL_USERS = _load("stateful_users")
 # CodSpeed recommends under 2M allocations per benchmark, which limits the schemas and example counts here.
 WIDE_PROPERTIES = _wide_properties(6, 6)
 # The CLI run sends every case, the engine run stops at the first failure.
@@ -82,20 +69,9 @@ def _garbage_collection() -> Iterator[None]:
 def _execute(
     raw_schema: dict[str, Any], phase: str, *, continue_on_failure: bool = False, max_examples: int | None = None
 ) -> None:
-    schema = schemathesis.openapi.from_dict(raw_schema)
-    schema.config.update(
-        base_url="http://127.0.0.1:8080/",
-        suppress_health_check=list(HealthCheck),
-        continue_on_failure=continue_on_failure,
-    )
-    # A fresh draw sequence per round measures exploration, not memory: replayed examples and an
-    # unseeded generator both move the number of cases a round produces.
-    schema.config.generation.update(database="none", deterministic=True, max_examples=max_examples)
-    schema.config.seed = 1
-    schema.config.phases.update(phases=[phase])
+    schema = load_for_phase(raw_schema, phase, continue_on_failure=continue_on_failure, max_examples=max_examples)
     with _garbage_collection():
-        for _ in from_schema(schema).execute():
-            pass
+        run_engine(schema)
 
 
 @pytest.mark.benchmark(group="engine-run")

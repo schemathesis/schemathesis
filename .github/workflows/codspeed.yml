@@ -93,8 +93,8 @@ jobs:
       - name: Build dependencies
         run: uvx --from=pytest --with=".[bench]" pytest --version
 
-      # Whole-engine runs, too slow for the Valgrind job above but the only shape that catches
-      # memory blowups in the engine rather than in a single generator. They sit under
+      # Whole-engine runs sized to catch memory blowups in the engine rather than in a single
+      # generator; `benches/engine.py` covers their CPU cost in the Valgrind job above. They sit under
       # `benches/memory/` so the job above collects nothing from them: it globs `benches/*`, and a
       # directory is walked with the default `test_*.py` filter these modules deliberately fail.
       - name: Run memory benchmarks

@@ -187,16 +187,6 @@ def test_get_parameters_strategy(benchmark, operations, config):
     benchmark(_get_parameters_strategy, operations, config)
 
 
-@pytest.mark.benchmark(group="events")
-def test_events(benchmark):
-    def _events_run():
-        engine = from_schema(BBCI_SCHEMA)
-        for _ in engine.execute():
-            pass
-
-    benchmark(_events_run)
-
-
 def _write_vcr(recorders, config, seed):
     writer = VcrWriter(StringIO(), config.output)
     writer.open(seed=seed, command="<benchmark>")
