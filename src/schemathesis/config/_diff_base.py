@@ -1,20 +1,11 @@
 from __future__ import annotations
 
-import inspect
 from collections.abc import Iterable
 from dataclasses import fields, is_dataclass
 from itertools import starmap
 from typing import Any, ClassVar, TypeVar
 
 T = TypeVar("T", bound="DiffBase")
-
-
-def _required_parameters(cls: type) -> set[str]:
-    return {
-        name
-        for name, parameter in inspect.signature(cls).parameters.items()
-        if parameter.default is inspect.Parameter.empty and parameter.kind is not parameter.VAR_KEYWORD
-    }
 
 
 def with_default_enabled(section: dict[str, Any], enabled: bool | None) -> dict[str, Any]:
@@ -44,9 +35,7 @@ class DiffBase:
 
     def __repr__(self) -> str:
         """Show only the fields that differ from the default."""
-        # A section with required arguments builds its default from them, so they always show.
-        required = _required_parameters(self.__class__)
-        default = self.__class__(**{name: getattr(self, name) for name in required})
+        default = self.__class__()
         diffs = []
         # Every subclass is a dataclass; this base only holds the shared behaviour.
         for field in fields(self):  # type: ignore[arg-type]
@@ -62,7 +51,7 @@ class DiffBase:
             if name == "rate_limit" and current_value is not None:
                 assert hasattr(self, "_rate_limit")
                 current_value = self._rate_limit
-            if name in required or self._has_diff(current_value, default_value):
+            if self._has_diff(current_value, default_value):
                 diffs.append(f"{name}={self._diff_repr(current_value, default_value)}")
         return f"{self.__class__.__name__}({', '.join(diffs)})"
 
