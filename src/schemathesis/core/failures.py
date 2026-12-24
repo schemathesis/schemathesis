@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 # Display label for failures produced by class-based checks' `after_run` (not tied to a case).
 RUN_CHECKS_LABEL = "Run checks"
 
-# Python 3.12+ uses the RFC 9110 phrases; use them on every Python version so output does not vary.
+# Python 3.13+ uses the RFC 9110 phrases; use them on every Python version so output does not vary.
 _RFC9110_PHRASES: dict[int, str] = {
     413: "Content Too Large",
     414: "URI Too Long",

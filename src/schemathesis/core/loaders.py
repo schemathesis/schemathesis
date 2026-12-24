@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import http.client
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, NoReturn, Protocol, TypeVar
@@ -13,6 +12,7 @@ from schemathesis.core.errors import (
     is_read_timeout,
     read_timeout_error,
 )
+from schemathesis.core.failures import reason_phrase
 from schemathesis.core.timing import Instant
 from schemathesis.core.transport import DEFAULT_RESPONSE_TIMEOUT, USER_AGENT, has_header
 
@@ -67,7 +67,7 @@ def raise_for_status(response: SchemaResponse) -> SchemaResponse:
     if status_code < 400:
         return response
 
-    reason = http.client.responses.get(status_code, "Unknown")
+    reason = reason_phrase(status_code)
     if status_code >= 500:
         message = f"Failed to load schema due to server error (HTTP {status_code} {reason})"
         kind = LoaderErrorKind.HTTP_SERVER_ERROR

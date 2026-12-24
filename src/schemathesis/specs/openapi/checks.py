@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import enum
-import http.client
 import json
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -16,7 +15,7 @@ import schemathesis
 from schemathesis.checks import CheckContext, CheckFunction
 from schemathesis.core import NOT_SET, media_types, string_to_boolean
 from schemathesis.core.errors import InvalidSchema
-from schemathesis.core.failures import AcceptedNegativeData, AuthScenario, Failure, IgnoredAuth
+from schemathesis.core.failures import AcceptedNegativeData, AuthScenario, Failure, IgnoredAuth, reason_phrase
 from schemathesis.core.jsonschema import (
     BUNDLE_STORAGE_KEY,
     get_type,
@@ -2347,7 +2346,7 @@ def use_after_free(ctx: CheckContext, response: Response, case: Case) -> bool | 
                     continue
                 free = f"{related_case.operation.method.upper()} {prepare_path(related_case.path, related_case.path_parameters)}"
                 usage = f"{case.operation.method.upper()} {prepare_path(case.path, case.path_parameters)}"
-                reason = http.client.responses.get(response.status_code, "Unknown")
+                reason = reason_phrase(response.status_code)
                 raise UseAfterFree(
                     operation=related_case.operation.label,
                     message=(
@@ -2411,7 +2410,7 @@ def ensure_resource_availability(ctx: CheckContext, response: Response, case: Ca
 
     created_with = parent.operation.label
     not_available_with = case.operation.label
-    reason = http.client.responses.get(response.status_code, "Unknown")
+    reason = reason_phrase(response.status_code)
     raise EnsureResourceAvailability(
         operation=created_with,
         message=(
@@ -2519,7 +2518,7 @@ def _enforces_auth(response: Response, authenticated: Response) -> bool:
 
 
 def _raise_no_auth_error(response: Response, case: Case, auth: AuthScenario) -> NoReturn:
-    reason = http.client.responses.get(response.status_code, "Unknown")
+    reason = reason_phrase(response.status_code)
     accepted = is_success_status(response.status_code)
 
     if auth == AuthScenario.NO_AUTH:
