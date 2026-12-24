@@ -1409,6 +1409,35 @@ def test_coverage_moves_on_from_refused_users(cli, ctx, tmp_path, phases):
     assert (sent[:3], set(sent[3:])) == (["viewer", "", "editor"], {"editor"})
 
 
+def test_coverage_cases_sent_without_credentials_stay_valid(cli, ctx, tmp_path):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "security": [{"key": []}],
+                    "parameters": [ctx.openapi.parameter("query", "page", {"type": "integer"})],
+                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
+                }
+            }
+        },
+        components={"securitySchemes": {"key": {"type": "apiKey", "in": "header", "name": "Authorization"}}},
+    )
+    sent = []
+
+    @app.route("/items")
+    def items():
+        sent.append(request.headers.get("Authorization"))
+        return jsonify({}), 200 if sent[-1] is None else 401
+
+    auth = _write(tmp_path, ROLE_AUTH)
+    result = cli.run_openapi_app(
+        app, f"--auth-wfc={auth}", "--phases=coverage", "--mode=positive", "--checks=negative_data_rejection"
+    )
+
+    assert (sent[0], set(sent[1:])) == ("ApiKey viewer", {None})
+    assert result.exit_code == 0, result.stdout
+
+
 def test_coverage_never_mixes_credentials_of_several_users(cli, ctx, tmp_path):
     app = ctx.openapi.make_flask_app(
         {

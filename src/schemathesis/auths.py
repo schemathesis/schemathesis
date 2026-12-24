@@ -758,7 +758,12 @@ def switch_to_assigned_user(case: Case) -> None:
     _drop_generated_credentials(case, credentials)
     kept = credential_containers(case)
     case._auth_identity, case._has_explicit_auth, case._replaceable_credentials = None, False, []
-    set_on_case(case, AuthContext(operation=case.operation, app=case.operation.app), case._auth_storage)
+    # Without credentials, a case that requires them would be taken for an invalid one.
+    was_frozen, case._freeze_metadata = case._freeze_metadata, True
+    try:
+        set_on_case(case, AuthContext(operation=case.operation, app=case.operation.app), case._auth_storage)
+    finally:
+        case._freeze_metadata = was_frozen
     if not _keep_applied_credentials(case, original=original, kept=kept):
         case._auth_identity, case._has_explicit_auth, case._replaceable_credentials = (
             identity,
