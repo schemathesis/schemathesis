@@ -195,6 +195,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             cookie_handler(client, cookies),
             ratelimit(rate_limit, config.base_url),
         ):
+            data["environ_overrides"] = {**(data.get("environ_overrides") or {}), _CAPTURED_EXCEPTION_KEY: captured}
             started_at = Instant()
             try:
                 response = client.open(**data)
@@ -260,6 +261,10 @@ def _internal_server_error(environ: dict[str, object], start_response: Callable[
     return [b"Internal Server Error"]
 
 
+# WSGI environment entry that tells which call a request belongs to.
+_CAPTURED_EXCEPTION_KEY = "schemathesis.captured_exception"
+
+
 class _CapturedServerException:
     """Container for a server-side exception captured via Flask signal."""
 
@@ -271,10 +276,10 @@ class _CapturedServerException:
 
 @contextmanager
 def _capture_server_exception(application: object) -> Generator[_CapturedServerException, None, None]:
-    """Capture unhandled exceptions from Flask apps."""
+    """Capture the unhandled exception of the Flask request that carries the yielded container."""
     captured = _CapturedServerException()
     try:
-        from flask import Flask, got_request_exception
+        from flask import Flask, got_request_exception, has_request_context, request
         from werkzeug.exceptions import HTTPException
     except ImportError:
         yield captured
@@ -285,6 +290,9 @@ def _capture_server_exception(application: object) -> Generator[_CapturedServerE
         return
 
     def _on_exception(sender: Flask, exception: BaseException, **_: object) -> None:
+        # The signal is shared by all requests to the app, including concurrent and nested ones
+        if not has_request_context() or request.environ.get(_CAPTURED_EXCEPTION_KEY) is not captured:
+            return
         # Some extensions emit this signal for HTTP errors they already turned into a response
         if isinstance(exception, HTTPException):
             return
