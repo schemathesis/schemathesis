@@ -105,6 +105,48 @@ hypothesis.settings.load_profile("large")
     assert f"{max_examples} generated" in result.stdout
 
 
+@pytest.mark.parametrize("delays", ["repeat(0.15)", "chain([0.15], repeat(0))"], ids=["every-call", "first-call"])
+def test_hypothesis_deadline_next_to_check_failure(ctx, cli, delays):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "parameters": [ctx.openapi.parameter("query", "limit", {"type": "integer"})],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        }
+    )
+
+    # Accepts invalid `limit` values
+    @app.route("/items")
+    def items():
+        return jsonify([])
+
+    module = ctx.write_pymodule(
+        f"""
+import time
+from itertools import chain, repeat
+import hypothesis
+
+hypothesis.settings.register_profile("tight", deadline=50)
+hypothesis.settings.load_profile("tight")
+delays = {delays}
+
+@schemathesis.hook
+def before_call(context, case, kwargs):
+    time.sleep(next(delays))
+"""
+    )
+    result = cli.run_openapi_app(
+        app, "--phases=fuzzing", "--max-examples=10", "--generation-deterministic", hooks=module
+    )
+    assert "Test running time is too slow!" in result.stdout
+    assert "Schema-violating request accepted" in result.stdout
+    assert "1 failure, 1 error in" in result.stdout
+    assert "Traceback" not in result.stdout
+
+
 ACCOUNT_ID = 937418265
 
 

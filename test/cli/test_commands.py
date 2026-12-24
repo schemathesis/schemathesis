@@ -738,6 +738,43 @@ def test_timeout_reclassified_as_error_on_flaky_replay(ctx, cli):
     assert "Network Error" in result.stdout, result.stdout
 
 
+def test_timeout_that_does_not_repeat_next_to_check_failure(ctx, cli, tmp_path):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "parameters": [ctx.openapi.parameter("query", "limit", {"type": "integer"})],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        }
+    )
+    calls = count()
+
+    # Accepts invalid `limit` values
+    @app.route("/items")
+    def items():
+        if next(calls) == 0:
+            time.sleep(1)
+        return jsonify([])
+
+    report = tmp_path / "junit.xml"
+    result = cli.run_openapi_app(
+        app,
+        "--request-timeout=0.5",
+        "--max-examples=10",
+        "--phases=fuzzing",
+        "--generation-deterministic",
+        "-H",
+        "Authorization: Bearer SECRET-TOKEN",
+        f"--report-junit-path={report}",
+    )
+    assert "Read timed out after 0.5 seconds" in result.stdout
+    assert "Schema-violating request accepted" in result.stdout
+    assert "1 failure, 1 error in" in result.stdout
+    assert "SECRET-TOKEN" not in result.stdout + report.read_text()
+
+
 def test_fuzzing_stopped_while_replaying_failures_is_not_an_error(ctx, cli, snapshot_cli):
     # The default example count and this seed stop fuzzing on repeating responses while Hypothesis replays its failures.
     app = ctx.openapi.make_flask_app(
