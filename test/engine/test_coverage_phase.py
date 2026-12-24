@@ -7,6 +7,7 @@ import hypothesis
 import hypothesis.errors
 import jsonschema_rs
 from flask import jsonify, request
+from hypothesis import strategies as st
 
 import schemathesis
 from schemathesis.core.errors import InvalidRegexPattern, InvalidRegexType, InvalidSchema
@@ -434,6 +435,30 @@ def test_coverage_phase_reports_non_json_example_and_tests_other_operations(ctx,
     assert {
         event.label: event.status for event in stream.find_all(events.ScenarioFinished, phase=PhaseName.COVERAGE)
     } == {"GET /dates": Status.ERROR, "GET /other": Status.SUCCESS}
+
+
+def test_coverage_phase_keeps_custom_format_error(ctx):
+    def next_account(value):
+        raise ValueError("No accounts left")
+
+    schemathesis.openapi.format("account", st.integers().map(next_account))
+    schema = ctx.openapi.load_app_schema(
+        ctx.openapi.make_flask_app(
+            {
+                "/accounts": {
+                    "get": {
+                        "parameters": [
+                            ctx.openapi.parameter("query", "account", {"type": "string", "format": "account"})
+                        ]
+                    }
+                }
+            }
+        )
+    )
+
+    [error] = _coverage_only(schema).find_all(events.NonFatalError)
+
+    assert (type(error.value), str(error.value)) == (ValueError, "No accounts left")
 
 
 def test_coverage_phase_handles_keyboard_interrupt_during_iteration(ctx):

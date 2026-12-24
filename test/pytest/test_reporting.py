@@ -1129,6 +1129,29 @@ def test_api(case):
     assert _junit_outcomes(report_path) == {"GET /api/failure": ("failure", "ST101")}
 
 
+def test_allure_report_without_allure_extra(ctx, testdir):
+    api = ctx.openapi.apps.success()
+    testdir.makepyfile(
+        f"""
+import sys
+
+sys.modules["allure_commons"] = None
+
+import schemathesis
+
+schema = schemathesis.openapi.from_url("{api.schema_url}")
+schema.config.reports.update(allure_path=r"{testdir.tmpdir.join("allure")}")
+
+@schema.parametrize()
+def test_api(case):
+    case.call_and_validate()
+"""
+    )
+    result = testdir.runpytest_subprocess("-p", "no:allure_pytest")
+    result.assert_outcomes(errors=1)
+    result.stdout.fnmatch_lines(["*UsageError: *allure*"])
+
+
 @pytest.mark.parametrize("xdist", [False, True], ids=["in-process", "xdist"])
 def test_gitlab_report_keeps_parametrized_and_stateful_findings(ctx, testdir, xdist):
     api = ctx.openapi.apps.failure_and_linked_get_server_error()

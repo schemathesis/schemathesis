@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import ANY
@@ -21,6 +23,47 @@ def test_plain_wsgi_app_exception_reaches_the_caller(ctx):
     operation = ctx.openapi.load_operation("GET /api/crash")
     with pytest.raises(ValueError, match="something broke"):
         operation.Case().call(app=app)
+
+
+PLAIN_WSGI_APP_WITHOUT_MODULE = """
+import json
+import sys
+
+sys.modules[sys.argv[1]] = None
+import schemathesis
+
+SCHEMA = {"openapi": "3.0.2", "info": {"title": "Test", "version": "1"}, "paths": {"/users": {"get": {}}}}
+
+
+def app(environ, start_response):
+    if environ["PATH_INFO"] == "/openapi.json":
+        start_response("200 OK", [("Content-Type", "application/json")])
+        return [json.dumps(SCHEMA).encode()]
+    if environ["PATH_INFO"] == "/users":
+        start_response("200 OK", [("Content-Type", "text/plain")])
+        return [b"Alice"]
+    start_response("400 Bad Request", [])
+    return [b""]
+
+
+schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+print(schema["/users"]["GET"].Case().call().text)
+try:
+    schemathesis.openapi.from_wsgi("/unknown.json", app)
+except schemathesis.errors.LoaderError as exc:
+    print(exc)
+"""
+
+
+@pytest.mark.parametrize("module", ["flask", "django"])
+def test_plain_wsgi_app_without_web_framework_installed(module):
+    result = subprocess.run(
+        [sys.executable, "-c", PLAIN_WSGI_APP_WITHOUT_MODULE, module], capture_output=True, text=True
+    )
+    assert result.stdout.splitlines() == [
+        "Alice",
+        "Failed to load schema due to client error (HTTP 400 Bad Request)",
+    ], result.stderr
 
 
 @pytest.mark.hypothesis_nested

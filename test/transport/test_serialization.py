@@ -5,6 +5,8 @@ import platform
 import re
 import shlex
 import string
+import subprocess
+import sys
 from datetime import date
 from decimal import Decimal
 from email.parser import BytesParser
@@ -136,6 +138,52 @@ def test_serialize_yaml(open_api_3_schema_with_yaml_payload, transport):
         kwargs = case.as_transport_kwargs()
         assert kwargs["headers"]["Content-Type"] == "text/yaml"
         assert kwargs["data"] == "- 42\n"
+
+
+YAML_WITHOUT_LIBYAML = """
+import sys
+
+sys.modules["yaml._yaml"] = None
+
+import schemathesis
+
+schema = schemathesis.openapi.from_path(sys.argv[1])
+body = schema.raw_schema["info"]
+schema["/events"]["POST"].Case(body=body, media_type="application/yaml").call(base_url=sys.argv[2])
+"""
+
+
+def test_yaml_schema_and_body_without_libyaml(ctx, tmp_path):
+    app = ctx.openapi.make_flask_app({"/events": {"post": {}}})
+
+    @app.route("/events", methods=["POST"])
+    def create_event():
+        return ""
+
+    api = ctx.openapi.serve(app)
+    path = tmp_path / "openapi.yaml"
+    path.write_text(
+        """
+openapi: 3.0.2
+info:
+  title: Events
+  version: 2020-01-01
+paths:
+  /events:
+    post:
+      requestBody:
+        content:
+          application/yaml:
+            schema: {}
+      responses:
+        200:
+          description: OK
+"""
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", YAML_WITHOUT_LIBYAML, str(path), api.base_url], capture_output=True, text=True
+    )
+    assert [captured.body for captured in api.requests] == [b"title: Events\nversion: '2020-01-01'\n"], result.stderr
 
 
 def test_serialize_any(ctx):
