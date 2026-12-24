@@ -187,7 +187,13 @@ def validate_documented_response(
     elif validator is not None:
         try:
             response_context = _response_schema_context(definition.status_code, response.status_code)
+            seen_schema_paths: set[tuple[str | int, ...]] = set()
             for err in validator.iter_errors(data):
+                # Many items of a list can break the same keyword, and only the first one is reported.
+                schema_path = tuple(err.schema_path)
+                if schema_path in seen_schema_paths:
+                    continue
+                seen_schema_paths.add(schema_path)
                 failure = JsonSchemaError.from_exception(
                     operation=operation.label,
                     exc=err,
