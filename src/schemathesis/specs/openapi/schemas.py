@@ -245,13 +245,15 @@ class OpenApiSchema(BaseSchema):
         return self.security.is_security_param_negated(case)
 
     @override
-    def alternative_credentials(self, operation: APIOperation) -> list[tuple[ParameterLocation, str]]:
+    def alternative_credentials(
+        self, operation: APIOperation, *, include_required: bool = False
+    ) -> list[tuple[ParameterLocation, str]]:
         from schemathesis.specs.openapi.adapter.security import ORIGINAL_SECURITY_TYPE_KEY
 
         return [
             (parameter.location, parameter.name)
             for parameter in operation.iter_parameters()
-            if not parameter.is_required and ORIGINAL_SECURITY_TYPE_KEY in parameter.definition
+            if (include_required or not parameter.is_required) and ORIGINAL_SECURITY_TYPE_KEY in parameter.definition
         ]
 
     @override

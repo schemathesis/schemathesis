@@ -113,6 +113,8 @@ class Case(Generic[OperationT]):
     _cached_credentials: tuple[CacheEntry, ...]
     # WFC auth entry this case ran under, when several are in play.
     _auth_identity: str | None
+    # Credentials to replace when another WFC auth entry takes over: set by the current one, or generated without one.
+    _replaceable_credentials: list[tuple[ParameterLocation, str, Any]]
     # Base URL the latest `call` sent this case to; `None` means the operation's own.
     _base_url: str | None
     # Credentials generated for security requirements that explicit ones may make unused.
@@ -138,6 +140,7 @@ class Case(Generic[OperationT]):
         "_auth_storage",
         "_cached_credentials",
         "_auth_identity",
+        "_replaceable_credentials",
         "_base_url",
         "_generated_credentials",
         "_components",
@@ -180,6 +183,7 @@ class Case(Generic[OperationT]):
         object.__setattr__(self, "_auth_storage", None)
         object.__setattr__(self, "_cached_credentials", ())
         object.__setattr__(self, "_auth_identity", None)
+        object.__setattr__(self, "_replaceable_credentials", [])
         object.__setattr__(self, "_base_url", None)
         object.__setattr__(self, "_generated_credentials", [])
         object.__setattr__(self, "_components", store_components(self))
@@ -430,6 +434,7 @@ class Case(Generic[OperationT]):
             derived._auth_storage = self._auth_storage
             derived._cached_credentials = self._cached_credentials
             derived._auth_identity = self._auth_identity
+            derived._replaceable_credentials = self._replaceable_credentials
         return derived
 
     @property
