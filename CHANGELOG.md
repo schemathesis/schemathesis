@@ -113,6 +113,10 @@
 - Missing report files for pytest sessions cut short before the first test result.
 - Internal error or incomplete crash files when hooks set `case.query` to a string or pairs.
 
+#### Python API
+
+- `AttributeError` on `werkzeug.Client` or Flask test clients passed as `session` to `case.call` or `case.call_and_validate`.
+
 #### `st fuzz`
 
 - Known failures reported as new in `st fuzz` when the baseline is set under `[[project]]`.

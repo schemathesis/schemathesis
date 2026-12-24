@@ -9,6 +9,7 @@ from unittest.mock import ANY
 import pytest
 import requests
 from flask import Flask, Response, abort, got_request_exception, jsonify, request
+from werkzeug import Client
 from werkzeug.exceptions import HTTPException
 
 import schemathesis
@@ -208,6 +209,24 @@ def test_cookies(ctx):
         response = case.call(app=app)
         assert response.status_code == 200
         assert response.json() == {"token": "test"}
+
+
+@pytest.mark.parametrize("method", ["call", "call_and_validate"])
+@pytest.mark.parametrize("make_client", [Client, Flask.test_client], ids=["werkzeug", "flask"])
+def test_wsgi_client_keeps_cookies_between_calls(ctx, make_client, method):
+    app = ctx.openapi.make_flask_app({"/visits": {"get": {"responses": {"200": {"description": "OK"}}}}})
+
+    @app.route("/visits")
+    def visits():
+        count = int(request.cookies.get("visits", 0)) + 1
+        response = jsonify(count)
+        response.set_cookie("visits", str(count))
+        return response
+
+    operation = schemathesis.openapi.from_wsgi("/openapi.json", app)["/visits"]["GET"]
+    client = make_client(app)
+
+    assert [getattr(operation.Case(), method)(session=client).json() for _ in range(2)] == [1, 2]
 
 
 def sign_request(request):
