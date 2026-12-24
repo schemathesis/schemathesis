@@ -96,12 +96,15 @@ class EscalatingAuthProvider:
             return True
 
     def get(self, case: Case, context: AuthContext) -> Any:
-        return self.providers[self.index_for(context.operation.label)].get(case, context)
+        # The operation may move to another identity before `set`, so the credentials keep the one they belong to.
+        index = self.index_for(context.operation.label)
+        data = self.providers[index].get(case, context)
+        return (index, data) if data is not None else None
 
     def set(self, case: Case, data: Any, context: AuthContext) -> None:
-        index = self.index_for(context.operation.label)
+        index, credentials = data
         case._auth_identity = self.names[index]
-        self.providers[index].set(case, data, context)
+        self.providers[index].set(case, credentials, context)
 
     def record(self, label: str, identity: str | None, status_code: int) -> None:
         """Update the assignment for `label` with one response, sent as `identity`."""
@@ -123,13 +126,16 @@ class EscalatingAuthProvider:
                 self._retry_refused_early()
             if label in self._settled:
                 return
+            current = self._assigned.get(label, 0)
             if _is_accepted(status_code):
-                self._settled.add(label)
+                # A case may leave its credentials out on purpose, so its success does not make the operation anonymous.
+                if identity is not None or sent == current:
+                    self._assigned[label] = sent
+                    self._settled.add(label)
                 return
             # Both say the identity cannot do this operation; a 401 here already survived a token refresh and replay.
             if status_code not in AUTH_REJECTION_STATUSES:
                 return
-            current = self._assigned.get(label, 0)
             # Cases may have an identity picked before earlier responses moved the assignment on.
             if sent != current:
                 return

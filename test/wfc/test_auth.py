@@ -1315,6 +1315,52 @@ def test_identity_refused_before_accounts_exist_is_retried(cli, ctx, tmp_path):
     assert seen[-1] == "admin", f"never retried the identity refused before seeding: {seen}"
 
 
+def test_operation_stays_with_the_user_it_accepted(cli, ctx, tmp_path):
+    api = ctx.openapi.apps.wfc_role_gated(deny_status=401)
+    auth = _write(tmp_path, ROLE_AUTH)
+
+    cli.run(
+        api.schema_url,
+        "--max-examples=8",
+        f"--auth-wfc={auth}",
+        "--phases=fuzzing",
+        "--include-path=/api/editor-only/{itemId}",
+    )
+
+    sent = [
+        (r.headers.get("Authorization") or "").removeprefix("ApiKey ") for r in api.requests if r.method == "DELETE"
+    ]
+    assert (sent[:3], set(sent[3:])) == (["viewer", "", "editor"], {"editor"})
+
+
+def test_accepted_user_is_kept_after_denial_caused_by_request_data(cli, ctx, tmp_path):
+    # Coverage cases get their user before any is sent, so they still arrive after the denial.
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "parameters": [ctx.openapi.parameter("query", "page", {"type": "integer"}, required=None)],
+                    "responses": {"200": {"description": "OK"}, "403": {"description": "Forbidden"}},
+                }
+            }
+        }
+    )
+    sent = []
+
+    @app.route("/items")
+    def items():
+        sent.append(request.headers.get("Authorization", ""))
+        if len(sent) == 1 or sent[-1] != "ApiKey viewer":
+            return jsonify({}), 403
+        return jsonify({}), 200
+
+    auth = _write(tmp_path, ROLE_AUTH)
+    cli.run_openapi_app(app, "--max-examples=5", f"--auth-wfc={auth}", "--phases=coverage,fuzzing", "--mode=positive")
+
+    assert len(sent) > 1
+    assert set(sent) == {"ApiKey viewer"}
+
+
 def test_pinned_user_never_escalates(cli, ctx, tmp_path):
     api = ctx.openapi.apps.wfc_role_gated()
     auth = _write(tmp_path, ROLE_AUTH)
@@ -1503,6 +1549,45 @@ def test_pinned_user_ignores_persisted_assignments(ctx, tmp_path):
     restore_identity_assignments(schema, {"GET /api/protected": "alice"})
 
     assert (identity_assignments(schema), _authenticated_case(schema)._auth_identity) == ({}, "bob")
+
+
+# Once any operation shows that the accounts exist, users refused earlier get another chance.
+def test_login_during_user_change_applies_one_user(ctx, tmp_path):
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {}}, "/api/other": {"get": {}}})
+
+    @app.route("/api/login", methods=["POST"])
+    def login():
+        escalating_provider(schema).record("GET /api/other", "alice", 403)
+        return jsonify({"access_token": "bob"})
+
+    doc = {
+        "auth": [
+            {"name": "alice", "fixedHeaders": [{"name": "Authorization", "value": "Bearer alice"}]},
+            {"name": "bob", "loginEndpointAuth": _login(token=_token())},
+        ]
+    }
+    config = schemathesis.Config.from_dict({"auth": {"wfc": {"path": _write(tmp_path, doc)}}})
+    schema = schemathesis.openapi.from_wsgi("/openapi.json", app, config=config)
+    operation = schema["/api/protected"]["GET"]
+    escalating_provider(schema).record(operation.label, "alice", 401)
+    escalating_provider(schema).record(operation.label, None, 401)
+
+    case = operation.Case()
+    schema.auth.set(case, AuthContext(operation=operation, app=app))
+
+    assert (dict(case.headers), case.auth_identity) == ({"Authorization": "Bearer bob"}, "bob")
+
+
+def test_success_without_credentials_does_not_settle_the_user(ctx, tmp_path):
+    schema = _peer_schema(ctx, tmp_path)
+    provider = escalating_provider(schema)
+
+    provider.record("GET /api/protected", None, 200)
+    assert _authenticated_case(schema).auth_identity == "alice"
+
+    provider.record("GET /api/protected", "alice", 403)
+    provider.record("GET /api/protected", None, 403)
+    assert _authenticated_case(schema).auth_identity == "bob"
 
 
 @pytest.mark.parametrize(
