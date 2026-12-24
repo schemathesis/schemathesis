@@ -219,9 +219,13 @@ def _relay_events(
     """Yield worker events, counting failed scenarios, until every worker has exited."""
     with closing(relay_events(event_queue, threads, timeout=EVENT_QUEUE_TIMEOUT)) as worker_events:
         for event in worker_events:
-            if isinstance(event, events.FuzzScenarioFinished) and event.status in (Status.FAILURE, Status.ERROR):
-                ctx.control.count_failure(event.id)
+            _count_failure(ctx, event)
             yield event
+
+
+def _count_failure(ctx: EngineContext, event: events.EngineEvent) -> None:
+    if isinstance(event, events.FuzzScenarioFinished) and event.status in (Status.FAILURE, Status.ERROR):
+        ctx.control.count_failure(event.id)
 
 
 def _run_forever(
@@ -282,6 +286,11 @@ def _run_forever(
             # A dropped stream may be closed on one of its own workers
             if thread.is_alive() and thread is not threading.current_thread():
                 thread.join()
+    # Ctrl-C ends the relay early, while workers still report what they found.
+    while not event_queue.empty():
+        event = event_queue.get_nowait()
+        _count_failure(ctx, event)
+        yield event
     outage = ctx.server.take_report(None)
     if outage is not None:
         yield outage

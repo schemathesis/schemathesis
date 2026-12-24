@@ -1510,6 +1510,10 @@ def test_keyboard_interrupt_while_stateful_phase_waits_for_a_response(ctx, cli):
             _thread.interrupt_main()
         return jsonify({"id": 1}), 201
 
+    @app.route("/users/<user_id>")
+    def get_user(user_id):
+        return jsonify({"id": 1})
+
     result = cli.run_openapi_app(app, "--phases=stateful", "--max-examples=1")
     assert result.exit_code == 130, result.stdout
     assert re.fullmatch(r"=+ Interrupted after \d+\.\d{2}s =+", result.stdout.strip().splitlines()[-1])
