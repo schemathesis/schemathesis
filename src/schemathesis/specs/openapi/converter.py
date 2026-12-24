@@ -592,21 +592,19 @@ def _repair_annotations(schema: dict[str, Any]) -> None:
         elif not isinstance(value, (dict, list)):
             continue
         if (
-            (keyword in ANNOTATION_KEYWORDS or (isinstance(keyword, str) and keyword.startswith("x-")))
-            and keyword != BUNDLE_STORAGE_KEY
-            and not is_json(value)
-            and contains_lone_surrogate(value)
-        ):
-            schema[keyword] = replace_lone_surrogates(value)
+            keyword in ANNOTATION_KEYWORDS or (isinstance(keyword, str) and keyword.startswith("x-"))
+        ) and keyword != BUNDLE_STORAGE_KEY:
+            schema[keyword] = repair_lone_surrogates(value)
 
 
-def is_json(value: object) -> bool:
+def repair_lone_surrogates(value: object) -> object:
+    """The value itself, or a copy without lone surrogates if it has any."""
     # Serializing is several times cheaper than walking a large example in Python.
     try:
         jsonschema_rs.canonical.json.to_string(value)
     except ValueError:
-        return False
-    return True
+        return replace_lone_surrogates(value) if contains_lone_surrogate(value) else value
+    return value
 
 
 def _normalize_enum(schema: dict[str, Any]) -> None:

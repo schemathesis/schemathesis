@@ -33,6 +33,16 @@ def _ensure_string(value: object, name: str) -> None:
         raise InvalidSchema(f"`{name}` must be a string, got {to_json_type_name(value)}")
 
 
+def _object_or_empty(value: object, name: str, errors: list[TransitionValidationError]) -> dict[str, Any]:
+    """An object field of a link, empty if it is absent, `null` or malformed; the latter goes to `errors`."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        errors.append(TransitionValidationError(f"`{name}` must be an object, got {to_json_type_name(value)}"))
+        return {}
+    return value
+
+
 def malformed_links_error(name: str, source: str, status_code: str, message: str) -> InvalidTransition:
     """Error for links that are too malformed to name their target."""
     return InvalidTransition(
@@ -132,22 +142,14 @@ class OpenApiLink:
                 target = "?"
                 errors.append(TransitionValidationError(str(exc)))
 
-        extension = definition.get(SCHEMATHESIS_LINK_EXTENSION)
-        if extension and not isinstance(extension, dict):
-            message = f"`{SCHEMATHESIS_LINK_EXTENSION}` must be an object, got {to_json_type_name(extension)}"
-            errors.append(TransitionValidationError(message))
-            extension = None
-        parameters = definition.get("parameters")
-        if parameters is None:
-            parameters = {}
-        elif not isinstance(parameters, dict):
-            message = f"`parameters` must be an object, got {to_json_type_name(parameters)}"
-            errors.append(TransitionValidationError(message))
-            parameters = {}
+        extension = _object_or_empty(
+            definition.get(SCHEMATHESIS_LINK_EXTENSION) or None, SCHEMATHESIS_LINK_EXTENSION, errors
+        )
+        parameters = _object_or_empty(definition.get("parameters"), "parameters", errors)
         self.parameters = self._normalize_parameters(parameters, errors, target_operation)
         self.body = definition.get("requestBody", NOT_SET)
-        self.merge_body = extension.get("merge_body", True) if extension else True
-        self.is_inferred = extension.get("is_inferred", False) if extension else False
+        self.merge_body = extension.get("merge_body", True)
+        self.is_inferred = extension.get("is_inferred", False)
 
         if errors:
             raise InvalidTransition(

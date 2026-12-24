@@ -21,6 +21,7 @@ from hypothesis.strategies import SearchStrategy
 
 from schemathesis import Case
 from schemathesis.checks import CheckContext
+from schemathesis.cli import EventHandler, handler
 from schemathesis.config import ChecksConfig
 from schemathesis.core.deserialization import deserialize_yaml
 from schemathesis.core.errors import format_exception
@@ -100,6 +101,18 @@ def find_first(strategy: SearchStrategy[T], condition: Callable[[T], object], *,
     except Found as found:
         return found.args[0]
     raise NoSuchExample(repr(condition))
+
+
+def iter_strings(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for name, item in value.items():
+            yield name
+            yield from iter_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from iter_strings(item)
 
 
 def objects_at(value: Any, path: Sequence[str]) -> list[Any]:
@@ -407,3 +420,26 @@ def always_suggest(operation: APIOperation, *schemas: dict, parameter: str) -> N
     operation.schema.suggestions.add(
         schemas, source="hooks", operation=operation.label, parameter=parameter, probability=1.0
     )
+
+
+def raise_on_event(
+    event_type: type | tuple[type, ...],
+    error: BaseException | type[BaseException],
+    *,
+    condition: Callable[[Any], bool] = lambda event: True,
+) -> None:
+    # Registers a custom CLI handler.
+    @handler()
+    class BrokenHandler(EventHandler):
+        def handle_event(self, ctx: Any, event: Any) -> None:
+            if isinstance(event, event_type) and condition(event):
+                raise error
+
+
+def lone_surrogate_operation(ctx, location: str, schema: dict[str, Any]) -> APIOperation:
+    if location == "query":
+        definition = {"parameters": [ctx.openapi.parameter("query", "value", schema)]}
+    else:
+        body = {"type": "object", "properties": {"value": schema}, "required": ["value"]}
+        definition = {"requestBody": ctx.openapi.request_body(body)}
+    return ctx.openapi.load_operation("POST /foo", definition)

@@ -191,6 +191,15 @@ def _assert_rejection(case, response, *, reported, context=None):
         assert negative_data_rejection(context, response, case) is None
 
 
+def _assert_path_rejection(ctx, response_factory, path, parameters, values, *, reported, version="3.0.2"):
+    operation = ctx.openapi.load_operation(f"GET {path}", {"parameters": parameters}, version=version)
+    case = operation.Case(
+        _meta=build_metadata(path_parameters=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
+        path_parameters=values,
+    )
+    _assert_rejection(case, response_factory.requests(), reported=reported)
+
+
 def sample_paths():
     return {
         "/test": {
@@ -944,13 +953,11 @@ def test_negative_data_rejection_serialized_container_cookie(ctx, app_runner, de
         {"parameters": [{"name": "X-Filter", "in": "cookie", "required": True, **declaration}]},
         version="3.2.0",
     )
-    case = operation.Case(
-        _meta=build_metadata(
-            cookies=GenerationMode.NEGATIVE,
-            generation_modes=[GenerationMode.NEGATIVE],
-            parameter_location=ParameterLocation.COOKIE,
-            mutations=(_mutation(*_CHANGE_TYPE_MUTATION, "X-Filter", ParameterLocation.COOKIE),),
-        ),
+    case = _negative_case(
+        operation,
+        ParameterLocation.COOKIE,
+        None,
+        _mutation(*_CHANGE_TYPE_MUTATION, "X-Filter", ParameterLocation.COOKIE),
         cookies=operation.get_parameter_serializer("cookie")({"X-Filter": value}),
     )
     response = case.call(base_url=app_runner.openapi_url(app, path=""))
@@ -1079,14 +1086,8 @@ def test_negative_data_rejection_container_query_parameter(ctx, app_runner, decl
     operation = ctx.openapi.load_operation(
         "GET /items", {"parameters": [{"name": "filter", "in": "query", "required": True, **declaration}]}
     )
-    case = operation.Case(
-        _meta=build_metadata(
-            query=GenerationMode.NEGATIVE,
-            generation_modes=[GenerationMode.NEGATIVE],
-            parameter_location=ParameterLocation.QUERY,
-            mutations=(_mutation(*_CHANGE_TYPE_MUTATION, "filter"),),
-        ),
-        query=query,
+    case = _negative_case(
+        operation, ParameterLocation.QUERY, None, _mutation(*_CHANGE_TYPE_MUTATION, "filter"), query=query
     )
     response = case.call(base_url=app_runner.openapi_url(app, path=""))
     _assert_rejection(case, response, reported=reported)
@@ -1100,13 +1101,11 @@ def test_negative_data_rejection_array_of_arrays_query_parameter(ctx, response_f
         {"parameters": [{"name": "filter", "in": "query", "required": True, "type": "array", "items": items}]},
         version="2.0",
     )
-    case = operation.Case(
-        _meta=build_metadata(
-            query=GenerationMode.NEGATIVE,
-            generation_modes=[GenerationMode.NEGATIVE],
-            parameter_location=ParameterLocation.QUERY,
-            mutations=(_mutation(*_CHANGE_TYPE_MUTATION, "filter"),),
-        ),
+    case = _negative_case(
+        operation,
+        ParameterLocation.QUERY,
+        None,
+        _mutation(*_CHANGE_TYPE_MUTATION, "filter"),
         query={"filter": value},
     )
     _assert_rejection(case, response_factory.requests(), reported=reported)
@@ -1145,15 +1144,7 @@ def test_negative_data_rejection_container_query_parameter_beside_extra(ctx, res
     operation = ctx.openapi.load_operation(
         "GET /items", {"parameters": [ctx.openapi.parameter("query", "filter", schema)]}, version="3.1.0"
     )
-    case = operation.Case(
-        _meta=build_metadata(
-            query=GenerationMode.NEGATIVE,
-            generation_modes=[GenerationMode.NEGATIVE],
-            parameter_location=ParameterLocation.QUERY,
-            mutations=(_ADDITIONAL_PROPERTIES_MUTATION,),
-        ),
-        query=query,
-    )
+    case = _negative_case(operation, ParameterLocation.QUERY, None, _ADDITIONAL_PROPERTIES_MUTATION, query=query)
     _assert_rejection(case, response_factory.requests(), reported=reported)
 
 
@@ -3236,33 +3227,27 @@ INTEGER_OR_BOOLEAN = {"type": ["integer", "boolean"], "maximum": 0}
     ],
 )
 def test_negative_data_rejection_validates_path_value_as_sent(ctx, response_factory, schema, value, reported):
-    operation = ctx.openapi.load_operation(
-        "GET /items/{id}", {"parameters": [ctx.openapi.parameter("path", "id", schema)]}, version="3.1.0"
+    parameters = [ctx.openapi.parameter("path", "id", schema)]
+    _assert_path_rejection(
+        ctx, response_factory, "/items/{id}", parameters, {"id": value}, reported=reported, version="3.1.0"
     )
-    case = operation.Case(
-        _meta=build_metadata(path_parameters=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
-        path_parameters={"id": value},
-    )
-    _assert_rejection(case, response_factory.requests(), reported=reported)
 
 
 @pytest.mark.parametrize(("other", "reported"), [(1, False), (3, True)], ids=["valid", "invalid"])
 def test_negative_data_rejection_checks_path_parameter_beside_boolean_text(ctx, response_factory, other, reported):
-    operation = ctx.openapi.load_operation(
-        "GET /items/{id}/{other}",
-        {
-            "parameters": [
-                ctx.openapi.parameter("path", "id", INTEGER_OR_BOOLEAN),
-                ctx.openapi.parameter("path", "other", {"enum": [1, 2]}),
-            ]
-        },
+    parameters = [
+        ctx.openapi.parameter("path", "id", INTEGER_OR_BOOLEAN),
+        ctx.openapi.parameter("path", "other", {"enum": [1, 2]}),
+    ]
+    _assert_path_rejection(
+        ctx,
+        response_factory,
+        "/items/{id}/{other}",
+        parameters,
+        {"id": 1, "other": other},
+        reported=reported,
         version="3.1.0",
     )
-    case = operation.Case(
-        _meta=build_metadata(path_parameters=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
-        path_parameters={"id": 1, "other": other},
-    )
-    _assert_rejection(case, response_factory.requests(), reported=reported)
 
 
 def test_negative_data_rejection_ignores_non_finite_element_in_query_array(ctx, response_factory):
@@ -4767,12 +4752,9 @@ def test_negative_data_rejection_splits_path_array_by_collection_format(
         "items": items,
         "collectionFormat": collection_format,
     }
-    operation = ctx.openapi.load_operation("GET /items/{ids}", {"parameters": [parameter]}, version="2.0")
-    case = operation.Case(
-        _meta=build_metadata(path_parameters=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
-        path_parameters={"ids": value},
+    _assert_path_rejection(
+        ctx, response_factory, "/items/{ids}", [parameter], {"ids": value}, reported=reported, version="2.0"
     )
-    _assert_rejection(case, response_factory.requests(), reported=reported)
 
 
 INTEGERS = {"type": "array", "items": {"type": "integer"}}
@@ -4894,59 +4876,20 @@ def test_positive_data_acceptance_skips_form_array_misread_by_splitting(ctx, med
         assert positive_data_acceptance(check_context(), response, case) is None
 
 
-@pytest.mark.parametrize(
-    ("style", "path_parameters", "reported"),
-    [
-        ("simple", {"kind": 5, "ids": EncodedPath("a,b")}, False),
-        ("simple", {"kind": EncodedPath("x"), "ids": EncodedPath("a,b")}, False),
-        ("simple", {"kind": EncodedPath("x"), "ids": EncodedPath("a,b,c")}, True),
-        ("label", {"kind": EncodedPath("x"), "ids": EncodedPath("a,b")}, True),
-    ],
-    ids=["after-non-string-value", "after-scalar-parameter", "too-many-items", "label-style"],
-)
-def test_negative_data_rejection_path_array_beside_other_path_parameter(
-    ctx, response_factory, style, path_parameters, reported
-):
-    operation = ctx.openapi.load_operation(
-        "GET /api/items/{kind}/{ids}",
-        {
-            "parameters": [
-                ctx.openapi.parameter("path", "kind", {"type": "string"}),
-                {
-                    "name": "ids",
-                    "in": "path",
-                    "required": True,
-                    "style": style,
-                    "schema": {"type": "array", "items": {"type": "string"}, "maxItems": 2},
-                },
-            ],
-            "responses": {"200": {"description": "Success"}},
-        },
-    )
-    case = operation.Case(
-        _meta=build_metadata(path_parameters=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
-        path_parameters=path_parameters,
-    )
-    response = response_factory.requests(status_code=200)
-
-    _assert_rejection(case, response, reported=reported)
-
-
-PATH_INTEGERS = {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 2}
 PATH_OBJECT = {"type": "object", "properties": {"a": {"type": "integer"}}, "minProperties": 1}
 
 
 @pytest.mark.parametrize(
     ("schema", "style", "value", "reported"),
     [
-        (PATH_INTEGERS, {"style": "label"}, ".0", False),
-        (PATH_INTEGERS, {"style": "label"}, ".0,5", False),
-        (PATH_INTEGERS, {"style": "label"}, ".0,5,7", True),
-        (PATH_INTEGERS, {"style": "label"}, ".a", True),
-        (PATH_INTEGERS, {"style": "label", "explode": True}, ".0.5", False),
-        (PATH_INTEGERS, {"style": "matrix"}, ";ids=0,5", False),
-        (PATH_INTEGERS, {"style": "matrix", "explode": True}, ";ids=0;ids=5", False),
-        (PATH_INTEGERS, {"style": "matrix", "explode": True}, ";ids=0,5", True),
+        (NON_EMPTY_ARRAY_PARAMETER, {"style": "label"}, ".0", False),
+        (NON_EMPTY_ARRAY_PARAMETER, {"style": "label"}, ".0,5", False),
+        (NON_EMPTY_ARRAY_PARAMETER, {"style": "label"}, ".0,5,7", True),
+        (NON_EMPTY_ARRAY_PARAMETER, {"style": "label"}, ".a", True),
+        (NON_EMPTY_ARRAY_PARAMETER, {"style": "label", "explode": True}, ".0.5", False),
+        (NON_EMPTY_ARRAY_PARAMETER, {"style": "matrix"}, ";ids=0,5", False),
+        (NON_EMPTY_ARRAY_PARAMETER, {"style": "matrix", "explode": True}, ";ids=0;ids=5", False),
+        (NON_EMPTY_ARRAY_PARAMETER, {"style": "matrix", "explode": True}, ";ids=0,5", True),
         (PATH_OBJECT, {}, ",0", False),
         (PATH_OBJECT, {}, "a,1", False),
         (PATH_OBJECT, {}, "a,b", True),
@@ -4981,24 +4924,32 @@ PATH_OBJECT = {"type": "object", "properties": {"a": {"type": "integer"}}, "minP
 )
 def test_negative_data_rejection_reads_path_container_by_style(ctx, response_factory, schema, style, value, reported):
     parameter = {"name": "ids", "in": "path", "required": True, "schema": schema, **style}
-    operation = ctx.openapi.load_operation("GET /items/{ids}", {"parameters": [parameter]})
-    case = operation.Case(
-        _meta=build_metadata(path_parameters=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
-        path_parameters={"ids": EncodedPath(value)},
+    _assert_path_rejection(
+        ctx, response_factory, "/items/{ids}", [parameter], {"ids": EncodedPath(value)}, reported=reported
     )
-    _assert_rejection(case, response_factory.requests(), reported=reported)
+
+
+SCHEMA_INTEGER = {"schema": {"type": "integer"}}
+SCHEMA_STRING = {"schema": {"type": "string"}}
+SCHEMA_ARRAY = {"schema": NON_EMPTY_ARRAY_PARAMETER}
+SCHEMA_UP_TO_TWO_STRINGS = {"schema": {**STRING_ARRAY_PARAMETER, "maxItems": 2}}
+JSON_ENUM = {"content": {"application/json": {"schema": {"enum": ["x"]}}}}
 
 
 @pytest.mark.parametrize(
     ("other", "value", "container", "sent", "reported"),
     [
-        ({"schema": {"type": "integer"}}, "abc", PATH_INTEGERS, "1,2", True),
-        ({"schema": {"type": "integer"}}, "abc", PATH_OBJECT, "a,1", True),
-        ({"schema": {"type": "integer"}}, "5", PATH_INTEGERS, "1,2", False),
-        ({"schema": PATH_INTEGERS}, "a", PATH_INTEGERS, "1,2", True),
-        ({"schema": {"type": "integer"}, "style": "label"}, ".5", PATH_INTEGERS, "1,2", False),
-        ({"content": {"application/json": {"schema": {"enum": ["x"]}}}}, '"x"', PATH_INTEGERS, "1,2", False),
-        ({"content": {"application/json": {"schema": {"enum": ["x"]}}}}, '"y"', PATH_INTEGERS, "1,2", True),
+        (SCHEMA_INTEGER, EncodedPath("abc"), SCHEMA_ARRAY, "1,2", True),
+        (SCHEMA_INTEGER, EncodedPath("abc"), {"schema": PATH_OBJECT}, "a,1", True),
+        (SCHEMA_INTEGER, EncodedPath("5"), SCHEMA_ARRAY, "1,2", False),
+        (SCHEMA_ARRAY, EncodedPath("a"), SCHEMA_ARRAY, "1,2", True),
+        ({**SCHEMA_INTEGER, "style": "label"}, EncodedPath(".5"), SCHEMA_ARRAY, "1,2", False),
+        (JSON_ENUM, EncodedPath('"x"'), SCHEMA_ARRAY, "1,2", False),
+        (JSON_ENUM, EncodedPath('"y"'), SCHEMA_ARRAY, "1,2", True),
+        (SCHEMA_STRING, 5, SCHEMA_UP_TO_TWO_STRINGS, "a,b", False),
+        (SCHEMA_STRING, EncodedPath("x"), SCHEMA_UP_TO_TWO_STRINGS, "a,b", False),
+        (SCHEMA_STRING, EncodedPath("x"), SCHEMA_UP_TO_TWO_STRINGS, "a,b,c", True),
+        (SCHEMA_STRING, EncodedPath("x"), {**SCHEMA_UP_TO_TWO_STRINGS, "style": "label"}, "a,b", True),
     ],
     ids=[
         "invalid-integer-beside-array",
@@ -5008,6 +4959,10 @@ def test_negative_data_rejection_reads_path_container_by_style(ctx, response_fac
         "valid-label-integer-beside-array",
         "valid-json-beside-array",
         "invalid-json-beside-array",
+        "non-string-value-beside-array",
+        "valid-string-beside-array",
+        "valid-string-beside-too-many-items",
+        "valid-string-beside-array-without-label-prefix",
     ],
 )
 def test_negative_data_rejection_checks_every_path_parameter_beside_container(
@@ -5015,14 +4970,16 @@ def test_negative_data_rejection_checks_every_path_parameter_beside_container(
 ):
     parameters = [
         {"name": "other", "in": "path", "required": True, **other},
-        {"name": "ids", "in": "path", "required": True, "schema": container},
+        {"name": "ids", "in": "path", "required": True, **container},
     ]
-    operation = ctx.openapi.load_operation("GET /items/{other}/{ids}", {"parameters": parameters})
-    case = operation.Case(
-        _meta=build_metadata(path_parameters=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
-        path_parameters={"other": EncodedPath(value), "ids": EncodedPath(sent)},
+    _assert_path_rejection(
+        ctx,
+        response_factory,
+        "/items/{other}/{ids}",
+        parameters,
+        {"other": value, "ids": EncodedPath(sent)},
+        reported=reported,
     )
-    _assert_rejection(case, response_factory.requests(), reported=reported)
 
 
 def test_negative_data_rejection_path_string_numeric_serialization_with_other_negation(ctx, response_factory):

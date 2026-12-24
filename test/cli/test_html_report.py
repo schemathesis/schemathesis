@@ -14,6 +14,7 @@ from flask import Response, jsonify, request
 import schemathesis
 from schemathesis.cli.constants import ExitCode
 from schemathesis.engine import events
+from schemathesis.engine.run import PhaseName
 from schemathesis.reporting.html.model import PhaseSpan
 from schemathesis.reporting.html.render import humanize_duration
 from schemathesis.reporting.html.timeline import (
@@ -32,7 +33,7 @@ from schemathesis.reporting.html.timeline import (
     tick_groups,
 )
 from test.apps.catalog.openapi.modifiers.stateful import FailAfterRequests
-from test.utils import allure_results
+from test.utils import allure_results, raise_on_event
 
 
 @pytest.fixture
@@ -320,25 +321,17 @@ class Interrupter(cli.EventHandler):
         if isinstance(event, LoadingFinished):
             raise KeyboardInterrupt
 """,
-    ],
-    ids=["loading-schema", "schema-loaded"],
-)
-def test_html_report_interrupted_before_testing(ctx, cli, report_dir, snapshot_html, source):
-    api = ctx.openapi.apps.success()
-    module = ctx.write_pymodule(source)
-    html = run_with_report(cli, report_dir, api.schema_url, exit_code=ExitCode.INTERRUPTED, hooks=module)
-    assert html == snapshot_html
-
-
-def test_html_report_interrupted_before_any_case(ctx, cli, report_dir, snapshot_html):
-    api = ctx.openapi.apps.success()
-    module = ctx.write_pymodule(
         """
 @schemathesis.hook
 def before_call(ctx, case, **kwargs):
     raise KeyboardInterrupt
-"""
-    )
+""",
+    ],
+    ids=["loading-schema", "schema-loaded", "before-any-case"],
+)
+def test_html_report_interrupted_before_testing(ctx, cli, report_dir, snapshot_html, source):
+    api = ctx.openapi.apps.success()
+    module = ctx.write_pymodule(source)
     html = run_with_report(cli, report_dir, api.schema_url, exit_code=ExitCode.INTERRUPTED, hooks=module)
     assert html == snapshot_html
 
@@ -1813,53 +1806,31 @@ def test_html_report_startup_warning_fails_the_run(ctx, cli, report_dir, snapsho
 
 
 def test_html_report_handler_error_after_passed_run(ctx, cli, report_dir, snapshot_html):
-    module = ctx.write_pymodule(
-        """
-from schemathesis import cli, engine
-
-
-@cli.handler()
-class BrokenHandler(cli.EventHandler):
-    def handle_event(self, ctx, event):
-        if isinstance(event, engine.events.EngineFinished):
-            raise RuntimeError("broken handler")
-"""
-    )
+    raise_on_event(events.EngineFinished, RuntimeError("broken handler"))
     api = ctx.openapi.apps.success()
-    html = run_with_report(cli, report_dir, api.schema_url, exit_code=ExitCode.ERROR, hooks=module)
+    html = run_with_report(cli, report_dir, api.schema_url, exit_code=ExitCode.ERROR)
     assert html == snapshot_html
 
 
 # The exception escapes the engine, so the phase it lands in never finishes.
 @pytest.mark.parametrize(
-    ("condition", "exception", "exit_code"),
+    ("event_type", "condition", "exception", "exit_code"),
     [
-        ("isinstance(event, events.ScenarioFinished)", 'RuntimeError("broken handler")', ExitCode.ERROR),
-        ("isinstance(event, events.ScenarioFinished)", "KeyboardInterrupt", ExitCode.INTERRUPTED),
+        (events.ScenarioFinished, lambda event: True, RuntimeError("broken handler"), ExitCode.ERROR),
+        (events.ScenarioFinished, lambda event: True, KeyboardInterrupt, ExitCode.INTERRUPTED),
         (
-            "isinstance(event, events.PhaseStarted) and event.phase.name.display == 'Coverage'",
-            'RuntimeError("broken handler")',
+            events.PhaseStarted,
+            lambda event: event.phase.name == PhaseName.COVERAGE,
+            RuntimeError("broken handler"),
             ExitCode.ERROR,
         ),
     ],
     ids=["error", "ctrl-c", "error-in-disabled-phase"],
 )
 def test_html_report_handler_stops_run_during_phase(
-    ctx, cli, app_runner, report_dir, snapshot_html, condition, exception, exit_code
+    ctx, cli, app_runner, report_dir, snapshot_html, event_type, condition, exception, exit_code
 ):
-    module = ctx.write_pymodule(
-        f"""
-from schemathesis import cli
-from schemathesis.engine import events
-
-
-@cli.handler()
-class BrokenHandler(cli.EventHandler):
-    def handle_event(self, ctx, event):
-        if {condition}:
-            raise {exception}
-"""
-    )
+    raise_on_event(event_type, exception, condition=condition)
     app = ctx.openapi.make_flask_app({"/api/first": {"get": {}}, "/api/second": {"get": {}}})
 
     @app.route("/api/first")
@@ -1867,23 +1838,12 @@ class BrokenHandler(cli.EventHandler):
     def success():
         return "{}"
 
-    html = run_with_report(cli, report_dir, app_runner.openapi_url(app), exit_code=exit_code, hooks=module)
+    html = run_with_report(cli, report_dir, app_runner.openapi_url(app), exit_code=exit_code)
     assert html == snapshot_html
 
 
 def test_html_report_fuzz_handler_error_before_any_case(ctx, cli, report_dir, snapshot_html):
-    module = ctx.write_pymodule(
-        """
-from schemathesis import cli, engine
-
-
-@cli.handler()
-class BrokenHandler(cli.EventHandler):
-    def handle_event(self, ctx, event):
-        if isinstance(event, engine.events.FuzzScenarioStarted):
-            raise RuntimeError("broken handler")
-"""
-    )
+    raise_on_event(events.FuzzScenarioStarted, RuntimeError("broken handler"))
     api = ctx.openapi.apps.success()
     result = cli.main(
         "fuzz",
@@ -1891,7 +1851,6 @@ class BrokenHandler(cli.EventHandler):
         "--max-time=2",
         "--seed=42",
         f"--report-html-path={report_dir}",
-        hooks=module,
     )
     assert result.exit_code == ExitCode.ERROR, result.stdout
     assert read_report(report_dir) == snapshot_html

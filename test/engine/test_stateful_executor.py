@@ -87,35 +87,23 @@ def _inconsistent_replay_error() -> AssertionError:
     raise AssertionError("Hypothesis replayed the shrunk example without diverging")
 
 
+@pytest.mark.parametrize("is_limit_reached", [False, True], ids=["below-failure-limit", "at-failure-limit"])
 @pytest.mark.hypothesis_nested
-def test_replay_drawing_differently_is_not_a_suite_error(ctx):
+def test_replay_drawing_differently_is_not_a_suite_error(ctx, is_limit_reached):
     # Values learned from responses change what Hypothesis draws when it replays a scenario.
-    api = ctx.openapi.apps.users_crud()
-    schema = schemathesis.openapi.from_url(api.schema_url)
-    engine = EngineContext(schema=schema, stop_event=threading.Event())
-
-    assert _classify_suite_error(
-        _inconsistent_replay_error(),
-        ctx=StatefulContext(),
-        engine=engine,
-        state=TestingState(),
-        settings=DEFAULT_STATE_MACHINE_SETTINGS,
-    ) == (Status.SUCCESS, True, [])
-
-
-@pytest.mark.hypothesis_nested
-def test_replay_drawing_differently_after_the_failure_limit_ends_the_phase(ctx):
     schema = schemathesis.openapi.from_url(ctx.openapi.apps.users_crud().schema_url)
     engine = EngineContext(schema=schema, stop_event=threading.Event())
-    engine.control.reach_failure_limit()
+    if is_limit_reached:
+        engine.control.reach_failure_limit()
 
-    assert _classify_suite_error(
+    status, is_retried, errors = _classify_suite_error(
         _inconsistent_replay_error(),
         ctx=StatefulContext(),
         engine=engine,
         state=TestingState(),
         settings=DEFAULT_STATE_MACHINE_SETTINGS,
-    ) == (Status.SUCCESS, False, [])
+    )
+    assert (status, is_retried, errors) == (Status.SUCCESS, not is_limit_reached, [])
 
 
 def test_nested_authentication_errors_are_reported_once_each():

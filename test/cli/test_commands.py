@@ -46,7 +46,7 @@ from test.apps.catalog.openapi import users as openapi_users
 from test.apps.fragments import handlers
 from test.apps.fragments.schemas import PAYLOAD_SCHEMA, linked_users
 from test.fixtures.app_runner import accept_connections, wait_for_port
-from test.utils import HERE, crash_cache_dir, get_schema_path, internal_error_dir, refusing_url
+from test.utils import HERE, crash_cache_dir, get_schema_path, internal_error_dir, raise_on_event, refusing_url
 
 SIMPLE_PATH = get_schema_path("simple_swagger.yaml")
 
@@ -4356,12 +4356,7 @@ def test_custom_handler_error_shows_results_so_far(ctx, cli, tmp_path, snapshot_
 
 
 def test_custom_handler_error_on_schema_loading_error(cli, tmp_path, snapshot_cli):
-    @schemathesis.cli.handler()
-    class BrokenHandler(schemathesis.cli.EventHandler):
-        def handle_event(self, run_ctx, event) -> None:
-            if isinstance(event, events.FatalError):
-                raise RuntimeError("oops")
-
+    raise_on_event(events.FatalError, RuntimeError("oops"))
     schema_path = tmp_path / "schema.json"
     schema_path.write_text("[]", encoding="utf-8")
     assert cli.run(str(schema_path), f"--report-junit-path={tmp_path / 'junit.xml'}") == snapshot_cli
@@ -5694,12 +5689,7 @@ def test_origin_conflicts_with_url(ctx, cli, app_runner, snapshot_cli):
 
 
 def test_ctrl_c_in_custom_handler_after_probing(ctx, cli, snapshot_cli):
-    @schemathesis.cli.handler()
-    class Interrupter(schemathesis.cli.EventHandler):
-        def handle_event(self, run_ctx, event) -> None:
-            if isinstance(event, events.PhaseFinished) and event.phase.name == PhaseName.SETUP:
-                raise KeyboardInterrupt
-
+    raise_on_event(events.PhaseFinished, KeyboardInterrupt, condition=lambda event: event.phase.name == PhaseName.SETUP)
     api = ctx.openapi.apps.success()
     assert cli.run(api.schema_url, "--max-examples=1") == snapshot_cli
 
@@ -5932,12 +5922,7 @@ def test_keyboard_interrupt_under_time_budget(ctx, cli, snapshot_cli, phase):
     ids=["fuzzing", "stateful"],
 )
 def test_custom_handler_error_under_time_budget(ctx, cli, snapshot_cli, factory, phase):
-    @schemathesis.cli.handler()
-    class BrokenHandler(schemathesis.cli.EventHandler):
-        def handle_event(self, run_ctx, event) -> None:
-            if isinstance(event, events.ScenarioFinished):
-                raise AttributeError("oops")
-
+    raise_on_event(events.ScenarioFinished, AttributeError("oops"))
     api = ctx.openapi.serve(factory())
     assert cli.run(api.schema_url, "--max-time=10", f"--phases={phase}") == snapshot_cli
 

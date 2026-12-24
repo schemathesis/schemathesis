@@ -22,7 +22,7 @@ from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.transport.asgi import ASGI_TRANSPORT
 from schemathesis.transport.requests import REQUESTS_TRANSPORT
 from schemathesis.transport.wsgi import WSGI_TRANSPORT
-from test.utils import run_given
+from test.utils import iter_strings, run_given
 
 HERE = Path(__file__).absolute().parent
 
@@ -345,18 +345,6 @@ def test_event_stream_body_generation(ctx, version, media_type_object, expected)
     def test(case):
         assert validator.is_valid(case.body), f"Invalid body: {case.body!r}"
         assert _parse_sse_events(REQUESTS_TRANSPORT.serialize_case(case)["data"]) == case.body
-
-
-def iter_strings(value):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for name, item in value.items():
-            yield name
-            yield from iter_strings(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from iter_strings(item)
 
 
 @pytest.mark.parametrize("mode", list(GenerationMode), ids=["positive", "negative"])

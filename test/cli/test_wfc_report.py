@@ -7,7 +7,6 @@ import yaml
 from _pytest.main import ExitCode
 from flask import jsonify, request
 
-import schemathesis
 from schemathesis.cli.wfc_report import FAULT_CATEGORY_IDS, fault_category
 from schemathesis.core.failures import (
     AcceptedNegativeData,
@@ -27,7 +26,7 @@ from schemathesis.openapi.checks import (
     UnsupportedMethodResponse,
     UseAfterFree,
 )
-from test.utils import load_ndjson
+from test.utils import load_ndjson, raise_on_event
 
 WFC_DATA = resources.files("webfuzzing_commons").joinpath("data")
 WFC_REPORT_SCHEMA = yaml.safe_load(WFC_DATA.joinpath("report.yaml").read_text(encoding="utf-8"))
@@ -425,11 +424,7 @@ def test_report_when_schema_never_loads(cli, tmp_path):
 
 def test_report_when_run_stops_early(ctx, cli, tmp_path):
     # An engine that started but never finished still has a running time to report.
-    @schemathesis.cli.handler()
-    class StopAfterFirstScenario(schemathesis.cli.EventHandler):
-        def handle_event(self, run_ctx, event) -> None:
-            if isinstance(event, ScenarioFinished):
-                raise RuntimeError("stop")
+    raise_on_event(ScenarioFinished, RuntimeError("stop"))
 
     api = ctx.openapi.apps.success()
     path = tmp_path / "report.json"

@@ -259,12 +259,9 @@ def should_try_more(exc: LoaderError, location: str) -> bool:
     # GraphQL definitions are not stored in JSON or YAML files, so a syntax error there is the actual problem
     if (
         exc.kind == LoaderErrorKind.SYNTAX_ERROR
-        and location.lower().endswith(TEXT_SCHEMA_EXTENSIONS)
         and file_exists(location)
+        and (location.lower().endswith(TEXT_SCHEMA_EXTENSIONS) or _has_openapi_version_key(location))
     ):
-        return False
-
-    if exc.kind == LoaderErrorKind.SYNTAX_ERROR and file_exists(location) and _has_openapi_version_key(location):
         return False
 
     # A connection failure would fail other loaders too

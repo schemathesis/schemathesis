@@ -71,7 +71,7 @@ from test.specs.openapi.coverage.helpers import (
     run_test,
     scenario_cases,
 )
-from test.utils import assert_requests_call, check_context
+from test.utils import assert_requests_call, check_context, lone_surrogate_operation
 
 OVERSIZED = "a" * OVERSIZED_STRING_LENGTH
 
@@ -1103,12 +1103,6 @@ def test_yaml_binary_keyword_values_do_not_break_coverage(ctx, tmp_path, app_run
         if isinstance(event, schemathesis.engine.events.NonFatalError)
     ]
     assert errors == []
-
-
-def lone_surrogate_operation(ctx, location, value_schema):
-    if location == "query":
-        return build_operation(ctx, [ctx.openapi.parameter("query", "value", value_schema)])
-    return body_operation(ctx, {"type": "object", "properties": {"value": value_schema}, "required": ["value"]})
 
 
 @pytest.mark.parametrize("mode", list(GenerationMode))
@@ -6025,17 +6019,21 @@ def test_xml_none_property_mutation_filtered_when_schema_accepts_empty_string(ct
 
 
 @pytest.mark.parametrize(
-    ("definition", "required", "expected"),
+    ("definition", "required", "value", "expected"),
     [
-        ({"type": "integer"}, [], True),
-        ({"type": "string", "minLength": 1, "maxLength": 10}, [], True),
-        ({"type": "array", "items": {"type": "integer"}, "xml": {"wrapped": True}}, [], False),
-        ({"type": "array", "items": {"type": "integer"}, "minItems": 1, "xml": {"wrapped": True}}, [], True),
-        ({"type": "array", "items": {"type": "integer"}}, ["a"], False),
-        ({"type": "array", "items": {"type": "integer"}, "minItems": 1}, ["a"], True),
-        ({"type": "integer", "xml": {"attribute": True}}, [], False),
-        ({"type": "integer", "xml": {"attribute": True}}, ["a"], True),
-        ({"allOf": [{"type": "integer", "xml": None}]}, [], True),
+        ({"type": "integer"}, [], None, True),
+        ({"type": "string", "minLength": 1, "maxLength": 10}, [], None, True),
+        ({"type": "array", "items": {"type": "integer"}, "xml": {"wrapped": True}}, [], None, False),
+        ({"type": "array", "items": {"type": "integer"}, "minItems": 1, "xml": {"wrapped": True}}, [], None, True),
+        ({"type": "array", "items": {"type": "integer"}}, ["a"], None, False),
+        ({"type": "array", "items": {"type": "integer"}, "minItems": 1}, ["a"], None, True),
+        ({"type": "integer", "xml": {"attribute": True}}, [], None, False),
+        ({"type": "integer", "xml": {"attribute": True}}, ["a"], None, True),
+        ({"allOf": [{"type": "integer", "xml": None}]}, [], None, True),
+        # An array goes out as repeated elements, and servers expecting a single one read just one of them.
+        ({"type": "integer"}, [], [None, None], True),
+        ({"type": "integer", "nullable": True}, [], [None, None], False),
+        ({"type": "string", "maxLength": 10}, [], [None, None], False),
     ],
     ids=[
         "integer",
@@ -6047,30 +6045,16 @@ def test_xml_none_property_mutation_filtered_when_schema_accepts_empty_string(ct
         "optional-attribute",
         "required-attribute",
         "empty-xml-in-branch",
+        "repeated-integer",
+        "repeated-nullable-integer",
+        "repeated-string",
     ],
 )
-def test_xml_null_is_negative_only_if_its_empty_form_is_invalid(ctx, definition, required, expected):
+def test_xml_null_is_negative_only_if_its_empty_form_is_invalid(ctx, definition, required, value, expected):
     operation = body_operation(
         ctx, {"type": "object", "properties": {"a": definition}, "required": required}, media_type="application/xml"
     )
-    assert ({"a": None} in [case.body for case in collect_cases(operation, GenerationMode.NEGATIVE)]) is expected
-
-
-@pytest.mark.parametrize(
-    ("definition", "expected"),
-    [
-        ({"type": "integer"}, True),
-        ({"type": "integer", "nullable": True}, False),
-        ({"type": "string", "maxLength": 10}, False),
-    ],
-    ids=["integer", "nullable-integer", "string"],
-)
-def test_xml_repeated_null_is_negative_only_if_one_of_them_is_invalid(ctx, definition, expected):
-    # An array goes out as repeated elements, and servers expecting a single one read just one of them.
-    operation = body_operation(ctx, {"type": "object", "properties": {"a": definition}}, media_type="application/xml")
-    assert (
-        {"a": [None, None]} in [case.body for case in collect_cases(operation, GenerationMode.NEGATIVE)]
-    ) is expected
+    assert ({"a": value} in [case.body for case in collect_cases(operation, GenerationMode.NEGATIVE)]) is expected
 
 
 @pytest.mark.parametrize(

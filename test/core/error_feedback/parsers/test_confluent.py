@@ -243,18 +243,16 @@ def test_confluent_parser_recognises_unattributable_envelope_without_observation
     assert actual == ()
 
 
-def test_confluent_parser_p4_drops_when_multiple_empty_strings_match(ctx, case_factory):
-    body_with_two_empty_fields = {"data": [{"name": "compression.type", "operation": "", "value": ""}]}
-    actual = ConfluentParser().parse(
-        operation=ctx.openapi.load_operation("POST /api/users"),
-        body=_CONFLUENT_P4_ALTER_OPERATION,
-        case=case_factory(body=body_with_two_empty_fields),
-    )
-    assert actual == ()
-
-
-@pytest.mark.parametrize("body", [{"data": [{"operation": "SET"}]}, {1: ""}], ids=["no-empty-string", "non-string-key"])
-def test_confluent_parser_p4_drops_when_no_named_field_is_empty(ctx, case_factory, body):
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"data": [{"name": "compression.type", "operation": "", "value": ""}]},
+        {"data": [{"operation": "SET"}]},
+        {1: ""},
+    ],
+    ids=["several-empty-strings", "no-empty-string", "non-string-key"],
+)
+def test_confluent_parser_p4_drops_without_a_single_empty_named_field(ctx, case_factory, body):
     actual = ConfluentParser().parse(
         operation=ctx.openapi.load_operation("POST /api/users"),
         body=_CONFLUENT_P4_ALTER_OPERATION,

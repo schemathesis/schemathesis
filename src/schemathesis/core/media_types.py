@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
@@ -103,6 +103,16 @@ def parse_list(value: object) -> list[str]:
     return [item.strip() for item in items if isinstance(item, str) and item.strip()]
 
 
+def _matches(value: str | None, predicate: Callable[[tuple[str, str]], bool]) -> bool:
+    """Test a content type, treating a missing or malformed one as not matching."""
+    if value is None:
+        return False
+    try:
+        return predicate(parse(value))
+    except MalformedMediaType:
+        return False
+
+
 def is_json(value: str) -> bool:
     """True for JSON-compatible media types, e.g. `application/problem+json`."""
     return is_json_parts(parse(value))
@@ -110,12 +120,7 @@ def is_json(value: str) -> bool:
 
 def is_json_lenient(value: str | None) -> bool:
     """Detect a JSON-compatible content type, treating a missing or malformed one as not JSON."""
-    if value is None:
-        return False
-    try:
-        return is_json(value)
-    except MalformedMediaType:
-        return False
+    return _matches(value, is_json_parts)
 
 
 _YAML_MEDIA_TYPE_PARTS: frozenset[tuple[str, str]] = frozenset(parse(media_type) for media_type in YAML_MEDIA_TYPES)
@@ -132,22 +137,12 @@ def is_plain_text(value: str) -> bool:
 
 
 def is_sse(value: str | None) -> bool:
-    if value is None:
-        return False
-    try:
-        return parse(value) == ("text", "event-stream")
-    except MalformedMediaType:
-        return False
+    return _matches(value, lambda parts: parts == ("text", "event-stream"))
 
 
 def is_json_sequence(value: str | None) -> bool:
     """Detect JSON Lines and JSON Text Sequences, which hold one JSON value per line or record."""
-    if value is None:
-        return False
-    try:
-        return is_json_sequence_parts(parse(value))
-    except MalformedMediaType:
-        return False
+    return _matches(value, is_json_sequence_parts)
 
 
 def is_json_sequence_parts(media_type: tuple[str, str]) -> bool:
@@ -162,29 +157,16 @@ def is_json_text_sequence(value: str) -> bool:
 
 
 def is_form_urlencoded(value: str | None) -> bool:
-    if value is None:
-        return False
-    try:
-        return parse(value) == ("application", "x-www-form-urlencoded")
-    except MalformedMediaType:
-        return False
+    return _matches(value, lambda parts: parts == ("application", "x-www-form-urlencoded"))
 
 
 def is_form(value: str) -> bool:
     """Detect ``application/x-www-form-urlencoded`` or ``multipart/form-data``, with any parameters."""
-    try:
-        return is_form_parts(parse(value))
-    except MalformedMediaType:
-        return False
+    return _matches(value, is_form_parts)
 
 
 def is_multipart(value: str | None) -> bool:
-    if value is None:
-        return False
-    try:
-        return parse(value)[0] == "multipart"
-    except MalformedMediaType:
-        return False
+    return _matches(value, lambda parts: parts[0] == "multipart")
 
 
 def is_positional_multipart(value: str) -> bool:
@@ -219,12 +201,7 @@ def is_xml(value: str) -> bool:
 
 def is_xml_lenient(value: str | None) -> bool:
     """Detect an XML content type, treating a missing or malformed one as not XML."""
-    if value is None:
-        return False
-    try:
-        return is_xml(value)
-    except MalformedMediaType:
-        return False
+    return _matches(value, is_xml_parts)
 
 
 def is_xml_parts(media_type: tuple[str, str]) -> bool:
