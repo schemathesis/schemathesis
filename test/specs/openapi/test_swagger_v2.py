@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 from flask import Response, jsonify, request
+from jsonschema_rs import Draft4Validator
 
 import schemathesis
 from schemathesis.core.errors import InvalidSchema
@@ -760,14 +761,14 @@ COLLECTION_FORMAT_HEADER_CASES = [
 def test_array_response_header_collection_format_unit(collection_format, delimiter):
     # Each collectionFormat splits on the spec-defined delimiter and validates element-wise.
     schema = {"type": "array", "items": {"type": "integer"}, "collectionFormat": collection_format}
-    coerced = _coerce_header_value(delimiter.join(["1", "2", "3"]), schema)
+    coerced = _coerce_header_value(delimiter.join(["1", "2", "3"]), schema, Draft4Validator)
     assert coerced == [1, 2, 3]
 
 
 def test_array_response_header_unknown_collection_format_passthrough():
     # `multi` (and any unrecognised format) is not splittable on a single header line; keep raw.
     schema = {"type": "array", "items": {"type": "string"}, "collectionFormat": "multi"}
-    assert _coerce_header_value("a,b", schema) == "a,b"
+    assert _coerce_header_value("a,b", schema, Draft4Validator) == "a,b"
 
 
 def test_and_security_sends_both_credentials(ctx):
