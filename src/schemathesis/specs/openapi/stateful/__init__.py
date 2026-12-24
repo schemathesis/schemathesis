@@ -525,7 +525,7 @@ def is_transition_allowed(source: str, target: str) -> Callable[[OpenAPIStateMac
 
 def is_root_allowed(label: str) -> Callable[[OpenAPIStateMachine], bool]:
     def inner(machine: OpenAPIStateMachine) -> bool:
-        return machine.control.allow_root_transition(label, machine.bundles)
+        return machine.control.allow_root_transition(label, machine.bundles, machine._has_dependent_step)
 
     return inner
 

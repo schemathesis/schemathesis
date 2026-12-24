@@ -300,7 +300,7 @@ def _make_producer_rule(
         return multiple(*values)
 
     def _root_precondition(self: Any, _label: str = producer_label) -> bool:
-        return self.control.allow_root_transition(_label, self.bundles)
+        return self.control.allow_root_transition(_label, self.bundles, self._has_dependent_step)
 
     body.__name__ = rule_name
     # Hypothesis' rule wrapper is not annotated.

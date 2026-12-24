@@ -131,7 +131,7 @@ def _root_rule(
         return result
 
     def allowed(self: LinkedBodyStateMachine) -> bool:
-        return self.control.allow_root_transition(label, self.bundles)
+        return self.control.allow_root_transition(label, self.bundles, self._has_dependent_step)
 
     body.__name__ = rule_name
     return precondition(allowed)(rule(target=target, data=st.data())(body))

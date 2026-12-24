@@ -407,6 +407,11 @@ class APIStateMachine(RuleBasedStateMachine):
         # Availability checks should not populate response storage with empty entries.
         return self.bundles.get(name, ())
 
+    def _has_dependent_step(self) -> bool:
+        """Whether any rule that takes a value from an earlier step can run."""
+        strategy = self._rules_strategy
+        return any(rule.bundles and strategy.is_valid(rule) for rule in strategy.rules)
+
     def _get_target_for_result(self, result: StepOutput) -> str | None:
         raise NotImplementedError
 

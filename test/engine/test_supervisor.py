@@ -128,15 +128,15 @@ def test_controller_allow_transition_rejects_supervisor_skip_target():
 def test_controller_allow_root_transition_rejects_supervisor_skip_source():
     controller = TransitionController(ApiTransitions(), roots=frozenset())
     controller.supervisor = _supervisor_with_skipped("POST /skipped")
-    assert controller.allow_root_transition("POST /skipped", bundles={}) is False
-    assert controller.allow_root_transition("POST /alive", bundles={}) is True
+    assert controller.allow_root_transition("POST /skipped", bundles={}, has_dependent_step=lambda: False) is False
+    assert controller.allow_root_transition("POST /alive", bundles={}, has_dependent_step=lambda: False) is True
 
 
 def test_controller_without_supervisor_allows_everything():
     controller = TransitionController(ApiTransitions(), roots=frozenset())
     assert controller.supervisor is None
     assert controller.allow_transition("POST /a", "POST /b") is True
-    assert controller.allow_root_transition("POST /a", bundles={}) is True
+    assert controller.allow_root_transition("POST /a", bundles={}, has_dependent_step=lambda: False) is True
 
 
 def test_controller_supervisor_does_not_block_run_verdicts():
@@ -147,7 +147,7 @@ def test_controller_supervisor_does_not_block_run_verdicts():
     assert supervisor.verdict("POST /seen").directive is SchedulingDirective.RUN
     controller.supervisor = supervisor
     assert controller.allow_transition("POST /alive", "POST /seen") is True
-    assert controller.allow_root_transition("POST /seen", bundles={}) is True
+    assert controller.allow_root_transition("POST /seen", bundles={}, has_dependent_step=lambda: False) is True
 
 
 def method_not_allowed_schema(ctx):
