@@ -5103,6 +5103,25 @@ def test_untyped_header_and_cookie_negatives_are_not_read_as_valid(ctx, location
     assert targeted_values(operation, GenerationMode.NEGATIVE, LOCATION_TO_CONTAINER[location], "value") == expected
 
 
+@pytest.mark.parametrize("location", [ParameterLocation.HEADER, ParameterLocation.COOKIE])
+def test_untyped_header_and_cookie_stay_valid_strings_in_negatives_of_other_parameters(ctx, location):
+    operation = build_operation(
+        ctx,
+        parameters=[
+            ctx.openapi.parameter(location, "value", {"pattern": "^[a-z]{2}$"}),
+            ctx.openapi.parameter(location, "count", {"type": "integer"}),
+            ctx.openapi.parameter(location, "flag", {"type": "boolean"}, required=False),
+        ],
+        method="get",
+    )
+    values = {
+        getattr(case, LOCATION_TO_CONTAINER[location])["value"]
+        for case in collect_cases(operation, GenerationMode.NEGATIVE)
+        if case.meta.phase.data.parameter in ("count", "flag")
+    }
+    assert values == {"aa"}
+
+
 def test_positive_number_boundary_respects_exclusive_bounds(ctx):
     # Boolean `exclusiveMinimum: true` + `exclusiveMaximum: true` combined with `minimum: 0`
     # / `maximum: 1` (legacy OpenAPI 3.0 form). The boundary generator's `+= 1` / `-= 1`
