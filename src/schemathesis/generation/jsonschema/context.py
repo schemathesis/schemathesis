@@ -103,6 +103,8 @@ class StrategyContext:
     negating: set[jsonschema_rs.CanonicalSchema] = field(default_factory=set)
     # Whether integers may be generated as whole floats like `2.0`; only JSON keeps `2` and `2.0` apart.
     whole_floats: bool = False
+    # How many schemas are being built inside each other.
+    depth: int = 0
 
     @property
     def building_cycle(self) -> bool:

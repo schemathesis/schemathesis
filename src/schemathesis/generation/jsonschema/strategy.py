@@ -52,7 +52,7 @@ from schemathesis.generation.jsonschema.context import Alphabet, StrategyContext
 from schemathesis.transport.serialization import Binary, contains_binary
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterator, Sequence
     from decimal import Decimal
 
     from hypothesis.internal.conjecture.data import ConjectureData
@@ -74,6 +74,9 @@ T = TypeVar("T")
 
 # Upper bound on properties drawn beyond the ones the schema declares.
 _EXTRA_KEYS = 5
+# How many schemas to build inside each other. Each takes several nested calls, so deeper ones would exceed the recursion
+# limit and are built when a value is drawn instead.
+_MAX_NESTED_SCHEMAS = 100
 
 
 class _SizeBounds(TypedDict, total=False):
@@ -144,10 +147,35 @@ class _Node(DeferredStrategy):
         return f"schema({self.kind.value})"
 
 
+class _BuiltOnDraw(st.SearchStrategy):
+    """A strategy built when a value is drawn from it.
+
+    Unlike with `st.deferred`, checking the strategies around it does not build it.
+    """
+
+    def __init__(self, build: Callable[[], SearchStrategy[JsonValue]]) -> None:
+        super().__init__()
+        self.build = build
+
+    def calc_is_empty(self, recur: Callable[[SearchStrategy], bool]) -> bool:
+        return False
+
+    def do_draw(self, data: ConjectureData) -> JsonValue:
+        return data.draw(self.build())
+
+
 def from_schema(schema: jsonschema_rs.CanonicalSchema, ctx: StrategyContext) -> _Node:
     cached = ctx.cache.get(schema)
     if cached is None:
-        strategy, recursive = _build_and_track_cycles(partial(_build, schema, ctx), ctx)
+        if ctx.depth == _MAX_NESTED_SCHEMAS:
+            # Whether the schema refers back to one still being built is unknown here, so it counts as recursive.
+            ctx.cyclic = True
+            return _Node(_BuiltOnDraw(partial(from_schema, schema, ctx)), schema.kind, recursive=True)
+        ctx.depth += 1
+        try:
+            strategy, recursive = _build_and_track_cycles(partial(_build, schema, ctx), ctx)
+        finally:
+            ctx.depth -= 1
         cached = _Node(strategy, schema.kind, recursive)
         ctx.cache[schema] = cached
     elif cached.recursive:
@@ -322,6 +350,7 @@ def _not(
             format_lengths=ctx.format_lengths,
             negating=ctx.negating,
             whole_floats=ctx.whole_floats,
+            depth=ctx.depth,
         )
         ctx.negating.add(excluded)
         try:
@@ -341,18 +370,24 @@ def _negation_failed(opposite: jsonschema_rs.CanonicalSchema, excluded: jsonsche
 
 def _has_outside_ref(schema: object) -> bool:
     """Whether the schema has a `$ref` outside its bundled definitions."""
-    if isinstance(schema, dict):
-        return "$ref" in schema or any(
-            _has_outside_ref(value) for key, value in schema.items() if key not in ("$defs", "definitions")
-        )
-    return isinstance(schema, list) and any(_has_outside_ref(item) for item in schema)
+    return any("$ref" in node for node in _iter_objects(schema, skip=("$defs", "definitions")))
 
 
 def _refers_to_root(schema: object) -> bool:
     """Whether the schema has a `$ref` to the whole document (`#`)."""
-    if isinstance(schema, dict):
-        return schema.get("$ref") == "#" or any(_refers_to_root(value) for value in schema.values())
-    return isinstance(schema, list) and any(_refers_to_root(item) for item in schema)
+    return any(node.get("$ref") == "#" for node in _iter_objects(schema))
+
+
+def _iter_objects(schema: object, *, skip: tuple[str, ...] = ()) -> Iterator[dict[str, object]]:
+    """Every JSON object in the schema, except those under the keys in `skip`."""
+    remaining = [schema]
+    while remaining:
+        node = remaining.pop()
+        if isinstance(node, dict):
+            yield node
+            remaining.extend(value for key, value in node.items() if key not in skip)
+        elif isinstance(node, list):
+            remaining.extend(node)
 
 
 def _all_of(view: jsonschema_rs.canonical.AllOfView, ctx: StrategyContext) -> SearchStrategy[JsonValue]:

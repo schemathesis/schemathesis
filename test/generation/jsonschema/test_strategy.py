@@ -1298,6 +1298,64 @@ def test_negated_pointer_cycle_never_unsound(schema):
         assert is_valid(value), value
 
 
+@pytest.mark.parametrize(
+    "wrap",
+    [
+        lambda reference: {"type": "object", "properties": {"next": reference}},
+        # Canonicalization merges every `allOf` and replaces the references with their targets.
+        lambda reference: {"allOf": [{"type": "object"}, {"properties": {"next": {"allOf": [reference, {}]}}}]},
+        lambda reference: {
+            "type": "object",
+            "properties": {"next": {"type": "array", "items": reference, "maxItems": 2}},
+        },
+        lambda reference: {"not": {"type": "object", "required": ["next"], "properties": {"next": reference}}},
+        lambda reference: {"type": "object", "properties": {"next": {"type": "array", "contains": reference}}},
+    ],
+    ids=["reference", "all-of", "bounded-array", "not", "contains"],
+)
+@pytest.mark.parametrize("last", [{"type": "integer"}, {"$ref": "#/$defs/level0"}], ids=["chain", "loop"])
+def test_deeply_nested_schemas(wrap, last):
+    levels = {f"level{index}": wrap({"$ref": f"#/$defs/level{index + 1}"}) for index in range(300)}
+    schema = {"$ref": "#/$defs/level0", "$defs": {**levels, "level300": last}}
+    built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
+    is_valid = jsonschema_rs.Draft202012Validator(schema).is_valid
+
+    @run_given(built, max_examples=25)
+    def test(value):
+        assert is_valid(value), value
+
+    find_first(built, lambda value: isinstance(value, dict) and "next" in value, max_examples=500)
+
+
+@pytest.mark.parametrize("levels", [40, 300])
+def test_long_loop_through_not(levels):
+    def level(index):
+        reference = {"$ref": f"#/$defs/level{index % levels}"}
+        return {"not": {"type": "object", "required": ["next"], "properties": {"next": reference}}}
+
+    schema = {**level(1), "$defs": {f"level{index}": level(index + 1) for index in range(levels)}}
+    built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
+    is_valid = jsonschema_rs.Draft202012Validator(schema).is_valid
+
+    @run_given(built, max_examples=25)
+    def test(value):
+        assert is_valid(value), value
+
+
+def test_long_chain_of_contains():
+    levels = {
+        f"level{index}": {"anyOf": [{"type": "integer"}, {"contains": {"$ref": f"#/$defs/level{index + 1}"}}]}
+        for index in range(300)
+    }
+    schema = {"type": "array", "contains": {"$ref": "#/$defs/level0"}, "$defs": {**levels, "level300": {}}}
+    built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
+    is_valid = jsonschema_rs.Draft202012Validator(schema).is_valid
+
+    @run_given(built, max_examples=25)
+    def test(value):
+        assert is_valid(value), value
+
+
 def test_negated_cycle_accepts_nothing():
     # `not` over a schema that negates itself through a pointer rejects every value, objects included.
     schema = {

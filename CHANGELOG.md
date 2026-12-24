@@ -28,6 +28,7 @@
 - Runtime error in the coverage phase on Python dates and times in `from_dict` schemas.
 - Fuzzing phase ending after about 30 requests on operations with varied XML responses.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
+- Runtime error in the fuzzing phase on deeply nested request body schemas.
 - Numbers and booleans in `enum` or `const` ignored for header and cookie parameters without `type`.
 - Valid parameter values in negative coverage-phase test cases, like `0` for an array of integers.
 - Runtime error on response examples containing lone Unicode surrogates.
