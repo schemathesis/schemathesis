@@ -63,6 +63,8 @@ jobs:
         uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
         with:
           mode: "simulation"
+          # Allocator time depends on the heap state left by earlier benchmarks and on the runner's CPU.
+          exclude-allocations: "true"
           run: uvx --from=pytest --with=".[bench]" pytest benches/* --codspeed -p no:schemathesis -p no:hypothesispytest -p no:subtests -p no:anyio
 
   memory:
