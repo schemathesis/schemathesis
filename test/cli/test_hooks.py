@@ -144,7 +144,7 @@ def test_hooks_module_literals_stay_out_of_generated_data(ctx, cli):
         "--seed=1",
         hooks=module,
     )
-    assert len(received) == 200
+    assert len(received) >= 100
     assert [value for value in received if value == ACCOUNT_ID] == []
 
 

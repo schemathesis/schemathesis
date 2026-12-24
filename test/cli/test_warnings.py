@@ -786,6 +786,29 @@ def test_withdrawn_missing_auth_warning_does_not_fail_the_run(ctx, cli, app_runn
 LOW_VALID_RATE_ARGS = ("--max-examples=10", "--phases=fuzzing", "-m", "positive", "--warnings=low_valid_rate")
 
 
+# Numbered inputs, so every test case sends its own request.
+NUMBERED_ORDERS = """
+import itertools
+
+numbers = itertools.count()
+
+@schemathesis.hook
+def map_path_parameters(context, path_parameters):
+    return {"orderId": f"order-{next(numbers)}"}
+"""
+NUMBERED_QUERIES = """
+import itertools
+
+import graphql
+
+numbers = itertools.count()
+
+@schemathesis.hook
+def map_body(context, body):
+    return graphql.parse(f"query Number{next(numbers)} {graphql.print_ast(body)}")
+"""
+
+
 def _orders_app(ctx, *, accept_every, rejection_status=404):
     app = ctx.openapi.make_flask_app(ORDERS)
     calls = itertools.count()
@@ -802,7 +825,9 @@ def _orders_app(ctx, *, accept_every, rejection_status=404):
 def test_low_valid_rate_is_opt_in(ctx, cli):
     app = _orders_app(ctx, accept_every=10)
 
-    result = cli.run_openapi_app(app, "--max-examples=10", "--phases=fuzzing", "-m", "positive")
+    result = cli.run_openapi_app(
+        app, "--max-examples=10", "--phases=fuzzing", "-m", "positive", hooks=ctx.write_pymodule(NUMBERED_ORDERS)
+    )
 
     assert "Low valid-input rate" not in result.stdout
 
@@ -818,7 +843,9 @@ def test_low_valid_rate_is_opt_in(ctx, cli):
 def test_low_valid_rate_distinguishes(ctx, cli, rejection_status, expected):
     app = _orders_app(ctx, accept_every=10, rejection_status=rejection_status)
 
-    result = cli.run_openapi_app(app, *LOW_VALID_RATE_ARGS, "--checks=not_a_server_error")
+    result = cli.run_openapi_app(
+        app, *LOW_VALID_RATE_ARGS, "--checks=not_a_server_error", hooks=ctx.write_pymodule(NUMBERED_ORDERS)
+    )
 
     assert {line: line in result.stdout for line in expected} == dict.fromkeys(expected, True)
 
@@ -827,7 +854,9 @@ def test_low_valid_rate_distinguishes(ctx, cli, rejection_status, expected):
 def test_no_low_valid_rate_warning_for(ctx, cli, rejection_status):
     app = _orders_app(ctx, accept_every=10, rejection_status=rejection_status)
 
-    result = cli.run_openapi_app(app, *LOW_VALID_RATE_ARGS, "--checks=not_a_server_error")
+    result = cli.run_openapi_app(
+        app, *LOW_VALID_RATE_ARGS, "--checks=not_a_server_error", hooks=ctx.write_pymodule(NUMBERED_ORDERS)
+    )
 
     assert "Low valid-input rate" not in result.stdout
 
@@ -835,7 +864,7 @@ def test_no_low_valid_rate_warning_for(ctx, cli, rejection_status):
 def test_no_low_valid_rate_warning_when_most_requests_are_accepted(ctx, cli):
     app = _orders_app(ctx, accept_every=1)
 
-    result = cli.run_openapi_app(app, *LOW_VALID_RATE_ARGS)
+    result = cli.run_openapi_app(app, *LOW_VALID_RATE_ARGS, hooks=ctx.write_pymodule(NUMBERED_ORDERS))
 
     assert "Low valid-input rate" not in result.stdout
 
@@ -849,10 +878,11 @@ display = ["low_valid_rate"]
 [warnings.low_valid_rate]
 threshold = 0.05
 """)
+    module = ctx.write_pymodule(NUMBERED_ORDERS)
     monkeypatch.chdir(tmp_path)
     app = _orders_app(ctx, accept_every=10)
 
-    result = cli.run_openapi_app(app, "--max-examples=10", "--phases=fuzzing", "-m", "positive")
+    result = cli.run_openapi_app(app, "--max-examples=10", "--phases=fuzzing", "-m", "positive", hooks=module)
 
     assert "Low valid-input rate" not in result.stdout
 
@@ -880,12 +910,13 @@ def test_low_valid_rate_for_graphql(ctx, cli, snapshot_cli):
     # GraphQL returns 200 whether it served the query or only returned errors.
     api = ctx.graphql.apps.from_schema(_erratic_books_schema())
 
-    assert cli.run(api.schema_url, *LOW_VALID_RATE_ARGS, "--continue-on-failure") == snapshot_cli
+    module = ctx.write_pymodule(NUMBERED_QUERIES)
+    assert cli.run(api.schema_url, *LOW_VALID_RATE_ARGS, "--continue-on-failure", hooks=module) == snapshot_cli
 
 
 def test_low_valid_rate_for_grpc(ctx, cli, snapshot_cli):
     server = ctx.grpc.apps.users()
-    # The server finds user 1 and not user 404.
+    # The server finds user 1 and none of the others.
     module = ctx.write_pymodule(
         """
 import itertools
@@ -894,7 +925,8 @@ calls = itertools.count()
 
 @schemathesis.hook
 def map_body(context, body):
-    return {"userId": 404 if next(calls) % 10 else 1}
+    call = next(calls)
+    return {"userId": 40400 + call if call % 10 else 1}
         """
     )
 
@@ -1237,6 +1269,7 @@ def test_fail_on_list_displays_the_warnings_it_names(ctx, cli, snapshot_cli):
             "--phases=fuzzing",
             "--mode=positive",
             "--checks=not_a_server_error",
+            hooks=ctx.write_pymodule(NUMBERED_ORDERS),
             config={"warnings": {"fail-on": ["low_valid_rate"]}},
         )
         == snapshot_cli
@@ -1281,7 +1314,13 @@ def test_low_valid_rate_lists_only_phases_below_threshold(ctx, cli, snapshot_cli
 
     assert (
         cli.run_openapi_app(
-            app, "--max-examples=10", "--phases=coverage,fuzzing", "-m", "positive", "--warnings=low_valid_rate"
+            app,
+            "--max-examples=10",
+            "--phases=coverage,fuzzing",
+            "-m",
+            "positive",
+            "--warnings=low_valid_rate",
+            hooks=ctx.write_pymodule(NUMBERED_ORDERS),
         )
         == snapshot_cli
     )

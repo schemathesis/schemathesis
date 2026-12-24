@@ -106,6 +106,8 @@ def run_one_case(
             return
         if scenario.generation.unique_inputs:
             _call_and_validate_once(case=case, ctx=ctx, scenario=scenario, pending_events=pending_events)
+        elif scenario.phase == PhaseName.FUZZING:
+            _call_and_validate_unless_sent(case=case, ctx=ctx, scenario=scenario, pending_events=pending_events)
         else:
             _do_call_and_validate(
                 case=case,
@@ -173,6 +175,18 @@ def _call_and_validate_once(
     else:
         ctx.cache_outcome(key, None, response=_response_outcome(case, scenario.recorder))
         scenario.recorder.mark_outcome_seen(key)
+
+
+def _call_and_validate_unless_sent(
+    *, case: Case, ctx: EngineContext, scenario: Scenario, pending_events: list[events.EngineEvent]
+) -> None:
+    """Skip inputs this scenario already sent; the ones that raised an error go again, so Hypothesis can replay them."""
+    # Hooks may change the case before it is sent; it is identified by what was generated.
+    key = hash(case)
+    if key in scenario.sent_inputs:
+        return
+    _do_call_and_validate(case=case, ctx=ctx, scenario=scenario, pending_events=pending_events)
+    scenario.sent_inputs.add(key)
 
 
 def _raise_case_error(

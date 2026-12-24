@@ -870,7 +870,6 @@ TOKEN_HEADER_SCHEME = {"type": "apiKey", "in": "header", "name": "Token"}
 BEARER_SCHEME = {"type": "http", "scheme": "bearer"}
 
 
-@pytest.mark.snapshot(replace_test_cases=False)
 def test_ignored_auth_with_configured_cookie_for_alternative_security_scheme(ctx, cli, snapshot_cli):
     app = ctx.openapi.make_flask_app(
         {"/items": {"get": {"security": [{"bearer": []}, {"session": []}]}}},

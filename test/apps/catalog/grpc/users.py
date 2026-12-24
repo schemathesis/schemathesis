@@ -28,6 +28,10 @@ from test.apps.catalog.grpc.descriptors import (
     write_descriptor_set,
 )
 
+# Ranges, so a test can ask for several different users of one kind.
+PROTECTED_USER_IDS = range(40300, 40400)
+MISSING_USER_IDS = range(40400, 40500)
+
 
 @dataclass(slots=True)
 class GrpcCall:
@@ -314,7 +318,7 @@ def users(
             context.abort(grpc.StatusCode.DATA_LOSS, "")
         if user_id == 504:
             context.abort(grpc.StatusCode.DEADLINE_EXCEEDED, "upstream timed out")
-        if user_id == 404:
+        if user_id == 404 or user_id in MISSING_USER_IDS:
             context.abort(grpc.StatusCode.NOT_FOUND, "no such user")
         if user_id == 499:
             context.abort(grpc.StatusCode.CANCELLED, "")
@@ -330,7 +334,9 @@ def users(
             return b"\xff\xff\xff"
         if user_id == 413:
             return user_class(name="x" * 5 * 1024 * 1024).SerializeToString()
-        if user_id == 403 and not any(item.key == "authorization" for item in context.invocation_metadata()):
+        if (user_id == 403 or user_id in PROTECTED_USER_IDS) and not any(
+            item.key == "authorization" for item in context.invocation_metadata()
+        ):
             context.abort(grpc.StatusCode.UNAUTHENTICATED, "missing credentials")
         context.send_initial_metadata((("x-served-by", "users"),))
         context.set_trailing_metadata((("x-trace-bin", b"\x00\x01"),))

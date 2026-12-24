@@ -1304,16 +1304,15 @@ def test_hypothesis_errors_propagation(ctx):
         }
     )
 
-    max_examples = 10
     schema.config.update(base_url=f"{api.base_url}/api")
     stream = EventStream(
         schema,
-        max_examples=max_examples,
+        max_examples=10,
         checks=[not_a_server_error],
     ).execute()
     after = _last_scenario(stream)
     assert after.status == Status.SUCCESS
-    assert len(_scenario_checks(after)) == max_examples
+    assert _scenario_checks(after)
     stream.assert_no_failures()
     stream.assert_no_errors()
 
@@ -2835,9 +2834,11 @@ def serve_items(ctx, make_response=lambda index: flask.jsonify({})):
     return ctx.openapi.serve(app)
 
 
-def fuzz_items(api, *, max_time=None, deterministic=False):
+def fuzz_items(api, *, max_time=None, deterministic=False, continue_on_failure=None):
+    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema.config.update(continue_on_failure=continue_on_failure)
     return EventStream(
-        schemathesis.openapi.from_url(api.schema_url),
+        schema,
         phases=[PhaseName.FUZZING],
         modes=[GenerationMode.POSITIVE],
         max_examples=100,
@@ -2847,9 +2848,11 @@ def fuzz_items(api, *, max_time=None, deterministic=False):
     )
 
 
-def fuzzing_turns(api, count, *, deterministic=False):
+def fuzzing_turns(api, count, *, deterministic=False, continue_on_failure=None):
     # Turns that sent requests; the run stops after `count` of them, and the time limit only bounds a regression.
-    stream = fuzz_items(api, max_time=60, deterministic=deterministic).schema.execute()
+    stream = fuzz_items(
+        api, max_time=60, deterministic=deterministic, continue_on_failure=continue_on_failure
+    ).schema.execute()
     turns = []
     for event in stream:
         if isinstance(event, events.ScenarioFinished) and event.recorder.interactions and len(turns) < count:
@@ -2882,6 +2885,31 @@ def test_fuzzing_length_follows_structure_of_xml_responses(ctx, make_body, reque
 def test_fuzzing_stopped_once_responses_repeat_runs_again_in_the_next_turn(ctx):
     api = serve_items(ctx)
     assert len(fuzzing_turns(api, 2)) == 2
+
+
+def serve_flag(ctx, status_code):
+    # `true` and `"true"` make the same request.
+    flag = ctx.openapi.parameter("query", "flag", {"enum": [True, "true", False, "false"]})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"parameters": [flag]}}})
+
+    @app.route("/items")
+    def items():
+        return flask.jsonify({}), status_code
+
+    return ctx.openapi.serve(app)
+
+
+@pytest.mark.parametrize("status_code", [200, 500], ids=["passed", "failed"])
+def test_fuzzing_sends_each_request_once_per_turn(ctx, status_code):
+    # Data on the server may change between turns, so the next turn sends the same requests again.
+    api = serve_flag(ctx, status_code)
+    first, second = (
+        [interaction.request.uri for interaction in event.recorder.interactions.values()]
+        for event in fuzzing_turns(api, 2, continue_on_failure=True)
+    )
+    assert sorted(first) == sorted(set(first))
+    assert sorted(second) == sorted(set(second))
+    assert set(first) & set(second)
 
 
 def test_deterministic_fuzzing_sends_new_inputs_in_every_turn(ctx):

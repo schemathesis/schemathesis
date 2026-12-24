@@ -158,5 +158,6 @@ def _session_ending_operations(behavior: SignUpBehavior) -> dict[str, Any]:
     if behavior == "logout":
         return {"/auth/logout": {"post": secured}}
     if behavior == "delete-account":
-        return {"/auth/account": {"delete": secured}}
+        reason = {"name": "reason", "in": "query", "required": True, "schema": {"type": "integer"}}
+        return {"/auth/account": {"delete": {**secured, "parameters": [reason]}}}
     return {}

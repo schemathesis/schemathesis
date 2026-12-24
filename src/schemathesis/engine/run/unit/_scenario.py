@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from schemathesis.core.timing import Instant
@@ -39,6 +39,8 @@ class Scenario:
     continue_on_failure: bool
     # The operation's fuzzing already failed in an earlier cycle of this run.
     failed_before: bool
+    # Inputs already sent that raised no error.
+    sent_inputs: set[int] = field(default_factory=set)
 
     def non_fatal_error(self, error: Exception, code_sample: str | None = None) -> events.NonFatalError:
         return events.NonFatalError(

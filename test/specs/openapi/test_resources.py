@@ -3050,10 +3050,8 @@ def test_single_captured_resource_does_not_dominate_fuzzing(ctx, secured):
     stream = _run_examples_and_fuzzing(api, GenerationMode.POSITIVE)
 
     fuzzing_ids = [case.path_parameters["itemId"] for case in _fuzzing_cases(stream)]
-    assert len(api.calls_under("/api/items/", method="GET")) >= 11
-    assert len(fuzzing_ids) == 10
-    assert fuzzing_ids.count(12) <= len(fuzzing_ids) / 2, fuzzing_ids
-    assert len(set(fuzzing_ids)) >= len(fuzzing_ids) / 2, fuzzing_ids
+    # Repeated requests are not sent, so ten test cases that mostly drew the captured item would leave only a few.
+    assert len(set(fuzzing_ids)) >= 5, fuzzing_ids
 
 
 def test_multiple_captured_resources_are_reused(ctx):
@@ -3062,7 +3060,7 @@ def test_multiple_captured_resources_are_reused(ctx):
     stream = _run_examples_and_fuzzing(api, GenerationMode.POSITIVE)
 
     fuzzing_cases = _fuzzing_cases(stream)
-    assert len(fuzzing_cases) == 10
+    assert len(fuzzing_cases) >= 5
     assert sum(bool(case.meta.pool_draws) for case in fuzzing_cases) >= len(fuzzing_cases) / 2
 
 

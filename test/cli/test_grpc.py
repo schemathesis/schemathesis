@@ -18,7 +18,7 @@ from test.utils import crash_cache_dir, refusing_url
 pytest.importorskip("grpc", reason="grpcio has no free-threaded build")
 
 
-def pinned_user(ctx, user_id: int, extra: str = "") -> str:
+def pinned_user(ctx, user_id: int | str, extra: str = "") -> str:
     return ctx.write_pymodule(
         f"""
 @schemathesis.hook
@@ -111,7 +111,7 @@ def test_proto_file_refused(cli, tmp_path, snapshot_cli):
     [
         ("fuzzing", 1, ["Bearer secret", None]),
         # Only the first successful call is resent without credentials.
-        ("fuzzing", 403, ["Bearer secret", None, "Bearer secret", "Bearer secret"]),
+        ("fuzzing", "next(protected)", ["Bearer secret", None, "Bearer secret", "Bearer secret"]),
         # Coverage cases skip the body hook.
         ("coverage", 1, ["Bearer secret", None]),
     ],
@@ -119,7 +119,7 @@ def test_proto_file_refused(cli, tmp_path, snapshot_cli):
 )
 def test_ignored_auth(ctx, cli, snapshot_cli, phase, user_id, sent):
     server = ctx.grpc.apps.users()
-    module = pinned_user(ctx, user_id)
+    module = pinned_user(ctx, user_id, extra="\nimport itertools\n\nprotected = itertools.count(40300)\n")
     assert (
         cli.run(
             server.target,

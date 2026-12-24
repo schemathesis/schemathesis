@@ -317,11 +317,13 @@ def test_cli_phases_re_enable_phase_disabled_in_config(ctx, cli, tmp_path, monke
 def test_continue_on_failure_from_config(cli, ctx):
     api = ctx.openapi.apps.multiple_failures()
 
-    result = cli.run(
-        api.schema_url, "--phases=fuzzing", "--max-examples=20", "--seed=1", config={"continue-on-failure": True}
-    )
+    def generated(config):
+        result = cli.run(
+            api.schema_url, "--phases=fuzzing", "--max-examples=20", "--no-shrink", "--seed=1", config=config
+        )
+        return int(re.search(r"(\d+) generated", result.stdout).group(1))
 
-    assert "  20 generated," in result.stdout, result.stdout
+    assert generated({"continue-on-failure": True}) > generated({})
 
 
 @pytest.mark.parametrize(
