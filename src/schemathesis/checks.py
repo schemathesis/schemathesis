@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol, TypeVar, c
 
 from typing_extensions import TypeIs
 
+from schemathesis.auths import without_credentials
 from schemathesis.config import ChecksConfig, ConfigError
 from schemathesis.core import NOT_SET, NotSet
 from schemathesis.core.errors import IncorrectUsage
@@ -236,7 +237,7 @@ class CheckContext:
 
         anonymous = auth is None
         schema = case.operation.schema
-        source = schema.without_credentials(case) if anonymous else case
+        source = without_credentials(case) if anonymous else case
         copy = source.derive(
             headers=CaseInsensitiveDict(headers) if headers is not None else None,
             query=query,

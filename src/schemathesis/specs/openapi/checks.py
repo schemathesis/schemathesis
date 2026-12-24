@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, cast
 from urllib.parse import ParseResult, parse_qs, unquote, urlparse
 
 import schemathesis
+from schemathesis.auths import without_credentials
 from schemathesis.checks import CheckContext, CheckFunction
 from schemathesis.core import NOT_SET, media_types, string_to_boolean
 from schemathesis.core.errors import InvalidSchema
@@ -78,7 +79,6 @@ from schemathesis.openapi.checks import (
 from schemathesis.specs.openapi._auth_retry import (
     get_security_parameters,
     parse_cookie_header,
-    remove_auth,
     set_auth_for_case,
 )
 from schemathesis.specs.openapi.serialization import (
@@ -2470,7 +2470,7 @@ def _openapi_ignored_auth(ctx: CheckContext, response: Response, case: Case) -> 
             if not _enforces_auth(no_auth_response, response):
                 _raise_no_auth_error(no_auth_response, ctx.internals.sent[-1].case, AuthScenario.NO_AUTH)
             for parameter in security_parameters:
-                invalid_auth_case = remove_auth(case, security_parameters)
+                invalid_auth_case = without_credentials(case)
                 set_auth_for_case(invalid_auth_case, parameter)
                 invalid_auth_response = ctx.send(
                     case,

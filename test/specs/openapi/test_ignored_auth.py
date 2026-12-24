@@ -10,7 +10,8 @@ from flask import jsonify, redirect, request
 from hypothesis import Phase, given, settings
 
 import schemathesis
-from schemathesis.config._auth import AuthConfig
+from schemathesis.auths import AuthStorage
+from schemathesis.config._auth import AuthConfig, WFCAuthConfig
 from schemathesis.core.failures import AuthScenario, FailureGroup, IgnoredAuth
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transport import Response
@@ -20,9 +21,11 @@ from schemathesis.engine.run import PhaseName
 from schemathesis.generation.overrides import Override
 from schemathesis.python.asgi import ASGIClient
 from schemathesis.schemas import BaseSchema
-from schemathesis.specs.openapi._auth_retry import build_retry_transport_kwargs
+from schemathesis.specs.openapi._auth_retry import build_retry_transport_kwargs, remove_auth
 from schemathesis.specs.openapi.adapter.security import SecurityParameter
-from schemathesis.specs.openapi.checks import AuthKind, _contains_auth, ignored_auth, remove_auth
+from schemathesis.specs.openapi.checks import AuthKind, _contains_auth, ignored_auth
+from schemathesis.wfc.escalation import restore_identity_assignments
+from schemathesis.wfc.integration import register_wfc_auth
 from test.apps.catalog.openapi import basic
 from test.utils import EventStream, check_context, run_given
 
@@ -836,6 +839,163 @@ def test_custom_auth():
     def test(case):
         client = ASGIClient(app)
         case.call_and_validate(session=client)
+
+
+def _undeclared_credentials_api(ctx, *, enforces_auth):
+    # The schema declares `Authorization`, while the API reads its credentials from elsewhere.
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "security": [{"declared": []}],
+                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
+                }
+            }
+        },
+        components={"securitySchemes": {"declared": {"type": "apiKey", "in": "header", "name": "Authorization"}}},
+    )
+
+    @app.route("/items")
+    def items():
+        accepted = {request.headers.get("X-Key"), request.args.get("key"), request.cookies.get("key")}
+        if enforces_auth and accepted.isdisjoint({"first", "second"}):
+            return jsonify({}), 401
+        return jsonify({})
+
+    return ctx.openapi.load_app_schema(app)
+
+
+def _ignored_auth_failures(schema, *, before=None, auth_storage=None):
+    failures = []
+
+    @run_given(case=schema["/items"]["GET"].as_strategy(auth_storage=auth_storage), max_examples=1)
+    def test(case):
+        if before is not None:
+            before()
+        try:
+            case.call_and_validate(checks=[ignored_auth])
+        except FailureGroup as exc:
+            failures.extend(str(failure) for failure in exc.exceptions)
+
+    return failures
+
+
+UNDECLARED_CREDENTIALS_EXPECTED = pytest.mark.parametrize(
+    ("enforces_auth", "expected"),
+    [
+        (True, []),
+        (
+            False,
+            ["API accepts requests without authentication\n\nExpected 401 or 403, got `200 OK` for `GET /items`"],
+        ),
+    ],
+    ids=["enforced", "ignored"],
+)
+
+
+@pytest.mark.hypothesis_nested
+@UNDECLARED_CREDENTIALS_EXPECTED
+@pytest.mark.parametrize("container", ["headers", "query", "cookies"])
+def test_undeclared_credentials_from_custom_auth(ctx, container, enforces_auth, expected):
+    schema = _undeclared_credentials_api(ctx, enforces_auth=enforces_auth)
+
+    @schema.auth()
+    class Auth:
+        def get(self, case, context):
+            return "first"
+
+        def set(self, case, data, context):
+            getattr(case, container)["X-Key" if container == "headers" else "key"] = data
+
+    assert _ignored_auth_failures(schema) == expected
+
+
+@pytest.mark.hypothesis_nested
+@UNDECLARED_CREDENTIALS_EXPECTED
+def test_undeclared_credentials_from_auth_of_one_test(ctx, enforces_auth, expected):
+    schema = _undeclared_credentials_api(ctx, enforces_auth=enforces_auth)
+    auth_storage = AuthStorage()
+
+    @auth_storage.auth()
+    class Auth:
+        def get(self, case, context):
+            return "first"
+
+        def set(self, case, data, context):
+            case.headers["X-Key"] = data
+
+    assert _ignored_auth_failures(schema, auth_storage=auth_storage) == expected
+
+
+@pytest.mark.hypothesis_nested
+@UNDECLARED_CREDENTIALS_EXPECTED
+@pytest.mark.parametrize("names", [["first"], ["first", "second"]], ids=["one-user", "two-users"])
+def test_undeclared_credentials_from_wfc_auth(ctx, tmp_path, names, enforces_auth, expected):
+    schema = _undeclared_credentials_api(ctx, enforces_auth=enforces_auth)
+    path = tmp_path / "auth.json"
+    path.write_text(
+        json.dumps({"auth": [{"name": name, "fixedHeaders": [{"name": "X-Key", "value": name}]} for name in names]})
+    )
+    register_wfc_auth(schema, WFCAuthConfig(path=str(path)))
+
+    assert _ignored_auth_failures(schema) == expected
+
+
+@pytest.mark.hypothesis_nested
+def test_undeclared_credentials_of_another_wfc_user(ctx, tmp_path):
+    schema = _undeclared_credentials_api(ctx, enforces_auth=True)
+    path = tmp_path / "auth.json"
+    path.write_text(
+        json.dumps(
+            {
+                "auth": [
+                    {"name": "first", "fixedHeaders": [{"name": "X-Key", "value": "first"}]},
+                    {"name": "second", "fixedHeaders": [{"name": "X-Other", "value": "second"}]},
+                ]
+            }
+        )
+    )
+    register_wfc_auth(schema, WFCAuthConfig(path=str(path)))
+
+    # The operation has moved to the second user since the case was generated.
+    assert (
+        _ignored_auth_failures(schema, before=lambda: restore_identity_assignments(schema, {"GET /items": "second"}))
+        == []
+    )
+
+
+@pytest.mark.hypothesis_nested
+def test_undeclared_header_beside_declared_credentials_is_kept(ctx):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "security": [{"declared": []}],
+                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
+                }
+            }
+        },
+        components={"securitySchemes": {"declared": {"type": "apiKey", "in": "header", "name": "Authorization"}}},
+    )
+
+    @app.route("/items")
+    def items():
+        if request.headers.get("X-Tenant") is None:
+            return jsonify({}), 400
+        return jsonify({}), 200 if request.headers.get("Authorization") == "good" else 401
+
+    schema = ctx.openapi.load_app_schema(app)
+
+    @schema.auth()
+    class Auth:
+        def get(self, case, context):
+            return "good"
+
+        def set(self, case, data, context):
+            case.headers["Authorization"] = data
+            case.headers["X-Tenant"] = "acme"
+
+    assert _ignored_auth_failures(schema) == []
 
 
 def make_app(auth_location):
