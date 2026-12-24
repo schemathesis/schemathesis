@@ -302,6 +302,86 @@ def test_crash_file_is_kept_when_response_has_nothing_to_compare(
     assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])
 
 
+def _accept_everything():
+    return {}, 200
+
+
+def _reject_everything():
+    return {}, 400
+
+
+def _accept_valid():
+    if request.method != "GET":
+        return {}, 405, {"Allow": "GET"}
+    if request.args.get("limit", "").isdigit() and request.headers.get("X-Key", "").isdigit():
+        return {}, 200
+    return {}, 400
+
+
+COVERAGE = ("run", "--phases=coverage")
+POSITIVE_FUZZING = ("run", "--phases=fuzzing", "--mode=positive", "--max-examples=1")
+NEGATIVE_FUZZING = ("run", "--phases=fuzzing", "--mode=negative", "--max-examples=1")
+
+
+@pytest.mark.parametrize(
+    ("check", "broken", "server", "command", "is_kept"),
+    [
+        ("negative_data_rejection", _accept_everything, _accept_everything, POSITIVE_FUZZING, True),
+        (
+            "negative_data_rejection",
+            _accept_everything,
+            _accept_everything,
+            ("fuzz", "--mode=positive", "--max-time=1"),
+            True,
+        ),
+        ("negative_data_rejection", _accept_everything, _accept_valid, COVERAGE, False),
+        ("positive_data_acceptance", _reject_everything, _reject_everything, NEGATIVE_FUZZING, True),
+        ("positive_data_acceptance", _reject_everything, _accept_valid, COVERAGE, False),
+        ("missing_required_header", _accept_everything, _accept_everything, NEGATIVE_FUZZING, True),
+        ("missing_required_header", _accept_everything, _accept_valid, COVERAGE, False),
+        ("unsupported_method", _accept_everything, _accept_everything, NEGATIVE_FUZZING, True),
+        ("unsupported_method", _accept_everything, _accept_valid, COVERAGE, False),
+    ],
+    ids=[
+        "invalid-data-not-sent",
+        "invalid-data-not-sent-in-fuzz",
+        "invalid-data-rejected",
+        "valid-data-not-sent",
+        "valid-data-accepted",
+        "header-not-omitted",
+        "omitted-header-rejected",
+        "undeclared-method-not-sent",
+        "undeclared-method-rejected",
+    ],
+)
+def test_crash_file_is_kept_when_its_kind_of_request_is_not_sent(
+    cli, ctx, app_runner, tmp_path, check, broken, server, command, is_kept
+):
+    parameters = [
+        {"name": "limit", "in": "query", "required": True, "schema": {"type": "integer", "minimum": 0}},
+        {"name": "X-Key", "in": "header", "required": True, "schema": {"type": "integer", "minimum": 0}},
+    ]
+    responses = {"200": {"description": "OK"}, "400": {"description": "Bad Request"}}
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"parameters": parameters, "responses": responses}}})
+    servers = [broken]
+
+    methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "QUERY"]
+
+    @app.route("/items", methods=methods, provide_automatic_options=False)
+    def items():
+        return servers[-1]()
+
+    url = app_runner.openapi_url(app)
+    cli.run(url, f"--checks={check}", "--phases=coverage")
+    recorded = _crash_files(crash_cache_dir(tmp_path))
+    assert recorded
+
+    servers.append(server)
+    cli.main(command[0], url, f"--checks={check}", *command[1:])
+
+    assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])
+
+
 def test_known_failure_keeps_its_crash_file(cli, ctx, tmp_path):
     arguments = [ctx.openapi.apps.failure().schema_url, "--max-examples=1", "--phases=fuzzing"]
     cli.run(*arguments, "--baseline=baseline.json")
