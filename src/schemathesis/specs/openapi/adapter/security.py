@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypeAlias
@@ -80,15 +81,24 @@ class OpenApiSecurity:
     adapter: SecurityAdapter
     resolver: Resolver
     _auth_provider_cache: dict[str, AuthProvider]
+    _auth_provider_lock: threading.Lock
     _resolved_definitions: Mapping[str, Mapping[str, Any]] | None
 
-    __slots__ = ("raw_schema", "adapter", "resolver", "_auth_provider_cache", "_resolved_definitions")
+    __slots__ = (
+        "raw_schema",
+        "adapter",
+        "resolver",
+        "_auth_provider_cache",
+        "_auth_provider_lock",
+        "_resolved_definitions",
+    )
 
     def __init__(self, raw_schema: Mapping[str, Any], adapter: SecurityAdapter, resolver: Resolver) -> None:
         self.raw_schema = raw_schema
         self.adapter = adapter
         self.resolver = resolver
         self._auth_provider_cache = {}
+        self._auth_provider_lock = threading.Lock()
         self._resolved_definitions = None
 
     @property
@@ -120,8 +130,11 @@ class OpenApiSecurity:
     ) -> AuthProvider:
         """Auth provider for `scheme`, built once and cached."""
         if scheme not in self._auth_provider_cache:
-            definition = self.security_definitions[scheme]
-            self._auth_provider_cache[scheme] = build_auth_provider(config, definition)
+            # Each provider logs in on its own, so workers must share one.
+            with self._auth_provider_lock:
+                if scheme not in self._auth_provider_cache:
+                    definition = self.security_definitions[scheme]
+                    self._auth_provider_cache[scheme] = build_auth_provider(config, definition)
         return self._auth_provider_cache[scheme]
 
     def use_signed_up_account(
