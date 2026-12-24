@@ -824,7 +824,7 @@ def _type_mutation_is_valid_on_wire(case: Case, location: ParameterLocation, mut
     parameter_set = case.operation.get_parameter_set(location)
     member = _query_object_member(mutation, parameter_set)
     if member is not None:
-        return isinstance(case_container, Mapping) and _member_is_valid_on_wire(case, case_container, member)
+        return isinstance(case_container, Mapping) and _member_is_valid_on_wire(case_container, member)
     name = str(mutation.parameter)
     parameter = parameter_set.get(name)
     if not isinstance(case_container, Mapping) or name not in case_container:
@@ -1108,30 +1108,26 @@ def _query_object_members_read_as_valid(parameter: OpenApiParameter, query: Mapp
         return False
     for name, value in sent_member_texts(parameter, query).items():
         member = members[name]
-        if _allows_container_type(member):
-            continue
-        validator = try_make_validator(member, parameter.adapter.jsonschema_validator_cls)
-        texts = [_without_zero_fraction(text, member) for text in _query_texts(value)]
-        # Servers may read any of the repeated values.
-        if validator is not None and not any(
-            sent_text_is_valid(text, validator.is_valid, parameter_types(member)) for text in texts
-        ):
+        if not _allows_container_type(member) and not _member_reads_as_valid(parameter, member, value):
             return False
     return True
 
 
-def _member_is_valid_on_wire(case: Case, query: Mapping[str, object], member: QueryObjectMember) -> bool:
+def _member_reads_as_valid(parameter: OpenApiParameter, schema: JsonSchema, value: object) -> bool:
+    """Whether a server gets a valid value for an object member sent as `value`; `True` if that is unknown."""
+    validator = try_make_validator(schema, parameter.adapter.jsonschema_validator_cls)
+    texts = [_without_zero_fraction(text, schema) for text in _query_texts(value)]
+    # Servers may read any of the repeated values.
+    return validator is None or any(
+        sent_text_is_valid(text, validator.is_valid, parameter_types(schema)) for text in texts
+    )
+
+
+def _member_is_valid_on_wire(query: Mapping[str, object], member: QueryObjectMember) -> bool:
     """Whether the text sent for an object member satisfies the member schema."""
     sent = sent_member_texts(member.parameter, query)
     # A member that is not sent has no value to be invalid.
-    if member.name not in sent:
-        return True
-    text = sent[member.name]
-    if not isinstance(text, (str, int, float)):
-        return False
-    validator = try_make_validator(member.schema, _get_openapi_schema(case).adapter.jsonschema_validator_cls)
-    # A malformed schema leaves validity unknown, so nothing is reported.
-    return validator is None or sent_text_is_valid(str(text), validator.is_valid, parameter_types(member.schema))
+    return member.name not in sent or _member_reads_as_valid(member.parameter, member.schema, sent[member.name])
 
 
 def _path_container_becomes_valid_after_serialization(case: Case) -> bool:
