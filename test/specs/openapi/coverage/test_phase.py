@@ -1445,18 +1445,21 @@ def test_negative_strings_just_outside_length_bounds_match_lookahead_patterns(ct
 
 
 @pytest.mark.parametrize(
-    "pattern",
+    ("pattern", "expected"),
     [
-        r"^(?=.*\d).*$",
-        r"^(?=\d)[a-z\d]*$",
-        r"^(?=.+\d)[a-z\d]*$",
-        r"^(?=[a-z]*\d)[a-z\d]*$",
-        r"^(?=.*\d)[a-z\d]*[a-z]$",
-        r"^(?=.*\d)(?:[a-z\d][a-z\d])+$",
-        r"^[a-z\d]*$",
+        (r"^(?=.*\d).*$", {8, 9, 31, 32}),
+        (r"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d).{8,}$", {8, 9, 31, 32}),
+        (r"^(?=\d)[a-z\d]*$", {8, 9, 31, 32}),
+        (r"^(?=.+\d)[a-z\d]*$", {8, 9, 31, 32}),
+        (r"^(?=[a-z]*\d)[a-z\d]*$", {8, 9, 31, 32}),
+        (r"^(?=.*\d)[a-z\d]*[a-z]$", {8, 9, 31, 32}),
+        # Pairs of characters have no match of an odd length.
+        (r"^(?=.*\d)(?:[a-z\d][a-z\d])+$", {8, 32}),
+        (r"^[a-z\d]*$", {8, 9, 31, 32}),
     ],
     ids=[
         "any-character",
+        "password",
         "anchored-lookahead",
         "non-empty-prefix",
         "class-prefix",
@@ -1465,13 +1468,13 @@ def test_negative_strings_just_outside_length_bounds_match_lookahead_patterns(ct
         "no-lookahead",
     ],
 )
-def test_positive_strings_match_lookahead_patterns_of_other_shapes(ctx, pattern):
+def test_positive_strings_reach_length_bounds_of_lookahead_patterns(ctx, pattern, expected):
     body = {"type": "string", "pattern": pattern, "minLength": 8, "maxLength": 32}
 
-    lengths = {len(case.body) for case in collect_coverage_cases(ctx, body, positive=True)}
+    values = [case.body for case in collect_coverage_cases(ctx, body, positive=True)]
 
-    assert lengths
-    assert all(8 <= length <= 32 for length in lengths)
+    assert [value for value in values if not re.search(pattern, value)] == []
+    assert {len(value) for value in values} == expected
 
 
 @pytest.mark.parametrize(

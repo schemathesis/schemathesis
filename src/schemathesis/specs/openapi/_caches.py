@@ -26,6 +26,7 @@ def clear_all() -> None:
     patterns.pattern_length_is_unreachable.cache_clear()
     patterns.pin_pattern_length.cache_clear()
     patterns.character_rules.cache_clear()
+    patterns.without_lookaheads.cache_clear()
     resolver._resolve_reference_uri_with_document.cache_clear()
     bundler._UNBUNDLED_COMPONENTS_CACHE.clear()
     jsonschema.pattern_matcher.cache_clear()
