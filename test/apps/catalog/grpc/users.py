@@ -76,6 +76,27 @@ class GrpcApp:
         return server
 
 
+def hold_port(port: int, option: int) -> tuple[socket.socket, socket.socket]:
+    """Occupy `port` without listening, so connections are refused and no other server takes it."""
+    held = socket.socket()
+    held.setsockopt(socket.SOL_SOCKET, option, 1)
+    # gRPC may release the port a few milliseconds after it reports the server as stopped.
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            held.bind(("127.0.0.1", port))
+            break
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.001)
+    # A socket that is only bound gets no response on macOS instead of a refusal, so the held one connects to a peer.
+    # The peer opens second, or it could be given the port the server just released.
+    peer = socket.create_server(("127.0.0.1", 0))
+    held.connect(peer.getsockname())
+    return held, peer
+
+
 @dataclass(slots=True)
 class GrpcServer:
     target: str
@@ -87,20 +108,14 @@ class GrpcServer:
     ca_path: Path | None = None
     client_cert_path: Path | None = None
     client_key_path: Path | None = None
-    # Connected from the port once the server stops, so connections are refused and no other server takes the port.
+    # Set once the server stops, see `hold_port`.
     held_port: socket.socket | None = None
-    # A socket that is only bound gets no response on macOS instead of a refusal, so the held port connects here.
     held_port_peer: socket.socket | None = None
 
     def stop(self) -> None:
         self.server.stop(None).wait()
-        self.held_port = socket.socket()
         # Connections the server closed a moment ago may still occupy the port.
-        self.held_port.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.held_port.bind(("127.0.0.1", urlsplit(self.target).port))
-        # Opened second, or it could be given the port the server just released.
-        self.held_port_peer = socket.create_server(("127.0.0.1", 0))
-        self.held_port.connect(self.held_port_peer.getsockname())
+        self.held_port, self.held_port_peer = hold_port(urlsplit(self.target).port, socket.SO_REUSEADDR)
 
     def close(self) -> None:
         self.server.stop(None)
@@ -114,6 +129,9 @@ class CrashingGrpcServer:
     target: str
     descriptor_set_path: Path
     process: subprocess.Popen[str]
+    # Held while the server runs, since a crash releases the port at once.
+    held_port: socket.socket
+    held_port_peer: socket.socket
 
     def wait_for_call(self, user_id: int) -> None:
         assert self.process.stdout is not None
@@ -126,6 +144,8 @@ class CrashingGrpcServer:
         self.process.kill()
         # Reads what is left of the output and closes the pipe.
         self.process.communicate()
+        self.held_port.close()
+        self.held_port_peer.close()
 
 
 class RecordReflection(grpc.ServerInterceptor):
@@ -463,10 +483,14 @@ def crashing_users(how: str, directory: Path) -> CrashingGrpcServer:
     )
     assert process.stdout is not None
     port = int(process.stdout.readline())
+    # gRPC listens with the same option, so both can use the port.
+    held_port, held_port_peer = hold_port(port, socket.SO_REUSEPORT)
     return CrashingGrpcServer(
         target=f"grpc://127.0.0.1:{port}",
         descriptor_set_path=write_descriptor_set(directory, users_descriptor_set()),
         process=process,
+        held_port=held_port,
+        held_port_peer=held_port_peer,
     )
 
 
