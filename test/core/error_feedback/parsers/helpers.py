@@ -28,6 +28,10 @@ def observation_signatures(observations: tuple[Observation, ...]) -> list[tuple]
     return sorted((observation.parameter_path, observation.kind, observation.payload) for observation in observations)
 
 
+def located_signatures(observations: tuple[Observation, ...]) -> tuple[tuple, ...]:
+    return tuple((o.operation_label, o.location, o.parameter_path, o.kind, o.payload) for o in observations)
+
+
 SPRING_MESSAGES = (
     b'{"error":"Bad Request","status":400,'
     b'"messages":["zipcode - must not be blank","city - must not be blank"],'

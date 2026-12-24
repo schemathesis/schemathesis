@@ -1,6 +1,6 @@
 import pytest
 
-from schemathesis.specs.openapi.auth_flow.vocabulary import is_credential, is_secret, normalize
+from schemathesis.specs.openapi.auth_flow.vocabulary import is_credential, is_secret
 
 
 @pytest.mark.parametrize(
@@ -13,6 +13,7 @@ from schemathesis.specs.openapi.auth_flow.vocabulary import is_credential, is_se
         ("account_name", True, False),
         ("email", True, False),
         ("e_mail", True, False),
+        ("E-Mail", True, False),
         ("password", True, True),
         ("passwd", True, True),
         ("passphrase", True, True),
@@ -22,7 +23,3 @@ from schemathesis.specs.openapi.auth_flow.vocabulary import is_credential, is_se
 )
 def test_credential_names(name, credential, secret):
     assert (is_credential(name), is_secret(name)) == (credential, secret)
-
-
-def test_normalize_strips_separators_and_lowercases():
-    assert [normalize(name) for name in ("user_Name", "E-Mail", "AccountName")] == ["username", "email", "accountname"]

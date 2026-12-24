@@ -3,7 +3,7 @@ import json
 import click
 import pytest
 from _pytest.main import ExitCode
-from flask import jsonify, request
+from flask import request
 
 import schemathesis
 from schemathesis.cli.commands.fuzz.handlers.output import FuzzOutputHandler
@@ -119,32 +119,10 @@ def test_report_records_failures(ctx, cli, json_path):
 
 
 def test_valid_rates_count_held_back_oversized_strings_with_other_coverage_cases(ctx, cli, json_path):
-    app = ctx.openapi.make_flask_app(
-        {
-            "/notes": {
-                "post": {
-                    "requestBody": ctx.openapi.request_body(
-                        {
-                            "type": "object",
-                            "properties": {"note": {"type": "string"}},
-                            "required": ["note"],
-                            "additionalProperties": False,
-                        }
-                    ),
-                    "responses": {"201": {"description": "Stored"}, "400": {"description": "Too long"}},
-                }
-            }
-        }
-    )
+    api = ctx.openapi.apps.notes_with_size_limit()
 
-    @app.route("/notes", methods=["POST"])
-    def notes():
-        if len(request.get_data()) > 1000:
-            return jsonify({"detail": "Too long"}), 400
-        return jsonify({}), 201
-
-    cli.run_openapi_app(
-        app,
+    cli.run(
+        api.schema_url,
         f"--report-json-path={json_path}",
         "--phases=coverage",
         "--mode=positive",
@@ -152,7 +130,7 @@ def test_valid_rates_count_held_back_oversized_strings_with_other_coverage_cases
     )
 
     assert load_report(json_path)["valid_rates"] == {
-        "POST /notes": {"coverage": {"accepted": 1, "unreachable": 0, "conflicts": 0, "rejected": 1}}
+        "POST /api/notes": {"coverage": {"accepted": 1, "unreachable": 0, "conflicts": 0, "rejected": 1}}
     }
 
 

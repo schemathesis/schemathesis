@@ -6,7 +6,6 @@ from schemathesis.core.error_feedback import (
     BoundDirection,
     EnumPayload,
     NumericBoundPayload,
-    Observation,
     ObservationKind,
     SizeBoundPayload,
     TypeMismatchPayload,
@@ -19,7 +18,7 @@ from schemathesis.core.error_feedback.parsers.rails import (
     _walk_modern,
 )
 from schemathesis.core.parameters import ParameterLocation
-from test.core.error_feedback.parsers.helpers import observation_signatures, parse_observations
+from test.core.error_feedback.parsers.helpers import located_signatures, observation_signatures, parse_observations
 
 _RAILS_PRESENCE_REQUIRED_MODERN = {
     "email": ["can't be blank", "is invalid"],
@@ -479,14 +478,8 @@ def test_rails_parser_classifier_drops_unactionable_messages(message):
     ],
 )
 def test_rails_parser_parse(ctx, method, path, body, expected_observations, case_factory):
-    operation = ctx.openapi.load_operation(f"{method.upper()} {path}")
-    actual = RailsParser().parse(operation=operation, body=body, case=case_factory())
-    actual_signatures = tuple((o.operation_label, o.location, o.parameter_path, o.kind, o.payload) for o in actual)
-    assert actual_signatures == expected_observations
-
-
-def _rails_signatures(observations: tuple[Observation, ...]) -> list[tuple]:
-    return sorted((o.parameter_path, o.kind.value, o.payload) for o in observations)
+    observations = parse_observations(RailsParser(), body, ctx, case_factory, method=method, path=path)
+    assert located_signatures(observations) == expected_observations
 
 
 @pytest.mark.parametrize(
@@ -513,12 +506,9 @@ def _rails_signatures(observations: tuple[Observation, ...]) -> list[tuple]:
     ],
 )
 def test_rails_parser_envelope_shapes_agree_on_observations(ctx, modern, legacy, case_factory):
-    operation = ctx.openapi.load_operation("POST /api/users")
-    parser = RailsParser()
-    modern_signatures = _rails_signatures(parser.parse(operation=operation, body=modern, case=case_factory()))
-    legacy_signatures = _rails_signatures(parser.parse(operation=operation, body=legacy, case=case_factory()))
-    wrapped_signatures = _rails_signatures(
-        parser.parse(operation=operation, body=_wrap_rails_modern(modern), case=case_factory())
+    modern_signatures, legacy_signatures, wrapped_signatures = (
+        observation_signatures(parse_observations(RailsParser(), body, ctx, case_factory))
+        for body in (modern, legacy, _wrap_rails_modern(modern))
     )
     assert modern_signatures == legacy_signatures == wrapped_signatures
 

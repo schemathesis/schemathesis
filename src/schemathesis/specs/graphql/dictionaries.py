@@ -33,6 +33,7 @@ from schemathesis.specs.graphql._helpers import (
     replace_field,
     replace_node,
     replace_selections,
+    unwrap_non_null,
 )
 from schemathesis.specs.graphql.substitution import fits_graphql_float, fits_graphql_int, scalar_value_node
 
@@ -201,9 +202,7 @@ def _substitute_value(
     argument_path: tuple[str, ...],
     body_path: tuple[str, ...],
 ) -> graphql.ValueNode | None:
-    inner = value_type
-    while isinstance(inner, graphql.GraphQLNonNull):
-        inner = inner.of_type
+    inner = unwrap_non_null(value_type)
     if isinstance(inner, graphql.GraphQLList) and isinstance(value, graphql.ListValueNode):
         # List elements reuse the argument's `body_path`; individual elements are not distinguished.
         new_values = list(value.values)

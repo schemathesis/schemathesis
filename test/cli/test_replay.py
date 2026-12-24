@@ -102,6 +102,20 @@ def _users_app(ctx, app_runner):
     return schema_url, schema_url.rsplit("/", 1)[0]
 
 
+def _users_crash(ctx, app_runner, crash_factory, directory: Path, *, body='{"error": "was broken"}', **fields) -> Path:
+    schema_url, base = _users_app(ctx, app_runner)
+    return _write_crash(
+        directory,
+        crash_factory,
+        url=f"{base}/users",
+        schema_location=schema_url,
+        path_template="/users",
+        status=500,
+        body=body,
+        **fields,
+    )
+
+
 def _get_crash(ctx, app_runner, crash_factory, directory: Path, view, *, path: str, body: str, **crash_fields) -> Path:
     # A one-endpoint app serving `view` at GET `path`, with a 500 crash recorded against it.
     app = ctx.openapi.make_flask_app({path: {"get": {"responses": {"500": {"description": "Error"}}}}})
@@ -120,16 +134,7 @@ def _get_crash(ctx, app_runner, crash_factory, directory: Path, view, *, path: s
 
 
 def test_replay_fixed(cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli):
-    schema_url, base = _users_app(ctx, app_runner)
-    crash_file = _write_crash(
-        tmp_path,
-        crash_factory,
-        url=f"{base}/users",
-        schema_location=schema_url,
-        path_template="/users",
-        status=500,
-        body='{"error": "was broken"}',
-    )
+    crash_file = _users_crash(ctx, app_runner, crash_factory, tmp_path)
 
     assert cli.main("replay", str(crash_file)) == snapshot_cli
     assert not crash_file.exists()
@@ -350,16 +355,7 @@ def test_replay_uses_recorded_base_url_without_override(cli, app_runner, ctx, cr
 
 
 def test_replay_keep_flag(cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli):
-    schema_url, base = _users_app(ctx, app_runner)
-    crash_file = _write_crash(
-        tmp_path,
-        crash_factory,
-        url=f"{base}/users",
-        schema_location=schema_url,
-        path_template="/users",
-        status=500,
-        body='{"error": "was broken"}',
-    )
+    crash_file = _users_crash(ctx, app_runner, crash_factory, tmp_path)
 
     assert cli.main("replay", str(crash_file), "--keep") == snapshot_cli
     assert crash_file.exists()
@@ -492,19 +488,9 @@ def test_replay_unsupported_method_crash(cli, ctx, tmp_path):
 
 def test_replay_by_case_id_removes_fixed_crash(cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli):
     # Replaying by bare case ID removes the fixed crash from its real directory, not the current one.
-    schema_url, base = _users_app(ctx, app_runner)
     crash_dir = crash_cache_dir(tmp_path)
     crash_dir.mkdir(parents=True, exist_ok=True)
-    crash_file = _write_crash(
-        crash_dir,
-        crash_factory,
-        url=f"{base}/users",
-        schema_location=schema_url,
-        path_template="/users",
-        status=500,
-        body='{"error": "was broken"}',
-        case_id="Cd7Xy9",
-    )
+    crash_file = _users_crash(ctx, app_runner, crash_factory, crash_dir, case_id="Cd7Xy9")
 
     assert cli.main("replay", "Cd7Xy9") == snapshot_cli
     assert not crash_file.exists()
@@ -526,19 +512,9 @@ def test_replay_by_case_id_from_earlier_run_of_same_failure(cli, ctx, tmp_path):
 
 
 def test_replay_by_case_id_without_aliases(cli, app_runner, ctx, crash_factory, tmp_path):
-    schema_url, base = _users_app(ctx, app_runner)
     crash_dir = crash_cache_dir(tmp_path)
     crash_dir.mkdir(parents=True, exist_ok=True)
-    crash_file = _write_crash(
-        crash_dir,
-        crash_factory,
-        url=f"{base}/users",
-        schema_location=schema_url,
-        path_template="/users",
-        status=500,
-        body='{"error": "was broken"}',
-        case_id="Old456",
-    )
+    crash_file = _users_crash(ctx, app_runner, crash_factory, crash_dir, case_id="Old456")
     data = json.loads(crash_file.read_text())
     del data["aliases"]
     crash_file.write_text(json.dumps(data))
@@ -1516,16 +1492,7 @@ def after_call(context, case, response):
 
 def test_replay_interrupt_before_first_outcome(cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli):
     # Ctrl-C before the first crash finishes exits without rendering a partial report.
-    schema_url, base = _users_app(ctx, app_runner)
-    crash_file = _write_crash(
-        tmp_path,
-        crash_factory,
-        url=f"{base}/users",
-        schema_location=schema_url,
-        path_template="/users",
-        status=500,
-        body='{"error": "boom"}',
-    )
+    crash_file = _users_crash(ctx, app_runner, crash_factory, tmp_path, body='{"error": "boom"}')
 
     module = ctx.write_pymodule(INTERRUPT_ON_RESPONSE)
     assert cli.main("replay", str(crash_file), "--keep", hooks=module) == snapshot_cli
@@ -1533,16 +1500,7 @@ def test_replay_interrupt_before_first_outcome(cli, app_runner, ctx, crash_facto
 
 
 def test_replay_interrupt_exit_code(cli, app_runner, ctx, crash_factory, tmp_path):
-    schema_url, base = _users_app(ctx, app_runner)
-    crash_file = _write_crash(
-        tmp_path,
-        crash_factory,
-        url=f"{base}/users",
-        schema_location=schema_url,
-        path_template="/users",
-        status=500,
-        body='{"error": "boom"}',
-    )
+    crash_file = _users_crash(ctx, app_runner, crash_factory, tmp_path, body='{"error": "boom"}')
     module = ctx.write_pymodule(INTERRUPT_ON_RESPONSE)
     result = cli.main("replay", str(crash_file), hooks=module)
     assert (result.exit_code, crash_file.exists()) == (130, True), result.output
@@ -1593,7 +1551,7 @@ def _capture_render(
     return buffer.getvalue()
 
 
-def test_render_unit_fixed(ctx, snapshot, crash_factory):
+def _render_fixed_crash(ctx, crash_factory, **kwargs):
     crashes = [
         crash_factory.single(
             path="/users",
@@ -1603,7 +1561,11 @@ def test_render_unit_fixed(ctx, snapshot, crash_factory):
         )
     ]
     outcomes = [ReplayOutcome(status=ReplayStatus.FIXED, duration_ms=142)]
-    assert _capture_render(schema=ctx.openapi.load_schema({}), crashes=crashes, outcomes=outcomes) == snapshot
+    return _capture_render(schema=ctx.openapi.load_schema({}), crashes=crashes, outcomes=outcomes, **kwargs)
+
+
+def test_render_unit_fixed(ctx, snapshot, crash_factory):
+    assert _render_fixed_crash(ctx, crash_factory) == snapshot
 
 
 def test_render_error_outcome(ctx, snapshot, crash_factory):
@@ -1626,19 +1588,7 @@ def test_render_error_outcome(ctx, snapshot, crash_factory):
 
 
 def test_render_removal_notice(ctx, snapshot, crash_factory):
-    crashes = [
-        crash_factory.single(
-            path="/users",
-            status=500,
-            body=b'{"error": "boom"}',
-            checks=[FailingCheck(name="not_a_server_error")],
-        )
-    ]
-    outcomes = [ReplayOutcome(status=ReplayStatus.FIXED, duration_ms=142)]
-    assert (
-        _capture_render(schema=ctx.openapi.load_schema({}), crashes=crashes, outcomes=outcomes, removal_count=5)
-        == snapshot
-    )
+    assert _render_fixed_crash(ctx, crash_factory, removal_count=5) == snapshot
 
 
 def test_render_step_chain(ctx, snapshot, crash_factory, response_factory):
@@ -1949,17 +1899,7 @@ def test_replay_check_raising_unexpected_error_is_errored_not_crash(
     def boom_check(ctx, response, case):
         raise ValueError("boom in check")
 
-    schema_url, base = _users_app(ctx, app_runner)
-    crash_file = _write_crash(
-        tmp_path,
-        crash_factory,
-        url=f"{base}/users",
-        schema_location=schema_url,
-        path_template="/users",
-        status=500,
-        body='{"error": "boom"}',
-        check="boom_check",
-    )
+    crash_file = _users_crash(ctx, app_runner, crash_factory, tmp_path, body='{"error": "boom"}', check="boom_check")
 
     assert cli.main("replay", str(crash_file), "--keep") == snapshot_cli
 
@@ -1988,16 +1928,7 @@ def test_replay_intermediate_step_operation_removed_is_errored(
 
 def test_replay_connection_failure_is_errored(cli, app_runner, ctx, crash_factory, tmp_path):
     # The connection error wording is OS-specific (and line-wrapped), so assert behavior, not the exact output.
-    schema_url, base = _users_app(ctx, app_runner)
-    crash_file = _write_crash(
-        tmp_path,
-        crash_factory,
-        url=f"{base}/users",
-        schema_location=schema_url,
-        path_template="/users",
-        status=500,
-        body='{"error": "boom"}',
-    )
+    crash_file = _users_crash(ctx, app_runner, crash_factory, tmp_path, body='{"error": "boom"}')
 
     result = cli.main("replay", str(crash_file), "--url", "http://127.0.0.1:1")
 
@@ -2326,17 +2257,7 @@ def test_replay_partial_fix_without_masked_credentials_keeps_every_file(
 
 def test_sanitized_crash_is_never_removed(cli, app_runner, ctx, crash_factory, tmp_path):
     # The stored request has `[Filtered]` in place of the credential, so a `fixed` replay proves nothing; keep the file.
-    schema_url, base = _users_app(ctx, app_runner)
-    crash_file = _write_crash(
-        tmp_path,
-        crash_factory,
-        url=f"{base}/users",
-        schema_location=schema_url,
-        path_template="/users",
-        status=500,
-        body='{"error": "was broken"}',
-        request_headers={"Authorization": "[Filtered]"},
-    )
+    crash_file = _users_crash(ctx, app_runner, crash_factory, tmp_path, request_headers={"Authorization": "[Filtered]"})
 
     cli.main("replay", str(tmp_path))
 
@@ -2473,15 +2394,11 @@ def test_replay_invalid_credentials_options(cli, tmp_path, args, snapshot_cli):
 
 
 def test_replay_names_every_masked_value_not_provided(cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli):
-    schema_url, base = _users_app(ctx, app_runner)
-    crash_file = _write_crash(
-        tmp_path,
+    crash_file = _users_crash(
+        ctx,
+        app_runner,
         crash_factory,
-        url=f"{base}/users",
-        schema_location=schema_url,
-        path_template="/users",
-        status=500,
-        body='{"error": "was broken"}',
+        tmp_path,
         request_headers={"Authorization": "[Filtered]", "Cookie": "sid=[Filtered]; theme=dark"},
         query={"api_key": "[Filtered]"},
         cookies={"session": "[Filtered]"},
@@ -2508,17 +2425,7 @@ def test_replay_names_every_masked_value_not_provided(cli, app_runner, ctx, cras
 def test_replay_removes_fixed_crash_once_masked_credentials_are_provided(
     cli, app_runner, ctx, crash_factory, tmp_path, masked, header
 ):
-    schema_url, base = _users_app(ctx, app_runner)
-    crash_file = _write_crash(
-        tmp_path,
-        crash_factory,
-        url=f"{base}/users",
-        schema_location=schema_url,
-        path_template="/users",
-        status=500,
-        body='{"error": "was broken"}',
-        **masked,
-    )
+    crash_file = _users_crash(ctx, app_runner, crash_factory, tmp_path, **masked)
 
     result = cli.main("replay", str(crash_file), "-H", header)
 

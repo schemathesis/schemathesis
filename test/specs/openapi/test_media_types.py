@@ -482,26 +482,9 @@ def test_multipart_encoding_multiple_content_types(ctx):
     def test(case):
         if isinstance(case.body, dict):
             files, _ = case.operation.prepare_multipart(case.body, case.media_type, case.multipart_content_types)
+            content_types_seen.update(part[2] for name, part in files or () if name == "image")
 
-            if files:
-                for file_tuple in files:
-                    name = file_tuple[0]
-                    if (
-                        name == "image"
-                        and len(file_tuple) > 1
-                        and isinstance(file_tuple[1], tuple)
-                        and len(file_tuple[1]) == 3
-                    ):
-                        _, _, content_type = file_tuple[1]
-                        assert content_type in ["image/png", "image/jpeg"], (
-                            f"Got invalid content type: {content_type} (should be 'image/png' or 'image/jpeg', "
-                            f"not the literal 'image/png, image/jpeg')"
-                        )
-                        content_types_seen.add(content_type)
-
-    assert len(content_types_seen) == 2, (
-        f"Expected both content types to be selected, but only saw: {content_types_seen}"
-    )
+    assert content_types_seen == {"image/png", "image/jpeg"}
 
 
 def test_multipart_encoding_array_content_type_with_custom_strategy(ctx):

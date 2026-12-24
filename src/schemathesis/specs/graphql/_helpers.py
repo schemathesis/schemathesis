@@ -36,6 +36,12 @@ def replace_selections(
     return replace_node(selection_set, selections=tuple(selections))
 
 
+def unwrap_non_null(type_: graphql.GraphQLType) -> graphql.GraphQLType:
+    while isinstance(type_, graphql.GraphQLNonNull):
+        type_ = type_.of_type
+    return type_
+
+
 def _unwrap(t: graphql.GraphQLType) -> graphql.GraphQLNamedType:
     while isinstance(t, (graphql.GraphQLNonNull, graphql.GraphQLList)):
         t = t.of_type

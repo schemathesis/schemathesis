@@ -13,7 +13,7 @@ from schemathesis.core.error_feedback import (
 )
 from schemathesis.core.error_feedback.parsers.aspnet import AspNetParser
 from schemathesis.core.parameters import ParameterLocation
-from test.core.error_feedback.parsers.helpers import observation_signatures, parse_observations
+from test.core.error_feedback.parsers.helpers import located_signatures, observation_signatures, parse_observations
 
 _ASPNET_TYPE_URI = "https://tools.ietf.org/html/rfc9110#section-15.5.1"
 
@@ -486,10 +486,8 @@ def test_aspnet_parser_can_parse_rejects_non_aspnet_bodies(body):
     ],
 )
 def test_aspnet_parser_parse(ctx, method, path, body, expected, case_factory):
-    operation = ctx.openapi.load_operation(f"{method.upper()} {path}")
-    actual = AspNetParser().parse(operation=operation, body=body, case=case_factory())
-    actual_signatures = tuple((o.operation_label, o.location, o.parameter_path, o.kind, o.payload) for o in actual)
-    assert actual_signatures == expected
+    observations = parse_observations(AspNetParser(), body, ctx, case_factory, method=method, path=path)
+    assert located_signatures(observations) == expected
 
 
 def test_aspnet_parser_parse_multi_field(ctx, case_factory):

@@ -717,7 +717,7 @@ def test_iter_operation_pool_values(sdl, query, expected):
     assert list(iter_operation_pool_values(operation, schema, SchemaIndex(schema))) == expected
 
 
-def test_capture_and_draw_non_id_handle(rng):
+def _pool_with_captured_project():
     schema = graphql.build_schema(
         "type Project { id: ID! fullPath: String! }"
         " type Query { projects: [Project!]! }"
@@ -728,22 +728,18 @@ def test_capture_and_draw_non_id_handle(rng):
         operation_node=_parse("query { projects { id fullPath } }"),
         response_data={"projects": [{"id": "1", "fullPath": "acme/web"}]},
     )
+    return schema, pool
+
+
+def test_capture_and_draw_non_id_handle(rng):
+    _, pool = _pool_with_captured_project()
     assert pool.draw(handle=Handle("Project", "fullPath"), random=rng) == "acme/web"
     # `id` is not in the active handle set, so it is not captured.
     assert pool.draw(handle=Handle("Project", "id"), random=rng) is None
 
 
 def test_pool_substitutes_non_id_argument(rng):
-    schema = graphql.build_schema(
-        "type Project { id: ID! fullPath: String! }"
-        " type Query { projects: [Project!]! }"
-        " type Mutation { moveIssue(projectPath: String!, title: String!): Boolean }"
-    )
-    pool = GraphQLResourcePool(client_schema=schema, index=SchemaIndex(schema), handles={Handle("Project", "fullPath")})
-    pool.capture(
-        operation_node=_parse("query { projects { id fullPath } }"),
-        response_data={"projects": [{"id": "1", "fullPath": "acme/web"}]},
-    )
+    schema, pool = _pool_with_captured_project()
     op = _parse('mutation { moveIssue(projectPath: "RANDOM", title: "x") }')
     op = substitute_pool_values(
         operation_node=op, client_schema=schema, pool=pool, random=rng, schema_index=SchemaIndex(schema)

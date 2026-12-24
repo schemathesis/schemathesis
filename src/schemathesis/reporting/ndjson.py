@@ -6,10 +6,7 @@ import sys
 import uuid
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
-from io import StringIO
-from pathlib import Path
-from types import TracebackType
-from typing import IO, TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.failures import Failure
@@ -21,13 +18,10 @@ from schemathesis.core.transport import Response
 from schemathesis.core.version import SCHEMATHESIS_VERSION
 from schemathesis.engine import events
 from schemathesis.engine.recorder import RecordedScenario, Request, ScenarioRecorder
+from schemathesis.reporting._writer import StreamWriter, TextOutput
 
 if TYPE_CHECKING:
-    from typing import Self
-
     from schemathesis.config import SanitizationConfig
-
-TextOutput = IO[str] | StringIO | Path
 
 # Fields each type leaves out: too large or not useful for analysis
 SKIP_FIELDS: dict[str, frozenset[str]] = {
@@ -192,22 +186,16 @@ def _sanitize_parameters(
         containers[query] = sanitize_query(containers[query], config=config)
 
 
-class NdjsonWriter:
+class NdjsonWriter(StreamWriter):
     """Write engine events to NDJSON (newline-delimited JSON) format."""
 
     def __init__(self, output: TextOutput, sanitization: SanitizationConfig | None = None) -> None:
-        self._output = output
+        super().__init__(output)
         self._sanitization = sanitization
-        self._stream: IO[str] | None = None
-        self._owned_file: IO[str] | None = None
 
     def open(self, seed: int | None = None, *, command: str) -> None:
         """Open the output file and write the Initialize record."""
-        if isinstance(self._output, Path):
-            self._owned_file = open(self._output, "w", encoding="utf-8")  # noqa: SIM115
-            self._stream = self._owned_file
-        else:
-            self._stream = self._output
+        stream = self._open_stream()
         data = {
             "Initialize": {
                 "command": command,
@@ -215,9 +203,9 @@ class NdjsonWriter:
                 "seed": seed,
             }
         }
-        self._stream.write(json.dumps(data, separators=(",", ":")))
-        self._stream.write("\n")
-        self._stream.flush()
+        stream.write(json.dumps(data, separators=(",", ":")))
+        stream.write("\n")
+        stream.flush()
 
     def write_event(self, event: events.EngineEvent) -> None:
         """Serialize and write one engine event as a NDJSON line."""
@@ -284,20 +272,3 @@ class NdjsonWriter:
                 stream.write(json.dumps(serialize(value, sanitization=sanitization), separators=(",", ":")))
                 sep = ","
         stream.write("}")
-
-    def close(self) -> None:
-        if self._owned_file is not None:
-            self._owned_file.close()
-            self._owned_file = None
-        self._stream = None
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_val: BaseException | None,
-        exc_tb: TracebackType | None,
-    ) -> None:
-        self.close()

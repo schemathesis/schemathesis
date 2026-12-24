@@ -32,6 +32,10 @@ def should_use_color(ctx: click.Context) -> bool:
     return sys.stdout.isatty() if hasattr(sys.stdout, "isatty") else False
 
 
+def _unstyled(text: str, **_: Any) -> str:
+    return text
+
+
 class OptionGroup:
     __slots__ = ("order", "name", "description", "options")
 
@@ -77,11 +81,7 @@ class CommandWithGroupedOptions(click.Command):
             group.options = []
 
         use_color = should_use_color(ctx)
-
-        def style(text: str, **kwargs: Any) -> str:
-            if use_color:
-                return click.style(text, **kwargs)
-            return text
+        style = click.style if use_color else _unstyled
 
         for param in self.get_params(ctx):
             # Positional arguments are already shown in the usage line
@@ -164,12 +164,7 @@ class StyledGroup(click.Group):
         return None
 
     def format_options(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
-        use_color = should_use_color(ctx)
-
-        def style(text: str, **kwargs: Any) -> str:
-            if use_color:
-                return click.style(text, **kwargs)
-            return text
+        style = click.style if should_use_color(ctx) else _unstyled
 
         options = []
         for param in self.get_params(ctx):
@@ -185,12 +180,7 @@ class StyledGroup(click.Group):
         self.format_commands(ctx, formatter)
 
     def format_commands(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
-        use_color = should_use_color(ctx)
-
-        def style(text: str, **kwargs: Any) -> str:
-            if use_color:
-                return click.style(text, **kwargs)
-            return text
+        style = click.style if should_use_color(ctx) else _unstyled
 
         commands = []
         for subcommand in self.list_commands(ctx):

@@ -109,20 +109,15 @@ def test_guide_configs(monkeypatch, tmp_path, config):
     SchemathesisConfig.from_str(config)
 
 
-def collect_all_yaml_snippets() -> list[tuple[str, str]]:
-    snippets = []
-
-    for block in extract_examples(str(README_FILE), format="yaml"):
-        snippets.append((str(README_FILE), block))
-
+def collect_snippets(format: str) -> list[tuple[str, str]]:
+    snippets = [(str(README_FILE), block) for block in extract_examples(str(README_FILE), format=format)]
     for md_file in DOCS_DIR.rglob("*.md"):
-        for block in extract_examples(str(md_file), format="yaml"):
+        for block in extract_examples(str(md_file), format=format):
             snippets.append((str(md_file.relative_to(ROOT_DIR)), block))
-
     return snippets
 
 
-YAML_SNIPPETS = collect_all_yaml_snippets()
+YAML_SNIPPETS = collect_snippets("yaml")
 
 
 @pytest.mark.parametrize(["filename", "snippet"], YAML_SNIPPETS)
@@ -133,20 +128,7 @@ def test_yaml_snippets_are_valid(filename: str, snippet: str):
         pytest.fail(f"Invalid YAML in {filename}:\n{exc}")
 
 
-def collect_all_toml_snippets() -> list[tuple[str, str]]:
-    snippets = []
-
-    for block in extract_examples(str(README_FILE), format="toml"):
-        snippets.append((str(README_FILE), block))
-
-    for md_file in DOCS_DIR.rglob("*.md"):
-        for block in extract_examples(str(md_file), format="toml"):
-            snippets.append((str(md_file.relative_to(ROOT_DIR)), block))
-
-    return snippets
-
-
-TOML_SNIPPETS = collect_all_toml_snippets()
+TOML_SNIPPETS = collect_snippets("toml")
 
 
 @pytest.mark.parametrize(["filename", "snippet"], TOML_SNIPPETS)

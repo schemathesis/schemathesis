@@ -424,6 +424,14 @@ class WrongLinkToMissingId:
         )
 
 
+def _link_name_as_user_id(spec: dict) -> None:
+    # Empty or digit-only names route to NotFound or a real user, never to the mismatch the calibrator counts.
+    spec["components"]["schemas"]["NewUser"]["properties"]["name"]["pattern"] = "^[A-Za-z]+$"
+    spec["paths"]["/users"]["post"]["responses"]["201"]["links"]["DeleteUser"]["parameters"]["userId"] = (
+        "$response.body#/name"
+    )
+
+
 @dataclass(slots=True)
 class WrongLinkTypeMismatch:
     # Link feeds a string `name` into the integer userId slot; server returns 400 with an unattributable body.
@@ -431,12 +439,7 @@ class WrongLinkTypeMismatch:
 
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.wrong_link_type_mismatch = True
-        spec = app.config["schema"]
-        # Empty or digit-only names route to NotFound or a real user, never to the mismatch the calibrator counts.
-        spec["components"]["schemas"]["NewUser"]["properties"]["name"]["pattern"] = "^[A-Za-z]+$"
-        spec["paths"]["/users"]["post"]["responses"]["201"]["links"]["DeleteUser"]["parameters"]["userId"] = (
-            "$response.body#/name"
-        )
+        _link_name_as_user_id(app.config["schema"])
 
 
 @dataclass(slots=True)
@@ -465,9 +468,4 @@ class WrongLinkParserAttributed:
 
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.wrong_link_parser_attributed = True
-        spec = app.config["schema"]
-        # Empty or digit-only names route to NotFound or a real user, never to the mismatch the calibrator counts.
-        spec["components"]["schemas"]["NewUser"]["properties"]["name"]["pattern"] = "^[A-Za-z]+$"
-        spec["paths"]["/users"]["post"]["responses"]["201"]["links"]["DeleteUser"]["parameters"]["userId"] = (
-            "$response.body#/name"
-        )
+        _link_name_as_user_id(app.config["schema"])

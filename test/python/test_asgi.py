@@ -501,6 +501,19 @@ def test_cookies(ctx):
         assert response.json() == {"token": "test"}
 
 
+def assert_accepts_data_without_null_bytes(app):
+    schema = schemathesis.openapi.from_asgi("/openapi.json", app=app)
+    schema.config.generation.update(allow_x00=False)
+
+    strategy = schema["/data"]["POST"].as_strategy()
+
+    @run_given(case=strategy, max_examples=50, phases=[Phase.generate])
+    def test(case):
+        response = case.call()
+        assert response.status_code == 200
+        assert response.json() == {"success": True}
+
+
 @pytest.mark.hypothesis_nested
 def test_null_byte():
     app = FastAPI()
@@ -514,16 +527,7 @@ def test_null_byte():
         assert "\x00" not in payload["name"]
         return {"success": True}
 
-    schema = schemathesis.openapi.from_asgi("/openapi.json", app=app)
-    schema.config.generation.update(allow_x00=False)
-
-    strategy = schema["/data"]["POST"].as_strategy()
-
-    @run_given(case=strategy, max_examples=50, phases=[Phase.generate])
-    def test(case):
-        response = case.call()
-        assert response.status_code == 200
-        assert response.json() == {"success": True}
+    assert_accepts_data_without_null_bytes(app)
 
 
 @pytest.mark.hypothesis_nested
@@ -536,16 +540,7 @@ def test_null_byte_in_headers():
         assert "\x00" not in x_cookie
         return {"success": True}
 
-    schema = schemathesis.openapi.from_asgi("/openapi.json", app=app)
-    schema.config.generation.update(allow_x00=False)
-
-    strategy = schema["/data"]["POST"].as_strategy()
-
-    @run_given(case=strategy, max_examples=50, phases=[Phase.generate])
-    def test(case):
-        response = case.call()
-        assert response.status_code == 200
-        assert response.json() == {"success": True}
+    assert_accepts_data_without_null_bytes(app)
 
 
 def test_base_url(ctx):

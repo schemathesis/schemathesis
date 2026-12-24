@@ -2,10 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from http.cookies import CookieError, SimpleCookie
-from io import StringIO
-from pathlib import Path
-from types import TracebackType
-from typing import IO, TYPE_CHECKING
 from urllib.parse import parse_qsl
 
 import harfile
@@ -16,11 +12,7 @@ from schemathesis.core.timing import format_timestamp
 from schemathesis.core.transforms import deepclone
 from schemathesis.core.transport import Headers, Response, response_content_type
 from schemathesis.engine.recorder import Interaction, RecordedScenario
-
-if TYPE_CHECKING:
-    from typing import Self
-
-TextOutput = IO[str] | StringIO | Path
+from schemathesis.reporting._writer import ReportWriter, TextOutput
 
 HARFILE_NO_RESPONSE = harfile.Response(
     status=0,
@@ -32,7 +24,7 @@ HARFILE_NO_RESPONSE = harfile.Response(
 )
 
 
-class HarWriter:
+class HarWriter(ReportWriter):
     """Write network interactions to a HAR JSON cassette file."""
 
     def __init__(self, output: TextOutput, config: OutputConfig, preserve_bytes: bool = False) -> None:
@@ -58,17 +50,6 @@ class HarWriter:
         if self._har is not None:
             self._ctx.__exit__(None, None, None)
             self._har = None
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_val: BaseException | None,
-        exc_tb: TracebackType | None,
-    ) -> None:
-        self.close()
 
 
 def add_har_entry(har: harfile.HarFile, interaction: Interaction, config: OutputConfig, preserve_bytes: bool) -> None:

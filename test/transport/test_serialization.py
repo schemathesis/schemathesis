@@ -44,6 +44,12 @@ def to_csv(data):
     return output.getvalue()
 
 
+def _load_schema(ctx, app, transport):
+    if transport == "wsgi":
+        return schemathesis.openapi.from_wsgi("/openapi.json", app)
+    return ctx.openapi.load_app_schema(app)
+
+
 @pytest.fixture
 def csv_serializer():
     @schemathesis.serializer("text/csv")
@@ -594,10 +600,7 @@ def test_wsgi_multipart_form_fields_reach_the_app(ctx):
 )
 def test_multipart_plain_fields_use_json_text(ctx, transport, value, expected):
     app = multipart_echo_app(ctx)
-    if transport == "wsgi":
-        schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
-    else:
-        schema = ctx.openapi.load_app_schema(app)
+    schema = _load_schema(ctx, app, transport)
     case = schema["/upload"]["POST"].Case(body={"key": value}, media_type="multipart/form-data")
     assert case.call().json()["fields"] == {"key": expected}
 
@@ -672,10 +675,7 @@ def test_urlencoded_body_follows_encoding(ctx, body_schema, encoding, expected, 
     def form():
         return request.get_data()
 
-    if transport == "wsgi":
-        schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
-    else:
-        schema = ctx.openapi.load_app_schema(app)
+    schema = _load_schema(ctx, app, transport)
     case = schema["/form"]["POST"].Case(
         body={"o": {"a": 1, "b": True}, "arr": [1, 2], "s": "x"},
         media_type="application/x-www-form-urlencoded",
@@ -700,10 +700,7 @@ def test_urlencoded_non_object_body_is_sent_as_json(ctx, body, transport):
     def form():
         return request.get_data()
 
-    if transport == "wsgi":
-        schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
-    else:
-        schema = ctx.openapi.load_app_schema(app)
+    schema = _load_schema(ctx, app, transport)
     case = schema["/form"]["POST"].Case(body=body, media_type="application/x-www-form-urlencoded")
     assert case.call().content == json.dumps(body).encode()
 
@@ -725,10 +722,7 @@ def test_multipart_non_object_body_is_sent_as_text(ctx, body, transport):
     def form():
         return jsonify({"content_type": request.content_type, "body": request.get_data().decode()})
 
-    if transport == "wsgi":
-        schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
-    else:
-        schema = ctx.openapi.load_app_schema(app)
+    schema = _load_schema(ctx, app, transport)
     case = schema["/form"]["POST"].Case(body=body, media_type="multipart/form-data")
     received = case.call().json()
     boundary = received["content_type"].removeprefix("multipart/form-data; boundary=")
@@ -739,6 +733,12 @@ def test_multipart_non_object_body_is_sent_as_text(ctx, body, transport):
 
 
 FILE_LIST_SCHEMA = {"type": "array", "items": {"type": "string", "format": "binary"}}
+
+
+def _received_parts():
+    header = f"Content-Type: {request.content_type}\r\n\r\n".encode()
+    message = BytesParser(policy=HTTP).parsebytes(header + request.get_data())
+    return [_received_part(part) for part in message.iter_parts()]
 
 
 def _received_part(part):
@@ -900,14 +900,9 @@ def test_multipart_part_encoded_with_its_content_type(ctx, transport, content_ty
 
     @app.route("/upload", methods=["POST"])
     def upload():
-        header = f"Content-Type: {request.content_type}\r\n\r\n".encode()
-        message = BytesParser(policy=HTTP).parsebytes(header + request.get_data())
-        return jsonify([_received_part(part) for part in message.iter_parts()])
+        return jsonify(_received_parts())
 
-    if transport == "wsgi":
-        loaded = schemathesis.openapi.from_wsgi("/openapi.json", app)
-    else:
-        loaded = ctx.openapi.load_app_schema(app)
+    loaded = _load_schema(ctx, app, transport)
     case = loaded["/upload"]["POST"].Case(body={"f": value}, media_type="multipart/form-data")
     assert case.call().json() == expected
 
@@ -1045,14 +1040,9 @@ def test_multipart_form_fields_default_content_types(ctx, transport, version, de
     @app.route("/upload", methods=["POST"])
     @app.route("/api/upload", methods=["POST"])
     def upload():
-        header = f"Content-Type: {request.content_type}\r\n\r\n".encode()
-        message = BytesParser(policy=HTTP).parsebytes(header + request.get_data())
-        return jsonify(sorted(_received_part(part) for part in message.iter_parts()))
+        return jsonify(sorted(_received_parts()))
 
-    if transport == "wsgi":
-        loaded = schemathesis.openapi.from_wsgi("/openapi.json", app)
-    else:
-        loaded = ctx.openapi.load_app_schema(app)
+    loaded = _load_schema(ctx, app, transport)
     case = loaded["/upload"]["POST"].Case(body=body, media_type="multipart/form-data")
     assert case.call().json() == expected
 
@@ -1168,14 +1158,9 @@ def test_multipart_mixed_array_items_are_unnamed_parts(ctx, transport, version, 
 
     @app.route("/upload", methods=["POST"])
     def upload():
-        header = f"Content-Type: {request.content_type}\r\n\r\n".encode()
-        message = BytesParser(policy=HTTP).parsebytes(header + request.get_data())
-        return jsonify([request.mimetype, [_received_part(part) for part in message.iter_parts()]])
+        return jsonify([request.mimetype, _received_parts()])
 
-    if transport == "wsgi":
-        loaded = schemathesis.openapi.from_wsgi("/openapi.json", app)
-    else:
-        loaded = ctx.openapi.load_app_schema(app)
+    loaded = _load_schema(ctx, app, transport)
     case = loaded["/upload"]["POST"].Case(body=body, media_type="multipart/mixed")
     assert case.call().json() == ["multipart/mixed", expected]
 
@@ -2328,10 +2313,7 @@ def test_multipart_plain_fields_are_not_sent_as_files(ctx, transport, version, o
             }
         )
 
-    if transport == "wsgi":
-        schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
-    else:
-        schema = ctx.openapi.load_app_schema(app)
+    schema = _load_schema(ctx, app, transport)
     case = schema["/upload"]["POST"].Case(body=body, media_type="multipart/form-data")
     assert case.call().json() == expected
 
