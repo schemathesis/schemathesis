@@ -376,7 +376,9 @@ def after_call(context, case, response):
 
 schema = schemathesis.openapi.from_url("{api.schema_url}")
 TestCase = schema.as_state_machine().TestCase
-TestCase.settings = settings(max_examples=1, stateful_step_count=2, deadline=None, derandomize=True)
+TestCase.settings = settings(
+    max_examples=1, stateful_step_count=2, deadline=None, derandomize=True, phases=[Phase.generate, Phase.shrink]
+)
 """
     )
     assert _events(testdir.runpytest("-s")) == ["setup", "call", "teardown"]
