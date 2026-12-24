@@ -24,6 +24,7 @@ from schemathesis.config._dictionaries import (
     EntryValue,
     ParameterDictionaryBinding,
     coerce_entries_for_type,
+    is_entry_value,
     lookup_parameter,
     pair_groups,
     parse_body_path,
@@ -147,8 +148,7 @@ def _draw_schema_value(
 ) -> EligibleEntry | None:
     """An entry for a value drawn from the schema; `None` when that value cannot be used."""
     value = draw(schema.values)
-    # An entry is a text or a number, like the values written in a dictionary.
-    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+    if not is_entry_value(value):
         return None
     matches_schema = matches(value)
     if _eligible_for_mode(matches_schema, generation_mode):
@@ -220,24 +220,18 @@ def resolve_parameter_bindings(
 
         dictionary = dictionaries.get(binding.dictionary) or suggestions.dictionaries[binding.dictionary]
         is_parameter_specific = isinstance(binding, ParameterDictionaryBinding)
-        entries: tuple[tuple[int, EntryValue | EntrySchema], ...]
         if is_parameter_specific:
             # Values fetched from the API take the parameter's type, so an integer ID fills a string path parameter.
             if dictionary.source is not None:
                 ty = _infer_ty(parameter_schema)
-            if ty is not None:
-                entries = coerce_entries_for_type(dictionary.entries, ty)
-            else:
-                entries = tuple((entry.index, entry.value) for entry in dictionary.entries)
         else:
             assert ty is not None
-            entries = coerce_entries_for_type(dictionary.entries, ty)
 
         resolved[parameter_name] = _ResolvedBinding(
             parameter_name=parameter_name,
             dictionary=dictionary,
             probability=binding.probability,
-            entries=entries,
+            entries=_entries_of_type(dictionary, ty),
             is_parameter_specific=is_parameter_specific,
         )
 
@@ -251,6 +245,15 @@ def _find_parameter_binding(
     if isinstance(value, ParameterDictionaryBinding):
         return value
     return None
+
+
+def _entries_of_type(
+    dictionary: DictionaryDefinition, ty: str | None
+) -> tuple[tuple[int, EntryValue | EntrySchema], ...]:
+    """Entries with their indexes, converted to `ty`; as written without it."""
+    if ty is not None:
+        return coerce_entries_for_type(dictionary.entries, ty)
+    return tuple((entry.index, entry.value) for entry in dictionary.entries)
 
 
 def _infer_ty(parameter_schema: JsonSchema) -> str | None:
@@ -622,16 +625,11 @@ def _resolve_pointer_binding(
     dictionary = dictionaries.get(binding.dictionary) or operation.schema.suggestions.dictionaries[binding.dictionary]
     # Values fetched from the API take the field's type, so an integer ID fills a string field.
     ty = _infer_ty(leaf_schema) if dictionary.source is not None else None
-    entries: tuple[tuple[int, EntryValue | EntrySchema], ...]
-    if ty is not None:
-        entries = coerce_entries_for_type(dictionary.entries, ty)
-    else:
-        entries = tuple((entry.index, entry.value) for entry in dictionary.entries)
     return _ResolvedBodyBinding(
         pointer=pointer,
         dictionary=dictionary,
         probability=binding.probability,
-        entries=entries,
+        entries=_entries_of_type(dictionary, ty),
         leaf_schema=leaf_schema,
         unique_items=unique_items,
         parameter_location=parameter_location,

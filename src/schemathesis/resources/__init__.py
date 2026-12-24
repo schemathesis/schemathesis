@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
+from schemathesis.core.transport import is_success_status
 from schemathesis.resources.descriptors import Cardinality, ResourceDescriptor
 from schemathesis.resources.repository import ResourceInstance, ResourceRepository
 
@@ -124,7 +125,7 @@ def record_interaction(source: ResourceRecorder, case: Case, response: Response)
 
 def record_delete_attempt(source: ResourceRecorder, case: Case, status_code: int) -> None:
     """Record a DELETE that succeeded, so later draws stop reusing the deleted resource."""
-    if 200 <= status_code < 300:
+    if is_success_status(status_code):
         source.record_successful_delete(operation=case.operation, case=case)
 
 

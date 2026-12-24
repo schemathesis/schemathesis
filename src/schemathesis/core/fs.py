@@ -1,3 +1,4 @@
+import json
 import pathlib
 
 
@@ -18,3 +19,9 @@ def path_exists(path: pathlib.Path) -> bool:
         # A null byte in the path raises `ValueError`
         return False
     return True
+
+
+def write_json(path: pathlib.Path, document: object) -> None:
+    """Write `document` as indented JSON, creating the directories it goes to."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")

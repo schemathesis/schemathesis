@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from schemathesis.cli.commands.run.handlers.base import EventHandler
 from schemathesis.cli.constants import ExitCode
 from schemathesis.cli.output import fatal_error_title
+from schemathesis.core.fs import write_json
 from schemathesis.core.timing import format_timestamp
 from schemathesis.core.version import SCHEMATHESIS_VERSION
 from schemathesis.engine import StopReason
@@ -157,5 +157,4 @@ class JsonReportHandler(EventHandler["BaseExecutionContext"]):
             exit_code=ctx.exit_code,
             exit_reasons=ctx.exit_reasons,
         )
-        self.output.parent.mkdir(parents=True, exist_ok=True)
-        self.output.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+        write_json(self.output, document)

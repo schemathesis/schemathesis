@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from collections import defaultdict, deque
-from typing import TYPE_CHECKING
+from collections import defaultdict
+from collections.abc import Hashable
+from typing import TYPE_CHECKING, TypeVar
 
 from schemathesis.core.transport import restful_method_priority
 
 if TYPE_CHECKING:
     from .models import DependencyGraph
+
+
+Node = TypeVar("Node", bound=Hashable)
 
 
 def _restful_order_key(label: str) -> tuple[int, str]:
@@ -40,46 +44,13 @@ def compute_dependency_layers(graph: DependencyGraph) -> list[list[str]] | None:
         return None
 
     # Reverse edges, so in-degree updates visit only dependents instead of every operation
-    dependents: dict[str, set[str]] = defaultdict(set)
-    for label, deps in dependencies.items():
-        for dependency in deps:
-            dependents[dependency].add(label)
-
-    in_degree: dict[str, int] = dict.fromkeys(graph.operations, 0)
-    for label, deps in dependencies.items():
-        in_degree[label] = len(deps)
-
-    queue: deque[str] = deque()
-    for label, degree in in_degree.items():
-        if degree == 0:
-            queue.append(label)
-
+    dependents = _reversed_edges(dependencies)
+    layers = _peel_layers({label: [label] for label in graph.operations}, dependencies, dependents)
     # Every operation has a dependency, so the graph has cycles
-    if not queue:
+    if not layers:
         return _compute_layers_with_cycles(graph, dependencies, dependents)
 
-    layers: list[list[str]] = []
-    processed: set[str] = set()
-
-    while queue:
-        # All operations in current queue belong to the same layer
-        current_layer: list[str] = []
-        layer_size = len(queue)
-
-        for _ in range(layer_size):
-            label = queue.popleft()
-            current_layer.append(label)
-            processed.add(label)
-
-            for other_label in dependents[label]:
-                in_degree[other_label] -= 1
-                if in_degree[other_label] == 0:
-                    queue.append(other_label)
-
-        if current_layer:
-            current_layer.sort(key=_restful_order_key)
-            layers.append(current_layer)
-
+    processed = {label for layer in layers for label in layer}
     if len(processed) < len(graph.operations):
         # Operations on cycles go to a final layer
         remaining = sorted(set(graph.operations.keys()) - processed, key=_restful_order_key)
@@ -87,6 +58,33 @@ def compute_dependency_layers(graph: DependencyGraph) -> list[list[str]] | None:
             layers.append(remaining)
 
     return layers or None
+
+
+def _reversed_edges(edges: dict[Node, set[Node]]) -> dict[Node, set[Node]]:
+    reverse: dict[Node, set[Node]] = defaultdict(set)
+    for node, targets in edges.items():
+        for target in targets:
+            reverse[target].add(node)
+    return reverse
+
+
+def _peel_layers(
+    operations: dict[Node, list[str]], dependencies: dict[Node, set[Node]], dependents: dict[Node, set[Node]]
+) -> list[list[str]]:
+    """Operations of the nodes that depend only on earlier layers; nodes on cycles and behind them are left out."""
+    in_degree = {node: len(dependencies.get(node, ())) for node in operations}
+    ready = [node for node, degree in in_degree.items() if degree == 0]
+    layers: list[list[str]] = []
+    while ready:
+        layers.append(sorted((label for node in ready for label in operations[node]), key=_restful_order_key))
+        following: list[Node] = []
+        for node in ready:
+            for dependent in dependents[node]:
+                in_degree[dependent] -= 1
+                if in_degree[dependent] == 0:
+                    following.append(dependent)
+        ready = following
+    return layers
 
 
 def _compute_layers_with_cycles(
@@ -110,42 +108,7 @@ def _compute_layers_with_cycles(
             if scc_idx != dep_scc_idx:
                 scc_dependencies[scc_idx].add(dep_scc_idx)
 
-    scc_dependents: dict[int, set[int]] = defaultdict(set)
-    for scc_idx, deps in scc_dependencies.items():
-        for dep_scc_idx in deps:
-            scc_dependents[dep_scc_idx].add(scc_idx)
-
-    scc_in_degree: dict[int, int] = dict.fromkeys(range(len(sccs)), 0)
-    for scc_idx, deps in scc_dependencies.items():
-        scc_in_degree[scc_idx] = len(deps)
-
-    queue: deque[int] = deque()
-    for scc_idx, degree in scc_in_degree.items():
-        if degree == 0:
-            queue.append(scc_idx)
-
-    layers: list[list[str]] = []
-    processed_sccs: set[int] = set()
-
-    while queue:
-        current_layer: list[str] = []
-        layer_size = len(queue)
-
-        for _ in range(layer_size):
-            scc_idx = queue.popleft()
-            current_layer.extend(sccs[scc_idx])
-            processed_sccs.add(scc_idx)
-
-            for other_scc_idx in scc_dependents[scc_idx]:
-                scc_in_degree[other_scc_idx] -= 1
-                if scc_in_degree[other_scc_idx] == 0:
-                    queue.append(other_scc_idx)
-
-        if current_layer:
-            # Sort for determinism
-            current_layer.sort(key=_restful_order_key)
-            layers.append(current_layer)
-
+    layers = _peel_layers(dict(enumerate(sccs)), scc_dependencies, _reversed_edges(scc_dependencies))
     return layers or None
 
 

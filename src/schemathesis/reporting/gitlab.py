@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import datetime
-import json
 import os
 import time
 import uuid
@@ -13,6 +12,7 @@ import harfile
 
 from schemathesis.config import OutputConfig
 from schemathesis.core.failures import Failure, Severity
+from schemathesis.core.fs import write_json
 from schemathesis.core.output import BINARY_PAYLOAD, decode_response_text, truncate_text
 from schemathesis.core.output.sanitization import sanitize_headers, sanitize_url
 from schemathesis.core.transforms import deepclone
@@ -157,8 +157,7 @@ class GitLabReportWriter:
             },
             "vulnerabilities": vulnerabilities,
         }
-        self.output.parent.mkdir(parents=True, exist_ok=True)
-        self.output.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+        write_json(self.output, document)
 
     def _vulnerability(
         self,

@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from schemathesis.core.fs import path_exists
+from schemathesis.core.fs import path_exists, write_json
 from schemathesis.core.version import SCHEMATHESIS_VERSION
 
 if TYPE_CHECKING:
@@ -125,5 +125,4 @@ class Baseline:
             "schemathesis_version": SCHEMATHESIS_VERSION,
             "entries": [entry.to_dict() for entry in sorted(self.entries, key=lambda entry: entry.identity)],
         }
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+        write_json(path, document)

@@ -17,7 +17,7 @@ from schemathesis.core.transforms import (
     resolve_pointer_all,
     whole_float_as_integer,
 )
-from schemathesis.core.transport import status_code_matches
+from schemathesis.core.transport import is_success_status, status_code_matches
 from schemathesis.resources.descriptors import Cardinality, ResourceDescriptor, ResourceFieldRef
 
 if TYPE_CHECKING:
@@ -243,7 +243,7 @@ class ResourceRepository:
 
         `path_parameters` holds the case's path parameters in their declared types, when the caller knows them.
         """
-        if not (200 <= status_code < 300):
+        if not is_success_status(status_code):
             return
         for slot in inputs:
             if slot.resource_field is None:
