@@ -11,6 +11,7 @@ import pytest
 from schemathesis.config import ReportFormat
 from schemathesis.engine import Status
 from schemathesis.engine.recorder import ScenarioRecorder
+from schemathesis.reporting import ALLURE_EXTRA_HINT, is_allure_extra_missing
 
 if TYPE_CHECKING:
     import requests
@@ -58,6 +59,11 @@ def remember_report_locations(
             locations.setdefault(path, format.display_name)
 
 
+def require_allure_extra(reports: ReportsConfig) -> None:
+    if is_allure_extra_missing(reports):
+        raise pytest.UsageError(ALLURE_EXTRA_HINT)
+
+
 def open_writers(
     pytest_config: pytest.Config,
     reports: ReportsConfig,
@@ -73,6 +79,7 @@ def open_writers(
     started_at: float,
 ) -> list[ReportWriter]:
     """Open a writer for every enabled report, closing the opened ones if a later one fails."""
+    require_allure_extra(reports)
     # Report files may go into a directory that does not exist yet, e.g. the default one in a fresh checkout.
     for format in (ReportFormat.VCR, ReportFormat.HAR, ReportFormat.JUNIT):
         if reports.get(format).enabled:
@@ -100,10 +107,7 @@ def open_writers(
 
             writers.append(JunitXmlWriter(output=path_of(ReportFormat.JUNIT), config=output))
         if reports.allure.enabled:
-            try:
-                from schemathesis.reporting.allure import AllureWriter
-            except ImportError as exc:
-                raise pytest.UsageError(str(exc)) from exc
+            from schemathesis.reporting.allure import AllureWriter
 
             writers.append(AllureWriter(output_dir=path_of(ReportFormat.ALLURE), config=output, api_title=api_title))
         if reports.html.enabled:

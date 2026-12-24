@@ -600,6 +600,38 @@ TestCase = schema.as_state_machine().TestCase
     assert allure_outcomes(allure_dir) == {"Stateful tests": ("failed", "")}
 
 
+@pytest.mark.parametrize("xdist", [False, True], ids=["in-process", "xdist"])
+def test_missing_allure_extra_keeps_other_test_results(ctx, testdir, xdist):
+    api = ctx.openapi.apps.success()
+    testdir.makeconftest('import sys\n\nsys.modules["allure_commons"] = None')
+    testdir.makepyfile(
+        f"""
+import schemathesis
+
+schema = schemathesis.openapi.from_url("{api.schema_url}")
+schema.config.reports.update(allure_path="reports/allure", junit_path="reports/junit.xml")
+APIWorkflow = schema.as_state_machine().TestCase
+
+@schema.parametrize()
+def test_api(case):
+    case.call_and_validate()
+
+def test_unrelated():
+    assert 1 == 2
+"""
+    )
+    result = testdir.runpytest_subprocess("-p", "no:allure_pytest", *(("-n", "1") if xdist else ()))
+
+    result.assert_outcomes(errors=2, failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "*UsageError: Allure reports require the `allure` extra: `pip install 'schemathesis[[]allure]'`",
+            "*assert 1 == 2",
+        ]
+    )
+    assert not testdir.tmpdir.join("reports").exists()
+
+
 def test_vcr_report_written_for_stateful_test_via_xdist(ctx, testdir):
     api = ctx.openapi.apps.users_crud()
     cassette_path = str(testdir.tmpdir.join("cassette.yaml"))
