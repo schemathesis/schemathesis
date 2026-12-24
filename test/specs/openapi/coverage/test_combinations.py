@@ -2023,6 +2023,7 @@ def test_positive_string_reaches_lengths_far_from_what_the_pattern_emits_natural
         (r"^(?:^)*[a-z]+$", 8),
         (r"^(?:abc){1,2}$", 6),
         (r"^(?=[a-z]{3})[a-z]+$", 8),
+        (r"^(?=(a))\1[a-z]*$", 8),
     ],
 )
 def test_positive_string_conforms_for_a_pattern_the_length_walk_cannot_pin(pctx, pattern, length):
