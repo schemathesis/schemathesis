@@ -76,6 +76,8 @@ class AuthContext:
     """Python application instance (ASGI/WSGI app) when using app integration, `None` otherwise."""
     # The API rejected the cached credentials; a failed re-login must fail, not replay the request with them.
     _reauth: bool = False
+    # Credentials obtained by logging in under this context, as opposed to taken from a cache.
+    _fetched: set[CacheEntry] = field(default_factory=set, repr=False)
 
 
 @dataclass(slots=True)
@@ -226,7 +228,8 @@ class AuthProvider(Generic[Auth], Protocol):
         ...  # pragma: no cover
 
 
-@dataclass
+# Compared by identity: `data` is whatever a provider returned, and two logins may return equal values.
+@dataclass(eq=False)
 class CacheEntry(Generic[Auth]):
     data: Auth
     expires: float
@@ -263,15 +266,17 @@ class CachingAuthProvider(Generic[Auth]):
     def get(self, case: Case, context: AuthContext) -> Auth | None:
         __tracebackhide__ = True
         try:
-            return self._get_or_fetch(case, context)
+            cache_entry = self._get_or_fetch(case, context)
         except AuthenticationError:
             last = self._get_cache_entry(case, context)
             # The API may still accept the last credentials, e.g. after a test changed the login password.
             if last is None or context._reauth:
                 raise
-            return last.data
+            cache_entry = last
+        case._cached_credentials = (*case._cached_credentials, cache_entry)
+        return cache_entry.data
 
-    def _get_or_fetch(self, case: Case, context: AuthContext) -> Auth | None:
+    def _get_or_fetch(self, case: Case, context: AuthContext) -> CacheEntry[Auth]:
         __tracebackhide__ = True
         cache_entry = self._get_cache_entry(case, context)
         if cache_entry is None or self.timer() >= cache_entry.expires:
@@ -279,7 +284,7 @@ class CachingAuthProvider(Generic[Auth]):
                 cache_entry = self._get_cache_entry(case, context)
                 if not (cache_entry is None or self.timer() >= cache_entry.expires):
                     # Another thread updated the cache
-                    return cache_entry.data
+                    return cache_entry
                 # A dead credential fails every fetch; stop hammering the login endpoint once tripped.
                 key = self._fetch_key(case, context)
                 disabled_until = self._fetch_disabled_until.get(key)
@@ -312,9 +317,9 @@ class CachingAuthProvider(Generic[Auth]):
                         include_provider_context=True,
                     ) from exc
                 self._fetch_failures.pop(key, None)
-                self._set_cache_entry(data, case, context)
-                return data
-        return cache_entry.data
+                cache_entry = self._set_cache_entry(data, case, context)
+                context._fetched.add(cache_entry)
+        return cache_entry
 
     def _fetch_key(self, case: Case, context: AuthContext) -> str | int | None:
         return None
@@ -329,16 +334,13 @@ class CachingAuthProvider(Generic[Auth]):
     def _get_cache_entry(self, case: Case, context: AuthContext) -> CacheEntry[Auth] | None:
         return self.cache_entry
 
-    def _set_cache_entry(self, data: Auth, case: Case, context: AuthContext) -> None:
-        self.cache_entry = CacheEntry(data=data, expires=self.timer() + self.refresh_interval)
+    def _set_cache_entry(self, data: Auth, case: Case, context: AuthContext) -> CacheEntry[Auth]:
+        cache_entry = CacheEntry(data=data, expires=self.timer() + self.refresh_interval)
+        self.cache_entry = cache_entry
+        return cache_entry
 
     def set(self, case: Case, data: Auth, context: AuthContext) -> None:
         self.provider.set(case, data, context)
-
-    def invalidate(self) -> None:
-        # Expire without dropping, so a failed refetch can fall back to the last credentials.
-        if self.cache_entry is not None:
-            self.cache_entry.expires = -math.inf
 
 
 def _noop_key_function(case: Case, context: AuthContext) -> str:
@@ -355,18 +357,14 @@ class KeyedCachingAuthProvider(CachingAuthProvider[Auth]):
         key = self.cache_by_key(case, context)
         return self.cache_entries.get(key)
 
-    def _set_cache_entry(self, data: Auth, case: Case, context: AuthContext) -> None:
+    def _set_cache_entry(self, data: Auth, case: Case, context: AuthContext) -> CacheEntry[Auth]:
         key = self.cache_by_key(case, context)
-        self.cache_entries[key] = CacheEntry(data=data, expires=self.timer() + self.refresh_interval)
+        cache_entry = CacheEntry(data=data, expires=self.timer() + self.refresh_interval)
+        self.cache_entries[key] = cache_entry
+        return cache_entry
 
     def _fetch_key(self, case: Case, context: AuthContext) -> str | int | None:
         return self.cache_by_key(case, context)
-
-    def invalidate(self) -> None:
-        # Other workers may add entries during the loop; `list` copies the values in one atomic step.
-        for entry in list(self.cache_entries.values()):
-            if entry is not None:
-                entry.expires = -math.inf
 
 
 class _FilterChain(Protocol):
@@ -672,6 +670,7 @@ def _drop_generated_credentials(case: Case, generated: list[tuple[ParameterLocat
 def set_on_case(case: Case, context: AuthContext, auth_storage: AuthStorage | None) -> None:
     """Set authentication data on this case from the highest-priority auth source that is defined."""
     __tracebackhide__ = True
+    case._cached_credentials = ()
     # 1. Programmatic auth
     if auth_storage is not None:
         # Credentials re-applied later must come from the same source.
@@ -762,17 +761,6 @@ def _caching_providers_in(storage: AuthStorage) -> Iterator[CachingAuthProvider]
             yield provider
 
 
-def _iter_caching_providers(case: Case) -> Iterator[CachingAuthProvider]:
-    """Caching auth providers for this case: its own, config dynamic-token, schema-level and global ``@auth``."""
-    if case._auth_storage is not None:
-        yield from _caching_providers_in(case._auth_storage)
-    for provider in case.operation.schema.security_auth_providers():
-        if isinstance(provider, CachingAuthProvider):
-            yield provider
-    yield from _caching_providers_in(case.operation.schema.auth)
-    yield from _caching_providers_in(GLOBAL_AUTH_STORAGE)
-
-
 def apply_configured_auth(case: Case) -> None:
     """Set the credentials a run would send for `case`: auth providers, configured auth or the schema's security.
 
@@ -781,12 +769,20 @@ def apply_configured_auth(case: Case) -> None:
     set_on_case(case, AuthContext(operation=case.operation, app=case.operation.app), case._auth_storage)
 
 
-def refresh_auth(case: Case) -> None:
-    """Invalidate cached auth for `case` and re-apply it, so the next request sends a fresh token."""
-    # Concurrent callers share one refetch behind the provider's lock; invalidating only expires the cache.
-    for provider in _iter_caching_providers(case):
-        provider.invalidate()
-    set_on_case(case, AuthContext(operation=case.operation, app=case.operation.app, _reauth=True), case._auth_storage)
+def refresh_auth(case: Case, context: AuthContext | None = None) -> bool:
+    """Replace the cached credentials `case` was sent with; tell whether logins under `context` obtained all new ones.
+
+    The cache may already hold newer credentials, which another case obtained; those are used without a login.
+    """
+    if context is None:
+        context = AuthContext(operation=case.operation, app=case.operation.app, _reauth=True)
+    for cache_entry in case._cached_credentials:
+        # Each provider logs in at most once per context.
+        if cache_entry not in context._fetched:
+            # Expire without dropping, so a failed refetch can fall back to the last credentials.
+            cache_entry.expires = -math.inf
+    set_on_case(case, context, case._auth_storage)
+    return context._fetched.issuperset(case._cached_credentials)
 
 
 @dataclass(slots=True)
@@ -800,15 +796,16 @@ class ReauthState:
     # A re-login failed at least once (for reporting).
     broke: bool = False
     _consecutive_failures: int = 0
-    # Operations whose retry status survived a successful re-login, so the status is not about the token.
-    _token_independent: set[str] = field(default_factory=set)
+    # Operations, each with the user it was sent as, whose retry status survived a successful re-login, so the status
+    # is not about the token.
+    _token_independent: set[tuple[str, str | None]] = field(default_factory=set)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def should_retry(self, statuses: set[int], label: str) -> bool:
+    def should_retry(self, statuses: set[int], label: str, identity: str | None = None) -> bool:
         return (
             not self.retry_on_statuses.isdisjoint(statuses)
             and not self.disabled
-            and label not in self._token_independent
+            and (label, identity) not in self._token_independent
         )
 
     def note_refresh_failure(self) -> None:
@@ -818,13 +815,13 @@ class ReauthState:
             if self._consecutive_failures >= REAUTH_BREAKER_THRESHOLD:
                 self.disabled = True
 
-    def note_replay(self, statuses: set[int], label: str, *, succeeded: bool) -> None:
+    def note_replay(self, statuses: set[int], label: str, identity: str | None = None, *, succeeded: bool) -> None:
         with self._lock:
             self._consecutive_failures = 0
             if succeeded:
                 self.reauth_count += 1
             elif not self.retry_on_statuses.isdisjoint(statuses):
-                self._token_independent.add(label)
+                self._token_independent.add((label, identity))
 
 
 def _retry_on_statuses_in(storage: AuthStorage, schema: BaseSchema) -> set[int]:
@@ -861,32 +858,42 @@ def reauth_state_for(case: Case) -> ReauthState:
 
 
 def reauth_and_replay(case: Case, response: Response, state: ReauthState, recall: Callable[[], Response]) -> Response:
-    """Refresh auth and replay the request once via `recall` if `response` signals an expired token.
+    """Refresh auth and replay the request via `recall` if `response` signals an expired token.
 
-    Return the replay, or `response` when nothing was refreshed; negated-security cases keep their expected 401.
+    Newer cached credentials are tried first; if the API rejects them too, a login and one more replay follow.
+    Return the last replay, or `response` when nothing was refreshed; negated-security cases keep their expected 401.
     """
     schema = case.operation.schema
     # `retry_on` may name the HTTP status or the one the body reports, e.g. an unauthenticated GraphQL error in a 200
     if not (
         case._has_explicit_auth
-        and state.should_retry({response.status_code, schema.response_status_code(response)}, case.operation.label)
+        and state.should_retry(
+            {response.status_code, schema.response_status_code(response)}, case.operation.label, case.auth_identity
+        )
         and not schema.is_security_param_negated(case)
     ):
         return response
-    try:
-        refresh_auth(case)
-    except AuthenticationError:
-        state.note_refresh_failure()
-        return response
-    try:
-        replay = recall()
-    except Exception:
-        # Replay could not complete (e.g. transport error); keep the response we already have.
-        return response
-    status_code = schema.response_status_code(replay)
-    succeeded = schema.classify_status(status_code) is StatusClass.SUCCESS
-    state.note_replay({replay.status_code, status_code}, case.operation.label, succeeded=succeeded)
-    return replay
+    context = AuthContext(operation=case.operation, app=case.operation.app, _reauth=True)
+    while True:
+        try:
+            logged_in = refresh_auth(case, context)
+        except AuthenticationError:
+            state.note_refresh_failure()
+            return response
+        try:
+            response = recall()
+        except Exception:
+            # Replay could not complete (e.g. transport error); keep the response we already have.
+            return response
+        status_code = schema.response_status_code(response)
+        statuses = {response.status_code, status_code}
+        if logged_in:
+            succeeded = schema.classify_status(status_code) is StatusClass.SUCCESS
+            state.note_replay(statuses, case.operation.label, case.auth_identity, succeeded=succeeded)
+            return response
+        # Rejected credentials from the cache say nothing about the operation.
+        if not state.should_retry(statuses, case.operation.label, case.auth_identity):
+            return response
 
 
 def auth(

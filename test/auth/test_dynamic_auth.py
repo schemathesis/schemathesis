@@ -1080,6 +1080,139 @@ def test_refresh_auth_keeps_static_scheme(ctx):
     assert dict(case.headers) == {"X-API-Key": "static-key", "Authorization": "Bearer token-2"}
 
 
+BEARER_SCHEME = {"type": "http", "scheme": "bearer"}
+
+
+def _record_tokens(app, *, accepts):
+    sent = []
+
+    @app.route("/protected")
+    def protected():
+        value = request.headers.get("Authorization") or request.args.get("token") or request.cookies.get("token")
+        sent.append(int(value.removeprefix("Bearer ").removeprefix("token-")))
+        if accepts(sent):
+            return jsonify({"result": "ok"})
+        return jsonify({"error": "unauthorized"}), 401
+
+    return sent
+
+
+def _authenticated_cases(operation, count):
+    cases = [operation.Case() for _ in range(count)]
+    for case in cases:
+        set_on_case(case, AuthContext(operation=operation, app=operation.app), None)
+    return cases
+
+
+@pytest.mark.parametrize(
+    "scheme",
+    [
+        BEARER_SCHEME,
+        {"type": "apiKey", "in": "query", "name": "token"},
+        {"type": "apiKey", "in": "cookie", "name": "token"},
+    ],
+    ids=["header", "query", "cookie"],
+)
+def test_rejected_cases_share_one_relogin(ctx, scheme):
+    app = _protected_app(ctx, "BearerAuth", scheme)
+    sent = _record_tokens(app, accepts=lambda sent: sent[-1] != 1)
+    operation = _load_with_counted_tokens(app)["/protected"]["GET"]
+
+    for case in _authenticated_cases(operation, 3):
+        assert case.call_and_validate(checks=[not_a_server_error]).status_code == 200
+
+    assert sent == [1, 2, 1, 2, 1, 2]
+
+
+@pytest.mark.parametrize("cache_by_key", [None, lambda case, ctx: ctx.operation.label], ids=["unkeyed", "keyed"])
+def test_rejected_cases_share_one_relogin_of_custom_provider(ctx, cache_by_key):
+    app = _protected_app(ctx, "BearerAuth", BEARER_SCHEME)
+    sent = _record_tokens(app, accepts=lambda sent: sent[-1] != 1)
+    schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+    tokens = itertools.count(1)
+
+    @schema.auth(cache_by_key=cache_by_key).apply_to(path="/protected")
+    class TokenAuth:
+        def get(self, case, context):
+            return {"token": next(tokens)}
+
+        def set(self, case, data, context):
+            case.headers["Authorization"] = f"Bearer {data['token']}"
+
+    for case in _authenticated_cases(schema["/protected"]["GET"], 3):
+        assert case.call_and_validate(checks=[not_a_server_error]).status_code == 200
+
+    assert sent == [1, 2, 1, 2, 1, 2]
+
+
+# With single-use tokens the newer cached one is already spent, so only another login can recover the request.
+def test_relogin_after_newer_cached_token_is_rejected(ctx):
+    app = _protected_app(ctx, "BearerAuth", BEARER_SCHEME)
+    sent = _record_tokens(app, accepts=lambda sent: sent.count(sent[-1]) == 1)
+    operation = _load_with_counted_tokens(app)["/protected"]["GET"]
+    state = ReauthState(retry_on_statuses=frozenset({401}))
+
+    for case in _authenticated_cases(operation, 4):
+        assert reauth_and_replay(case, case.call(), state, case.call).status_code == 200
+
+    assert sent == [1, 1, 2, 1, 2, 3, 1, 3, 4]
+
+
+# A login revokes earlier tokens, so a needless one makes the other worker's replay fail.
+def test_relogin_keeps_token_another_worker_is_replaying_with(ctx):
+    app = _protected_app(ctx, "BearerAuth", BEARER_SCHEME)
+    sent = _record_tokens(app, accepts=lambda sent: sent[-1] == max(2, *sent))
+    operation = _load_with_counted_tokens(app)["/protected"]["GET"]
+    state = ReauthState(retry_on_statuses=frozenset({401}))
+    first, second = _authenticated_cases(operation, 2)
+
+    def replay_after_the_other_worker():
+        assert reauth_and_replay(second, second.call(), state, second.call).status_code == 200
+        return first.call()
+
+    assert reauth_and_replay(first, first.call(), state, replay_after_the_other_worker).status_code == 200
+    assert sent == [1, 1, 2, 2]
+
+
+def test_rejected_case_logs_in_once_per_scheme(ctx):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/bearer": {"get": {"security": [{"Bearer": []}]}},
+            "/both": {"get": {"security": [{"Bearer": [], "ApiKey": []}]}},
+        },
+        components={
+            "securitySchemes": {"Bearer": BEARER_SCHEME, "ApiKey": {"type": "apiKey", "in": "header", "name": "X-Key"}}
+        },
+    )
+    logins = {"Bearer": itertools.count(1), "ApiKey": itertools.count(1)}
+    sent = []
+
+    @app.route("/login/<scheme>", methods=["POST"])
+    def login(scheme):
+        return jsonify({"access_token": str(next(logins[scheme]))})
+
+    @app.route("/bearer")
+    def bearer():
+        return jsonify({}), 401 if request.headers["Authorization"] == "Bearer 1" else 200
+
+    @app.route("/both")
+    def both():
+        sent.append((request.headers["Authorization"], request.headers["X-Key"]))
+        return jsonify({}), 200 if sent[-1] == ("Bearer 3", "2") else 401
+
+    schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+    for scheme in logins:
+        schema.config.auth.dynamic.schemes[scheme] = DynamicTokenAuthConfig(
+            path=f"/login/{scheme}", extract_selector="/access_token"
+        )
+    cases = [case for path in ("/bearer", "/both") for case in _authenticated_cases(schema[path]["GET"], 1)]
+
+    for case in cases:
+        assert case.call_and_validate(checks=[not_a_server_error]).status_code == 200
+
+    assert sent == [("Bearer 1", "1"), ("Bearer 2", "2"), ("Bearer 3", "2")]
+
+
 # A single-use token 401s after first use; the hook re-authenticates and replays, recording the recovered 2xx.
 def test_reauth_recovers_expired_token(ctx, cli, app_runner, tmp_path, snapshot_cli, snapshot_html):
     app = _protected_app(
