@@ -262,7 +262,12 @@ def response_headers_conformance(ctx: CheckContext, response: Response, case: Ca
         if header.is_json:
             coerced = _parse_json_header_value(values[0])
         else:
-            coerced = _coerce_header_value(values[0], header.schema, explode=header.definition.get("explode", False))
+            coerced = _coerce_header_value(
+                values[0],
+                header.schema,
+                header.adapter.jsonschema_validator_cls,
+                explode=header.definition.get("explode", False),
+            )
         for exc in validator.iter_errors(coerced):
             errors.append(
                 JsonSchemaError.from_exception(
@@ -306,35 +311,92 @@ def _object_pairs_from_text(value: str, *, explode: bool, separator: str = ",") 
     return pairs
 
 
-def _coerce_header_value(value: str, schema: dict[str, Any], *, explode: bool = False) -> Any:
-    types = get_type(schema)
+def _coerce_header_value(
+    value: str,
+    schema: JsonSchema,
+    validator_cls: type[jsonschema_rs.Validator],
+    *,
+    explode: bool = False,
+    references: frozenset[str] = frozenset(),
+) -> object:
+    """Read header text as the first value `schema` accepts, or as the likeliest one when it accepts none."""
+    # Header text is already a string.
+    if isinstance(schema, dict) and schema.get("type") == "string":
+        return value
+    readings = _header_readings(value, schema, validator_cls, explode=explode, references=references)
+    validator = try_make_validator(schema, validator_cls) if len(readings) > 1 else None
+    if validator is None:
+        return readings[0]
+    return next((reading for reading in readings if validator.is_valid(reading)), readings[0])
 
+
+def _header_readings(
+    value: str,
+    schema: JsonSchema,
+    validator_cls: type[jsonschema_rs.Validator],
+    *,
+    explode: bool,
+    references: frozenset[str],
+) -> list[object]:
+    """Values the header text may stand for, the likeliest first; never empty."""
+    schema = as_object_schema(schema)
+    if "type" not in schema:
+        reference = schema.get("$ref")
+        if isinstance(reference, str):
+            # A recursive schema reads the same text again and again unless splitting makes it shorter.
+            if reference in references:
+                return [value]
+            return _header_readings(
+                value,
+                resolve_bundled_root(schema),
+                validator_cls,
+                explode=explode,
+                references=references | {reference},
+            )
+        branches = [branch for keyword in ("anyOf", "oneOf", "allOf") for branch in schema.get(keyword, [])]
+        if branches:
+            return [
+                reading
+                for branch in branches
+                for reading in _header_readings(
+                    value, schema_with_bundle(branch, schema), validator_cls, explode=explode, references=references
+                )
+            ]
+        # An untyped schema allows any type, but nothing tells how to read its header other than as text.
+        if "enum" not in schema and "const" not in schema:
+            return [value]
+    types = parameter_types(schema)
+    readings: list[object] = []
     # OpenAPI 3 headers use `simple` style: `k=v,k=v` when exploded, `k,v,k,v` otherwise.
     if "object" in types and "type" in schema:
         pairs = _object_pairs_from_text(value, explode=explode)
-        if pairs is None:
-            return value
-        properties = schema.get("properties") or {}
-        additional = schema.get("additionalProperties")
-        fallback = additional if isinstance(additional, dict) else {}
-        return {key: _coerce_header_value(item, properties.get(key, fallback)) for key, item in pairs}
-
-    # An untyped schema also allows arrays, but its header value is not a delimited list.
+        if pairs is not None:
+            properties = property_schemas(schema)
+            additional = schema_with_bundle(schema.get("additionalProperties", {}), schema)
+            readings.append(
+                {key: _coerce_header_value(item, properties.get(key, additional), validator_cls) for key, item in pairs}
+            )
     if "array" in types and "type" in schema:
         # Swagger 2.0 joins items with `collectionFormat` (default `csv`); each split item is coerced against `items`.
-        collection_format = schema.get("collectionFormat", "csv")
-        delimiter = COLLECTION_FORMAT_DELIMITERS.get(collection_format)
-        if delimiter is None:
-            return value
-        items_schema = schema.get("items") or {}
-        return [_coerce_header_value(item, items_schema) for item in value.split(delimiter)]
-    # Header text is already a valid string, so only non-string types need parsing.
+        delimiter = COLLECTION_FORMAT_DELIMITERS.get(schema.get("collectionFormat", "csv"))
+        if delimiter is not None:
+            items = schema_with_bundle(schema.get("items", {}), schema)
+            readings.append(
+                [
+                    _coerce_header_value(
+                        item, items, validator_cls, references=references if item == value else frozenset()
+                    )
+                    for item in value.split(delimiter)
+                ]
+            )
     if "string" in types:
-        return value
+        readings.append(value)
     if "null" in types and value.lower() == "null":
-        return None
+        readings.append(None)
     coerced = coerce_wire_string(value, types)
-    return value if coerced is None else coerced
+    if coerced is not None:
+        readings.append(coerced)
+    return readings or [value]
 
 
 @schemathesis.check

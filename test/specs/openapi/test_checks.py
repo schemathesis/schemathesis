@@ -7,6 +7,7 @@ import threading
 import pytest
 import yaml
 from flask import Flask, jsonify
+from jsonschema_rs import Draft4Validator
 
 import schemathesis
 from schemathesis import Case
@@ -8723,6 +8724,64 @@ RATE_LIMIT_ROWS = [
 ]
 
 
+INTEGER_ARRAY_HEADER = {"type": "array", "items": {"type": "integer"}}
+# The first text is valid for the schema, the second one is not.
+COMPOSED_HEADER_ROWS = [
+    ("nullable-integer", {**INTEGER_HEADER, "nullable": True}, "42", "150"),
+    ("nullable-null", {**INTEGER_HEADER, "nullable": True}, "null", "none"),
+    ("nullable-array", {**INTEGER_ARRAY_HEADER, "nullable": True}, "1,2", "1,x"),
+    ("nullable-object", {**EXTENT_SCHEMA, "nullable": True}, "start,1", "start,x"),
+    ("nullable-items", {"type": "array", "items": {"type": "integer", "nullable": True}}, "1,null", "1,x"),
+    ("all-of", {"allOf": [{"type": "integer"}, {"maximum": 100}]}, "42", "150"),
+    ("all-of-array", {"allOf": [INTEGER_ARRAY_HEADER]}, "1,2", "1,x"),
+    ("any-of", {"anyOf": [{"type": "integer"}, {"type": "boolean"}]}, "true", "abc"),
+    ("one-of-array", {"oneOf": [{"type": "integer"}, INTEGER_ARRAY_HEADER]}, "1,2", "1,x"),
+    ("one-of-string", {"oneOf": [{"type": "string", "minLength": 3}, {"type": "integer"}]}, "42", "ab"),
+    ("enum", {"enum": [1, 2]}, "1", "3"),
+    ("items-behind-ref", {"type": "array", "items": {"$ref": "#/components/schemas/Limit"}}, "1,2", "1,150"),
+    (
+        "property-behind-ref",
+        {"type": "object", "properties": {"limit": {"$ref": "#/components/schemas/Limit"}}},
+        "limit,42",
+        "limit,150",
+    ),
+    ("recursive", {"$ref": "#/components/schemas/Tree"}, "1,2", "1,x"),
+    ("untyped-pattern", {"pattern": "^v"}, "v1", "1"),
+]
+
+
+@pytest.mark.parametrize(
+    ("schema", "value", "is_valid"),
+    [
+        pytest.param(schema, value, is_valid, id=f"{case_id}-{'valid' if is_valid else 'invalid'}")
+        for case_id, schema, valid, invalid in COMPOSED_HEADER_ROWS
+        for value, is_valid in ((valid, True), (invalid, False))
+    ],
+)
+def test_header_conformance_composed_schema(ctx, response_factory, schema, value, is_valid):
+    operation = ctx.openapi.load_operation(
+        "GET /data",
+        {"responses": {"200": {"description": "OK", "headers": {"X-Limit": {"schema": schema}}}}},
+        components={
+            "schemas": {
+                "Limit": INTEGER_HEADER,
+                "Tree": {
+                    "anyOf": [
+                        {"type": "array", "items": {"$ref": "#/components/schemas/Tree"}},
+                        {"type": "integer"},
+                    ]
+                },
+            }
+        },
+    )
+    response = response_factory.core(headers={"X-Limit": [value]})
+    if is_valid:
+        assert response_headers_conformance(check_context(), response, operation.Case()) is None
+    else:
+        with pytest.raises(AssertionError, match="Response header does not conform to the schema"):
+            response_headers_conformance(check_context(), response, operation.Case())
+
+
 @pytest.mark.parametrize(
     ("version", "name", "definition", "value", "expected"),
     [
@@ -9112,7 +9171,7 @@ The following required headers are missing from the response:
     ],
 )
 def test_coerce_header_value(value, schema, explode, expected):
-    assert _coerce_header_value(value, schema, explode=explode) == expected
+    assert _coerce_header_value(value, schema, Draft4Validator, explode=explode) == expected
 
 
 def test_response_schema_conformance_reports_all_errors(ctx, response_factory):
