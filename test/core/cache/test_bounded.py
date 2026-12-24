@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from schemathesis.core.cache import MISSING, BoundedCache
 
@@ -38,6 +39,18 @@ def test_get_survives_concurrent_eviction():
         sys.setswitchinterval(original_interval)
 
     assert not errors, errors[0]
+
+
+def test_set_survives_concurrent_eviction():
+    # Workers share these caches; storing a key another worker is evicting must not raise.
+    cache = BoundedCache(maxsize=1)
+
+    def store(worker: int) -> None:
+        for i in range(20_000):
+            cache[worker, i] = i
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        list(executor.map(store, range(4)))
 
 
 def test_get_returns_default_for_absent_key():
