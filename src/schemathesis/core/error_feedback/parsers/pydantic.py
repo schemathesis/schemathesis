@@ -18,6 +18,7 @@ from schemathesis.core.error_feedback.store import (
     PatternPayload,
     TypeMismatchPayload,
 )
+from schemathesis.core.jsonschema.numeric import is_numeric_bound
 from schemathesis.core.parameters import ParameterLocation
 
 if TYPE_CHECKING:
@@ -132,7 +133,7 @@ def _numeric_bound(direction: BoundDirection, exclusive: bool, context_key: str)
         # Decimal fields put a `Decimal` in `ctx`; JSON Schema bounds take a float.
         if isinstance(bound, Decimal):
             bound = float(bound)
-        if not isinstance(bound, (int, float)) or isinstance(bound, bool):
+        if not is_numeric_bound(bound):
             return None, None
         return number_limit(bound, direction, exclusive=exclusive)
 

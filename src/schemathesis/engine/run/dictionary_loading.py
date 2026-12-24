@@ -12,6 +12,7 @@ from schemathesis.config._dictionaries import (
     EntryValue,
     OperationSource,
     ParameterDictionaryBinding,
+    is_entry_value,
     pair_groups,
     source_bindings,
 )
@@ -188,9 +189,7 @@ def _fetch(
     found = resolve_pointer_all(document, source.pointer)
     # Booleans, objects, arrays and nulls cannot fill a parameter.
     fetched: list[EntryValue] = (
-        []
-        if isinstance(found, Unresolvable)
-        else [value for value in found if isinstance(value, (str, int, float)) and not isinstance(value, bool)]
+        [] if isinstance(found, Unresolvable) else [value for value in found if is_entry_value(value)]
     )
     if not fetched and errors is not None:
         return f"`{source.operation}` returned errors: {errors}"

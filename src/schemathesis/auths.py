@@ -334,8 +334,11 @@ class CachingAuthProvider(Generic[Auth]):
     def _get_cache_entry(self, case: Case, context: AuthContext) -> CacheEntry[Auth] | None:
         return self.cache_entry
 
+    def new_cache_entry(self, data: Auth) -> CacheEntry[Auth]:
+        return CacheEntry(data=data, expires=self.timer() + self.refresh_interval)
+
     def _set_cache_entry(self, data: Auth, case: Case, context: AuthContext) -> CacheEntry[Auth]:
-        cache_entry = CacheEntry(data=data, expires=self.timer() + self.refresh_interval)
+        cache_entry = self.new_cache_entry(data)
         self.cache_entry = cache_entry
         return cache_entry
 
@@ -359,7 +362,7 @@ class KeyedCachingAuthProvider(CachingAuthProvider[Auth]):
 
     def _set_cache_entry(self, data: Auth, case: Case, context: AuthContext) -> CacheEntry[Auth]:
         key = self.cache_by_key(case, context)
-        cache_entry = CacheEntry(data=data, expires=self.timer() + self.refresh_interval)
+        cache_entry = self.new_cache_entry(data)
         self.cache_entries[key] = cache_entry
         return cache_entry
 

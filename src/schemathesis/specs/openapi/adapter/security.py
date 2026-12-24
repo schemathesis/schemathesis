@@ -128,11 +128,11 @@ class OpenApiSecurity:
         self, scheme: str, config: DynamicTokenAuthConfig, sign_up: SignUpRequest, token: str
     ) -> None:
         """Log in to `scheme` through `config`, starting from the `token` the sign-up already obtained."""
-        from schemathesis.auths import CacheEntry, CachingAuthProvider
+        from schemathesis.auths import CachingAuthProvider
 
         provider = build_auth_provider(config, self.security_definitions[scheme], sign_up=sign_up)
         assert isinstance(provider, CachingAuthProvider)
-        provider.cache_entry = CacheEntry(data=token, expires=provider.timer() + provider.refresh_interval)
+        provider.cache_entry = provider.new_cache_entry(token)
         self._auth_provider_cache[scheme] = provider
 
     def is_security_param_negated(self, case: Case) -> bool:

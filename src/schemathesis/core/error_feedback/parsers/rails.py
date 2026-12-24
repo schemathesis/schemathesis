@@ -8,6 +8,7 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
+    match_message,
     numeric_bound,
     observe,
     size_bound,
@@ -174,11 +175,7 @@ def _classify_message(message: str) -> ClassificationResult | None:
     """`(kind, payload)` for `message`, or `None` when no JSON Schema constraint maps to it."""
     if message in _LITERAL_MESSAGES:
         return _LITERAL_MESSAGES[message]
-    for pattern, handler in _REGEX_PATTERNS:
-        match = pattern.match(message)
-        if match is not None:
-            return handler(match)
-    return None
+    return match_message(_REGEX_PATTERNS, message)
 
 
 def _has_rails_vocabulary(messages: Iterator[str]) -> bool:

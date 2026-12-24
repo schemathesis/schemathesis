@@ -9,6 +9,7 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     enum_from_values,
+    match_message,
     numeric_bound,
     observe_at,
     size_bound,
@@ -94,11 +95,7 @@ def _error_text(body: object) -> str | None:
 
 
 def _classify(reason: str) -> ClassificationResult | None:
-    for pattern, handler in _REASONS:
-        match = pattern.match(reason)
-        if match is not None:
-            return handler(match)
-    return None
+    return match_message(_REASONS, reason)
 
 
 @PARSERS.register

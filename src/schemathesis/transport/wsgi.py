@@ -26,7 +26,7 @@ from schemathesis.transport.prepare import (
     prepare_headers,
     prepare_path,
     prepare_url,
-    replaces_body,
+    serialize_body,
     serialize_cookies,
 )
 from schemathesis.transport.requests import (
@@ -99,13 +99,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         if not isinstance(case.body, NotSet) and media_type is not None:
             media_type, serializer = self._resolve_serializer(media_type)
 
-        extra: dict[str, Any]
-        # A body the caller passes replaces the generated one, which then goes unserialized.
-        if serializer is not None and not replaces_body(kwargs):
-            context = SerializationContext(case=case)
-            extra = serializer(context, case.operation.schema.prepare_request_body(case))
-        else:
-            extra = {}
+        extra = serialize_body(case, serializer, kwargs)
 
         # A raw multipart payload has no boundary, so declaring it multipart would make it unparsable.
         if media_type and not isinstance(case.body, NotSet) and not _is_raw_multipart(media_type, extra.get("data")):

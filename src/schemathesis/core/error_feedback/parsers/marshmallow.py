@@ -9,12 +9,14 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
     location_for_parameter,
+    match_message,
     number_limit,
     numeric_bound,
     observe_at,
     parse_number,
     size_bound,
     size_bound_exact,
+    size_range_from_match,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
@@ -23,7 +25,6 @@ from schemathesis.core.error_feedback.store import (
     Observation,
     ObservationKind,
     ParameterPath,
-    SizeBoundPayload,
     TypeMismatchPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
@@ -105,12 +106,7 @@ def _classify(message: str) -> tuple[ClassificationResult, ...]:
         return (literal,)
     range_match = _LENGTH_RANGE.match(message)
     if range_match is not None:
-        return (
-            (
-                ObservationKind.SIZE_BOUND,
-                SizeBoundPayload(min=int(range_match.group(1)), max=int(range_match.group(2))),
-            ),
-        )
+        return (size_range_from_match(range_match),)
     range_pair = _RANGE_BETWEEN.match(message)
     if range_pair is not None:
         return (
@@ -125,10 +121,9 @@ def _classify(message: str) -> tuple[ClassificationResult, ...]:
                 exclusive=range_pair.group("max_inc") is None,
             ),
         )
-    for pattern, handler in _REGEX_HANDLERS:
-        match = pattern.match(message)
-        if match is not None:
-            return (handler(match),)
+    classification = match_message(_REGEX_HANDLERS, message)
+    if classification is not None:
+        return (classification,)
     oneof_match = _ONEOF.match(message)
     if oneof_match is not None:
         values = tuple(part.strip() for part in oneof_match.group("choices").split(","))

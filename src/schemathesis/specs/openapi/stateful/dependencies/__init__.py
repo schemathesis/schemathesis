@@ -201,7 +201,7 @@ def analyze(schema: OpenApiSchema) -> DependencyGraph:
                 continue
             # A list filter selects by a field of the items it lists; `?page=` and `?limit=` select by none.
             if location == ParameterLocation.QUERY and not any(
-                name in (output.resource.fields if output.response_fields is None else output.response_fields)
+                name in output.declared_fields
                 for output in _main_outputs(node)
                 if output.cardinality == Cardinality.MANY
             ):

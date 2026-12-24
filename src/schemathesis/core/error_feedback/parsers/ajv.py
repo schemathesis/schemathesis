@@ -11,6 +11,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     RegexHandler,
     enum_from_values,
     location_for_method,
+    match_message,
     named_format,
     number_limit,
     numeric_bound,
@@ -29,6 +30,7 @@ from schemathesis.core.error_feedback.store import (
     PatternPayload,
     TypeMismatchPayload,
 )
+from schemathesis.core.jsonschema.numeric import is_numeric_bound
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import as_index_or_key, decode_pointer
 
@@ -82,7 +84,7 @@ def _params(error: dict) -> dict:
 def _bound_handler(direction: BoundDirection, exclusive: bool) -> DictHandler:
     def handler(error: dict) -> tuple[ClassificationResult, ...]:
         limit = _params(error).get("limit")
-        if not isinstance(limit, (int, float)) or isinstance(limit, bool):
+        if not is_numeric_bound(limit):
             return ()
         return (number_limit(limit, direction, exclusive=exclusive),)
 
@@ -216,11 +218,8 @@ _FASTIFY_PHRASE_HANDLERS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
 
 
 def _classify_fastify_phrase(phrase: str) -> tuple[ClassificationResult, ...]:
-    for pattern, handler in _FASTIFY_PHRASE_HANDLERS:
-        match = pattern.match(phrase)
-        if match is not None:
-            return (handler(match),)
-    return ()
+    classification = match_message(_FASTIFY_PHRASE_HANDLERS, phrase)
+    return () if classification is None else (classification,)
 
 
 def _split_fastify_clauses(message: str) -> list[tuple[ParameterLocation, ParameterPath, str]]:

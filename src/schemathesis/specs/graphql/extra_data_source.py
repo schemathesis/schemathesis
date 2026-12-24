@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 DEFAULT_MAX_PER_KEY: Final = 32
 
 
-def _parse_response_data(body: bytes) -> dict[str, Any] | None:
+def parse_response_data(body: bytes) -> dict[str, Any] | None:
     """Return `data` from a successful GraphQL response, or None if missing/errored."""
     try:
         payload = json.loads(body)
@@ -96,7 +96,7 @@ class GraphQLResourcePool:
         operation_node = _operation_node(case)
         if operation_node is None:
             return
-        data = _parse_response_data(body)
+        data = parse_response_data(body)
         if data is None:
             return
         self.capture(operation_node=operation_node, response_data=data)

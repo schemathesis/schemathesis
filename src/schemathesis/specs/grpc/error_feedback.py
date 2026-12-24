@@ -10,6 +10,7 @@ from google.protobuf import message
 from google.rpc import error_details_pb2, status_pb2  # type: ignore[import-untyped]
 
 from schemathesis.core.error_feedback import Observation, ObservationKind
+from schemathesis.core.jsonschema import require_property
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import deepclone
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
@@ -75,9 +76,7 @@ def require_fields(schema: JsonSchemaObject, descriptor: Descriptor, observation
             properties[name] = required_schema
             oneof = field.containing_oneof
             if oneof is None:
-                required = cast("list[str]", target.setdefault("required", []))
-                if name not in required:
-                    required.append(name)
+                require_property(target, name)
             else:
                 key = (observation.parameter_path[:depth], oneof.full_name)
                 if key not in oneofs:

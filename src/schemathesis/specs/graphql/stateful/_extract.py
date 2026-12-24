@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import json
 from collections.abc import Iterator
 
 from schemathesis.core.transforms import encode_pointer
+from schemathesis.specs.graphql.extra_data_source import parse_response_data
 
 
 def iter_handle_values(
@@ -14,14 +14,8 @@ def iter_handle_values(
     Lists at any step are flattened, so `path=("edges", "node")` reads Relay connections. Yields nothing for a
     malformed body, errors or a missing path.
     """
-    try:
-        payload = json.loads(response_body)
-    except (ValueError, TypeError):
-        return
-    if not isinstance(payload, dict) or payload.get("errors"):
-        return
-    data = payload.get("data")
-    if not isinstance(data, dict):
+    data = parse_response_data(response_body)
+    if data is None:
         return
     for pointer, record in _records(data.get(field_name), path, f"/data/{encode_pointer(field_name)}"):
         for handle_field in handle_fields:

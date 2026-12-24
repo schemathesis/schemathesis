@@ -24,6 +24,7 @@ from schemathesis.core.parameters import DelimitedValue, ParameterLocation
 from schemathesis.core.transforms import TEMPLATE_PLACEHOLDER, to_wire_string, to_wire_text
 from schemathesis.core.transport import USER_AGENT
 from schemathesis.generation.meta import CoveragePhaseData, CoverageScenario, FuzzingPhaseData, StatefulPhaseData
+from schemathesis.transport import SerializationContext, Serializer
 from schemathesis.transport.serialization import COOKIE_SAFE_CHARACTERS, encode_cookie_text
 
 if TYPE_CHECKING:
@@ -40,6 +41,17 @@ BODY_KWARGS = ("json", "data", "content", "files")
 def replaces_body(kwargs: Mapping[str, Any]) -> bool:
     """Whether the caller passes its own request body, so the generated one is not sent."""
     return any(key in kwargs for key in BODY_KWARGS)
+
+
+def serialize_body(case: Case, serializer: Serializer | None, kwargs: Mapping[str, Any]) -> dict[str, Any]:
+    """Transport arguments for the generated body.
+
+    A body the caller passes replaces it, so it is not serialized: transports pick one of `data` and `json` when given
+    both, which can drop the caller's body.
+    """
+    if serializer is None or replaces_body(kwargs):
+        return {}
+    return serializer(SerializationContext(case=case), case.operation.schema.prepare_request_body(case))
 
 
 @lru_cache

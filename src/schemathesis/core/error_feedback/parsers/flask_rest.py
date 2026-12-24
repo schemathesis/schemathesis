@@ -7,6 +7,7 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
+    match_message,
     numeric_bound,
     observe,
     size_bound,
@@ -47,7 +48,7 @@ _JSONSCHEMA_ENUM_RS = re.compile(rf"^{_QUOTE}[^'\"]*{_QUOTE} is not one of (?P<c
 _RS_ENUM_TRUNCATED = re.compile(r"\bor \d+ other candidates?$")
 
 _NUMBER = r"-?\d+(?:\.\d+)?"
-_NUMERIC_HANDLERS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
+_BOUND_HANDLERS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     (
         re.compile(rf"^.+ is less than the minimum of ({_NUMBER})$"),
         numeric_bound(direction=BoundDirection.MIN, exclusive=False),
@@ -64,10 +65,7 @@ _NUMERIC_HANDLERS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
         re.compile(rf"^.+ is greater than or equal to the maximum of ({_NUMBER})$"),
         numeric_bound(direction=BoundDirection.MAX, exclusive=True),
     ),
-)
-
-# rs-only size messages; py's bare "is too short"/"is too long" include no threshold.
-_SIZE_HANDLERS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
+    # rs-only size messages; py's bare "is too short"/"is too long" include no threshold.
     (
         re.compile(rf"^{_QUOTE}[^'\"]*{_QUOTE} is shorter than (\d+) characters?$"),
         size_bound(direction=BoundDirection.MIN),
@@ -127,14 +125,9 @@ def _classify(message: str) -> ClassificationResult | None:
     format_match = _JSONSCHEMA_FORMAT.match(message)
     if format_match is not None:
         return ObservationKind.FORMAT, FormatPayload(name=format_match.group("format"))
-    for pattern, handler in _NUMERIC_HANDLERS:
-        match = pattern.match(message)
-        if match is not None:
-            return handler(match)
-    for pattern, handler in _SIZE_HANDLERS:
-        match = pattern.match(message)
-        if match is not None:
-            return handler(match)
+    classification = match_message(_BOUND_HANDLERS, message)
+    if classification is not None:
+        return classification
     enum_py = _JSONSCHEMA_ENUM_PY.match(message)
     if enum_py is not None:
         values = _parse_py_enum_choices(enum_py.group("choices"))

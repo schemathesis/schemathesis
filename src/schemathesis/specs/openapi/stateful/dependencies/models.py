@@ -256,11 +256,7 @@ class DependencyGraph:
                                     )
                         else:
                             if input_slot.item_fields is not None:
-                                source_fields = (
-                                    output_slot.resource.fields
-                                    if output_slot.response_fields is None
-                                    else output_slot.response_fields
-                                )
+                                source_fields = output_slot.declared_fields
                                 # An item taking no object, or sharing no field with the resource, is something else.
                                 if not input_slot.item_fields or (
                                     source_fields and input_slot.item_fields.isdisjoint(source_fields)

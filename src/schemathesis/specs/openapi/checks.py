@@ -426,11 +426,7 @@ def _declared_parameters_are_valid(case: Case, location: ParameterLocation) -> b
         return False
     validator_cls = case.operation.schema.adapter.jsonschema_validator_cls
     try:
-        declared = {
-            name: _boolean_from_wire_text(item, properties.get(name, {}), validator_cls)
-            for name, item in value.items()
-            if name in container
-        }
+        declared = _declared_values(value, container, properties, validator_cls)
         return make_validator(schema, validator_cls).is_valid(declared)
     except Exception:
         # Schema the validator cannot read (e.g. a pattern valid in Python but not ECMA 262).
@@ -2032,11 +2028,7 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
                 continue
 
             try:
-                value_without_additional_properties = {
-                    k: _boolean_from_wire_text(v, properties.get(k, {}), validator_cls)
-                    for k, v in value.items()
-                    if k in container
-                }
+                value_without_additional_properties = _declared_values(value, container, properties, validator_cls)
                 if isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)):
                     # Generated nulls are sent as the text `null`, but in a mutated parameter it may be a negated string.
                     mutated = {
@@ -2223,6 +2215,20 @@ def _boolean_from_wire_text(value: object, schema: JsonSchema, validator_cls: ty
     ):
         return string_to_boolean(value)
     return value
+
+
+def _declared_values(
+    value: Mapping[str, Any],
+    container: OpenApiParameterSet,
+    properties: Mapping[str, JsonSchema],
+    validator_cls: type[jsonschema_rs.Validator],
+) -> dict[str, object]:
+    """Values of the parameters `container` declares, with booleans read back from their text."""
+    return {
+        name: _boolean_from_wire_text(item, properties.get(name, {}), validator_cls)
+        for name, item in value.items()
+        if name in container
+    }
 
 
 def _has_serialization_sensitive_types(properties: Mapping[str, JsonSchema], container: OpenApiParameterSet) -> bool:

@@ -12,7 +12,7 @@ from hypothesis import strategies as st
 from hypothesis.strategies._internal.featureflags import FeatureFlags, FeatureStrategy
 
 from schemathesis.core.error_feedback.store import ParameterPath
-from schemathesis.core.jsonschema import ALL_KEYWORDS, BUNDLE_STORAGE_KEY, bundled_name, get_type
+from schemathesis.core.jsonschema import ALL_KEYWORDS, BUNDLE_STORAGE_KEY, bundled_name, get_type, require_property
 from schemathesis.core.jsonschema.bundler import REFERENCE_TO_BUNDLE_PREFIX, definition_location
 from schemathesis.core.jsonschema.types import JsonSchemaObject, JsonValue
 from schemathesis.core.media_types import is_form_urlencoded, is_xml
@@ -202,9 +202,7 @@ def _propagate_required_path(path: tuple[PathStep, ...]) -> None:
         match step.keyword:
             case "properties":
                 assert isinstance(selector, str)
-                required = parent.setdefault("required", [])
-                if selector not in required:
-                    required.append(selector)
+                require_property(parent, selector)
             case "items":
                 assert selector is None or isinstance(selector, int)
                 min_required = 1 if selector is None else selector + 1
@@ -226,9 +224,7 @@ def _propagate_required_path(path: tuple[PathStep, ...]) -> None:
                     continue
                 synthesized = _synthesize_property_name(parent)
                 parent.setdefault("properties", {})[synthesized] = additional
-                required = parent.setdefault("required", [])
-                if synthesized not in required:
-                    required.append(synthesized)
+                require_property(parent, synthesized)
             case "patternProperties":
                 assert isinstance(selector, str)
                 pattern_map = parent.get("patternProperties")
@@ -238,9 +234,7 @@ def _propagate_required_path(path: tuple[PathStep, ...]) -> None:
                 if synthesized_pattern is None:
                     continue
                 parent.setdefault("properties", {})[synthesized_pattern] = pattern_map[selector]
-                required = parent.setdefault("required", [])
-                if synthesized_pattern not in required:
-                    required.append(synthesized_pattern)
+                require_property(parent, synthesized_pattern)
 
 
 def _disjoint_descriptor_pool(
