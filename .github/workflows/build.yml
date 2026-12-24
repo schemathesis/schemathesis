@@ -137,9 +137,9 @@ jobs:
 
       - run: uvx --with="tox" --with="tox-gh-actions" --with="tox-uv" tox
 
-      # 3.12 and 3.13 run without coverage (see tox.ini).
+      # 3.11, 3.12 and 3.13 run without coverage (see tox.ini).
       - name: Upload coverage to Codecov
-        if: ${{ matrix.python != '3.12' && matrix.python != '3.13' }}
+        if: ${{ matrix.python != '3.11' && matrix.python != '3.12' && matrix.python != '3.13' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: coverage.xml

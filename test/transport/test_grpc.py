@@ -359,6 +359,16 @@ def test_closed_tls_connection_hints_at_a_client_certificate(ctx, closed):
     assert grpc_transport.connection_configuration_hint(address, True, details) == grpc_transport.MTLS_EXPECTED
 
 
+# HTTP/1 servers may respond with an error page that has no status line, so gRPC cannot name their protocol.
+def test_non_grpc_response_gives_a_protocol_hint(ctx):
+    address = ctx.openapi.apps.success().base_url.removeprefix("http://")
+    details = (
+        f"failed to connect to all addresses; last error: UNAVAILABLE: ipv4:{address}: "
+        "Failed parsing HTTP/2 (Expected SETTINGS frame as the first frame, got frame type 79)"
+    )
+    assert grpc_transport.connection_configuration_hint(address, False, details) == grpc_transport.GRPC_EXPECTED
+
+
 def test_http1_server_keeps_grpc_details_and_gives_a_protocol_hint(ctx, tmp_path):
     api = ctx.openapi.apps.success()
     schema = load_descriptor_set(
