@@ -265,7 +265,7 @@ def deserialize_recorder(data: dict) -> tuple[ScenarioRecorder, float]:
                     weaknesses=tuple((pair[0], pair[1]) for pair in failure_data.get("weaknesses", ())),
                 )
                 failure_info: CheckFailureInfo | None = CheckFailureInfo(
-                    code_sample=info["code_sample"],
+                    _code_sample=info["code_sample"],
                     failure=failure,
                 )
             else:

@@ -101,6 +101,8 @@ def _run(
                 if item.recorder.shrinks_failures:
                     failing_case_ids.reverse()
                 for failing_case_id in failing_case_ids:
+                    if writer.has_written_all(recorder=item.recorder, failing_case_id=failing_case_id):
+                        continue
                     for crash in build_crashes_from_recorder(
                         recorder=item.recorder,
                         failing_case_id=failing_case_id,
