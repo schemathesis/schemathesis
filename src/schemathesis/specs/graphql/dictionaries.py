@@ -88,8 +88,8 @@ def resolve_bindings(operation: APIOperation, generation: GenerationConfig) -> O
     # bindings, naming both the type and the field beats a `*` in either position.
     config = operation.schema.config
     suggestions = operation.schema.suggestions
-    dictionaries = {**suggestions.dictionaries, **config.dictionaries}
-    if not dictionaries:
+    dictionaries = config.dictionaries
+    if not dictionaries and not suggestions.dictionaries:
         return _NO_BINDINGS
     operation_config = config.operations.get_for_operation(operation)
     ranked: list[tuple[tuple[int, int], _ArgumentBinding]] = []
@@ -108,7 +108,7 @@ def resolve_bindings(operation: APIOperation, generation: GenerationConfig) -> O
                     (scope, named),
                     _ArgumentBinding(
                         path=path,
-                        dictionary=dictionaries[binding.dictionary],
+                        dictionary=dictionaries.get(binding.dictionary) or suggestions.dictionaries[binding.dictionary],
                         probability=binding.probability,
                     ),
                 )

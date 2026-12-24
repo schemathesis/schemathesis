@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import random
 import re
+import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import graphql
 import pytest
@@ -12,6 +14,7 @@ from schemathesis.generation.dictionaries import DictionaryDraw
 from schemathesis.generation.feedback import FeedbackSources
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.meta import TestPhase
+from schemathesis.hooks import HookContext
 from schemathesis.python._constants.pool import ConstantEntry, ConstantsPool, Origin
 from schemathesis.specs.graphql.dictionaries import resolve_bindings, substitute_dictionaries
 from schemathesis.specs.graphql.schemas import graphql_cases
@@ -540,3 +543,24 @@ def test_values_suggested_after_generation_started_fill_arguments(ctx):
     before = collect_bodies(operation, max_examples=5, containing='title: "Dune"')
     always_suggest(operation, {"const": "Dune"}, parameter="Query.bookByTitle.title")
     assert not before and collect_bodies(operation, max_examples=5, containing='title: "Dune"')
+
+
+# An early first case and a short switch interval let reads overlap with suggestions on regular Python builds too.
+def test_values_suggested_while_another_worker_generates_cases(ctx):
+    operation = load(ctx, {})["Query"]["bookByTitle"]
+
+    def suggest():
+        for index in range(5_000):
+            HookContext(operation=operation).suggest({"const": "Dune"}, parameter=f"Query.bookByTitle.argument{index}")
+
+    generate_many(operation.as_strategy(), 1)
+    switch_interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            suggestions = executor.submit(suggest)
+            while not suggestions.done():
+                generate_many(operation.as_strategy(), 1)
+    finally:
+        sys.setswitchinterval(switch_interval)
+    suggestions.result()

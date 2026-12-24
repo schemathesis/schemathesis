@@ -112,6 +112,7 @@
 - Known failures reported as new in `st fuzz` when the baseline is set under `[[project]]`.
 - Unreported failures and test cases in `st fuzz` when a scenario ends early.
 - `max-time` under `[project.fuzz]` ignored by `st fuzz`.
+- Sporadic runtime error in `st fuzz` with multiple workers when hooks call `context.suggest`.
 - `warnings` under `[[project]]` ignored by `st fuzz`.
 
 #### CLI and configuration

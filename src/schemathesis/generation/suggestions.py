@@ -59,12 +59,18 @@ class Suggestions:
                 entries.append(EntrySchema(jsonschema_rs.canonical.json.to_string(schema)))
         name = f"{source}:{operation}:{parameter}"
         with self._lock:
-            self._parameters.setdefault(operation, {})[parameter] = ParameterDictionaryBinding(name, probability)
-            self._extend(name, source, operation, entries)
+            # Workers read without the lock: a binding appears after its dictionary and in a new mapping, as others may
+            # be iterating the old one. The generation changes last, so strategies rebuilt for it use the new values.
+            is_extended = self._extend(name, source, entries)
+            self._parameters[operation] = {
+                **self._parameters.get(operation, {}),
+                parameter: ParameterDictionaryBinding(name, probability),
+            }
+            if is_extended:
+                self._generations[operation] = self._generations.get(operation, 0) + 1
 
-    def _extend(
-        self, name: str, source: str, operation: str | None, values: Iterable[EntryValue | EntrySchema]
-    ) -> None:
+    def _extend(self, name: str, source: str, values: Iterable[EntryValue | EntrySchema]) -> bool:
+        """Add the values the dictionary does not have yet; tells whether there were any."""
         definition = self.dictionaries.get(name)
         if definition is None:
             definition = self.dictionaries[name] = DictionaryDefinition(
@@ -78,7 +84,7 @@ class Suggestions:
                 DictionaryEntry(value, start + index) for index, value in enumerate(new)
             )
             definition.entries = entries[-MAX_VALUES:]
-            self._generations[operation] = self._generations.get(operation, 0) + 1
+        return bool(new)
 
     def generation(self, operation: str) -> int:
         """Changes with every new value the operation can draw, so its strategies are rebuilt."""
