@@ -261,6 +261,7 @@ def test_certificates(cli, app_runner, tmp_path):
         f"https://127.0.0.1:{server.port}/openapi.json",
         f"--request-cert={server.cert_path}",
         f"--tls-verify={server.ca_path}",
+        config={"request-cert": "other.pem", "request-cert-key": "other.key"},
     )
     assert presented["/openapi.json"] == presented["/api/success"] == {server.cert_der}
 

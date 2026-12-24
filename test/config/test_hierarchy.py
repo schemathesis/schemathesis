@@ -305,6 +305,23 @@ def test_request_cert_for_operation(operation, project_settings, operation_setti
     assert project.request_cert_for(operation=operation) == expected
 
 
+@pytest.mark.parametrize(
+    ("cli_key", "expected"),
+    [(None, "named.pem"), ("cli.key", ("named.pem", "cli.key"))],
+    ids=["bundled-key", "command-line-key"],
+)
+def test_named_project_certificate_ignores_global_key(cli_key, expected):
+    config = SchemathesisConfig.from_dict(
+        {
+            "request-cert": "global.pem",
+            "request-cert-key": "global.key",
+            "project": [{"title": "Test", "request-cert": "named.pem"}],
+        }
+    )
+    config.projects.override.update(request_cert_key=cli_key)
+    assert config.projects.get({"info": {"title": "Test"}}).request_cert_for() == expected
+
+
 def test_warnings_disabled_for_operation(operation):
     project = SchemathesisConfig.from_dict(
         {"operations": [{"include-name": LABEL, "warnings": False}]}
