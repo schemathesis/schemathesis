@@ -1052,6 +1052,155 @@ def _validate_call_with_session_auth(case, auth):
     case.validate_response(case.call(session=_session_with_auth(auth)), checks=[ignored_auth])
 
 
+def _cookie_login_app(ctx, sent, *, enforces_auth):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/me": {
+                "get": {
+                    "security": [{"login": []}],
+                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
+                }
+            }
+        },
+        components={"securitySchemes": {"login": {"type": "apiKey", "in": "cookie", "name": "sid"}}},
+    )
+
+    @app.route("/me")
+    def me():
+        sent.append(request.cookies.get("sid"))
+        return jsonify({}), 401 if enforces_auth and sent[-1] != "valid" else 200
+
+    return app
+
+
+def _network_session(ctx, app):
+    return ctx.openapi.load_app_schema(app), requests.Session()
+
+
+def _wsgi_session(ctx, app):
+    return schemathesis.openapi.from_wsgi("/openapi.json", app), requests.Session()
+
+
+def _flask_client(ctx, app):
+    return schemathesis.openapi.from_wsgi("/openapi.json", app), app.test_client()
+
+
+def _login(client):
+    if isinstance(client, requests.Session):
+        client.cookies.set("sid", "valid")
+    else:
+        client.set_cookie("sid", "valid")
+
+
+IGNORED_AUTH_MESSAGE = "API accepts requests without authentication\n\nExpected 401 or 403, got `200 OK` for `GET /me`"
+
+
+@pytest.mark.parametrize(
+    ("enforces_auth", "expected", "expected_sent"),
+    [
+        (True, [], ["valid", None, "SCHEMATHESIS-INVALID-VALUE"]),
+        (False, [IGNORED_AUTH_MESSAGE], ["valid", None]),
+    ],
+    ids=["enforced", "ignored"],
+)
+@pytest.mark.parametrize(
+    "validate",
+    [
+        lambda case, client: case.call_and_validate(session=client, checks=[ignored_auth]),
+        lambda case, client: case.validate_response(case.call(session=client), checks=[ignored_auth]),
+    ],
+    ids=["call-and-validate", "validate-response"],
+)
+@pytest.mark.parametrize(
+    "connect", [_network_session, _wsgi_session, _flask_client], ids=["network-session", "wsgi-session", "flask-client"]
+)
+def test_login_cookie_kept_in_client(ctx, connect, validate, enforces_auth, expected, expected_sent):
+    sent = []
+    schema, client = connect(ctx, _cookie_login_app(ctx, sent, enforces_auth=enforces_auth))
+    _login(client)
+    failures = []
+
+    try:
+        validate(schema["/me"]["GET"].Case(), client)
+    except FailureGroup as exc:
+        failures.extend(str(failure) for failure in exc.exceptions)
+
+    assert (failures, sent) == (expected, expected_sent)
+
+
+@pytest.mark.hypothesis_nested
+@pytest.mark.parametrize(("location", "name"), [("cookie", "sid"), ("header", "X-Key")], ids=["cookie", "header"])
+def test_session_credentials_replace_generated_ones_in_wsgi_app(ctx, location, name):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/me": {
+                "get": {
+                    "security": [{"login": []}],
+                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
+                }
+            }
+        },
+        components={"securitySchemes": {"login": {"type": "apiKey", "in": location, "name": name}}},
+    )
+
+    @app.route("/me")
+    def me():
+        sent = request.cookies if location == "cookie" else request.headers
+        return jsonify({}), 200 if sent.get(name) == "valid" else 401
+
+    schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+    session = requests.Session()
+    (session.cookies if location == "cookie" else session.headers)[name] = "valid"
+    statuses = set()
+
+    @run_given(case=schema["/me"]["GET"].as_strategy(), max_examples=3)
+    def test(case):
+        assert name in (case.cookies if location == "cookie" else case.headers)
+        statuses.add(case.call_and_validate(session=session, checks=[ignored_auth]).status_code)
+
+    assert statuses == {200}
+
+
+@pytest.mark.parametrize(("location", "argument"), [("cookie", "cookies"), ("header", "headers"), ("query", "params")])
+def test_credentials_passed_to_wsgi_call(ctx, location, argument):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/me": {
+                "get": {
+                    "security": [{"login": []}],
+                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
+                }
+            }
+        },
+        components={"securitySchemes": {"login": {"type": "apiKey", "in": location, "name": "X-Key"}}},
+    )
+
+    @app.route("/me")
+    def me():
+        sent = {"cookie": request.cookies, "header": request.headers, "query": request.args}[location]
+        return jsonify({}), 200 if sent.get("X-Key") == "valid" else 401
+
+    case = schemathesis.openapi.from_wsgi("/openapi.json", app)["/me"]["GET"].Case()
+    response = case.call(**{argument: {"X-Key": "valid"}})
+
+    assert response.status_code == 200
+    case.validate_response(response, checks=[ignored_auth])
+
+
+@pytest.mark.hypothesis_nested
+def test_generated_cookie_sent_over_login_cookie(ctx):
+    schema, session = _network_session(ctx, _cookie_login_app(ctx, [], enforces_auth=False))
+    _login(session)
+
+    @run_given(case=schema["/me"]["GET"].as_strategy(), max_examples=1)
+    def test(case):
+        with pytest.raises(FailureGroup) as exc:
+            case.call_and_validate(session=session, checks=[ignored_auth])
+        assert [str(failure).splitlines()[0] for failure in exc.value.exceptions] == [
+            "API accepts invalid authentication"
+        ]
+
+
 SEND_WITH_AUTH = pytest.mark.parametrize(
     "send",
     [
