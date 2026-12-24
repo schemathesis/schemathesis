@@ -99,6 +99,7 @@
 - Missing failures, summary and report paths in the terminal when a custom event handler fails.
 - Unmasked secrets in reproduce commands when query or form data is a list of pairs.
 - Unmasked secrets in reproduce commands when a raw query has percent-encoded names.
+- Unmasked auth headers and internal details shown for errors that do not repeat, like a single timeout.
 - Crash files deleted by later runs that did not repeat the failed check.
 - Outdated wording like `422 Unprocessable Entity` in `ignored_auth` and schema loading errors before Python 3.13.
 - HTML report showing `Stopped by user` when a custom event handler fails mid-run.

@@ -85,6 +85,8 @@ def translate_iteration_exception(
         (InvalidSchema, SerializationNotPossible, UnresolvableReference, InvalidHeadersExample),
     ):
         return non_fatal_error(prefer_spec_error(exc, operation))
+    if isinstance(exc, hypothesis.errors.DeadlineExceeded):
+        return non_fatal_error(DeadlineExceeded.from_exc(exc))
     clear_hypothesis_notes(exc)
     pattern_error = _non_string_pattern_error(exc)
     if pattern_error is not None:
@@ -213,7 +215,7 @@ def _iter_group_errors(
     unexplained: list[Exception] = []
     reported = False
     seen_schema_errors: set[tuple[str, str, str]] = set()
-    for sub_exc in exc.exceptions:
+    for sub_exc in _iter_causes(exc):
         if is_regex_validation_error(sub_exc):
             reported = True
             yield non_fatal_error(InvalidRegexPattern.from_jsonschema_rs_error(sub_exc))
@@ -238,6 +240,15 @@ def _iter_group_errors(
             translate_iteration_exception(sub_exc, operation=operation, state=state, non_fatal_error=non_fatal_error)
             for sub_exc in unexplained
         )
+
+
+def _iter_causes(exc: BaseExceptionGroup) -> Iterator[BaseException]:
+    for sub_exc in exc.exceptions:
+        # The message of an error that did not repeat includes internal state with unmasked request headers
+        if isinstance(sub_exc, hypothesis.errors.FlakyFailure):
+            yield from sub_exc.exceptions
+        else:
+            yield sub_exc
 
 
 def _schema_error_identity(error: InvalidSchema, operation: APIOperation) -> tuple[str, str, str]:
