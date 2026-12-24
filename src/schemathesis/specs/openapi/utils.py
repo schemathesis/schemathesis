@@ -138,6 +138,9 @@ def sent_text_is_valid(text: str, is_valid: Callable[[object], bool], expected_t
     """Whether a server reading `text` off the wire gets a value `is_valid` accepts."""
     if is_valid(text) or reads_as_null(text, is_valid):
         return True
+    # `1` may break a numeric limit, yet be a valid `true`.
+    if "boolean" in expected_types and is_valid(string_to_boolean(text)):
+        return True
     coerced = coerce_wire_string(text, expected_types)
     return coerced is not None and numeric_wire_value_is_valid(coerced, is_valid)
 

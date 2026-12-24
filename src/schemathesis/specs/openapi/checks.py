@@ -2033,7 +2033,7 @@ def _sent_value(container: Mapping[str, object], name: str, location: ParameterL
 def parameter_reads_as_valid(parameter: OpenApiParameter, container: Mapping[str, object]) -> bool:
     """Whether servers read what is sent for a parameter as a valid value; `False` if that is unknown or disputed."""
     schema = parameter.validation_schema
-    if "content" in parameter.definition or not _has_top_level_type(schema):
+    if "content" in parameter.definition:
         return False
     try:
         is_valid = parameter.get_validator().is_valid
@@ -2047,21 +2047,15 @@ def parameter_reads_as_valid(parameter: OpenApiParameter, container: Mapping[str
         if is_valid(None) and not is_valid(text):
             # Not every server reads a null from a path.
             return False
-    if _text_reads_as_valid_boolean(parameter, text, is_valid):
-        return True
+    if not _has_top_level_type(schema):
+        # The item and property schemas are unknown, so only the text as a whole tells.
+        return sent_text_is_valid(text, is_valid, parameter_types(schema))
     if parameter.location == ParameterLocation.PATH:
         return _path_text_reads_as_valid(parameter, text)
     # Servers read a blank array as no items or as one blank item.
     if not text and "array" in parameter_types(schema) and not is_valid([""]):
         return False
     return _sent_text_reads_as_valid(parameter, text)
-
-
-def _text_reads_as_valid_boolean(parameter: OpenApiParameter, text: str, is_valid: Callable[[object], bool]) -> bool:
-    # `1` may break a numeric limit, yet be a valid `true`.
-    return is_valid(
-        _boolean_from_wire_text(text, parameter.validation_schema, parameter.adapter.jsonschema_validator_cls)
-    )
 
 
 def _query_reads_as_valid(
@@ -2073,6 +2067,8 @@ def _query_reads_as_valid(
     types = parameter_types(schema)
     sends_members_apart = sends_members_as_query_parameters(definition)
     texts = _query_texts(query.get(parameter.name, []))
+    if not _has_top_level_type(schema):
+        return any(sent_text_is_valid(text, is_valid, types) for text in texts)
     if not texts and "object" in types:
         if sends_members_apart:
             # Other names belong to other parameters, unless the object is a map of them.
@@ -2087,10 +2083,7 @@ def _query_reads_as_valid(
             return "][" not in "".join(members) and is_valid(_object_from_pairs(pairs, resolved))
     if not texts:
         return not parameter.is_required
-    if any(
-        sent_text_is_valid(text, is_valid, types) or _text_reads_as_valid_boolean(parameter, text, is_valid)
-        for text in texts
-    ):
+    if any(sent_text_is_valid(text, is_valid, types) for text in texts):
         return True
     separator = array_separator(definition, ParameterLocation.QUERY)
     if "array" in types:
