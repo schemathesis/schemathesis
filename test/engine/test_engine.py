@@ -6,6 +6,7 @@ import itertools
 import json
 import math
 import platform
+import signal
 import sys
 import threading
 import time
@@ -1377,6 +1378,47 @@ def test_interrupted_in_test(ctx):
     assert scenario_finished is not None
     assert scenario_finished.recorder.cases
     assert scenario_finished.recorder.interactions
+
+
+def _press_ctrl_c(stream):
+    signal.raise_signal(signal.SIGINT)
+
+
+def _stop_stream(stream):
+    stream.stop()
+
+
+# The run stops while the server handles a request, so its result arrives after the stop.
+@pytest.mark.parametrize("stop", [_press_ctrl_c, _stop_stream], ids=["ctrl-c", "stop"])
+@pytest.mark.parametrize("phase", [PhaseName.COVERAGE, PhaseName.FUZZING, PhaseName.STATEFUL_TESTING])
+def test_interrupted_run_reports_every_received_request(ctx, phase, stop):
+    app = ctx.openapi.make_flask_app(linked_users())
+    received = []
+    is_received = threading.Event()
+    is_stopped = threading.Event()
+
+    @app.route("/users", methods=["POST"])
+    @app.route("/users/<user_id>")
+    def users(user_id=None):
+        received.append(flask.request.headers[SCHEMATHESIS_TEST_CASE_HEADER])
+        is_received.set()
+        is_stopped.wait(timeout=30)
+        return "", 500
+
+    schema = ctx.openapi.load_app_schema(app)
+    schema.config.update(workers=2)
+    schema.config.phases.update(phases=[phase.value])
+    stream = from_schema(schema).execute()
+    reported = []
+    for event in stream:
+        if isinstance(event, events.ScenarioStarted) and not is_stopped.is_set():
+            assert is_received.wait(timeout=30)
+            stop(stream)
+            is_stopped.set()
+        elif isinstance(event, events.ScenarioFinished):
+            reported.extend(event.recorder.checks)
+    assert event.stop_reason == StopReason.INTERRUPTED
+    assert sorted(reported) == sorted(received)
 
 
 def test_interrupted_outside_test(ctx):

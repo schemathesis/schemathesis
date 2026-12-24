@@ -6,7 +6,15 @@ from contextlib import closing
 from typing import TYPE_CHECKING
 
 from schemathesis.engine import Status, events
-from schemathesis.engine.run import Phase, PhaseName, PhaseProgress, deferred_interrupt, relay_events, report_outage
+from schemathesis.engine.run import (
+    Phase,
+    PhaseName,
+    PhaseProgress,
+    deferred_interrupt,
+    drain_events,
+    relay_events,
+    report_outage,
+)
 from schemathesis.generation.feedback import FeedbackSources
 from schemathesis.generation.stateful import STATEFUL_TESTS_LABEL
 
@@ -77,6 +85,12 @@ def execute(engine: EngineContext, phase: Phase) -> events.EventGenerator:
     finally:
         if thread.is_alive() and thread is not threading.current_thread():
             thread.join()
+
+    for event in drain_events(event_queue):
+        # The phase already reported the interrupt
+        if not isinstance(event, events.Interrupted):
+            _record_event(engine, event, progress)
+            yield event
 
     # A crash outside a suite leaves no suite status behind, so it must not read as a skipped phase.
     for error in crashes:
