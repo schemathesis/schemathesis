@@ -73,6 +73,10 @@ class Specification:
     def grpc(cls, version: str) -> Specification:
         return cls(kind=SpecificationKind.GRPC, version=version)
 
+    @classmethod
+    def soap(cls, version: str) -> Specification:
+        return cls(kind=SpecificationKind.SOAP, version=version)
+
     @property
     def name(self) -> str:
         return f"{_DISPLAY_NAMES[self.kind]} {self.version}".strip()
@@ -88,6 +92,7 @@ class SpecificationKind(enum.StrEnum):
     OPENAPI = "openapi"
     GRAPHQL = "graphql"
     GRPC = "grpc"
+    SOAP = "soap"
 
 
 # Every kind needs an entry in both tables, so a new kind fails loudly instead of using another kind's values.
@@ -95,6 +100,7 @@ _DISPLAY_NAMES: dict[SpecificationKind, str] = {
     SpecificationKind.OPENAPI: "Open API",
     SpecificationKind.GRAPHQL: "GraphQL",
     SpecificationKind.GRPC: "gRPC",
+    SpecificationKind.SOAP: "SOAP",
 }
 _FEATURES: dict[SpecificationKind, frozenset[SpecificationFeature]] = {
     SpecificationKind.OPENAPI: frozenset(
@@ -132,6 +138,7 @@ _FEATURES: dict[SpecificationKind, frozenset[SpecificationFeature]] = {
             SpecificationFeature.COVERAGE,
         }
     ),
+    SpecificationKind.SOAP: frozenset(),
 }
 
 
