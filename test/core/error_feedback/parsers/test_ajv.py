@@ -15,7 +15,7 @@ from schemathesis.core.error_feedback import (
 )
 from schemathesis.core.error_feedback.parsers.ajv import AjvParser
 from schemathesis.core.parameters import ParameterLocation
-from test.core.error_feedback.parsers.helpers import observation_signatures, parse_observations
+from test.core.error_feedback.parsers.helpers import located_signatures, observation_signatures, parse_observations
 
 
 def _ajv_array_envelope(*errors: dict) -> dict:
@@ -668,34 +668,21 @@ def test_ajv_parser_can_parse_rejects_non_ajv_bodies(body):
     ],
 )
 def test_ajv_parser_parse(ctx, body, expected, case_factory):
-    operation = ctx.openapi.load_operation("POST /api/users")
-    actual = AjvParser().parse(operation=operation, body=body, case=case_factory())
-    assert tuple((o.operation_label, o.location, o.parameter_path, o.kind, o.payload) for o in actual) == tuple(
+    assert located_signatures(parse_observations(AjvParser(), body, ctx, case_factory)) == tuple(
         ("POST /api/users", ParameterLocation.BODY, *item) for item in expected
     )
 
 
 @pytest.mark.parametrize("case_body", [NOT_SET, None], ids=["omitted", "null"])
 def test_ajv_parser_emits_body_required_for_root_type_error(ctx, case_factory, case_body):
-    operation = ctx.openapi.load_operation("POST /api/users")
-    actual = AjvParser().parse(
-        operation=operation,
-        body=_AJV_ROOT_TYPE_OBJECT,
-        case=case_factory(body=case_body),
-    )
-    assert tuple((o.operation_label, o.location, o.parameter_path, o.kind, o.payload) for o in actual) == (
+    actual = parse_observations(AjvParser(), _AJV_ROOT_TYPE_OBJECT, ctx, case_factory, case_kwargs={"body": case_body})
+    assert located_signatures(actual) == (
         ("POST /api/users", ParameterLocation.BODY, (), ObservationKind.MUST_NOT_BE_BLANK, None),
     )
 
 
 def test_ajv_parser_drops_root_type_error_when_body_was_present(ctx, case_factory):
-    operation = ctx.openapi.load_operation("POST /api/users")
-    actual = AjvParser().parse(
-        operation=operation,
-        body=_AJV_ROOT_TYPE_OBJECT,
-        case=case_factory(body=[]),
-    )
-    assert actual == ()
+    assert parse_observations(AjvParser(), _AJV_ROOT_TYPE_OBJECT, ctx, case_factory, case_kwargs={"body": []}) == ()
 
 
 @pytest.mark.parametrize(
@@ -704,8 +691,9 @@ def test_ajv_parser_drops_root_type_error_when_body_was_present(ctx, case_factor
     ids=["request-body", "query"],
 )
 def test_ajv_parser_root_type_error_only_applies_to_request_body(ctx, case_factory, method, expected):
-    operation = ctx.openapi.load_operation(f"{method.upper()} /api/users")
-    actual = AjvParser().parse(operation=operation, body=_AJV_ROOT_TYPE_OBJECT, case=case_factory(body=NOT_SET))
+    actual = parse_observations(
+        AjvParser(), _AJV_ROOT_TYPE_OBJECT, ctx, case_factory, method=method, case_kwargs={"body": NOT_SET}
+    )
     assert tuple((o.parameter_path, o.kind, o.payload) for o in actual) == expected
 
 
@@ -776,21 +764,13 @@ def test_ajv_parser_fastify_drops_message_without_clauses(ctx, case_factory):
 
 
 def test_ajv_parser_get_routes_to_query_location(ctx, case_factory):
-    obs = AjvParser().parse(
-        operation=ctx.openapi.load_operation("GET /api/users"),
-        body=_AJV_FORMAT_EMAIL,
-        case=case_factory(),
-    )
+    obs = parse_observations(AjvParser(), _AJV_FORMAT_EMAIL, ctx, case_factory, method="get")
     assert obs and obs[0].location == ParameterLocation.QUERY
 
 
 def test_ajv_parser_fastify_query_prefix_routes_to_query_location(ctx, case_factory):
     body = _fastify_envelope('query/email must match format "email"')
-    obs = AjvParser().parse(
-        operation=ctx.openapi.load_operation("POST /api/users"),
-        body=body,
-        case=case_factory(),
-    )
+    obs = parse_observations(AjvParser(), body, ctx, case_factory)
     assert obs and obs[0].location == ParameterLocation.QUERY and obs[0].parameter_path == ("email",)
 
 

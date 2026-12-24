@@ -442,6 +442,13 @@ def _keys(value):
             yield from _keys(item)
 
 
+def assert_read_only_id_not_sent(operation):
+    bodies = [case.body for case in generate_many(operation.as_strategy(generation_mode=GenerationMode.POSITIVE), 30)]
+    assert any(isinstance(body, dict) and "name" in body for body in bodies)
+    for body in bodies:
+        assert "id" not in set(_keys(body)), f"Read-only field sent: {body!r}"
+
+
 @pytest.mark.parametrize(
     ("version", "definition", "components"),
     [
@@ -661,10 +668,7 @@ def test_read_only_properties_are_not_generated_in_request_bodies(ctx, version, 
     if components is not None:
         kwargs = {"components": components}
     operation = ctx.openapi.load_operation("POST /items", definition, version=version, **kwargs)
-    bodies = [case.body for case in generate_many(operation.as_strategy(generation_mode=GenerationMode.POSITIVE), 30)]
-    assert any(isinstance(body, dict) and "name" in body for body in bodies)
-    for body in bodies:
-        assert "id" not in set(_keys(body)), f"Read-only field sent: {body!r}"
+    assert_read_only_id_not_sent(operation)
 
 
 @pytest.mark.parametrize("required", [True, "id"], ids=["boolean", "string"])
@@ -724,10 +728,7 @@ def test_read_only_property_in_self_referencing_all_of(ctx):
     )
     # Checked outside generation, which would swallow the timeout.
     assert not operation.body[0].is_valid({"name": "x", "child": {"id": 1}})
-    bodies = [case.body for case in generate_many(operation.as_strategy(generation_mode=GenerationMode.POSITIVE), 30)]
-    assert any(isinstance(body, dict) and "name" in body for body in bodies)
-    for body in bodies:
-        assert "id" not in set(_keys(body)), f"Read-only field sent: {body!r}"
+    assert_read_only_id_not_sent(operation)
 
 
 def test_read_only_property_is_sent_where_another_media_type_keeps_it_writable(ctx):

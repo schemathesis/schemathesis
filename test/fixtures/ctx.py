@@ -124,6 +124,9 @@ class OpenAPIApps:
     def text(self) -> OpenAPIServer:
         return _start(self.parent, openapi_basic.text())
 
+    def notes_with_size_limit(self) -> OpenAPIServer:
+        return _start(self.parent, openapi_basic.notes_with_size_limit())
+
     def plain_text_body(self) -> OpenAPIServer:
         return _start(self.parent, openapi_basic.plain_text_body())
 

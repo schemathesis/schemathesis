@@ -1088,32 +1088,10 @@ def test_validation_mismatch_ignores_conflicts(ctx, cli, status, hooks, expected
 
 # Oversized strings go out after the other coverage cases; a size limit refusing them is not a schema mismatch.
 def test_no_validation_mismatch_when_only_oversized_strings_are_rejected(ctx, cli):
-    app = ctx.openapi.make_flask_app(
-        {
-            "/notes": {
-                "post": {
-                    "requestBody": ctx.openapi.request_body(
-                        {
-                            "type": "object",
-                            "properties": {"note": {"type": "string"}},
-                            "required": ["note"],
-                            "additionalProperties": False,
-                        }
-                    ),
-                    "responses": {"201": {"description": "Stored"}, "400": {"description": "Too long"}},
-                }
-            }
-        }
-    )
+    api = ctx.openapi.apps.notes_with_size_limit()
 
-    @app.route("/notes", methods=["POST"])
-    def notes():
-        if len(request.get_data()) > 1000:
-            return jsonify({"detail": "Too long"}), 400
-        return jsonify({}), 201
-
-    result = cli.run_openapi_app(
-        app, "--phases=coverage", "--mode=positive", "--exclude-checks=positive_data_acceptance"
+    result = cli.run(
+        api.schema_url, "--phases=coverage", "--mode=positive", "--exclude-checks=positive_data_acceptance"
     )
 
     assert "Schema validation mismatch" not in result.stdout

@@ -477,6 +477,35 @@ def vocabulary_path_with_planted_bug() -> OpenAPIApp:
     return OpenAPIApp(spec=spec, server=app, kind="flask")
 
 
+def notes_with_size_limit() -> OpenAPIApp:
+    """Every declared note is accepted unless the request body is longer than 1000 bytes."""
+    note = {
+        "type": "object",
+        "properties": {"note": {"type": "string"}},
+        "required": ["note"],
+        "additionalProperties": False,
+    }
+    spec = build_schema(
+        {
+            "/api/notes": {
+                "post": {
+                    "requestBody": {"required": True, "content": {"application/json": {"schema": note}}},
+                    "responses": {"201": {"description": "Stored"}, "400": {"description": "Too long"}},
+                }
+            }
+        }
+    )
+    app = make_flask_app_from_schema(spec)
+
+    @app.route("/api/notes", methods=["POST"])
+    def notes() -> object:
+        if len(request.get_data()) > 1000:
+            return jsonify({"detail": "Too long"}), 400
+        return jsonify({}), 201
+
+    return OpenAPIApp(spec=spec, server=app, kind="flask")
+
+
 def crash_closes_connection() -> OpenAPIApp:
     app = FastAPI()
 

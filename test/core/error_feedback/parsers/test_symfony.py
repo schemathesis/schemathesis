@@ -472,16 +472,12 @@ def test_symfony_parser_can_parse_rejects_non_symfony_bodies(body):
     ],
 )
 def test_symfony_parser_parse(ctx, body, expected, case_factory):
-    operation = ctx.openapi.load_operation("POST /api/users")
-    actual = SymfonyParser().parse(operation=operation, body=body, case=case_factory())
-    actual_signatures = tuple((o.parameter_path, o.kind, o.payload) for o in actual)
-    assert actual_signatures == expected
+    actual = parse_observations(SymfonyParser(), body, ctx, case_factory)
+    assert tuple((o.parameter_path, o.kind, o.payload) for o in actual) == expected
 
 
 def test_symfony_parser_default_multi_field(ctx, case_factory):
-    observations = SymfonyParser().parse(
-        operation=ctx.openapi.load_operation("POST /api/users"), body=_SYMFONY_DEFAULT_MULTI_FIELD, case=case_factory()
-    )
+    observations = parse_observations(SymfonyParser(), _SYMFONY_DEFAULT_MULTI_FIELD, ctx, case_factory)
     assert observation_signatures(observations) == sorted(
         [
             (("email",), ObservationKind.FORMAT, FormatPayload(name="email")),
@@ -509,11 +505,7 @@ def test_symfony_parser_api_platform_multi_field(ctx, case_factory):
 
 
 def test_symfony_parser_get_routes_to_query_location(ctx, case_factory):
-    obs = SymfonyParser().parse(
-        operation=ctx.openapi.load_operation("GET /api/users"),
-        body=_SYMFONY_DEFAULT_EMAIL,
-        case=case_factory(),
-    )
+    obs = parse_observations(SymfonyParser(), _SYMFONY_DEFAULT_EMAIL, ctx, case_factory, method="get")
     assert obs and obs[0].location == ParameterLocation.QUERY
 
 

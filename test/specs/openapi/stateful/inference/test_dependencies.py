@@ -12344,84 +12344,25 @@ def test_form_body_field_links_to_its_producer(ctx, create_news, version):
     ]
 
 
-def test_form_body_fields_link_to_unique_response_field_producer(ctx):
-    application = {
-        "type": "object",
-        "properties": {
-            "client_id": {"type": "string"},
-            "client_secret": {"type": "string"},
-            "name": {"type": "string"},
-            "msg": {"type": "string"},
-        },
-        "required": ["client_id", "client_secret", "name", "msg"],
+# The token form takes over the credentials that only the registration response contains.
+@pytest.mark.parametrize(
+    ("application_field", "token_field"),
+    [
+        ({"msg": {"type": "string"}}, {"grant_type": {"type": "string", "enum": ["client_credentials"]}}),
+        ({}, {"name": {"type": "string"}}),
+    ],
+    ids=["unique-producer", "field-without-resource-prefix"],
+)
+def test_form_body_credentials_link_to_their_only_producer(ctx, application_field, token_field):
+    credentials = {"client_id": {"type": "string"}, "client_secret": {"type": "string"}}
+    application = {**credentials, "name": {"type": "string"}, **application_field}
+    token_request = {**credentials, **token_field}
+    components = {
+        "schemas": {
+            "OAuth2Application": {"type": "object", "properties": application, "required": list(application)},
+            "OAuth2TokenRequest": {"type": "object", "properties": token_request, "required": list(token_request)},
+        }
     }
-    token_request = {
-        "type": "object",
-        "properties": {
-            "client_id": {"type": "string"},
-            "client_secret": {"type": "string"},
-            "grant_type": {"type": "string", "enum": ["client_credentials"]},
-        },
-        "required": ["client_id", "client_secret", "grant_type"],
-    }
-    components = {"schemas": {"OAuth2Application": application, "OAuth2TokenRequest": token_request}}
-    paths = {
-        **operation(
-            "post",
-            "/v1/auth_tokens/register/",
-            "201",
-            component_ref("OAuth2Application"),
-            operation_id="register",
-        ),
-        "/v1/auth_tokens/token/": {
-            "post": {
-                "operationId": "token",
-                "requestBody": ctx.openapi.request_body(
-                    component_ref("OAuth2TokenRequest"), media_type="application/x-www-form-urlencoded"
-                ),
-                "responses": {"200": {"description": "OK"}},
-            }
-        },
-    }
-
-    _, graph = analyze_dependencies(ctx, paths, components=components)
-
-    assert inferred_links(graph) == [
-        [
-            "#/paths/~1v1~1auth_tokens~1register~1/post",
-            "201",
-            {
-                "operationRef": "#/paths/~1v1~1auth_tokens~1token~1/post",
-                "requestBody": {
-                    "client_id": "$response.body#/client_id",
-                    "client_secret": "$response.body#/client_secret",
-                },
-                "x-schemathesis": {"is_inferred": True, "merge_body": True},
-            },
-        ]
-    ]
-
-
-def test_body_field_without_resource_prefix_is_not_linked(ctx):
-    application = {
-        "type": "object",
-        "properties": {
-            "client_id": {"type": "string"},
-            "client_secret": {"type": "string"},
-            "name": {"type": "string"},
-        },
-        "required": ["client_id", "client_secret", "name"],
-    }
-    token_request = {
-        "type": "object",
-        "properties": {
-            "client_id": {"type": "string"},
-            "client_secret": {"type": "string"},
-            "name": {"type": "string"},
-        },
-        "required": ["client_id", "client_secret", "name"],
-    }
-    components = {"schemas": {"OAuth2Application": application, "OAuth2TokenRequest": token_request}}
     paths = {
         **operation(
             "post",

@@ -158,6 +158,16 @@ def test_propagation_skips_pattern_property_when_no_matching_name_can_be_synthes
     assert schema == {"type": "object", "patternProperties": {r"^\d{4}-\d{2}-\d{2}$": pattern_schema}}
 
 
+def _propagate_to_pattern_property(pattern, materialize_targets):
+    pattern_schema = {"type": "string", "pattern": "^a$"}
+    schema = {"type": "object", "patternProperties": {pattern: pattern_schema}}
+    descriptors = compute_mutation_targets(schema)
+    targets = materialize_targets(schema, descriptors)
+    target = next(s for s in targets if s.schema is pattern_schema)
+    _propagate_required_path(target.path)
+    return schema
+
+
 @pytest.mark.parametrize(
     "pattern",
     [
@@ -177,12 +187,7 @@ def test_propagation_skips_pattern_property_when_no_matching_name_can_be_synthes
 )
 def test_propagation_synthesizes_property_name_that_matches_pattern(pattern, materialize_targets):
     # The validator applies the sub-schema only to names that match the patternProperties regex.
-    pattern_schema = {"type": "string", "pattern": "^a$"}
-    schema = {"type": "object", "patternProperties": {pattern: pattern_schema}}
-    descriptors = compute_mutation_targets(schema)
-    targets = materialize_targets(schema, descriptors)
-    target = next(s for s in targets if s.schema is pattern_schema)
-    _propagate_required_path(target.path)
+    schema = _propagate_to_pattern_property(pattern, materialize_targets)
     properties = schema.get("properties")
     assert properties, f"expected a synthesized property for pattern {pattern!r}"
     [(name, _)] = properties.items()
@@ -200,12 +205,7 @@ def test_propagation_synthesizes_property_name_that_matches_pattern(pattern, mat
     ],
 )
 def test_propagation_skips_when_no_candidate_satisfies_pattern(pattern, materialize_targets):
-    pattern_schema = {"type": "string", "pattern": "^a$"}
-    schema = {"type": "object", "patternProperties": {pattern: pattern_schema}}
-    descriptors = compute_mutation_targets(schema)
-    targets = materialize_targets(schema, descriptors)
-    target = next(s for s in targets if s.schema is pattern_schema)
-    _propagate_required_path(target.path)
+    schema = _propagate_to_pattern_property(pattern, materialize_targets)
     assert "properties" not in schema
     assert "required" not in schema
 

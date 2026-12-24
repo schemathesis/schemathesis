@@ -362,9 +362,8 @@ def test_overlay_does_not_accept_schema_invalid_entries_when_schema_view_is_miss
     assert not leaked, f"schema-invalid entries leaked into POSITIVE mode: {leaked}"
 
 
-@pytest.mark.hypothesis_nested
-def test_unexpected_property_feedback_does_not_leak_invalid_dict_entries_into_positive(ctx):
-    # Error feedback drops a parameter from the strategy schema while its binding stays, leaving no schema for it.
+def _operation_with_mistyped_dictionary(ctx):
+    # The dictionary holds strings, the parameter takes integers.
     schema = _load_schema_with_dictionaries(
         ctx,
         {
@@ -380,7 +379,13 @@ def test_unexpected_property_feedback_does_not_leak_invalid_dict_entries_into_po
             }
         },
     )
-    operation = schema["/items/{constraintId}"]["GET"]
+    return schema["/items/{constraintId}"]["GET"]
+
+
+@pytest.mark.hypothesis_nested
+def test_unexpected_property_feedback_does_not_leak_invalid_dict_entries_into_positive(ctx):
+    # Error feedback drops a parameter from the strategy schema while its binding stays, leaving no schema for it.
+    operation = _operation_with_mistyped_dictionary(ctx)
     store = ErrorFeedbackStore()
     store.record(
         Observation(
@@ -408,28 +413,13 @@ def test_unexpected_property_feedback_does_not_leak_invalid_dict_entries_into_po
 
 def test_resolve_parameter_bindings_respects_caller_provided_properties(ctx):
     # Bindings only cover parameters present in the caller-provided `properties` view.
-    schema = _load_schema_with_dictionaries(
-        ctx,
-        {
-            "dictionaries": {"strs": {"values": ["c001"]}},
-            "parameters": {"path.constraintId": {"dictionary": "strs"}},
-        },
-        {
-            "/items/{constraintId}": {
-                "get": {
-                    "parameters": [ctx.openapi.parameter("path", "constraintId", {"type": "integer"})],
-                    "responses": {"200": {"description": "OK"}},
-                }
-            }
-        },
-    )
-    operation = schema["/items/{constraintId}"]["GET"]
+    operation = _operation_with_mistyped_dictionary(ctx)
     assert (
         resolve_parameter_bindings(
             operation=operation,
             location=ParameterLocation.PATH,
             properties={},
-            generation_config=schema.config.generation,
+            generation_config=operation.schema.config.generation,
         )
         == {}
     )
@@ -1583,25 +1573,6 @@ def test_suggested_values_fill_parameters(ctx):
     assert set(_queries(operation)) <= {"payload", None} and "payload" in _queries(operation)
 
 
-def test_suggested_value_draws_name_their_source(ctx):
-    operation = ctx.openapi.load_operation("GET /items", _PATHS_ONE_STRING["/items"]["get"])
-    always_suggest(operation, {"const": "payload"}, parameter="query.q")
-    draws = {draw for case in generate_many(operation.as_strategy(), 5) for draw in case._meta.dictionary_draws}
-    assert draws == {
-        DictionaryDraw(
-            dictionary="hooks",
-            source_kind="suggestion",
-            source_path=None,
-            entry_index=0,
-            operation_label="GET /items",
-            parameter_location="query",
-            parameter_name="q",
-            value="payload",
-            matches_schema=True,
-        )
-    }
-
-
 def test_configured_binding_wins_over_suggested_values(ctx):
     schema = _load_schema_with_dictionaries(
         ctx,
@@ -1691,9 +1662,12 @@ def test_suggested_schemas_are_narrowed_to_the_declared_schema(ctx):
     assert all(re.fullmatch("VC-[0-9]{1,2}", query) for query in _queries(operation, max_examples=20))
 
 
-def test_suggested_schema_draws_keep_the_value_sent(ctx):
+@pytest.mark.parametrize(
+    ("suggestion", "value"), [({"const": "payload"}, "payload"), (_ONE_VOUCHER, "VC-7")], ids=["value", "schema"]
+)
+def test_suggested_draws_keep_their_source_and_the_value_sent(ctx, suggestion, value):
     operation = ctx.openapi.load_operation("GET /items", _PATHS_ONE_STRING["/items"]["get"])
-    always_suggest(operation, _ONE_VOUCHER, parameter="query.q")
+    always_suggest(operation, suggestion, parameter="query.q")
     draws = {draw for case in generate_many(operation.as_strategy(), 5) for draw in case._meta.dictionary_draws}
     assert draws == {
         DictionaryDraw(
@@ -1704,7 +1678,7 @@ def test_suggested_schema_draws_keep_the_value_sent(ctx):
             operation_label="GET /items",
             parameter_location="query",
             parameter_name="q",
-            value="VC-7",
+            value=value,
             matches_schema=True,
         )
     }

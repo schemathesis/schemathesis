@@ -65,13 +65,6 @@ class StatusCodeStatistic:
     def _count(self, *status_classes: StatusClass) -> int:
         return sum(count for code, count in self.counts.items() if self.classify_status(code) in status_classes)
 
-    def _get_4xx_breakdown(self) -> tuple[int, int, int]:
-        """Count (not found, other, total) client errors, leaving out auth, conflict and rate-limit responses."""
-        count_404 = self._count(StatusClass.NOT_FOUND)
-        count_other_4xx = self._count(StatusClass.CLIENT_ERROR, StatusClass.METHOD_NOT_ALLOWED)
-        total_4xx = count_404 + count_other_4xx
-        return count_404, count_other_4xx, total_4xx
-
     def _is_only_4xx_responses(self) -> bool:
         """Whether all responses are client errors, internal server errors aside."""
         classes = {self.classify_status(code) for code in self.counts}
@@ -85,29 +78,20 @@ class StatusCodeStatistic:
             return False
         return self._is_only_4xx_responses()
 
-    def should_warn_about_missing_test_data(self) -> bool:
-        """Whether 404 responses are significant enough to warn about missing test data."""
+    def _is_significant(self, *classes: StatusClass) -> bool:
+        """Whether `classes` make up enough client errors, leaving out auth, conflict and rate-limit responses."""
         if not self._can_warn_about_4xx():
             return False
+        total = self._count(StatusClass.NOT_FOUND, StatusClass.CLIENT_ERROR, StatusClass.METHOD_NOT_ALLOWED)
+        return total > 0 and self._count(*classes) / total >= OTHER_CLIENT_ERRORS_THRESHOLD
 
-        count_404, _, total_4xx = self._get_4xx_breakdown()
-
-        if total_4xx == 0:
-            return False
-
-        return (count_404 / total_4xx) >= OTHER_CLIENT_ERRORS_THRESHOLD
+    def should_warn_about_missing_test_data(self) -> bool:
+        """Whether 404 responses are significant enough to warn about missing test data."""
+        return self._is_significant(StatusClass.NOT_FOUND)
 
     def should_warn_about_validation_mismatch(self) -> bool:
         """Whether 400/422 responses are significant enough to warn about a validation mismatch."""
-        if not self._can_warn_about_4xx():
-            return False
-
-        _, count_other_4xx, total_4xx = self._get_4xx_breakdown()
-
-        if total_4xx == 0:
-            return False
-
-        return (count_other_4xx / total_4xx) >= OTHER_CLIENT_ERRORS_THRESHOLD
+        return self._is_significant(StatusClass.CLIENT_ERROR, StatusClass.METHOD_NOT_ALLOWED)
 
 
 @dataclass(slots=True)

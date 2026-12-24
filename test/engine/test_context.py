@@ -26,38 +26,33 @@ def test_get_transport_kwargs_no_override_when_operation_healthy(ctx):
     assert engine.get_transport_kwargs(operation=operation)["timeout"] == 5.0
 
 
+def _engine_after_two_failures(ctx, request_timeout):
+    schema, operation = _build_schema_and_operation(ctx)
+    if request_timeout is not None:
+        schema.config.update(request_timeout=request_timeout)
+    engine = EngineContext(schema=schema, stop_event=threading.Event())
+    engine.health.record_transport_failure(operation_label=operation.label, now=10.0)
+    engine.health.record_transport_failure(operation_label=operation.label, now=11.0)
+    return engine, operation
+
+
 @pytest.mark.parametrize(
-    ("user_timeout",),
-    [(None,), (5.0,)],
-    ids=["user-timeout-unset", "user-timeout-larger-than-override"],
+    ("user_timeout", "expected"),
+    [
+        (None, TIGHTENED_TIMEOUT_SECONDS),
+        (5.0, TIGHTENED_TIMEOUT_SECONDS),
+        (TIGHTENED_TIMEOUT_SECONDS / 2, TIGHTENED_TIMEOUT_SECONDS / 2),
+    ],
+    ids=["user-timeout-unset", "user-timeout-larger-than-override", "user-timeout-smaller-than-override"],
 )
-def test_get_transport_kwargs_applies_override(ctx, user_timeout):
-    schema, operation = _build_schema_and_operation(ctx)
-    if user_timeout is not None:
-        schema.config.update(request_timeout=user_timeout)
-    engine = EngineContext(schema=schema, stop_event=threading.Event())
-    engine.health.record_transport_failure(operation_label=operation.label, now=10.0)
-    engine.health.record_transport_failure(operation_label=operation.label, now=11.0)
-    assert engine.get_transport_kwargs(operation=operation)["timeout"] == TIGHTENED_TIMEOUT_SECONDS
-
-
-def test_get_transport_kwargs_does_not_override_when_user_timeout_already_smaller(ctx):
-    schema, operation = _build_schema_and_operation(ctx)
-    user_timeout = TIGHTENED_TIMEOUT_SECONDS / 2  # tighter than the health override
-    schema.config.update(request_timeout=user_timeout)
-    engine = EngineContext(schema=schema, stop_event=threading.Event())
-    engine.health.record_transport_failure(operation_label=operation.label, now=10.0)
-    engine.health.record_transport_failure(operation_label=operation.label, now=11.0)
-    assert engine.get_transport_kwargs(operation=operation)["timeout"] == user_timeout
+def test_get_transport_kwargs_uses_the_smaller_timeout_after_failures(ctx, user_timeout, expected):
+    engine, operation = _engine_after_two_failures(ctx, user_timeout)
+    assert engine.get_transport_kwargs(operation=operation)["timeout"] == expected
 
 
 def test_get_transport_kwargs_skips_override_for_no_operation(ctx):
-    schema, operation = _build_schema_and_operation(ctx)
-    schema.config.update(request_timeout=5.0)
-    engine = EngineContext(schema=schema, stop_event=threading.Event())
+    engine, _ = _engine_after_two_failures(ctx, 5.0)
     # With no operation passed, the override does not apply even after recorded failures.
-    engine.health.record_transport_failure(operation_label=operation.label, now=10.0)
-    engine.health.record_transport_failure(operation_label=operation.label, now=11.0)
     assert engine.get_transport_kwargs()["timeout"] == 5.0
 
 
@@ -135,6 +130,15 @@ def test_reauth_count_only_counts_successful_recovery():
     assert state.reauth_count == 1
 
 
+class _TokenAuth:
+    def get(self, case, context):
+        return "token"
+
+    def set(self, case, data, context):
+        case.headers = case.headers or {}
+        case.headers["Authorization"] = f"Bearer {data}"
+
+
 def test_retry_on_statuses_empty_by_default(ctx):
     schema = _simple_schema(ctx)
     engine = EngineContext(schema=schema, stop_event=threading.Event())
@@ -145,15 +149,7 @@ def test_retry_on_statuses_empty_by_default(ctx):
 def test_retry_on_statuses_default_to_unauthenticated_status(ctx):
     schema = _simple_schema(ctx)
 
-    @schema.auth()
-    class TokenAuth:
-        def get(self, case, context):
-            return "token"
-
-        def set(self, case, data, context):
-            case.headers = case.headers or {}
-            case.headers["Authorization"] = f"Bearer {data}"
-
+    schema.auth()(_TokenAuth)
     engine = EngineContext(schema=schema, stop_event=threading.Event())
     assert engine.reauth.retry_on_statuses == frozenset({401})
 
@@ -162,14 +158,6 @@ def test_retry_on_statuses_unions_dynamic_scheme_and_registered_auth_provider(ct
     schema = _simple_schema(ctx)
     schema.config.auth.dynamic.schemes["petstore_auth"] = DynamicTokenAuthConfig(path="/token", retry_on=[401, 419])
 
-    @schemathesis.auth(retry_on=[503])
-    class TokenAuth:
-        def get(self, case, context):
-            return "token"
-
-        def set(self, case, data, context):
-            case.headers = case.headers or {}
-            case.headers["Authorization"] = f"Bearer {data}"
-
+    schemathesis.auth(retry_on=[503])(_TokenAuth)
     engine = EngineContext(schema=schema, stop_event=threading.Event())
     assert engine.reauth.retry_on_statuses == frozenset({401, 419, 503})

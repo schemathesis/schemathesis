@@ -10,6 +10,7 @@ from schemathesis.core.error_feedback import (
 )
 from schemathesis.core.error_feedback.parsers.confluent import ConfluentParser
 from schemathesis.core.parameters import ParameterLocation
+from test.core.error_feedback.parsers.helpers import parse_observations
 
 # Envelopes captured from a live cp-kafka-rest, plus older wordings so both arms of each regex stay covered.
 _CONFLUENT_P4_ALTER_OPERATION = {
@@ -204,9 +205,7 @@ def test_confluent_parser_accepts_client_error_codes_only(error_code, expected):
     ],
 )
 def test_confluent_parser_parse(ctx, case_factory, body, case_kwargs, expected):
-    operation = ctx.openapi.load_operation("POST /api/users")
-    case = case_factory(**case_kwargs)
-    assert ConfluentParser().parse(operation=operation, body=body, case=case) == tuple(
+    assert parse_observations(ConfluentParser(), body, ctx, case_factory, case_kwargs=case_kwargs) == tuple(
         Observation(
             operation_label="POST /api/users",
             location=ParameterLocation.BODY,
@@ -237,10 +236,7 @@ def test_confluent_parser_parse(ctx, case_factory, body, case_kwargs, expected):
     ],
 )
 def test_confluent_parser_recognises_unattributable_envelope_without_observations(ctx, case_factory, body):
-    actual = ConfluentParser().parse(
-        operation=ctx.openapi.load_operation("POST /api/users"), body=body, case=case_factory(body={})
-    )
-    assert actual == ()
+    assert parse_observations(ConfluentParser(), body, ctx, case_factory, case_kwargs={"body": {}}) == ()
 
 
 @pytest.mark.parametrize(
@@ -253,10 +249,8 @@ def test_confluent_parser_recognises_unattributable_envelope_without_observation
     ids=["several-empty-strings", "no-empty-string", "non-string-key"],
 )
 def test_confluent_parser_p4_drops_without_a_single_empty_named_field(ctx, case_factory, body):
-    actual = ConfluentParser().parse(
-        operation=ctx.openapi.load_operation("POST /api/users"),
-        body=_CONFLUENT_P4_ALTER_OPERATION,
-        case=case_factory(body=body),
+    actual = parse_observations(
+        ConfluentParser(), _CONFLUENT_P4_ALTER_OPERATION, ctx, case_factory, case_kwargs={"body": body}
     )
     assert actual == ()
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from schemathesis.specs.openapi.stateful.dependencies.naming import normalize_for_matching
+
 _SECRET = frozenset({"password", "passwd", "pwd", "pass", "secret", "passphrase", "passcode"})
 _IDENTIFIER = frozenset(
     {
@@ -16,23 +18,21 @@ _EMAIL = frozenset({"email", "mail", "emailaddress"})
 _PRIVILEGED = frozenset({"admin", "administrator", "superadmin", "superuser", "root", "owner"})
 
 
-def normalize(name: str) -> str:
-    return name.lower().replace("_", "").replace("-", "")
-
-
 def is_secret(name: str) -> bool:
-    return normalize(name) in _SECRET
+    return normalize_for_matching(name) in _SECRET
 
 
 def is_email(name: str) -> bool:
-    return normalize(name) in _EMAIL
+    return normalize_for_matching(name) in _EMAIL
 
 
 def is_credential(name: str) -> bool:
-    normalized = normalize(name)
+    normalized = normalize_for_matching(name)
     return normalized in _SECRET or normalized in _IDENTIFIER or normalized in _EMAIL
 
 
 def privileged_value(values: list[object]) -> object | None:
     """The value granting the most access, such as `ADMIN` among the roles a sign-up offers."""
-    return next((value for value in values if isinstance(value, str) and normalize(value) in _PRIVILEGED), None)
+    return next(
+        (value for value in values if isinstance(value, str) and normalize_for_matching(value) in _PRIVILEGED), None
+    )

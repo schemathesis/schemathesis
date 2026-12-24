@@ -3,25 +3,19 @@ from __future__ import annotations
 import platform
 from collections.abc import Container, Iterable
 from dataclasses import dataclass, field
-from io import StringIO
 from pathlib import Path
-from types import TracebackType
-from typing import IO, TYPE_CHECKING
+from typing import TYPE_CHECKING
 from xml.etree import ElementTree
 
 from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS_RE
 from schemathesis.engine import Status
+from schemathesis.reporting._writer import ReportWriter, TextOutput
 from schemathesis.reporting.recorders import grouped_failures_from_recorder
 
 if TYPE_CHECKING:
-    from typing import Self
-
     from schemathesis.config import OutputConfig
     from schemathesis.engine.recorder import RecordedScenario
     from schemathesis.engine.statistic import GroupedFailures
-
-
-TextOutput = IO[str] | StringIO | Path
 
 
 @dataclass(slots=True)
@@ -39,7 +33,7 @@ class _TestCase:
     skipped: list[_RecordedOutcome] = field(default_factory=list)
 
 
-class JunitXmlWriter:
+class JunitXmlWriter(ReportWriter):
     """Accumulates test results and writes JUnit XML on close."""
 
     def __init__(self, output: TextOutput, config: OutputConfig | None = None) -> None:
@@ -118,17 +112,6 @@ class JunitXmlWriter:
 
     def _get_or_create(self, label: str) -> _TestCase:
         return self._test_cases.setdefault(label, _TestCase(name=label))
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_val: BaseException | None,
-        exc_tb: TracebackType | None,
-    ) -> None:
-        self.close()
 
 
 def _render(test_cases: list[_TestCase]) -> str:

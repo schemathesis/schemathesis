@@ -137,14 +137,7 @@ def test_schema_parsing_error(ctx, simple_schema):
     simple_schema["paths"]["/users"]["get"]["parameters"] = [{"$ref": "#/definitions/SimpleIntRef"}]
     simple_schema["paths"]["/foo"] = {"post": RESPONSES}
     # Schema validation misses the unresolvable reference.
-    schema = ctx.openapi.load_schema(
-        simple_schema["paths"],
-        version=simple_schema["swagger"],
-        info=simple_schema["info"],
-        host=simple_schema["host"],
-        basePath=simple_schema["basePath"],
-        schemes=simple_schema["schemes"],
-    )
+    schema = ctx.openapi.from_full_schema(simple_schema)
     operations = list(schema.get_all_operations())
     assert len(operations) == 2
     errors = [op.err() for op in operations if isinstance(op, Err)]
@@ -462,14 +455,7 @@ def test_validate_accepts_valid_schema(version):
 
 def test_schema_error_on_path(ctx, simple_schema):
     simple_schema["paths"] = {None: "", "/foo": {"post": RESPONSES}}
-    schema = ctx.openapi.load_schema(
-        simple_schema["paths"],
-        version=simple_schema["swagger"],
-        info=simple_schema["info"],
-        host=simple_schema["host"],
-        basePath=simple_schema["basePath"],
-        schemes=simple_schema["schemes"],
-    )
+    schema = ctx.openapi.from_full_schema(simple_schema)
     operations = list(schema.get_all_operations())
     assert len(operations) == 2
     errors = [op for op in operations if isinstance(op, Err)]

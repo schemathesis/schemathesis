@@ -19,6 +19,7 @@ from schemathesis.specs.graphql._helpers import (
     replace_node,
     replace_selections,
     resource_type,
+    unwrap_non_null,
 )
 from schemathesis.specs.graphql.handles import HANDLE_SCALARS, Handle, SchemaIndex
 from schemathesis.specs.graphql.inference import (
@@ -204,9 +205,7 @@ def _substitute_constant_value(
     draws: list[ConstantDraw],
     skip: frozenset[tuple[str, ...]],
 ) -> graphql.ValueNode | None:
-    inner = value_type
-    while isinstance(inner, graphql.GraphQLNonNull):
-        inner = inner.of_type
+    inner = unwrap_non_null(value_type)
     if isinstance(inner, graphql.GraphQLList) and isinstance(value, graphql.ListValueNode):
         # List elements reuse the argument's path; `body_path` does not distinguish individual elements.
         new_values = list(value.values)
@@ -367,9 +366,7 @@ def _substitute_value(
     index: SchemaIndex | None,
 ) -> graphql.ValueNode | None:
     """Return a substituted value if the provider returns a candidate; otherwise None."""
-    inner = value_type
-    while isinstance(inner, graphql.GraphQLNonNull):
-        inner = inner.of_type
+    inner = unwrap_non_null(value_type)
     if isinstance(inner, graphql.GraphQLList) and isinstance(value, graphql.ListValueNode):
         new_values = list(value.values)
         replaced_any = False
@@ -597,9 +594,7 @@ def _iter_value(
     name: str,
     enclosing_field_type: str | None,
 ) -> Iterator[tuple[Handle, str]]:
-    inner = value_type
-    while isinstance(inner, graphql.GraphQLNonNull):
-        inner = inner.of_type
+    inner = unwrap_non_null(value_type)
     if isinstance(inner, graphql.GraphQLList) and isinstance(value, graphql.ListValueNode):
         for element in value.values:
             yield from _iter_value(element, inner.of_type, name, enclosing_field_type)

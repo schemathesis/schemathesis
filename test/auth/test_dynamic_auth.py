@@ -1009,6 +1009,21 @@ def test_replay_transport_error_keeps_initial_response(auth_operation, response_
     assert state.reauth_count == 0
 
 
+def _load_with_counted_tokens(app):
+    # Every login returns the next token.
+    tokens = itertools.count(1)
+
+    @app.route("/api/auth", methods=["POST"])
+    def auth_endpoint():
+        return jsonify({"access_token": f"token-{next(tokens)}"})
+
+    schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+    schema.config.auth.dynamic.schemes["BearerAuth"] = DynamicTokenAuthConfig(
+        path="/api/auth", extract_selector="/access_token"
+    )
+    return schema
+
+
 # A WSGI-loaded schema must refetch its token through the in-process app, not real outbound HTTP.
 def test_refresh_auth_wsgi_propagates_app(ctx):
     app = ctx.openapi.make_flask_app(
@@ -1026,16 +1041,7 @@ def test_refresh_auth_wsgi_propagates_app(ctx):
             }
         },
     )
-    tokens = itertools.count(1)
-
-    @app.route("/api/auth", methods=["POST"])
-    def auth_endpoint():
-        return jsonify({"access_token": f"token-{next(tokens)}"})
-
-    schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
-    schema.config.auth.dynamic.schemes["BearerAuth"] = DynamicTokenAuthConfig(
-        path="/api/auth", extract_selector="/access_token"
-    )
+    schema = _load_with_counted_tokens(app)
     operation = schema["/protected"]["GET"]
     case = operation.Case()
     set_on_case(case, AuthContext(operation=operation, app=operation.app), None)
@@ -1062,17 +1068,8 @@ def test_refresh_auth_keeps_static_scheme(ctx):
             }
         },
     )
-    tokens = itertools.count(1)
-
-    @app.route("/api/auth", methods=["POST"])
-    def auth_endpoint():
-        return jsonify({"access_token": f"token-{next(tokens)}"})
-
-    schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+    schema = _load_with_counted_tokens(app)
     schema.config.auth.openapi.schemes["ApiKeyAuth"] = ApiKeyAuthConfig(api_key="static-key")
-    schema.config.auth.dynamic.schemes["BearerAuth"] = DynamicTokenAuthConfig(
-        path="/api/auth", extract_selector="/access_token"
-    )
     operation = schema["/protected"]["GET"]
     case = operation.Case()
     set_on_case(case, AuthContext(operation=operation, app=operation.app), None)

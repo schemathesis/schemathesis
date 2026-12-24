@@ -1475,6 +1475,18 @@ def test_reproduce_chain_renders_each_step_with_its_own_headers(ctx, app_runner,
     )
 
 
+def _run_resource_availability_check(ctx, app, stop_event):
+    config = schemathesis.Config.from_dict(
+        {
+            "max-failures": 1,
+            "checks": {"enabled": False, "ensure_resource_availability": {"enabled": True}},
+            "generation": {"mode": "positive", "max-examples": 40, "database": "none"},
+        }
+    )
+    schema = ctx.openapi.load_app_schema(app, config=config)
+    return run_stateful(schema, stop_event)
+
+
 # A POST to the resource's own URI created it only if it says so with `201` or a `Location` header.
 @pytest.mark.parametrize(
     ("status_code", "with_location", "expected"),
@@ -1519,15 +1531,7 @@ def test_ensure_resource_availability_after_own_path_post(ctx, stop_event, statu
     def get_user(user_id):
         return jsonify({"detail": "not found"}), 404
 
-    config = schemathesis.Config.from_dict(
-        {
-            "max-failures": 1,
-            "checks": {"enabled": False, "ensure_resource_availability": {"enabled": True}},
-            "generation": {"mode": "positive", "max-examples": 40, "database": "none"},
-        }
-    )
-    schema = ctx.openapi.load_app_schema(app, config=config)
-    result = run_stateful(schema, stop_event)
+    result = _run_resource_availability_check(ctx, app, stop_event)
 
     assert [failure.failure_info.failure.title for failure in result.failures] == expected
 
@@ -1592,15 +1596,7 @@ def test_removal_by_non_delete_verb_suppresses_resource_availability(ctx, stop_e
             return jsonify({"detail": "not found"}), 404
         return jsonify({"userId": user_id}), 200
 
-    config = schemathesis.Config.from_dict(
-        {
-            "max-failures": 1,
-            "checks": {"enabled": False, "ensure_resource_availability": {"enabled": True}},
-            "generation": {"mode": "positive", "max-examples": 40, "database": "none"},
-        }
-    )
-    schema = ctx.openapi.load_app_schema(app, config=config)
-    result = run_stateful(schema, stop_event)
+    result = _run_resource_availability_check(ctx, app, stop_event)
 
     assert result.failures == [], [failure.failure_info.failure.title for failure in result.failures]
 

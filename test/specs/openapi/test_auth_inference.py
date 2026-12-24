@@ -32,7 +32,7 @@ def _make_auth_observation(operation_label: str = "POST /users") -> Observation:
         location=ParameterLocation.PATH,
         parameter_path=(),
         kind=ObservationKind.REQUIRES_AUTHENTICATION,
-        raw_message="401/403 fixed by BearerAuth",
+        raw_message="401 fixed by BearerAuth",
         payload=RequiresAuthPayload(scheme_name="BearerAuth"),
     )
 
@@ -91,16 +91,7 @@ def test_record_auth_inference_records_observation_and_mutates_operation(ctx):
         operation_label=operation.label,
         location=ParameterLocation.PATH,
     )
-    assert observations == (
-        Observation(
-            operation_label=operation.label,
-            location=ParameterLocation.PATH,
-            parameter_path=(),
-            kind=ObservationKind.REQUIRES_AUTHENTICATION,
-            raw_message="401 fixed by BearerAuth",
-            payload=RequiresAuthPayload(scheme_name="BearerAuth"),
-        ),
-    )
+    assert observations == (_make_auth_observation(operation.label),)
     assert operation.schema._inferred_security[operation.label] == [{"BearerAuth": []}]
     assert "security" not in operation.definition.raw
 
@@ -150,16 +141,7 @@ def test_record_auth_inference_idempotent_per_operation(ctx):
         operation_label=operation.label,
         location=ParameterLocation.PATH,
     )
-    assert observations == (
-        Observation(
-            operation_label=operation.label,
-            location=ParameterLocation.PATH,
-            parameter_path=(),
-            kind=ObservationKind.REQUIRES_AUTHENTICATION,
-            raw_message="401 fixed by BearerAuth",
-            payload=RequiresAuthPayload(scheme_name="BearerAuth"),
-        ),
-    )
+    assert observations == (_make_auth_observation(operation.label),)
     assert operation.schema._inferred_security[operation.label] == [{"BearerAuth": []}]
     assert "security" not in operation.definition.raw
 

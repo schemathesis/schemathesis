@@ -2,10 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from io import StringIO
-from pathlib import Path
-from types import TracebackType
-from typing import IO, TYPE_CHECKING
+from typing import IO
 
 from schemathesis.config import OutputConfig
 from schemathesis.core.output.sanitization import sanitize_headers, sanitize_url
@@ -15,31 +12,21 @@ from schemathesis.core.version import SCHEMATHESIS_VERSION
 from schemathesis.engine import Status
 from schemathesis.engine.recorder import CheckNode, RecordedScenario, Request
 from schemathesis.generation.meta import CoveragePhaseData
-
-if TYPE_CHECKING:
-    from typing import Self
-
-TextOutput = IO[str] | StringIO | Path
+from schemathesis.reporting._writer import StreamWriter, TextOutput
 
 
-class VcrWriter:
+class VcrWriter(StreamWriter):
     """Write network interactions to a VCR YAML cassette file."""
 
     def __init__(self, output: TextOutput, config: OutputConfig, preserve_bytes: bool = False) -> None:
-        self._output = output
+        super().__init__(output)
         self._config = config
         self._preserve_bytes = preserve_bytes
-        self._stream: IO[str] | None = None
-        self._owned_file: IO[str] | None = None
 
     def open(self, seed: int | None = None, *, command: str) -> None:
         """Open the output file and write the VCR header."""
-        if isinstance(self._output, Path):
-            self._owned_file = open(self._output, "w", encoding="utf-8")  # noqa: SIM115
-            self._stream = self._owned_file
-        else:
-            self._stream = self._output
-        self._stream.write(
+        stream = self._open_stream()
+        stream.write(
             f"command: '{_escape_single_quoted(command)}'\n"
             f"recorded_with: 'Schemathesis {SCHEMATHESIS_VERSION}'\n"
             f"seed: {seed}\n"
@@ -202,23 +189,6 @@ class VcrWriter:
                 stream.write(f"\n    http_version: '{interaction.response.http_version}'")
             else:
                 stream.write("\n  response: null")
-
-    def close(self) -> None:
-        if self._owned_file is not None:
-            self._owned_file.close()
-            self._owned_file = None
-        self._stream = None
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_val: BaseException | None,
-        exc_tb: TracebackType | None,
-    ) -> None:
-        self.close()
 
 
 def _escape_single_quoted(text: str) -> str:

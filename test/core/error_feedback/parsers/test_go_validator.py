@@ -732,26 +732,20 @@ def test_go_validator_parser_can_parse_rejects_non_go_bodies(body):
     ],
 )
 def test_go_validator_parser_parse(ctx, body, expected, case_factory):
-    operation = ctx.openapi.load_operation("POST /api/users")
-    actual = GoValidatorParser().parse(operation=operation, body=body, case=case_factory())
-    actual_signatures = tuple((o.parameter_path, o.kind, o.payload) for o in actual)
-    assert actual_signatures == expected
+    actual = parse_observations(GoValidatorParser(), body, ctx, case_factory)
+    assert tuple((o.parameter_path, o.kind, o.payload) for o in actual) == expected
 
 
 def test_go_validator_parser_default_multi_field(ctx, case_factory):
     # The default form lacks `param`, so only required/email/url/uuid survive; `min`/`max`/`gte`/`lte`/`oneof` drop.
-    observations = GoValidatorParser().parse(
-        operation=ctx.openapi.load_operation("POST /api/users"), body=_GO_DEFAULT_MULTI_FIELD, case=case_factory()
-    )
+    observations = parse_observations(GoValidatorParser(), _GO_DEFAULT_MULTI_FIELD, ctx, case_factory)
     assert observation_signatures(observations) == [
         (("email",), ObservationKind.FORMAT, FormatPayload(name="email")),
     ]
 
 
 def test_go_validator_parser_structured_multi_field(ctx, case_factory):
-    observations = GoValidatorParser().parse(
-        operation=ctx.openapi.load_operation("POST /api/users"), body=_GO_STRUCTURED_MULTI_FIELD, case=case_factory()
-    )
+    observations = parse_observations(GoValidatorParser(), _GO_STRUCTURED_MULTI_FIELD, ctx, case_factory)
     assert observation_signatures(observations) == sorted(
         [
             (("email",), ObservationKind.FORMAT, FormatPayload(name="email")),
@@ -766,11 +760,7 @@ def test_go_validator_parser_structured_multi_field(ctx, case_factory):
 
 
 def test_go_validator_parser_get_routes_to_query_location(ctx, case_factory):
-    obs = GoValidatorParser().parse(
-        operation=ctx.openapi.load_operation("GET /api/users"),
-        body=_GO_STRUCTURED_EMAIL,
-        case=case_factory(),
-    )
+    obs = parse_observations(GoValidatorParser(), _GO_STRUCTURED_EMAIL, ctx, case_factory, method="get")
     assert obs and obs[0].location == ParameterLocation.QUERY
 
 

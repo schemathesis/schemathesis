@@ -2066,15 +2066,23 @@ def test_max_time_cycles_keep_exploring_an_operation_that_failed(ctx, tmp_path, 
     assert cycles[1] - cycles[0], f"cycle 2 sent nothing new: {cycles[1]}"
 
 
-def test_explicit_seed_repeats_requests_after_a_failure(ctx, app_runner, tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+def _keyed_items_app_recording_runs(ctx):
+    # Fails on keys longer than one character; `X-Run` tells which of the two runs sent the request.
     app = _keyed_items_app(ctx)
     runs: list[list[str]] = [[], []]
 
     @app.route("/items/<key>")
     def items(key):
+        # A run ends at its deadline without waiting for its last response, which may land after the next run starts.
         runs[int(flask.request.headers["X-Run"])].append(key)
         return "", 500 if len(key) > 1 else 200
+
+    return app, runs
+
+
+def test_explicit_seed_repeats_requests_after_a_failure(ctx, app_runner, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    app, runs = _keyed_items_app_recording_runs(ctx)
 
     url = app_runner.openapi_url(app)
     for index in range(2):
@@ -2096,14 +2104,7 @@ def test_explicit_seed_repeats_requests_after_a_failure(ctx, app_runner, tmp_pat
 
 def test_max_time_cycles_keep_the_stored_failure_for_the_next_run(ctx, app_runner, tmp_path):
     # Later cycles move past a known failure; replaying it there without failing would delete it from the database.
-    app = _keyed_items_app(ctx)
-    runs: list[list[str]] = [[], []]
-
-    @app.route("/items/<key>")
-    def items(key):
-        # A run ends at its deadline without waiting for its last response, which may land after the next run starts.
-        runs[int(flask.request.headers["X-Run"])].append(key)
-        return "", 500 if len(key) > 1 else 200
+    app, runs = _keyed_items_app_recording_runs(ctx)
 
     url = app_runner.openapi_url(app)
     for index in range(2):

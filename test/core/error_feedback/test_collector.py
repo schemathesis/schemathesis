@@ -6,27 +6,9 @@ from schemathesis.core.error_feedback import ErrorFeedbackStore
 from schemathesis.core.error_feedback.collector import parse_observations, record_response
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transport import Response
-from schemathesis.generation.meta import (
-    CaseMetadata,
-    FuzzingPhaseData,
-    GenerationInfo,
-    PhaseInfo,
-    TestPhase,
-)
 from schemathesis.generation.modes import GenerationMode
 from test.core.error_feedback.helpers import meta_for
 from test.core.error_feedback.parsers.helpers import SPRING_MESSAGES
-
-
-def _positive_meta() -> CaseMetadata:
-    return CaseMetadata(
-        generation=GenerationInfo(time=0.0, mode=GenerationMode.POSITIVE),
-        components={},
-        phase=PhaseInfo(
-            name=TestPhase.FUZZING,
-            data=FuzzingPhaseData(description=None, parameter=None, parameter_location=None, location=None),
-        ),
-    )
 
 
 @pytest.mark.parametrize(
@@ -37,7 +19,7 @@ def _positive_meta() -> CaseMetadata:
 def test_parse_observations_returns_empty_for_unreadable_4xx_response(
     response_factory, case_factory, content, content_type
 ):
-    case = case_factory(_meta=_positive_meta())
+    case = case_factory(_meta=meta_for(GenerationMode.POSITIVE))
     response = Response.from_any(response_factory.requests(status_code=400, content=content, content_type=content_type))
     assert parse_observations(case.operation, case, response) == ()
 
