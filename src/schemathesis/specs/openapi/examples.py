@@ -119,7 +119,7 @@ def _get_pool_combos(
         if variants:
             container = location.container_name
             # Examples-phase combos have no pool draws.
-            per_location.append([{container: variant.overlay} for variant in variants])
+            per_location.append([{container: deepclone(variant.overlay)} for variant in variants])
 
     for body in operation.body:
         body_schema = body.resolved_schema
@@ -135,7 +135,7 @@ def _get_pool_combos(
             object_variants = [v for v in variants if isinstance(v.overlay, dict)]
             if object_variants:
                 per_location.append(
-                    [{"body": variant.overlay, "media_type": body.media_type} for variant in object_variants]
+                    [{"body": deepclone(variant.overlay), "media_type": body.media_type} for variant in object_variants]
                 )
 
     if not per_location:

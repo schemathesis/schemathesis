@@ -812,6 +812,14 @@ def test_captured_variants_filter_values_invalid_for_destination(ctx):
     data_source.repository.record_response(operation="POST /items", status_code=201, payload={"id": 5})
 
     sync_op = schema["/items/{itemId}/sync"]["POST"]
+    # A schema for the same location can change between cases, e.g. once the API reports a constraint.
+    variants = data_source.get_captured_variants(
+        operation=sync_op,
+        location=ParameterLocation.PATH,
+        schema={"type": "object", "properties": {"itemId": {"type": "integer"}}},
+    )
+    assert [v.overlay for v in variants] == [{"itemId": 0}, {"itemId": 5}]
+
     variants = data_source.get_captured_variants(
         operation=sync_op, location=ParameterLocation.PATH, schema=sync_op.path_parameters.schema
     )
@@ -1059,6 +1067,91 @@ def test_record_successful_delete_evicts_pool_entry_and_filters_subsequent_draws
         for _ in range(10)
     }
     assert drawn == {"alive"}, "tombstoned id must not be drawn even when it is the highest-weighted candidate"
+
+
+def test_children_of_deleted_parent_are_not_reused(ctx):
+    parameters = [
+        ctx.openapi.parameter("path", "userId", {"type": "string"}),
+        ctx.openapi.parameter("path", "postId", {"type": "string"}),
+    ]
+    schema = ctx.openapi.load_schema(
+        {
+            "/users": {"post": {"responses": {"201": RESPONSE_WITH_ID}}},
+            "/users/{userId}": {"delete": {"parameters": parameters[:1], "responses": {"204": {"description": "OK"}}}},
+            "/users/{userId}/posts": {"post": {"parameters": parameters[:1], "responses": {"201": RESPONSE_WITH_ID}}},
+            "/users/{userId}/posts/{postId}": {
+                "get": {"parameters": parameters, "responses": {"200": RESPONSE_WITH_ID}}
+            },
+        }
+    )
+    data_source = schema.create_extra_data_source()
+    for user_id, post_id in (("alice", "first"), ("bob", "second")):
+        data_source.repository.record_response(
+            operation="POST /users/{userId}/posts",
+            status_code=201,
+            payload={"id": post_id},
+            context={"userId": user_id},
+        )
+    get_operation = schema["/users/{userId}/posts/{postId}"]["GET"]
+
+    def captured():
+        variants = data_source.get_captured_variants(
+            operation=get_operation, location=ParameterLocation.PATH, schema=get_operation.path_parameters.schema
+        )
+        return [variant.overlay for variant in variants]
+
+    assert captured() == [{"userId": "alice", "postId": "first"}, {"userId": "bob", "postId": "second"}]
+
+    delete_operation = schema["/users/{userId}"]["DELETE"]
+    data_source.record_successful_delete(
+        operation=delete_operation, case=delete_operation.Case(path_parameters={"userId": "alice"})
+    )
+    assert captured() == [{"userId": "bob", "postId": "second"}]
+
+
+def test_editing_a_case_does_not_change_captured_values(ctx):
+    order = {
+        "type": "object",
+        "properties": {
+            "details": {
+                "type": "object",
+                "properties": {"itemId": {"type": "string"}},
+                "required": ["itemId"],
+                "additionalProperties": False,
+            }
+        },
+        "additionalProperties": False,
+    }
+    schema = ctx.openapi.load_schema(
+        {
+            "/items": {"post": {"responses": {"201": RESPONSE_WITH_ID}}},
+            "/items/{itemId}": {
+                "get": {
+                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "string"})],
+                    "responses": {"200": RESPONSE_WITH_ID},
+                }
+            },
+            "/orders": {
+                "post": {"requestBody": ctx.openapi.request_body(order), "responses": {"201": {"description": "OK"}}}
+            },
+        }
+    )
+    data_source = schema.create_extra_data_source()
+    data_source.repository.record_response(operation="POST /items", status_code=201, payload={"id": "captured-item"})
+    feedback = FeedbackSources(extra_data_source=data_source)
+
+    item_ids = []
+
+    def edit(case):
+        if case.body.get("details"):
+            item_ids.append(case.body["details"]["itemId"])
+            case.body["details"]["itemId"] = "edited-by-hook"
+        return case
+
+    generate_many(schema["/orders"]["POST"].as_strategy(feedback=feedback).map(edit), 30)
+
+    assert "captured-item" in item_ids
+    assert "edited-by-hook" not in item_ids
 
 
 ORG_ID = {"name": "org_id", "in": "path", "required": True, "schema": {"type": "integer"}}
@@ -1460,7 +1553,8 @@ def test_collect_values(user_data_source, payloads, expected):
         user_data_source.repository.record_response(operation=POST_USERS, status_code=CREATED, payload=payload)
 
     requirement = ParameterRequirement(USER_RESOURCE, "id")
-    values = [v for v, _ in user_data_source._collect_values(requirement)]
+    instances = user_data_source.repository.iter_instances(USER_RESOURCE)
+    values = [v for v, _ in user_data_source._collect_values(requirement, instances)]
 
     if isinstance(expected, int):
         assert len(values) == expected
@@ -1500,7 +1594,8 @@ def test_collect_complex_values(user_data_source, field, payloads, expected_valu
         user_data_source.repository.record_response(operation=POST_USERS, status_code=CREATED, payload=payload)
 
     requirement = ParameterRequirement(USER_RESOURCE, field)
-    values = [v for v, _ in user_data_source._collect_values(requirement)]
+    instances = user_data_source.repository.iter_instances(USER_RESOURCE)
+    values = [v for v, _ in user_data_source._collect_values(requirement, instances)]
 
     assert len(values) == len(expected_values)
     for expected in expected_values:
