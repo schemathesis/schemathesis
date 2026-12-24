@@ -31,6 +31,10 @@ class BoundedCache:
 
     def __setitem__(self, key: Any, value: Any) -> None:
         self._data[key] = value
-        self._data.move_to_end(key)
-        while len(self._data) > self._maxsize:
-            self._data.popitem(last=False)
+        # Another thread may evict `key`, or the last entry, in between. It checks the size after that, so stop here.
+        try:
+            self._data.move_to_end(key)
+            while len(self._data) > self._maxsize:
+                self._data.popitem(last=False)
+        except KeyError:
+            pass
