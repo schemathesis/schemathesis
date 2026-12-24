@@ -11,6 +11,7 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
+    number_limit,
     numeric_bound,
     observe_at,
     parse_number,
@@ -21,7 +22,6 @@ from schemathesis.core.error_feedback.store import (
     BoundDirection,
     EnumPayload,
     FormatPayload,
-    NumericBoundPayload,
     Observation,
     ObservationKind,
     ParameterPath,
@@ -100,10 +100,7 @@ def _validator_results(code: str, params: str) -> list[ClassificationResult]:
         ]
     if code == "range":
         return [
-            (
-                ObservationKind.NUMERIC_BOUND,
-                NumericBoundPayload(bound=parse_number(values[name]), direction=direction, exclusive=exclusive),
-            )
+            number_limit(parse_number(values[name]), direction, exclusive=exclusive)
             for name, direction, exclusive in (
                 ("min", BoundDirection.MIN, False),
                 ("exclusive_min", BoundDirection.MIN, True),

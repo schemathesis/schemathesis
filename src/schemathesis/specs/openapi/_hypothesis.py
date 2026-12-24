@@ -30,7 +30,7 @@ from schemathesis.core.jsonschema.numeric import (
     next_float32,
     resolve_inclusive_bounds,
 )
-from schemathesis.core.jsonschema.types import JsonSchema, JsonValue, as_object_schema
+from schemathesis.core.jsonschema.types import JsonSchema, JsonValue, as_object_schema, declares_type
 from schemathesis.core.media_types import (
     find_media_type_strategy,
     iter_matching_media_type_strategies,
@@ -1216,9 +1216,8 @@ def _snap_float32_node(schema: dict[str, Any]) -> None:
     # `format: float` is single precision; pin exclusive bounds so narrowed values can't collapse past them.
     if schema.get("format") != "float":
         return
-    declared = schema.get("type")
     # Skip integer-only schemas; a number (or number union) still has a float branch to snap.
-    if declared is not None and "number" not in (declared if isinstance(declared, list) else [declared]):
+    if schema.get("type") is not None and not declares_type(schema, "number"):
         return
     if "exclusiveMinimum" not in schema and "exclusiveMaximum" not in schema:
         return

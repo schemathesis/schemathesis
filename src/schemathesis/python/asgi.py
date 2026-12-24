@@ -25,6 +25,7 @@ from schemathesis.core.transport import (
     DEFAULT_MAX_STREAM_EVENTS,
     STREAM_CUT_SHORT_ATTRIBUTE,
     EventStreamBuffer,
+    find_header,
 )
 
 if TYPE_CHECKING:
@@ -359,9 +360,7 @@ class _ASGIAdapter(requests.adapters.HTTPAdapter):
                 ]
                 raw_kwargs["preload_content"] = False
                 raw_kwargs["original_response"] = _OriginalResponse(raw_kwargs["headers"])
-                content_type = next(
-                    (value for name, value in raw_kwargs["headers"] if name.lower() == "content-type"), None
-                )
+                content_type = find_header(raw_kwargs["headers"], "Content-Type")
                 if media_types.is_sse(content_type):
                     event_stream = EventStreamBuffer(self.max_stream_events)
                 response_started = True

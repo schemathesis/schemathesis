@@ -30,6 +30,7 @@ from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY, build
 from schemathesis.specs.graphql._helpers import (
     _root_type_for,
     _unwrap,
+    iter_fields,
     replace_field,
     replace_node,
     replace_selections,
@@ -158,14 +159,8 @@ def _walk(
 ) -> graphql.SelectionSetNode:
     assert selection_set is not None, "the operation root and object-typed fields always have a selection set"
     selections = list(selection_set.selections)
-    for index, selection in enumerate(selection_set.selections):
-        # Arguments inside inline fragments (interface/union selections) are not substituted.
-        if not isinstance(selection, graphql.FieldNode):
-            continue
-        field_def = parent_type.fields.get(selection.name.value)
-        if field_def is None:
-            # Meta-fields such as `__typename` are valid selections but absent from the type's fields.
-            continue
+    # Arguments inside inline fragments (interface/union selections) are not substituted.
+    for index, selection, field_def in iter_fields(selection_set, parent_type):
         field_path = (*path, selection.name.value)
         field = (parent_type.name, selection.name.value)
         paired = _draw_pairs(selection, field_def, field, field_path, context)

@@ -355,12 +355,8 @@ def _declared_properties(node: dict[str, Any], name: str, bundled: object, seen:
         return [declared]
     # Any `oneOf`/`anyOf` branch may match, so each declaring branch gets the constraint; `allOf` repeats are harmless.
     found = []
-    for keyword in ("allOf", "oneOf", "anyOf"):
-        branches = node.get(keyword)
-        if isinstance(branches, list):
-            for branch in branches:
-                if isinstance(branch, dict):
-                    found.extend(_declared_properties(branch, name, bundled, seen))
+    for branch in _composed_branches(node):
+        found.extend(_declared_properties(branch, name, bundled, seen))
     return found
 
 

@@ -850,40 +850,32 @@ def normalize_for_matching(text: str) -> str:
     return text.lower().replace("_", "").replace("-", "")
 
 
+# Composite suffixes come before the shorter ones they end with.
+_PARAMETER_NAME_SUFFIXES = (
+    "Uuid",
+    "Guid",
+    "Name",
+    "Slug",
+    "Id",
+    "_id_or_slug",
+    "-id-or-slug",
+    "_id",
+    "_pk",
+    "_guid",
+    "_slug",
+    "-guid",
+    "-uuid",
+    "-slug",
+    "pk",
+)
+
+
 @lru_cache(maxsize=2048)
 def _split_parameter_name(parameter_name: str) -> tuple[str, str]:
     """Split into (prefix, suffix): `channelId` -> (`channel`, `Id`); no known suffix gives ("", parameter_name)."""
-    # camelCase suffixes, longest first
-    for cap_suffix in ("Uuid", "Guid", "Name", "Slug", "Id"):
-        if parameter_name.endswith(cap_suffix) and len(parameter_name) > len(cap_suffix):
-            return parameter_name[: -len(cap_suffix)], cap_suffix
-
-    # Composite suffixes before shorter ones
-    if parameter_name.endswith("_id_or_slug") and len(parameter_name) > 11:
-        return parameter_name[:-11], "_id_or_slug"
-
-    if parameter_name.endswith("-id-or-slug") and len(parameter_name) > 11:
-        return parameter_name[:-11], "-id-or-slug"
-
-    if parameter_name.endswith("_id") and len(parameter_name) > 3:
-        return parameter_name[:-3], "_id"
-
-    if parameter_name.endswith("_pk") and len(parameter_name) > 3:
-        return parameter_name[:-3], "_pk"
-
-    if parameter_name.endswith("_guid") and len(parameter_name) > 5:
-        return parameter_name[:-5], "_guid"
-
-    if parameter_name.endswith("_slug") and len(parameter_name) > 5:
-        return parameter_name[:-5], "_slug"
-
-    for hyphen_suffix in ("-guid", "-uuid", "-slug"):
-        if parameter_name.endswith(hyphen_suffix) and len(parameter_name) > 5:
-            return parameter_name[:-5], hyphen_suffix
-
-    if parameter_name.endswith("pk") and len(parameter_name) > 2:
-        return parameter_name[:-2], "pk"
-
+    for suffix in _PARAMETER_NAME_SUFFIXES:
+        if parameter_name.endswith(suffix) and len(parameter_name) > len(suffix):
+            return parameter_name[: -len(suffix)], suffix
     return "", parameter_name
 
 

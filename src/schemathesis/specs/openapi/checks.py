@@ -28,7 +28,7 @@ from schemathesis.core.jsonschema import (
     schema_with_bundle,
     try_make_validator,
 )
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, as_object_schema
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, as_object_schema, declares_type
 from schemathesis.core.mutations import Mutation, OperatorKind, render_mutations
 from schemathesis.core.parameters import (
     CONCRETE_LOCATIONS,
@@ -44,6 +44,8 @@ from schemathesis.core.transport import (
     Response,
     expand_status_code,
     expand_status_codes,
+    find_header,
+    has_header,
     response_content_type,
 )
 from schemathesis.core.validation import contains_lone_surrogate
@@ -1265,8 +1267,7 @@ def _path_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
 
 
 def _declares_type(schema: JsonSchema, name: str) -> bool:
-    declared = maybe_resolve_bundled(schema).get("type") if isinstance(schema, dict) else None
-    return declared == name or isinstance(declared, list) and name in declared
+    return isinstance(schema, dict) and declares_type(maybe_resolve_bundled(schema), name)
 
 
 def _url_sent_to_operation(response: Response, case: Case) -> ParseResult | None:
@@ -1984,7 +1985,7 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
                 if location != ParameterLocation.QUERY and any(
                     parameter.is_required
                     and not (
-                        _has_header(value, parameter.name)
+                        has_header(value, parameter.name)
                         if location == ParameterLocation.HEADER
                         else parameter.name in value
                     )
@@ -2087,7 +2088,7 @@ def _negates_declared_parameter(
 
 def _sent_value(container: Mapping[str, object], name: str, location: ParameterLocation) -> object:
     if location == ParameterLocation.HEADER:
-        return next((item for key, item in container.items() if key.lower() == name.lower()), None)
+        return find_header(container.items(), name)
     return container.get(name)
 
 
@@ -2508,11 +2509,7 @@ def _has_undeclared_explicit_authorization(
         ctx.internals.override.headers if ctx.internals.override else None,
         response._override.headers if response._override else None,
     ]
-    return any(headers is not None and _has_header(headers, "Authorization") for headers in sources)
-
-
-def _has_header(headers: Mapping[str, Any], name: str) -> bool:
-    return any(key.lower() == name.lower() for key in headers)
+    return any(headers is not None and has_header(headers, "Authorization") for headers in sources)
 
 
 def _enforces_auth(response: Response, authenticated: Response) -> bool:
@@ -2572,7 +2569,7 @@ def _contains_auth(
     # Generated values may render a header the stdlib parser rejects; fall back to the cookie jar.
     header_cookies = parse_cookie_header(raw_cookie) if raw_cookie is not None else None
 
-    def has_header(p: SecurityParameter) -> bool:
+    def has_parameter_header(p: SecurityParameter) -> bool:
         return p.location == ParameterLocation.HEADER and p.name in request.headers
 
     def has_query(p: SecurityParameter) -> bool:
@@ -2603,13 +2600,13 @@ def _contains_auth(
     found = None
     for parameter in security_parameters:
         name = parameter.name
-        if has_header(parameter):
+        if has_parameter_header(parameter):
             is_explicit = bool(
                 # Explicit CLI headers
                 (internals.headers is not None and name in internals.headers)
                 # Other kinds of overrides
-                or (internals.override and _has_header(internals.override.headers, name))
-                or (response._override and _has_header(response._override.headers, name))
+                or (internals.override and has_header(internals.override.headers, name))
+                or (response._override and has_header(response._override.headers, name))
             )
         elif has_cookie(parameter):
             is_explicit = is_explicit_cookie(name)

@@ -1,33 +1,32 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 from typing import TYPE_CHECKING, TypeGuard
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
+    DictHandler,
     RegexHandler,
     enum_from_values,
     location_for_method,
     named_format,
+    number_limit,
     numeric_bound,
     observe,
     observe_at,
     pattern_from_match,
     required_handler,
     size_bound,
+    size_limit,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    FormatPayload,
-    NumericBoundPayload,
     Observation,
     ObservationKind,
     ParameterPath,
     PatternPayload,
-    SizeBoundPayload,
     TypeMismatchPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
@@ -36,8 +35,6 @@ from schemathesis.core.transforms import as_index_or_key, decode_pointer
 if TYPE_CHECKING:
     from schemathesis.generation.case import Case
     from schemathesis.schemas import APIOperation
-
-KeywordHandler = Callable[[dict], tuple[ClassificationResult, ...]]
 
 _LOCATION_PREFIXES: dict[str, ParameterLocation] = {
     "body": ParameterLocation.BODY,
@@ -77,79 +74,57 @@ def _split_dotted_path(raw: str) -> ParameterPath:
     return tuple(segments)
 
 
-def _bound_handler(direction: BoundDirection, exclusive: bool) -> KeywordHandler:
+def _params(error: dict) -> dict:
+    raw = error.get("params")
+    return raw if isinstance(raw, dict) else {}
+
+
+def _bound_handler(direction: BoundDirection, exclusive: bool) -> DictHandler:
     def handler(error: dict) -> tuple[ClassificationResult, ...]:
-        params = error.get("params")
-        if not isinstance(params, dict):
-            return ()
-        limit = params.get("limit")
+        limit = _params(error).get("limit")
         if not isinstance(limit, (int, float)) or isinstance(limit, bool):
             return ()
-        return (
-            (
-                ObservationKind.NUMERIC_BOUND,
-                NumericBoundPayload(bound=limit, direction=direction, exclusive=exclusive),
-            ),
-        )
+        return (number_limit(limit, direction, exclusive=exclusive),)
 
     return handler
 
 
-def _size_handler(direction: BoundDirection) -> KeywordHandler:
+def _size_handler(direction: BoundDirection) -> DictHandler:
     def handler(error: dict) -> tuple[ClassificationResult, ...]:
-        params = error.get("params")
-        if not isinstance(params, dict):
-            return ()
-        limit = params.get("limit")
+        limit = _params(error).get("limit")
         if not isinstance(limit, int) or isinstance(limit, bool):
             return ()
-        if direction is BoundDirection.MIN:
-            payload = SizeBoundPayload(min=limit, max=None)
-        else:
-            payload = SizeBoundPayload(min=None, max=limit)
-        return ((ObservationKind.SIZE_BOUND, payload),)
+        return (size_limit(limit, direction),)
 
     return handler
 
 
 def _format_handler(error: dict) -> tuple[ClassificationResult, ...]:
-    params = error.get("params")
-    if not isinstance(params, dict):
-        return ()
-    name = params.get("format")
+    name = _params(error).get("format")
     if not isinstance(name, str):
         return ()
-    return ((ObservationKind.FORMAT, FormatPayload(name=name)),)
+    return (named_format(name),)
 
 
 def _pattern_handler(error: dict) -> tuple[ClassificationResult, ...]:
-    params = error.get("params")
-    if not isinstance(params, dict):
-        return ()
-    pattern = params.get("pattern")
+    pattern = _params(error).get("pattern")
     if not isinstance(pattern, str):
         return ()
     return ((ObservationKind.PATTERN, PatternPayload(regex=pattern)),)
 
 
 def _enum_handler(error: dict) -> tuple[ClassificationResult, ...]:
-    params = error.get("params")
-    if not isinstance(params, dict):
-        return ()
-    return enum_from_values(params.get("allowedValues"))
+    return enum_from_values(_params(error).get("allowedValues"))
 
 
 def _type_handler(error: dict) -> tuple[ClassificationResult, ...]:
-    params = error.get("params")
-    if not isinstance(params, dict):
-        return ()
-    expected = params.get("type")
+    expected = _params(error).get("type")
     if not isinstance(expected, str):
         return ()
     return ((ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=expected)),)
 
 
-_KEYWORD_HANDLERS: dict[str, KeywordHandler] = {
+_KEYWORD_HANDLERS: dict[str, DictHandler] = {
     "format": _format_handler,
     "pattern": _pattern_handler,
     "enum": _enum_handler,
@@ -173,10 +148,7 @@ def _array_base_path(error: dict) -> ParameterPath:
 
 def _array_form_path(error: dict, base_path: ParameterPath) -> ParameterPath | None:
     if error.get("keyword") == "required":
-        params = error.get("params")
-        if not isinstance(params, dict):
-            return None
-        missing = params.get("missingProperty")
+        missing = _params(error).get("missingProperty")
         if not isinstance(missing, str):
             return None
         return (*base_path, missing)
@@ -192,8 +164,7 @@ def _is_root_body_type_error(error: dict, location: ParameterLocation, case: Cas
         return False
     if error.get("keyword") != "type":
         return False
-    params = error.get("params")
-    return isinstance(params, dict) and isinstance(params.get("type"), str)
+    return isinstance(_params(error).get("type"), str)
 
 
 def _is_ajv_array_error(error: object) -> TypeGuard[dict]:

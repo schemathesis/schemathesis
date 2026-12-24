@@ -38,15 +38,17 @@ def _schema_with_query_and_body_example(ctx, *, query_schema=None, extra_operati
     return ctx.openapi.build_schema({"/items": {"post": operation}})
 
 
+class _BrokenAuth:
+    def get(self, case, context):
+        raise AuthenticationError("provider", "get", "creds expired")
+
+    def set(self, case, data, context):
+        pass
+
+
 def test_create_test_auth_provider_failure_surfaces_as_non_fatal_error(ctx):
     # An auth provider raising while example strategies build must surface as a NonFatalError, not crash the worker.
-    @schemathesis.auth()
-    class _BrokenAuth:
-        def get(self, case, context):
-            raise AuthenticationError("provider", "get", "creds expired")
-
-        def set(self, case, data, context):
-            pass
+    schemathesis.auth()(_BrokenAuth)
 
     loaded = ctx.openapi.load_schema(
         {
@@ -79,13 +81,7 @@ def test_create_test_auth_provider_failure_surfaces_as_non_fatal_error(ctx):
 def test_stateful_auth_provider_failure_surfaces_as_authentication_error(ctx):
     api = ctx.openapi.apps.users_crud()
 
-    @schemathesis.auth()
-    class _BrokenAuth:
-        def get(self, case, context):
-            raise AuthenticationError("provider", "get", "creds expired")
-
-        def set(self, case, data, context):
-            pass
+    schemathesis.auth()(_BrokenAuth)
 
     stream = EventStream(
         schemathesis.openapi.from_url(api.schema_url),

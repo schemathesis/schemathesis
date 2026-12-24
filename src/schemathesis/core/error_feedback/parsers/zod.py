@@ -10,18 +10,18 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     enum_from_values,
     location_for_parameter,
+    number_limit,
     observe,
     observe_at,
+    size_limit,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     FormatPayload,
-    NumericBoundPayload,
     Observation,
     ObservationKind,
     ParameterPath,
     PatternPayload,
-    SizeBoundPayload,
     TypeMismatchPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
@@ -106,22 +106,9 @@ def _bound_classifier(value_key: str, direction: BoundDirection) -> CodeHandler:
         # zod 3 names the checked type `type`, zod 4 names it `origin`.
         type_name = issue.get("type", issue.get("origin"))
         if type_name in ("string", "array"):
-            if direction is BoundDirection.MIN:
-                size_payload = SizeBoundPayload(min=int(bound), max=None)
-            else:
-                size_payload = SizeBoundPayload(min=None, max=int(bound))
-            return ((ObservationKind.SIZE_BOUND, size_payload),)
+            return (size_limit(int(bound), direction),)
         if type_name == "number":
-            return (
-                (
-                    ObservationKind.NUMERIC_BOUND,
-                    NumericBoundPayload(
-                        bound=bound,
-                        direction=direction,
-                        exclusive=not bool(issue.get("inclusive")),
-                    ),
-                ),
-            )
+            return (number_limit(bound, direction, exclusive=not issue.get("inclusive")),)
         return ()
 
     return handler

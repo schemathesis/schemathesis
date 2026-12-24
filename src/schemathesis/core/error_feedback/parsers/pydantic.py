@@ -6,17 +6,16 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from schemathesis.core.error_feedback.parsers import PARSERS
+from schemathesis.core.error_feedback.parsers.extractors import number_limit, size_limit
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     EnumPayload,
     FormatPayload,
-    NumericBoundPayload,
     Observation,
     ObservationKind,
     ObservationPayload,
     ParameterPath,
     PatternPayload,
-    SizeBoundPayload,
     TypeMismatchPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
@@ -107,14 +106,14 @@ def _string_too_short(context: dict) -> HandlerResult:
     min_length = context.get("min_length")
     if not isinstance(min_length, int):
         return None, None
-    return ObservationKind.SIZE_BOUND, SizeBoundPayload(min=min_length, max=None)
+    return size_limit(min_length, BoundDirection.MIN)
 
 
 def _string_too_long(context: dict) -> HandlerResult:
     max_length = context.get("max_length")
     if not isinstance(max_length, int):
         return None, None
-    return ObservationKind.SIZE_BOUND, SizeBoundPayload(min=None, max=max_length)
+    return size_limit(max_length, BoundDirection.MAX)
 
 
 def _limit_value_size_bound(direction: BoundDirection) -> Handler:
@@ -122,9 +121,7 @@ def _limit_value_size_bound(direction: BoundDirection) -> Handler:
         limit = context.get("limit_value")
         if not isinstance(limit, int) or isinstance(limit, bool):
             return None, None
-        if direction is BoundDirection.MIN:
-            return ObservationKind.SIZE_BOUND, SizeBoundPayload(min=limit, max=None)
-        return ObservationKind.SIZE_BOUND, SizeBoundPayload(min=None, max=limit)
+        return size_limit(limit, direction)
 
     return handler
 
@@ -137,7 +134,7 @@ def _numeric_bound(direction: BoundDirection, exclusive: bool, context_key: str)
             bound = float(bound)
         if not isinstance(bound, (int, float)) or isinstance(bound, bool):
             return None, None
-        return ObservationKind.NUMERIC_BOUND, NumericBoundPayload(bound=bound, direction=direction, exclusive=exclusive)
+        return number_limit(bound, direction, exclusive=exclusive)
 
     return handler
 

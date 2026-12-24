@@ -15,6 +15,7 @@ from schemathesis.python._constants.pool import ConstantDraw, ConstantType, Cons
 from schemathesis.specs.graphql._helpers import (
     _root_type_for,
     _unwrap,
+    iter_fields,
     replace_field,
     replace_node,
     replace_selections,
@@ -158,14 +159,8 @@ def _walk_constants(
 ) -> graphql.SelectionSetNode:
     assert selection_set is not None, "the operation root and object-typed fields always have a selection set"
     selections = list(selection_set.selections)
-    for index, selection in enumerate(selection_set.selections):
-        # Arguments inside inline fragments (interface/union selections) are not substituted.
-        if not isinstance(selection, graphql.FieldNode):
-            continue
-        field_def = parent_type.fields.get(selection.name.value)
-        if field_def is None:
-            # Meta-fields such as `__typename` are valid selections but absent from the type's fields.
-            continue
+    # Arguments inside inline fragments (interface/union selections) are not substituted.
+    for index, selection, field_def in iter_fields(selection_set, parent_type):
         field_path = (*path, selection.name.value)
         arguments = list(selection.arguments or ())
         for position, argument in enumerate(selection.arguments or ()):
@@ -325,12 +320,7 @@ def _walk(
     if selection_set is None:
         return None
     selections = list(selection_set.selections)
-    for selection_index, selection in enumerate(selection_set.selections):
-        if not isinstance(selection, graphql.FieldNode):
-            continue
-        field_def = parent_type.fields.get(selection.name.value)
-        if field_def is None:
-            continue
+    for selection_index, selection, field_def in iter_fields(selection_set, parent_type):
         unwrapped_return = _unwrap(field_def.type)
         enclosing_field_type = argument_owner(selection.name.value, field_def, is_mutation=is_mutation, index=index)
         arguments = list(selection.arguments or ())
@@ -571,12 +561,7 @@ def _iter_walk(
 ) -> Iterator[tuple[Handle, str]]:
     if selection_set is None:
         return
-    for selection in selection_set.selections:
-        if not isinstance(selection, graphql.FieldNode):
-            continue
-        field_def = parent_type.fields.get(selection.name.value)
-        if field_def is None:
-            continue
+    for _, selection, field_def in iter_fields(selection_set, parent_type):
         unwrapped_return = _unwrap(field_def.type)
         enclosing_field_type = argument_owner(selection.name.value, field_def, is_mutation=is_mutation, index=index)
         for argument in selection.arguments or ():

@@ -4,7 +4,7 @@ from collections.abc import Iterator, Mapping
 from typing import Any, cast
 
 from schemathesis.core import NOT_SET, NotSet
-from schemathesis.core.errors import RefResolutionError
+from schemathesis.core.errors import InvalidSchema, RefResolutionError
 from schemathesis.core.jsonschema.resolver import Resolver, resolve_reference_with_uri
 from schemathesis.core.jsonschema.types import JsonSchemaObject, JsonValue, as_object_schema
 from schemathesis.specs.openapi.adapter.validators import ensure_object
@@ -88,6 +88,14 @@ def resolve_media_type_object(item: Mapping[str, Any], resolver: Resolver) -> tu
     """Resolve a Media Type Object and its referenced Example Objects against the document they appear in."""
     media_type_resolver, media_type_object = maybe_resolve_with_resolver(item, resolver, allow_boolean=True)
     return media_type_resolver, resolve_example_references(media_type_object, media_type_resolver)
+
+
+def try_resolve_with_resolver(item: Mapping[str, Any], resolver: Resolver) -> tuple[Resolver, Mapping[str, Any]] | None:
+    """The resolved `item` with the resolver of its document, or `None` for an unusable reference."""
+    try:
+        return maybe_resolve_with_resolver(item, resolver)
+    except (RefResolutionError, InvalidSchema):
+        return None
 
 
 def maybe_resolve_with_resolver(

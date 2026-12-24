@@ -8,9 +8,8 @@ from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from typing import Any, TypeAlias, TypeVar
 
-from schemathesis.core.errors import InvalidSchema, RefResolutionError
 from schemathesis.core.jsonschema.resolver import Resolver
-from schemathesis.core.jsonschema.types import ALL_TYPES, JsonSchema, JsonSchemaObject
+from schemathesis.core.jsonschema.types import ALL_TYPES, JsonSchema, JsonSchemaObject, declared_types
 from schemathesis.core.parameters import ParameterLocation, iter_path_parameters
 from schemathesis.core.text import find_closest_match, to_pascal_case
 from schemathesis.core.transforms import (
@@ -19,7 +18,7 @@ from schemathesis.core.transforms import (
     iter_decoded_pointer_segments,
 )
 from schemathesis.resources.descriptors import Cardinality
-from schemathesis.specs.openapi.adapter.references import maybe_resolve_with_resolver
+from schemathesis.specs.openapi.adapter.references import maybe_resolve_with_resolver, try_resolve_with_resolver
 from schemathesis.specs.openapi.operations import operation_reference
 from schemathesis.specs.openapi.stateful.dependencies.naming import (
     KeyKind,
@@ -393,86 +392,40 @@ class DependencyGraph:
                 # The resource merges every schema that described it; this response may declare only some fields.
                 declared = output_slot.response_fields
 
-                for fk_field in resource.fk_fields:
-                    if declared is not None and fk_field.field_name not in declared:
+                # Nested keys: `shipping.warehouse_id`, `line_items[].product_id`
+                foreign_keys: list[FKField | NestedFKField] = [*resource.fk_fields, *resource.nested_fk_fields]
+                for foreign_key in foreign_keys:
+                    if declared is not None and foreign_key.response_field not in declared:
                         continue
                     # Find the target resource in our resource map
-                    target_resource = self.resources.get(fk_field.target_resource)
+                    target_resource = self.resources.get(foreign_key.target_resource)
                     if target_resource is None:
                         continue
 
                     # Find consumers expecting the field the FK suffix names, e.g. customer_id -> id, user_uuid -> uuid
-                    relevant_consumers = consumers_by_field.get((id(target_resource), fk_field.target_field), {})
+                    relevant_consumers = consumers_by_field.get((id(target_resource), foreign_key.target_field), {})
+                    if not relevant_consumers:
+                        continue
+
+                    body_pointer = output_slot.pointer.rstrip("/")
+                    if output_slot.cardinality == Cardinality.MANY:
+                        body_pointer += "/*"
+                    body_pointer += foreign_key.pointer
+                    if foreign_key.is_array:
+                        # For array FK, fan out across every element: /data/*/site_ids/*
+                        body_pointer += "/*"
 
                     for consumer_id, (consumer, input_slots) in relevant_consumers.items():
                         if consumer_id == producer_id:
                             continue
 
-                        consumer_reference = references[consumer_id]
+                        operation_ref = references[consumer_id]
 
                         for input_slot in input_slots:
-                            if not input_slot.takes_foreign_key(fk_field):
+                            if not input_slot.takes_foreign_key(foreign_key):
                                 continue
-                            if fk_field.is_array:
-                                # For array FK, fan out across every element: /data/*/site_ids/*
-                                body_pointer = extend_pointer(
-                                    output_slot.pointer, fk_field.field_name, output_slot.cardinality
-                                )
-                                body_pointer += "/*"
-                            else:
-                                body_pointer = extend_pointer(
-                                    output_slot.pointer, fk_field.field_name, output_slot.cardinality
-                                )
-
-                            parameters = {
-                                f"{input_slot.parameter_location.value}.{input_slot.parameter_name}": f"$response.body#{body_pointer}",
-                            }
-                            operation_ref = consumer_reference
                             link_name = _unique_link_name(
-                                f"{consumer.method.capitalize()}{fk_field.target_resource}",
-                                fk_links,
-                                operation_ref,
-                                next_suffixes,
-                            )
-                            if link_name is None:
-                                continue
-
-                            fk_links[link_name] = LinkDefinition(
-                                operation_ref=operation_ref,
-                                parameters=parameters,
-                                request_body={},
-                            )
-
-                # Nested FK fields: `shipping.warehouse_id`, `line_items[].product_id`
-                for nested_fk in resource.nested_fk_fields:
-                    if declared is not None and next(iter_decoded_pointer_segments(nested_fk.pointer)) not in declared:
-                        continue
-                    target_resource = self.resources.get(nested_fk.target_resource)
-                    if target_resource is None:
-                        continue
-
-                    relevant_consumers = consumers_by_field.get((id(target_resource), nested_fk.target_field), {})
-
-                    for consumer_id, (consumer, input_slots) in relevant_consumers.items():
-                        if consumer_id == producer_id:
-                            continue
-
-                        consumer_reference = references[consumer_id]
-
-                        for input_slot in input_slots:
-                            if not input_slot.takes_foreign_key(nested_fk):
-                                continue
-                            if output_slot.cardinality == Cardinality.MANY:
-                                base = output_slot.pointer.rstrip("/") + "/*"
-                            else:
-                                base = output_slot.pointer.rstrip("/")
-                            body_pointer = base + nested_fk.pointer
-                            if nested_fk.is_array:
-                                body_pointer += "/*"
-
-                            operation_ref = consumer_reference
-                            link_name = _unique_link_name(
-                                f"{consumer.method.capitalize()}{nested_fk.target_resource}",
+                                f"{consumer.method.capitalize()}{foreign_key.target_resource}",
                                 fk_links,
                                 operation_ref,
                                 next_suffixes,
@@ -591,16 +544,6 @@ def infer_fk_target(field: str) -> tuple[str, str, bool] | None:
     return None
 
 
-def declared_types(schema: Mapping[str, Any]) -> frozenset[str] | None:
-    """Types the `type` keyword of `schema` lists; `None` without one."""
-    declared = schema.get("type")
-    if isinstance(declared, str):
-        return frozenset((declared,))
-    if isinstance(declared, list):
-        return frozenset(item for item in declared if isinstance(item, str))
-    return None
-
-
 def holds_only_arrays(schemas: Iterable[Mapping[str, Any]]) -> bool:
     """Whether one of `schemas` declares arrays and maybe `null`, nothing else."""
     return any(
@@ -672,21 +615,15 @@ def _alternatives_hold_only_arrays(
     )
 
 
-def _resolve_reference(schema: dict[str, Any], resolver: Resolver) -> tuple[Resolver, Mapping[str, Any]] | None:
-    try:
-        return maybe_resolve_with_resolver(schema, resolver)
-    except (RefResolutionError, InvalidSchema):
-        # An unusable reference declares nothing.
-        return None
-
-
 ANY_VALUE_TYPES = frozenset(ALL_TYPES)
 
 
 def _foreign_key_values(schema: JsonSchema, resolver: Resolver, *, is_array: bool) -> tuple[bool, frozenset[str]]:
     """Whether a singular foreign key holds a whole array of identifiers, and the types of those identifiers."""
-    holds_array = not is_array and holds_only_array_values(schema, resolver, _resolve_reference)
-    return holds_array, field_value_types(schema, resolver, _resolve_reference, holds_many=is_array or holds_array)
+    holds_array = not is_array and holds_only_array_values(schema, resolver, try_resolve_with_resolver)
+    return holds_array, field_value_types(
+        schema, resolver, try_resolve_with_resolver, holds_many=is_array or holds_array
+    )
 
 
 def field_value_types(
@@ -779,7 +716,7 @@ def _with_integers(types: Collection[str]) -> frozenset[str]:
 def declared_field_types(properties: Mapping[str, tuple[Resolver, JsonSchema]]) -> dict[str, frozenset[str]]:
     """Types of the values each of `properties` holds."""
     return {
-        name: field_value_types(subschema, resolver, _resolve_reference, holds_many=False)
+        name: field_value_types(subschema, resolver, try_resolve_with_resolver, holds_many=False)
         for name, (resolver, subschema) in properties.items()
     }
 
@@ -1247,6 +1184,14 @@ class FKField:
     # Whether a singular name holds a whole array of identifiers, e.g. `site_id: [1, 2]`
     holds_array: bool = False
 
+    @property
+    def response_field(self) -> str:
+        return self.field_name
+
+    @property
+    def pointer(self) -> str:
+        return f"/{encode_pointer(self.field_name)}"
+
 
 @dataclass(slots=True)
 class NestedFKField:
@@ -1265,6 +1210,11 @@ class NestedFKField:
     value_types: frozenset[str]
     # Whether a singular name holds a whole array of identifiers, e.g. `site_id: [1, 2]`
     holds_array: bool = False
+
+    @property
+    def response_field(self) -> str:
+        """Top-level field of the response that holds this key."""
+        return next(iter_decoded_pointer_segments(self.pointer))
 
 
 @dataclass(slots=True)

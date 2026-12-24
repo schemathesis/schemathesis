@@ -14,7 +14,7 @@ from schemathesis.core.jsonschema.patterns import (
     pattern_length_bounds,
     update_quantifier,
 )
-from schemathesis.core.jsonschema.types import JsonSchema, get_type
+from schemathesis.core.jsonschema.types import JsonSchema, declares_type, get_type
 from schemathesis.core.transforms import deepclone
 from schemathesis.core.validation import contains_lone_surrogate, replace_lone_surrogates
 from schemathesis.specs.openapi.discriminator import get_implicit_discriminator_value
@@ -182,11 +182,7 @@ def _to_json_schema(
                 del subschema["required"]
 
     if is_response_schema:
-        if (
-            schema_type is None
-            or schema_type == "object"
-            or (isinstance(schema_type, list) and "object" in schema_type)
-        ):
+        if schema_type is None or declares_type(schema, "object"):
             # Write-only properties should not occur in responses
             rewrite_properties(schema, lambda subschema: is_write_only(subschema, bundle))
     else:
@@ -828,7 +824,7 @@ def is_read_only(schema: object, bundle: Mapping[str, Any] | None) -> bool:
 
 
 def _follow_bundled_reference(
-    bundle: Mapping[str, Any] | None, node: Mapping[str, Any]
+    node: Mapping[str, Any], bundle: Mapping[str, Any] | None
 ) -> tuple[Mapping[str, Any] | None, object] | None:
     name = bundled_name(node.get("$ref"))
     if bundle is None or name is None:
@@ -843,7 +839,7 @@ def has_annotation(
     schema: object,
     keywords: tuple[str, ...],
     scope: Scope,
-    follow_reference: Callable[[Scope, Mapping[str, Any]], tuple[Scope, object] | None],
+    follow_reference: Callable[[Mapping[str, Any], Scope], tuple[Scope, object] | None],
 ) -> bool:
     """Whether a truthy annotation from `keywords` applies to `schema`.
 
@@ -859,7 +855,7 @@ def has_annotation(
         if any(node.get(keyword) for keyword in keywords):
             return True
         if "$ref" in node:
-            target = follow_reference(current_scope, node)
+            target = follow_reference(node, current_scope)
             if target is not None:
                 pending.append(target)
         all_of = node.get("allOf")

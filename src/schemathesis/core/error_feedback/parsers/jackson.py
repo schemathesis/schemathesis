@@ -5,14 +5,12 @@ from typing import TYPE_CHECKING
 
 from schemathesis.core.error_feedback.field_inference import infer_path_from_request
 from schemathesis.core.error_feedback.parsers import PARSERS
-from schemathesis.core.error_feedback.parsers.extractors import observe_at
+from schemathesis.core.error_feedback.parsers.extractors import inclusive_range, observe_at
 from schemathesis.core.error_feedback.store import (
-    BoundDirection,
     DateTimeShape,
     DateTimeShapePayload,
     EnumPayload,
     FormatPayload,
-    NumericBoundPayload,
     Observation,
     ObservationKind,
     ObservationPayload,
@@ -173,16 +171,7 @@ def _append_numeric_constraints(
     overflow_match = _JACKSON_NUMERIC_OVERFLOW.search(message)
     if overflow_match is not None:
         minimum, maximum = _JAVA_INT_BOUNDS[overflow_match.group("size")]
-        for bound, direction in (
-            (minimum, BoundDirection.MIN),
-            (maximum, BoundDirection.MAX),
-        ):
-            constraints.append(
-                (
-                    ObservationKind.NUMERIC_BOUND,
-                    NumericBoundPayload(bound=bound, direction=direction, exclusive=False),
-                ),
-            )
+        constraints.extend(inclusive_range(minimum, maximum))
 
 
 def _constraints(message: str) -> list[tuple[ObservationKind, ObservationPayload]]:

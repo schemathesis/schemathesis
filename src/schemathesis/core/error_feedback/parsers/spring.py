@@ -6,7 +6,13 @@ from typing import TYPE_CHECKING
 
 from schemathesis.core.error_feedback.field_inference import infer_path_from_request
 from schemathesis.core.error_feedback.parsers import PARSERS
-from schemathesis.core.error_feedback.parsers.extractors import observe_at, parse_number, split_field_path
+from schemathesis.core.error_feedback.parsers.extractors import (
+    inclusive_range,
+    number_limit,
+    observe_at,
+    parse_number,
+    split_field_path,
+)
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     FormatPayload,
@@ -156,32 +162,16 @@ def _classify(message: str) -> tuple[tuple[ObservationKind, ObservationPayload],
         )
     range_match = _RANGE_BOUND.search(message)
     if range_match:
-        return (
-            (
-                ObservationKind.NUMERIC_BOUND,
-                NumericBoundPayload(
-                    bound=parse_number(range_match.group(1)), direction=BoundDirection.MIN, exclusive=False
-                ),
-            ),
-            (
-                ObservationKind.NUMERIC_BOUND,
-                NumericBoundPayload(
-                    bound=parse_number(range_match.group(2)), direction=BoundDirection.MAX, exclusive=False
-                ),
-            ),
-        )
+        return inclusive_range(parse_number(range_match.group(1)), parse_number(range_match.group(2)))
     numeric_match = _NUMERIC_BOUND.search(message)
     if numeric_match:
         direction = BoundDirection.MIN if numeric_match.group("dir").lower() == "greater" else BoundDirection.MAX
         value = numeric_match.group("value")
         return (
-            (
-                ObservationKind.NUMERIC_BOUND,
-                NumericBoundPayload(
-                    bound=0.0 if value.lower() == "zero" else parse_number(value),
-                    direction=direction,
-                    exclusive=numeric_match.group("inclusive") is None,
-                ),
+            number_limit(
+                0.0 if value.lower() == "zero" else parse_number(value),
+                direction,
+                exclusive=numeric_match.group("inclusive") is None,
             ),
         )
     keyword_match = _NUMERIC_KEYWORD.search(message)

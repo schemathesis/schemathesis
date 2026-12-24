@@ -21,7 +21,7 @@ from schemathesis.core import Body, NotSet, media_types
 from schemathesis.core.errors import IncorrectUsage, SerializationNotPossible, is_read_timeout, read_timeout_error
 from schemathesis.core.file_samples import MEDIA_TYPE_FILE_SAMPLES
 from schemathesis.core.jsonschema import get_type, resolve_with_root_bundle
-from schemathesis.core.jsonschema.types import JsonSchemaObject
+from schemathesis.core.jsonschema.types import JsonSchemaObject, declared_types
 from schemathesis.core.output.sanitization import sanitize_url
 from schemathesis.core.parameters import RAW_QUERY_STRING_KEY, ParameterLocation, RawQueryString, split_delimited_query
 from schemathesis.core.rate_limit import ratelimit
@@ -29,6 +29,7 @@ from schemathesis.core.transforms import merge_at, query_value_as_sent, to_wire_
 from schemathesis.core.transport import (
     STREAM_CUT_SHORT_ATTRIBUTE,
     Response,
+    has_header,
     read_event_stream,
 )
 from schemathesis.generation.overrides import Override
@@ -174,7 +175,7 @@ def _keeps_authorization_over_netrc(
     if case._has_explicit_auth:
         return True
     configured = case.operation.schema.config.headers_for(operation=case.operation)
-    return any(name.lower() == "authorization" for source in (headers or {}, configured) for name in source)
+    return has_header(headers or {}, "Authorization") or has_header(configured, "Authorization")
 
 
 def merge_params_override(data: dict[str, Any], key: str, params_override: Any) -> None:
@@ -660,11 +661,9 @@ def _part_schema(schema: dict[str, Any]) -> dict[str, Any]:
 
 
 def _declares_structure(schema: dict[str, Any]) -> bool:
-    declared = schema.get("type")
-    if isinstance(declared, str):
-        return declared in {"object", "array"}
-    if isinstance(declared, list):
-        return any(t in {"object", "array"} for t in declared)
+    types = declared_types(schema)
+    if types is not None:
+        return not types.isdisjoint({"object", "array"})
     return "properties" in schema or "items" in schema or "additionalProperties" in schema
 
 
