@@ -1356,8 +1356,7 @@ def test_fuzz_moves_on_from_refused_users(cli, ctx, tmp_path):
     assert result.exit_code == 1, result.stdout
 
 
-def test_accepted_user_is_kept_after_denial_caused_by_request_data(cli, ctx, tmp_path):
-    # Coverage cases get their user before any is sent, so they still arrive after the denial.
+def test_accepted_user_is_found_again_after_denial_caused_by_request_data(cli, ctx, tmp_path):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -1372,16 +1371,243 @@ def test_accepted_user_is_kept_after_denial_caused_by_request_data(cli, ctx, tmp
 
     @app.route("/items")
     def items():
-        sent.append(request.headers.get("Authorization", ""))
-        if len(sent) == 1 or sent[-1] != "ApiKey viewer":
+        sent.append(request.headers.get("Authorization", "").removeprefix("ApiKey "))
+        if len(sent) == 1 or sent[-1] != "viewer":
             return jsonify({}), 403
         return jsonify({}), 200
 
     auth = _write(tmp_path, ROLE_AUTH)
     cli.run_openapi_app(app, "--max-examples=5", f"--auth-wfc={auth}", "--phases=coverage,fuzzing", "--mode=positive")
 
-    assert len(sent) > 1
-    assert set(sent) == {"ApiKey viewer"}
+    assert (sent[:4], set(sent[4:])) == (["viewer", "", "editor", "admin"], {"viewer"})
+
+
+@pytest.mark.parametrize("phases", ["coverage", "examples,coverage"])
+def test_coverage_moves_on_from_refused_users(cli, ctx, tmp_path, phases):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "parameters": [
+                        {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1}, "example": 1}
+                    ],
+                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
+                }
+            }
+        }
+    )
+    sent = []
+
+    @app.route("/items")
+    def items():
+        sent.append(request.headers.get("Authorization", "").removeprefix("ApiKey "))
+        return jsonify({}), 200 if sent[-1] == "editor" else 401
+
+    auth = _write(tmp_path, ROLE_AUTH)
+    cli.run_openapi_app(app, f"--auth-wfc={auth}", f"--phases={phases}", "--checks=not_a_server_error")
+
+    assert (sent[:3], set(sent[3:])) == (["viewer", "", "editor"], {"editor"})
+
+
+def test_coverage_never_mixes_credentials_of_several_users(cli, ctx, tmp_path):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "parameters": [{"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1}}],
+                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
+                }
+            }
+        }
+    )
+    sent = []
+
+    @app.route("/login/<user>", methods=["POST"])
+    def login(user):
+        response = jsonify({"access_token": user})
+        if user == "cookie":
+            response.set_cookie("session", user)
+        return response
+
+    @app.route("/items")
+    def items():
+        credentials = {
+            "header": request.headers.get("X-Token"),
+            "cookie": request.cookies.get("session"),
+            "fixed": request.headers.get("X-Fixed"),
+            "query": request.args.get("token"),
+        }
+        sent.append([user for user, value in credentials.items() if value is not None])
+        return jsonify({}), 200 if sent[-1] == ["query"] else 401
+
+    auth = _write(
+        tmp_path,
+        {
+            "auth": [
+                {
+                    "name": "header",
+                    "loginEndpointAuth": _login(endpoint="/login/header", token=_token(sendName="X-Token")),
+                },
+                {"name": "cookie", "loginEndpointAuth": _login(endpoint="/login/cookie", expectCookies=True)},
+                {"name": "fixed", "fixedHeaders": [{"name": "X-Fixed", "value": "fixed"}]},
+                {
+                    "name": "query",
+                    "loginEndpointAuth": _login(
+                        endpoint="/login/query",
+                        token=_token(sendIn="query", sendName="token", sendTemplate="{token}"),
+                    ),
+                },
+            ]
+        },
+    )
+    module = ctx.write_pymodule(
+        """
+        @schemathesis.hook
+        def map_case(context, case):
+            if case.query.get("page") == "0":
+                case.query = "page=0"
+            return case
+        """
+    )
+    result = cli.run_openapi_app(
+        app, f"--auth-wfc={auth}", "--phases=coverage", "--checks=not_a_server_error", hooks=module
+    )
+
+    # A request refused with credentials is repeated once after another login; one without credentials is not.
+    assert sent[:8] == [["header"], ["header"], [], ["cookie"], ["cookie"], ["fixed"], ["fixed"], ["query"]]
+    assert max(len(users) for users in sent) == 1
+    assert result.exit_code == 0, result.stdout
+
+
+@pytest.mark.parametrize("phases", ["coverage", "examples,coverage"])
+def test_coverage_keeps_credentials_changed_by_hooks(cli, ctx, tmp_path, phases):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "parameters": [
+                        {
+                            "name": "page",
+                            "in": "query",
+                            "schema": {"type": "integer", "minimum": 1, "maximum": 10},
+                            "required": True,
+                            "example": 1,
+                        }
+                    ],
+                    "responses": {
+                        "200": {"description": "OK"},
+                        "400": {"description": "Bad request"},
+                        "401": {"description": "Unauthorized"},
+                    },
+                }
+            }
+        },
+        components={
+            "securitySchemes": {
+                "viewer": {"type": "apiKey", "in": "header", "name": "Authorization"},
+                "editor": {"type": "apiKey", "in": "header", "name": "X-Key"},
+            }
+        },
+        security=[{"viewer": []}, {"editor": []}],
+    )
+    sent = {}
+
+    @app.route("/items")
+    def items():
+        page = request.args.get("page")
+        credentials = (request.headers.get("Authorization"), request.headers.get("X-Key"))
+        sent.setdefault(page, []).append(credentials)
+        if credentials[1] != "editor":
+            return jsonify({}), 401
+        return jsonify({}), 200 if page in {str(number) for number in range(1, 11)} else 400
+
+    auth = _write(
+        tmp_path,
+        {
+            "auth": [
+                {"name": "viewer", "fixedHeaders": [{"name": "Authorization", "value": "viewer"}]},
+                {"name": "editor", "fixedHeaders": [{"name": "X-Key", "value": "editor"}]},
+            ]
+        },
+    )
+    module = ctx.write_pymodule(
+        """
+        @schemathesis.hook
+        def map_case(context, case):
+            page = case.query.get("page")
+            if page == "0":
+                case.headers["Authorization"] = "custom"
+            elif page == "0.5":
+                case.headers["X-Key"] = "custom"
+            elif page == "true":
+                case.reapply_auth()
+            return case
+
+        @schemathesis.hook
+        def after_call(context, case, response):
+            if case.headers.get("Authorization") == "viewer":
+                assert case.auth_identity == "viewer"
+        """
+    )
+    result = cli.run_openapi_app(app, f"--auth-wfc={auth}", f"--phases={phases}", hooks=module)
+
+    # Values set by the hook stay, without the credentials of another user next to them.
+    assert [(authorization, key == "editor") for authorization, key in sent["0"]] == [("custom", False)]
+    assert [key for _, key in sent["0.5"]] == ["custom"]
+    assert sent["true"] == [(None, "editor")]
+    assert result.exit_code == 0, result.stdout
+
+
+def test_coverage_keeps_the_other_credentials_when_one_is_left_out(cli, ctx, tmp_path):
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}}}}},
+        components={
+            "securitySchemes": {
+                "user": {"type": "apiKey", "in": "header", "name": "Authorization"},
+                "application": {"type": "apiKey", "in": "header", "name": "X-Application"},
+            }
+        },
+        security=[{"user": [], "application": []}],
+    )
+    sent = []
+
+    @app.route("/items")
+    def items():
+        sent.append((request.headers.get("Authorization"), request.headers.get("X-Application")))
+        return jsonify({}), 401
+
+    auth = _write(tmp_path, ROLE_AUTH)
+    cli.run_openapi_app(app, f"--auth-wfc={auth}", "--phases=coverage", "--checks=not_a_server_error")
+
+    # Cases without one of the two credentials keep the generated value of the other.
+    incomplete = [credentials for credentials in sent if None in credentials]
+    assert len(incomplete) > 1
+    assert (None, None) not in incomplete
+
+
+def test_coverage_keeps_basic_auth_removed_by_a_hook(cli, ctx, tmp_path):
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}}}}}
+    )
+    sent = []
+
+    @app.route("/items")
+    def items():
+        sent.append(request.headers.get("Authorization"))
+        return jsonify({}), 401
+
+    module = ctx.write_pymodule(
+        """
+        @schemathesis.hook
+        def map_case(context, case):
+            del case.headers["Authorization"]
+            return case
+        """
+    )
+    auth = _write(tmp_path, ROLE_AUTH)
+    cli.run_openapi_app(app, f"--auth-wfc={auth}", "--auth=user:password", "--phases=coverage", hooks=module)
+
+    assert set(sent) == {None}
 
 
 def test_pinned_user_never_escalates(cli, ctx, tmp_path):

@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from schemathesis.auths import set_learned_on_case
+from schemathesis.auths import set_learned_on_case, switch_to_assigned_user
 from schemathesis.core.errors import AuthenticationError
 from schemathesis.core.failures import Failure, FailureGroup
 from schemathesis.engine import Status, StopReason, events
@@ -126,8 +126,9 @@ def run_driver(
             for case in _cases_to_send(generator, ctx, held_back):
                 # Read the stop reason once: a second clock read could pass the deadline and fake an interrupt.
                 raise_if_stopped(ctx.stop_reason)
-                # Cases are generated before any is sent, so security learned from an earlier response is added here.
+                # Cases are generated before any is sent, so what earlier responses taught about auth is applied here.
                 set_learned_on_case(case)
+                switch_to_assigned_user(case)
                 any_case_ran = True
                 try:
                     run_one_case(case=case, ctx=ctx, scenario=scenario, errors=errors, pending_events=pending_events)

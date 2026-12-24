@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING, Any
 
+from schemathesis.auths import credential_containers
 from schemathesis.core.transport import AUTH_REJECTION_STATUSES
 
 if TYPE_CHECKING:
@@ -84,6 +85,10 @@ class EscalatingAuthProvider:
             return self._pinned
         return self._assigned.get(label, 0)
 
+    def is_assigned(self, label: str, identity: str | None) -> bool:
+        """Whether requests to `label` currently go out as `identity`."""
+        return self.names[self.index_for(label)] == (identity if identity is not None else ANONYMOUS)
+
     def provider_for(self, name: str) -> AuthProvider:
         return self.providers[self.names.index(name)]
 
@@ -104,7 +109,16 @@ class EscalatingAuthProvider:
     def set(self, case: Case, data: Any, context: AuthContext) -> None:
         index, credentials = data
         case._auth_identity = self.names[index]
+        before = credential_containers(case)
         self.providers[index].set(case, credentials, context)
+        # A repeated login may put the same values again.
+        known = {(location, name) for location, name, _ in case._replaceable_credentials}
+        case._replaceable_credentials = [
+            (location, name, value)
+            for location, values in credential_containers(case).items()
+            for name, value in values.items()
+            if before[location].get(name) != value or (location, name) in known
+        ]
 
     def record(self, label: str, identity: str | None, status_code: int) -> None:
         """Update the assignment for `label` with one response, sent as `identity`."""

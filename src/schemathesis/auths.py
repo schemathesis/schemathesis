@@ -630,17 +630,28 @@ def set_on_generated_case(
 ) -> None:
     """Set authentication data on a generated case, dropping credentials generated for unused security requirements."""
     __tracebackhide__ = True
-    generated = []
-    for location, name in case.operation.schema.alternative_credentials(case.operation):
-        container = case.get_container(location)
-        if (location, name) not in provided and isinstance(container, MutableMapping) and name in container:
-            generated.append((location, name, container[name]))
+    schema = case.operation.schema
+    generated = _generated_values(case, schema.alternative_credentials(case.operation), provided)
     set_on_case(case, context, auth_storage)
     # Configured auth satisfies one security requirement; random credentials for the others can only get it rejected.
     if case._has_explicit_auth:
         _drop_generated_credentials(case, generated)
         return
     case._generated_credentials = generated
+    if schema.auth.is_defined:
+        declared = schema.alternative_credentials(case.operation, include_required=True)
+        case._replaceable_credentials = _generated_values(case, declared, provided)
+
+
+def _generated_values(
+    case: Case, credentials: list[tuple[ParameterLocation, str]], provided: frozenset[tuple[ParameterLocation, str]]
+) -> list[tuple[ParameterLocation, str, Any]]:
+    values = []
+    for location, name in credentials:
+        container = case.get_container(location)
+        if (location, name) not in provided and isinstance(container, MutableMapping) and name in container:
+            values.append((location, name, container[name]))
+    return values
 
 
 def drop_credentials_unused_with(case: Case, *, headers: Mapping[str, Any], cookies: Mapping[str, Any]) -> None:
@@ -711,25 +722,75 @@ def set_learned_on_case(case: Case) -> None:
     # These sources take precedence over the schema's security and were already applied at generation time.
     if schema.config.auth_for(operation=case.operation) is not None or schema.auth.is_defined:
         return
-    before = _credential_containers(case)
+    before = credential_containers(case)
     if not schema.apply_auth(case, AuthContext(operation=case.operation, app=case.operation.app)):
         return
-    with_auth = _credential_containers(case)
-    _fill_credential_containers(case, before)
-    if any(
-        with_auth[location].get(name) != value for location, values in before.items() for name, value in values.items()
-    ):
+    if not _keep_applied_credentials(case, original=before, kept=before):
         case._has_explicit_auth = False
+
+
+def switch_to_assigned_user(case: Case) -> None:
+    """Replace the credentials on `case` if its operation moved to another user after `case` was generated.
+
+    The case is left unchanged if hooks or configured overrides changed its credentials or already set the ones
+    the new user sends.
+    """
+    from schemathesis.wfc.escalation import escalating_provider
+
+    schema = case.operation.schema
+    provider = escalating_provider(schema)
+    if provider is None or provider.is_assigned(case.operation.label, case.auth_identity):
         return
+    # Credentials from another source, or left out on purpose.
+    if (case.auth_identity is None and case._has_explicit_auth) or schema.is_security_param_negated(case):
+        return
+    credentials = case._replaceable_credentials
+    original = credential_containers(case)
+    # Hooks may replace a container with a value that cannot hold credentials.
+    if len(original) < len(_CREDENTIAL_LOCATIONS) or any(
+        original[location].get(name) is not value for location, name, value in credentials
+    ):
+        return
+    identity, has_explicit_auth, cached = case._auth_identity, case._has_explicit_auth, case._cached_credentials
+    _drop_generated_credentials(case, credentials)
+    kept = credential_containers(case)
+    case._auth_identity, case._has_explicit_auth, case._replaceable_credentials = None, False, []
+    set_on_case(case, AuthContext(operation=case.operation, app=case.operation.app), case._auth_storage)
+    if not _keep_applied_credentials(case, original=original, kept=kept):
+        case._auth_identity, case._has_explicit_auth, case._replaceable_credentials = (
+            identity,
+            has_explicit_auth,
+            credentials,
+        )
+        case._cached_credentials = cached
+
+
+def _keep_applied_credentials(
+    case: Case,
+    *,
+    original: dict[ParameterLocation, dict[str, JsonValue]],
+    kept: dict[ParameterLocation, dict[str, JsonValue]],
+) -> bool:
+    """Keep the credentials just applied to `case`, or restore `original` if they replaced any of the `kept` values."""
+    with_auth = credential_containers(case)
+    _fill_credential_containers(case, original)
+    if any(
+        with_auth[location].get(name) != value for location, values in kept.items() for name, value in values.items()
+    ):
+        return False
     # Edits made after generation must still count as edits once the credentials are added.
     case._check_modifications()
     _fill_credential_containers(case, with_auth)
     case._sync_validated_hashes()
+    return True
 
 
-def _credential_containers(case: Case) -> dict[ParameterLocation, dict[str, JsonValue]]:
+_CREDENTIAL_LOCATIONS = (ParameterLocation.HEADER, ParameterLocation.QUERY, ParameterLocation.COOKIE)
+
+
+def credential_containers(case: Case) -> dict[ParameterLocation, dict[str, JsonValue]]:
     containers = {}
-    for location in (ParameterLocation.HEADER, ParameterLocation.QUERY, ParameterLocation.COOKIE):
+    for location in _CREDENTIAL_LOCATIONS:
         container = case.get_container(location)
         if isinstance(container, MutableMapping):
             containers[location] = dict(container)

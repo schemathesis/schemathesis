@@ -201,8 +201,10 @@ class BaseSchema(Mapping):
     def is_security_param_negated(self, case: Case) -> bool:
         return False
 
-    def alternative_credentials(self, operation: APIOperation) -> list[tuple[ParameterLocation, str]]:
-        # Generated credentials that only some of the accepted security requirements need.
+    def alternative_credentials(
+        self, operation: APIOperation, *, include_required: bool = False
+    ) -> list[tuple[ParameterLocation, str]]:
+        # Generated credentials that only some of the accepted security requirements need, or all generated ones.
         return []
 
     def unused_credentials(
