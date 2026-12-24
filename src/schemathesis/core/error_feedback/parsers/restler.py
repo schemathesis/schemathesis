@@ -7,8 +7,8 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
-    location_for_parameter,
     numeric_bound,
+    observe,
     size_bound,
 )
 from schemathesis.core.error_feedback.store import (
@@ -157,18 +157,9 @@ class RestlerParser:
         classified = _classify(body)
         if classified is None:
             return ()
-        path, (kind, payload) = classified
+        path, classification = classified
         assert isinstance(body, dict)
-        return (
-            Observation(
-                operation_label=operation.label,
-                location=location_for_parameter(operation, path, case),
-                parameter_path=path,
-                kind=kind,
-                raw_message=body["error"]["message"],
-                payload=payload,
-            ),
-        )
+        return (observe(operation, path, classification, body["error"]["message"], case),)
 
 
 __all__ = ["RestlerParser"]

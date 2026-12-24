@@ -8,8 +8,8 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
-    location_for_parameter,
     numeric_bound,
+    observe,
     size_bound,
     size_bound_exact,
     split_field_path,
@@ -243,15 +243,5 @@ class RailsParser:
             classification = _classify_message(message)
             if classification is None:
                 continue
-            kind, payload = classification
-            observations.append(
-                Observation(
-                    operation_label=operation.label,
-                    location=location_for_parameter(operation, path, case),
-                    parameter_path=path,
-                    kind=kind,
-                    raw_message=message,
-                    payload=payload,
-                )
-            )
+            observations.append(observe(operation, path, classification, message, case))
         return tuple(observations)

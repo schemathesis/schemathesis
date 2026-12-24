@@ -287,6 +287,13 @@ def describe_unsatisfiable(
     return detail
 
 
+def _describe_location(location: ParameterLocation, name: str) -> str:
+    # Bodies are named by their media type
+    if location == ParameterLocation.BODY:
+        return f"request body ({name})"
+    return f"{location.value} parameter '{name}'"
+
+
 @dataclass(slots=True)
 class UnsatisfiableParameter:
     location: ParameterLocation
@@ -297,11 +304,7 @@ class UnsatisfiableParameter:
     def get_error_message(self, config: OutputConfig) -> str:
         formatted_schema = truncate_json(self.schema, config=config)
 
-        if self.location == ParameterLocation.BODY:
-            # For body, name is the media type
-            location = f"request body ({self.name})"
-        else:
-            location = f"{self.location.value} parameter '{self.name}'"
+        location = _describe_location(self.location, self.name)
 
         if self.detail is not None:
             explanation = self.detail
@@ -391,11 +394,7 @@ class SlowParameter:
 
     def get_error_message(self, config: OutputConfig) -> str:
         formatted_schema = truncate_json(self.schema, config=config)
-        if self.location == ParameterLocation.BODY:
-            # For body, name is the media type
-            location = f"request body ({self.name})"
-        else:
-            location = f"{self.location.value} parameter '{self.name}'"
+        location = _describe_location(self.location, self.name)
         title = HEALTH_CHECK_TITLES[self.original]
         causes = HEALTH_CHECK_CAUSES[self.original]
 

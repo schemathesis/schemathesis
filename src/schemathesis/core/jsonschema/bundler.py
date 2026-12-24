@@ -11,7 +11,7 @@ from schemathesis.core.jsonschema.resolver import (
     resolve_reference_uri,
     resolve_reference_with_uri,
 )
-from schemathesis.core.jsonschema.types import JsonSchema, to_json_type_name
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, to_json_type_name
 from schemathesis.core.transforms import decode_pointer, encode_pointer
 
 BUNDLE_STORAGE_KEY = "x-bundled"
@@ -84,6 +84,16 @@ class Bundler:
                 uri_to_name[uri] = name
             return name
 
+        def with_bundled_reference(
+            current: JsonSchemaObject, current_resolver: Resolver, name: str
+        ) -> JsonSchemaObject:
+            return {
+                key: f"{REFERENCE_TO_BUNDLE_PREFIX}/{name}"
+                if key == "$ref"
+                else (bundle_recursive(value, current_resolver) if isinstance(value, (dict, list)) else value)
+                for key, value in current.items()
+            }
+
         def bundle_recursive(
             current: JsonSchema | list[JsonSchema],
             current_resolver: Resolver,
@@ -115,17 +125,7 @@ class Bundler:
                     if visited:
                         candidate_uri = resolve_reference_uri(current_resolver.base_uri, reference)
                         if candidate_uri in visited and candidate_uri not in scope_stack:
-                            def_name = get_def_name(candidate_uri)
-                            return {
-                                key: f"{REFERENCE_TO_BUNDLE_PREFIX}/{def_name}"
-                                if key == "$ref"
-                                else (
-                                    _bundle_recursive(value, current_resolver)
-                                    if isinstance(value, (dict, list))
-                                    else value
-                                )
-                                for key, value in current.items()
-                            }
+                            return with_bundled_reference(current, current_resolver, get_def_name(candidate_uri))
                     resolved_uri, next_resolver, resolved_schema = resolve_reference_with_uri(
                         current_resolver, reference
                     )
@@ -147,23 +147,7 @@ class Bundler:
 
                         defs[def_name] = _without_identity(bundled_resolved)
 
-                        return {
-                            key: f"{REFERENCE_TO_BUNDLE_PREFIX}/{def_name}"
-                            if key == "$ref"
-                            else (
-                                _bundle_recursive(value, current_resolver) if isinstance(value, (dict, list)) else value
-                            )
-                            for key, value in current.items()
-                        }
-                    else:
-                        return {
-                            key: f"{REFERENCE_TO_BUNDLE_PREFIX}/{def_name}"
-                            if key == "$ref"
-                            else (
-                                _bundle_recursive(value, current_resolver) if isinstance(value, (dict, list)) else value
-                            )
-                            for key, value in current.items()
-                        }
+                    return with_bundled_reference(current, current_resolver, def_name)
                 return {
                     key: _bundle_recursive(value, current_resolver) if isinstance(value, (dict, list)) else value
                     for key, value in current.items()

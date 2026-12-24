@@ -6588,6 +6588,16 @@ _NESTED_RESOURCE_SCHEMA = {
 }
 
 
+def _record_steps(response_factory, *steps):
+    recorder = ScenarioRecorder(label="use-after-free-test")
+    for case, parent, status_code in steps:
+        response = Response.from_requests(response_factory.requests(status_code=status_code), True)
+        parent_id = parent.id if parent is not None else None
+        recorder.record_case(parent_id=parent_id, case=case, transition=None, is_transition_applied=False)
+        recorder.record_response(case_id=case.id, response=response)
+    return check_context(recorder=recorder), response
+
+
 @pytest.mark.parametrize("put_status", [201, 200], ids=["created", "replaced"])
 def test_use_after_free_skips_recreation_via_put(ctx, response_factory, put_status):
     # PUT re-creates a resource at the target URI, so a success after DELETE is a re-creation, not a use-after-free.
@@ -6596,19 +6606,11 @@ def test_use_after_free_skips_recreation_via_put(ctx, response_factory, put_stat
     delete_case = schema["/foos/{fooId}/bars/{barId}"]["DELETE"].Case(path_parameters={"fooId": "1", "barId": "2"})
     put_case = schema["/foos/{fooId}/bars/{barId}"]["PUT"].Case(path_parameters={"fooId": "1", "barId": "2"}, body={})
 
-    get_response = Response.from_requests(response_factory.requests(status_code=200), True)
-    delete_response = Response.from_requests(response_factory.requests(status_code=204), True)
-    put_response = Response.from_requests(response_factory.requests(status_code=put_status), True)
+    context, put_response = _record_steps(
+        response_factory, (get_case, None, 200), (delete_case, get_case, 204), (put_case, delete_case, put_status)
+    )
 
-    recorder = ScenarioRecorder(label="use-after-free-put")
-    recorder.record_case(parent_id=None, case=get_case, transition=None, is_transition_applied=False)
-    recorder.record_response(case_id=get_case.id, response=get_response)
-    recorder.record_case(parent_id=get_case.id, case=delete_case, transition=None, is_transition_applied=False)
-    recorder.record_response(case_id=delete_case.id, response=delete_response)
-    recorder.record_case(parent_id=delete_case.id, case=put_case, transition=None, is_transition_applied=False)
-    recorder.record_response(case_id=put_case.id, response=put_response)
-
-    assert use_after_free(check_context(recorder=recorder), put_response, put_case) is None
+    assert use_after_free(context, put_response, put_case) is None
 
 
 _RECREATION_SCHEMA = {
@@ -9245,22 +9247,9 @@ def test_use_after_free_no_false_positive_on_idempotent_delete(ctx, response_fac
     first_delete = delete_op.Case(method="DELETE", path_parameters={"userId": 1})
     second_delete = delete_op.Case(method="DELETE", path_parameters={"userId": 1})
 
-    recorder = ScenarioRecorder(label="use-after-free-test")
-    recorder.record_case(parent_id=None, case=parent, transition=None, is_transition_applied=False)
-    recorder.record_response(
-        case_id=parent.id,
-        response=Response.from_requests(response_factory.requests(status_code=201), True),
+    check_ctx, second_response = _record_steps(
+        response_factory, (parent, None, 201), (first_delete, parent, 204), (second_delete, parent, 200)
     )
-    recorder.record_case(parent_id=parent.id, case=first_delete, transition=None, is_transition_applied=False)
-    recorder.record_response(
-        case_id=first_delete.id,
-        response=Response.from_requests(response_factory.requests(status_code=204), True),
-    )
-    recorder.record_case(parent_id=parent.id, case=second_delete, transition=None, is_transition_applied=False)
-    second_response = Response.from_requests(response_factory.requests(status_code=200), True)
-    recorder.record_response(case_id=second_delete.id, response=second_response)
-
-    check_ctx = check_context(recorder=recorder)
 
     assert use_after_free(check_ctx, second_response, second_delete) is None
 
@@ -9294,22 +9283,9 @@ def test_use_after_free_failure_references_prior_delete(ctx, response_factory):
     sibling_delete = delete_op.Case(method="DELETE", path_parameters={"userId": 1})
     current_get = get_op.Case(method="GET", path_parameters={"userId": 1})
 
-    recorder = ScenarioRecorder(label="sibling-curl-test")
-    recorder.record_case(parent_id=None, case=parent, transition=None, is_transition_applied=False)
-    recorder.record_response(
-        case_id=parent.id,
-        response=Response.from_requests(response_factory.requests(status_code=201), True),
+    check_ctx, get_response = _record_steps(
+        response_factory, (parent, None, 201), (sibling_delete, parent, 204), (current_get, parent, 200)
     )
-    recorder.record_case(parent_id=parent.id, case=sibling_delete, transition=None, is_transition_applied=False)
-    recorder.record_response(
-        case_id=sibling_delete.id,
-        response=Response.from_requests(response_factory.requests(status_code=204), True),
-    )
-    recorder.record_case(parent_id=parent.id, case=current_get, transition=None, is_transition_applied=False)
-    get_response = Response.from_requests(response_factory.requests(status_code=200), True)
-    recorder.record_response(case_id=current_get.id, response=get_response)
-
-    check_ctx = check_context(recorder=recorder)
 
     with pytest.raises(UseAfterFree) as exc_info:
         use_after_free(check_ctx, get_response, current_get)
@@ -9339,22 +9315,9 @@ def test_use_after_free_no_false_positive_on_collection_delete(ctx, response_fac
     collection_delete = delete_op.Case(method="DELETE")
     current_get = get_op.Case(method="GET")
 
-    recorder = ScenarioRecorder(label="collection-delete-test")
-    recorder.record_case(parent_id=None, case=parent, transition=None, is_transition_applied=False)
-    recorder.record_response(
-        case_id=parent.id,
-        response=Response.from_requests(response_factory.requests(status_code=201), True),
+    check_ctx, get_response = _record_steps(
+        response_factory, (parent, None, 201), (collection_delete, parent, 204), (current_get, parent, 200)
     )
-    recorder.record_case(parent_id=parent.id, case=collection_delete, transition=None, is_transition_applied=False)
-    recorder.record_response(
-        case_id=collection_delete.id,
-        response=Response.from_requests(response_factory.requests(status_code=204), True),
-    )
-    recorder.record_case(parent_id=parent.id, case=current_get, transition=None, is_transition_applied=False)
-    get_response = Response.from_requests(response_factory.requests(status_code=200), True)
-    recorder.record_response(case_id=current_get.id, response=get_response)
-
-    check_ctx = check_context(recorder=recorder)
 
     assert use_after_free(check_ctx, get_response, current_get) is None
 

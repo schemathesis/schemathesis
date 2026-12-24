@@ -124,6 +124,17 @@ def test_spring_parser_locates_declared_query_parameters(ctx, case_factory):
     assert {o.location for o in obs} == {ParameterLocation.QUERY}
 
 
+def _adjust_after_error(operation, case_factory, response_factory, body):
+    response = Response.from_any(response_factory.requests(content=json.dumps(body).encode(), status_code=400))
+    store = ErrorFeedbackStore()
+    for observation in FeedbackPipeline.from_registry().parse(
+        operation=operation, case=case_factory(operation=operation), response=response
+    ):
+        store.record(observation)
+    schema = operation.body[0].optimized_schema
+    return apply_adjustments(operation=operation, location=ParameterLocation.BODY, schema=schema, store=store)
+
+
 def _drf_query_operation(ctx, parameters):
     operation = ctx.openapi.load_operation("GET /api/audio", {"parameters": parameters})
     return operation
@@ -2792,14 +2803,7 @@ def test_integer_bounds_above_float_precision_stay_exact(ctx, case_factory, resp
             ),
         },
     )
-    response = Response.from_any(response_factory.requests(content=json.dumps(body).encode(), status_code=400))
-    store = ErrorFeedbackStore()
-    for observation in FeedbackPipeline.from_registry().parse(
-        operation=operation, case=case_factory(operation=operation), response=response
-    ):
-        store.record(observation)
-    schema = operation.body[0].optimized_schema
-    adjusted = apply_adjustments(operation=operation, location=ParameterLocation.BODY, schema=schema, store=store)
+    adjusted = _adjust_after_error(operation, case_factory, response_factory, body)
     assert adjusted["properties"]["quantity"] == expected
 
 
@@ -2886,15 +2890,8 @@ def test_framework_field_paths_reach_nested_properties(ctx, case_factory, respon
             "requestBody": ctx.openapi.request_body(_nested_body()),
         },
     )
-    response = Response.from_any(response_factory.requests(content=json.dumps(body).encode(), status_code=400))
-    store = ErrorFeedbackStore()
-    for observation in FeedbackPipeline.from_registry().parse(
-        operation=operation, case=case_factory(operation=operation), response=response
-    ):
-        store.record(observation)
-    schema = operation.body[0].optimized_schema
-    adjusted = apply_adjustments(operation=operation, location=ParameterLocation.BODY, schema=schema, store=store)
-    _assert_valid_schema_object(schema, adjusted)
+    adjusted = _adjust_after_error(operation, case_factory, response_factory, body)
+    _assert_valid_schema_object(operation.body[0].optimized_schema, adjusted)
     assert adjusted == expected
 
 
@@ -3079,14 +3076,7 @@ def _adjust_after_short_data_name(ctx, case_factory, response_factory, data, sch
         "message": "The given data was invalid.",
         "errors": {"data.name": ["The data.name field must be at least 3 characters."]},
     }
-    response = Response.from_any(response_factory.requests(content=json.dumps(body).encode(), status_code=400))
-    store = ErrorFeedbackStore()
-    for observation in FeedbackPipeline.from_registry().parse(
-        operation=operation, case=case_factory(operation=operation), response=response
-    ):
-        store.record(observation)
-    schema = operation.body[0].optimized_schema
-    return apply_adjustments(operation=operation, location=ParameterLocation.BODY, schema=schema, store=store)
+    return _adjust_after_error(operation, case_factory, response_factory, body)
 
 
 @pytest.mark.parametrize(

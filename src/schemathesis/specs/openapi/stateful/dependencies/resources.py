@@ -165,7 +165,7 @@ def iter_resources_from_response(
     # A bare POST/PUT response identifies what it created: a slug string is `Recipe.slug`, an integer `User.id`
     schema_type = schema.get("type")
     if _is_created_identifier(method=method, schema_type=schema_type, response=response, produces=produces):
-        primitive_resource = _resource_from_primitive_response(
+        primitive_resource = _resource_from_primitive(
             path=path, resources=resources, value_types=frozenset((schema["type"],))
         )
         if primitive_resource is not None:
@@ -176,8 +176,11 @@ def iter_resources_from_response(
     if method == "get" and schema_type == "array":
         items = schema.get("items")
         if isinstance(items, dict) and items.get("type") in ("string", "integer"):
-            primitive_array = _resource_from_primitive_array(
-                path=path, resources=resources, value_types=frozenset((items["type"],))
+            primitive_array = _resource_from_primitive(
+                path=path,
+                resources=resources,
+                value_types=frozenset((items["type"],)),
+                cardinality=Cardinality.MANY,
             )
             if primitive_array is not None:
                 yield primitive_array
@@ -222,7 +225,7 @@ def iter_resources_from_response(
         resolved = properties[wrapper_field]
         # A created id wrapped next to status fields: `{httpStatus: ..., response: "<id>"}`
         if method == "post" and resolved.get("type") in ("string", "integer"):
-            primitive_resource = _resource_from_primitive_response(
+            primitive_resource = _resource_from_primitive(
                 path=path, resources=resources, value_types=frozenset((resolved["type"],)), pointer=pointer
             )
             if primitive_resource is not None:
@@ -503,8 +506,13 @@ def _can_carry_identifier(media_type: str) -> bool:
     )
 
 
-def _resource_from_primitive_response(
-    *, path: str, resources: ResourceMap, value_types: frozenset[str], pointer: str = ROOT_POINTER
+def _resource_from_primitive(
+    *,
+    path: str,
+    resources: ResourceMap,
+    value_types: frozenset[str],
+    cardinality: Cardinality = Cardinality.ONE,
+    pointer: str = ROOT_POINTER,
 ) -> ExtractedResource | None:
     name = from_path(path)
     if name is None:
@@ -519,7 +527,7 @@ def _resource_from_primitive_response(
 
     return ExtractedResource(
         resource=resource,
-        cardinality=Cardinality.ONE,
+        cardinality=cardinality,
         pointer=pointer,
         is_primitive_identifier=True,
         named_after_path=True,
@@ -548,30 +556,6 @@ def _resource_from_map_by_id(*, path: str, resources: ResourceMap) -> ExtractedR
         cardinality=Cardinality.MANY,
         pointer=ROOT_POINTER,
         extract_object_keys=True,
-    )
-
-
-def _resource_from_primitive_array(
-    *, path: str, resources: ResourceMap, value_types: frozenset[str]
-) -> ExtractedResource | None:
-    name = from_path(path)
-    if name is None:
-        return None
-
-    resource = resources.get(name)
-    if resource is None:
-        resource = ResourceDefinition.inferred_from_parameter(name=name, parameter_name="id")
-        resources[name] = resource
-    elif not resource.fields:
-        resource.fields = ["id"]
-
-    return ExtractedResource(
-        resource=resource,
-        cardinality=Cardinality.MANY,
-        pointer=ROOT_POINTER,
-        is_primitive_identifier=True,
-        named_after_path=True,
-        value_types=value_types,
     )
 
 

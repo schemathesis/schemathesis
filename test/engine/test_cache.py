@@ -519,11 +519,8 @@ def test_skipped_on_network_error(ctx, tmp_path, kind):
     assert entries == [Entry(id=1, kind=kind, operation="POST /x", request=Request(method="POST"), last_replayed_run=1)]
 
 
-def test_replay_rotates_across_runs_when_cache_exceeds_budget(ctx, tmp_path):
-    api = ctx.openapi.apps.unimplemented_method()
-    schema = schemathesis.openapi.from_url(api.schema_url)
-    _point_cache_at(schema, tmp_path)
-    entries = [
+def _entries_over_budget() -> list[Entry]:
+    return [
         Entry(
             id=i,
             kind=Kind.METHOD_NOT_ALLOWED,
@@ -536,6 +533,13 @@ def test_replay_rotates_across_runs_when_cache_exceeds_budget(ctx, tmp_path):
         )
         for i in range(cache._BUDGET + 5)
     ]
+
+
+def test_replay_rotates_across_runs_when_cache_exceeds_budget(ctx, tmp_path):
+    api = ctx.openapi.apps.unimplemented_method()
+    schema = schemathesis.openapi.from_url(api.schema_url)
+    _point_cache_at(schema, tmp_path)
+    entries = _entries_over_budget()
     _seed(tmp_path, entries)
 
     _engine_for(schema).cache.run()
@@ -554,20 +558,7 @@ def test_budget_caps_replays(ctx, tmp_path):
     api = ctx.openapi.apps.unimplemented_method()
     schema = schemathesis.openapi.from_url(api.schema_url)
     _point_cache_at(schema, tmp_path)
-    entries = [
-        Entry(
-            id=i,
-            kind=Kind.METHOD_NOT_ALLOWED,
-            operation="POST /missing",
-            request=Request(
-                method="POST",
-                headers={"content-type": "application/json"},
-                body={"name": f"x-{i}"},
-            ),
-        )
-        for i in range(cache._BUDGET + 5)
-    ]
-    _seed(tmp_path, entries)
+    _seed(tmp_path, _entries_over_budget())
 
     report = _engine_for(schema).cache.run()
 

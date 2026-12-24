@@ -658,12 +658,6 @@ def change_type(
         return MutationResult.FAILURE, None
     if len(candidates) == 1:
         new_type = candidates.pop()
-        schema["type"] = new_type
-        _ensure_query_serializes_to_non_empty(ctx, schema)
-        _ensure_path_string_not_numeric(ctx, schema, old_types)
-        _ensure_boolean_not_coercible(ctx, schema, old_types)
-        prevent_unsatisfiable_schema(schema, new_type)
-        _ensure_number_not_whole(schema, old_types)
     else:
         candidate = draw(st.sampled_from(sorted(candidates)))
         candidates.remove(candidate)
@@ -675,12 +669,12 @@ def change_type(
             *[candidate for candidate in sorted(candidates) if enabled_types.is_enabled(candidate)],
         ]
         new_type = draw(st.sampled_from(remaining_candidates))
-        schema["type"] = new_type
-        _ensure_query_serializes_to_non_empty(ctx, schema)
-        _ensure_path_string_not_numeric(ctx, schema, old_types)
-        _ensure_boolean_not_coercible(ctx, schema, old_types)
-        prevent_unsatisfiable_schema(schema, new_type)
-        _ensure_number_not_whole(schema, old_types)
+    schema["type"] = new_type
+    _ensure_query_serializes_to_non_empty(ctx, schema)
+    _ensure_path_string_not_numeric(ctx, schema, old_types)
+    _ensure_boolean_not_coercible(ctx, schema, old_types)
+    prevent_unsatisfiable_schema(schema, new_type)
+    _ensure_number_not_whole(schema, old_types)
 
     mutation = Mutation(
         path=(),

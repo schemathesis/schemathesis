@@ -7,8 +7,8 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
-    location_for_parameter,
     numeric_bound,
+    observe,
     size_bound,
 )
 from schemathesis.core.error_feedback.store import (
@@ -196,18 +196,9 @@ class FlaskRestParser:
             classification = _classify(message)
             if classification is None:
                 continue
-            kind, payload = classification
+            kind, _ = classification
             target = field if kind is not ObservationKind.MUST_NOT_BE_BLANK else _required_field(message, field)
-            observations.append(
-                Observation(
-                    operation_label=operation.label,
-                    location=location_for_parameter(operation, (target,), case),
-                    parameter_path=(target,),
-                    kind=kind,
-                    raw_message=message,
-                    payload=payload,
-                )
-            )
+            observations.append(observe(operation, (target,), classification, message, case))
         return tuple(observations)
 
 

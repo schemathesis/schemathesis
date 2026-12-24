@@ -1544,10 +1544,7 @@ def before_call(context, case, **kwargs):
     assert "⏭  Stateful" in result.stdout
 
 
-@pytest.mark.parametrize(
-    ("status_code", "exit_code"), [(403, ExitCode.OK), (500, ExitCode.TESTS_FAILED)], ids=["refused", "server-error"]
-)
-def test_request_the_api_keeps_refusing_is_not_repeated(ctx, cli, status_code, exit_code):
+def _deletable_items_app(ctx):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -1588,6 +1585,15 @@ def test_request_the_api_keeps_refusing_is_not_repeated(ctx, cli, status_code, e
     @app.route("/items", methods=["POST"])
     def create_item():
         return jsonify({"id": 1}), 201
+
+    return app
+
+
+@pytest.mark.parametrize(
+    ("status_code", "exit_code"), [(403, ExitCode.OK), (500, ExitCode.TESTS_FAILED)], ids=["refused", "server-error"]
+)
+def test_request_the_api_keeps_refusing_is_not_repeated(ctx, cli, status_code, exit_code):
+    app = _deletable_items_app(ctx)
 
     @app.route("/items/<int:item_id>", methods=["DELETE"])
     def delete_item(item_id):
@@ -1605,48 +1611,8 @@ def test_request_the_api_keeps_refusing_is_not_repeated(ctx, cli, status_code, e
 
 @pytest.mark.parametrize("status_code", [429, 503], ids=["rate-limited", "unavailable"])
 def test_request_refused_by_a_temporary_condition_is_sent_again(ctx, cli, status_code):
-    app = ctx.openapi.make_flask_app(
-        {
-            "/items": {
-                "post": {
-                    "responses": {
-                        "201": {
-                            "description": "Created",
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"id": {"type": "integer"}},
-                                        "required": ["id"],
-                                    }
-                                }
-                            },
-                            "links": {
-                                "DeleteItem": {"operationId": "deleteItem", "parameters": {"id": "$response.body#/id"}}
-                            },
-                        }
-                    }
-                }
-            },
-            "/items/{id}": {
-                "delete": {
-                    "operationId": "deleteItem",
-                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
-                    "responses": {
-                        "204": {"description": "Deleted"},
-                        "403": {"description": "Forbidden"},
-                        "500": {"description": "Error"},
-                    },
-                }
-            },
-        }
-    )
-
+    app = _deletable_items_app(ctx)
     refusals = 6
-
-    @app.route("/items", methods=["POST"])
-    def create_item():
-        return jsonify({"id": 1}), 201
 
     @app.route("/items/<int:item_id>", methods=["DELETE"])
     def delete_item(item_id):

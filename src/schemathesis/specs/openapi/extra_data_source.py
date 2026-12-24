@@ -588,11 +588,15 @@ class OpenApiExtraDataSource(ExtraDataSource):
         candidates = constrained or all_candidates
         if not candidates:
             return None
-        variant_keys = [jsonschema_rs.canonical.json.to_string(instance.data) for instance, _ in candidates]
-        idx = self.usage_tracker.argmax_by_weight(variant_keys)
-        self.usage_tracker.record_draw(variant_keys[idx])
-        chosen_instance, chosen_value = candidates[idx]
+        chosen_instance, chosen_value = candidates[self._draw_index([instance for instance, _ in candidates])]
         return chosen_value, chosen_instance
+
+    def _draw_index(self, instances: list[ResourceInstance]) -> int:
+        """Index of the instance with the highest weight, recorded as drawn."""
+        variant_keys = [jsonschema_rs.canonical.json.to_string(instance.data) for instance in instances]
+        index = self.usage_tracker.argmax_by_weight(variant_keys)
+        self.usage_tracker.record_draw(variant_keys[index])
+        return index
 
     def pick_correlated_values(
         self,
@@ -636,10 +640,7 @@ class OpenApiExtraDataSource(ExtraDataSource):
                     satisfying.append((instance, filled))
 
         if satisfying:
-            variant_keys = [jsonschema_rs.canonical.json.to_string(inst.data) for inst, _ in satisfying]
-            idx = self.usage_tracker.argmax_by_weight(variant_keys)
-            self.usage_tracker.record_draw(variant_keys[idx])
-            chosen = satisfying[idx][1]
+            _, chosen = satisfying[self._draw_index([instance for instance, _ in satisfying])]
             slot_by_key = {(slot.parameter_location, slot.parameter_name): slot for slot in slots}
             values = {key: value for key, (_, value) in chosen.items()}
             draws = tuple(

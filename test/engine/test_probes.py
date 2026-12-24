@@ -45,33 +45,11 @@ def _unsafe_path() -> bool:
     return "\\" in request.path or any(ord(c) < 0x20 for c in request.path)
 
 
-@pytest.fixture
-def path_decoder_strict_url(app_runner):
-    # Tomcat-style strict URL decoder: 400 with empty body when path contains backslash/control chars.
-    def reject():
-        if _unsafe_path():
-            return ("", 400)
-        return None
-
-    return _make_strict_server(app_runner, reject)
-
-
 _TOMCAT_400_HTML = (
     '<!doctype html><html lang="en"><head>'
     "<title>HTTP Status 400 – Bad Request</title>"
     "</head><body><h1>HTTP Status 400 – Bad Request</h1></body></html>"
 )
-
-
-@pytest.fixture
-def path_decoder_strict_tomcat_html_url(app_runner):
-    # Tomcat's default HTML error page: the strict URL decoder still rejects before routing, with a non-empty body.
-    def reject():
-        if _unsafe_path():
-            return (_TOMCAT_400_HTML, 400, {"Content-Type": "text/html;charset=utf-8"})
-        return None
-
-    return _make_strict_server(app_runner, reject)
 
 
 @pytest.fixture
@@ -184,21 +162,15 @@ def test_detect_null_byte_skipped(engine_ctx):
     )
 
 
-def test_detect_unsafe_path_decoder_failure(engine_ctx, path_decoder_strict_url):
-    engine_ctx.schema.config.update(base_url=path_decoder_strict_url)
-    results = probes.run(engine_ctx)
-    path_result = next(r for r in results if isinstance(r.probe, probes.UnsafePathDecoder))
-    assert path_result == probes.ProbeRun(
-        probe=probes.UnsafePathDecoder(),
-        outcome=probes.ProbeOutcome.FAILURE,
-        request=ANY,
-        response=ANY,
-        error=None,
-    )
-
-
-def test_detect_unsafe_path_decoder_failure_tomcat_html(engine_ctx, path_decoder_strict_tomcat_html_url):
-    engine_ctx.schema.config.update(base_url=path_decoder_strict_tomcat_html_url)
+# A strict URL decoder rejects unsafe paths before routing, with or without a body.
+@pytest.mark.parametrize(
+    "rejection",
+    [("", 400), (_TOMCAT_400_HTML, 400, {"Content-Type": "text/html;charset=utf-8"})],
+    ids=["empty-body", "tomcat-html"],
+)
+def test_detect_unsafe_path_decoder_failure(engine_ctx, app_runner, rejection):
+    url = _make_strict_server(app_runner, lambda: rejection if _unsafe_path() else None)
+    engine_ctx.schema.config.update(base_url=url)
     results = probes.run(engine_ctx)
     path_result = next(r for r in results if isinstance(r.probe, probes.UnsafePathDecoder))
     assert path_result == probes.ProbeRun(

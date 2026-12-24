@@ -3352,57 +3352,47 @@ def _positive_string(ctx: CoverageContext, schema: JsonSchemaObject) -> Generato
         seen_constraints.add((min_length, max_length))
         yield PositiveValue(value, scenario=CoverageScenario.VALID_STRING, description="Valid string")
 
-    if min_length is not None and min_length < INTERNAL_BUFFER_SIZE:
-        key = (min_length, min_length)
-        if key not in seen_constraints:
-            seen_constraints.add(key)
-            with _ignore_unfixable():
-                value = ctx.generate_from_schema({**schema, "maxLength": min_length})
-                if seen_values.insert(value):
-                    yield PositiveValue(
-                        value, scenario=CoverageScenario.MINIMUM_LENGTH_STRING, description="Minimum length string"
-                    )
+    def with_exact_length(
+        length: int, narrowed: JsonSchemaObject, scenario: CoverageScenario, description: str
+    ) -> Generator[GeneratedValue, None, None]:
+        key = (length, length)
+        if length >= INTERNAL_BUFFER_SIZE or key in seen_constraints:
+            return
+        seen_constraints.add(key)
+        with _ignore_unfixable():
+            value = ctx.generate_from_schema(narrowed)
+            if seen_values.insert(value):
+                yield PositiveValue(value, scenario=scenario, description=description)
 
+    def near_boundary(length: int) -> Generator[GeneratedValue, None, None]:
+        return with_exact_length(
+            length,
+            {**schema, "minLength": length, "maxLength": length},
+            CoverageScenario.NEAR_BOUNDARY_LENGTH_STRING,
+            "Near-boundary length string",
+        )
+
+    if min_length is not None and min_length < INTERNAL_BUFFER_SIZE:
+        yield from with_exact_length(
+            min_length,
+            {**schema, "maxLength": min_length},
+            CoverageScenario.MINIMUM_LENGTH_STRING,
+            "Minimum length string",
+        )
         larger = min_length + 1
-        key = (larger, larger)
-        if larger < INTERNAL_BUFFER_SIZE and key not in seen_constraints and (not max_length or larger <= max_length):
-            seen_constraints.add(key)
-            with _ignore_unfixable():
-                value = ctx.generate_from_schema({**schema, "minLength": larger, "maxLength": larger})
-                if seen_values.insert(value):
-                    yield PositiveValue(
-                        value,
-                        scenario=CoverageScenario.NEAR_BOUNDARY_LENGTH_STRING,
-                        description="Near-boundary length string",
-                    )
+        if not max_length or larger <= max_length:
+            yield from near_boundary(larger)
 
     if max_length is not None:
-        key = (max_length, max_length)
-        if max_length < INTERNAL_BUFFER_SIZE and key not in seen_constraints:
-            seen_constraints.add(key)
-            with _ignore_unfixable():
-                value = ctx.generate_from_schema({**schema, "minLength": max_length, "maxLength": max_length})
-                if seen_values.insert(value):
-                    yield PositiveValue(
-                        value, scenario=CoverageScenario.MAXIMUM_LENGTH_STRING, description="Maximum length string"
-                    )
-
+        yield from with_exact_length(
+            max_length,
+            {**schema, "minLength": max_length, "maxLength": max_length},
+            CoverageScenario.MAXIMUM_LENGTH_STRING,
+            "Maximum length string",
+        )
         smaller = max_length - 1
-        key = (smaller, smaller)
-        if (
-            smaller < INTERNAL_BUFFER_SIZE
-            and key not in seen_constraints
-            and (smaller > 0 and (min_length is None or smaller >= min_length))
-        ):
-            seen_constraints.add(key)
-            with _ignore_unfixable():
-                value = ctx.generate_from_schema({**schema, "minLength": smaller, "maxLength": smaller})
-                if seen_values.insert(value):
-                    yield PositiveValue(
-                        value,
-                        scenario=CoverageScenario.NEAR_BOUNDARY_LENGTH_STRING,
-                        description="Near-boundary length string",
-                    )
+        if smaller > 0 and (min_length is None or smaller >= min_length):
+            yield from near_boundary(smaller)
 
     if not seen_values:
         # Bounds past the generation buffer skip every case above; a plain value keeps the parameter present.

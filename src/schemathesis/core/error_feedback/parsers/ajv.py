@@ -9,15 +9,15 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
+    enum_from_values,
     location_for_method,
-    location_for_parameter,
     numeric_bound,
+    observe,
     required_handler,
     size_bound,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    EnumPayload,
     FormatPayload,
     NumericBoundPayload,
     Observation,
@@ -133,10 +133,7 @@ def _enum_handler(error: dict) -> tuple[ClassificationResult, ...]:
     params = error.get("params")
     if not isinstance(params, dict):
         return ()
-    values = params.get("allowedValues")
-    if not isinstance(values, list) or not values or not all(isinstance(v, str) for v in values):
-        return ()
-    return ((ObservationKind.ENUM, EnumPayload(values=tuple(values))),)
+    return enum_from_values(params.get("allowedValues"))
 
 
 def _type_handler(error: dict) -> tuple[ClassificationResult, ...]:
@@ -334,17 +331,8 @@ def _array_observations(errors: list[dict], operation: APIOperation, case: Case)
                     )
                 )
             continue
-        for kind, payload in handler(error):
-            observations.append(
-                Observation(
-                    operation_label=operation.label,
-                    location=location_for_parameter(operation, path, case),
-                    parameter_path=path,
-                    kind=kind,
-                    raw_message=raw_message,
-                    payload=payload,
-                )
-            )
+        for classification in handler(error):
+            observations.append(observe(operation, path, classification, raw_message, case))
     return tuple(observations)
 
 

@@ -82,6 +82,16 @@ class Supervisor:
             cache_writer=cache_writer,
         )
 
+    def _undecided_record(self, operation_label: str) -> _OperationRecord | None:
+        """The operation's record, or `None` once a verdict is issued, as further signal can only confirm it.
+
+        The caller must hold the lock.
+        """
+        record = self._records.get(operation_label)
+        if record is None:
+            record = self._records[operation_label] = _OperationRecord()
+        return record if record.verdict.directive is SchedulingDirective.RUN else None
+
     def record_response(
         self,
         *,
@@ -94,12 +104,8 @@ class Supervisor:
     ) -> None:
         flipped_now = False
         with self._lock:
-            record = self._records.get(operation_label)
+            record = self._undecided_record(operation_label)
             if record is None:
-                record = _OperationRecord()
-                self._records[operation_label] = record
-            elif record.verdict.directive is not SchedulingDirective.RUN:
-                # A verdict is already issued; further signal can only confirm it.
                 return
             # A documented 405 is part of the contract, so it does not count toward the streak.
             if status_code == 405 and not is_documented_status:
@@ -125,11 +131,8 @@ class Supervisor:
     def hydrate_method_not_allowed_skip(self, operation_label: str) -> None:
         """Apply the same SKIP verdict the live `record_response` streak would have produced."""
         with self._lock:
-            record = self._records.get(operation_label)
+            record = self._undecided_record(operation_label)
             if record is None:
-                record = _OperationRecord()
-                self._records[operation_label] = record
-            elif record.verdict.directive is not SchedulingDirective.RUN:
                 return
             record.verdict = _method_not_allowed_verdict(
                 f"Skipped after {METHOD_NOT_ALLOWED_THRESHOLD}+ consecutive `405 Method Not Allowed` responses"

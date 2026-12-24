@@ -8,8 +8,9 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
-    location_for_parameter,
+    messages_by_field,
     numeric_bound,
+    observe,
     size_bound,
     split_field_path,
 )
@@ -137,15 +138,7 @@ def _extract_errors(body: object) -> LaravelShape | None:
     # ASP.NET ProblemDetails contains these markers; Laravel envelopes lack them.
     if "type" in body or "title" in body or "status" in body:
         return None
-    errors = body.get("errors")
-    if not isinstance(errors, dict) or not errors:
-        return None
-    for value in errors.values():
-        if not isinstance(value, list):
-            return None
-        if not all(isinstance(item, str) for item in value):
-            return None
-    return errors
+    return messages_by_field(body.get("errors"))
 
 
 def _has_laravel_vocabulary(errors: LaravelShape) -> bool:
@@ -173,17 +166,7 @@ class LaravelParser:
             classification = _classify(message)
             if classification is None:
                 continue
-            kind, payload = classification
-            observations.append(
-                Observation(
-                    operation_label=operation.label,
-                    location=location_for_parameter(operation, path, case),
-                    parameter_path=path,
-                    kind=kind,
-                    raw_message=message,
-                    payload=payload,
-                )
-            )
+            observations.append(observe(operation, path, classification, message, case))
         return tuple(observations)
 
 

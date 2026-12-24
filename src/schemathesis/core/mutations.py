@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
@@ -124,6 +124,11 @@ class MutationMetadata:
 
     def __init__(self, mutations: tuple[Mutation, ...]) -> None:
         self.mutations = mutations
+
+    def without(self, is_undone: Callable[[Mutation], bool]) -> MutationMetadata | None:
+        """Metadata of the mutations still in effect, or `None` if there are none."""
+        kept = tuple(mutation for mutation in self.mutations if not is_undone(mutation))
+        return MutationMetadata(mutations=kept) if kept else None
 
     @property
     def description(self) -> str | None:

@@ -4,7 +4,7 @@ import json
 import random
 from bisect import bisect_left
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from operator import itemgetter
 from typing import TYPE_CHECKING
 from urllib.parse import unquote
@@ -46,14 +46,11 @@ from schemathesis.generation.hypothesis import uniform_randoms
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
 from schemathesis.generation.jsonschema.strategy import json_identity
 from schemathesis.generation.suggestions import SOURCE_KIND
-from schemathesis.generation.value import GeneratedValue, prune_overwritten_constants
-from schemathesis.resources import PoolDraw, SemanticDraw
+from schemathesis.generation.value import GeneratedValue, as_generated_value, prune_overwritten_constants
 from schemathesis.transport.serialization import contains_binary
 
 if TYPE_CHECKING:
     from schemathesis.config import GenerationConfig, ProjectConfig
-    from schemathesis.core.mutations import MutationMetadata
-    from schemathesis.python._constants.pool import ConstantDraw
     from schemathesis.schemas import APIOperation
 
 # An entry index, the entry's value converted to the target's type, and whether it matches the target's schema.
@@ -511,24 +508,11 @@ def build_dictionary_overlay_strategy(
     @st.composite
     def overlay(draw: st.DrawFn) -> GeneratedValue | dict[str, JsonValue]:
         produced = draw(inner)
-        existing_meta: MutationMetadata | None = None
-        existing_pool: tuple[PoolDraw, ...] = ()
-        existing_semantic: tuple[SemanticDraw, ...] = ()
-        existing_dictionary: tuple[DictionaryDraw, ...] = ()
-        existing_constants: tuple[ConstantDraw, ...] = ()
-        if isinstance(produced, GeneratedValue):
-            value = produced.value
-            existing_meta = produced.meta
-            existing_pool = produced.pool_draws
-            existing_semantic = produced.semantic_draws
-            existing_dictionary = produced.dictionary_draws
-            existing_constants = produced.constants_draws
-        else:
-            value = produced
+        existing = as_generated_value(produced)
 
         random = draw(uniform_randoms())
 
-        new_value = dict(value)
+        new_value = dict(existing.value)
         new_draws: list[DictionaryDraw] = []
         for parameter_name, eligible in eligible_per_parameter.items():
             binding = bindings[parameter_name]
@@ -558,27 +542,17 @@ def build_dictionary_overlay_strategy(
             return produced
 
         # Drop mutations for parameters the dictionary overwrote so attribution matches the wire.
-        meta_to_return = existing_meta
-        if existing_meta is not None and new_draws:
+        meta = existing.meta
+        if meta is not None and new_draws:
             overwritten = {draw_.parameter_name for draw_ in new_draws}
-            kept = tuple(
-                mutation
-                for mutation in existing_meta.mutations
-                if mutation.parameter is None or mutation.parameter not in overwritten
-            )
-            if not kept:
-                meta_to_return = None
-            elif len(kept) != len(existing_meta.mutations):
-                meta_to_return = type(existing_meta)(mutations=kept)
+            meta = meta.without(lambda mutation: mutation.parameter is not None and mutation.parameter in overwritten)
 
-        combined_draws = existing_dictionary + tuple(new_draws)
-        return GeneratedValue(
+        return replace(
+            existing,
             value=new_value,
-            meta=meta_to_return,
-            pool_draws=existing_pool,
-            semantic_draws=existing_semantic,
-            dictionary_draws=combined_draws,
-            constants_draws=prune_overwritten_constants(existing_constants, new_value),
+            meta=meta,
+            dictionary_draws=(*existing.dictionary_draws, *new_draws),
+            constants_draws=prune_overwritten_constants(existing.constants_draws, new_value),
         )
 
     return overlay()
@@ -824,20 +798,8 @@ def build_body_dictionary_overlay_strategy(
     @st.composite
     def overlay(draw: st.DrawFn) -> GeneratedValue | JsonValue:
         produced = draw(inner)
-        existing_meta: MutationMetadata | None = None
-        existing_pool: tuple[PoolDraw, ...] = ()
-        existing_semantic: tuple[SemanticDraw, ...] = ()
-        existing_dictionary: tuple[DictionaryDraw, ...] = ()
-        existing_constants: tuple[ConstantDraw, ...] = ()
-        if isinstance(produced, GeneratedValue):
-            value = produced.value
-            existing_meta = produced.meta
-            existing_pool = produced.pool_draws
-            existing_semantic = produced.semantic_draws
-            existing_dictionary = produced.dictionary_draws
-            existing_constants = produced.constants_draws
-        else:
-            value = produced
+        existing = as_generated_value(produced)
+        value = existing.value
 
         random = draw(uniform_randoms())
         new_draws: list[DictionaryDraw] = []
@@ -872,27 +834,19 @@ def build_body_dictionary_overlay_strategy(
         if not new_draws and not isinstance(produced, GeneratedValue):
             return produced
 
-        meta_to_return = existing_meta
-        if existing_meta is not None and new_draws:
+        meta = existing.meta
+        if meta is not None and new_draws:
             overwritten_segments = [split_body_path(draw_.body_path) for draw_ in new_draws if draw_.body_path]
-            kept = tuple(
-                mutation
-                for mutation in existing_meta.mutations
-                if not any(path_matches_pattern(mutation.path, pattern) for pattern in overwritten_segments)
+            meta = meta.without(
+                lambda mutation: any(path_matches_pattern(mutation.path, pattern) for pattern in overwritten_segments)
             )
-            if not kept:
-                meta_to_return = None
-            elif len(kept) != len(existing_meta.mutations):
-                meta_to_return = type(existing_meta)(mutations=kept)
 
-        combined_draws = existing_dictionary + tuple(new_draws)
-        return GeneratedValue(
+        return replace(
+            existing,
             value=value,
-            meta=meta_to_return,
-            pool_draws=existing_pool,
-            semantic_draws=existing_semantic,
-            dictionary_draws=combined_draws,
-            constants_draws=prune_overwritten_constants(existing_constants, value),
+            meta=meta,
+            dictionary_draws=(*existing.dictionary_draws, *new_draws),
+            constants_draws=prune_overwritten_constants(existing.constants_draws, value),
         )
 
     return overlay()

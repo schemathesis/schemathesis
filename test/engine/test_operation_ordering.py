@@ -193,9 +193,8 @@ def test_layered_scheduler_multi_worker_coordination(ctx):
     assert sorted(paths) == expected_paths
 
 
-def test_create_scheduler_respects_layer_order_for_single_layer(ctx):
-    # Methods listed GET-first so the schema order differs from the layer's POST-first order.
-    loaded = ctx.openapi.load_schema(
+def _load_products(ctx):
+    return ctx.openapi.load_schema(
         {
             "/products/{productName}": {
                 "get": {
@@ -212,18 +211,24 @@ def test_create_scheduler_respects_layer_order_for_single_layer(ctx):
         }
     )
 
+
+def _dispatched_labels(scheduler):
+    labels = []
+    while (result := scheduler.next_operation()) is not None:
+        labels.append(result.ok().label)
+    return labels
+
+
+def test_create_scheduler_respects_layer_order_for_single_layer(ctx):
+    # Methods listed GET-first so the schema order differs from the layer's POST-first order.
+    loaded = _load_products(ctx)
+
     engine = EngineContext(schema=loaded, stop_event=threading.Event())
     phase = Phase(name=PhaseName.FUZZING, is_enabled=True)
 
     scheduler, _ = _create_scheduler(engine, phase)
 
-    dispatched: list[str] = []
-    while True:
-        result = scheduler.next_operation()
-        if result is None:
-            break
-        dispatched.append(result.ok().label)
-    assert dispatched == ["POST /products/{productName}", "GET /products/{productName}"]
+    assert _dispatched_labels(scheduler) == ["POST /products/{productName}", "GET /products/{productName}"]
 
 
 # An operation whose response `$ref` cannot be resolved drops out of the dependency graph, but must still be tested.
@@ -256,14 +261,7 @@ def test_operation_with_unresolvable_ref_is_still_dispatched(ctx):
     engine = EngineContext(schema=loaded, stop_event=threading.Event())
     scheduler, _ = _create_scheduler(engine, Phase(name=PhaseName.FUZZING, is_enabled=True))
 
-    dispatched = []
-    while True:
-        result = scheduler.next_operation()
-        if result is None:
-            break
-        dispatched.append(result.ok().label)
-
-    assert sorted(dispatched) == sorted(operation.label for operation in _operations(loaded))
+    assert sorted(_dispatched_labels(scheduler)) == sorted(operation.label for operation in _operations(loaded))
 
 
 # A definition-level schema error must not abort a dependency-ordered run; it is reported after all layers finish.
@@ -318,31 +316,10 @@ def test_layered_run_reports_operations_with_schema_errors(ctx):
 
 def test_create_scheduler_filters_to_requested_operations(ctx):
     # Dependency layers are built from the whole graph, so a filtered run must not trip over the rest.
-    loaded = ctx.openapi.load_schema(
-        {
-            "/products/{productName}": {
-                "get": {
-                    "operationId": "getProduct",
-                    "parameters": [ctx.openapi.parameter("path", "productName", {"type": "string"})],
-                    "responses": null_name_responses(),
-                },
-                "post": {
-                    "operationId": "createProduct",
-                    "parameters": [ctx.openapi.parameter("path", "productName", {"type": "string"})],
-                    "responses": {"201": {"description": "Created"}},
-                },
-            }
-        }
-    )
+    loaded = _load_products(ctx)
     engine = EngineContext(schema=loaded, stop_event=threading.Event())
     phase = Phase(name=PhaseName.COVERAGE, is_enabled=True)
 
     scheduler, _ = _create_scheduler(engine, phase, only=frozenset({"GET /products/{productName}"}))
 
-    dispatched: list[str] = []
-    while True:
-        result = scheduler.next_operation()
-        if result is None:
-            break
-        dispatched.append(result.ok().label)
-    assert dispatched == ["GET /products/{productName}"]
+    assert _dispatched_labels(scheduler) == ["GET /products/{productName}"]

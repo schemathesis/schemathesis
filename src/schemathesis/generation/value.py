@@ -38,6 +38,10 @@ class GeneratedValue:
         )
 
 
+def as_generated_value(value: object) -> GeneratedValue:
+    return value if isinstance(value, GeneratedValue) else GeneratedValue(value, None)
+
+
 MISSING: object = object()
 
 

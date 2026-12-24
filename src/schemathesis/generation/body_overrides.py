@@ -63,14 +63,15 @@ def build_body_override_overlay_strategy(
             value = apply(produced.value)
             meta = produced.meta
             if meta is not None:
-                kept = tuple(m for m in meta.mutations if not is_overridden_path(m.path))
+                meta = meta.without(lambda mutation: is_overridden_path(mutation.path))
                 # Overriding a field also undoes mutations of its parents, e.g. a removed required field or a changed type.
-                if kept and validator is not None and not contains_binary(value) and validator.is_valid(value):
-                    kept = ()
-                if not kept:
+                if (
+                    meta is not None
+                    and validator is not None
+                    and not contains_binary(value)
+                    and validator.is_valid(value)
+                ):
                     meta = None
-                elif len(kept) != len(meta.mutations):
-                    meta = type(meta)(mutations=kept)
             dictionary_draws = tuple(
                 d
                 for d in produced.dictionary_draws

@@ -37,6 +37,26 @@ def _make_auth_observation(operation_label: str = "POST /users") -> Observation:
     )
 
 
+def _rejected_case(schema):
+    operation = next(result.ok() for result in schema.get_all_operations())
+    case = operation.Case(method="GET")
+    response = case.call()
+    assert response.status_code == 401
+    return case, response
+
+
+def _infer_auth(case, response):
+    store = ErrorFeedbackStore()
+    record_auth_inference(
+        store=store,
+        recorder=ScenarioRecorder(label="auth-inference-test"),
+        case=case,
+        response=response,
+        transport_kwargs={},
+    )
+    return store.observations(operation_label=case.operation.label, location=ParameterLocation.PATH)
+
+
 def test_requires_authentication_kind_round_trips_through_store():
     store = ErrorFeedbackStore()
     observation = _make_auth_observation()
@@ -51,10 +71,8 @@ def test_requires_authentication_kind_round_trips_through_store():
 def test_record_auth_inference_records_observation_and_mutates_operation(ctx):
     api = ctx.openapi.apps.under_declared_security()
     schema = _load_schema_with_creds(api.schema_url)
-    operation = next(result.ok() for result in schema.get_all_operations())
-    case = operation.Case(method="GET")
-    response_401 = case.call()
-    assert response_401.status_code == 401
+    case, response_401 = _rejected_case(schema)
+    operation = case.operation
 
     store = ErrorFeedbackStore()
     recorder = ScenarioRecorder(label="auth-inference-test")
@@ -94,54 +112,18 @@ def test_record_auth_inference_skips_non_auth_status_codes(ctx, response_factory
     case = operation.Case(method="GET")
     response_200 = response_factory.requests(status_code=200)
 
-    store = ErrorFeedbackStore()
-    recorder = ScenarioRecorder(label="auth-inference-test")
-
-    record_auth_inference(
-        store=store,
-        recorder=recorder,
-        case=case,
-        response=response_200,
-        transport_kwargs={},
-    )
-
-    assert (
-        store.observations(
-            operation_label=operation.label,
-            location=ParameterLocation.PATH,
-        )
-        == ()
-    )
+    assert _infer_auth(case, response_200) == ()
     assert "security" not in operation.definition.raw
 
 
 def test_record_auth_inference_skips_when_operation_declares_security(ctx):
     api = ctx.openapi.apps.under_declared_security(DeclareSecurity())
     schema = _load_schema_with_creds(api.schema_url)
-    operation = next(result.ok() for result in schema.get_all_operations())
-    case = operation.Case(method="GET")
-    response_401 = case.call()
-    assert response_401.status_code == 401
+    case, response_401 = _rejected_case(schema)
+    operation = case.operation
     original_security = list(operation.definition.raw.get("security", []))
 
-    store = ErrorFeedbackStore()
-    recorder = ScenarioRecorder(label="auth-inference-test")
-
-    record_auth_inference(
-        store=store,
-        recorder=recorder,
-        case=case,
-        response=response_401,
-        transport_kwargs={},
-    )
-
-    assert (
-        store.observations(
-            operation_label=operation.label,
-            location=ParameterLocation.PATH,
-        )
-        == ()
-    )
+    assert _infer_auth(case, response_401) == ()
     assert operation.definition.raw.get("security", []) == original_security
     assert operation.label not in operation.schema._inferred_security
 
@@ -149,9 +131,8 @@ def test_record_auth_inference_skips_when_operation_declares_security(ctx):
 def test_record_auth_inference_idempotent_per_operation(ctx):
     api = ctx.openapi.apps.under_declared_security()
     schema = _load_schema_with_creds(api.schema_url)
-    operation = next(result.ok() for result in schema.get_all_operations())
-    case = operation.Case(method="GET")
-    response_401 = case.call()
+    case, response_401 = _rejected_case(schema)
+    operation = case.operation
 
     store = ErrorFeedbackStore()
     recorder = ScenarioRecorder(label="auth-inference-test")
@@ -186,57 +167,17 @@ def test_record_auth_inference_idempotent_per_operation(ctx):
 def test_record_auth_inference_no_configured_schemes_skips(ctx):
     api = ctx.openapi.apps.under_declared_security()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    operation = next(result.ok() for result in schema.get_all_operations())
-    case = operation.Case(method="GET")
-    response_401 = case.call()
-    assert response_401.status_code == 401
+    case, response_401 = _rejected_case(schema)
 
-    store = ErrorFeedbackStore()
-    recorder = ScenarioRecorder(label="auth-inference-test")
-
-    record_auth_inference(
-        store=store,
-        recorder=recorder,
-        case=case,
-        response=response_401,
-        transport_kwargs={},
-    )
-
-    assert (
-        store.observations(
-            operation_label=operation.label,
-            location=ParameterLocation.PATH,
-        )
-        == ()
-    )
+    assert _infer_auth(case, response_401) == ()
 
 
 def test_record_auth_inference_retry_still_401_does_not_record(ctx):
     api = ctx.openapi.apps.under_declared_security()
     schema = _load_schema_with_creds(api.schema_url, token="WRONG-token")
-    operation = next(result.ok() for result in schema.get_all_operations())
-    case = operation.Case(method="GET")
-    response_401 = case.call()
-    assert response_401.status_code == 401
+    case, response_401 = _rejected_case(schema)
 
-    store = ErrorFeedbackStore()
-    recorder = ScenarioRecorder(label="auth-inference-test")
-
-    record_auth_inference(
-        store=store,
-        recorder=recorder,
-        case=case,
-        response=response_401,
-        transport_kwargs={},
-    )
-
-    assert (
-        store.observations(
-            operation_label=operation.label,
-            location=ParameterLocation.PATH,
-        )
-        == ()
-    )
+    assert _infer_auth(case, response_401) == ()
 
 
 def test_engine_run_attaches_token_after_inference(ctx):
@@ -276,29 +217,9 @@ def test_engine_run_keeps_hook_authorization_header_after_inference(ctx):
 def test_record_auth_inference_skips_when_retry_returns_5xx(ctx):
     api = ctx.openapi.apps.under_declared_security(RespondWithStatus(500))
     schema = _load_schema_with_creds(api.schema_url)
-    operation = next(result.ok() for result in schema.get_all_operations())
-    case = operation.Case(method="GET")
-    response_401 = case.call()
-    assert response_401.status_code == 401
+    case, response_401 = _rejected_case(schema)
 
-    store = ErrorFeedbackStore()
-    recorder = ScenarioRecorder(label="auth-inference-test")
-
-    record_auth_inference(
-        store=store,
-        recorder=recorder,
-        case=case,
-        response=response_401,
-        transport_kwargs={},
-    )
-
-    assert (
-        store.observations(
-            operation_label=operation.label,
-            location=ParameterLocation.PATH,
-        )
-        == ()
-    )
+    assert _infer_auth(case, response_401) == ()
 
 
 def test_stateful_phase_attaches_token_after_inference(ctx):
@@ -321,20 +242,10 @@ def test_send_with_scheme_forwards_wsgi_app_to_retry(ctx):
     api = ctx.openapi.apps.under_declared_security()
     schema = schemathesis.openapi.from_wsgi("/openapi.json", api.wsgi_app)
     schema.config.auth = AuthConfig.from_dict({"openapi": {"BearerAuth": {"bearer": VALID_TOKEN}}})
-    operation = next(result.ok() for result in schema.get_all_operations())
-    case = operation.Case(method="GET")
-    response_401 = case.call()
-    assert response_401.status_code == 401
+    case, response_401 = _rejected_case(schema)
+    operation = case.operation
 
-    store = ErrorFeedbackStore()
-    recorder = ScenarioRecorder(label="auth-inference-test")
-    record_auth_inference(
-        store=store,
-        recorder=recorder,
-        case=case,
-        response=response_401,
-        transport_kwargs={},
-    )
+    _infer_auth(case, response_401)
 
     assert operation.schema._inferred_security[operation.label] == [{"BearerAuth": []}]
     assert "security" not in operation.definition.raw
@@ -346,23 +257,7 @@ def test_record_auth_inference_skips_for_non_openapi_schema(ctx, response_factor
     case = operation.Case(body="{ getBooks { id } }")
     response_401 = response_factory.requests(status_code=401)
 
-    store = ErrorFeedbackStore()
-    recorder = ScenarioRecorder(label="auth-inference-test")
-    record_auth_inference(
-        store=store,
-        recorder=recorder,
-        case=case,
-        response=response_401,
-        transport_kwargs={},
-    )
-
-    assert (
-        store.observations(
-            operation_label=operation.label,
-            location=ParameterLocation.PATH,
-        )
-        == ()
-    )
+    assert _infer_auth(case, response_401) == ()
 
 
 def test_record_auth_inference_skips_on_retry_network_error(ctx, response_factory):
@@ -371,25 +266,11 @@ def test_record_auth_inference_skips_on_retry_network_error(ctx, response_factor
     operation = next(result.ok() for result in schema.get_all_operations())
     response_401 = response_factory.requests(status_code=401)
 
-    store = ErrorFeedbackStore()
-    recorder = ScenarioRecorder(label="auth-inference-test")
     with refusing_url() as url:
         operation.base_url = url
-        record_auth_inference(
-            store=store,
-            recorder=recorder,
-            case=operation.Case(method="GET"),
-            response=response_401,
-            transport_kwargs={},
-        )
+        observations = _infer_auth(operation.Case(method="GET"), response_401)
 
-    assert (
-        store.observations(
-            operation_label=operation.label,
-            location=ParameterLocation.PATH,
-        )
-        == ()
-    )
+    assert observations == ()
     assert "security" not in operation.definition.raw
     assert operation.label not in operation.schema._inferred_security
 
@@ -403,51 +284,17 @@ def test_record_auth_inference_skips_when_provider_raises(ctx, response_factory)
 
     schema.config.auth = AuthConfig.from_dict({"openapi": {"BearerAuth": {"api_key": "secret"}}})
 
-    store = ErrorFeedbackStore()
-    recorder = ScenarioRecorder(label="auth-inference-test")
-    record_auth_inference(
-        store=store,
-        recorder=recorder,
-        case=case,
-        response=response_401,
-        transport_kwargs={},
-    )
-
-    assert (
-        store.observations(
-            operation_label=operation.label,
-            location=ParameterLocation.PATH,
-        )
-        == ()
-    )
+    assert _infer_auth(case, response_401) == ()
     assert operation.label not in operation.schema._inferred_security
 
 
 def test_record_auth_inference_skips_when_retry_returns_undocumented_status(ctx):
     api = ctx.openapi.apps.under_declared_security(RespondWithStatus(404))
     schema = _load_schema_with_creds(api.schema_url)
-    operation = next(result.ok() for result in schema.get_all_operations())
-    case = operation.Case(method="GET")
-    response_401 = case.call()
-    assert response_401.status_code == 401
+    case, response_401 = _rejected_case(schema)
+    operation = case.operation
 
-    store = ErrorFeedbackStore()
-    recorder = ScenarioRecorder(label="auth-inference-test")
-    record_auth_inference(
-        store=store,
-        recorder=recorder,
-        case=case,
-        response=response_401,
-        transport_kwargs={},
-    )
-
-    assert (
-        store.observations(
-            operation_label=operation.label,
-            location=ParameterLocation.PATH,
-        )
-        == ()
-    )
+    assert _infer_auth(case, response_401) == ()
     assert operation.label not in operation.schema._inferred_security
 
 
@@ -457,19 +304,9 @@ def test_record_auth_inference_records_documented_4xx_as_auth_success(ctx):
         DocumentResponseStatus(422),
     )
     schema = _load_schema_with_creds(api.schema_url)
-    operation = next(result.ok() for result in schema.get_all_operations())
-    case = operation.Case(method="GET")
-    response_401 = case.call()
-    assert response_401.status_code == 401
+    case, response_401 = _rejected_case(schema)
+    operation = case.operation
 
-    store = ErrorFeedbackStore()
-    recorder = ScenarioRecorder(label="auth-inference-test")
-    record_auth_inference(
-        store=store,
-        recorder=recorder,
-        case=case,
-        response=response_401,
-        transport_kwargs={},
-    )
+    _infer_auth(case, response_401)
 
     assert operation.schema._inferred_security[operation.label] == [{"BearerAuth": []}]

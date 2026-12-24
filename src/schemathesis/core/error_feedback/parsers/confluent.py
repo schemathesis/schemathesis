@@ -4,7 +4,7 @@ import re
 from typing import TYPE_CHECKING
 
 from schemathesis.core.error_feedback.parsers import PARSERS
-from schemathesis.core.error_feedback.parsers.extractors import location_for_parameter
+from schemathesis.core.error_feedback.parsers.extractors import observe
 from schemathesis.core.error_feedback.store import (
     Observation,
     ObservationKind,
@@ -112,35 +112,28 @@ class ConfluentParser:
             path = _find_unique_empty_string_path(case.body)
             if path is not None:
                 observations.append(
-                    Observation(
-                        operation_label=operation.label,
-                        location=location_for_parameter(operation, path, case),
-                        parameter_path=path,
-                        kind=ObservationKind.SIZE_BOUND,
-                        raw_message=message,
-                        payload=SizeBoundPayload(min=1, max=None),
+                    observe(
+                        operation, path, (ObservationKind.SIZE_BOUND, SizeBoundPayload(min=1, max=None)), message, case
                     )
                 )
         elif _EMPTY_BATCH.search(message) is not None:
             observations.append(
-                Observation(
-                    operation_label=operation.label,
-                    location=location_for_parameter(operation, _DATA_FIELD, case),
-                    parameter_path=_DATA_FIELD,
-                    kind=ObservationKind.SIZE_BOUND,
-                    raw_message=message,
-                    payload=SizeBoundPayload(min=1, max=None),
+                observe(
+                    operation,
+                    _DATA_FIELD,
+                    (ObservationKind.SIZE_BOUND, SizeBoundPayload(min=1, max=None)),
+                    message,
+                    case,
                 )
             )
         elif _TOPIC_NAME_INVALID.search(message) is not None:
             observations.append(
-                Observation(
-                    operation_label=operation.label,
-                    location=location_for_parameter(operation, _TOPIC_NAME_FIELD, case),
-                    parameter_path=_TOPIC_NAME_FIELD,
-                    kind=ObservationKind.PATTERN,
-                    raw_message=message,
-                    payload=PatternPayload(regex=_TOPIC_NAME_REGEX),
+                observe(
+                    operation,
+                    _TOPIC_NAME_FIELD,
+                    (ObservationKind.PATTERN, PatternPayload(regex=_TOPIC_NAME_REGEX)),
+                    message,
+                    case,
                 )
             )
 

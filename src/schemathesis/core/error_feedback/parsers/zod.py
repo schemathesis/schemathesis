@@ -6,10 +6,14 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, TypeGuard
 
 from schemathesis.core.error_feedback.parsers import PARSERS
-from schemathesis.core.error_feedback.parsers.extractors import ClassificationResult, location_for_parameter
+from schemathesis.core.error_feedback.parsers.extractors import (
+    ClassificationResult,
+    enum_from_values,
+    location_for_parameter,
+    observe,
+)
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    EnumPayload,
     FormatPayload,
     NumericBoundPayload,
     Observation,
@@ -137,10 +141,7 @@ def _classify_invalid_type(issue: dict) -> tuple[ClassificationResult, ...]:
 
 
 def _classify_invalid_enum_value(issue: dict) -> tuple[ClassificationResult, ...]:
-    options = issue.get("options")
-    if not isinstance(options, list) or not options or not all(isinstance(o, str) for o in options):
-        return ()
-    return ((ObservationKind.ENUM, EnumPayload(values=tuple(options))),)
+    return enum_from_values(issue.get("options"))
 
 
 def _classify_invalid_string(issue: dict) -> tuple[ClassificationResult, ...]:
@@ -151,10 +152,7 @@ def _classify_invalid_string(issue: dict) -> tuple[ClassificationResult, ...]:
 
 
 def _classify_invalid_value(issue: dict) -> tuple[ClassificationResult, ...]:
-    values = issue.get("values")
-    if not isinstance(values, list) or not values or not all(isinstance(value, str) for value in values):
-        return ()
-    return ((ObservationKind.ENUM, EnumPayload(values=tuple(values))),)
+    return enum_from_values(issue.get("values"))
 
 
 def _classify_invalid_format(issue: dict) -> tuple[ClassificationResult, ...]:
@@ -202,24 +200,11 @@ def _unrecognized_keys_observations(
     # Dropping a declared property by name is only safe at the top level.
     if not path:
         observations.extend(
-            Observation(
-                operation_label=operation.label,
-                location=location_for_parameter(operation, (key,), case),
-                parameter_path=(key,),
-                kind=ObservationKind.UNEXPECTED_PROPERTY,
-                raw_message=raw_message,
-            )
-            for key in keys
+            observe(operation, (key,), (ObservationKind.UNEXPECTED_PROPERTY, None), raw_message, case) for key in keys
         )
     # The object rejects unknown keys, so invented extras would be refused too.
     observations.append(
-        Observation(
-            operation_label=operation.label,
-            location=location_for_parameter(operation, path, case),
-            parameter_path=path,
-            kind=ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES,
-            raw_message=raw_message,
-        )
+        observe(operation, path, (ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES, None), raw_message, case)
     )
     return observations
 

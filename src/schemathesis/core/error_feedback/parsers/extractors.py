@@ -6,8 +6,10 @@ from typing import TYPE_CHECKING
 
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
+    EnumPayload,
     FormatPayload,
     NumericBoundPayload,
+    Observation,
     ObservationKind,
     ObservationPayload,
     ParameterPath,
@@ -53,6 +55,21 @@ def location_for_name(operation: APIOperation, name: str, case: Case) -> Paramet
         if name in operation.get_parameter_set(location):
             return location
     return None
+
+
+def observe(
+    operation: APIOperation, path: ParameterPath, classification: ClassificationResult, raw_message: str, case: Case
+) -> Observation:
+    """Observation about the field at `path`, located where the request sends it."""
+    kind, payload = classification
+    return Observation(
+        operation_label=operation.label,
+        location=location_for_parameter(operation, path, case),
+        parameter_path=path,
+        kind=kind,
+        raw_message=raw_message,
+        payload=payload,
+    )
 
 
 _FIELD_PATH_SEGMENT = re.compile(r"([^.\[\]]+)|\[(\d+)\]")
@@ -120,6 +137,23 @@ def format_handler(format_name: str) -> DictHandler:
         return ((ObservationKind.FORMAT, FormatPayload(name=format_name)),)
 
     return handler
+
+
+def enum_from_values(values: object) -> tuple[ClassificationResult, ...]:
+    """Enum signal from the allowed values an error lists; none unless all of them are strings."""
+    if not isinstance(values, list) or not values or not all(isinstance(value, str) for value in values):
+        return ()
+    return ((ObservationKind.ENUM, EnumPayload(values=tuple(values))),)
+
+
+def messages_by_field(errors: object) -> dict[str, list[str]] | None:
+    """The `{<field>: ["...", ...]}` object of an error envelope, or `None` for any other shape."""
+    if not isinstance(errors, dict) or not errors:
+        return None
+    for value in errors.values():
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            return None
+    return errors
 
 
 def int_or_none(value: object) -> int | None:
