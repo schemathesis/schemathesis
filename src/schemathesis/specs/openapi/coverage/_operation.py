@@ -1579,6 +1579,16 @@ def _missing_body(run: CoverageRun) -> Generator[Case, None, None]:
         yield case
 
 
+def _schema_to_violate(parameter: OpenApiParameter, valid_value: object) -> JsonSchemaObject:
+    """Schema for negative values of a parameter; cases that break its neighbours send `valid_value`."""
+    schema = as_object_schema(parameter.unoptimized_schema)
+    declared = parameter.without_default_type(schema)
+    if declared is schema:
+        return schema
+    # Breaking a type the document does not declare is no violation.
+    return {**declared, "examples": [valid_value]}
+
+
 def _container_combinations(run: CoverageRun) -> Generator[Case, None, None]:
     operation = run.operation
     template = run.template
@@ -1632,7 +1642,7 @@ def _container_combinations(run: CoverageRun) -> Generator[Case, None, None]:
             combination: dict[str, Any], _required: set[str], _parameter_set: Iterable[OpenApiParameter]
         ) -> dict[str, Any]:
             properties = {
-                parameter.name: parameter.unoptimized_schema
+                parameter.name: _schema_to_violate(parameter, combination[parameter.name])
                 for parameter in _parameter_set
                 if parameter.name in combination
             }

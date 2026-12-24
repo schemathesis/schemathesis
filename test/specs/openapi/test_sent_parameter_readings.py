@@ -47,6 +47,8 @@ SCALARS = {
     "boolean-enum-strings": {"type": "boolean", "enum": ["0", "1", True, False]},
     "untyped-max-length": {"maxLength": 3},
     "untyped-min-length": {"minLength": 2},
+    "untyped-pattern": {"pattern": "^[a-z]{2}$"},
+    "untyped-format": {"format": "ipv4"},
     "untyped": {},
 }
 NULLABLE = {
@@ -134,6 +136,9 @@ def iter_parameters(version, location):
             if required:
                 sibling = {"name": "flag", "in": "query", "required": True, "schema": {"type": "boolean"}}
                 yield shape, [{**base, "schema": schema}, sibling]
+            if location in ("header", "cookie"):
+                optional = {"name": "X-Flag", "in": location, "required": False, "schema": {"type": "boolean"}}
+                yield shape, [{**base, "schema": schema}, optional]
         for shapes, styles in (({**ARRAYS, **REFERENCED_ARRAYS}, ARRAY_STYLES), (OBJECTS, OBJECT_STYLES)):
             for shape, schema in shapes.items():
                 for style in styles[location]:
@@ -175,7 +180,11 @@ def iter_sent_cases(operation, modes):
         generation_config=operation.schema.config.generation,
         session=GenerationSession(),
     ):
-        if case.meta.phase.data.scenario.value in UNRELATED_SCENARIOS:
+        phase = case.meta.phase.data
+        if phase.scenario.value in UNRELATED_SCENARIOS:
+            continue
+        if phase.scenario is CoverageScenario.OBJECT_UNEXPECTED_PROPERTIES and phase.parameter is None:
+            # An undeclared parameter next to valid ones.
             continue
         kwargs = case.as_transport_kwargs(base_url=BASE_URL)
         yield (
