@@ -27,6 +27,7 @@ from schemathesis.engine.run import (
     PhaseName,
     PhaseProgress,
     deferred_interrupt,
+    drain_events,
     relay_events,
     report_outage,
 )
@@ -42,7 +43,7 @@ from schemathesis.generation.hypothesis.reporting import ignore_hypothesis_outpu
 from schemathesis.generation.modes import GenerationMode
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
 
     from schemathesis.config import PhasesConfig
     from schemathesis.engine.context import EngineContext
@@ -132,21 +133,30 @@ def execute(
                 phase=phase.name,
                 suite_id=suite_started.id,
             ) as pool,
+            closing(relay_events(pool.events_queue, pool.workers, timeout=WORKER_TIMEOUT)) as worker_events,
         ):
             try:
-                yield from _consume_worker_events(pool, engine, phase.name, progress)
+                yield from _consume_worker_events(worker_events, pool, engine, phase.name, progress)
             except KeyboardInterrupt:
                 # Soft stop, waiting for workers to terminate
-                yield from _interrupt(engine, phase.name, progress)
+                engine.stop()
         # Ctrl-C after the last event, while workers wound down
-        if interrupted.is_set() and progress.status != Status.INTERRUPTED:
-            yield from _interrupt(engine, phase.name, progress)
+        if interrupted.is_set():
+            engine.stop()
+        if engine.is_interrupted and not engine.has_reached_the_failure_limit:
+            yield from _consume_worker_events(drain_events(pool.events_queue), pool, engine, phase.name, progress)
     except KeyboardInterrupt as exc:
         # Hard stop, don't wait for worker threads
         if isinstance(exc.__context__, GeneratorExit):
             # The consumer abandoned the event stream and the interrupt arrived while workers were winding
             # down. Honor the close instead of emitting the events below into a generator that is going away.
             raise exc.__context__ from None
+        engine.stop()
+
+    # Goes after all results: consumers count operations without one as skipped
+    if engine.is_interrupted:
+        progress.status = Status.INTERRUPTED
+        yield events.Interrupted(phase=phase.name)
 
     yield from report_outage(engine, phase.name, progress)
     yield from _report_unreached(engine, scheduler, phase.name, suite_started.id)
@@ -156,33 +166,28 @@ def execute(
     yield events.PhaseFinished(phase=phase, status=status, payload=None)
 
 
-def _interrupt(engine: EngineContext, phase: PhaseName, progress: PhaseProgress) -> events.EventGenerator:
-    engine.stop()
-    progress.status = Status.INTERRUPTED
-    yield events.Interrupted(phase=phase)
-
-
 def _consume_worker_events(
-    pool: WorkerPool, engine: EngineContext, phase: PhaseName, progress: PhaseProgress
+    worker_events: Iterator, pool: WorkerPool, engine: EngineContext, phase: PhaseName, progress: PhaseProgress
 ) -> events.EventGenerator:
-    """Forward worker events until every worker finishes, the run stops, or the failure limit is reached."""
+    """Forward worker events until every worker finishes or the failure limit is reached."""
     finished = 0
-    with closing(relay_events(pool.events_queue, pool.workers, timeout=WORKER_TIMEOUT)) as worker_events:
-        for event in worker_events:
-            if event is WORKER_FINISHED:
-                finished += 1
-                if finished == len(pool.workers):
-                    break
-                continue
-            progress.is_executed = True
-            if engine.is_interrupted:
-                raise KeyboardInterrupt
-            yield event
-            _record_event(engine, phase, event, progress)
-            # A reached failure limit stops at N by design. A spent budget has no cap to
-            # keep, so let the workers wind down and hand over what they already produced.
-            if engine.has_reached_the_failure_limit:
+    for event in worker_events:
+        if event is WORKER_FINISHED:
+            finished += 1
+            if finished == len(pool.workers):
                 break
+            continue
+        progress.is_executed = True
+        if isinstance(event, events.Interrupted):
+            # Each worker may report the same interrupt; the phase reports it once, after all results
+            engine.stop()
+            continue
+        yield event
+        _record_event(engine, phase, event, progress)
+        # A reached failure limit stops at N by design. A spent budget has no cap to
+        # keep, so let the workers wind down and hand over what they already produced.
+        if engine.has_reached_the_failure_limit:
+            break
 
 
 def _record_event(engine: EngineContext, phase: PhaseName, event: events.EngineEvent, progress: PhaseProgress) -> None:
@@ -191,9 +196,6 @@ def _record_event(engine: EngineContext, phase: PhaseName, event: events.EngineE
     if isinstance(event, events.ScenarioFinished):
         progress.status = _record_scenario_outcome(engine, phase, event, progress.status)
         progress.checks_ran = progress.checks_ran or any(event.recorder.checks.values())
-    if isinstance(event, events.Interrupted) or engine.is_interrupted:
-        progress.status = Status.INTERRUPTED
-        engine.stop()
 
 
 def _record_scenario_outcome(

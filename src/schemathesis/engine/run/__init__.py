@@ -204,6 +204,12 @@ def relay_events(event_queue: queue.Queue[T], threads: Sequence[threading.Thread
         raise KeyboardInterrupt
 
 
+def drain_events(event_queue: queue.Queue[T]) -> Generator[T]:
+    """Yield what stopped producers left in the queue; Ctrl-C ends the relay before they report what they found."""
+    while not event_queue.empty():
+        yield event_queue.get_nowait()
+
+
 def execute(
     ctx: EngineContext,
     phase: Phase,

@@ -27,7 +27,7 @@ from schemathesis.engine._rate_limit_retry import TRANSPORT_ERRORS, send_tracked
 from schemathesis.engine.control import BudgetExpired
 from schemathesis.engine.errors import build_code_sample, is_inconsistent_replay
 from schemathesis.engine.recorder import ScenarioRecorder
-from schemathesis.engine.run import PhaseName, deferred_interrupt, relay_events
+from schemathesis.engine.run import PhaseName, deferred_interrupt, drain_events, relay_events
 from schemathesis.generation import derive_worker_seed, overrides
 from schemathesis.generation.hypothesis import examples
 from schemathesis.generation.hypothesis.reporting import FILTER_CASE_EXHAUSTED_MESSAGE, build_unsatisfiable_error
@@ -287,9 +287,7 @@ def _run_forever(
             # A dropped stream may be closed on one of its own workers
             if thread.is_alive() and thread is not threading.current_thread():
                 thread.join()
-    # Ctrl-C ends the relay early, while workers still report what they found.
-    while not event_queue.empty():
-        event = event_queue.get_nowait()
+    for event in drain_events(event_queue):
         _count_failure(ctx, event)
         yield event
     outage = ctx.server.take_report(None)
