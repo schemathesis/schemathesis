@@ -22,7 +22,7 @@ from schemathesis.generation.meta import (
 from schemathesis.resources import PoolDraw
 from schemathesis.specs.openapi.checks import ignored_auth
 from schemathesis.specs.openapi.negative.mutations import Mutation, MutationChannel
-from test.utils import find_first, run_given
+from test.utils import bounding_box_operation, find_first, run_given
 
 
 def make_negative_meta(location, parameter=None, description="Test mutation"):
@@ -236,34 +236,7 @@ def test_nested_dict_modification_detected(ctx):
 
 def test_hook_modifies_query_with_prefix_items_revalidates(ctx):
     # OpenAPI 3.1 query schemas with `prefixItems` must not crash Draft 2020-12 revalidation.
-    schema = ctx.openapi.load_schema(
-        {
-            "/box": {
-                "parameters": [
-                    ctx.openapi.parameter(
-                        "query",
-                        "box",
-                        {
-                            "type": "array",
-                            "minItems": 4,
-                            "maxItems": 4,
-                            "prefixItems": [
-                                {"type": "number", "minimum": -180.0, "maximum": 180.0},
-                                {"type": "number", "minimum": -90.0, "maximum": 90.0},
-                                {"type": "number", "minimum": -180.0, "maximum": 180.0},
-                                {"type": "number", "minimum": -90.0, "maximum": 90.0},
-                            ],
-                            "items": {"type": "number", "minimum": -180.0, "maximum": 180.0},
-                        },
-                        required=None,
-                    ),
-                ],
-                "get": {},
-            },
-        },
-        version="3.1.0",
-    )
-    operation = schema["/box"]["GET"]
+    operation = bounding_box_operation(ctx)
 
     meta = make_positive_meta(ParameterLocation.QUERY)
     case = operation.Case(

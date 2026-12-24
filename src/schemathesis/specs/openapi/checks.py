@@ -20,6 +20,7 @@ from schemathesis.core.failures import AcceptedNegativeData, AuthScenario, Failu
 from schemathesis.core.jsonschema import (
     BUNDLE_STORAGE_KEY,
     get_type,
+    iter_branches,
     make_validator,
     maybe_resolve_bundled,
     property_schemas,
@@ -1538,13 +1539,10 @@ def _collect_declared_properties(
     properties = schema.get("properties")
     declared = set(properties) if isinstance(properties, dict) else set()
     forbids_extras = schema.get("additionalProperties") is False
-    for keyword in ("allOf", "anyOf", "oneOf"):
-        branches = schema.get(keyword)
-        if isinstance(branches, list):
-            for branch in branches:
-                branch_declared, branch_forbids = _collect_declared_properties(branch, bundle, visited)
-                declared |= branch_declared
-                forbids_extras = forbids_extras or branch_forbids
+    for branch in iter_branches(schema, ("allOf", "anyOf", "oneOf")):
+        branch_declared, branch_forbids = _collect_declared_properties(branch, bundle, visited)
+        declared |= branch_declared
+        forbids_extras = forbids_extras or branch_forbids
     return declared, forbids_extras
 
 

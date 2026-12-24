@@ -33,6 +33,7 @@ from schemathesis.core.jsonschema import (
     BUNDLE_STORAGE_KEY,
     CANONICALIZE_DRAFT_BY_VALIDATOR,
     FANCY_REGEX_OPTIONS,
+    bundled_target,
     example_is_valid,
     make_validator,
     schema_with_bundle,
@@ -699,7 +700,7 @@ def _walk_leaf_schema(
         if isinstance(reference, str):
             if reference in visited:
                 return None
-            target = bundled.get(reference.rsplit("/", 1)[-1])
+            target = bundled_target(reference, bundled)
             if target is None:
                 return None
             return _walk_leaf_schema(target, segments, bundled, (*visited, reference), unique)
@@ -738,7 +739,7 @@ def _declares_unique_items(schema: JsonSchemaObject, bundled: dict[str, JsonSche
         return True
     reference = schema.get("$ref")
     if isinstance(reference, str) and reference not in visited:
-        target = bundled.get(reference.rsplit("/", 1)[-1])
+        target = bundled_target(reference, bundled)
         if isinstance(target, dict) and _declares_unique_items(target, bundled, (*visited, reference)):
             return True
     # Every `allOf` branch applies to the same array, so `uniqueItems` in a sibling branch binds it too.

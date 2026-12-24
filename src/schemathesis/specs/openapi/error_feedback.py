@@ -18,7 +18,13 @@ from schemathesis.core.error_feedback.store import (
     SizeBoundPayload,
     TypeMismatchPayload,
 )
-from schemathesis.core.jsonschema import BUNDLE_STORAGE_KEY, matches_pattern, maybe_resolve_bundled, resolve_bundled_ref
+from schemathesis.core.jsonschema import (
+    BUNDLE_STORAGE_KEY,
+    iter_branches,
+    matches_pattern,
+    maybe_resolve_bundled,
+    resolve_bundled_ref,
+)
 from schemathesis.core.jsonschema.patterns import is_valid_python_regex, normalize_regex
 from schemathesis.core.jsonschema.types import ALL_TYPES, JsonSchema, get_type
 from schemathesis.core.parameters import ParameterLocation
@@ -161,12 +167,7 @@ def _composed_schemas(schema: dict[str, Any], bundled: object, seen: set[int]) -
 
 
 def _composed_branches(schema: dict[str, Any]) -> list[dict[str, Any]]:
-    branches: list[dict[str, Any]] = []
-    for keyword in ("allOf", "oneOf", "anyOf"):
-        value = schema.get(keyword)
-        if isinstance(value, list):
-            branches.extend(branch for branch in value if isinstance(branch, dict))
-    return branches
+    return [branch for branch in iter_branches(schema, ("allOf", "oneOf", "anyOf")) if isinstance(branch, dict)]
 
 
 def _targets_allowing_path(
@@ -450,26 +451,19 @@ def _apply_numeric_bound_to_property(
     format = prop.get("format")
     format_bounds = INTEGER_FORMAT_BOUNDS.get(format) if "integer" in types and isinstance(format, str) else None
     if payload.direction is BoundDirection.MIN:
-        # A bound equal to the integer format's width came from `format`, so the server's bound is sharper.
-        synthetic = format_bounds is not None and prop.get("minimum") == format_bounds[0]
-        if not synthetic and ("minimum" in prop or "exclusiveMinimum" in prop):
-            return
-        if is_2020_12 and payload.exclusive:
-            prop["exclusiveMinimum"] = bound
-        else:
-            prop["minimum"] = bound
-            if payload.exclusive:
-                prop["exclusiveMinimum"] = True
+        keyword, exclusive_keyword, format_bound = "minimum", "exclusiveMinimum", format_bounds and format_bounds[0]
     else:
-        synthetic = format_bounds is not None and prop.get("maximum") == format_bounds[1]
-        if not synthetic and ("maximum" in prop or "exclusiveMaximum" in prop):
-            return
-        if is_2020_12 and payload.exclusive:
-            prop["exclusiveMaximum"] = bound
-        else:
-            prop["maximum"] = bound
-            if payload.exclusive:
-                prop["exclusiveMaximum"] = True
+        keyword, exclusive_keyword, format_bound = "maximum", "exclusiveMaximum", format_bounds and format_bounds[1]
+    # A bound equal to the integer format's width came from `format`, so the server's bound is sharper.
+    synthetic = format_bound is not None and prop.get(keyword) == format_bound
+    if not synthetic and (keyword in prop or exclusive_keyword in prop):
+        return
+    if is_2020_12 and payload.exclusive:
+        prop[exclusive_keyword] = bound
+    else:
+        prop[keyword] = bound
+        if payload.exclusive:
+            prop[exclusive_keyword] = True
 
 
 @ADJUSTMENTS.register

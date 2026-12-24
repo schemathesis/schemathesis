@@ -8,6 +8,7 @@ import schemathesis
 from schemathesis.core.jsonschema.resolver import make_root_resolver
 from schemathesis.specs.openapi.stateful.dependencies import analyze, inject_links
 from schemathesis.specs.openapi.stateful.dependencies.models import extract_nested_fk_fields
+from test.utils import inferred_links
 
 
 def test_extract_nested_fk_fields_with_direct_resolver():
@@ -56,14 +57,6 @@ def _path_param(name):
     return [{"name": name, "in": "path", "required": True, "schema": {"type": "string"}}]
 
 
-def _inferred_links(graph):
-    return [
-        [entry.producer_operation_ref, entry.status_code, definition.to_openapi()]
-        for entry in graph.iter_links()
-        for definition in entry.links.values()
-    ]
-
-
 # POST /orders response lacks `shipping`, so only GET /orders/{orderId} feeds /warehouses/{id}
 def test_no_nested_fk_link_from_response_lacking_parent_field(ctx):
     order_full = {
@@ -94,7 +87,7 @@ def test_no_nested_fk_link_from_response_lacking_parent_field(ctx):
             },
         }
     )
-    assert _inferred_links(analyze(schema)) == [
+    assert inferred_links(analyze(schema)) == [
         [
             "#/paths/~1orders/post",
             "201",
@@ -139,7 +132,7 @@ def test_named_scalar_not_bound_when_operation_produces_the_resource(ctx):
             }
         }
     )
-    assert _inferred_links(analyze(schema)) == []
+    assert inferred_links(analyze(schema)) == []
 
 
 def test_inject_links_suffixes_name_past_existing_collisions(ctx):

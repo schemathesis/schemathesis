@@ -1,9 +1,9 @@
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from functools import lru_cache
 from itertools import count
-from typing import Any, cast
+from typing import Any, TypeVar, cast
 
 import jsonschema_rs
 
@@ -19,7 +19,9 @@ from schemathesis.core.jsonschema.bundler import (
     unbundle_path,
 )
 from schemathesis.core.jsonschema.keywords import ALL_KEYWORDS
-from schemathesis.core.jsonschema.types import JsonSchema, JsonValue, get_type
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, get_type
+
+T = TypeVar("T")
 
 # ECMA-262 lookaround; the size limit fails fast on huge quantifiers, e.g. `{0,10000000}` from a large `maxLength`.
 FANCY_REGEX_OPTIONS = jsonschema_rs.FancyRegexOptions(size_limit=150_000_000)
@@ -410,12 +412,25 @@ def bundled_name(reference: object) -> str | None:
     return None
 
 
+def bundled_target(reference: str, bundled: Mapping[str, T]) -> T | None:
+    """What `reference` names in the `bundled` map, or `None`; a target that is a reference itself is not followed."""
+    return bundled.get(reference.rsplit("/", 1)[-1])
+
+
+def iter_branches(schema: JsonSchemaObject, keywords: Iterable[str]) -> Iterator[JsonSchema]:
+    """Members of every combinator among `keywords`, in that order; one that is not a list has none."""
+    for keyword in keywords:
+        branches = schema.get(keyword)
+        if isinstance(branches, list):
+            yield from branches
+
+
 def resolve_bundled_ref(schema: dict[str, Any], bundled: object) -> dict[str, Any]:
     """Follow `$ref` chains into the `bundled` map; return `schema` as-is when it does not point into it."""
     ref = schema.get("$ref")
     if not isinstance(ref, str) or not isinstance(bundled, dict):
         return schema
-    target = bundled.get(ref.rsplit("/", 1)[-1])
+    target = bundled_target(ref, bundled)
     if not isinstance(target, dict):
         return schema
     ref = target.get("$ref")
@@ -423,7 +438,7 @@ def resolve_bundled_ref(schema: dict[str, Any], bundled: object) -> dict[str, An
         return target
     # Alias components chain `$ref`s; the hop bound stops reference cycles.
     for _ in range(len(bundled)):
-        next_target = bundled.get(ref.rsplit("/", 1)[-1])
+        next_target = bundled_target(ref, bundled)
         if not isinstance(next_target, dict):
             return target
         target = next_target

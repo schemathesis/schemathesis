@@ -6,8 +6,8 @@ from math import inf, isinf, nextafter
 from typing import Any, Literal, TypeAlias
 
 from schemathesis.core.error_feedback.store import ParameterPath
-from schemathesis.core.jsonschema import BUNDLE_STORAGE_KEY
-from schemathesis.core.jsonschema.bundler import REFERENCE_TO_BUNDLE_PREFIX, definition_location
+from schemathesis.core.jsonschema import BUNDLE_STORAGE_KEY, bundled_name
+from schemathesis.core.jsonschema.bundler import definition_location
 from schemathesis.core.jsonschema.types import JsonSchemaObject, JsonValue
 
 ValueChannelKeyword: TypeAlias = Literal[
@@ -143,21 +143,21 @@ def collect_value_targets(
 
     targets: list[tuple[ParameterPath, str, JsonValue, str, JsonSchemaObject]] = []
 
-    ref = schema.get("$ref")
-    if isinstance(ref, str) and ref.startswith(REFERENCE_TO_BUNDLE_PREFIX):
+    target_name = bundled_name(schema.get("$ref"))
+    if target_name is not None:
         # A reference chain that returns to itself constrains nothing.
         visited: set[str] = set()
         while True:
-            target_name = ref.rsplit("/", 1)[-1]
             target = bundle.get(target_name) if isinstance(bundle, dict) else None
             if not isinstance(target, dict) or target_name in visited:
                 return targets
             visited.add(target_name)
-            ref = target.get("$ref")
-            if not isinstance(ref, str) or not ref.startswith(REFERENCE_TO_BUNDLE_PREFIX):
+            next_name = bundled_name(target.get("$ref"))
+            if next_name is None:
                 return collect_value_targets(
                     body, target, path, bundle, definition_location(target_name, name_to_uri), name_to_uri
                 )
+            target_name = next_name
 
     if isinstance(body, dict):
         properties_schema = schema.get("properties", {})

@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from schemathesis.core.file_samples import file_extension
+from schemathesis.core.jsonschema import iter_branches
 from schemathesis.core.media_types import is_form, is_multipart
 from schemathesis.transport.serialization import Binary
 
@@ -66,13 +67,8 @@ def _holds_file_items(property_schema: object) -> bool:
 
 def _alternatives(property_schema: object) -> list[object]:
     # Optional uploads declare the file in one `anyOf` branch next to `null`.
-    alternatives = [property_schema]
-    if isinstance(property_schema, dict):
-        for keyword in ("anyOf", "oneOf", "allOf"):
-            branches = property_schema.get(keyword)
-            if isinstance(branches, list):
-                alternatives.extend(branches)
-    return alternatives
+    branches = iter_branches(property_schema, ("anyOf", "oneOf", "allOf")) if isinstance(property_schema, dict) else ()
+    return [property_schema, *branches]
 
 
 def _declares_file(schema: object) -> bool:
