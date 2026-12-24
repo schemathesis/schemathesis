@@ -666,10 +666,11 @@ def test_yaml_schema_file_without_version(cli, snapshot_cli, tmp_path):
     assert cli.run(str(schema_path), "--url=http://127.0.0.1:1") == snapshot_cli
 
 
-def test_workers_beyond_operations_start_no_extra_threads(ctx, cli, tmp_path):
+def test_workers_beyond_operations_start_no_extra_threads(ctx, cli, app_runner, tmp_path):
     # Every started thread costs memory, so a huge `workers` value with a small API must not start them all.
     schema_path = tmp_path / "schema.json"
     schema_path.write_text(json.dumps(ctx.openapi.build_schema({"/users": {"get": {}}})))
+    url = f"http://127.0.0.1:{app_runner.run_resetting_server()}"
     local = threading.local()
 
     def run_counting_threads(workers):
@@ -682,9 +683,7 @@ def test_workers_beyond_operations_start_no_extra_threads(ctx, cli, tmp_path):
 
         threading.settrace(trace)
         try:
-            result = cli.run(
-                str(schema_path), "--url=http://127.0.0.1:1", "--phases=examples", config={"workers": workers}
-            )
+            result = cli.run(str(schema_path), f"--url={url}", "--phases=examples", config={"workers": workers})
         finally:
             threading.settrace(None)
         return result.exit_code, len(started)
@@ -1331,9 +1330,10 @@ def test_server_that_times_out_connections(ctx, cli):
 
 
 @pytest.mark.snapshot(replace_test_cases=False)
-def test_connection_error_cases_are_not_reported_as_skipped(ctx, cli, snapshot_cli):
+def test_connection_error_cases_are_not_reported_as_skipped(ctx, cli, app_runner, snapshot_cli):
     api = ctx.openapi.apps.success()
-    assert cli.run(api.schema_url, "--url=http://127.0.0.1:1/api", "--phases=fuzzing", "-n", "5") == snapshot_cli
+    url = f"http://127.0.0.1:{app_runner.run_resetting_server()}/api"
+    assert cli.run(api.schema_url, f"--url={url}", "--phases=fuzzing", "-n", "5") == snapshot_cli
 
 
 @pytest.mark.snapshot(replace_test_cases=False, replace_traceback=True)

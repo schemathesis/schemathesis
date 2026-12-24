@@ -551,10 +551,10 @@ def test_path_enum_value_with_slash_is_sent_encoded(ctx):
     assert {path for path in raw_paths if path.startswith("/items/")} == {"/items/a%2Fb"}
 
 
-def test_exceptions(ctx):
+def test_exceptions(ctx, app_runner):
     api = ctx.openapi.apps.slow()
     schema = schemathesis.openapi.from_url(api.schema_url)
-    schema.config.update(base_url="http://127.0.0.1:1/")
+    schema.config.update(base_url=f"http://127.0.0.1:{app_runner.run_resetting_server()}/")
     stream = EventStream(schema).execute()
     assert any(event.status == Status.ERROR for event in stream.find_all(events.ScenarioFinished))
 

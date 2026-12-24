@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from test.fixtures.app_runner import run_resetting_server
 from test.utils import allure_results
 
 # Hypothesis 6.159.0+ prints the first, older versions the second; presence checks catch a rename absence checks miss.
@@ -42,7 +43,7 @@ def make_pytest_outcome_test(testdir: Any, ctx: Any, outcome: str, report_config
     elif outcome == "network_error":
         schema_dict = ctx.openapi.build_schema({"/network": {"get": {}}})
         schema = f"schemathesis.openapi.from_dict({schema_dict!r})"
-        config = 'schema.config.update(base_url="http://127.0.0.1:1")'
+        config = f'schema.config.update(base_url="http://127.0.0.1:{run_resetting_server()}")'
         body = "case.call()"
         label = "GET /network"
     elif outcome == "schema_error":

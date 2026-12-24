@@ -203,13 +203,13 @@ def test_api(case):
     assert cassette["http_interactions"] is None
 
 
-def test_vcr_report_leaves_out_network_errors_outside_api_tests(testdir, tmp_path):
+def test_vcr_report_leaves_out_network_errors_outside_api_tests(testdir, tmp_path, app_runner):
     cassette_path = tmp_path / "cassette.yaml"
     testdir.make_test(
         f"""
 import requests
 
-schema.config.update(base_url="http://127.0.0.1:1")
+schema.config.update(base_url="http://127.0.0.1:{app_runner.run_resetting_server()}")
 schema.config.reports.update(vcr_path=r"{cassette_path}")
 
 @schema.parametrize()
@@ -462,7 +462,7 @@ def test_api(case):
         assert reported_seed == explicit_seed
 
 
-def test_vcr_report_network_error_via_xdist(testdir, ctx):
+def test_vcr_report_network_error_via_xdist(testdir, ctx, app_runner):
     cassette_path = str(testdir.tmpdir.join("cassette.yaml"))
     _make_xdist_test(
         ctx,
@@ -480,7 +480,7 @@ def test_api(case):
     except requests.ConnectionError:
         pass
 """,
-        base_url="http://127.0.0.1:1",
+        base_url=f"http://127.0.0.1:{app_runner.run_resetting_server()}",
     )
     result = testdir.runpytest("-n", "2")
     result.assert_outcomes(passed=1)
