@@ -24,6 +24,8 @@ class ExecutionControl:
     _counted_failures: set[Hashable]
     has_reached_the_failure_limit: bool
     is_server_unavailable: bool
+    # Set by the signal handler. A plain flag, because the lock in `stop_event` may already be held when Ctrl-C arrives.
+    has_received_interrupt: bool
     _is_time_budget_spent: bool
     _start_time: float
 
@@ -40,6 +42,7 @@ class ExecutionControl:
         self._counted_failures = set()
         self.has_reached_the_failure_limit = False
         self.is_server_unavailable = False
+        self.has_received_interrupt = False
         self._is_time_budget_spent = False
         self._start_time = time.monotonic() if start_time is None else start_time
 
@@ -81,10 +84,18 @@ class ExecutionControl:
 
     @property
     def is_interrupted(self) -> bool:
-        return self.stop_event.is_set()
+        return self.has_received_interrupt or self.stop_event.is_set()
 
     def stop(self) -> None:
         self.stop_event.set()
+
+    def raise_dropped_interrupt(self) -> None:
+        """Raise Ctrl-C again if the run goes on after it.
+
+        Python drops exceptions raised in some places, such as garbage collection callbacks and `__del__`.
+        """
+        if self.has_received_interrupt and not self.stop_event.is_set():
+            raise KeyboardInterrupt
 
     def count_failure(self, key: Hashable) -> None:
         """Count one failure towards the limit; a repeat under a time budget must not spend it twice."""

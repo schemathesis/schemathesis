@@ -194,6 +194,10 @@ class ExecutionPlan:
 
     def execute(self, engine: EngineContext) -> EventGenerator:
         """Execute all phases in sequence."""
+        with run.recorded_interrupt(engine.control):
+            yield from self._execute(engine)
+
+    def _execute(self, engine: EngineContext) -> EventGenerator:
         yield events.EngineStarted()
         error = preflight_error(engine)
         if error is not None:
@@ -211,6 +215,7 @@ class ExecutionPlan:
             self.elastic = [phase for phase in self.phases if phase.name in ELASTIC_PHASES]
             yield from self._run_bounded(engine)
             yield from self._run_cycles(engine)
+            engine.control.raise_dropped_interrupt()
         except KeyboardInterrupt:
             engine.stop()
             yield events.Interrupted(phase=None)
@@ -355,6 +360,7 @@ class ExecutionPlan:
         # Marked only once the start event exists, so an interrupt never finishes a phase that did not start
         self.unfinished = phase
         yield started
+        engine.control.raise_dropped_interrupt()
         engine.reserve_time(self._time_to_reserve_after(phase, engine))
         if phase.should_execute(engine):
             # Without reference counting, an abandoned generator closes only when collected and its workers keep running

@@ -121,6 +121,7 @@ def execute(
     progress = PhaseProgress()
 
     try:
+        engine.control.raise_dropped_interrupt()
         # Ctrl-C while workers start or are joined must stop the run as well as one during the relay
         with (
             deferred_interrupt() as interrupted,

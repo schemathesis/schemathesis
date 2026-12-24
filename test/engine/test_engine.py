@@ -39,7 +39,7 @@ from schemathesis.specs.openapi.checks import (
 from test.apps.catalog.openapi import basic, error_feedback
 from test.apps.fragments import handlers
 from test.apps.fragments.schemas import linked_users
-from test.utils import EventStream
+from test.utils import EventStream, interrupt_during_finalization
 
 
 def _api_requests(api):
@@ -1439,7 +1439,19 @@ def test_interrupted_outside_test(ctx):
         pytest.fail("KeyboardInterrupt should be handled")
 
 
+def _raise_in_engine(stream):
+    return [stream.generator.throw(KeyboardInterrupt), *stream]
+
+
+# Python drops exceptions raised in `__del__` and in garbage collection callbacks.
+def _raise_where_python_drops_it(stream):
+    interrupt_during_finalization()
+    return list(stream)
+
+
 # Ctrl-C can land between phase events, outside the phase's own handling.
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
+@pytest.mark.parametrize("interrupt", [_raise_in_engine, _raise_where_python_drops_it], ids=["raised", "dropped"])
 @pytest.mark.parametrize(
     "phase",
     [PhaseName.EXAMPLES, PhaseName.COVERAGE, PhaseName.STATEFUL_TESTING],
@@ -1453,7 +1465,7 @@ def test_interrupted_outside_test(ctx):
     ],
     ids=["after-start", "after-finish"],
 )
-def test_interrupt_at_phase_boundary(ctx, phase, boundary, expected):
+def test_interrupt_at_phase_boundary(ctx, phase, boundary, expected, interrupt):
     api = ctx.openapi.apps.users_crud()
     schema = schemathesis.openapi.from_url(api.schema_url)
     schema.config.phases.update(phases=[PhaseName.EXAMPLES.value, PhaseName.STATEFUL_TESTING.value])
@@ -1461,10 +1473,37 @@ def test_interrupt_at_phase_boundary(ctx, phase, boundary, expected):
     for event in stream:
         if isinstance(event, boundary) and event.phase.name == phase:
             break
-    remaining = [stream.generator.throw(KeyboardInterrupt), *stream]
+    remaining = interrupt(stream)
     assert [type(event) for event in remaining] == expected
     closing = [(event.phase.name, event.status) for event in remaining if isinstance(event, events.PhaseFinished)]
     assert closing == [(phase, Status.INTERRUPTED)] * expected.count(events.PhaseFinished)
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
+@pytest.mark.parametrize("phase", [PhaseName.COVERAGE, PhaseName.STATEFUL_TESTING])
+def test_interrupt_dropped_before_workers_start(ctx, phase):
+    api = ctx.openapi.apps.users_crud()
+    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema.config.phases.update(phases=[phase.value])
+    started = set()
+
+    # Runs again when the stateful phase collects operations.
+    @schema.hook
+    def before_init_operation(context, operation):
+        if phase in started:
+            interrupt_during_finalization()
+
+    remaining = []
+    for event in from_schema(schema).execute():
+        if isinstance(event, events.PhaseStarted):
+            started.add(event.phase.name)
+        elif isinstance(event, events.SuiteStarted) and phase == PhaseName.COVERAGE:
+            interrupt_during_finalization()
+        elif phase in started:
+            remaining.append(event)
+    assert len([event for event in remaining if isinstance(event, events.Interrupted)]) == 1
+    assert remaining[-1].stop_reason == StopReason.INTERRUPTED
+    assert [request for request in api.requests if request.path.startswith("/users")] == []
 
 
 # Only the main thread may set signal handlers, so a run elsewhere leaves Ctrl-C handling alone.
