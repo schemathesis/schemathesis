@@ -20,6 +20,7 @@ from schemathesis.core.failures import (
     FailureGroup,
     ResponseTimeExceeded,
 )
+from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.registries import Registry
 from schemathesis.core.transport import CallOutcome, Response
 from schemathesis.engine import Status
@@ -638,6 +639,26 @@ def _link_sent(failure: Failure, checked_case_id: str | None, sent: list[SentReq
         failure.sent_case_ids = sent_case_ids[: sent_case_ids.index(failure.case_id) + 1]
         failure.sent_labels = {request.case.id: request.label for request in sent or () if request.label is not None}
     return failure
+
+
+def judges_request(check_name: str, case: Case) -> bool:
+    """Whether the check looks for failures in requests like `case`; it passes on any other request."""
+    # Reading `Case.meta` would revalidate the case.
+    meta = case._meta
+    if meta is None:
+        return True
+    if check_name == "negative_data_rejection":
+        return meta.generation.mode.is_negative
+    if check_name == "positive_data_acceptance":
+        return meta.generation.mode.is_positive
+    if check_name == "missing_required_header":
+        return (
+            coverage_scenario(case) == CoverageScenario.MISSING_PARAMETER
+            and meta.phase.data.parameter_location == ParameterLocation.HEADER
+        )
+    if check_name == "unsupported_method":
+        return coverage_scenario(case) == CoverageScenario.UNSPECIFIED_HTTP_METHOD
+    return True
 
 
 def run_checks(
