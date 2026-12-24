@@ -243,26 +243,21 @@ assert response_headers_conformance(CTX, SIMPLE_HEADERS_RESPONSE, SIMPLE_HEADERS
 assert response_headers_conformance(CTX, COMPLEX_HEADERS_RESPONSE, COMPLEX_HEADERS_CASE) is None
 
 
-@pytest.mark.benchmark(group="simple")
-def test_response_conformance_simple(benchmark):
-    benchmark(response_schema_conformance, CTX, SIMPLE_RESPONSE, SIMPLE_CASE)
+def _run_check(check, exchanges):
+    for _ in range(20):
+        for response, case in exchanges:
+            # The parsed body is kept on the response, while every tested response arrives unparsed.
+            response.clear_cache()
+            check(CTX, response, case)
 
 
-@pytest.mark.benchmark(group="medium")
-def test_response_conformance_medium(benchmark):
-    benchmark(response_schema_conformance, CTX, MEDIUM_RESPONSE, MEDIUM_CASE)
+@pytest.mark.benchmark(group="response-schema-conformance")
+def test_response_schema_conformance(benchmark):
+    exchanges = [(SIMPLE_RESPONSE, SIMPLE_CASE), (MEDIUM_RESPONSE, MEDIUM_CASE), (COMPLEX_RESPONSE, COMPLEX_CASE)]
+    benchmark(_run_check, response_schema_conformance, exchanges)
 
 
-@pytest.mark.benchmark(group="complex")
-def test_response_conformance_complex(benchmark):
-    benchmark(response_schema_conformance, CTX, COMPLEX_RESPONSE, COMPLEX_CASE)
-
-
-@pytest.mark.benchmark(group="simple-headers")
-def test_response_headers_conformance_simple(benchmark):
-    benchmark(response_headers_conformance, CTX, SIMPLE_HEADERS_RESPONSE, SIMPLE_HEADERS_CASE)
-
-
-@pytest.mark.benchmark(group="complex-headers")
-def test_response_headers_conformance_complex(benchmark):
-    benchmark(response_headers_conformance, CTX, COMPLEX_HEADERS_RESPONSE, COMPLEX_HEADERS_CASE)
+@pytest.mark.benchmark(group="response-headers-conformance")
+def test_response_headers_conformance(benchmark):
+    exchanges = [(SIMPLE_HEADERS_RESPONSE, SIMPLE_HEADERS_CASE), (COMPLEX_HEADERS_RESPONSE, COMPLEX_HEADERS_CASE)]
+    benchmark(_run_check, response_headers_conformance, exchanges)

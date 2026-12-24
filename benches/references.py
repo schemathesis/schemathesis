@@ -35,6 +35,11 @@ RECURSIVE_SCHEMA = {
 }
 
 
-@pytest.mark.benchmark(group="resolve-pointer")
-def test_resolve_pointer():
-    resolve_pointer(RECURSIVE_SCHEMA, "/paths/~1foo/post/requestBody/content/application~1json/schema")
+def _resolve_pointers():
+    for _ in range(100):
+        resolve_pointer(RECURSIVE_SCHEMA, "/paths/~1foo/post/requestBody/content/application~1json/schema")
+
+
+@pytest.mark.benchmark(group="resolve-pointers")
+def test_resolve_pointers(benchmark):
+    benchmark(_resolve_pointers)

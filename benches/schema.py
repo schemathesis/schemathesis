@@ -7,7 +7,7 @@ import pytest
 import schemathesis
 from schemathesis.config import SchemathesisConfig
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.core.transforms import deepclone
+from schemathesis.core.transforms import deepclone, encode_pointer
 from schemathesis.engine import events, from_schema
 from schemathesis.generation.hypothesis import setup
 from schemathesis.generation.hypothesis.examples import generate_many
@@ -31,139 +31,93 @@ CORPUS_SWAGGER_20 = read_corpus_file("swagger-2.0")
 # Small size (~2k lines in YAML)
 BBCI = load_from_corpus("bbci.co.uk/1.0.json", CORPUS_OPENAPI_30)
 BBCI_SCHEMA = schemathesis.openapi.from_dict(BBCI)
-BBCI_OPERATIONS = list(BBCI_SCHEMA.get_all_operations())
 # Medium size (~8k lines in YAML)
 VMWARE = load_from_corpus("vmware.local/vrni/1.0.0.json", CORPUS_OPENAPI_30)
 VMWARE_SCHEMA = schemathesis.openapi.from_dict(VMWARE)
-VMWARE_OPERATIONS = list(VMWARE_SCHEMA.get_all_operations())
 # Large size (~92k lines in YAML)
 STRIPE = load_from_corpus("stripe.com/2022-11-15.json", CORPUS_OPENAPI_30)
 STRIPE_SCHEMA = schemathesis.openapi.from_dict(STRIPE)
 # Medium GraphQL schema (~6k lines)
 UNIVERSE = load_from_corpus("universe.json", "graphql")
-UNIVERSE_SCHEMA = schemathesis.graphql.from_dict(UNIVERSE)
-
 APPVEYOR = load_from_corpus("appveyor.com/1.0.0.json", CORPUS_SWAGGER_20)
-EVETECH = load_from_corpus("evetech.net/0.8.6.json", CORPUS_SWAGGER_20)
 OSISOFT = load_from_corpus("osisoft.com/1.11.1.5383.json", CORPUS_SWAGGER_20)
-ML_WEBSERVICES = load_from_corpus("azure.com/machinelearning-webservices/2017-01-01.json", CORPUS_SWAGGER_20)
-AZURE_NETWORK = load_from_corpus("azure.com/network/2016-03-30.json", CORPUS_SWAGGER_20)
 
 VMWARE_SCHEMA.config.generation.update(max_examples=1, database="none", no_shrink=True)
 VMWARE_SCHEMA.config.seed = 42
 VMWARE_SCHEMA.config.phases.update(phases=["examples", "fuzzing"])
 
-BBCI_SCHEMA.config.generation.update(max_examples=1, database="none", no_shrink=True)
-BBCI_SCHEMA.config.seed = 42
-BBCI_SCHEMA.config.phases.update(phases=["examples", "fuzzing"])
-
 
 install_stub_call(headers={}, content=b"")
+
+
+def _load_new(loader, raw_schema):
+    # Operations, lookups and strategies are cached, so every round needs a new schema.
+    clear_all()
+    return (loader(raw_schema, config=CONFIG),), {}
 
 
 @pytest.mark.benchmark(group="iter-operations")
 @pytest.mark.parametrize(
     "raw_schema, loader",
     [
-        (BBCI, schemathesis.openapi.from_dict),
         (VMWARE, schemathesis.openapi.from_dict),
         (UNIVERSE, schemathesis.graphql.from_dict),
-        (APPVEYOR, schemathesis.openapi.from_dict),
-        (EVETECH, schemathesis.openapi.from_dict),
         (OSISOFT, schemathesis.openapi.from_dict),
-        (ML_WEBSERVICES, schemathesis.openapi.from_dict),
-        (AZURE_NETWORK, schemathesis.openapi.from_dict),
     ],
-    ids=("bbci", "vmware", "universe", "appveyor", "evetech", "osisoft", "ml_webservices", "azure_network"),
+    ids=("vmware", "universe", "osisoft"),
 )
 def test_iter_operations(benchmark, raw_schema, loader):
-    schema = loader(raw_schema, config=CONFIG)
-
-    def _iter_operations():
+    def _iter_operations(schema):
         for _ in schema.get_all_operations():
             pass
 
-    benchmark(_iter_operations)
+    benchmark.pedantic(_iter_operations, setup=lambda: _load_new(loader, raw_schema))
 
 
 @pytest.mark.benchmark(group="measure-statistic")
 @pytest.mark.parametrize(
     "raw_schema, loader",
     [
-        (VMWARE, schemathesis.openapi.from_dict),
         (STRIPE, schemathesis.openapi.from_dict),
         (UNIVERSE, schemathesis.graphql.from_dict),
         (APPVEYOR, schemathesis.openapi.from_dict),
-        (EVETECH, schemathesis.openapi.from_dict),
         (OSISOFT, schemathesis.openapi.from_dict),
-        (ML_WEBSERVICES, schemathesis.openapi.from_dict),
-        (AZURE_NETWORK, schemathesis.openapi.from_dict),
     ],
-    ids=("vmware", "stripe", "universe", "appveyor", "evetech", "osisoft", "ml_webservices", "azure_network"),
+    ids=("stripe", "universe", "appveyor", "osisoft"),
 )
 def test_measure_statistic(benchmark, raw_schema, loader):
-    schema = loader(raw_schema, config=CONFIG)
-    benchmark(schema._measure_statistic)
+    benchmark.pedantic(lambda schema: schema._measure_statistic(), setup=lambda: _load_new(loader, raw_schema))
 
 
-@pytest.mark.benchmark(group="get-operation")
-@pytest.mark.parametrize(
-    "schema, key",
-    [
-        (BBCI_SCHEMA, ("/categories", "get")),
-        (VMWARE_SCHEMA, ("/entities/problems", "get")),
-        (UNIVERSE_SCHEMA, ("Query", "manageTickets")),
-    ],
-    ids=("bbci", "vmware", "universe"),
-)
-def test_get_operation(benchmark, schema, key):
-    def _get():
-        current = schema
-        for segment in key:
-            current = current[segment]
-
-    benchmark(_get)
+def _load_vmware():
+    (schema,), _ = _load_new(schemathesis.openapi.from_dict, VMWARE)
+    return (schema, [operation.ok() for operation in schema.get_all_operations()]), {}
 
 
-@pytest.mark.benchmark(group="find-operation-by-id")
-@pytest.mark.parametrize(
-    "schema, key",
-    [
-        (BBCI_SCHEMA, "Get_Categories_"),
-        (VMWARE_SCHEMA, "listProblemEvents"),
-    ],
-    ids=("bbci", "vmware"),
-)
-def test_find_operation_by_id(benchmark, schema, key):
-    benchmark(schema.find_operation_by_id, key)
-
-
-@pytest.mark.benchmark(group="find-operation-by-reference")
-@pytest.mark.parametrize(
-    "schema, key",
-    [
-        (BBCI_SCHEMA, "#/paths/~1categories/get"),
-        (VMWARE_SCHEMA, "#/paths/~1entities~1problems/get"),
-    ],
-    ids=("bbci", "vmware"),
-)
-def test_find_operation_by_reference(benchmark, schema, key):
-    benchmark(schema.find_operation_by_reference, key)
-
-
-def _optimized_schema(operations):
+def _look_up_operations(schema, operations):
     for operation in operations:
-        for parameter in operation.ok().iter_parameters():
-            _ = parameter.optimized_schema
+        _ = schema[operation.path][operation.method]
+        schema.find_operation_by_id(operation.definition.raw["operationId"])
+        schema.find_operation_by_reference(f"#/paths/{encode_pointer(operation.path)}/{operation.method}")
 
 
-@pytest.mark.benchmark(group="as-json-schema")
-@pytest.mark.parametrize("operations", [BBCI_OPERATIONS, VMWARE_OPERATIONS], ids=("bbci", "vmware"))
-def test_as_json_schema(operations, benchmark):
-    benchmark(_optimized_schema, operations)
+@pytest.mark.benchmark(group="operation-lookup")
+def test_operation_lookup(benchmark):
+    benchmark.pedantic(_look_up_operations, setup=_load_vmware)
 
 
-def _get_parameters_strategy(operations, config):
+def _look_up_graphql_operations(schema):
+    for root_type in schema:
+        for name in schema[root_type]:
+            _ = schema[root_type][name]
+
+
+@pytest.mark.benchmark(group="operation-lookup")
+def test_graphql_operation_lookup(benchmark):
+    benchmark.pedantic(_look_up_graphql_operations, setup=lambda: _load_new(schemathesis.graphql.from_dict, UNIVERSE))
+
+
+def _build_parameter_strategies(schema, operations):
     for operation in operations:
         for location in [
             ParameterLocation.HEADER,
@@ -171,20 +125,12 @@ def _get_parameters_strategy(operations, config):
             ParameterLocation.PATH,
             ParameterLocation.QUERY,
         ]:
-            get_parameters_strategy(operation.ok(), GenerationMode.POSITIVE, location, config)
+            get_parameters_strategy(operation, GenerationMode.POSITIVE, location, schema.config.generation)
 
 
-@pytest.mark.benchmark(group="get-parameters-strategy")
-@pytest.mark.parametrize(
-    "operations, config",
-    [
-        (BBCI_OPERATIONS, BBCI_SCHEMA.config.generation),
-        (VMWARE_OPERATIONS, VMWARE_SCHEMA.config.generation),
-    ],
-    ids=("bbci", "vmware"),
-)
-def test_get_parameters_strategy(benchmark, operations, config):
-    benchmark(_get_parameters_strategy, operations, config)
+@pytest.mark.benchmark(group="parameter-strategies")
+def test_parameter_strategies(benchmark):
+    benchmark.pedantic(_build_parameter_strategies, setup=_load_vmware)
 
 
 def _write_vcr(recorders, config, seed):
@@ -203,8 +149,9 @@ def _write_har(recorders, config, seed):
     writer.close()
 
 
-def _collect_recorders(schema):
-    engine = from_schema(schema)
+@pytest.fixture(scope="module")
+def recorders():
+    engine = from_schema(VMWARE_SCHEMA)
     recorders = [event.recorder for event in engine.execute() if isinstance(event, events.ScenarioFinished)]
     # An empty list would benchmark writing nothing.
     assert recorders
@@ -213,34 +160,18 @@ def _collect_recorders(schema):
 
 @pytest.mark.parametrize("schema", [VMWARE_SCHEMA], ids=("vmware",))
 @pytest.mark.benchmark(group="vcr")
-def test_vcr(benchmark, schema):
-    recorders = _collect_recorders(schema)
+def test_vcr(benchmark, recorders, schema):
     benchmark(_write_vcr, recorders, schema.config, schema.config.seed)
 
 
-@pytest.mark.parametrize("schema", [BBCI_SCHEMA, VMWARE_SCHEMA], ids=("bbci", "vmware"))
+@pytest.mark.parametrize("schema", [VMWARE_SCHEMA], ids=("vmware",))
 @pytest.mark.benchmark(group="har")
-def test_har(benchmark, schema):
-    recorders = _collect_recorders(schema)
+def test_har(benchmark, recorders, schema):
     benchmark(_write_har, recorders, schema.config, schema.config.seed)
 
 
 @pytest.mark.benchmark(group="deepclone")
-@pytest.mark.parametrize(
-    "schema",
-    [
-        BBCI,
-        VMWARE,
-        STRIPE,
-        UNIVERSE,
-        APPVEYOR,
-        EVETECH,
-        OSISOFT,
-        ML_WEBSERVICES,
-        AZURE_NETWORK,
-    ],
-    ids=("bbci", "vmware", "stripe", "universe", "appveyor", "evetech", "osisoft", "ml_webservices", "azure_network"),
-)
+@pytest.mark.parametrize("schema", [STRIPE], ids=("stripe",))
 def test_deepclone(benchmark, schema):
     benchmark(deepclone, schema)
 
@@ -281,17 +212,11 @@ def _load_from_file(loader, json_string):
 @pytest.mark.parametrize(
     "raw_schema, loader",
     [
-        (BBCI, schemathesis.openapi.from_file),
-        (VMWARE, schemathesis.openapi.from_file),
         (STRIPE, schemathesis.openapi.from_file),
         (UNIVERSE, schemathesis.graphql.from_file),
         (APPVEYOR, schemathesis.openapi.from_file),
-        (EVETECH, schemathesis.openapi.from_file),
-        (OSISOFT, schemathesis.openapi.from_file),
-        (ML_WEBSERVICES, schemathesis.openapi.from_file),
-        (AZURE_NETWORK, schemathesis.openapi.from_file),
     ],
-    ids=("bbci", "vmware", "stripe", "universe", "appveyor", "evetech", "osisoft", "ml_webservices", "azure_network"),
+    ids=("stripe", "universe", "appveyor"),
 )
 def test_load_from_file(benchmark, raw_schema, loader):
     serialized = json.dumps(raw_schema)
@@ -299,15 +224,7 @@ def test_load_from_file(benchmark, raw_schema, loader):
 
 
 @pytest.mark.benchmark(group="as-state-machine")
-@pytest.mark.parametrize(
-    "raw_schema",
-    [
-        BBCI,
-        VMWARE,
-        STRIPE,
-    ],
-    ids=("bbci", "vmware", "stripe"),
-)
+@pytest.mark.parametrize("raw_schema", [BBCI, VMWARE], ids=("bbci", "vmware"))
 def test_as_state_machine(benchmark, raw_schema):
     def _build():
         schema = schemathesis.openapi.from_dict(deepclone(raw_schema))
