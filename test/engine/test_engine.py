@@ -1421,6 +1421,28 @@ def test_interrupted_run_reports_every_received_request(ctx, phase, stop):
     assert sorted(reported) == sorted(received)
 
 
+# The stream is held until the worker exits, so nothing but the worker itself can end its work.
+@pytest.mark.parametrize("phase", [PhaseName.COVERAGE, PhaseName.FUZZING])
+def test_interrupt_in_hook_starts_no_more_operations(ctx, phase):
+    api = ctx.openapi.apps.success_and_failure()
+
+    @schemathesis.hook
+    def before_call(context, case, kwargs):
+        raise KeyboardInterrupt
+
+    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema.config.phases.update(phases=[phase.value])
+    started = []
+    for event in from_schema(schema).execute():
+        if isinstance(event, events.ScenarioStarted):
+            started.append(event.label)
+            for thread in threading.enumerate():
+                if thread.name.startswith("schemathesis_unit_tests"):
+                    thread.join(timeout=30)
+    assert event.stop_reason == StopReason.INTERRUPTED
+    assert started == ["GET /api/failure"]
+
+
 def test_interrupted_outside_test(ctx):
     api = ctx.openapi.apps.success()
     schema = schemathesis.openapi.from_url(api.schema_url)

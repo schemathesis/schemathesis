@@ -263,6 +263,9 @@ def worker_task(
                 else:
                     _put_error(events_queue, result.err(), phase=phase, suite_id=suite_id)
         except KeyboardInterrupt:
+            # A reached failure limit also ends workers this way, but it is not an interrupt.
+            if not ctx.has_to_stop:
+                ctx.stop()
             events_queue.put(events.Interrupted(phase=phase))
 
 

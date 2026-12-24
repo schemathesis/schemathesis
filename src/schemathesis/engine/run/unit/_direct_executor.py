@@ -153,8 +153,7 @@ def run_driver(
             yield non_fatal_error(stored.error, code_sample=stored.code_sample)
     except KeyboardInterrupt:
         yield scenario.finished(Status.INTERRUPTED, None)
-        yield events.Interrupted(phase=phase)
-        return
+        raise
     except AuthenticationError as exc:
         status = Status.ERROR
         yield non_fatal_error(exc)

@@ -80,8 +80,7 @@ def run_test(
             yield stored
     except KeyboardInterrupt:
         yield scenario.finished(Status.INTERRUPTED, skip_reason)
-        yield events.Interrupted(phase=phase)
-        return
+        raise
     except (Exception, BaseExceptionGroup) as exc:
         status, error_events = classify_test_exception(
             exc, operation=operation, state=state, errors=errors, non_fatal_error=non_fatal_error
