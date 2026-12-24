@@ -6,7 +6,7 @@ from typing import Any
 
 from schemathesis.config._checks import ChecksConfig
 from schemathesis.config._dictionaries import DictionaryDefinition
-from schemathesis.config._diff_base import DiffBase
+from schemathesis.config._diff_base import DiffBase, with_default_enabled
 from schemathesis.config._error import ConfigError
 from schemathesis.config._generation import GenerationConfig
 from schemathesis.core import DEFAULT_MAX_SCENARIO_STEPS
@@ -102,9 +102,7 @@ class FuzzingPhaseConfig(DiffBase):
         self.enabled = enabled
         self.generation = generation or GenerationConfig()
         self.checks = checks or ChecksConfig()
-        self.operation_ordering = (
-            OperationOrdering(operation_ordering) if isinstance(operation_ordering, str) else operation_ordering
-        )
+        self.operation_ordering = OperationOrdering(operation_ordering)
         self.extra_data_sources = extra_data_sources or ExtraDataSourcesConfig()
         self.error_feedback = error_feedback or ErrorFeedbackConfig()
 
@@ -159,9 +157,7 @@ class ExamplesPhaseConfig(DiffBase):
         self.fill_missing = fill_missing
         self.generation = generation or GenerationConfig()
         self.checks = checks or ChecksConfig()
-        self.operation_ordering = (
-            OperationOrdering(operation_ordering) if isinstance(operation_ordering, str) else operation_ordering
-        )
+        self.operation_ordering = OperationOrdering(operation_ordering)
         self.extra_data_sources = extra_data_sources or ExtraDataSourcesConfig()
         self._extra_data_sources_is_default = extra_data_sources is None
         self._is_default = (
@@ -230,9 +226,7 @@ class CoveragePhaseConfig(DiffBase):
         self.unexpected_methods = unexpected_methods if unexpected_methods is not None else DEFAULT_UNEXPECTED_METHODS
         self.generation = generation or GenerationConfig()
         self.checks = checks or ChecksConfig()
-        self.operation_ordering = (
-            OperationOrdering(operation_ordering) if isinstance(operation_ordering, str) else operation_ordering
-        )
+        self.operation_ordering = OperationOrdering(operation_ordering)
         self.extra_data_sources = extra_data_sources or ExtraDataSourcesConfig()
         self._extra_data_sources_is_default = extra_data_sources is None
         self._is_default = (
@@ -393,20 +387,20 @@ class PhasesConfig(DiffBase):
         *,
         dictionaries: dict[str, DictionaryDefinition] | None = None,
     ) -> PhasesConfig:
-        # Use the outer "enabled" value as default for all phases.
-        default_enabled = data.get("enabled", None)
-
-        def merge(sub: dict[str, Any]) -> dict[str, Any]:
-            # Merge the default enabled flag with the sub-dict; the sub-dict takes precedence.
-            if default_enabled is not None:
-                return {"enabled": default_enabled, **sub}
-            return sub
-
+        enabled = data.get("enabled")
         return cls(
-            examples=ExamplesPhaseConfig.from_dict(merge(data.get("examples", {})), dictionaries=dictionaries),
-            coverage=CoveragePhaseConfig.from_dict(merge(data.get("coverage", {})), dictionaries=dictionaries),
-            fuzzing=FuzzingPhaseConfig.from_dict(merge(data.get("fuzzing", {})), dictionaries=dictionaries),
-            stateful=StatefulPhaseConfig.from_dict(merge(data.get("stateful", {})), dictionaries=dictionaries),
+            examples=ExamplesPhaseConfig.from_dict(
+                with_default_enabled(data.get("examples", {}), enabled), dictionaries=dictionaries
+            ),
+            coverage=CoveragePhaseConfig.from_dict(
+                with_default_enabled(data.get("coverage", {}), enabled), dictionaries=dictionaries
+            ),
+            fuzzing=FuzzingPhaseConfig.from_dict(
+                with_default_enabled(data.get("fuzzing", {}), enabled), dictionaries=dictionaries
+            ),
+            stateful=StatefulPhaseConfig.from_dict(
+                with_default_enabled(data.get("stateful", {}), enabled), dictionaries=dictionaries
+            ),
         )._mark_source_keys(data)
 
     def update(self, *, phases: list[str]) -> None:

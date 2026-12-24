@@ -799,6 +799,20 @@ def _ids_body(ids: dict) -> dict:
     return {"type": "object", "properties": {"ids": ids}, "required": ["ids"]}
 
 
+def _invalid_bodies_and_drawn_values(operation):
+    invalid = []
+    drawn = set()
+
+    @run_given(case=operation.as_strategy(), max_examples=10, derandomize=True)
+    def collect(case):
+        if not operation.body[0].is_valid(case.body):
+            invalid.append(case.body)
+        if case._meta is not None:
+            drawn.update(draw.value for draw in case._meta.dictionary_draws)
+
+    return invalid, drawn
+
+
 @pytest.mark.hypothesis_nested
 @pytest.mark.parametrize(
     ("key", "body_schema", "version"),
@@ -903,18 +917,7 @@ def test_body_binding_keeps_unique_items_distinct(ctx, key, body_schema, version
             }
         },
     )
-    operation = schema["/items"]["POST"]
-    invalid = []
-    drawn = set()
-
-    @run_given(case=operation.as_strategy(), max_examples=10, derandomize=True)
-    def collect(case):
-        if not operation.body[0].is_valid(case.body):
-            invalid.append(case.body)
-        if case._meta is not None:
-            drawn.update(draw.value for draw in case._meta.dictionary_draws)
-
-    assert (invalid, drawn) == ([], {"a", "b"})
+    assert _invalid_bodies_and_drawn_values(schema["/items"]["POST"]) == ([], {"a", "b"})
 
 
 _STRINGS = {"type": "array", "minItems": 1, "maxItems": 3, "items": {"type": "string"}}
@@ -998,18 +1001,7 @@ def test_body_binding_keeps_whole_body_valid(ctx, key, body_schema, version, exp
             }
         },
     )
-    operation = schema["/items"]["POST"]
-    invalid = []
-    drawn = set()
-
-    @run_given(case=operation.as_strategy(), max_examples=10, derandomize=True)
-    def collect(case):
-        if not operation.body[0].is_valid(case.body):
-            invalid.append(case.body)
-        if case._meta is not None:
-            drawn.update(draw.value for draw in case._meta.dictionary_draws)
-
-    assert (invalid, drawn) == ([], expected)
+    assert _invalid_bodies_and_drawn_values(schema["/items"]["POST"]) == ([], expected)
 
 
 @pytest.mark.hypothesis_nested

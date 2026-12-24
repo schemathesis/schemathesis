@@ -111,37 +111,12 @@ def prepare_multipart_v3(
         elif body_param:
             content_type = next(iter(body_param.get_property_content_types(name)), None)
 
-        if isinstance(property_schema, dict):
-            declared = body_param.get_property_filename(name) if body_param else None
-            if isinstance(value, list):
-                if _holds_file_items(property_schema):
-                    for item in value:
-                        filename = declared or _filename(name, item)
-                        if content_type:
-                            files.append((name, (filename, item, content_type)))
-                        else:
-                            files.append((name, (filename, item)))
-                elif content_type:
-                    files.extend((name, (None, item, content_type)) for item in value)
-                else:
-                    files.extend((name, (None, item)) for item in value)
-            elif _is_file_part(property_schema):
-                filename = declared or _filename(name, value)
-                if content_type:
-                    files.append((name, (filename, value, content_type)))
-                else:
-                    files.append((name, (filename, value)))
-            elif content_type:
-                files.append((name, (None, value, content_type)))
-            else:
-                files.append((name, (None, value)))
-        elif isinstance(value, list):
-            if content_type:
-                files.extend((name, (None, item, content_type)) for item in value)
-            else:
-                files.extend((name, (None, item)) for item in value)
-        elif content_type:
-            files.append((name, (None, value, content_type)))
+        if isinstance(value, list):
+            items, is_file = value, _holds_file_items(property_schema)
         else:
-            files.append((name, (None, value)))
+            items, is_file = [value], _is_file_part(property_schema)
+        declared = body_param.get_property_filename(name) if body_param and is_file else None
+        for item in items:
+            filename = (declared or _filename(name, item)) if is_file else None
+            files.append((name, (filename, item, content_type) if content_type else (filename, item)))
     return files or None, None

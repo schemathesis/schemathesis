@@ -1035,7 +1035,7 @@ def test_inject_links_creates_response_definition(ctx):
     assert "X-Inferred-Link-0" in response.definition["links"]
 
 
-def test_inject_links_keeps_links_to_different_operations_under_one_status(ctx):
+def _two_location_targets(ctx):
     schema = ctx.openapi.load_schema(
         {
             "/users": {"post": {"operationId": "createUser"}},
@@ -1050,6 +1050,11 @@ def test_inject_links_keeps_links_to_different_operations_under_one_status(ctx):
         LocationHeaderEntry(value="/users/123", status_code=201),
         LocationHeaderEntry(value="/orders/456", status_code=201),
     ]
+    return inferencer, operation, entries
+
+
+def test_inject_links_keeps_links_to_different_operations_under_one_status(ctx):
+    inferencer, operation, entries = _two_location_targets(ctx)
 
     assert inferencer.inject_links(operation, entries) == 2
     links = operation.responses.find_by_status_code("201").definition["links"]
@@ -1057,20 +1062,7 @@ def test_inject_links_keeps_links_to_different_operations_under_one_status(ctx):
 
 
 def test_inject_links_skips_links_already_present(ctx):
-    schema = ctx.openapi.load_schema(
-        {
-            "/users": {"post": {"operationId": "createUser"}},
-            "/users/{userId}": {"get": {"operationId": "getUser"}},
-            "/orders/{orderId}": {"get": {"operationId": "getOrder"}},
-        },
-        version="3.1.0",
-    )
-    inferencer = LinkInferencer.from_schema(schema)
-    operation = schema["/users"]["post"]
-    entries = [
-        LocationHeaderEntry(value="/users/123", status_code=201),
-        LocationHeaderEntry(value="/orders/456", status_code=201),
-    ]
+    inferencer, operation, entries = _two_location_targets(ctx)
 
     assert (
         inferencer.inject_links(operation, entries),

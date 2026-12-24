@@ -83,6 +83,15 @@ def collect_result(events) -> EngineResult:
     return EngineResult(events=list(events))
 
 
+def run_stateful(schema, stop_event) -> EngineResult:
+    return collect_result(
+        stateful.execute(
+            engine=EngineContext(schema=schema, stop_event=stop_event),
+            phase=Phase(name=PhaseName.STATEFUL_TESTING, is_enabled=True),
+        )
+    )
+
+
 @pytest.mark.parametrize("max_failures", [1, 2])
 def test_find_independent_5xx(engine_factory, max_failures):
     engine = engine_factory(IndependentInternalError(), checks=[not_a_server_error], max_failures=max_failures)
@@ -429,12 +438,7 @@ def test_flaky_suites_rerun_until_the_scenario_budget_is_spent(ctx, stop_event):
     schema = schemathesis.openapi.from_wsgi(
         "/openapi.json", ctx.openapi.apps.flaky_branch_blocks().wsgi_app, config=config
     )
-    result = collect_result(
-        stateful.execute(
-            engine=EngineContext(schema=schema, stop_event=stop_event),
-            phase=Phase(name=PhaseName.STATEFUL_TESTING, is_enabled=True),
-        )
-    )
+    result = run_stateful(schema, stop_event)
 
     assert len([event for event in result.events if isinstance(event, events.ScenarioFinished)]) >= 25
 
@@ -677,15 +681,6 @@ def _linked_item_app(ctx, *, links, item_id_schema, lenient=False, listed_id=1.5
     return app
 
 
-def _run_linked_item_app(stop_event, schema):
-    return collect_result(
-        stateful.execute(
-            engine=EngineContext(schema=schema, stop_event=stop_event),
-            phase=Phase(name=PhaseName.STATEFUL_TESTING, is_enabled=True),
-        )
-    )
-
-
 def _linked_item_ids(result):
     return {
         node.value.path_parameters["itemId"]
@@ -717,7 +712,7 @@ def _get_item_link(**parameters):
 def test_link_value_violating_parameter_schema_is_not_positive_data(ctx, stop_event, links):
     app = _linked_item_app(ctx, links=links, item_id_schema={"type": "integer"})
     schema = ctx.openapi.load_app_schema(app, config=schemathesis.Config.from_dict(LINKED_ITEM_CONFIG))
-    result = _run_linked_item_app(stop_event, schema)
+    result = run_stateful(schema, stop_event)
     assert _linked_item_ids(result) == {1.5}
     assert (result.failures, result.errors) == ([], [])
 
@@ -726,7 +721,7 @@ def test_link_value_violating_parameter_schema_is_not_negative_data(ctx, stop_ev
     app = _linked_item_app(ctx, links={}, item_id_schema={"type": "integer"}, lenient=True)
     config = {**LINKED_ITEM_CONFIG, "checks": {"enabled": False, "negative_data_rejection": {"enabled": True}}}
     schema = ctx.openapi.load_app_schema(app, config=schemathesis.Config.from_dict(config))
-    result = _run_linked_item_app(stop_event, schema)
+    result = run_stateful(schema, stop_event)
     assert _linked_item_ids(result) == {1.5}
     assert (result.failures, result.errors) == ([], [])
 
@@ -747,7 +742,7 @@ def test_integer_link_value_for_string_path_parameter_keeps_extra_query_exemptio
         "generation": {"mode": "negative", "max-examples": 10, "database": "none"},
     }
     schema = ctx.openapi.load_app_schema(app, config=schemathesis.Config.from_dict(config))
-    result = _run_linked_item_app(stop_event, schema)
+    result = run_stateful(schema, stop_event)
     assert _linked_item_ids(result) == {1}
     assert (result.failures, result.errors) == ([], [])
 
@@ -755,7 +750,7 @@ def test_integer_link_value_for_string_path_parameter_keeps_extra_query_exemptio
 def test_link_value_for_parameter_with_invalid_schema_reports_schema_error(ctx, stop_event):
     app = _linked_item_app(ctx, links=_get_item_link(), item_id_schema={"type": "integer", "minimum": "x"})
     schema = ctx.openapi.load_app_schema(app, config=schemathesis.Config.from_dict(LINKED_ITEM_CONFIG))
-    result = _run_linked_item_app(stop_event, schema)
+    result = run_stateful(schema, stop_event)
     assert [str(error.value).splitlines()[0] for error in result.errors] == ["Invalid Parameter Object at index 0"]
 
 
@@ -767,7 +762,7 @@ def test_link_value_on_case_without_metadata(ctx, stop_event):
     def before_generate_case(context, strategy):
         return strategy.map(lambda case: case.operation.Case(path_parameters=case.path_parameters, query=case.query))
 
-    result = _run_linked_item_app(stop_event, schema)
+    result = run_stateful(schema, stop_event)
     assert _linked_item_ids(result) == {1.5}
     assert (result.failures, result.errors) == ([], [])
 
@@ -1466,12 +1461,7 @@ def test_reproduce_chain_renders_each_step_with_its_own_headers(ctx, app_runner,
         }
     )
     schema = schemathesis.openapi.from_url(f"http://127.0.0.1:{port}/openapi.json", config=config)
-    result = collect_result(
-        stateful.execute(
-            engine=EngineContext(schema=schema, stop_event=stop_event),
-            phase=Phase(name=PhaseName.STATEFUL_TESTING, is_enabled=True),
-        )
-    )
+    result = run_stateful(schema, stop_event)
 
     [failure] = result.failures
     commands = failure.failure_info.code_sample.splitlines()
@@ -1537,12 +1527,7 @@ def test_ensure_resource_availability_after_own_path_post(ctx, stop_event, statu
         }
     )
     schema = ctx.openapi.load_app_schema(app, config=config)
-    result = collect_result(
-        stateful.execute(
-            engine=EngineContext(schema=schema, stop_event=stop_event),
-            phase=Phase(name=PhaseName.STATEFUL_TESTING, is_enabled=True),
-        )
-    )
+    result = run_stateful(schema, stop_event)
 
     assert [failure.failure_info.failure.title for failure in result.failures] == expected
 
@@ -1615,12 +1600,7 @@ def test_removal_by_non_delete_verb_suppresses_resource_availability(ctx, stop_e
         }
     )
     schema = ctx.openapi.load_app_schema(app, config=config)
-    result = collect_result(
-        stateful.execute(
-            engine=EngineContext(schema=schema, stop_event=stop_event),
-            phase=Phase(name=PhaseName.STATEFUL_TESTING, is_enabled=True),
-        )
-    )
+    result = run_stateful(schema, stop_event)
 
     assert result.failures == [], [failure.failure_info.failure.title for failure in result.failures]
 
@@ -1705,12 +1685,7 @@ def test_ensure_resource_availability_with_request_body(ctx, stop_event, body_sc
         }
     )
     schema = ctx.openapi.load_app_schema(app, config=config)
-    result = collect_result(
-        stateful.execute(
-            engine=EngineContext(schema=schema, stop_event=stop_event),
-            phase=Phase(name=PhaseName.STATEFUL_TESTING, is_enabled=True),
-        )
-    )
+    result = run_stateful(schema, stop_event)
 
     assert [failure.failure_info.failure.title for failure in result.failures] == expected
 
@@ -1749,12 +1724,7 @@ def test_inferred_body_link_sends_a_listed_value(ctx, stop_event, media_type):
         {"checks": {"enabled": False}, "generation": {"mode": "positive", "max-examples": 10, "database": "none"}}
     )
     schema = ctx.openapi.load_app_schema(app, config=config)
-    collect_result(
-        stateful.execute(
-            engine=EngineContext(schema=schema, stop_event=stop_event),
-            phase=Phase(name=PhaseName.STATEFUL_TESTING, is_enabled=True),
-        )
-    )
+    run_stateful(schema, stop_event)
 
     assert "planted-code" in sent
 
@@ -1830,12 +1800,7 @@ def test_link_whole_body_violating_schema_is_not_positive_data(
         }
     )
     schema = ctx.openapi.load_app_schema(app, config=config)
-    result = collect_result(
-        stateful.execute(
-            engine=EngineContext(schema=schema, stop_event=stop_event),
-            phase=Phase(name=PhaseName.STATEFUL_TESTING, is_enabled=True),
-        )
-    )
+    result = run_stateful(schema, stop_event)
 
     assert {
         json.dumps(node.value.body)
@@ -1915,12 +1880,7 @@ def test_inferred_form_body_link_sends_credentials_from_unique_producer(ctx, sto
         {"checks": {"enabled": False}, "generation": {"mode": "positive", "max-examples": 10, "database": "none"}}
     )
     schema = ctx.openapi.load_app_schema(app, config=config)
-    collect_result(
-        stateful.execute(
-            engine=EngineContext(schema=schema, stop_event=stop_event),
-            phase=Phase(name=PhaseName.STATEFUL_TESTING, is_enabled=True),
-        )
-    )
+    run_stateful(schema, stop_event)
 
     assert ("registered-client", "registered-secret") in sent
 
@@ -1934,12 +1894,7 @@ def _first_step_of_first_scenario(ctx, app, stop_event, seed):
         }
     )
     schema = ctx.openapi.load_app_schema(app, config=config)
-    result = collect_result(
-        stateful.execute(
-            engine=EngineContext(schema=schema, stop_event=stop_event),
-            phase=Phase(name=PhaseName.STATEFUL_TESTING, is_enabled=True),
-        )
-    )
+    result = run_stateful(schema, stop_event)
     first_scenario = next(
         event for event in result.events if isinstance(event, events.ScenarioFinished) and event.recorder.cases
     )
@@ -2039,12 +1994,7 @@ def _run_items_app(ctx, app, stop_event, *, max_examples):
         }
     )
     schema = ctx.openapi.load_app_schema(app, config=config)
-    return collect_result(
-        stateful.execute(
-            engine=EngineContext(schema=schema, stop_event=stop_event),
-            phase=Phase(name=PhaseName.STATEFUL_TESTING, is_enabled=True),
-        )
-    )
+    return run_stateful(schema, stop_event)
 
 
 def _root_steps(result):
@@ -2098,12 +2048,7 @@ def _run_items_app_with_server_errors(ctx, app, stop_event):
         }
     )
     schema = ctx.openapi.load_app_schema(app, config=config)
-    return collect_result(
-        stateful.execute(
-            engine=EngineContext(schema=schema, stop_event=stop_event),
-            phase=Phase(name=PhaseName.STATEFUL_TESTING, is_enabled=True),
-        )
-    )
+    return run_stateful(schema, stop_event)
 
 
 def test_server_error_on_root_that_feeds_no_link_is_reported(ctx, stop_event):

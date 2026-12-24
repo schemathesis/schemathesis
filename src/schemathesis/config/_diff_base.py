@@ -4,7 +4,7 @@ import inspect
 from collections.abc import Iterable
 from dataclasses import fields, is_dataclass
 from itertools import starmap
-from typing import ClassVar, TypeVar
+from typing import Any, ClassVar, TypeVar
 
 T = TypeVar("T", bound="DiffBase")
 
@@ -15,6 +15,11 @@ def _required_parameters(cls: type) -> set[str]:
         for name, parameter in inspect.signature(cls).parameters.items()
         if parameter.default is inspect.Parameter.empty and parameter.kind is not parameter.VAR_KEYWORD
     }
+
+
+def with_default_enabled(section: dict[str, Any], enabled: bool | None) -> dict[str, Any]:
+    """Apply the `enabled` value of the enclosing section to one that does not set its own."""
+    return section if enabled is None else {"enabled": enabled, **section}
 
 
 # Not a dataclass: subclasses are, and a base field would land before their own required ones.

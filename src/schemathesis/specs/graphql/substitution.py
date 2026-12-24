@@ -510,17 +510,7 @@ def candidate_handle(
 
 
 def _bare_field_handle(argument_name: str, enclosing_field_type: str, index: SchemaIndex) -> Handle | None:
-    cue = argument_name.lower()
-    best: tuple[int, int, str] | None = None
-    chosen: str | None = None
-    for field in index.leaf_string_id_fields(enclosing_field_type):
-        rank = _field_rank(field, cue)
-        if rank is None:
-            continue
-        key = (rank, len(field), field)
-        if best is None or key < best:
-            best, chosen = key, field
-    return Handle(enclosing_field_type, chosen) if chosen is not None else None
+    return _best_ranked_handle(enclosing_field_type, argument_name.lower(), index)
 
 
 def _lexical_handle(argument_name: str, index: SchemaIndex) -> Handle | None:
@@ -532,17 +522,16 @@ def _lexical_handle(argument_name: str, index: SchemaIndex) -> Handle | None:
     type_name = to_pascal_case(tokens[0])
     if not index.has_object_type(type_name):
         return None
-    cue = "".join(tokens[1:]).lower()
-    best: tuple[int, int, str] | None = None
-    chosen: str | None = None
-    for field in index.leaf_string_id_fields(type_name):
-        rank = _field_rank(field, cue)
-        if rank is None:
-            continue
-        key = (rank, len(field), field)
-        if best is None or key < best:
-            best, chosen = key, field
-    return Handle(type_name, chosen) if chosen is not None else None
+    return _best_ranked_handle(type_name, "".join(tokens[1:]).lower(), index)
+
+
+def _best_ranked_handle(type_name: str, cue: str, index: SchemaIndex) -> Handle | None:
+    ranked = [
+        (rank, len(field), field)
+        for field in index.leaf_string_id_fields(type_name)
+        if (rank := _field_rank(field, cue)) is not None
+    ]
+    return Handle(type_name, min(ranked)[2]) if ranked else None
 
 
 def _field_rank(field: str, cue: str) -> int | None:

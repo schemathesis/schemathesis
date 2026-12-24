@@ -1312,9 +1312,8 @@ def test_record_response_skips_deserialization_for_non_2xx_on_semantic_only_op(c
     extra_data_source.record_response(operation=operation, response=response, case=case)
 
 
-def test_strategy_caching_remains_enabled_for_semantic_only_operations(ctx):
-    # Same args must return the same strategy object so the body cache survives semantic-only sources.
-    schema = ctx.openapi.load_schema(
+def _load_contact_producer(ctx):
+    return ctx.openapi.load_schema(
         {
             "/api/produce": {
                 "post": {
@@ -1337,6 +1336,11 @@ def test_strategy_caching_remains_enabled_for_semantic_only_operations(ctx):
             }
         }
     )
+
+
+def test_strategy_caching_remains_enabled_for_semantic_only_operations(ctx):
+    # Same args must return the same strategy object so the body cache survives semantic-only sources.
+    schema = _load_contact_producer(ctx)
     operation = schema["/api/produce"]["POST"]
     extra_data_source = schema.analysis.extra_data_source
     assert isinstance(extra_data_source, OpenApiExtraDataSource)
@@ -1355,29 +1359,7 @@ def test_strategy_caching_remains_enabled_for_semantic_only_operations(ctx):
 
 def test_body_cache_distinguishes_semantic_source_from_no_source(ctx):
     # Cache must key on the semantic source so a no-source strategy isn't reused after one shows up.
-    schema = ctx.openapi.load_schema(
-        {
-            "/api/produce": {
-                "post": {
-                    "requestBody": ctx.openapi.request_body(
-                        {
-                            "type": "object",
-                            "properties": {"contact": {"type": "string", "format": "email"}},
-                        },
-                        required=None,
-                    ),
-                    "responses": {
-                        "200": ctx.openapi.response(
-                            {
-                                "type": "object",
-                                "properties": {"contact": {"type": "string", "format": "email"}},
-                            }
-                        )
-                    },
-                }
-            }
-        }
-    )
+    schema = _load_contact_producer(ctx)
     operation = schema["/api/produce"]["POST"]
     extra_data_source = schema.analysis.extra_data_source
     assert isinstance(extra_data_source, OpenApiExtraDataSource)

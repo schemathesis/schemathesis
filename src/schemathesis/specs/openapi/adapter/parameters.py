@@ -47,6 +47,7 @@ from schemathesis.generation.modes import GenerationMode
 from schemathesis.generation.value import (
     MISSING,
     GeneratedValue,
+    as_generated_value,
     constant_value_at_draw,
     get_at_path,
     prune_overwritten_constants,
@@ -167,21 +168,8 @@ def build_semantic_overlay(
     @st.composite
     def overlaid(draw: st.DrawFn) -> JsonValue | GeneratedValue:
         base = draw(inner_strategy)
-        # Unwrap an inner `GeneratedValue` and re-wrap at the end, keeping its provenance next to new draws
-        if isinstance(base, GeneratedValue):
-            inner_meta = base.meta
-            inner_pool_draws = base.pool_draws
-            inner_semantic_draws = base.semantic_draws
-            inner_dictionary_draws = base.dictionary_draws
-            inner_constants_draws = base.constants_draws
-            body = base.value
-        else:
-            inner_meta = None
-            inner_pool_draws = ()
-            inner_semantic_draws = ()
-            inner_dictionary_draws = ()
-            inner_constants_draws = ()
-            body = base
+        inner = as_generated_value(base)
+        body = inner.value
         if not isinstance(body, dict):
             return base
         random = draw(uniform_randoms())
@@ -238,14 +226,11 @@ def build_semantic_overlay(
             )
         if new_draws is None and not isinstance(base, GeneratedValue):
             return body
-        combined_semantic = inner_semantic_draws + tuple(new_draws) if new_draws else inner_semantic_draws
-        return GeneratedValue(
-            body,
-            inner_meta,
-            inner_pool_draws,
-            combined_semantic,
-            inner_dictionary_draws,
-            prune_overwritten_constants(inner_constants_draws, body),
+        return replace(
+            inner,
+            value=body,
+            semantic_draws=(*inner.semantic_draws, *(new_draws or ())),
+            constants_draws=prune_overwritten_constants(inner.constants_draws, body),
         )
 
     return overlaid()
@@ -431,16 +416,8 @@ def build_constants_overlay_strategy(
         if not example_is_valid(new_value, container_validator):
             return produced
 
-        if isinstance(produced, GeneratedValue):
-            return GeneratedValue(
-                value=new_value,
-                meta=produced.meta,
-                pool_draws=produced.pool_draws,
-                semantic_draws=produced.semantic_draws,
-                dictionary_draws=produced.dictionary_draws,
-                constants_draws=(*produced.constants_draws, *new_draws),
-            )
-        return GeneratedValue(value=new_value, meta=None, constants_draws=tuple(new_draws))
+        generated = as_generated_value(produced)
+        return replace(generated, value=new_value, constants_draws=(*generated.constants_draws, *new_draws))
 
     return overlay()
 
@@ -653,17 +630,13 @@ def _with_semantic_values(
     )
 
 
-def _as_generated_value(value: object) -> GeneratedValue:
-    return value if isinstance(value, GeneratedValue) else GeneratedValue(value, None)
-
-
 def _mix_negative_into_positive(
     positive_strategy: st.SearchStrategy, negative_strategy: st.SearchStrategy
 ) -> st.SearchStrategy:
     from hypothesis import strategies as st
 
     # Values from a captured variant arrive wrapped already; wrap the rest
-    positive_strategy = positive_strategy.map(_as_generated_value)
+    positive_strategy = positive_strategy.map(as_generated_value)
 
     @st.composite
     def choose_strategy(draw: st.DrawFn) -> GeneratedValue:
@@ -965,20 +938,8 @@ def build_hybrid_strategy(
         if not use_captured:
             return drawn
 
-        # Upstream overlays may wrap the value in `GeneratedValue`; unwrap to merge and combine provenance
-        base_meta = None
-        base_pool_draws: tuple = ()
-        base_semantic_draws: tuple = ()
-        base_dictionary_draws: tuple = ()
-        base_constants_draws: tuple = ()
-        base = drawn
-        if isinstance(drawn, GeneratedValue):
-            base_meta = drawn.meta
-            base_pool_draws = drawn.pool_draws
-            base_semantic_draws = drawn.semantic_draws
-            base_dictionary_draws = drawn.dictionary_draws
-            base_constants_draws = drawn.constants_draws
-            base = drawn.value
+        generated = as_generated_value(drawn)
+        base = generated.value
 
         # Captured variants are partial overrides of an object body or of top-level array items.
         if not isinstance(base, (dict, list)):
@@ -995,7 +956,7 @@ def build_hybrid_strategy(
         if isinstance(overlay, list) != isinstance(base, list) or base == []:
             return drawn
         # A dictionary binding is explicit intent, so a captured value never replaces its entry.
-        bound = {draw_.parameter_name for draw_ in base_dictionary_draws if draw_.body_path is None}
+        bound = {draw_.parameter_name for draw_ in generated.dictionary_draws if draw_.body_path is None}
         if isinstance(overlay, dict) and bound & overlay.keys():
             overlay = {key: value for key, value in overlay.items() if key not in bound}
             pool_draws = tuple(pool_draw for pool_draw in pool_draws if pool_draw.parameter_name not in bound)
@@ -1007,15 +968,12 @@ def build_hybrid_strategy(
         _apply_overlay(merged, overlay)
         if container_validator is not None and not example_is_valid(merged, container_validator):
             return drawn
-        base = merged
         usage_tracker.record_draw(variant_keys[idx])
-        return GeneratedValue(
-            value=base,
-            meta=base_meta,
-            pool_draws=base_pool_draws + pool_draws,
-            semantic_draws=base_semantic_draws,
-            dictionary_draws=base_dictionary_draws,
-            constants_draws=prune_overwritten_constants(base_constants_draws, base),
+        return replace(
+            generated,
+            value=merged,
+            pool_draws=(*generated.pool_draws, *pool_draws),
+            constants_draws=prune_overwritten_constants(generated.constants_draws, merged),
         )
 
     return hybrid()
@@ -2367,6 +2325,27 @@ def _consumed_media_types(definition: Mapping[str, Any], default_media_types: li
     return [media_type for media_type in media_types if media_type != "*/*"]
 
 
+def _iter_bundled_parameters(
+    parameters: Iterable[Mapping[str, Any]],
+    resolver: Resolver,
+    bundler: Bundler,
+    bundle_cache: BundleCache,
+    skipped: list[SkippedParameter],
+) -> Iterator[tuple[dict[str, Any], dict[str, str], str]]:
+    """Parameters that name their location, with their references bundled."""
+    for parameter in parameters:
+        bundled_parameter = _bundle_parameter(parameter, resolver, bundler, bundle_cache, skipped)
+        if bundled_parameter is None:
+            continue
+        definition, name_to_uri = bundled_parameter
+        location = definition.get("in")
+        if not isinstance(location, str):
+            continue
+        if location in HEADER_LOCATIONS:
+            check_header_name(name_as_written(definition["name"]))
+        yield definition, name_to_uri, location
+
+
 def iter_parameters_v2(
     definition: Mapping[str, Any],
     shared_parameters: Sequence[Mapping[str, Any]],
@@ -2383,17 +2362,9 @@ def iter_parameters_v2(
 
     form_parameters = []
     form_name_to_uri = {}
-    for parameter in chain(operation_parameters, shared_parameters):
-        bundled_parameter = _bundle_parameter(parameter, resolver, bundler, bundle_cache, skipped)
-        if bundled_parameter is None:
-            continue
-        parameter, name_to_uri = bundled_parameter
-        location = parameter.get("in")
-        if not isinstance(location, str):
-            continue
-        if location in HEADER_LOCATIONS:
-            check_header_name(name_as_written(parameter["name"]))
-
+    for parameter, name_to_uri, location in _iter_bundled_parameters(
+        chain(operation_parameters, shared_parameters), resolver, bundler, bundle_cache, skipped
+    ):
         if location == "formData":
             form_parameters.append(parameter)
             form_name_to_uri.update(name_to_uri)
@@ -2465,14 +2436,9 @@ def iter_parameters_v3(
     operation_parameters = _validated_parameters(definition.get("parameters", []), "'parameters'")
     shared_parameters = _validated_parameters(shared_parameters, "Path item 'parameters'")
 
-    for parameter in chain(operation_parameters, shared_parameters):
-        bundled_parameter = _bundle_parameter(parameter, resolver, bundler, bundle_cache, skipped)
-        if bundled_parameter is None:
-            continue
-        parameter, name_to_uri = bundled_parameter
-        location = parameter.get("in")
-        if not isinstance(location, str):
-            continue
+    for parameter, name_to_uri, location in _iter_bundled_parameters(
+        chain(operation_parameters, shared_parameters), resolver, bundler, bundle_cache, skipped
+    ):
         if location == "querystring":
             if seen_querystring:
                 raise InvalidSchema("OpenAPI 3.2 allows at most one `querystring` parameter per operation")
@@ -2483,8 +2449,6 @@ def iter_parameters_v3(
             if seen_querystring:
                 raise InvalidSchema("OpenAPI 3.2 does not allow `query` and `querystring` parameters together")
             seen_query = True
-        if location in HEADER_LOCATIONS:
-            check_header_name(name_as_written(parameter["name"]))
 
         yield OpenApiParameter.from_definition(definition=parameter, name_to_uri=name_to_uri, adapter=adapter)
 

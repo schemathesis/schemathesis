@@ -2025,8 +2025,7 @@ def test_replay_non_utf8_response_body_does_not_abort(cli, app_runner, ctx, cras
     assert cli.main("replay", str(crash_file), "--keep") == snapshot_cli
 
 
-def test_replay_invalid_link_location_is_errored(cli, app_runner, ctx, tmp_path, snapshot_cli):
-    # Foreign file the writer never emits: a link parameter with an unrecognized location.
+def _write_crash_with_broken_link(ctx, app_runner, tmp_path, *, link_parameter, parent_index=None):
     app = ctx.openapi.make_flask_app(
         {
             "/source": {"get": {}},
@@ -2038,6 +2037,7 @@ def test_replay_invalid_link_location_is_errored(cli, app_runner, ctx, tmp_path,
             },
         }
     )
+    sent_ids = []
 
     @app.route("/source")
     def source():
@@ -2045,6 +2045,7 @@ def test_replay_invalid_link_location_is_errored(cli, app_runner, ctx, tmp_path,
 
     @app.route("/target")
     def target():
+        sent_ids.append(request.args.get("id"))
         return jsonify({"error": "boom"}), 500
 
     schema_url = app_runner.openapi_url(app)
@@ -2074,11 +2075,12 @@ def test_replay_invalid_link_location_is_errored(cli, app_runner, ctx, tmp_path,
         response_status=500,
         response_headers={"content-type": "application/json"},
         response_body='{"error": "boom"}',
-        link=CrashLink(operation_id="target", parameters={"bogus.id": "$response.body#/id"}),
+        link=CrashLink(operation_id="target", parameters={link_parameter: "$response.body#/id"}),
         checks=[CrashCheck(name="not_a_server_error", status="failure", message="boom")],
         meta=None,
         path="/target",
         query={"id": "stale"},
+        parent_index=parent_index,
     )
     writer.write(
         CrashFile(
@@ -2091,6 +2093,12 @@ def test_replay_invalid_link_location_is_errored(cli, app_runner, ctx, tmp_path,
             sequence=[step1, step2],
         )
     )
+    return sent_ids
+
+
+def test_replay_invalid_link_location_is_errored(cli, app_runner, ctx, tmp_path, snapshot_cli):
+    # Foreign file the writer never emits: a link parameter with an unrecognized location.
+    _write_crash_with_broken_link(ctx, app_runner, tmp_path, link_parameter="bogus.id")
 
     assert cli.main("replay", "--keep") == snapshot_cli
 
@@ -2603,73 +2611,7 @@ def test_replay_unrestorable_masked_value_is_errored(
 
 
 def test_replay_ignores_link_with_out_of_range_parent_index(cli, app_runner, ctx, tmp_path):
-    app = ctx.openapi.make_flask_app(
-        {
-            "/source": {"get": {}},
-            "/target": {
-                "get": {
-                    "parameters": [ctx.openapi.parameter("query", "id", {"type": "string"})],
-                    "responses": {"500": {"description": "Error"}},
-                }
-            },
-        }
-    )
-    sent_ids = []
-
-    @app.route("/source")
-    def source():
-        return jsonify({"id": "x"})
-
-    @app.route("/target")
-    def target():
-        sent_ids.append(request.args.get("id"))
-        return jsonify({"error": "boom"}), 500
-
-    schema_url = app_runner.openapi_url(app)
-    base = schema_url.rsplit("/", 1)[0]
-    crash_dir = crash_cache_dir(tmp_path)
-    crash_dir.mkdir(parents=True, exist_ok=True)
-    writer = CrashWriter(directory=crash_dir)
-    writer.open(schema_location=schema_url, base_url=base)
-    step1 = CrashStep(
-        method="GET",
-        url=f"{base}/source",
-        url_template="/source",
-        request_headers={},
-        response_status=200,
-        response_headers={"content-type": "application/json"},
-        response_body='{"id": "x"}',
-        link=None,
-        checks=[],
-        meta=None,
-        path="/source",
-    )
-    step2 = CrashStep(
-        method="GET",
-        url=f"{base}/target?id=stale",
-        url_template="/target",
-        request_headers={},
-        response_status=500,
-        response_headers={"content-type": "application/json"},
-        response_body='{"error": "boom"}',
-        link=CrashLink(operation_id="target", parameters={"query.id": "$response.body#/id"}),
-        checks=[CrashCheck(name="not_a_server_error", status="failure", message="boom")],
-        meta=None,
-        path="/target",
-        query={"id": "stale"},
-        parent_index=7,
-    )
-    writer.write(
-        CrashFile(
-            operation="GET /target",
-            method="GET",
-            path_template="/target",
-            fingerprint="stalepar",
-            case_id="Sp1Ix9",
-            code_sample="",
-            sequence=[step1, step2],
-        )
-    )
+    sent_ids = _write_crash_with_broken_link(ctx, app_runner, tmp_path, link_parameter="query.id", parent_index=7)
 
     result = cli.main("replay", "--keep")
 

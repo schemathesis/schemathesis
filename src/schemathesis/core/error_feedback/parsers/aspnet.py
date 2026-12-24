@@ -8,9 +8,10 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
-    location_for_parameter,
     lowercase_first_letter,
+    messages_by_field,
     numeric_bound,
+    observe,
     parse_number,
     size_bound,
     split_field_path,
@@ -195,15 +196,7 @@ def _extract_errors(body: object) -> AspNetShape | None:
     # RFC 7807 ProblemDetails markers.
     if "type" not in body and "title" not in body and "status" not in body:
         return None
-    errors = body.get("errors")
-    if not isinstance(errors, dict) or not errors:
-        return None
-    for value in errors.values():
-        if not isinstance(value, list):
-            return None
-        if not all(isinstance(item, str) for item in value):
-            return None
-    return errors
+    return messages_by_field(body.get("errors"))
 
 
 def _has_aspnet_vocabulary(errors: AspNetShape) -> bool:
@@ -228,17 +221,8 @@ class AspNetParser:
             return ()
         observations: list[Observation] = []
         for path, message in _walk(errors):
-            for kind, payload in _classify(message):
-                observations.append(
-                    Observation(
-                        operation_label=operation.label,
-                        location=location_for_parameter(operation, path, case),
-                        parameter_path=path,
-                        kind=kind,
-                        raw_message=message,
-                        payload=payload,
-                    )
-                )
+            for classification in _classify(message):
+                observations.append(observe(operation, path, classification, message, case))
         return tuple(observations)
 
 

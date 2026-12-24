@@ -3398,10 +3398,8 @@ def test_request_body_without_validation_keywords(ctx):
     run_positive_test(operation, test)
 
 
-@pytest.mark.snapshot(replace_reproduce_with=False)
-def test_unspecified_http_methods(ctx, cli, snapshot_cli):
-    api = ctx.openapi.apps.success()
-    raw_schema = {
+def _get_and_post_paths(ctx):
+    return {
         "/foo": {
             "post": {
                 "parameters": [ctx.openapi.parameter("query", "key", {"type": "integer"}, required=None)],
@@ -3412,10 +3410,10 @@ def test_unspecified_http_methods(ctx, cli, snapshot_cli):
             },
         }
     }
-    schema = ctx.openapi.load_schema(raw_schema)
 
+
+def _unspecified_methods(operation, **kwargs):
     methods = set()
-    operation = schema["/foo"]["post"]
 
     def test(case):
         if case.meta.phase.name != TestPhase.COVERAGE:
@@ -3425,15 +3423,18 @@ def test_unspecified_http_methods(ctx, cli, snapshot_cli):
         methods.add(case.method)
         assert f"-X {case.method}" in case.as_curl_command()
 
-    run_negative_test(operation, test)
+    run_negative_test(operation, test, **kwargs)
+    return methods
 
-    assert methods == {"PATCH", "TRACE", "DELETE", "OPTIONS", "PUT", "QUERY"}
 
-    methods = set()
+@pytest.mark.snapshot(replace_reproduce_with=False)
+def test_unspecified_http_methods(ctx, cli, snapshot_cli):
+    api = ctx.openapi.apps.success()
+    raw_schema = _get_and_post_paths(ctx)
+    operation = ctx.openapi.load_schema(raw_schema)["/foo"]["post"]
 
-    run_negative_test(operation, test, unexpected_methods={"DELETE", "PUT"})
-
-    assert methods == {"DELETE", "PUT"}
+    assert _unspecified_methods(operation) == {"PATCH", "TRACE", "DELETE", "OPTIONS", "PUT", "QUERY"}
+    assert _unspecified_methods(operation, unexpected_methods={"DELETE", "PUT"}) == {"DELETE", "PUT"}
 
     schema_path = ctx.openapi.write_schema(raw_schema)
     module = ctx.write_pymodule(
@@ -3921,49 +3922,14 @@ def test_unknown_keyword_holding_combinator_name_in_draft4(ctx, keyword, value):
 
 
 def test_avoid_testing_unexpected_methods(ctx):
-    raw_schema = {
-        "/foo": {
-            "post": {
-                "parameters": [ctx.openapi.parameter("query", "key", {"type": "integer"}, required=None)],
-                "responses": {"200": {"description": "OK"}},
-            },
-            "get": {
-                "responses": {"200": {"description": "OK"}},
-            },
-        }
-    }
-    schema = ctx.openapi.load_schema(raw_schema)
+    operation = ctx.openapi.load_schema(_get_and_post_paths(ctx))["/foo"]["post"]
 
-    methods = set()
-    operation = schema["/foo"]["post"]
-
-    def test(case):
-        if case.meta.phase.name != TestPhase.COVERAGE:
-            return
-        if case.meta.phase.data.scenario != CoverageScenario.UNSPECIFIED_HTTP_METHOD:
-            return
-        methods.add(case.method)
-        assert f"-X {case.method}" in case.as_curl_command()
-
-    run_negative_test(operation, test, unexpected_methods=set())
-
-    assert not methods
+    assert not _unspecified_methods(operation, unexpected_methods=set())
 
 
 def test_avoid_testing_unexpected_methods_in_cli(ctx, cli, snapshot_cli):
     api = ctx.openapi.apps.success()
-    raw_schema = {
-        "/foo": {
-            "post": {
-                "parameters": [ctx.openapi.parameter("query", "key", {"type": "integer"}, required=None)],
-                "responses": {"200": {"description": "OK"}},
-            },
-            "get": {
-                "responses": {"200": {"description": "OK"}},
-            },
-        }
-    }
-    schema_path = ctx.openapi.write_schema(raw_schema)
+    schema_path = ctx.openapi.write_schema(_get_and_post_paths(ctx))
 
     assert (
         cli.run(

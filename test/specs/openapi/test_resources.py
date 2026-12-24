@@ -76,6 +76,24 @@ def user_schema_builder(ctx):
     return build
 
 
+def _named_user_schema(ctx, user_schema_builder):
+    user = {
+        "type": "object",
+        "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
+        "required": ["id", "name"],
+    }
+    get_endpoint = {
+        "/users/{user_id}": {
+            "get": {
+                "operationId": "getUser",
+                "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
+                "responses": {"200": ctx.openapi.response(user)},
+            }
+        }
+    }
+    return user_schema_builder(response_schema=user, extra_endpoints=get_endpoint)
+
+
 @pytest.fixture
 def user_schema(user_schema_builder):
     return user_schema_builder()
@@ -1000,21 +1018,7 @@ def test_unresolved_nested_body_requirement_is_ignored(ctx):
 
 
 def test_data_source_provides_captured_variants(ctx, user_schema_builder):
-    user_schema = {
-        "type": "object",
-        "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
-        "required": ["id", "name"],
-    }
-    get_endpoint = {
-        "/users/{user_id}": {
-            "get": {
-                "operationId": "getUser",
-                "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
-                "responses": {"200": ctx.openapi.response(user_schema, description="Success")},
-            }
-        }
-    }
-    schema = user_schema_builder(response_schema=user_schema, extra_endpoints=get_endpoint)
+    schema = _named_user_schema(ctx, user_schema_builder)
     data_source = schema.create_extra_data_source()
 
     data_source.repository.record_response(
@@ -2501,21 +2505,7 @@ def test_primitive_identifier_response(ctx, paths, operation_label, payload, res
 
 
 def test_pick_correlated_values_returns_none_for_empty_pool(ctx, user_schema_builder):
-    user_schema = {
-        "type": "object",
-        "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
-        "required": ["id", "name"],
-    }
-    get_endpoint = {
-        "/users/{user_id}": {
-            "get": {
-                "operationId": "getUser",
-                "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
-                "responses": {"200": ctx.openapi.response(user_schema, description="Success")},
-            }
-        }
-    }
-    schema = user_schema_builder(response_schema=user_schema, extra_endpoints=get_endpoint)
+    schema = _named_user_schema(ctx, user_schema_builder)
     data_source = schema.create_extra_data_source()
 
     get_operation = schema["/users/{user_id}"]["GET"]
@@ -2524,21 +2514,7 @@ def test_pick_correlated_values_returns_none_for_empty_pool(ctx, user_schema_bui
 
 
 def test_pick_correlated_values_rotate_across_consecutive_picks(ctx, user_schema_builder):
-    user_schema = {
-        "type": "object",
-        "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
-        "required": ["id", "name"],
-    }
-    get_endpoint = {
-        "/users/{user_id}": {
-            "get": {
-                "operationId": "getUser",
-                "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
-                "responses": {"200": ctx.openapi.response(user_schema, description="Success")},
-            }
-        }
-    }
-    schema = user_schema_builder(response_schema=user_schema, extra_endpoints=get_endpoint)
+    schema = _named_user_schema(ctx, user_schema_builder)
     data_source = schema.create_extra_data_source()
 
     for value in ("a", "b", "c", "d"):
@@ -2563,21 +2539,7 @@ def test_pick_correlated_values_empty_for_unbound_operation(user_schema_builder)
 
 
 def test_pick_correlated_values_single_family_correlated_pair(ctx, user_schema_builder):
-    user_schema = {
-        "type": "object",
-        "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
-        "required": ["id", "name"],
-    }
-    nested = {
-        "/users/{user_id}": {
-            "get": {
-                "operationId": "getUser",
-                "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
-                "responses": {"200": ctx.openapi.response(user_schema)},
-            }
-        }
-    }
-    schema = user_schema_builder(response_schema=user_schema, extra_endpoints=nested)
+    schema = _named_user_schema(ctx, user_schema_builder)
     data_source = schema.create_extra_data_source()
     data_source.repository.record_response(
         operation=POST_USERS, status_code=CREATED, payload={"id": "1", "name": "Alice"}
@@ -2595,21 +2557,7 @@ def test_pick_correlated_values_single_family_correlated_pair(ctx, user_schema_b
 
 def test_correlated_and_per_slot_share_rotation_state(ctx, user_schema_builder):
     # Correlated and per-slot picks must deprioritize the same instance for cross-phase rotation.
-    user_schema = {
-        "type": "object",
-        "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
-        "required": ["id", "name"],
-    }
-    nested = {
-        "/users/{user_id}": {
-            "get": {
-                "operationId": "getUser",
-                "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
-                "responses": {"200": ctx.openapi.response(user_schema)},
-            }
-        }
-    }
-    schema = user_schema_builder(response_schema=user_schema, extra_endpoints=nested)
+    schema = _named_user_schema(ctx, user_schema_builder)
     data_source = schema.create_extra_data_source()
     for value in ("a", "b"):
         data_source.repository.record_response(
@@ -2704,21 +2652,7 @@ def test_pool_overlay_respects_max_properties(ctx, mode):
 
 
 def test_pool_draw_names_the_identity_that_produced_the_resource(ctx, user_schema_builder, response_factory):
-    user_schema = {
-        "type": "object",
-        "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
-        "required": ["id", "name"],
-    }
-    nested = {
-        "/users/{user_id}": {
-            "get": {
-                "operationId": "getUser",
-                "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "string"})],
-                "responses": {"200": ctx.openapi.response(user_schema)},
-            }
-        }
-    }
-    schema = user_schema_builder(response_schema=user_schema, extra_endpoints=nested)
+    schema = _named_user_schema(ctx, user_schema_builder)
     data_source = schema.create_extra_data_source()
     operation = schema["/users"]["POST"]
     case = operation.Case()

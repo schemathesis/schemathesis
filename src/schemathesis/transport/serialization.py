@@ -448,6 +448,17 @@ def pop_namespace_if_any(namespace_stack: list[str], options: dict[str, Any]) ->
         namespace_stack.pop()
 
 
+def _open_tag(buffer: StringIO, name: str, options: dict[str, Any]) -> str:
+    """Write an element's opening tag up to its attributes and return the tag name as written."""
+    tag = _sanitize_xml_name(name)
+    if options.get("prefix"):
+        tag = f"{options['prefix']}:{tag}"
+    buffer.write(f"<{tag}")
+    if "namespace" in options:
+        _write_namespace(buffer, options)
+    return tag
+
+
 def _write_object(
     buffer: StringIO,
     obj: dict[str, JsonValue],
@@ -459,12 +470,7 @@ def _write_object(
 ) -> None:
     options = (schema or {}).get("xml", {})
     push_namespace_if_any(stack, options)
-    tag = _sanitize_xml_name(tag)
-    if options.get("prefix"):
-        tag = f"{options['prefix']}:{tag}"
-    buffer.write(f"<{tag}")
-    if "namespace" in options:
-        _write_namespace(buffer, options)
+    tag = _open_tag(buffer, tag, options)
 
     namespaces: dict[str, str] = {}
     attributes = {}
@@ -643,12 +649,7 @@ def _write_primitive(
     # and this element don't have any children. Therefore, checking the prefix is enough, unless the element binds it
     if "namespace" not in xml_options:
         _validate_prefix(xml_options, namespace_stack)
-    tag = _sanitize_xml_name(tag)
-    if xml_options.get("prefix"):
-        tag = f"{xml_options['prefix']}:{tag}"
-    buffer.write(f"<{tag}")
-    if "namespace" in xml_options:
-        _write_namespace(buffer, xml_options)
+    tag = _open_tag(buffer, tag, xml_options)
     if obj is None:
         # The element's own name may already use `xsi` for another namespace
         prefix = "nil" if xml_options.get("prefix") == "xsi" else "xsi"

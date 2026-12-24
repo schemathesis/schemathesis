@@ -3877,7 +3877,7 @@ def test_object_parameter_override_serialized_by_style(ctx, cli, location, sent,
     assert {sent(request) for request in api.requests if request.path.startswith("/api/")} == {expected}
 
 
-def test_exploded_object_query_parameter_override_replaces_parameter(ctx, cli):
+def _serve_exploded_filter(ctx):
     filter_schema = {"type": "object", "properties": {"role": {"type": "string"}, "active": {"type": "string"}}}
     app = ctx.openapi.make_flask_app(
         {
@@ -3894,7 +3894,11 @@ def test_exploded_object_query_parameter_override_replaces_parameter(ctx, cli):
     def users():
         return jsonify({})
 
-    api = ctx.openapi.serve(app)
+    return ctx.openapi.serve(app)
+
+
+def test_exploded_object_query_parameter_override_replaces_parameter(ctx, cli):
+    api = _serve_exploded_filter(ctx)
     cli.run(
         api.schema_url,
         "--phases=coverage,fuzzing",
@@ -3907,23 +3911,7 @@ def test_exploded_object_query_parameter_override_replaces_parameter(ctx, cli):
 
 
 def test_partial_exploded_object_override_sends_no_generated_properties_in_coverage(ctx, cli):
-    filter_schema = {"type": "object", "properties": {"role": {"type": "string"}, "active": {"type": "string"}}}
-    app = ctx.openapi.make_flask_app(
-        {
-            "/api/users": {
-                "get": {
-                    "parameters": [{"name": "filter", "in": "query", "required": True, "schema": filter_schema}],
-                    "responses": {"200": {"description": "OK"}},
-                }
-            }
-        }
-    )
-
-    @app.route("/api/users")
-    def users():
-        return jsonify({})
-
-    api = ctx.openapi.serve(app)
+    api = _serve_exploded_filter(ctx)
     cli.run(api.schema_url, "--phases=coverage", config={"parameters": {"query.filter": {"role": "admin"}}})
     assert {request.raw_query for request in api.requests if request.path.startswith("/api/")} == {"role=admin"}
 

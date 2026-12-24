@@ -2589,8 +2589,7 @@ def test_inferred_link_is_followed_when_path_parameter_name_contains_dots(ctx):
     assert (stream.find_all(events.NonFatalError), "created-user" in fetched) == ([], True)
 
 
-def test_max_time_reserves_for_stateful_while_links_may_still_appear(ctx):
-    # Runtime-inferred links only show up once fuzzing has run, so the share has to be held before that.
+def _users_app_without_links(ctx, created_headers):
     app = ctx.openapi.make_flask_app(
         {
             "/users": {"post": {"responses": {"201": {"description": "Created"}}}},
@@ -2607,11 +2606,18 @@ def test_max_time_reserves_for_stateful_while_links_may_still_appear(ctx):
 
     @app.route("/users", methods=["POST"])
     def create_user():
-        return "", 201, {"Location": "/users/1"}
+        return "", 201, created_headers
 
     @app.route("/users/<int:user_id>")
     def get_user(user_id):
         return flask.jsonify({"id": user_id})
+
+    return app
+
+
+def test_max_time_reserves_for_stateful_while_links_may_still_appear(ctx):
+    # Runtime-inferred links only show up once fuzzing has run, so the share has to be held before that.
+    app = _users_app_without_links(ctx, {"Location": "/users/1"})
 
     schema = ctx.openapi.load_app_schema(app)
     stream = EventStream(
@@ -2627,27 +2633,7 @@ def test_max_time_reserves_for_stateful_while_links_may_still_appear(ctx):
 
 def test_max_time_stops_reserving_once_stateful_proves_idle(ctx):
     # No link ever surfaces, so after one pass the share held for stateful is dead weight.
-    app = ctx.openapi.make_flask_app(
-        {
-            "/users": {"post": {"responses": {"201": {"description": "Created"}}}},
-            "/users/{userId}": {
-                "get": {
-                    "parameters": [
-                        ctx.openapi.parameter("path", "userId", {"type": "integer"}),
-                        ctx.openapi.parameter("query", "q", {"type": "string"}),
-                    ],
-                }
-            },
-        }
-    )
-
-    @app.route("/users", methods=["POST"])
-    def create_user():
-        return "", 201
-
-    @app.route("/users/<int:user_id>")
-    def get_user(user_id):
-        return flask.jsonify({"id": user_id})
+    app = _users_app_without_links(ctx, {})
 
     schema = ctx.openapi.load_app_schema(app)
     stream = EventStream(

@@ -11,6 +11,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     location_for_parameter,
     lowercase_first_letter,
     number_or_none,
+    observe,
     required_handler,
     split_field_path,
 )
@@ -232,17 +233,8 @@ def _structured_observations(issues: list[dict], operation: APIOperation, case: 
         handler = _TAG_HANDLERS.get(issue["tag"])
         if handler is None:
             continue
-        for kind, payload in handler(issue):
-            observations.append(
-                Observation(
-                    operation_label=operation.label,
-                    location=location_for_parameter(operation, path, case),
-                    parameter_path=path,
-                    kind=kind,
-                    raw_message="",
-                    payload=payload,
-                )
-            )
+        for classification in handler(issue):
+            observations.append(observe(operation, path, classification, "", case))
     return tuple(observations)
 
 
@@ -252,30 +244,20 @@ def _default_observations(message: str, operation: APIOperation, case: Case) -> 
         path = _split_namespace(match.group("namespace"))
         if not path:
             continue
-        for kind, payload in _classify_default_clause(match.group("tag")):
-            observations.append(
-                Observation(
-                    operation_label=operation.label,
-                    location=location_for_parameter(operation, path, case),
-                    parameter_path=path,
-                    kind=kind,
-                    raw_message=message,
-                    payload=payload,
-                )
-            )
+        for classification in _classify_default_clause(match.group("tag")):
+            observations.append(observe(operation, path, classification, message, case))
     for match in (*_UNMARSHAL_TYPE.finditer(message), *_ECHO_UNMARSHAL_TYPE.finditer(message)):
         type_name = _json_type_name(match.group("type"))
         if type_name is None:
             continue
         path = split_field_path(match.group("field"))
         observations.append(
-            Observation(
-                operation_label=operation.label,
-                location=location_for_parameter(operation, path, case),
-                parameter_path=path,
-                kind=ObservationKind.TYPE_MISMATCH,
-                raw_message=message,
-                payload=TypeMismatchPayload(type_name=type_name),
+            observe(
+                operation,
+                path,
+                (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=type_name)),
+                message,
+                case,
             )
         )
     for match in _UNKNOWN_FIELD.finditer(message):

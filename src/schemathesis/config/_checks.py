@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from schemathesis.config._diff_base import DiffBase
+from schemathesis.config._diff_base import DiffBase, with_default_enabled
 from schemathesis.config._error import ConfigError
 
 if TYPE_CHECKING:
@@ -242,18 +242,10 @@ class ChecksConfig(DiffBase):
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ChecksConfig:
-        # Use the outer "enabled" value as default for all checks.
-        default_enabled = data.get("enabled", None)
-
-        def merge(sub: dict[str, Any]) -> dict[str, Any]:
-            # Merge the default enabled flag with the sub-dict; the sub-dict takes precedence.
-            if default_enabled is not None:
-                return {"enabled": default_enabled, **sub}
-            return sub
-
+        default_enabled = data.get("enabled")
         config = cls(max_response_time=MaxResponseTimeConfig(limit=data.get("max_response_time")))
         for name, check_config in _BUILTIN_CHECK_CONFIGS.items():
-            setattr(config, name, check_config.from_dict(merge(data.get(name, {}))))
+            setattr(config, name, check_config.from_dict(with_default_enabled(data.get(name, {}), default_enabled)))
         for name, value in data.items():
             if name in _BUILTIN_CHECK_NAMES:
                 continue

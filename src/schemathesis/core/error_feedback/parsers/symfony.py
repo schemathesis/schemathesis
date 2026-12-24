@@ -9,8 +9,8 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     DictHandler,
     format_handler,
     int_or_none,
-    location_for_parameter,
     number_or_none,
+    observe,
     required_handler,
     split_field_path,
 )
@@ -221,17 +221,8 @@ class SymfonyParser:
                 continue
             message = violation.get("message") or violation.get("title") or ""
             raw_message = message if isinstance(message, str) else ""
-            for kind, payload in handler(violation):
-                observations.append(
-                    Observation(
-                        operation_label=operation.label,
-                        location=location_for_parameter(operation, path, case),
-                        parameter_path=path,
-                        kind=kind,
-                        raw_message=raw_message,
-                        payload=payload,
-                    )
-                )
+            for classification in handler(violation):
+                observations.append(observe(operation, path, classification, raw_message, case))
         return tuple(observations)
 
 

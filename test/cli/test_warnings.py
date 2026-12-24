@@ -1339,12 +1339,12 @@ SIGN_UP_THEN_LOG_IN = {
 }
 
 
-def test_missing_auth_warning_suggests_login_config(ctx, cli, app_runner, snapshot_cli):
+def _serve_sign_up_then_log_in(ctx, cli, app_runner):
     schema = ctx.openapi.build_schema(
         SIGN_UP_THEN_LOG_IN,
         components={"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}},
     )
-    schema_url = _serve_schema(
+    return _serve_schema(
         ctx,
         cli,
         app_runner,
@@ -1356,6 +1356,10 @@ def test_missing_auth_warning_suggests_login_config(ctx, cli, app_runner, snapsh
             ("GET", "/profile", lambda: (jsonify({}), 401)),
         ],
     )
+
+
+def test_missing_auth_warning_suggests_login_config(ctx, cli, app_runner, snapshot_cli):
+    schema_url = _serve_sign_up_then_log_in(ctx, cli, app_runner)
     assert (
         cli.run(schema_url, "--max-examples=5", "--phases=examples,fuzzing", "-c not_a_server_error", "--seed=1")
         == snapshot_cli
@@ -1403,22 +1407,7 @@ def test_auth_flow_suggestion_placeholders(ctx, credential, payload):
     "credentials", [("-H", "Authorization: Bearer expired"), ("--auth", "user:pass")], ids=["header", "basic-auth"]
 )
 def test_missing_auth_warning_keeps_generic_tip_when_credentials_are_provided(ctx, cli, app_runner, credentials):
-    schema = ctx.openapi.build_schema(
-        SIGN_UP_THEN_LOG_IN,
-        components={"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}},
-    )
-    schema_url = _serve_schema(
-        ctx,
-        cli,
-        app_runner,
-        schema,
-        [
-            ("POST", "/auth/register", lambda: jsonify({})),
-            ("POST", "/auth/login", lambda: jsonify({})),
-            ("GET", "/orders", lambda: (jsonify({}), 401)),
-            ("GET", "/profile", lambda: (jsonify({}), 401)),
-        ],
-    )
+    schema_url = _serve_sign_up_then_log_in(ctx, cli, app_runner)
     stdout = cli.run(
         schema_url,
         "--max-examples=5",
