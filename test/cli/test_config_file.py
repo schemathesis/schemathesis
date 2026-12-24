@@ -236,6 +236,18 @@ def test_permission_denied(cli, tmp_path, snapshot_cli):
         os.chmod(config_file, 0o644)
 
 
+@pytest.mark.skipif(platform.system() == "Windows", reason="chmod doesn't work the same way on Windows")
+def test_permission_denied_for_config_file_in_current_directory(cli, tmp_path, monkeypatch, snapshot_cli):
+    config_file = tmp_path / "schemathesis.toml"
+    config_file.write_text("color = true")
+    monkeypatch.chdir(tmp_path)
+    os.chmod(config_file, 0o000)
+    try:
+        assert cli.main("run", "http://127.0.0.1") == snapshot_cli
+    finally:
+        os.chmod(config_file, 0o644)
+
+
 @pytest.mark.skipif(platform.system() == "Windows", reason="Opening a directory raises a permission error on Windows")
 def test_config_file_is_directory(cli, tmp_path, snapshot_cli):
     directory = tmp_path / "config.toml"
