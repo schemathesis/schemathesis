@@ -23,7 +23,9 @@ from werkzeug import Request
 from werkzeug.datastructures import Headers
 from werkzeug.test import TestResponse
 
-# Import eagerly: otherwise `pytester` drops and re-imports it around in-process runs, which shifts generated data.
+# Import eagerly: otherwise `pytester` drops and re-imports them around in-process runs. Generated data shifts, and
+# reports compare statuses from two copies of the same enum.
+import schemathesis.reporting.html
 import schemathesis.specs.openapi.schemas  # noqa: F401
 from schemathesis.cli.commands.run.handlers import output
 from schemathesis.core import storage
