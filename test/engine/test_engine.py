@@ -2267,6 +2267,15 @@ INFERRABLE_LINK_PATHS = {
 }
 
 
+def _fuzz_and_run_stateful(schema, **kwargs):
+    return EventStream(
+        schema,
+        modes=[GenerationMode.POSITIVE],
+        phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
+        **kwargs,
+    ).execute()
+
+
 def test_max_time_reserves_for_stateful_when_links_are_only_inferred(ctx):
     # Inference runs when the phase starts, too late for the phases ahead of it to hold time back.
     app = ctx.openapi.make_flask_app(INFERRABLE_LINK_PATHS)
@@ -2280,13 +2289,7 @@ def test_max_time_reserves_for_stateful_when_links_are_only_inferred(ctx):
         return flask.jsonify({"id": user_id})
 
     schema = ctx.openapi.load_app_schema(app)
-    stream = EventStream(
-        schema,
-        max_time=3,
-        max_examples=100_000,
-        modes=[GenerationMode.POSITIVE],
-        phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
-    ).execute()
+    stream = _fuzz_and_run_stateful(schema, max_time=3, max_examples=100_000)
 
     assert [event for event in stream.find_all(events.ScenarioFinished) if event.phase == PhaseName.STATEFUL_TESTING]
 
@@ -2319,12 +2322,7 @@ def test_links_inferred_from_location_headers(ctx, algorithms, expected):
 
     config = SchemathesisConfig.from_dict({"phases": {"stateful": {"inference": {"algorithms": algorithms}}}})
     schema = ctx.openapi.load_app_schema(app, config=config)
-    stream = EventStream(
-        schema,
-        max_examples=5,
-        modes=[GenerationMode.POSITIVE],
-        phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
-    ).execute()
+    stream = _fuzz_and_run_stateful(schema, max_examples=5)
     started = stream.find(events.PhaseStarted, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING)
 
     assert started.payload.inferred_transitions == expected
@@ -2453,12 +2451,7 @@ def test_links_inferred_from_urls_in_response_bodies(ctx, body, status_code, con
         return flask.jsonify({})
 
     schema = ctx.openapi.load_app_schema(app)
-    stream = EventStream(
-        schema,
-        max_examples=5,
-        modes=[GenerationMode.POSITIVE],
-        phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
-    ).execute()
+    stream = _fuzz_and_run_stateful(schema, max_examples=5)
     started = stream.find(events.PhaseStarted, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING)
 
     assert (started.payload.inferred_transitions > 0, TEAM_ID in fetched, stream.find_all(events.NonFatalError)) == (
@@ -2500,12 +2493,7 @@ def test_links_inferred_from_urls_in_response_bodies_after_empty_pages(ctx):
 
     schema = ctx.openapi.load_app_schema(app)
     # More than 10 examples because the operation must respond more than 20 times.
-    stream = EventStream(
-        schema,
-        max_examples=25,
-        modes=[GenerationMode.POSITIVE],
-        phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
-    ).execute()
+    stream = _fuzz_and_run_stateful(schema, max_examples=25)
     started = stream.find(events.PhaseStarted, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING)
 
     assert (started.payload.inferred_transitions > 0, TEAM_ID in fetched) == (True, True)
@@ -2542,12 +2530,7 @@ def test_links_inferred_for_path_parameters_with_non_identifier_names(ctx, heade
         return flask.jsonify({})
 
     schema = ctx.openapi.load_app_schema(app)
-    stream = EventStream(
-        schema,
-        max_examples=5,
-        modes=[GenerationMode.POSITIVE],
-        phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
-    ).execute()
+    stream = _fuzz_and_run_stateful(schema, max_examples=5)
     started = stream.find(events.PhaseStarted, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING)
 
     assert (started.payload.inferred_transitions > 0, TEAM_ID in fetched, stream.find_all(events.FatalError)) == (
@@ -2620,13 +2603,7 @@ def test_max_time_reserves_for_stateful_while_links_may_still_appear(ctx):
     app = _users_app_without_links(ctx, {"Location": "/users/1"})
 
     schema = ctx.openapi.load_app_schema(app)
-    stream = EventStream(
-        schema,
-        max_time=3,
-        max_examples=100_000,
-        modes=[GenerationMode.POSITIVE],
-        phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
-    ).execute()
+    stream = _fuzz_and_run_stateful(schema, max_time=3, max_examples=100_000)
 
     assert [event for event in stream.find_all(events.ScenarioFinished) if event.phase == PhaseName.STATEFUL_TESTING]
 
@@ -2636,14 +2613,12 @@ def test_max_time_stops_reserving_once_stateful_proves_idle(ctx):
     app = _users_app_without_links(ctx, {})
 
     schema = ctx.openapi.load_app_schema(app)
-    stream = EventStream(
+    stream = _fuzz_and_run_stateful(
         schema,
         max_time=3,
         # More examples than fit in the time limit, so the clock ends the run.
         max_examples=100_000,
-        modes=[GenerationMode.POSITIVE],
-        phases=[PhaseName.FUZZING, PhaseName.STATEFUL_TESTING],
-    ).execute()
+    )
     stateful = stream.find_all(events.PhaseStarted, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING)
 
     assert len(stateful) == 1, len(stateful)

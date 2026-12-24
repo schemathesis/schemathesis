@@ -761,9 +761,9 @@ def _serialize_node(node: _Node) -> str:
             raise InternalError(f"Unsupported sre opcode: {op}")
 
 
-def _serialize_literal(charcode: int) -> str:
+def _serialize_literal(charcode: int, escaped: set[str] = _REGEX_META) -> str:
     ch = chr(charcode)
-    if ch in _REGEX_META:
+    if ch in escaped:
         return "\\" + ch
     if not ch.isprintable():
         if charcode <= 0xFF:
@@ -816,15 +816,7 @@ _CLASS_META = set(r"\]^[-")
 
 
 def _serialize_literal_in_class(charcode: int) -> str:
-    ch = chr(charcode)
-    if ch in _CLASS_META:
-        return "\\" + ch
-    if not ch.isprintable():
-        if charcode <= 0xFF:
-            return f"\\x{charcode:02x}"
-        if charcode <= 0xFFFF:
-            return f"\\u{charcode:04x}"
-    return ch
+    return _serialize_literal(charcode, _CLASS_META)
 
 
 def _serialize_category(cat: int) -> str:

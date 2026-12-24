@@ -235,6 +235,21 @@ def _emit(operation: APIOperation, field: str, message: str) -> list[Observation
     ]
 
 
+def _emit_items(
+    operation: APIOperation, items: object, *, field_keys: tuple[str, ...], message_keys: tuple[str, ...]
+) -> Iterable[Observation]:
+    """Observations for a list of `{<field key>: ..., <message key>: ...}` objects; the first non-empty key wins."""
+    if not isinstance(items, list):
+        return
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        field = next((item[key] for key in field_keys if item.get(key)), "")
+        message = next((item[key] for key in message_keys if item.get(key)), "")
+        if isinstance(field, str) and isinstance(message, str):
+            yield from _emit(operation, field, message)
+
+
 @PARSERS.register
 class SpringParser:
     """Parser for the five Spring 4xx error shapes seen in practice."""
@@ -328,16 +343,7 @@ class SpringParser:
     @staticmethod
     def _extract_sub_errors(operation: APIOperation, body: dict) -> Iterable[Observation]:
         # Common validation-error wrapper: `{"subErrors": [{"field": "...", "message": "..."}, ...]}`.
-        sub_errors = body.get("subErrors")
-        if not isinstance(sub_errors, list):
-            return
-        for item in sub_errors:
-            if not isinstance(item, dict):
-                continue
-            field = item.get("field") or ""
-            message = item.get("message") or ""
-            if isinstance(field, str) and isinstance(message, str):
-                yield from _emit(operation, field, message)
+        yield from _emit_items(operation, body.get("subErrors"), field_keys=("field",), message_keys=("message",))
 
     @staticmethod
     def _extract_problem_detail(operation: APIOperation, body: dict) -> Iterable[Observation]:
@@ -349,30 +355,19 @@ class SpringParser:
     @staticmethod
     def _extract_errors(operation: APIOperation, body: dict) -> Iterable[Observation]:
         # Spring Boot Bean Validation default: `{"errors": [{"field": "...", "defaultMessage": "..."}, ...]}`.
-        errors = body.get("errors")
-        if not isinstance(errors, list):
-            return
-        for item in errors:
-            if not isinstance(item, dict):
-                continue
-            field = item.get("field") or ""
-            message = item.get("defaultMessage") or item.get("message") or ""
-            if isinstance(field, str) and isinstance(message, str):
-                yield from _emit(operation, field, message)
+        yield from _emit_items(
+            operation, body.get("errors"), field_keys=("field",), message_keys=("defaultMessage", "message")
+        )
 
     @staticmethod
     def _extract_field_errors(operation: APIOperation, body: dict) -> Iterable[Observation]:
         # error-handling-spring-boot-starter: `{"fieldErrors": [{"property": "...", "message": "..."}, ...]}`.
-        field_errors = body.get("fieldErrors")
-        if not isinstance(field_errors, list):
-            return
-        for item in field_errors:
-            if not isinstance(item, dict):
-                continue
-            field = item.get("property") or item.get("field") or item.get("path") or ""
-            message = item.get("message") or item.get("defaultMessage") or ""
-            if isinstance(field, str) and isinstance(message, str):
-                yield from _emit(operation, field, message)
+        yield from _emit_items(
+            operation,
+            body.get("fieldErrors"),
+            field_keys=("property", "field", "path"),
+            message_keys=("message", "defaultMessage"),
+        )
 
     @staticmethod
     def _extract_top_level_message(operation: APIOperation, body: dict) -> Iterable[Observation]:

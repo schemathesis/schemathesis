@@ -2543,21 +2543,16 @@ def build_path_parameter_v2(kwargs: Mapping[str, Any]) -> OpenApiParameter:
 def build_path_parameter_v3_0(kwargs: Mapping[str, Any]) -> OpenApiParameter:
     from schemathesis.specs.openapi.adapter import v3_0
 
-    return OpenApiParameter.from_definition(
-        definition={
-            "in": ParameterLocation.PATH.value,
-            "required": True,
-            "schema": {"type": "string", "minLength": 1},
-            **kwargs,
-        },
-        name_to_uri={},
-        adapter=v3_0,
-    )
+    return _build_path_parameter_v3(kwargs, v3_0)
 
 
 def build_path_parameter_v3_1(kwargs: Mapping[str, Any]) -> OpenApiParameter:
     from schemathesis.specs.openapi.adapter import v3_1
 
+    return _build_path_parameter_v3(kwargs, v3_1)
+
+
+def _build_path_parameter_v3(kwargs: Mapping[str, Any], adapter: ParameterAdapter) -> OpenApiParameter:
     return OpenApiParameter.from_definition(
         definition={
             "in": ParameterLocation.PATH.value,
@@ -2566,7 +2561,7 @@ def build_path_parameter_v3_1(kwargs: Mapping[str, Any]) -> OpenApiParameter:
             **kwargs,
         },
         name_to_uri={},
-        adapter=v3_1,
+        adapter=adapter,
     )
 
 

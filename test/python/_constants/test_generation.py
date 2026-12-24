@@ -62,17 +62,32 @@ def _collected(source, type_):
     return [entry.value for entry in _app_constants(source).entries_for(type_)]
 
 
+def _find_case(operation, pool, predicate):
+    return find_first(
+        operation.as_strategy(
+            generation_mode=GenerationMode.POSITIVE, feedback=FeedbackSources(constants_value_source=pool)
+        ),
+        predicate,
+        max_examples=_MAX_EXAMPLES,
+    )
+
+
+def _has_any_draw(case):
+    return case._meta is not None and bool(case._meta.constants_draws)
+
+
+def _has_code_draw(case):
+    return case._meta is not None and any(draw.parameter_name == "code" for draw in case._meta.constants_draws)
+
+
 def test_constant_from_wsgi_app_unlocks_bug():
     # The unlock code exists only in the app source, so only collecting constants can reach it.
     assert buggy_app.UNLOCK_CODE in _collected(buggy_app.app, "string")
     operation = schemathesis.openapi.from_dict(buggy_app.SCHEMA)["/unlock"]["POST"]
-    case = find_first(
-        operation.as_strategy(
-            generation_mode=GenerationMode.POSITIVE,
-            feedback=FeedbackSources(constants_value_source=_source("string", buggy_app.UNLOCK_CODE)),
-        ),
+    case = _find_case(
+        operation,
+        _source("string", buggy_app.UNLOCK_CODE),
         lambda case: isinstance(case.body, dict) and case.body.get("code") == buggy_app.UNLOCK_CODE,
-        max_examples=_MAX_EXAMPLES,
     )
     assert case.body["code"] == buggy_app.UNLOCK_CODE
 
@@ -80,13 +95,10 @@ def test_constant_from_wsgi_app_unlocks_bug():
 def test_constant_from_fastapi_app_unlocks_bug():
     assert buggy_asgi_app.UNLOCK_CODE in _collected(buggy_asgi_app.app, "string")
     operation = schemathesis.openapi.from_asgi("/openapi.json", app=buggy_asgi_app.app)["/unlock"]["POST"]
-    case = find_first(
-        operation.as_strategy(
-            generation_mode=GenerationMode.POSITIVE,
-            feedback=FeedbackSources(constants_value_source=_source("string", buggy_asgi_app.UNLOCK_CODE)),
-        ),
+    case = _find_case(
+        operation,
+        _source("string", buggy_asgi_app.UNLOCK_CODE),
         lambda case: isinstance(case.body, dict) and case.body.get("code") == buggy_asgi_app.UNLOCK_CODE,
-        max_examples=_MAX_EXAMPLES,
     )
     assert case.body["code"] == buggy_asgi_app.UNLOCK_CODE
 
@@ -147,26 +159,14 @@ def test_registered_constants_apply_to_direct_state_machine():
 def test_constant_applied_to_body_in_fuzz_mode():
     pool = _app_constants(buggy_app.app)
     operation = schemathesis.openapi.from_dict(buggy_app.SCHEMA)["/unlock"]["POST"]
-    case = find_first(
-        operation.as_strategy(
-            generation_mode=GenerationMode.POSITIVE, feedback=FeedbackSources(constants_value_source=pool)
-        ),
-        lambda case: case._meta is not None and any(d.parameter_name == "code" for d in case._meta.constants_draws),
-        max_examples=_MAX_EXAMPLES,
-    )
-    assert any(d.parameter_name == "code" for d in case._meta.constants_draws)
+    case = _find_case(operation, pool, _has_code_draw)
+    assert _has_code_draw(case)
 
 
 def test_constant_applied_to_query_parameter():
     pool = _app_constants(buggy_query_app.app)
     operation = schemathesis.openapi.from_dict(buggy_query_app.SCHEMA)["/unlock"]["GET"]
-    case = find_first(
-        operation.as_strategy(
-            generation_mode=GenerationMode.POSITIVE, feedback=FeedbackSources(constants_value_source=pool)
-        ),
-        lambda case: case._meta is not None and any(d.parameter_name == "code" for d in case._meta.constants_draws),
-        max_examples=_MAX_EXAMPLES,
-    )
+    case = _find_case(operation, pool, _has_code_draw)
     draw = next(d for d in case._meta.constants_draws if d.parameter_name == "code")
     assert case.query["code"] == draw.value
 
@@ -270,13 +270,10 @@ def test_constants_respect_codec(ctx):
     schema.config.generation.update(codec="ascii")
     operation = schema["/unlock"]["POST"]
     with pytest.raises(NoSuchExample):
-        find_first(
-            operation.as_strategy(
-                generation_mode=GenerationMode.POSITIVE,
-                feedback=FeedbackSources(constants_value_source=_source("string", "café")),
-            ),
+        _find_case(
+            operation,
+            _source("string", "café"),
             lambda case: isinstance(case.body, dict) and case.body.get("code") == "café",
-            max_examples=_MAX_EXAMPLES,
         )
 
 
@@ -335,12 +332,10 @@ def test_constants_not_substituted_into_security_parameters(ctx):
 def test_constant_applied_to_integer_path_parameter():
     pool = _app_constants(buggy_path_app.app)
     operation = schemathesis.openapi.from_dict(buggy_path_app.SCHEMA)["/item/{item_id}"]["GET"]
-    case = find_first(
-        operation.as_strategy(
-            generation_mode=GenerationMode.POSITIVE, feedback=FeedbackSources(constants_value_source=pool)
-        ),
+    case = _find_case(
+        operation,
+        pool,
         lambda case: case._meta is not None and any(d.parameter_name == "item_id" for d in case._meta.constants_draws),
-        max_examples=_MAX_EXAMPLES,
     )
     draw = next(d for d in case._meta.constants_draws if d.parameter_name == "item_id")
     assert draw.value == buggy_path_app.MAGIC_ID
@@ -356,14 +351,7 @@ def test_constant_keeps_its_provenance_after_path_serialization(ctx, style, sent
             "parameters": [{"name": "name", "in": "path", "required": True, "schema": {"type": "string"}, **style}],
         },
     )
-    case = find_first(
-        operation.as_strategy(
-            generation_mode=GenerationMode.POSITIVE,
-            feedback=FeedbackSources(constants_value_source=_source("string", "a b")),
-        ),
-        lambda case: case.path_parameters["name"] == sent,
-        max_examples=_MAX_EXAMPLES,
-    )
+    case = _find_case(operation, _source("string", "a b"), lambda case: case.path_parameters["name"] == sent)
     assert [(draw.location, draw.parameter_name, draw.value) for draw in case._meta.constants_draws] == [
         ("path", "name", "a b")
     ]
@@ -378,14 +366,7 @@ def test_constants_reach_a_parameter_whose_strategy_was_built_without_them(ctx):
         },
     )
     generate_many(operation.as_strategy(generation_mode=GenerationMode.POSITIVE), 1)
-    find_first(
-        operation.as_strategy(
-            generation_mode=GenerationMode.POSITIVE,
-            feedback=FeedbackSources(constants_value_source=_source("string", "TOKEN_XYZ")),
-        ),
-        lambda case: case.query["code"] == "TOKEN_XYZ",
-        max_examples=_MAX_EXAMPLES,
-    )
+    _find_case(operation, _source("string", "TOKEN_XYZ"), lambda case: case.query["code"] == "TOKEN_XYZ")
 
 
 def test_constant_substituted_into_referenced_query_parameter(ctx):
@@ -398,39 +379,20 @@ def test_constant_substituted_into_referenced_query_parameter(ctx):
             "schemas": {"Code": {"allOf": [{"$ref": "#/components/schemas/Text"}]}, "Text": {"type": "string"}}
         },
     )
-    find_first(
-        operation.as_strategy(
-            generation_mode=GenerationMode.POSITIVE,
-            feedback=FeedbackSources(constants_value_source=_source("string", "TOKEN_XYZ")),
-        ),
-        lambda case: case.query["code"] == "TOKEN_XYZ",
-        max_examples=_MAX_EXAMPLES,
-    )
+    _find_case(operation, _source("string", "TOKEN_XYZ"), lambda case: case.query["code"] == "TOKEN_XYZ")
 
 
 def test_bug_stays_unfindable_without_the_feature():
     # No source: the overlay is off, so no constant provenance is ever recorded.
     operation = schemathesis.openapi.from_dict(buggy_app.SCHEMA)["/unlock"]["POST"]
     with pytest.raises(NoSuchExample):
-        find_first(
-            operation.as_strategy(
-                generation_mode=GenerationMode.POSITIVE, feedback=FeedbackSources(constants_value_source=None)
-            ),
-            lambda case: case._meta is not None and bool(case._meta.constants_draws),
-            max_examples=_MAX_EXAMPLES,
-        )
+        _find_case(operation, None, _has_any_draw)
 
 
 def test_constant_usage_recorded_in_case_metadata():
     pool = _app_constants(buggy_app.app)
     operation = schemathesis.openapi.from_dict(buggy_app.SCHEMA)["/unlock"]["POST"]
-    case = find_first(
-        operation.as_strategy(
-            generation_mode=GenerationMode.POSITIVE, feedback=FeedbackSources(constants_value_source=pool)
-        ),
-        lambda case: case._meta is not None and any(d.parameter_name == "code" for d in case._meta.constants_draws),
-        max_examples=_MAX_EXAMPLES,
-    )
+    case = _find_case(operation, pool, _has_code_draw)
     draws = [draw for draw in case._meta.constants_draws if draw.parameter_name == "code"]
     assert draws, "constant substitutions into `code` should be recorded on the case metadata"
     draw = draws[0]
@@ -445,7 +407,7 @@ def test_constants_auto_extracted_from_wsgi_app():
     operation = schemathesis.openapi.from_wsgi("/openapi.json", app=buggy_app.app)["/unlock"]["POST"]
     case = find_first(
         operation.as_strategy(generation_mode=GenerationMode.POSITIVE),
-        lambda case: case._meta is not None and bool(case._meta.constants_draws),
+        _has_any_draw,
         max_examples=_MAX_EXAMPLES,
     )
     assert any(draw.origin.source == "application" for draw in case._meta.constants_draws)
@@ -511,7 +473,7 @@ def test_constants_auto_extracted_from_asgi_app():
     operation = schemathesis.openapi.from_asgi("/openapi.json", app=buggy_asgi_app.app)["/unlock"]["POST"]
     case = find_first(
         operation.as_strategy(generation_mode=GenerationMode.POSITIVE),
-        lambda case: case._meta is not None and bool(case._meta.constants_draws),
+        _has_any_draw,
         max_examples=_MAX_EXAMPLES,
     )
     assert any(draw.origin.source == "application" for draw in case._meta.constants_draws)
@@ -523,7 +485,7 @@ def test_auto_extraction_disabled_by_config():
     with pytest.raises(NoSuchExample):
         find_first(
             operation.as_strategy(generation_mode=GenerationMode.POSITIVE),
-            lambda case: case._meta is not None and bool(case._meta.constants_draws),
+            _has_any_draw,
             max_examples=_MAX_EXAMPLES,
         )
 
@@ -533,24 +495,10 @@ def _graphql_operations():
     return {result.ok().label: result.ok() for result in schema.get_all_operations() if result.ok() is not None}
 
 
-def _graphql_case(operation, pool, predicate):
-    return find_first(
-        operation.as_strategy(
-            generation_mode=GenerationMode.POSITIVE, feedback=FeedbackSources(constants_value_source=pool)
-        ),
-        predicate,
-        max_examples=_MAX_EXAMPLES,
-    )
-
-
-def _has_any_draw(case):
-    return case._meta is not None and bool(case._meta.constants_draws)
-
-
 def test_constant_applied_to_graphql_argument():
     assert graphql_app.SECRET_CODE in _collected(graphql_app, "string")
     operation = _graphql_operations()["Query.lookup"]
-    case = _graphql_case(
+    case = _find_case(
         operation,
         _source("string", graphql_app.SECRET_CODE),
         lambda case: (
@@ -565,7 +513,7 @@ def test_constants_auto_extracted_from_graphql_wsgi_app():
     operation = _graphql_operations()["Query.lookup"]
     case = find_first(
         operation.as_strategy(generation_mode=GenerationMode.POSITIVE),
-        lambda case: case._meta is not None and bool(case._meta.constants_draws),
+        _has_any_draw,
         max_examples=_MAX_EXAMPLES,
     )
     assert any(draw.origin.source == "application" for draw in case._meta.constants_draws)
@@ -574,7 +522,7 @@ def test_constants_auto_extracted_from_graphql_wsgi_app():
 def test_graphql_constant_usage_recorded_in_case_metadata():
     pool = _app_constants(graphql_app)
     operation = _graphql_operations()["Query.lookup"]
-    case = _graphql_case(
+    case = _find_case(
         operation,
         pool,
         lambda case: case._meta is not None and any(d.body_path == "/lookup/code" for d in case._meta.constants_draws),
@@ -599,23 +547,23 @@ def test_graphql_constants_cover_scalar_shapes():
         )
 
     # Integer, float, ID, list-element, input-object-field, and nested-object-field arguments each substitute.
-    number = _graphql_case(operations["Query.byNumber"], pool, has_path("/byNumber/n"))
+    number = _find_case(operations["Query.byNumber"], pool, has_path("/byNumber/n"))
     assert any(d.value == graphql_app.SECRET_NUMBER for d in number._meta.constants_draws)
     # `Float` accepts integer literals too, so match the exact value on the wire.
-    ratio = _graphql_case(operations["Query.byRatio"], pool, has_value("/byRatio/r", graphql_app.SECRET_RATIO))
-    _graphql_case(operations["Query.byId"], pool, has_path("/byId/id"))
-    _graphql_case(operations["Query.byTags"], pool, has_path("/byTags/tags"))
-    _graphql_case(operations["Query.byFilter"], pool, has_path("/byFilter/filter/code"))
-    _graphql_case(operations["Query.byFilter"], pool, has_path("/byFilter/filter/size"))
-    _graphql_case(operations["Query.container"], pool, has_path("/container/item/code"))
+    ratio = _find_case(operations["Query.byRatio"], pool, has_value("/byRatio/r", graphql_app.SECRET_RATIO))
+    _find_case(operations["Query.byId"], pool, has_path("/byId/id"))
+    _find_case(operations["Query.byTags"], pool, has_path("/byTags/tags"))
+    _find_case(operations["Query.byFilter"], pool, has_path("/byFilter/filter/code"))
+    _find_case(operations["Query.byFilter"], pool, has_path("/byFilter/filter/size"))
+    _find_case(operations["Query.container"], pool, has_path("/container/item/code"))
     # Non-string scalars render as bare literals, not quoted strings.
     assert f"n: {graphql_app.SECRET_NUMBER}" in number.body
     assert f"r: {graphql_app.SECRET_RATIO}" in ratio.body
     # Boolean scalars and enum arguments have no pool type mapping and are never substituted.
     with pytest.raises(NoSuchExample):
-        _graphql_case(operations["Query.byFlag"], pool, _has_any_draw)
+        _find_case(operations["Query.byFlag"], pool, _has_any_draw)
     with pytest.raises(NoSuchExample):
-        _graphql_case(operations["Query.byColor"], pool, _has_any_draw)
+        _find_case(operations["Query.byColor"], pool, _has_any_draw)
 
 
 def test_graphql_constants_replace_only_some_list_elements():
@@ -636,7 +584,7 @@ def test_graphql_constants_replace_only_some_list_elements():
 def test_graphql_numeric_argument_untouched_without_numeric_constants():
     pool = _app_constants(graphql_string_pool)
     operations = _graphql_operations()
-    _graphql_case(
+    _find_case(
         operations["Query.lookup"],
         pool,
         lambda case: (
@@ -645,9 +593,9 @@ def test_graphql_numeric_argument_untouched_without_numeric_constants():
     )
     # No integer or float constants in the pool, so numeric arguments get nothing.
     with pytest.raises(NoSuchExample):
-        _graphql_case(operations["Query.byNumber"], pool, _has_any_draw)
+        _find_case(operations["Query.byNumber"], pool, _has_any_draw)
     with pytest.raises(NoSuchExample):
-        _graphql_case(operations["Query.byRatio"], pool, _has_any_draw)
+        _find_case(operations["Query.byRatio"], pool, _has_any_draw)
 
 
 def _source(type_, *values):
@@ -1140,12 +1088,17 @@ def test_binary_constant_not_substituted_into_non_body_parameter():
 
 
 @pytest.mark.parametrize(
-    ("value", "expected"),
-    [("TOKEN123", "TOKEN123"), ("tok\U0001f600en", "ORIGINAL")],
-    ids=["header-safe", "non-latin1"],
+    ("value", "excluded_characters", "expected"),
+    [
+        ("TOKEN123", None, "TOKEN123"),
+        ("tok\U0001f600en", None, "ORIGINAL"),
+        ("safe-token", ";", "safe-token"),
+        ("abc;def", ";", "ORIGINAL"),
+    ],
+    ids=["header-safe", "non-latin1", "allowed", "excluded-character"],
 )
-def test_header_string_constant_filtered_by_header_validity(value, expected):
-    # An invalid header value would make the location filter discard the whole case, so substitution screens it out.
+def test_unusable_header_constants_are_not_substituted(value, excluded_characters, expected):
+    # Such a value would discard the whole case or bring back a character `exclude-header-characters` removes.
     schema_properties = {"X-Token": {"type": "string"}}
     strategy = build_constants_overlay_strategy(
         st.just({"X-Token": "ORIGINAL"}),
@@ -1154,32 +1107,7 @@ def test_header_string_constant_filtered_by_header_validity(value, expected):
         validator_cls=jsonschema_rs.Draft4Validator,
         location="header",
         container_schema={"type": "object", "properties": schema_properties},
-        generation_config=GenerationConfig(),
-        probability=1.0,
-    )
-
-    produced = find_first(strategy, lambda v: True, max_examples=1)
-
-    result = produced.value if isinstance(produced, GeneratedValue) else produced
-    assert result["X-Token"] == expected
-
-
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [("safe-token", "safe-token"), ("abc;def", "ORIGINAL")],
-    ids=["allowed", "excluded-character"],
-)
-def test_header_string_constant_filtered_by_excluded_characters(value, expected):
-    # `exclude-header-characters` bounds generated headers; a constant must not smuggle the char back in.
-    schema_properties = {"X-Token": {"type": "string"}}
-    strategy = build_constants_overlay_strategy(
-        st.just({"X-Token": "ORIGINAL"}),
-        source=_source("string", value),
-        schema_properties=schema_properties,
-        validator_cls=jsonschema_rs.Draft4Validator,
-        location="header",
-        container_schema={"type": "object", "properties": schema_properties},
-        generation_config=GenerationConfig(exclude_header_characters=";"),
+        generation_config=GenerationConfig(exclude_header_characters=excluded_characters),
         probability=1.0,
     )
 

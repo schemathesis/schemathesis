@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import difflib
 import enum
 import re
 from collections import defaultdict
@@ -13,7 +12,7 @@ from schemathesis.core.errors import InvalidSchema, RefResolutionError
 from schemathesis.core.jsonschema.resolver import Resolver
 from schemathesis.core.jsonschema.types import ALL_TYPES, JsonSchema, JsonSchemaObject
 from schemathesis.core.parameters import ParameterLocation, iter_path_parameters
-from schemathesis.core.text import to_pascal_case
+from schemathesis.core.text import find_closest_match, to_pascal_case
 from schemathesis.core.transforms import (
     encode_pointer,
     get_template_fields,
@@ -524,9 +523,9 @@ class DependencyGraph:
                         f"InputSlot references field '{input.resource_field}' "
                         f"not found in resource '{resource.name}'"
                     )
-                    matches = difflib.get_close_matches(input.resource_field, resource.fields, n=1, cutoff=0.6)
-                    if matches:
-                        message += f". Closest field - `{matches[0]}`"
+                    closest = find_closest_match(input.resource_field, resource.fields)
+                    if closest is not None:
+                        message += f". Closest field - `{closest}`"
                     if resource.fields:
                         message += f". Available fields - {', '.join(resource.fields)}"
                     else:

@@ -793,7 +793,7 @@ def test_negative_data_rejection_array_of_strings_boolean_collision(ctx, cli, sn
     )
 
 
-@pytest.mark.parametrize(
+BASIC_AUTH_VERSIONS = pytest.mark.parametrize(
     ["version", "kwargs"],
     [
         pytest.param(
@@ -808,8 +808,9 @@ def test_negative_data_rejection_array_of_strings_boolean_collision(ctx, cli, sn
         ),
     ],
 )
-def test_optional_auth_should_not_trigger_ignored_auth_check(ctx, cli, snapshot_cli, version, kwargs):
-    # See GH-3052
+
+
+def _optional_auth_app(ctx, version, kwargs):
     app = ctx.openapi.make_flask_app(
         {
             "/": {
@@ -829,6 +830,14 @@ def test_optional_auth_should_not_trigger_ignored_auth_check(ctx, cli, snapshot_
     @app.route("/", methods=["GET"])
     def data_endpoint():
         return jsonify({"status": "Ok"})
+
+    return app
+
+
+@BASIC_AUTH_VERSIONS
+def test_optional_auth_should_not_trigger_ignored_auth_check(ctx, cli, snapshot_cli, version, kwargs):
+    # See GH-3052
+    app = _optional_auth_app(ctx, version, kwargs)
 
     assert cli.run_openapi_app(app, "-c ignored_auth", "--phases=fuzzing", "--max-examples=3") == snapshot_cli
 
@@ -944,41 +953,9 @@ def test_ignored_auth_with_credentials_in_undeclared_authorization_header(
     )
 
 
-@pytest.mark.parametrize(
-    ["version", "kwargs"],
-    [
-        pytest.param(
-            "2.0",
-            {"securityDefinitions": {"basic_auth": {"type": "basic"}}},
-            id="openapi2",
-        ),
-        pytest.param(
-            "3.0.2",
-            {"components": {"securitySchemes": {"basic_auth": {"type": "http", "scheme": "basic"}}}},
-            id="openapi3",
-        ),
-    ],
-)
+@BASIC_AUTH_VERSIONS
 def test_optional_auth_should_not_trigger_missing_required_header(ctx, cli, snapshot_cli, version, kwargs):
-    app = ctx.openapi.make_flask_app(
-        {
-            "/": {
-                "get": {
-                    "security": [
-                        {},
-                        {"basic_auth": []},
-                    ],
-                    "responses": {"200": {"description": "200 OK"}},
-                }
-            },
-        },
-        version=version,
-        **kwargs,
-    )
-
-    @app.route("/", methods=["GET"])
-    def data_endpoint():
-        return jsonify({"status": "Ok"})
+    app = _optional_auth_app(ctx, version, kwargs)
 
     assert cli.run_openapi_app(app, "-c missing_required_header") == snapshot_cli
 

@@ -1272,10 +1272,8 @@ def _items_chain(crash_factory, *, parent: int | None, request_headers: dict[str
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_replay_chain_reproduces_with_fresh_ids(cli, app_runner, ctx, tmp_path, crash_factory, snapshot_cli):
     # The reproduce commands and step diffs must use the ids this replay created, not the recorded ones.
-    schema_url, base = _items_app(ctx, app_runner)
-    crash_dir = crash_cache_dir(tmp_path)
-    writer = CrashWriter(directory=crash_dir)
-    writer.open(schema_location=schema_url, base_url=base)
+    schema_url, _ = _items_app(ctx, app_runner)
+    writer = _open_writer(tmp_path, schema_url)
     writer.write(_items_chain(crash_factory, parent=0))
 
     assert cli.main("replay", "--keep") == snapshot_cli
@@ -1286,10 +1284,8 @@ def test_replay_sibling_link_values_do_not_mask_body_changes(
     cli, app_runner, ctx, tmp_path, crash_factory, snapshot_cli
 ):
     # The last step shares only the root with the linked DELETE, so its changed id is a real difference.
-    schema_url, base = _items_app(ctx, app_runner)
-    crash_dir = crash_cache_dir(tmp_path)
-    writer = CrashWriter(directory=crash_dir)
-    writer.open(schema_location=schema_url, base_url=base)
+    schema_url, _ = _items_app(ctx, app_runner)
+    writer = _open_writer(tmp_path, schema_url)
     extract_id = LinkParameter(location="path", name="item_id", expression="$response.body#/id")
     crash = crash_factory.chain(
         steps=[
@@ -1687,9 +1683,7 @@ def test_replay_unrunnable_check_is_not_deleted(cli, app_runner, ctx, tmp_path, 
     schema_url, base = _users_app(ctx, app_runner)
 
     crash_dir = crash_cache_dir(tmp_path)
-    crash_dir.mkdir(parents=True, exist_ok=True)
-    writer = CrashWriter(directory=crash_dir)
-    writer.open(schema_location=schema_url, base_url=base)
+    writer = _open_writer(tmp_path, schema_url)
     crash = crash_factory.single(
         path="/users",
         status=500,
@@ -1973,11 +1967,8 @@ def test_replay_check_raising_unexpected_error_is_errored_not_crash(
 def test_replay_intermediate_step_operation_removed_is_errored(
     cli, app_runner, ctx, tmp_path, snapshot_cli, crash_factory
 ):
-    schema_url, base = _users_app(ctx, app_runner)
-    crash_dir = crash_cache_dir(tmp_path)
-    crash_dir.mkdir(parents=True, exist_ok=True)
-    writer = CrashWriter(directory=crash_dir)
-    writer.open(schema_location=schema_url, base_url=base)
+    schema_url, _ = _users_app(ctx, app_runner)
+    writer = _open_writer(tmp_path, schema_url)
     crash = crash_factory.chain(
         steps=[
             Step(method="GET", path="/gone", status=200, body=b"{}"),
@@ -2050,10 +2041,7 @@ def _write_crash_with_broken_link(ctx, app_runner, tmp_path, *, link_parameter, 
 
     schema_url = app_runner.openapi_url(app)
     base = schema_url.rsplit("/", 1)[0]
-    crash_dir = crash_cache_dir(tmp_path)
-    crash_dir.mkdir(parents=True, exist_ok=True)
-    writer = CrashWriter(directory=crash_dir)
-    writer.open(schema_location=schema_url, base_url=base)
+    writer = _open_writer(tmp_path, schema_url)
     step1 = CrashStep(
         method="GET",
         url=f"{base}/source",
@@ -2244,10 +2232,7 @@ def test_replay_case_id_scan_skips_non_object_json(cli, tmp_path, snapshot_cli):
 def test_replay_no_recorded_checks_is_errored(cli, app_runner, ctx, tmp_path, snapshot_cli):
     # Foreign file the writer never emits: a crash with no recorded checks, reported as an error.
     schema_url, base = _users_app(ctx, app_runner)
-    crash_dir = crash_cache_dir(tmp_path)
-    crash_dir.mkdir(parents=True, exist_ok=True)
-    writer = CrashWriter(directory=crash_dir)
-    writer.open(schema_location=schema_url, base_url=base)
+    writer = _open_writer(tmp_path, schema_url)
     step = CrashStep(
         method="GET",
         url=f"{base}/users",
@@ -2931,9 +2916,7 @@ def test_replay_chain_with_rejected_credentials_at_earlier_step_is_errored(
 
     schema_url = app_runner.openapi_url(app)
     crash_dir = crash_cache_dir(tmp_path)
-    crash_dir.mkdir(parents=True, exist_ok=True)
-    writer = CrashWriter(directory=crash_dir)
-    writer.open(schema_location=schema_url, base_url=schema_url.rsplit("/", 1)[0])
+    writer = _open_writer(tmp_path, schema_url)
     writer.write(
         crash_factory.chain(
             steps=[

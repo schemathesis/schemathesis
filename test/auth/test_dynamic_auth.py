@@ -43,13 +43,14 @@ def _run_cli(cli, app_runner, app, *flags, config, **kwargs):
     return cli.run(f"{base_url}/openapi.json", *flags, config={"base-url": base_url, **config}, **kwargs)
 
 
-def _protected_app(ctx, scheme_name, scheme):
+def _protected_app(ctx, scheme_name, scheme, **definition):
     app = ctx.openapi.make_flask_app(
         {
             "/protected": {
                 "get": {
                     "operationId": "getProtected",
                     "security": [{scheme_name: []}],
+                    **definition,
                     "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
                 }
             }
@@ -1084,22 +1085,8 @@ def test_refresh_auth_keeps_static_scheme(ctx):
 
 # A single-use token 401s after first use; the hook re-authenticates and replays, recording the recovered 2xx.
 def test_reauth_recovers_expired_token(ctx, cli, app_runner, tmp_path, snapshot_cli, snapshot_html):
-    app = ctx.openapi.make_flask_app(
-        {
-            "/protected": {
-                "get": {
-                    "operationId": "getProtected",
-                    "security": [{"OAuth2": []}],
-                    "parameters": [ctx.openapi.parameter("query", "key", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
-                }
-            }
-        },
-        components={
-            "securitySchemes": {
-                "OAuth2": OAUTH2_SCHEME,
-            }
-        },
+    app = _protected_app(
+        ctx, "OAuth2", OAUTH2_SCHEME, parameters=[ctx.openapi.parameter("query", "key", {"type": "string"})]
     )
     state = _register_single_use_token(app)
     report_dir = tmp_path / "report"
@@ -1355,18 +1342,8 @@ def test_breaker_bounds_login_attempts(ctx, cli, app_runner):
 
 # A test changed the login password: re-login after an unrelated 401 fails, while the issued token still works.
 def test_failed_reactive_refresh_keeps_last_token(ctx, cli, app_runner):
-    app = ctx.openapi.make_flask_app(
-        {
-            "/protected": {
-                "get": {
-                    "operationId": "getProtected",
-                    "security": [{"OAuth2": []}],
-                    "parameters": [ctx.openapi.parameter("query", "key", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
-                }
-            }
-        },
-        components={"securitySchemes": {"OAuth2": OAUTH2_SCHEME}},
+    app = _protected_app(
+        ctx, "OAuth2", OAUTH2_SCHEME, parameters=[ctx.openapi.parameter("query", "key", {"type": "string"})]
     )
     logins = itertools.count()
     sent = []
@@ -1444,22 +1421,8 @@ def test_401_after_successful_relogin_is_not_invalidated_credentials(ctx, cli, a
 
 # A dead login endpoint is hit a bounded number of times across the whole run, not once per generated case.
 def test_dead_login_endpoint_does_not_storm(ctx, cli, app_runner):
-    app = ctx.openapi.make_flask_app(
-        {
-            "/protected": {
-                "get": {
-                    "operationId": "getProtected",
-                    "security": [{"OAuth2": []}],
-                    "parameters": [ctx.openapi.parameter("query", "key", {"type": "string"})],
-                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
-                }
-            }
-        },
-        components={
-            "securitySchemes": {
-                "OAuth2": OAUTH2_SCHEME,
-            }
-        },
+    app = _protected_app(
+        ctx, "OAuth2", OAUTH2_SCHEME, parameters=[ctx.openapi.parameter("query", "key", {"type": "string"})]
     )
     hits = {"auth": 0}
 

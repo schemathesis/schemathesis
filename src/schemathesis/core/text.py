@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import difflib
 import re
+from collections.abc import Iterable
 from functools import lru_cache
 
 # Characters XML 1.0 forbids even as character references, except surrogates, which no text encoding can hold.
@@ -25,3 +27,9 @@ def to_snake_case(text: str) -> str:
             result.append("_")
         result.append(char.lower())
     return "".join(result)
+
+
+def find_closest_match(value: str, candidates: Iterable[str]) -> str | None:
+    """The candidate a misspelled value most likely refers to."""
+    matches = difflib.get_close_matches(value, list(candidates), n=1)
+    return matches[0] if matches else None

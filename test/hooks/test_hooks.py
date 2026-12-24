@@ -445,13 +445,16 @@ def test_register_wrong_scope(ctx):
             pass
 
 
+@pytest.mark.parametrize(
+    "get_registry", [lambda _: schemathesis, lambda schema: schema.hooks], ids=["global", "schema-level"]
+)
 @pytest.mark.hypothesis_nested
-def test_after_validate_hook(ctx):
+def test_after_validate_hook(ctx, get_registry):
     api = ctx.openapi.apps.success_and_failure()
     api_schema = schemathesis.openapi.from_url(api.schema_url)
     results = []
 
-    @schemathesis.hook
+    @get_registry(api_schema).hook
     def after_validate(context, case, response, check_results):
         results.extend(check_results)
 
@@ -581,31 +584,6 @@ def test_after_call_fires_for_schema_level_hook(ctx):
         case.call()
 
     assert len(calls) == 1
-
-
-@pytest.mark.hypothesis_nested
-def test_after_validate_fires_for_schema_level_hook(ctx):
-    api = ctx.openapi.apps.success_and_failure()
-    api_schema = schemathesis.openapi.from_url(api.schema_url)
-    results = []
-
-    @api_schema.hooks.hook
-    def after_validate(context, case, response, check_results):
-        results.extend(check_results)
-
-    @run_given(case=api_schema["/api/success"]["GET"].as_strategy(), max_examples=1)
-    def test_success(case):
-        case.call_and_validate(checks=[schemathesis.checks.not_a_server_error])
-
-    @run_given(case=api_schema["/api/failure"]["GET"].as_strategy(), max_examples=1)
-    def test_failure(case):
-        with pytest.raises(FailureGroup):
-            case.call_and_validate(checks=[schemathesis.checks.not_a_server_error])
-
-    assert [(r.name, r.status) for r in results] == [
-        ("not_a_server_error", Status.SUCCESS),
-        ("not_a_server_error", Status.FAILURE),
-    ]
 
 
 def test_after_validate_reports_success_when_filter_failure_drops_every_failure(ctx, response_factory):
