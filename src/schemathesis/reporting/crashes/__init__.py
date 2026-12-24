@@ -28,7 +28,7 @@ from schemathesis.reporting.crashes.encoding import decode_case_body, encode_cas
 
 if TYPE_CHECKING:
     from schemathesis.config import SanitizationConfig
-    from schemathesis.engine.recorder import RecordedScenario
+    from schemathesis.engine.recorder import CheckNode, RecordedScenario
 
 
 CRASH_FORMAT_VERSION = 1
@@ -53,6 +53,10 @@ def _query_to_dict(query: object, sent_url: str) -> dict[str, Any]:
     for name, value in pairs:
         output.setdefault(name, []).extend(value if isinstance(value, (list, tuple)) else [value])
     return {name: values[0] if len(values) == 1 else values for name, values in output.items()}
+
+
+def _crash_filename(operation: str, check_name: str, fingerprint: str) -> str:
+    return f"{_slug(operation)}_{check_name}_{fingerprint}.json"
 
 
 def _failure_fingerprint(failure: Failure) -> str:
@@ -224,7 +228,7 @@ class CrashFile:
     def filename(self) -> str:
         terminal = self.sequence[-1]
         check_name = terminal.checks[0].name if terminal.checks else "unknown"
-        return f"{_slug(self.operation)}_{check_name}_{self.fingerprint}.json"
+        return _crash_filename(self.operation, check_name, self.fingerprint)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -289,6 +293,19 @@ class CrashWriter:
         aliases = [case_id for case_id in previous_case_ids if case_id != crash.case_id][-MAX_CASE_ID_ALIASES:]
         atomic_write_text(path, json.dumps(replace(crash, aliases=aliases).to_dict(), indent=2))
         self._written.add(filename)
+
+    def has_written_all(self, *, recorder: RecordedScenario, failing_case_id: str) -> bool:
+        """Whether this run already wrote a crash for every failure of the case."""
+        operation = recorder.cases[failing_case_id].value.operation.label
+        for check in _reproducible_checks(recorder, failing_case_id):
+            assert check.failure_info is not None
+            failure = check.failure_info.failure
+            # A crash that includes other cases may be filed under one of their operations.
+            if failure.related_case_ids():
+                return False
+            if _crash_filename(operation, check.name, _failure_fingerprint(failure)) not in self._written:
+                return False
+        return True
 
     def remove_by_operation(self, operation: str, *, checks: Set[str]) -> None:
         """Remove crash files of `operation` recorded for any of `checks`."""
@@ -359,6 +376,16 @@ def load_manifest(directory: Path) -> CrashManifest | None:
         return None
 
 
+def _reproducible_checks(recorder: RecordedScenario, case_id: str) -> list[CheckNode]:
+    return [
+        check
+        for check in recorder.checks.get(case_id, [])
+        if check.status == Status.FAILURE
+        and check.failure_info is not None
+        and is_reproducible_failure(check.failure_info.failure)
+    ]
+
+
 def build_crashes_from_recorder(
     *,
     recorder: RecordedScenario,
@@ -366,13 +393,7 @@ def build_crashes_from_recorder(
     sanitization: SanitizationConfig,
 ) -> list[CrashFile]:
     """Build one `CrashFile` per failing check on the terminal case."""
-    failing_checks = [
-        check
-        for check in recorder.checks.get(failing_case_id, [])
-        if check.status == Status.FAILURE
-        and check.failure_info is not None
-        and is_reproducible_failure(check.failure_info.failure)
-    ]
+    failing_checks = _reproducible_checks(recorder, failing_case_id)
     if not failing_checks:
         return []
 

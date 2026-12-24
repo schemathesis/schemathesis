@@ -4,7 +4,7 @@ import base64
 import itertools
 import time
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
@@ -198,15 +198,15 @@ class ScenarioRecorder:
         *,
         name: str,
         case_id: str,
-        code_sample: str,
         failure: Failure,
+        code_sample: str | None = None,
         steps: list[ReproductionStep] | None = None,
     ) -> None:
         self.checks.setdefault(case_id, []).append(
             CheckNode(
                 name=name,
                 status=Status.FAILURE,
-                failure_info=CheckFailureInfo(code_sample=code_sample, failure=failure, steps=steps or []),
+                failure_info=CheckFailureInfo(failure=failure, _code_sample=code_sample, steps=steps or []),
             )
         )
 
@@ -215,13 +215,7 @@ class ScenarioRecorder:
     ) -> None:
         """Record a failure of a check, reproduced by sending `cases` in order."""
         steps = self.reproduction_steps(cases, failure=failure, verify=verify)
-        self.record_check_failure(
-            name=name,
-            case_id=case_id,
-            code_sample="\n".join(step.curl for step in steps),
-            failure=failure,
-            steps=steps,
-        )
+        self.record_check_failure(name=name, case_id=case_id, failure=failure, steps=steps)
 
     def record_check_results(self, case: Case, response: Response, results: list[CheckResult]) -> None:
         for result in results:
@@ -410,7 +404,8 @@ class ReproductionStep:
     method: str
     # Path with parameters filled in.
     path: str
-    curl: str
+    # Built on first read: most failures repeat one that is already reported, so their commands are never shown.
+    _curl: str | Callable[[], str]
     # Identity and its role in the failure, e.g. `alice (owner)`, when the request's identity matters.
     sender: str | None = None
 
@@ -424,28 +419,46 @@ class ReproductionStep:
         roles: Mapping[str, str],
         label: str | None = None,
     ) -> ReproductionStep:
-        curl = labeled_command(case.as_reproduction_command(headers=headers, verify=verify), label)
         # Requests sent as different identities look alike once credentials are masked.
         role = roles.get(case.auth_identity) if case.auth_identity is not None else None
         sender = f"{case.auth_identity} ({role})" if role is not None else None
-        if sender is not None:
-            curl = f"# as {sender}\n{curl}"
+
+        def render() -> str:
+            curl = labeled_command(case.as_reproduction_command(headers=headers, verify=verify), label)
+            return f"# as {sender}\n{curl}" if sender is not None else curl
+
         return cls(
             case_id=case.id,
             operation=case.operation.label,
             method=case.method,
             path=case.formatted_path,
-            curl=curl,
+            _curl=render,
             sender=sender,
         )
+
+    @property
+    def curl(self) -> str:
+        """Command that sends this request."""
+        curl = self._curl
+        if not isinstance(curl, str):
+            curl = self._curl = curl()
+        return curl
 
 
 @dataclass(slots=True)
 class CheckFailureInfo:
-    code_sample: str
     failure: Failure
+    # Commands that reproduce the failure, when they are known without the steps.
+    _code_sample: str | None = None
     # Requests the failure needs, oldest first; empty when only the code sample is known.
     steps: list[ReproductionStep] = field(default_factory=list)
+
+    @property
+    def code_sample(self) -> str:
+        """Commands that reproduce the failure."""
+        if self._code_sample is not None:
+            return self._code_sample
+        return "\n".join(step.curl for step in self.steps)
 
 
 def serialize_payload(payload: bytes) -> str:
