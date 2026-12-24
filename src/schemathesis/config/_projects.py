@@ -203,6 +203,11 @@ class ProjectConfig(DiffBase):
                 merged.base_url = config.base_url
                 merged.origin = config.origin
                 break
+        # A certificate set without a key bundles its own, so keys from lower-priority configs do not belong to it
+        for config in configs:
+            if config.request_cert is not None or config.request_cert_key is not None:
+                merged.request_cert_key = config.request_cert_key
+                break
         return merged
 
     @classmethod
