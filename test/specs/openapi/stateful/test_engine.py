@@ -343,6 +343,8 @@ _STATE_MACHINE_SETTINGS = hypothesis.settings(
     max_examples=60,
     stateful_step_count=10,
     deadline=None,
+    # Explaining a found failure replays it hundreds of times.
+    phases=[phase for phase in hypothesis.Phase if phase != hypothesis.Phase.explain],
     suppress_health_check=list(hypothesis.HealthCheck),
 )
 
