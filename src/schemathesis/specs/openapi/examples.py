@@ -741,70 +741,47 @@ def extract_from_schemas(
     operation: OpenApiOperation,
 ) -> Generator[Example, None, None]:
     """Extract examples from parameters' schema definitions."""
-    merge_ref_siblings = operation.schema.adapter.ref_siblings
     for parameter in operation.iter_parameters():
-        schema = parameter.validation_schema
-        if isinstance(schema, bool):
-            continue
-        # A value built from deeper examples goes on the wire as the whole parameter, so its schema checks it.
-        parameter_validator: jsonschema_rs.Validator | None = _make_example_validator(schema, snap_float32=False)
-        resolver = make_root_resolver(schema)
-        bundle_storage = schema.get(BUNDLE_STORAGE_KEY)
-        for example_keyword, examples_container_keyword in (("example", "examples"), ("x-example", "x-examples")):
-            if not _mentions_any_key(schema, (example_keyword, examples_container_keyword)):
-                continue
-            walk = ExampleWalk(
-                operation=operation,
-                example_keyword=example_keyword,
-                examples_container_keyword=examples_container_keyword,
-                bundle_storage=bundle_storage,
-                merge_ref_siblings=merge_ref_siblings,
-            )
-            for value in extract_from_schema(
-                walk,
-                schema=schema,
-                resolver=resolver,
-                reference_path=(),
-            ):
-                if example_is_valid(value, parameter_validator):
-                    yield ParameterExample(
-                        container=parameter.location.container_name, name=parameter.name, value=value
-                    )
+        for value in _iter_accepted_examples(operation, parameter.validation_schema):
+            yield ParameterExample(container=parameter.location.container_name, name=parameter.name, value=value)
     yield from _extract_body_examples_from_schemas(operation, defaults_as_examples=False)
 
 
 def _extract_body_examples_from_schemas(
     operation: OpenApiOperation, *, defaults_as_examples: bool
 ) -> Generator[BodyExample, None, None]:
-    merge_ref_siblings = operation.schema.adapter.ref_siblings
     for alternative in operation.body:
         body = cast(OpenApiBody, alternative)
-        schema = body.validation_schema
-        if isinstance(schema, bool):
+        for value in _iter_accepted_examples(
+            operation, body.validation_schema, defaults_as_examples=defaults_as_examples
+        ):
+            yield BodyExample(value=value, media_type=body.media_type)
+
+
+def _iter_accepted_examples(
+    operation: OpenApiOperation, schema: JsonSchema, *, defaults_as_examples: bool = False
+) -> Generator[Any, None, None]:
+    """Examples declared in the schema, or built from its nested ones, that the schema accepts."""
+    if isinstance(schema, bool):
+        return
+    # A value built from deeper examples goes on the wire as a whole, so the whole schema checks it.
+    validator = _make_example_validator(schema, snap_float32=False)
+    resolver = make_root_resolver(schema)
+    for example_keyword, examples_container_keyword in (("example", "examples"), ("x-example", "x-examples")):
+        keys = (example_keyword, examples_container_keyword, *(("default",) if defaults_as_examples else ()))
+        if not _mentions_any_key(schema, keys):
             continue
-        body_validator: jsonschema_rs.Validator | None = _make_example_validator(schema, snap_float32=False)
-        resolver = make_root_resolver(schema)
-        bundle_storage = schema.get(BUNDLE_STORAGE_KEY)
-        for example_keyword, examples_container_keyword in (("example", "examples"), ("x-example", "x-examples")):
-            keys = (example_keyword, examples_container_keyword, *(("default",) if defaults_as_examples else ()))
-            if not _mentions_any_key(schema, keys):
-                continue
-            walk = ExampleWalk(
-                operation=operation,
-                example_keyword=example_keyword,
-                examples_container_keyword=examples_container_keyword,
-                bundle_storage=bundle_storage,
-                merge_ref_siblings=merge_ref_siblings,
-                defaults_as_examples=defaults_as_examples,
-            )
-            for value in extract_from_schema(
-                walk,
-                schema=schema,
-                resolver=resolver,
-                reference_path=(),
-            ):
-                if example_is_valid(value, body_validator):
-                    yield BodyExample(value=value, media_type=body.media_type)
+        walk = ExampleWalk(
+            operation=operation,
+            example_keyword=example_keyword,
+            examples_container_keyword=examples_container_keyword,
+            bundle_storage=schema.get(BUNDLE_STORAGE_KEY),
+            merge_ref_siblings=operation.schema.adapter.ref_siblings,
+            defaults_as_examples=defaults_as_examples,
+        )
+        for value in extract_from_schema(walk, schema=schema, resolver=resolver, reference_path=()):
+            if example_is_valid(value, validator):
+                yield value
 
 
 def _mentions_any_key(schema: dict[str, Any], keys: tuple[str, ...]) -> bool:

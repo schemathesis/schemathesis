@@ -38,6 +38,38 @@ from schemathesis.specs.openapi.semantic_pool import (
 from test.utils import run_given
 
 
+def _index_with(value, **overrides):
+    # An email value harvested from `GET /producer`, unless overridden.
+    index = SemanticValueIndex()
+    index.add(
+        **{
+            "type_token": "string",
+            "format_token": "email",
+            "pattern_hash": None,
+            "normalized_name": "email",
+            "source_operation": "GET /producer",
+            **overrides,
+        },
+        value=value,
+    )
+    return index
+
+
+def _descriptor(**overrides):
+    # A string field named `email`, unless overridden.
+    return LeafDescriptor(
+        **{
+            "path": ("email",),
+            "type": "string",
+            "format": "email",
+            "pattern_hash": None,
+            "normalized_name": "email",
+            "schema": {"type": "string", "format": "email"},
+            **overrides,
+        }
+    )
+
+
 def test_pattern_hash_is_stable_for_equal_inputs():
     assert pattern_hash("^foo$") == pattern_hash("^foo$")
 
@@ -95,14 +127,8 @@ def test_bounded_values_preserves_first_source_operation():
     ids=["format-bucket", "pattern-bucket", "name-bucket"],
 )
 def test_index_routes_to_expected_bucket(format_token, pattern_hash_value, normalized_name, expected_key):
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token=format_token,
-        pattern_hash=pattern_hash_value,
-        normalized_name=normalized_name,
-        value="value",
-        source_operation="GET /producer",
+    index = _index_with(
+        "value", format_token=format_token, pattern_hash=pattern_hash_value, normalized_name=normalized_name
     )
     bucket_name, key = expected_key
     buckets = {"by_format": index.by_format, "by_pattern": index.by_pattern, "by_name": index.by_name}
@@ -113,15 +139,7 @@ def test_index_routes_to_expected_bucket(format_token, pattern_hash_value, norma
 
 
 def test_lookup_priority_format_beats_name():
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token="email",
-        pattern_hash=None,
-        normalized_name="email",
-        value="a@b.com",
-        source_operation="GET /users",
-    )
+    index = _index_with("a@b.com", source_operation="GET /users")
     index.add(
         type_token="string",
         format_token=None,
@@ -136,15 +154,7 @@ def test_lookup_priority_format_beats_name():
 
 
 def test_lookup_falls_back_to_pattern_when_format_empty():
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token=None,
-        pattern_hash="hash",
-        normalized_name=None,
-        value="v1",
-        source_operation="GET /producer",
-    )
+    index = _index_with("v1", format_token=None, pattern_hash="hash", normalized_name=None)
     assert index.lookup(type_token="string", format_token="email", pattern_hash="hash", normalized_name=None) == (
         SemanticCandidate("v1", "GET /producer"),
     )
@@ -156,15 +166,7 @@ def test_lookup_returns_empty_tuple_when_no_match():
 
 
 def test_index_add_tags_value_with_source_operation():
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token="email",
-        pattern_hash=None,
-        normalized_name="email",
-        value="alice@example.com",
-        source_operation="POST /api/users",
-    )
+    index = _index_with("alice@example.com", source_operation="POST /api/users")
     assert index.lookup(type_token="string", format_token="email", pattern_hash=None, normalized_name="email") == (
         SemanticCandidate("alice@example.com", "POST /api/users"),
     )
@@ -416,16 +418,7 @@ def test_consumer_walker_records_path_for_nested_property():
             }
         },
     }
-    assert iter_consumer_leaves(schema) == [
-        LeafDescriptor(
-            path=("user", "email"),
-            type="string",
-            format="email",
-            pattern_hash=None,
-            normalized_name="email",
-            schema={"type": "string", "format": "email"},
-        )
-    ]
+    assert iter_consumer_leaves(schema) == [_descriptor(path=("user", "email"))]
 
 
 def test_consumer_walker_includes_uuid_descriptors():
@@ -986,23 +979,8 @@ def test_planted_bugs_surface_via_semantic_pools(ctx, cli, snapshot_cli):
 def test_overlay_skips_candidate_violating_consumer_constraint():
     # Consumer's `maxLength` is not encoded in the index keys; the validity gate must reject the substitution.
     too_long = "a" * 60 + "@example.com"
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token="email",
-        pattern_hash=None,
-        normalized_name="email",
-        value=too_long,
-        source_operation="GET /producer",
-    )
-    descriptor = LeafDescriptor(
-        path=("recipient_email",),
-        type="string",
-        format="email",
-        pattern_hash=None,
-        normalized_name="email",
-        schema={"type": "string", "format": "email", "maxLength": 30},
-    )
+    index = _index_with(too_long)
+    descriptor = _descriptor(path=("recipient_email",), schema={"type": "string", "format": "email", "maxLength": 30})
     inner = st.fixed_dictionaries({"recipient_email": st.just("ok@example.com")})
     overlay = build_semantic_overlay(inner, [descriptor], index, jsonschema_rs.Draft202012Validator)
 
@@ -1091,15 +1069,7 @@ def test_consumer_walker_descends_into_property_only_object():
 
 
 def test_lookup_blocks_name_fallback_for_excluded_format():
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token=None,
-        pattern_hash=None,
-        normalized_name="id",
-        value="550e8400-e29b-41d4-a716-446655440000",
-        source_operation="GET /producer",
-    )
+    index = _index_with("550e8400-e29b-41d4-a716-446655440000", format_token=None, normalized_name="id")
     assert index.lookup(type_token="string", format_token="uuid", pattern_hash=None, normalized_name="id") == ()
 
 
@@ -1191,23 +1161,8 @@ def test_overlay_validates_against_container_when_substitution_violates_parent_c
         "required": ["email"],
         "not": {"properties": {"email": {"const": blocked}}, "required": ["email"]},
     }
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token="email",
-        pattern_hash=None,
-        normalized_name="email",
-        value=blocked,
-        source_operation="GET /producer",
-    )
-    descriptor = LeafDescriptor(
-        path=("email",),
-        type="string",
-        format="email",
-        pattern_hash=None,
-        normalized_name="email",
-        schema={"type": "string", "format": "email"},
-    )
+    index = _index_with(blocked)
+    descriptor = _descriptor()
     inner = st.fixed_dictionaries({"email": st.just("ok@example.com")})
     overlay = build_semantic_overlay(
         inner, [descriptor], index, jsonschema_rs.Draft202012Validator, container_schema=container_schema
@@ -1265,23 +1220,8 @@ def test_record_response_swallows_schema_resolution_failures(ctx, case_factory, 
 
 def test_overlay_does_not_mutate_shared_example_dict():
     shared = {"email": "ok@example.com"}
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token="email",
-        pattern_hash=None,
-        normalized_name="email",
-        value="harvested@example.com",
-        source_operation="GET /producer",
-    )
-    descriptor = LeafDescriptor(
-        path=("email",),
-        type="string",
-        format="email",
-        pattern_hash=None,
-        normalized_name="email",
-        schema={"type": "string", "format": "email"},
-    )
+    index = _index_with("harvested@example.com")
+    descriptor = _descriptor()
     inner = st.just(shared)
     overlay = build_semantic_overlay(inner, [descriptor], index, jsonschema_rs.Draft202012Validator)
 
@@ -1489,23 +1429,8 @@ def test_strategy_caching_disabled_for_captured_variant_consumer(ctx):
 
 
 def _email_provenance_setup():
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token="email",
-        pattern_hash=None,
-        normalized_name="email",
-        value="harvested@example.com",
-        source_operation="GET /producer",
-    )
-    descriptor = LeafDescriptor(
-        path=("email",),
-        type="string",
-        format="email",
-        pattern_hash=None,
-        normalized_name="email",
-        schema={"type": "string", "format": "email"},
-    )
+    index = _index_with("harvested@example.com")
+    descriptor = _descriptor()
     container_schema = {
         "type": "object",
         "properties": {"email": {"type": "string", "format": "email"}},
@@ -1576,16 +1501,7 @@ def test_overlay_keeps_some_bodies_free_of_response_values():
             value=f"seen-{name}",
             source_operation="GET /producer",
         )
-        descriptors.append(
-            LeafDescriptor(
-                path=(name,),
-                type="string",
-                format=None,
-                pattern_hash=None,
-                normalized_name=name,
-                schema={"type": "string"},
-            )
-        )
+        descriptors.append(_descriptor(path=(name,), format=None, normalized_name=name, schema={"type": "string"}))
     overlay = build_semantic_overlay(
         st.fixed_dictionaries({name: st.just("") for name in fields}),
         descriptors,
@@ -1600,15 +1516,7 @@ def test_overlay_keeps_some_bodies_free_of_response_values():
 
 
 def test_add_is_noop_when_no_key_is_provided():
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token=None,
-        pattern_hash=None,
-        normalized_name=None,
-        value="orphan",
-        source_operation="GET /producer",
-    )
+    index = _index_with("orphan", format_token=None, normalized_name=None)
     assert not index.by_format
     assert not index.by_pattern
     assert not index.by_name
@@ -1620,15 +1528,7 @@ def test_lookup_returns_empty_when_all_keys_are_none():
 
 
 def test_lookup_falls_through_pattern_to_name_when_pattern_bucket_is_absent():
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token=None,
-        pattern_hash=None,
-        normalized_name="city",
-        value="Berlin",
-        source_operation="GET /producer",
-    )
+    index = _index_with("Berlin", format_token=None, normalized_name="city")
     assert index.lookup(type_token="string", format_token=None, pattern_hash="missing", normalized_name="city") == (
         SemanticCandidate("Berlin", "GET /producer"),
     )
@@ -1636,15 +1536,7 @@ def test_lookup_falls_through_pattern_to_name_when_pattern_bucket_is_absent():
 
 def test_record_draw_uses_pattern_bucket_when_only_pattern_is_provided():
     phone_hash = pattern_hash("^\\+\\d+$")
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token=None,
-        pattern_hash=phone_hash,
-        normalized_name=None,
-        value="+12025551234",
-        source_operation="GET /producer",
-    )
+    index = _index_with("+12025551234", format_token=None, pattern_hash=phone_hash, normalized_name=None)
     index.record_draw(
         type_token="string", format_token=None, pattern_hash=phone_hash, normalized_name=None, value="+12025551234"
     )
@@ -1654,15 +1546,7 @@ def test_record_draw_uses_pattern_bucket_when_only_pattern_is_provided():
 
 
 def test_record_draw_uses_name_bucket_when_only_name_is_provided():
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token=None,
-        pattern_hash=None,
-        normalized_name="city",
-        value="Berlin",
-        source_operation="GET /producer",
-    )
+    index = _index_with("Berlin", format_token=None, normalized_name="city")
     index.record_draw(type_token="string", format_token=None, pattern_hash=None, normalized_name="city", value="Berlin")
     assert index.lookup(type_token="string", format_token=None, pattern_hash=None, normalized_name="city") == (
         SemanticCandidate("Berlin", "GET /producer"),
@@ -1817,15 +1701,7 @@ def test_schemaless_walker_skips_nameless_scalar_body():
 
 
 def test_name_only_lookup_without_name_returns_nothing():
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token=None,
-        pattern_hash=None,
-        normalized_name="city",
-        value="Berlin",
-        source_operation="GET /producer",
-    )
+    index = _index_with("Berlin", format_token=None, normalized_name="city")
     assert (
         index.lookup(type_token="string", format_token=None, pattern_hash=None, normalized_name=None, name_only=True)
         == ()
@@ -1885,23 +1761,8 @@ def test_consumer_walker_returns_empty_for_top_level_primitive_schema():
 
 
 def test_overlay_returns_base_unchanged_when_inner_yields_non_dict():
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token="email",
-        pattern_hash=None,
-        normalized_name="email",
-        value="x@y.com",
-        source_operation="GET /producer",
-    )
-    descriptor = LeafDescriptor(
-        path=("email",),
-        type="string",
-        format="email",
-        pattern_hash=None,
-        normalized_name="email",
-        schema={"type": "string", "format": "email"},
-    )
+    index = _index_with("x@y.com")
+    descriptor = _descriptor()
     overlay = build_semantic_overlay(st.just("plain string"), [descriptor], index, jsonschema_rs.Draft202012Validator)
 
     drawn: list[object] = []
@@ -1911,25 +1772,8 @@ def test_overlay_returns_base_unchanged_when_inner_yields_non_dict():
 
 
 def test_overlay_skips_substitution_when_descriptor_path_is_absent_from_body():
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token="email",
-        pattern_hash=None,
-        normalized_name="email",
-        value="x@y.com",
-        source_operation="GET /producer",
-    )
-    descriptors = [
-        LeafDescriptor(
-            path=("missing_email",),
-            type="string",
-            format="email",
-            pattern_hash=None,
-            normalized_name="email",
-            schema={"type": "string", "format": "email"},
-        )
-    ]
+    index = _index_with("x@y.com")
+    descriptors = [_descriptor(path=("missing_email",))]
     overlay = build_semantic_overlay(
         st.just({"present_email": "seed@seed.io"}),
         descriptors,
@@ -1945,23 +1789,8 @@ def test_overlay_skips_substitution_when_descriptor_path_is_absent_from_body():
 
 
 def test_overlay_unwraps_inner_generated_value_and_appends_semantic_draws():
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token="email",
-        pattern_hash=None,
-        normalized_name="email",
-        value="harvested@example.com",
-        source_operation="GET /producer",
-    )
-    descriptor = LeafDescriptor(
-        path=("email",),
-        type="string",
-        format="email",
-        pattern_hash=None,
-        normalized_name="email",
-        schema={"type": "string", "format": "email"},
-    )
+    index = _index_with("harvested@example.com")
+    descriptor = _descriptor()
     inner_value = GeneratedValue(value={"email": "seed@seed.io"}, meta=None, pool_draws=(), semantic_draws=())
     overlay = build_semantic_overlay(st.just(inner_value), [descriptor], index, jsonschema_rs.Draft202012Validator)
 
@@ -1985,22 +1814,8 @@ def test_overlay_records_multiple_substitutions_in_a_single_draw():
             source_operation="GET /producer",
         )
     descriptors = [
-        LeafDescriptor(
-            path=("email",),
-            type="string",
-            format="email",
-            pattern_hash=None,
-            normalized_name="email",
-            schema={"type": "string", "format": "email"},
-        ),
-        LeafDescriptor(
-            path=("contact",),
-            type="string",
-            format="email",
-            pattern_hash=None,
-            normalized_name="contact",
-            schema={"type": "string", "format": "email"},
-        ),
+        _descriptor(),
+        _descriptor(path=("contact",), normalized_name="contact"),
     ]
     inner = st.just({"email": "seed@seed.io", "contact": "seed@seed.io"})
     overlay = build_semantic_overlay(inner, descriptors, index, jsonschema_rs.Draft202012Validator)
@@ -2058,18 +1873,9 @@ def test_set_at_path_writes_value_when_full_path_exists():
 
 def test_overlay_continues_when_descriptor_schema_breaks_validator_construction():
     # A malformed regex must not stop substitution; the leaf gate is skipped for that descriptor.
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token=None,
-        pattern_hash="hash-1",
-        normalized_name="phone",
-        value="+12025551234",
-        source_operation="GET /producer",
-    )
-    descriptor = LeafDescriptor(
+    index = _index_with("+12025551234", format_token=None, pattern_hash="hash-1", normalized_name="phone")
+    descriptor = _descriptor(
         path=("phone",),
-        type="string",
         format=None,
         pattern_hash="hash-1",
         normalized_name="phone",
@@ -2088,23 +1894,8 @@ def test_overlay_continues_when_descriptor_schema_breaks_validator_construction(
 
 
 def test_overlay_continues_when_container_validator_construction_fails():
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token="email",
-        pattern_hash=None,
-        normalized_name="email",
-        value="x@y.com",
-        source_operation="GET /producer",
-    )
-    descriptor = LeafDescriptor(
-        path=("email",),
-        type="string",
-        format="email",
-        pattern_hash=None,
-        normalized_name="email",
-        schema={"type": "string", "format": "email"},
-    )
+    index = _index_with("x@y.com")
+    descriptor = _descriptor()
     container_schema = {"type": "object", "properties": {"email": {"type": "string", "pattern": "["}}}
     overlay = build_semantic_overlay(
         st.just({"email": "seed@seed.io"}),
@@ -2137,15 +1928,7 @@ def test_semantic_overlay_drops_overwritten_constant_provenance():
         generation_config=GenerationConfig(),
         probability=1.0,
     )
-    index = SemanticValueIndex()
-    index.add(
-        type_token="string",
-        format_token=None,
-        pattern_hash=None,
-        normalized_name="code",
-        value="SEMANTIC_VAL_5678",
-        source_operation="GET /producer",
-    )
+    index = _index_with("SEMANTIC_VAL_5678", format_token=None, normalized_name="code")
     descriptor = LeafDescriptor(
         path=("code",), type="string", format=None, pattern_hash=None, normalized_name="code", schema={"type": "string"}
     )

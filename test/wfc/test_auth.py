@@ -39,6 +39,14 @@ def _write(tmp_path, doc, *, name="auth.json"):
     return str(path)
 
 
+def _login_document(login):
+    return {"auth": [{"name": "u", "loginEndpointAuth": login}]}
+
+
+def _write_login(tmp_path, login):
+    return _write(tmp_path, _login_document(login))
+
+
 def _token(**overrides):
     return {
         "extractFrom": "body",
@@ -115,7 +123,7 @@ def test_wfc_fixed_headers_reach_requests(cli, ctx, tmp_path):
 
 def test_wfc_body_token_reaches_requests(cli, ctx, tmp_path):
     api = ctx.openapi.apps.wfc_login()
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": _login(token=_token())}]})
+    auth = _write_login(tmp_path, _login(token=_token()))
 
     assert _run_wfc(cli, api, auth).exit_code == 0
     assert all(_header(c, "Authorization") == f"Bearer {WFC_TOKEN}" for c in _protected_calls(api))
@@ -124,7 +132,7 @@ def test_wfc_body_token_reaches_requests(cli, ctx, tmp_path):
 def test_wfc_header_token_reaches_requests(cli, ctx, tmp_path):
     api = ctx.openapi.apps.wfc_login()
     token = _token(extractFrom="header", extractSelector="X-Auth-Token")
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": _login(token=token)}]})
+    auth = _write_login(tmp_path, _login(token=token))
 
     assert _run_wfc(cli, api, auth).exit_code == 0
     assert all(_header(c, "Authorization") == f"Bearer {WFC_TOKEN}" for c in _protected_calls(api))
@@ -133,7 +141,7 @@ def test_wfc_header_token_reaches_requests(cli, ctx, tmp_path):
 def test_wfc_query_token_reaches_requests(cli, ctx, tmp_path):
     api = ctx.openapi.apps.wfc_login()
     token = _token(sendIn="query", sendName="token", sendTemplate="{token}")
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": _login(token=token)}]})
+    auth = _write_login(tmp_path, _login(token=token))
 
     assert _run_wfc(cli, api, auth).exit_code == 0
     assert all(c.query.get("token") == WFC_TOKEN for c in _protected_calls(api))
@@ -142,7 +150,7 @@ def test_wfc_query_token_reaches_requests(cli, ctx, tmp_path):
 def test_wfc_number_token_coerced(cli, ctx, tmp_path):
     api = ctx.openapi.apps.wfc_login()
     token = _token(extractSelector="/number_token", sendName="X-Token", sendTemplate="{token}")
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": _login(token=token)}]})
+    auth = _write_login(tmp_path, _login(token=token))
 
     assert _run_wfc(cli, api, auth).exit_code == 0
     assert all(_header(c, "X-Token") == "42" for c in _protected_calls(api))
@@ -151,7 +159,7 @@ def test_wfc_number_token_coerced(cli, ctx, tmp_path):
 def test_wfc_login_without_token_falls_back_to_cookies(cli, ctx, tmp_path):
     # WFC requires neither `token` nor `expectCookies`; a header-based login returning a session is valid.
     api = ctx.openapi.apps.wfc_login()
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": _login()}]})
+    auth = _write_login(tmp_path, _login())
 
     assert _run_wfc(cli, api, auth).exit_code == 0
     assert all(f"session={WFC_SESSION}" in (_header(c, "Cookie") or "") for c in _protected_calls(api))
@@ -159,7 +167,7 @@ def test_wfc_login_without_token_falls_back_to_cookies(cli, ctx, tmp_path):
 
 def test_wfc_cookie_auth_reaches_requests(cli, ctx, tmp_path):
     api = ctx.openapi.apps.wfc_login()
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": _login(expectCookies=True)}]})
+    auth = _write_login(tmp_path, _login(expectCookies=True))
 
     assert _run_wfc(cli, api, auth).exit_code == 0
     assert all(f"session={WFC_SESSION}" in (_header(c, "Cookie") or "") for c in _protected_calls(api))
@@ -168,7 +176,7 @@ def test_wfc_cookie_auth_reaches_requests(cli, ctx, tmp_path):
 def test_wfc_form_encoded_login(cli, ctx, tmp_path):
     api = ctx.openapi.apps.wfc_login()
     login = _login(token=_token(), contentType="application/x-www-form-urlencoded")
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": login}]})
+    auth = _write_login(tmp_path, login)
 
     assert _run_wfc(cli, api, auth).exit_code == 0
     assert all(_header(c, "Authorization") == f"Bearer {WFC_TOKEN}" for c in _protected_calls(api))
@@ -184,7 +192,7 @@ def test_wfc_payload_raw_login(cli, ctx, tmp_path):
         "payloadRaw": raw,
         "token": _token(),
     }
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": login}]})
+    auth = _write_login(tmp_path, login)
 
     assert _run_wfc(cli, api, auth).exit_code == 0
     assert all(_header(c, "Authorization") == f"Bearer {WFC_TOKEN}" for c in _protected_calls(api))
@@ -199,7 +207,7 @@ def test_wfc_external_endpoint_url(cli, ctx, tmp_path):
         "payloadUserPwd": CREDENTIALS,
         "token": _token(),
     }
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": login}]})
+    auth = _write_login(tmp_path, login)
 
     assert _run_wfc(cli, api, auth).exit_code == 0
     assert all(_header(c, "Authorization") == f"Bearer {WFC_TOKEN}" for c in _protected_calls(api))
@@ -253,7 +261,7 @@ def test_wfc_yaml_document(cli, ctx, tmp_path):
 def test_wfc_body_token_extraction_errors(cli, ctx, tmp_path, selector, match):
     api = ctx.openapi.apps.wfc_login()
     login = _login(token=_token(extractSelector=selector))
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": login}]})
+    auth = _write_login(tmp_path, login)
 
     result = _run_wfc(cli, api, auth, max_examples=1)
     assert result.exit_code != 0
@@ -263,7 +271,7 @@ def test_wfc_body_token_extraction_errors(cli, ctx, tmp_path, selector, match):
 def test_wfc_header_token_missing(cli, ctx, tmp_path):
     api = ctx.openapi.apps.wfc_login()
     login = _login(token=_token(extractFrom="header", extractSelector="X-Absent"))
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": login}]})
+    auth = _write_login(tmp_path, login)
 
     result = _run_wfc(cli, api, auth, max_examples=1)
     assert result.exit_code != 0
@@ -273,7 +281,7 @@ def test_wfc_header_token_missing(cli, ctx, tmp_path):
 def test_wfc_login_custom_headers(cli, ctx, tmp_path):
     api = ctx.openapi.apps.wfc_login()
     login = _login(token=_token(), headers=[{"name": "X-Login", "value": "on"}])
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": login}]})
+    auth = _write_login(tmp_path, login)
 
     assert _run_wfc(cli, api, auth).exit_code == 0
     assert all(_header(c, "Authorization") == f"Bearer {WFC_TOKEN}" for c in _protected_calls(api))
@@ -281,7 +289,7 @@ def test_wfc_login_custom_headers(cli, ctx, tmp_path):
 
 def test_wfc_login_non_2xx(cli, ctx, tmp_path):
     api = ctx.openapi.serve(wfc_apps.wfc_login_failing())
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": _login(token=_token())}]})
+    auth = _write_login(tmp_path, _login(token=_token()))
 
     result = _run_wfc(cli, api, auth, max_examples=1)
     assert result.exit_code != 0
@@ -290,7 +298,7 @@ def test_wfc_login_non_2xx(cli, ctx, tmp_path):
 
 def test_wfc_login_waits_for_auth_server_to_start(cli, ctx, tmp_path):
     api = ctx.openapi.serve(wfc_apps.wfc_login_starting_up())
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": _login(token=_token())}]})
+    auth = _write_login(tmp_path, _login(token=_token()))
 
     assert _run_wfc(cli, api, auth).exit_code == 0
     assert all(_header(c, "Authorization") == f"Bearer {WFC_TOKEN}" for c in _protected_calls(api))
@@ -298,7 +306,7 @@ def test_wfc_login_waits_for_auth_server_to_start(cli, ctx, tmp_path):
 
 def test_wfc_login_body_not_json(cli, ctx, tmp_path):
     api = ctx.openapi.apps.wfc_login_plain()
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": _login(token=_token())}]})
+    auth = _write_login(tmp_path, _login(token=_token()))
 
     result = _run_wfc(cli, api, auth, max_examples=1)
     assert result.exit_code != 0
@@ -307,7 +315,7 @@ def test_wfc_login_body_not_json(cli, ctx, tmp_path):
 
 def test_wfc_login_expects_cookies_but_none_returned(cli, ctx, tmp_path):
     api = ctx.openapi.apps.wfc_login_plain()
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": _login(expectCookies=True)}]})
+    auth = _write_login(tmp_path, _login(expectCookies=True))
 
     result = _run_wfc(cli, api, auth, max_examples=1)
     assert result.exit_code != 0
@@ -317,7 +325,7 @@ def test_wfc_login_expects_cookies_but_none_returned(cli, ctx, tmp_path):
 def test_wfc_unsupported_content_type(cli, ctx, tmp_path):
     api = ctx.openapi.apps.wfc_login()
     login = _login(token=_token(), contentType="application/xml")
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": login}]})
+    auth = _write_login(tmp_path, login)
 
     result = _run_wfc(cli, api, auth, max_examples=1)
     assert result.exit_code != 0
@@ -328,23 +336,28 @@ def test_wfc_login_forwards_client_cert(cli, ctx, tmp_path):
     api = ctx.openapi.apps.wfc_login()
     cert = tmp_path / "client.pem"
     cert.write_text("dummy")
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": _login(token=_token())}]})
+    auth = _write_login(tmp_path, _login(token=_token()))
 
     assert _run_wfc(cli, api, auth, f"--request-cert={cert}").exit_code == 0
     assert all(_header(c, "Authorization") == f"Bearer {WFC_TOKEN}" for c in _protected_calls(api))
 
 
 def _provider_for(login):
-    return wfc_to_auth_provider(load_from_dict({"auth": [{"name": "u", "loginEndpointAuth": login}]})[0])
+    return wfc_to_auth_provider(load_from_dict(_login_document(login))[0])
+
+
+def _logged_in_case(operation, login, *, app=None):
+    provider = _provider_for(login)
+    context = AuthContext(operation=operation, app=app)
+    case = operation.Case()
+    provider.set(case, provider.get(case, context), context)
+    return case
 
 
 def test_wfc_wsgi_login_applies_token():
     app = wfc_apps.wfc_login().server
     operation = schemathesis.openapi.from_wsgi("/openapi.json", app)["/api/protected"]["GET"]
-    provider = _provider_for(_login(token=_token()))
-    context = AuthContext(operation=operation, app=app)
-    case = operation.Case()
-    provider.set(case, provider.get(case, context), context)
+    case = _logged_in_case(operation, _login(token=_token()), app=app)
     assert case.headers["Authorization"] == f"Bearer {WFC_TOKEN}"
 
 
@@ -373,10 +386,7 @@ def test_wfc_asgi_login_applies_token():
         return {"ok": True}
 
     operation = schemathesis.openapi.from_asgi("/openapi.json", app)["/api/protected"]["GET"]
-    provider = _provider_for(_login(token=_token()))
-    context = AuthContext(operation=operation, app=app)
-    case = operation.Case()
-    provider.set(case, provider.get(case, context), context)
+    case = _logged_in_case(operation, _login(token=_token()), app=app)
     assert case.headers["Authorization"] == f"Bearer {WFC_TOKEN}"
 
 
@@ -384,12 +394,9 @@ def test_wfc_http_login_goes_through_configured_proxy(ctx, app_runner):
     schema = ctx.openapi.load_schema({"/api/protected": {"get": {}}})
     schema.config.proxy = app_runner.openapi_url(wfc_apps.wfc_login().server, path="")
     operation = schema["/api/protected"]["GET"]
-    provider = _provider_for(_login(token=_token()))
-    context = AuthContext(operation=operation, app=None)
-    case = operation.Case()
     with refusing_url() as url:
         schema.config.update(base_url=url)
-        provider.set(case, provider.get(case, context), context)
+        case = _logged_in_case(operation, _login(token=_token()))
     assert case.headers["Authorization"] == f"Bearer {WFC_TOKEN}"
 
 
@@ -421,20 +428,14 @@ def _redirect_login_app(ctx) -> Flask:
 def test_wfc_http_login_redirect_yields_cookies(ctx):
     # Form-login servers respond to a successful sign-in with a redirect that sets the session cookie.
     operation = ctx.openapi.load_app_schema(_redirect_login_app(ctx))["/api/protected"]["GET"]
-    provider = _provider_for(_login(expectCookies=True))
-    context = AuthContext(operation=operation, app=None)
-    case = operation.Case()
-    provider.set(case, provider.get(case, context), context)
+    case = _logged_in_case(operation, _login(expectCookies=True))
     assert case.cookies == {"JSESSIONID": WFC_SESSION}
 
 
 def test_wfc_wsgi_login_redirect_yields_cookies(ctx):
     app = _redirect_login_app(ctx)
     operation = schemathesis.openapi.from_wsgi("/openapi.json", app)["/api/protected"]["GET"]
-    provider = _provider_for(_login(expectCookies=True))
-    context = AuthContext(operation=operation, app=app)
-    case = operation.Case()
-    provider.set(case, provider.get(case, context), context)
+    case = _logged_in_case(operation, _login(expectCookies=True), app=app)
     assert case.cookies == {"JSESSIONID": WFC_SESSION}
 
 
@@ -452,10 +453,7 @@ def test_wfc_asgi_login_redirect_yields_cookies():
         return {"ok": True}
 
     operation = schemathesis.openapi.from_asgi("/openapi.json", app)["/api/protected"]["GET"]
-    provider = _provider_for(_login(expectCookies=True))
-    context = AuthContext(operation=operation, app=app)
-    case = operation.Case()
-    provider.set(case, provider.get(case, context), context)
+    case = _logged_in_case(operation, _login(expectCookies=True), app=app)
     assert case.cookies == {"JSESSIONID": WFC_SESSION}
 
 
@@ -478,10 +476,7 @@ def test_wfc_wsgi_cookie_login_reads_set_cookie_like_http(ctx, set_cookie, expec
         return response
 
     operation = schemathesis.openapi.from_wsgi("/openapi.json", app)["/api/protected"]["GET"]
-    provider = _provider_for(_login(expectCookies=True))
-    context = AuthContext(operation=operation, app=app)
-    case = operation.Case()
-    provider.set(case, provider.get(case, context), context)
+    case = _logged_in_case(operation, _login(expectCookies=True), app=app)
     assert case.cookies == expected
 
 
@@ -500,10 +495,7 @@ def test_wfc_login_endpoint_is_resolved_against_the_server_root(ctx):
         return jsonify({"ok": True})
 
     operation = ctx.openapi.load_app_schema(app)["/protected"]["GET"]
-    provider = _provider_for(_login(token=_token(), endpoint="/app/login"))
-    context = AuthContext(operation=operation, app=None)
-    case = operation.Case()
-    provider.set(case, provider.get(case, context), context)
+    case = _logged_in_case(operation, _login(token=_token(), endpoint="/app/login"))
     assert case.headers["Authorization"] == f"Bearer {WFC_TOKEN}"
 
 
@@ -572,10 +564,7 @@ def test_wfc_login_redirect_without_location_yields_cookies(ctx, location):
     app.wsgi_app = wsgi_app
 
     operation = schemathesis.openapi.from_wsgi("/openapi.json", app)["/api/protected"]["GET"]
-    provider = _provider_for(_login(expectCookies=True))
-    context = AuthContext(operation=operation, app=app)
-    case = operation.Case()
-    provider.set(case, provider.get(case, context), context)
+    case = _logged_in_case(operation, _login(expectCookies=True), app=app)
     assert case.cookies == {"JSESSIONID": WFC_SESSION}
 
 
@@ -589,10 +578,7 @@ def test_wfc_http_login_bad_charset(ctx, charset):
         return json.dumps({"access_token": WFC_TOKEN}), 200, {"Content-Type": f"application/json; charset={charset}"}
 
     operation = ctx.openapi.load_app_schema(app)["/api/protected"]["GET"]
-    provider = _provider_for(_login(token=_token()))
-    context = AuthContext(operation=operation, app=None)
-    case = operation.Case()
-    provider.set(case, provider.get(case, context), context)
+    case = _logged_in_case(operation, _login(token=_token()))
     assert case.headers["Authorization"] == f"Bearer {WFC_TOKEN}"
 
 
@@ -606,10 +592,7 @@ def test_wfc_http_login_bom_json(ctx):
         return body, 200, {"Content-Type": "application/json"}
 
     operation = ctx.openapi.load_app_schema(app)["/api/protected"]["GET"]
-    provider = _provider_for(_login(token=_token()))
-    context = AuthContext(operation=operation, app=None)
-    case = operation.Case()
-    provider.set(case, provider.get(case, context), context)
+    case = _logged_in_case(operation, _login(token=_token()))
     assert case.headers["Authorization"] == f"Bearer {WFC_TOKEN}"
 
 
@@ -692,7 +675,7 @@ def test_wfc_unreadable_file(cli, ctx, tmp_path, locked):
 )
 def test_wfc_login_connection_error(cli, ctx, tmp_path, login):
     api = ctx.openapi.apps.wfc_login()
-    auth = _write(tmp_path, {"auth": [{"name": "u", "loginEndpointAuth": login}]})
+    auth = _write_login(tmp_path, login)
 
     result = _run_wfc(cli, api, auth, max_examples=1)
     assert result.exit_code != 0
@@ -710,7 +693,7 @@ def test_wfc_login_endpoint_that_never_comes_up_fails_after_the_startup_wait(ctx
             "payloadUserPwd": CREDENTIALS,
             "token": _token(),
         }
-        config = load_from_dict({"auth": [{"name": "u", "loginEndpointAuth": login}]})[0].login_endpoint_auth
+        config = load_from_dict(_login_document(login))[0].login_endpoint_auth
         provider = LoginEndpointAuthProvider(config, startup_wait=0.2)
         started = time.monotonic()
         with pytest.raises(WFCLoginError, match="Login endpoint call failed"):
@@ -911,66 +894,15 @@ def test_wfc_conflicts_with_basic_auth(cli, ctx, tmp_path):
     assert "multiple authentication methods" in result.stdout.lower()
 
 
-def test_wfc_login_over_wsgi(testdir):
-    testdir.makefile(
-        ".json",
-        auth=json.dumps(
-            {
-                "auth": [
-                    {
-                        "name": "u",
-                        "loginEndpointAuth": {
-                            "verb": "POST",
-                            "endpoint": "/api/login",
-                            "contentType": "application/json",
-                            "payloadUserPwd": {
-                                "username": "alice",
-                                "password": "secret",
-                                "usernameField": "username",
-                                "passwordField": "password",
-                            },
-                            "token": {
-                                "extractFrom": "body",
-                                "extractSelector": "/access_token",
-                                "sendIn": "header",
-                                "sendName": "Authorization",
-                                "sendTemplate": "Bearer {token}",
-                            },
-                        },
-                    }
-                ]
-            }
-        ),
-    )
+def _run_with_login(testdir, login, app, loader):
+    testdir.makefile(".json", auth=json.dumps(_login_document(login)))
     testdir.makefile(".toml", schemathesis='[auth.wfc]\npath = "auth.json"\n')
     testdir.makepyfile(
-        """
+        f"""
 import schemathesis
-from flask import Flask, jsonify, request
 from hypothesis import Phase, settings
-
-app = Flask("test")
-
-@app.route("/openapi.json")
-def spec():
-    return {
-        "openapi": "3.0.0",
-        "info": {"title": "Test", "version": "1.0"},
-        "paths": {"/protected": {"get": {"responses": {"200": {"description": "OK"}}}}},
-    }
-
-@app.route("/api/login", methods=["POST"])
-def login():
-    assert request.get_json(force=True) == {"username": "alice", "password": "secret"}
-    return jsonify({"access_token": "secret-token"})
-
-@app.route("/protected")
-def protected():
-    if request.headers.get("Authorization") == "Bearer secret-token":
-        return jsonify({"result": "ok"})
-    return jsonify({"error": "unauthorized"}), 401
-
-schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+{app}
+schema = schemathesis.openapi.{loader}("/openapi.json", app)
 
 @schema.parametrize()
 @settings(max_examples=1, phases=[Phase.generate])
@@ -981,26 +913,8 @@ def test_api(case):
     testdir.runpytest("-s").assert_outcomes(passed=1)
 
 
-def test_wfc_cookie_over_wsgi(testdir):
-    testdir.makefile(
-        ".json",
-        auth=json.dumps(
-            {
-                "auth": [
-                    {
-                        "name": "u",
-                        "loginEndpointAuth": {"verb": "POST", "endpoint": "/api/login", "expectCookies": True},
-                    }
-                ]
-            }
-        ),
-    )
-    testdir.makefile(".toml", schemathesis='[auth.wfc]\npath = "auth.json"\n')
-    testdir.makepyfile(
-        """
-import schemathesis
+FLASK_APP = """
 from flask import Flask, jsonify, request
-from hypothesis import Phase, settings
 
 app = Flask("test")
 
@@ -1011,92 +925,62 @@ def spec():
         "info": {"title": "Test", "version": "1.0"},
         "paths": {"/protected": {"get": {"responses": {"200": {"description": "OK"}}}}},
     }
+"""
 
+
+def test_wfc_login_over_wsgi(testdir):
+    app = f"""{FLASK_APP}
 @app.route("/api/login", methods=["POST"])
 def login():
-    response = jsonify({"ok": True})
+    assert request.get_json(force=True) == {{"username": "{WFC_USERNAME}", "password": "{WFC_PASSWORD}"}}
+    return jsonify({{"access_token": "secret-token"}})
+
+@app.route("/protected")
+def protected():
+    if request.headers.get("Authorization") == "Bearer secret-token":
+        return jsonify({{"result": "ok"}})
+    return jsonify({{"error": "unauthorized"}}), 401
+"""
+    _run_with_login(testdir, _login(token=_token()), app, "from_wsgi")
+
+
+def test_wfc_cookie_over_wsgi(testdir):
+    app = f"""{FLASK_APP}
+@app.route("/api/login", methods=["POST"])
+def login():
+    response = jsonify({{"ok": True}})
     response.set_cookie("session", "sess-abc")
     return response
 
 @app.route("/protected")
 def protected():
     if request.cookies.get("session") == "sess-abc":
-        return jsonify({"result": "ok"})
-    return jsonify({"error": "unauthorized"}), 401
-
-schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
-
-@schema.parametrize()
-@settings(max_examples=1, phases=[Phase.generate])
-def test_api(case):
-    assert case.call().status_code == 200
+        return jsonify({{"result": "ok"}})
+    return jsonify({{"error": "unauthorized"}}), 401
 """
-    )
-    testdir.runpytest("-s").assert_outcomes(passed=1)
+    _run_with_login(testdir, {"verb": "POST", "endpoint": "/api/login", "expectCookies": True}, app, "from_wsgi")
 
 
 def test_wfc_login_over_asgi(testdir):
-    testdir.makefile(
-        ".json",
-        auth=json.dumps(
-            {
-                "auth": [
-                    {
-                        "name": "u",
-                        "loginEndpointAuth": {
-                            "verb": "POST",
-                            "endpoint": "/api/login",
-                            "contentType": "application/json",
-                            "payloadUserPwd": {
-                                "username": "alice",
-                                "password": "secret",
-                                "usernameField": "username",
-                                "passwordField": "password",
-                            },
-                            "token": {
-                                "extractFrom": "body",
-                                "extractSelector": "/access_token",
-                                "sendIn": "header",
-                                "sendName": "Authorization",
-                                "sendTemplate": "Bearer {token}",
-                            },
-                        },
-                    }
-                ]
-            }
-        ),
-    )
-    testdir.makefile(".toml", schemathesis='[auth.wfc]\npath = "auth.json"\n')
-    testdir.makepyfile(
-        """
-import schemathesis
+    app = f"""
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from hypothesis import Phase, settings
 
 app = FastAPI()
 security = HTTPBearer(auto_error=False)
 
 @app.post("/api/login", include_in_schema=False)
 async def login(payload: dict):
-    assert payload == {"username": "alice", "password": "secret"}
-    return {"access_token": "secret-token"}
+    assert payload == {{"username": "{WFC_USERNAME}", "password": "{WFC_PASSWORD}"}}
+    return {{"access_token": "secret-token"}}
 
 @app.get("/protected")
 async def protected(credentials: HTTPAuthorizationCredentials = Depends(security)):
     if credentials is None or credentials.credentials != "secret-token":
         raise HTTPException(status_code=401, detail="Unauthorized")
-    return {"result": "ok"}
-
-schema = schemathesis.openapi.from_asgi("/openapi.json", app)
-
-@schema.parametrize()
-@settings(max_examples=1, phases=[Phase.generate])
-def test_api(case):
-    assert case.call().status_code == 200
+    return {{"result": "ok"}}
 """
-    )
-    testdir.runpytest("-s").assert_outcomes(passed=1)
+    _run_with_login(testdir, _login(token=_token()), app, "from_asgi")
 
 
 # Shape used by most authenticated APIs in the Web Fuzzing Dataset.

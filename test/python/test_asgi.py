@@ -17,11 +17,17 @@ from schemathesis.core.errors import get_request_error_message
 from schemathesis.python.asgi import ASGIClient, shutdown_lifespans
 from test.utils import run_given
 
+TEXT_PLAIN = [(b"content-type", b"text/plain")]
+
+
+async def send_response(send, body=b"", *, headers=None):
+    await send({"type": "http.response.start", "status": 200, "headers": headers or []})
+    await send({"type": "http.response.body", "body": body})
+
 
 async def echo_scope_app(scope, receive, send):
     payload = repr({"server": scope["server"], "headers": scope["headers"]}).encode()
-    await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/plain")]})
-    await send({"type": "http.response.body", "body": payload})
+    await send_response(send, payload, headers=TEXT_PLAIN)
 
 
 async def streaming_app(scope, receive, send):
@@ -38,27 +44,23 @@ async def echo_body_app(scope, receive, send):
         body += message.get("body", b"")
         if not message.get("more_body", False):
             break
-    await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/plain")]})
-    await send({"type": "http.response.body", "body": body})
+    await send_response(send, body, headers=TEXT_PLAIN)
 
 
 async def echo_path_app(scope, receive, send):
     payload = f"{scope['path']}|{scope['query_string'].decode()}".encode()
-    await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/plain")]})
-    await send({"type": "http.response.body", "body": payload})
+    await send_response(send, payload, headers=TEXT_PLAIN)
 
 
 async def echo_header_app(scope, receive, send):
     value = dict(scope["headers"]).get(b"x-token", b"")
-    await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/plain")]})
-    await send({"type": "http.response.body", "body": value})
+    await send_response(send, value, headers=TEXT_PLAIN)
 
 
 async def latin1_response_header_app(scope, receive, send):
     disposition = 'attachment; filename="café.pdf"'.encode("latin-1")
     headers = [(b"content-type", b"text/plain"), (b"content-disposition", disposition)]
-    await send({"type": "http.response.start", "status": 200, "headers": headers})
-    await send({"type": "http.response.body", "body": b""})
+    await send_response(send, headers=headers)
 
 
 async def unknown_status_app(scope, receive, send):
@@ -68,8 +70,7 @@ async def unknown_status_app(scope, receive, send):
 
 async def set_cookie_app(scope, receive, send):
     headers = [(b"content-type", b"text/plain"), (b"set-cookie", b"a=1; Path=/"), (b"set-cookie", b"b=2; Path=/")]
-    await send({"type": "http.response.start", "status": 200, "headers": headers})
-    await send({"type": "http.response.body", "body": b""})
+    await send_response(send, headers=headers)
 
 
 async def trailers_app(scope, receive, send):
@@ -172,8 +173,7 @@ def test_receive_after_response_reports_disconnect():
 
     async def app(scope, receive, send):
         seen.append((await receive())["type"])
-        await send({"type": "http.response.start", "status": 200, "headers": []})
-        await send({"type": "http.response.body", "body": b""})
+        await send_response(send)
         seen.append((await receive())["type"])
 
     ASGIClient(app).get("/x")
@@ -235,8 +235,7 @@ print("done")
 def test_truncated_body_reports_a_transport_error():
     async def app(scope, receive, send):
         headers = [(b"content-type", b"text/plain"), (b"content-length", b"100")]
-        await send({"type": "http.response.start", "status": 200, "headers": headers})
-        await send({"type": "http.response.body", "body": b"short"})
+        await send_response(send, b"short", headers=headers)
 
     with pytest.raises(requests.exceptions.RequestException):
         ASGIClient(app).get("/truncated")
@@ -252,8 +251,7 @@ def test_lifespan_starts_once_under_concurrent_access():
             startups.append(1)
             await send({"type": "lifespan.startup.complete"})
             return
-        await send({"type": "http.response.start", "status": 200, "headers": []})
-        await send({"type": "http.response.body", "body": b""})
+        await send_response(send)
 
     def worker():
         barrier.wait()
@@ -323,8 +321,7 @@ def test_lifespan_task_ending_after_startup_shuts_down_cleanly():
         if message["type"] == "lifespan.startup":
             await send({"type": "lifespan.startup.complete"})
             return
-        await send({"type": "http.response.start", "status": 200, "headers": []})
-        await send({"type": "http.response.body", "body": b""})
+        await send_response(send)
 
     with ASGIClient(app) as client:
         assert client.get("/x").status_code == 200
@@ -335,8 +332,7 @@ def test_application_without_lifespan_support():
     async def app(scope, receive, send):
         if scope["type"] != "http":
             return
-        await send({"type": "http.response.start", "status": 200, "headers": []})
-        await send({"type": "http.response.body", "body": b"ok"})
+        await send_response(send, b"ok")
 
     with ASGIClient(app) as client:
         assert client.get("/x").text == "ok"
@@ -347,8 +343,7 @@ def test_application_refusing_the_lifespan_scope_is_served():
     async def app(scope, receive, send):
         if scope["type"] != "http":
             raise ValueError("Django can only handle ASGI/HTTP connections, not lifespan.")
-        await send({"type": "http.response.start", "status": 200, "headers": []})
-        await send({"type": "http.response.body", "body": b"ok"})
+        await send_response(send, b"ok")
 
     with ASGIClient(app) as client:
         assert client.get("/x").text == "ok"
@@ -360,8 +355,7 @@ def test_startup_crash_after_the_first_lifespan_message_is_reported():
         if scope["type"] == "lifespan":
             await receive()
             raise RuntimeError("db unavailable")
-        await send({"type": "http.response.start", "status": 200, "headers": []})
-        await send({"type": "http.response.body", "body": b"served"})
+        await send_response(send, b"served")
 
     with pytest.raises(RuntimeError, match="db unavailable"), ASGIClient(app):
         pass
@@ -373,8 +367,7 @@ def test_startup_failure_message_stops_the_client():
             await receive()
             await send({"type": "lifespan.startup.failed", "message": "db unavailable"})
             return
-        await send({"type": "http.response.start", "status": 200, "headers": []})
-        await send({"type": "http.response.body", "body": b"served"})
+        await send_response(send, b"served")
 
     with pytest.raises(RuntimeError, match="db unavailable"), ASGIClient(app):
         pass
@@ -386,8 +379,7 @@ def test_lifespan_crash_after_startup_is_reported():
             await receive()
             await send({"type": "lifespan.startup.complete"})
             raise RuntimeError("background lifespan crash")
-        await send({"type": "http.response.start", "status": 200, "headers": []})
-        await send({"type": "http.response.body", "body": b"ok"})
+        await send_response(send, b"ok")
 
     with ASGIClient(app):
         pass
@@ -403,8 +395,7 @@ def test_failure_after_shutdown_complete_is_reported():
             await receive()
             await send({"type": "lifespan.shutdown.complete"})
             raise RuntimeError("post-complete cleanup failure")
-        await send({"type": "http.response.start", "status": 200, "headers": []})
-        await send({"type": "http.response.body", "body": b"ok"})
+        await send_response(send, b"ok")
 
     with ASGIClient(app):
         pass
@@ -421,8 +412,7 @@ def test_lifespan_ending_on_shutdown_without_reply_is_silent():
             await send({"type": "lifespan.startup.complete"})
             shutdowns.append((await receive())["type"])
             return
-        await send({"type": "http.response.start", "status": 200, "headers": []})
-        await send({"type": "http.response.body", "body": b"ok"})
+        await send_response(send, b"ok")
 
     with ASGIClient(app) as client:
         assert client.get("/x").text == "ok"
@@ -446,8 +436,7 @@ def test_entered_client_survives_an_external_shutdown():
                 else:
                     await send({"type": "lifespan.shutdown.complete"})
                     return
-        await send({"type": "http.response.start", "status": 200, "headers": []})
-        await send({"type": "http.response.body", "body": scope["state"].get("db", "MISSING").encode()})
+        await send_response(send, scope["state"].get("db", "MISSING").encode())
 
     with ASGIClient(app) as client:
         assert client.get("/x").text == "connected"
@@ -463,8 +452,7 @@ def test_every_failing_shutdown_is_reported():
                 await send({"type": "lifespan.startup.complete"})
                 await receive()
                 raise RuntimeError(f"{name} shutdown failed")
-            await send({"type": "http.response.start", "status": 200, "headers": []})
-            await send({"type": "http.response.body", "body": b""})
+            await send_response(send)
 
         return app
 
@@ -635,8 +623,7 @@ def test_application_rejecting_weak_references():
                     elif message["type"] == "lifespan.shutdown":
                         await send({"type": "lifespan.shutdown.complete"})
                         return
-            await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/plain")]})
-            await send({"type": "http.response.body", "body": b"ok"})
+            await send_response(send, b"ok", headers=TEXT_PLAIN)
 
     with ASGIClient(Application()) as client:
         assert client.get("http://testserver/health").text == "ok"

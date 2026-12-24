@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import difflib
 import textwrap
 
 import click
@@ -8,6 +7,7 @@ import click
 from schemathesis.cli.commands.explain.explanations import EXPLANATIONS
 from schemathesis.config._checks import CheckConfig, ChecksConfig
 from schemathesis.core.failures import Failure
+from schemathesis.core.text import find_closest_match
 from schemathesis.failure_codes import FAILURE_CLASSES, get_failure_class
 
 # With fewer columns left beside the title, `--list` puts the summary on its own lines.
@@ -178,8 +178,8 @@ def resolve(argument: str) -> tuple[str, str] | None:
 def suggest(argument: str) -> str | None:
     candidates = {cls.code.lower(): f"{cls.code} ({cls.kind_title})" for cls in FAILURE_CLASSES}
     candidates |= {name: name for name in _check_names()}
-    matches = difflib.get_close_matches(argument.strip().lower(), candidates, n=1)
-    return candidates[matches[0]] if matches else None
+    closest = find_closest_match(argument.strip().lower(), candidates)
+    return candidates[closest] if closest is not None else None
 
 
 def render_resolved(resolved: tuple[str, str], *, width: int, color: bool) -> str:

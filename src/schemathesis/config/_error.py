@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import datetime
-import difflib
 import json
 import re
 from collections.abc import Iterator, Mapping
@@ -11,6 +10,7 @@ from jsonschema_rs import ValidationErrorKind
 
 from schemathesis.config._validator import CONFIG_SCHEMA, InstancePath
 from schemathesis.core.errors import SchemathesisError
+from schemathesis.core.text import find_closest_match
 from schemathesis.core.transforms import resolve_path
 
 if TYPE_CHECKING:
@@ -37,7 +37,7 @@ class ConfigError(SchemathesisError):
     def from_invalid_value(cls, *, section: str, name: str, value: object, valid: list[str]) -> ConfigError:
         suggestion = ""
         if isinstance(value, str):
-            match = _find_closest_match(value, valid)
+            match = find_closest_match(value, valid)
             if match:
                 suggestion = f" Did you mean '{match}'?"
         return cls(
@@ -134,7 +134,7 @@ def _format_enum_error(error: ValidationError, replaced: dict[InstancePath, obje
 
     suggestion = ""
     if isinstance(error.instance, str) and all(isinstance(v, str) for v in valid_values):
-        match = _find_closest_match(error.instance, valid_values)
+        match = find_closest_match(error.instance, valid_values)
         if match:
             suggestion = f" Did you mean '{match}'?"
 
@@ -166,7 +166,7 @@ def _format_pattern_error(error: ValidationError) -> str:
     suggestion = ""
     instance = error.instance
     if isinstance(instance, str):
-        match = _find_closest_match(instance, valid_values)
+        match = find_closest_match(instance, valid_values)
         if match:
             suggestion = f" Did you mean '{match}'?"
     valid_values_str = ", ".join(repr(v) for v in valid_values)
@@ -281,7 +281,7 @@ def _format_additional_properties_error(error: ValidationError) -> str:
 
     details = []
     for prop in unknown:
-        match = _find_closest_match(prop, valid)
+        match = find_closest_match(prop, valid)
         if match:
             details.append(f"- '{prop}' -> Did you mean '{match}'?")
         else:
@@ -500,8 +500,3 @@ def path_to_section_name(path: list[int | str]) -> str:
         return "root"
 
     return f"[{'.'.join(str(p) for p in path)}]"
-
-
-def _find_closest_match(value: str, variants: list[str]) -> str | None:
-    matches = difflib.get_close_matches(value, variants, n=1, cutoff=0.6)
-    return matches[0] if matches else None

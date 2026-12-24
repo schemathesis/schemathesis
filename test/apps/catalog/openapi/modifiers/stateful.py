@@ -10,6 +10,13 @@ from schemathesis.engine.run.probes import HEADER_NAME
 from test.apps.catalog.openapi.stateful import UserStore
 
 
+def _keep_only_post_link(spec: dict, name: str) -> None:
+    links = spec["paths"]["/users"]["post"]["responses"]["201"]["links"]
+    link = links[name]
+    links.clear()
+    links[name] = link
+
+
 @dataclass(slots=True)
 class UseAfterFree:
     # Server reuses freed IDs for new resources, exposing stale GETs.
@@ -105,10 +112,7 @@ class MultipleSourceLinks:
             "operationId": "deleteUser",
             "parameters": {"userId": "$request.path.userId"},
         }
-        post_links = spec["paths"]["/users"]["post"]["responses"]["201"]["links"]
-        delete_link = post_links["DeleteUser"]
-        post_links.clear()
-        post_links["DeleteUser"] = delete_link
+        _keep_only_post_link(spec, "DeleteUser")
         spec["paths"]["/users/{userId}"]["get"]["responses"]["200"]["links"].clear()
 
 
@@ -118,10 +122,7 @@ class SingleLink:
 
     def apply(self, app: Flask, store: UserStore) -> None:
         spec = app.config["schema"]
-        post_links = spec["paths"]["/users"]["post"]["responses"]["201"]["links"]
-        delete_link = post_links["DeleteUser"]
-        post_links.clear()
-        post_links["DeleteUser"] = delete_link
+        _keep_only_post_link(spec, "DeleteUser")
         spec["paths"]["/users/{userId}"]["get"]["responses"]["200"]["links"].clear()
         spec["paths"]["/orders/{orderId}"]["delete"]["responses"]["200"]["links"].clear()
 
@@ -293,10 +294,7 @@ class ReturnPlainText:
         # All users share one ID, so a `GET` linked from `DELETE` finds a re-created user and the chain varies by seed.
         spec["paths"]["/users/{userId}"]["delete"]["responses"]["204"].pop("links")
         # Only `POST -> GET -> DELETE` extracts data from the plain-text response, so every scenario takes that path.
-        post_links = spec["paths"]["/users"]["post"]["responses"]["201"]["links"]
-        get_link = post_links["GetUser"]
-        post_links.clear()
-        post_links["GetUser"] = get_link
+        _keep_only_post_link(spec, "GetUser")
         spec["paths"]["/orders/{orderId}"]["delete"]["responses"]["200"]["links"].clear()
 
 
@@ -309,10 +307,7 @@ class OmitRequiredField:
         spec = app.config["schema"]
         # Pin name to a fixed value so snapshots stay stable.
         spec["components"]["schemas"]["NewUser"]["properties"]["name"] = {"enum": ["fixed-name"]}
-        post_links = spec["paths"]["/users"]["post"]["responses"]["201"]["links"]
-        delete_link = post_links["DeleteUser"]
-        post_links.clear()
-        post_links["DeleteUser"] = delete_link
+        _keep_only_post_link(spec, "DeleteUser")
         spec["paths"]["/users/{userId}"]["get"]["responses"]["200"]["links"].clear()
         spec["paths"]["/users/{userId}"]["delete"]["responses"]["204"]["links"].clear()
         spec["paths"]["/orders/{orderId}"]["delete"]["responses"]["200"]["links"].clear()

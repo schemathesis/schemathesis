@@ -1449,10 +1449,8 @@ def map_query(context, query):
     assert "Invalid `operationRef` definition" not in result.stdout
 
 
-# An exception leaking out of the stateful thread is printed as a traceback.
-@pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
-def test_negative_only_steps_without_negatable_parameters_still_run(ctx, cli):
-    app = ctx.openapi.make_flask_app(
+def _linked_items_app(ctx):
+    return ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
@@ -1475,6 +1473,12 @@ def test_negative_only_steps_without_negatable_parameters_still_run(ctx, cli):
             },
         }
     )
+
+
+# An exception leaking out of the stateful thread is printed as a traceback.
+@pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
+def test_negative_only_steps_without_negatable_parameters_still_run(ctx, cli):
+    app = _linked_items_app(ctx)
     fetched = []
 
     @app.route("/items", methods=["POST"])
@@ -1499,29 +1503,7 @@ def test_negative_only_steps_without_negatable_parameters_still_run(ctx, cli):
 
 @pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
 def test_skip_raised_during_stateful_skips_the_suite(ctx, cli):
-    app = ctx.openapi.make_flask_app(
-        {
-            "/items": {
-                "post": {
-                    "operationId": "createItem",
-                    "responses": {
-                        "201": {
-                            "description": "Created",
-                            "links": {
-                                "GetItem": {"operationId": "getItem", "parameters": {"itemId": "$response.body#/id"}}
-                            },
-                        }
-                    },
-                }
-            },
-            "/items/{itemId}": {
-                "get": {
-                    "operationId": "getItem",
-                    "parameters": [ctx.openapi.parameter("path", "itemId", {"type": "integer"})],
-                }
-            },
-        }
-    )
+    app = _linked_items_app(ctx)
 
     @app.route("/items", methods=["POST"])
     def create_item():

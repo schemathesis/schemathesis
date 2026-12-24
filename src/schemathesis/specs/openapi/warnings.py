@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import difflib
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
@@ -18,6 +17,7 @@ from schemathesis.core.output import escape_surrogates
 from schemathesis.core.parameters import CONCRETE_LOCATIONS
 from schemathesis.core.result import Ok
 from schemathesis.core.schema_analysis import SchemaWarning
+from schemathesis.core.text import find_closest_match
 
 if TYPE_CHECKING:
     from schemathesis.schemas import APIOperation
@@ -222,17 +222,12 @@ def detect_unused_openapi_auth(schema: OpenApiSchema) -> list[UnusedOpenAPIAuthW
 
     for scheme_name in configured_schemes:
         if scheme_name not in security_schemes:
-            suggestion = _find_closest_match(scheme_name, list(security_schemes.keys()))
+            suggestion = find_closest_match(scheme_name, security_schemes)
             warnings.append(
                 UnusedOpenAPIAuthWarning(operation_label=None, scheme_name=scheme_name, suggestion=suggestion)
             )
 
     return warnings
-
-
-def _find_closest_match(value: str, candidates: list[str]) -> str | None:
-    matches = difflib.get_close_matches(value, candidates, n=1, cutoff=0.6)
-    return matches[0] if matches else None
 
 
 @dataclass(slots=True)

@@ -363,7 +363,10 @@ def test_replay_of_entry_with_several_request_media_types(ctx, tmp_path):
     assert _engine_for(schema).cache.run() == cache.CacheReport(replayed=1, dropped=0, skipped=0)
 
 
-def test_entry_without_media_type_is_skipped_when_several_are_declared(ctx, tmp_path):
+@pytest.mark.parametrize(
+    "kind", [Kind.METHOD_NOT_ALLOWED, Kind.AUTH_REQUIRED], ids=["method-not-allowed", "auth-required"]
+)
+def test_entry_without_media_type_is_skipped_when_several_are_declared(ctx, tmp_path, kind):
     schema = _multi_media_type_schema(ctx)
     _point_cache_at(schema, tmp_path)
     _seed(
@@ -371,25 +374,7 @@ def test_entry_without_media_type_is_skipped_when_several_are_declared(ctx, tmp_
         [
             Entry(
                 id=1,
-                kind=Kind.METHOD_NOT_ALLOWED,
-                operation="POST /w",
-                request=Request(method="POST", body={"name": ""}),
-            )
-        ],
-    )
-
-    assert _engine_for(schema).cache.run() == cache.CacheReport(replayed=0, dropped=0, skipped=1)
-
-
-def test_auth_required_entry_without_media_type_is_skipped_when_several_are_declared(ctx, tmp_path):
-    schema = _multi_media_type_schema(ctx)
-    _point_cache_at(schema, tmp_path)
-    _seed(
-        tmp_path,
-        [
-            Entry(
-                id=1,
-                kind=Kind.AUTH_REQUIRED,
+                kind=kind,
                 operation="POST /w",
                 request=Request(method="POST", body={"name": ""}),
             )
