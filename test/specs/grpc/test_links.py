@@ -9,14 +9,15 @@ from schemathesis.core.parameters import ParameterLocation
 from schemathesis.generation.feedback import FeedbackSources
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema
-from schemathesis.specs.grpc.stateful import GrpcLink, infer_links, response_value
+from schemathesis.generation.stateful.links import BodyLink
+from schemathesis.specs.grpc.stateful import infer_links, response_value
 from test.apps.catalog.grpc.descriptors import library_descriptor_set, load_descriptor_set
 from test.utils import saved_example_keys
 
 pytest.importorskip("grpc", reason="grpcio has no free-threaded build")
 
-NAME_LINK = GrpcLink("library.Library/CreateBook", "library.Library/GetBook", "name", "name")
-PAGE_LINK = GrpcLink("library.Library/ListBooks", "library.Library/ListBooks", "next_page_token", "pageToken")
+NAME_LINK = BodyLink("library.Library/CreateBook", "library.Library/GetBook", "name", "name")
+PAGE_LINK = BodyLink("library.Library/ListBooks", "library.Library/ListBooks", "next_page_token", "pageToken")
 CREATE_BOOK = "library.Library/CreateBook"
 GET_BOOK = "library.Library/GetBook"
 
