@@ -6491,3 +6491,34 @@ def after_call(context, case, response):
         True,
         True,
     ), output
+
+
+@pytest.mark.skipif(platform.system() == "Windows", reason="Needs POSIX signals")
+def test_app_interrupted_during_startup_does_not_block_exit(ctx, testdir):
+    module = ctx.write_pymodule(
+        """
+import asyncio
+import signal
+import threading
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+
+@asynccontextmanager
+async def lifespan(app):
+    signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+    await asyncio.Event().wait()
+    yield
+
+app = FastAPI(lifespan=lifespan)
+""",
+        filename="starting_app",
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "schemathesis.cli", "run", "/openapi.json", f"--app={module}:app"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=str(testdir.tmpdir),
+        timeout=60,
+    )
+    assert (result.returncode, "Loading interrupted after" in result.stdout) == (130, True), result.stdout
