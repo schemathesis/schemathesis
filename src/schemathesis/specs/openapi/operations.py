@@ -288,7 +288,7 @@ class OperationLoader:
         # Without filters every operation is selected, so the loop skips the per-operation check.
         filters_active = not schema.filter_set.is_empty()
         should_skip = self._should_skip
-        usage = FilterUsage(schema.filter_set) if filters_active else None
+        usage = FilterUsage(schema.filter_set)
         # This walk skips what `iter_all` still yields, so a filter can look dead while its operation runs.
         complete_walk = not schema.hooks.get_all_by_name("before_process_path")
         links_keyword = schema.adapter.links_keyword
@@ -314,13 +314,11 @@ class OperationLoader:
                         continue
                     if self._serves_schema_document(path, method, definition):
                         # Keep a filter that targets it from being reported as matching nothing.
-                        if usage is not None:
-                            usage.record(self._filter_context)
+                        usage.record(self._filter_context)
                         continue
                     statistic.operations.total += 1
                     is_selected = not should_skip(path, method, definition) if filters_active else True
-                    if usage is not None:
-                        usage.record(self._filter_context)
+                    usage.record(self._filter_context)
                     if is_selected:
                         statistic.operations.selected += 1
                         operation_id = definition.get("operationId")
@@ -395,7 +393,7 @@ class OperationLoader:
         statistic.resource_pool.consumer_labels = sorted(consumer_labels)
         statistic.resource_pool.resources = len(resource_names)
 
-        if usage is not None and complete_walk:
+        if complete_walk:
             statistic.unmatched_filters = usage.results()
         return statistic
 
