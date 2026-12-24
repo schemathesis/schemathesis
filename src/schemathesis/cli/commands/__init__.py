@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import sys
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NoReturn
 
 import click
 
@@ -39,6 +39,15 @@ def _show_help(ctx: click.Context, param: click.Parameter, value: bool) -> None:
             ctx.color = should_use_color(ctx)
         click.echo(ctx.get_help(), color=ctx.color)
         ctx.exit()
+
+
+def _exit_with_config_error(ctx: click.Context, config_file: str | None, detail: str) -> NoReturn:
+    display_header(SCHEMATHESIS_VERSION)
+    # Without `--config-file`, the file is looked up automatically and there is no path to show.
+    source = f" from {config_file}" if config_file else ""
+    click.secho(f"❌  Failed to load configuration file{source}", fg="red", bold=True)
+    click.echo(f"\n{detail}")
+    ctx.exit(ExitCode.ERROR)
 
 
 @click.group(context_settings=ROOT_CONTEXT_SETTINGS, cls=StyledGroup)
@@ -82,54 +91,19 @@ def schemathesis(ctx: click.Context, config_file: str | None) -> None:
         else:
             config = SchemathesisConfig.discover()
     except FileNotFoundError:
-        display_header(SCHEMATHESIS_VERSION)
-        click.secho(
-            f"❌  Failed to load configuration file from {config_file}",
-            fg="red",
-            bold=True,
-        )
-        click.echo("\nThe configuration file does not exist")
-        ctx.exit(ExitCode.ERROR)
+        _exit_with_config_error(ctx, config_file, "The configuration file does not exist")
     except IsADirectoryError:
-        display_header(SCHEMATHESIS_VERSION)
-        click.secho(
-            f"❌  Failed to load configuration file from {config_file}",
-            fg="red",
-            bold=True,
-        )
-        click.echo("\nThe path is a directory, not a file")
-        ctx.exit(ExitCode.ERROR)
+        _exit_with_config_error(ctx, config_file, "The path is a directory, not a file")
     except PermissionError:
-        display_header(SCHEMATHESIS_VERSION)
-        click.secho(
-            f"❌  Failed to load configuration file from {config_file}",
-            fg="red",
-            bold=True,
-        )
-        click.echo("\nPermission denied")
-        ctx.exit(ExitCode.ERROR)
+        _exit_with_config_error(ctx, config_file, "Permission denied")
     except UnicodeDecodeError as exc:
-        display_header(SCHEMATHESIS_VERSION)
-        click.secho(
-            f"❌  Failed to load configuration file{f' from {config_file}' if config_file else ''}",
-            fg="red",
-            bold=True,
-        )
-        click.echo(f"\nThe configuration file is not valid UTF-8\n\n{exc}")
-        ctx.exit(ExitCode.ERROR)
+        _exit_with_config_error(ctx, config_file, f"The configuration file is not valid UTF-8\n\n{exc}")
     except (TOMLDecodeError, ConfigError) as exc:
-        display_header(SCHEMATHESIS_VERSION)
-        click.secho(
-            f"❌  Failed to load configuration file{f' from {config_file}' if config_file else ''}",
-            fg="red",
-            bold=True,
-        )
         if isinstance(exc, TOMLDecodeError):
             detail = "The configuration file content is not valid TOML"
         else:
             detail = "The loaded configuration is incorrect"
-        click.echo(f"\n{detail}\n\n{exc}")
-        ctx.exit(ExitCode.ERROR)
+        _exit_with_config_error(ctx, config_file, f"{detail}\n\n{exc}")
     except HookError as exc:
         click.secho("Unable to load Schemathesis hooks", fg="red", bold=True)
         formatted_module_name = click.style(f"'{exc.module_path}'", bold=True)
