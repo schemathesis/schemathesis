@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import itertools
 import re
+import sys
+import threading
 
 import pytest
 import requests
@@ -1122,6 +1124,45 @@ def test_rejected_cases_share_one_relogin(ctx, scheme):
         assert case.call_and_validate(checks=[not_a_server_error]).status_code == 200
 
     assert sent == [1, 2, 1, 2, 1, 2]
+
+
+def test_workers_starting_together_share_one_login(ctx):
+    schemes = [f"Scheme{index}" for index in range(30)]
+    app = ctx.openapi.make_flask_app(
+        {f"/{scheme}": {"get": {"security": [{scheme: []}]}} for scheme in schemes},
+        components={"securitySchemes": {scheme: dict(BEARER_SCHEME) for scheme in schemes}},
+    )
+    logins = []
+
+    @app.route("/api/auth/<scheme>", methods=["POST"])
+    def login(scheme):
+        logins.append(scheme)
+        return jsonify({"access_token": scheme})
+
+    schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+    for scheme in schemes:
+        schema.config.auth.dynamic.schemes[scheme] = DynamicTokenAuthConfig(
+            path=f"/api/auth/{scheme}", extract_selector="/access_token"
+        )
+    operations = [schema[f"/{scheme}"]["GET"] for scheme in schemes]
+    barrier = threading.Barrier(8)
+
+    def authenticate():
+        for operation in operations:
+            barrier.wait()
+            _authenticated_cases(operation, 1)
+
+    # Switching threads often makes the race between first users likely.
+    previous = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    threads = [threading.Thread(target=authenticate) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    sys.setswitchinterval(previous)
+
+    assert logins == schemes
 
 
 @pytest.mark.parametrize("cache_by_key", [None, lambda case, ctx: ctx.operation.label], ids=["unkeyed", "keyed"])
