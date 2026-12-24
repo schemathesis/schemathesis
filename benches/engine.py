@@ -14,6 +14,7 @@ from schemathesis.generation.hypothesis import setup
 from schemathesis.schemas import BaseSchema
 from schemathesis.specs.openapi._caches import clear_all
 from tools.stub_call import install_stub_call
+from tools.users_api import serve_users_api
 
 CURRENT_DIR = pathlib.Path(__file__).parent.absolute()
 
@@ -39,6 +40,8 @@ def load_for_phase(
     )
     # Replayed examples and an unseeded generator both move the number of cases a round produces.
     schema.config.generation.update(database="none", deterministic=True, max_examples=max_examples)
+    # Values cached on disk by one round would change the requests of the next.
+    schema.config.cache.enabled = False
     schema.config.seed = 1
     schema.config.phases.update(phases=[phase])
     return schema
@@ -63,31 +66,34 @@ def _inline_workers(monkeypatch):
     monkeypatch.setattr(threading, "Thread", InlineThread)
 
 
-@pytest.fixture(autouse=True)
-def _stub_call():
-    # Stateful links read `id` from responses.
-    uninstall = install_stub_call(content=b'{"id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"}')
-    yield
-    uninstall()
-
-
 def _run_phase(raw_schema: dict[str, Any], phase: str, max_examples: int | None = None) -> None:
     # Drop what a previous iteration memoized, so each one pays for a cold run.
     clear_all()
-    # Most stub responses fail a check, which would otherwise end the phase after one case per operation.
+    # Most runs hit a failure early, which would otherwise end the phase after one case per operation.
     run_engine(load_for_phase(raw_schema, phase, continue_on_failure=True, max_examples=max_examples))
 
 
+def _run_phase_against_users_api(phase: str, max_examples: int) -> None:
+    # Created users and posts must not outlive an iteration, or the next one gets different responses.
+    with serve_users_api():
+        _run_phase(STATEFUL_USERS, phase, max_examples)
+
+
 @pytest.mark.benchmark(group="engine-phase")
-def test_fuzzing_phase(benchmark):
-    benchmark(_run_phase, LARGE_PAYLOAD, "fuzzing", max_examples=10)
+def test_fuzzing_phase_users_api(benchmark):
+    benchmark(_run_phase_against_users_api, "fuzzing", max_examples=10)
+
+
+@pytest.mark.benchmark(group="engine-phase")
+def test_stateful_phase_users_api(benchmark):
+    benchmark(_run_phase_against_users_api, "stateful", max_examples=5)
 
 
 @pytest.mark.benchmark(group="engine-phase")
 def test_coverage_phase(benchmark):
-    benchmark(_run_phase, LARGE_PAYLOAD, "coverage")
-
-
-@pytest.mark.benchmark(group="engine-phase")
-def test_stateful_phase(benchmark):
-    benchmark(_run_phase, STATEFUL_USERS, "stateful", max_examples=5)
+    # The fixed response fails a check for most cases, so this one covers the cost of recording failures.
+    uninstall = install_stub_call(content=b'{"id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"}')
+    try:
+        benchmark(_run_phase, LARGE_PAYLOAD, "coverage")
+    finally:
+        uninstall()
