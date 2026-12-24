@@ -122,6 +122,7 @@
 - Expired tokens never refreshed when GraphQL servers report `UNAUTHENTICATED` in a 200 response.
 - `teardown` hooks running before the last request finishes when Ctrl-C interrupts a starting phase.
 - Sporadic `KeyError` runtime errors with multiple workers on free-threaded Python.
+- Operations stuck on a refused user when the WFC auth document lists several users.
 - Traceback or misleading output for baseline, WFC auth and `st replay` paths in inaccessible directories.
 - `low_valid_rate` warning advising examples or a dictionary, which have no effect on gRPC requests.
 - `Failed to load configuration file from None` shown for an unreadable `schemathesis.toml` in the current directory.
