@@ -31,6 +31,7 @@ from schemathesis.engine.run import PhaseName, deferred_interrupt, relay_events
 from schemathesis.generation import derive_worker_seed, overrides
 from schemathesis.generation.hypothesis import examples
 from schemathesis.generation.hypothesis.reporting import FILTER_CASE_EXHAUSTED_MESSAGE, build_unsatisfiable_error
+from schemathesis.wfc.escalation import record_auth_outcome
 
 if TYPE_CHECKING:
     import hypothesis
@@ -654,6 +655,7 @@ def _run_forever_thread(
             if rate_limited:
                 rate_limited_by_case[case.id] = rate_limited
             recorder.record_response(case_id=case.id, response=response)
+            record_auth_outcome(case, response.status_code)
             last_step = (operation, case, response)
 
         if skipped_duplicate and not recorder.cases:

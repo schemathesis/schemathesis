@@ -1333,6 +1333,28 @@ def test_operation_stays_with_the_user_it_accepted(cli, ctx, tmp_path):
     assert (sent[:3], set(sent[3:])) == (["viewer", "", "editor"], {"editor"})
 
 
+def test_fuzz_moves_on_from_refused_users(cli, ctx, tmp_path):
+    api = ctx.openapi.apps.wfc_role_gated(deny_status=401)
+    auth = _write(tmp_path, ROLE_AUTH)
+
+    # Only the last user reaches the server error, which ends the run.
+    result = cli.main(
+        "fuzz",
+        api.schema_url,
+        f"--auth-wfc={auth}",
+        "--include-path=/api/admin-boom/{itemId}",
+        "--checks=not_a_server_error",
+        "--workers=1",
+        "--max-time=20",
+    )
+
+    sent = [
+        (r.headers.get("Authorization") or "").removeprefix("ApiKey ") for r in api.requests if r.method == "DELETE"
+    ]
+    assert list(dict.fromkeys(sent)) == ["viewer", "", "editor", "admin"]
+    assert result.exit_code == 1, result.stdout
+
+
 def test_accepted_user_is_kept_after_denial_caused_by_request_data(cli, ctx, tmp_path):
     # Coverage cases get their user before any is sent, so they still arrive after the denial.
     app = ctx.openapi.make_flask_app(
