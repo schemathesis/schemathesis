@@ -73,7 +73,9 @@ class Engine:
 
         resolved_config = config or self.schema.config.fuzz
         plan = ExecutionPlan([Phase(PhaseName.SETUP), Phase(PhaseName.CONTINUOUS_FUZZING)])
-        ctx = EngineContext(schema=self.schema, stop_event=threading.Event(), max_time=resolved_config.max_time)
+        ctx = EngineContext(
+            schema=self.schema, stop_event=threading.Event(), max_time=resolved_config.max_time, is_continuous=True
+        )
         return EventStream(plan.execute(ctx), ctx.control.stop_event)
 
     def _create_execution_plan(self) -> ExecutionPlan:

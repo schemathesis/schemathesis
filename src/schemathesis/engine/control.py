@@ -21,6 +21,7 @@ class ExecutionControl:
     stop_event: threading.Event
     max_failures: int | None
     max_time: int | None
+    is_continuous: bool
     _counted_failures: set[Hashable]
     has_reached_the_failure_limit: bool
     is_server_unavailable: bool
@@ -34,11 +35,13 @@ class ExecutionControl:
         stop_event: threading.Event,
         max_failures: int | None,
         max_time: int | None = None,
+        is_continuous: bool = False,
         start_time: float | None = None,
     ) -> None:
         self.stop_event = stop_event
         self.max_failures = max_failures
         self.max_time = max_time
+        self.is_continuous = is_continuous
         self._counted_failures = set()
         self.has_reached_the_failure_limit = False
         self.is_server_unavailable = False
@@ -81,6 +84,13 @@ class ExecutionControl:
             or self.has_reached_the_failure_limit
             or self.has_reached_time_limit
         )
+
+    @property
+    def can_start_testing(self) -> bool:
+        """Whether a new phase may test anything; a spent time budget still buys continuous fuzzing one scenario."""
+        if self.is_interrupted or self.is_server_unavailable or self.has_reached_the_failure_limit:
+            return False
+        return self.is_continuous or not self.has_reached_time_limit
 
     @property
     def is_interrupted(self) -> bool:
