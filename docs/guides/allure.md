@@ -144,7 +144,7 @@ JUnit XML has less detail than the native format: the labels and per-test-case s
 
 **`allure: command not found`.** The Allure CLI is a separate tool, not part of the Python package or the Docker image. [Install it](https://allurereport.org/docs/install/) on the machine that builds the report.
 
-**`ModuleNotFoundError: No module named 'allure_commons'`.** The `allure` extra is not installed. Install `schemathesis[allure]`, or run `uvx --from 'schemathesis[allure]' schemathesis run ...`.
+**Allure reports require the `allure` extra.** Run `pip install 'schemathesis[allure]'`, or `uvx --from 'schemathesis[allure]' schemathesis run ...`.
 
 ## Configuration Reference
 

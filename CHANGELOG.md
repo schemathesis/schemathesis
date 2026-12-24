@@ -103,6 +103,7 @@
 - Crash files deleted by later runs that did not repeat the failed check.
 - Outdated wording like `422 Unprocessable Entity` in `ignored_auth` and schema loading errors before Python 3.13.
 - HTML report showing `Stopped by user` when a custom event handler fails mid-run.
+- Hidden test failures under `pytest -n` when Allure reports are enabled without the `allure` extra.
 - `No issues found` or `Warnings fail the run` shown for runs failed by an extension. [#6564](https://github.com/schemathesis/schemathesis/issues/6564)
 - `Errored` in the HTML report of runs stopped with Ctrl-C while the schema loads.
 - Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.

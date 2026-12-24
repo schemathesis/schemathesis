@@ -64,6 +64,7 @@ from schemathesis.pytest.reporting import (
     close_writers,
     is_completed,
     open_writers,
+    require_allure_extra,
     write_report_locations,
     write_to_writers,
 )
@@ -554,10 +555,14 @@ def _ensure_writer_entry(
     entry = entries.get(schema_id)
     if entry is not None:
         return entry
-    # Workers write no reports themselves; they collect results for the controller.
-    writers = [] if _is_xdist_worker(config) else _open_writers(schema, config)
-    if not writers and not _is_xdist_worker(config):
-        return None
+    writers: list[ReportWriter] = []
+    if _is_xdist_worker(config):
+        # Workers write no reports themselves; they collect results for the controller, where an error ends the session.
+        require_allure_extra(schema.config.reports)
+    else:
+        writers = _open_writers(schema, config)
+        if not writers:
+            return None
     entry = entries[schema_id] = (PytestReportDispatcher(schema), writers)
     return entry
 
@@ -807,6 +812,7 @@ def _setup_stateful_test(item: pytest.Item, item_cls: type, schema: BaseSchema) 
     if _is_xdist_worker(item.config):
         reports = schema.config.reports
         if _has_reports(reports):
+            require_allure_extra(reports)
 
             def _xdist_stateful_callback(recorder: ScenarioRecorder, elapsed_sec: float) -> None:
                 _send_to_xdist_controller(item.config, schema, recorder, elapsed_sec)

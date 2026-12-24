@@ -180,7 +180,7 @@ def test_missing_allure_extra(tmp_path, args, config):
     )
     assert (result.returncode, result.stderr.splitlines()[-1]) == (
         1,
-        "Error: Allure reports require the `allure` extra: `pip install schemathesis[allure]`",
+        "Error: Allure reports require the `allure` extra: `pip install 'schemathesis[allure]'`",
     )
     assert list(tmp_path.iterdir()) == [config_path]
 

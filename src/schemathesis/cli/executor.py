@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -29,6 +28,7 @@ from schemathesis.cli.wfc_report import WfcReportHandler
 from schemathesis.config import DEFAULT_REPORT_DIRECTORY, ConfigError, ReportFormat
 from schemathesis.core.errors import format_exception
 from schemathesis.hooks import bind_extensions, unbind_extensions
+from schemathesis.reporting import ALLURE_EXTRA_HINT, is_allure_extra_missing
 
 if TYPE_CHECKING:
     from schemathesis.cli.context import BaseExecutionContext
@@ -104,8 +104,8 @@ def initialize_report_handlers(
     handlers: list[EventHandler] = []
     _validate_report_file_paths(config.reports)
     # Checked before any report file is created.
-    if config.reports.allure.enabled and importlib.util.find_spec("allure_commons") is None:
-        raise click.ClickException("Allure reports require the `allure` extra: `pip install schemathesis[allure]`")
+    if is_allure_extra_missing(config.reports):
+        raise click.ClickException(ALLURE_EXTRA_HINT)
 
     file_reports: tuple[tuple[ReportFormat, Callable[[Path], EventHandler]], ...] = (
         (ReportFormat.JUNIT, JunitXMLHandler),

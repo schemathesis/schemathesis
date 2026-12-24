@@ -652,7 +652,7 @@ These options control the reporting and output format of test results:
 
     **Type**: `String (directory path)`  
 
-    Directory for Allure result files. Enables the report. Requires the `allure` extra (`pip install schemathesis[allure]`). See the [Allure Integration guide](../guides/allure.md).
+    Directory for Allure result files. Enables the report. Requires the `allure` extra (`pip install 'schemathesis[allure]'`). See the [Allure Integration guide](../guides/allure.md).
 
     ```console
     $ st run openapi.yaml --report-allure-path ./allure-results
