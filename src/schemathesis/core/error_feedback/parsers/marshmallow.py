@@ -10,6 +10,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     RegexHandler,
     location_for_parameter,
     numeric_bound,
+    observe_at,
     parse_number,
     size_bound,
     size_bound_exact,
@@ -191,16 +192,7 @@ class MarshmallowParser:
             for kind, payload in _classify(message):
                 # Dropping a declared property by name is only safe at the top level.
                 if kind is not ObservationKind.UNEXPECTED_PROPERTY or len(path) == 1:
-                    observations.append(
-                        Observation(
-                            operation_label=operation.label,
-                            location=location,
-                            parameter_path=path,
-                            kind=kind,
-                            raw_message=message,
-                            payload=payload,
-                        )
-                    )
+                    observations.append(observe_at(operation.label, location, path, (kind, payload), message))
                 if kind is ObservationKind.UNEXPECTED_PROPERTY:
                     # The schema rejects every unknown key, so extras on the parent object would be refused too.
                     observations.append(

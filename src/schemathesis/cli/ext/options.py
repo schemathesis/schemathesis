@@ -64,7 +64,7 @@ class CsvEnumChoice(BaseCsvChoice):
         self.fail_on_invalid_options(invalid_options, selected)
 
 
-class RegistryChoice(BaseCsvChoice):
+class RegistryChoice(CsvChoice):
     def __init__(self, registry: Registry, with_all: bool = False) -> None:
         self.registry = registry
         self.case_sensitive = True
@@ -77,9 +77,3 @@ class RegistryChoice(BaseCsvChoice):
         if self.with_all:
             choices.append("all")
         return choices
-
-    def convert(self, value: str, param: click.core.Parameter | None, ctx: click.core.Context | None) -> list[str]:
-        selected, invalid_options = self.parse_value(value)
-        if not invalid_options and selected:
-            return selected
-        self.fail_on_invalid_options(invalid_options, selected)

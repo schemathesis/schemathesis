@@ -340,14 +340,6 @@ class ContentTypeServerError(ServerError):
 
     __slots__ = ()
 
-    def __init__(self, *, operation: str, status_code: int, message: str, case_id: str | None = None) -> None:
-        super().__init__(
-            operation=operation,
-            status_code=status_code,
-            message=message,
-            case_id=case_id,
-        )
-
 
 class AcceptServerError(ServerError):
     """Server failed on a request whose `Accept` header is malformed or names a type the operation does not produce."""
@@ -357,14 +349,6 @@ class AcceptServerError(ServerError):
     kind_title = "Server error on Accept header"
 
     __slots__ = ()
-
-    def __init__(self, *, operation: str, status_code: int, message: str, case_id: str | None = None) -> None:
-        super().__init__(
-            operation=operation,
-            status_code=status_code,
-            message=message,
-            case_id=case_id,
-        )
 
 
 class MalformedJson(Failure):

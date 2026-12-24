@@ -12,6 +12,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
     numeric_bound,
+    observe_at,
     parse_number,
     size_bound,
     split_field_path,
@@ -171,15 +172,7 @@ def _observation(
     message: str,
     location: ParameterLocation = ParameterLocation.BODY,
 ) -> Observation:
-    kind, payload = result
-    return Observation(
-        operation_label=operation.label,
-        location=location,
-        parameter_path=path,
-        kind=kind,
-        raw_message=message,
-        payload=payload,
-    )
+    return observe_at(operation.label, location, path, result, message)
 
 
 def _deserialization_observations(operation: APIOperation, message: str, case: Case) -> Iterable[Observation]:

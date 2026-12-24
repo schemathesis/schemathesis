@@ -28,6 +28,10 @@ from test.apps.catalog.openapi import users as openapi_users
 from test.apps.catalog.openapi.modifiers.stateful import NoMergeBody, SingleUseBearerTokens
 from test.utils import run_given, saved_example_keys
 
+GENERATE_ONLY = settings(
+    max_examples=10, deadline=None, database=None, suppress_health_check=list(HealthCheck), phases=[Phase.generate]
+)
+
 
 @pytest.mark.parametrize(
     ("linked", "unlinked", "status_code", "expected"),
@@ -363,15 +367,7 @@ def test_non_object_link_body_is_sent_as_is(link_body, extension, expected):
             if case.operation.label == "PUT /items/{id}":
                 bodies.append(case.body)
 
-    Workflow.run(
-        settings=settings(
-            max_examples=10,
-            deadline=None,
-            database=None,
-            suppress_health_check=list(HealthCheck),
-            phases=[Phase.generate],
-        )
-    )
+    Workflow.run(settings=GENERATE_ONLY)
     assert expected in bodies
 
 
@@ -502,15 +498,7 @@ def test_inferred_body_link_picks_from_every_listed_resource(ctx):
             if case.operation.label == "POST /tasks":
                 project_ids.add(case.body["project_id"])
 
-    Workflow.run(
-        settings=settings(
-            max_examples=10,
-            deadline=None,
-            database=None,
-            suppress_health_check=list(HealthCheck),
-            phases=[Phase.generate],
-        )
-    )
+    Workflow.run(settings=GENERATE_ONLY)
     assert {"first", "second"} <= project_ids
 
 
@@ -605,15 +593,7 @@ def test_link_body_keeps_generated_fields_of_nested_objects_and_array_items(ctx,
             if any(item.get("groupId") == "G-REAL" for item in items):
                 linked[case.operation.path].append(case.body)
 
-    Workflow.run(
-        settings=settings(
-            max_examples=10,
-            deadline=None,
-            database=None,
-            suppress_health_check=list(HealthCheck),
-            phases=[Phase.generate],
-        )
-    )
+    Workflow.run(settings=GENERATE_ONLY)
     assert all(linked.values()), {path: len(bodies) for path, bodies in linked.items()}
     incomplete = [
         body for bodies in linked.values() for body in bodies if not all("name" in item for item in _linked_items(body))

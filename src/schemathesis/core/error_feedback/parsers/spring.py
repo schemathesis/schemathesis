@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from schemathesis.core.error_feedback.field_inference import infer_path_from_request
 from schemathesis.core.error_feedback.parsers import PARSERS
-from schemathesis.core.error_feedback.parsers.extractors import parse_number, split_field_path
+from schemathesis.core.error_feedback.parsers.extractors import observe_at, parse_number, split_field_path
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     FormatPayload,
@@ -223,14 +223,7 @@ def _emit(operation: APIOperation, field: str, message: str) -> list[Observation
     else:
         location = ParameterLocation.BODY
     return [
-        Observation(
-            operation_label=operation.label,
-            location=location,
-            parameter_path=split_field_path(field),
-            kind=kind,
-            raw_message=message,
-            payload=payload,
-        )
+        observe_at(operation.label, location, split_field_path(field), (kind, payload), message)
         for kind, payload in _classify(message)
     ]
 
@@ -386,12 +379,8 @@ class SpringParser:
                 )
             if _MISSING_BODY.search(message):
                 # Empty `parameter_path`: the body itself is required.
-                yield Observation(
-                    operation_label=operation.label,
-                    location=ParameterLocation.BODY,
-                    parameter_path=(),
-                    kind=ObservationKind.MUST_NOT_BE_BLANK,
-                    raw_message=message,
+                yield observe_at(
+                    operation.label, ParameterLocation.BODY, (), (ObservationKind.MUST_NOT_BE_BLANK, None), message
                 )
             for coercion_match in _TYPE_COERCION.finditer(message):
                 # The message omits path vs query, so emit both; the consumer ignores locations lacking the field.
@@ -448,14 +437,7 @@ class SpringParser:
                 if slot is None:
                     continue
                 location, path = slot
-                yield Observation(
-                    operation_label=operation.label,
-                    location=location,
-                    parameter_path=path,
-                    kind=kind,
-                    raw_message=message,
-                    payload=payload,
-                )
+                yield observe_at(operation.label, location, path, (kind, payload), message)
 
 
 def _iter_value_parse_errors(message: str) -> Iterable[tuple[str, ObservationKind, ObservationPayload]]:

@@ -346,9 +346,6 @@ class ContentDeserializationError(Failure):
 
     __slots__ = ()
 
-    def __init__(self, *, operation: str, message: str, case_id: str | None = None) -> None:
-        super().__init__(operation=operation, message=message, case_id=case_id)
-
     @property
     def _unique_key(self) -> str:
         # One finding per operation, whatever the parse error.
@@ -363,9 +360,6 @@ class DiscriminatorMismatch(Failure):
     kind_title = "Unknown discriminator value"
 
     __slots__ = ()
-
-    def __init__(self, *, operation: str, message: str, case_id: str | None = None) -> None:
-        super().__init__(operation=operation, message=message, case_id=case_id)
 
     @property
     def _unique_key(self) -> str:

@@ -42,8 +42,8 @@ from test.utils import EventStream, objects_at, run_given
 USER_RESOURCE = "User"
 POST_USERS = "POST /users"
 CREATED = 201
-USER_SCHEMA = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
-USER_RESPONSE = {"content": {"application/json": {"schema": USER_SCHEMA}}}
+SCHEMA_WITH_ID = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+RESPONSE_WITH_ID = {"content": {"application/json": {"schema": SCHEMA_WITH_ID}}}
 ERROR_RESPONSE = {
     "description": "Error",
     "content": {"application/json": {"schema": {"type": "object", "properties": {"message": {"type": "string"}}}}},
@@ -212,12 +212,12 @@ def test_ignore_non_matching_status_code(user_data_source):
 @pytest.mark.parametrize(
     ("responses", "status_code"),
     [
-        ({"201": USER_RESPONSE}, 200),
-        ({"201": USER_RESPONSE, "default": ERROR_RESPONSE}, 200),
-        ({"200": USER_RESPONSE, "201": {"description": "Created"}}, 201),
+        ({"201": RESPONSE_WITH_ID}, 200),
+        ({"201": RESPONSE_WITH_ID, "default": ERROR_RESPONSE}, 200),
+        ({"200": RESPONSE_WITH_ID, "201": {"description": "Created"}}, 201),
         (
             {
-                "200": USER_RESPONSE,
+                "200": RESPONSE_WITH_ID,
                 "201": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/UserCreated"}}}},
             },
             201,
@@ -236,7 +236,7 @@ def test_lenient_2xx_matching(ctx, case_factory, response_factory, responses, st
                 }
             },
         },
-        components={"schemas": {"UserCreated": USER_SCHEMA}},
+        components={"schemas": {"UserCreated": SCHEMA_WITH_ID}},
     )
     operation = schema["/users"]["POST"]
     data_source = schema.create_extra_data_source()
@@ -749,19 +749,7 @@ def test_orphan_resource_descriptors_are_filtered(ctx):
             "/widgets": {
                 "post": {
                     "operationId": "createWidget",
-                    "responses": {
-                        "201": {
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"id": {"type": "string"}},
-                                        "required": ["id"],
-                                    }
-                                }
-                            }
-                        }
-                    },
+                    "responses": {"201": RESPONSE_WITH_ID},
                 }
             }
         }
@@ -775,19 +763,7 @@ def test_descriptor_kept_when_consumer_exists(ctx):
             "/widgets": {
                 "post": {
                     "operationId": "createWidget",
-                    "responses": {
-                        "201": {
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"id": {"type": "string"}},
-                                        "required": ["id"],
-                                    }
-                                }
-                            }
-                        }
-                    },
+                    "responses": {"201": RESPONSE_WITH_ID},
                 }
             },
             "/widgets/{id}": {
@@ -1048,19 +1024,7 @@ def test_record_successful_delete_evicts_pool_entry_and_filters_subsequent_draws
             "/items": {
                 "post": {
                     "operationId": "createItem",
-                    "responses": {
-                        "201": {
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"id": {"type": "string"}},
-                                        "required": ["id"],
-                                    }
-                                }
-                            }
-                        }
-                    },
+                    "responses": {"201": RESPONSE_WITH_ID},
                 }
             },
             "/items/{itemId}": {
@@ -1360,19 +1324,7 @@ def test_tombstoned_value_falls_through_when_pool_is_otherwise_empty(ctx):
             "/items": {
                 "post": {
                     "operationId": "createItem",
-                    "responses": {
-                        "201": {
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"id": {"type": "string"}},
-                                        "required": ["id"],
-                                    }
-                                }
-                            }
-                        }
-                    },
+                    "responses": {"201": RESPONSE_WITH_ID},
                 }
             },
             "/items/{itemId}": {
@@ -2250,19 +2202,7 @@ def test_positive_form_urlencoded_body_pool_overlay_survives_form_prep(ctx):
             "/users": {
                 "post": {
                     "operationId": "createUser",
-                    "responses": {
-                        "201": {
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {"id": {"type": "string"}},
-                                        "required": ["id"],
-                                    }
-                                }
-                            }
-                        }
-                    },
+                    "responses": {"201": RESPONSE_WITH_ID},
                 }
             },
             "/sessions": {

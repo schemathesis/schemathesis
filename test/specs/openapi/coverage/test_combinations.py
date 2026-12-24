@@ -77,6 +77,12 @@ def assert_conform(values: list, schema: dict):
         validator.validate(value)
 
 
+def assert_covered_values_conform(ctx, schema: dict):
+    values = cover_schema(ctx, schema)
+    assert values
+    assert_conform(values, schema)
+
+
 def assert_not_conform(values: list, schema: dict):
     if isinstance(schema, dict) and schema.get("format") == "unknown":
         # Can't validate the format
@@ -2021,9 +2027,7 @@ def test_positive_string_reaches_lengths_far_from_what_the_pattern_emits_natural
 def test_positive_string_conforms_for_a_pattern_the_length_walk_cannot_pin(pctx, pattern, length):
     # These patterns resist the length rewrite, so lengths are drawn, each above what the pattern emits on its own.
     schema = {"type": "string", "pattern": pattern, "minLength": length, "maxLength": length}
-    values = cover_schema(pctx, schema)
-    assert values
-    assert_conform(values, schema)
+    assert_covered_values_conform(pctx, schema)
 
 
 @pytest.mark.parametrize(
@@ -2056,9 +2060,7 @@ def test_positive_string_extends_past_an_unanchored_pattern_match(pctx, pattern,
     schema = {"type": "string", "pattern": pattern, "minLength": min_length}
     if max_length is not None:
         schema["maxLength"] = max_length
-    values = cover_schema(pctx, schema)
-    assert values
-    assert_conform(values, schema)
+    assert_covered_values_conform(pctx, schema)
 
 
 def test_positive_string_skips_a_window_no_length_can_satisfy(pctx):
@@ -4101,9 +4103,7 @@ def test_positive_number_boundary_respects_sibling_not(pctx):
     ids=["number", "boolean", "multi-type", "array", "object-required", "object-min-properties"],
 )
 def test_positive_values_respect_sibling_not(pctx, schema):
-    values = cover_schema(pctx, schema)
-    assert values
-    assert_conform(values, schema)
+    assert_covered_values_conform(pctx, schema)
 
 
 @pytest.mark.parametrize(
@@ -4119,9 +4119,7 @@ def test_positive_values_respect_sibling_not(pctx, schema):
     ids=["string", "number", "array", "boolean", "one-of-string", "one-of-array"],
 )
 def test_positive_values_respect_sibling_combinators(pctx, schema):
-    values = cover_schema(pctx, schema)
-    assert values
-    assert_conform(values, schema)
+    assert_covered_values_conform(pctx, schema)
 
 
 def test_negative_pattern_with_min_length_above_max_length_skips_pattern_violation(nctx):
@@ -4251,9 +4249,7 @@ def test_positive_integer_with_fractional_multiple_of_stays_on_the_integer_grid(
     ids=["additional-properties", "pattern-properties", "all-of", "contains"],
 )
 def test_positive_required_name_outside_properties_takes_its_governing_schema(pctx, schema):
-    values = cover_schema(pctx, schema)
-    assert values
-    assert_conform(values, schema)
+    assert_covered_values_conform(pctx, schema)
 
 
 @pytest.mark.parametrize(
@@ -4265,9 +4261,7 @@ def test_positive_required_name_outside_properties_takes_its_governing_schema(pc
     ids=["no-room-at-all", "required-fills-the-window"],
 )
 def test_positive_object_keeps_property_sweep_within_max_properties(pctx, schema):
-    values = cover_schema(pctx, schema)
-    assert values
-    assert_conform(values, schema)
+    assert_covered_values_conform(pctx, schema)
 
 
 # Both forms of a bound apply; the resolved window is the tighter one, here empty.

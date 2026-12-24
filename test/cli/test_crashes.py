@@ -63,6 +63,15 @@ def csv_strategy(enum, exclude=()):
     return st.lists(st.sampled_from([item.name for item in enum if item.name not in exclude]), min_size=1).map(",".join)
 
 
+FLAGS = st.fixed_dictionaries(
+    {},
+    optional={
+        key: st.booleans()
+        for key in ("generation-deterministic", "continue-on-failure", "generation-unique-inputs", "no-color")
+    },
+).map(lambda flags: [f"--{flag}" for flag in flags])
+
+
 @settings(
     suppress_health_check=[HealthCheck.too_slow, HealthCheck.function_scoped_fixture],
     phases=[Phase.explicit, Phase.reuse, Phase.target, Phase.generate],
@@ -85,18 +94,7 @@ def csv_strategy(enum, exclude=()):
             "generation-seed": st.integers(),
         },
     ).map(lambda params: [f"--{key}={value}" for key, value in params.items()]),
-    flags=st.fixed_dictionaries(
-        {},
-        optional={
-            key: st.booleans()
-            for key in (
-                "generation-deterministic",
-                "continue-on-failure",
-                "generation-unique-inputs",
-                "no-color",
-            )
-        },
-    ).map(lambda flags: [f"--{flag}" for flag in flags]),
+    flags=FLAGS,
     multiple_params=st.fixed_dictionaries(
         {},
         optional={
@@ -159,18 +157,7 @@ def test_valid_parameters_combos(cli, schema_url, params, flags, multiple_params
             "experimental": st.text(),
         },
     ).map(lambda params: [f"--{key}={value}" for key, value in params.items()]),
-    flags=st.fixed_dictionaries(
-        {},
-        optional={
-            key: st.booleans()
-            for key in (
-                "generation-deterministic",
-                "continue-on-failure",
-                "generation-unique-inputs",
-                "no-color",
-            )
-        },
-    ).map(lambda flags: [f"--{flag}" for flag in flags]),
+    flags=FLAGS,
     multiple_params=st.fixed_dictionaries(
         {},
         optional={

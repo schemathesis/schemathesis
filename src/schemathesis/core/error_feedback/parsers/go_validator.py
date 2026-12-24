@@ -12,6 +12,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     lowercase_first_letter,
     number_or_none,
     observe,
+    observe_at,
     required_handler,
     split_field_path,
 )
@@ -264,23 +265,11 @@ def _default_observations(message: str, operation: APIOperation, case: Case) -> 
         path = (match.group("name"),)
         location = location_for_parameter(operation, path, case)
         observations.append(
-            Observation(
-                operation_label=operation.label,
-                location=location,
-                parameter_path=path,
-                kind=ObservationKind.UNEXPECTED_PROPERTY,
-                raw_message=message,
-            )
+            observe_at(operation.label, location, path, (ObservationKind.UNEXPECTED_PROPERTY, None), message)
         )
         # The decoder rejects unknown keys at every level, so invented extras would be refused too.
         observations.append(
-            Observation(
-                operation_label=operation.label,
-                location=location,
-                parameter_path=(),
-                kind=ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES,
-                raw_message=message,
-            )
+            observe_at(operation.label, location, (), (ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES, None), message)
         )
     return tuple(observations)
 
