@@ -99,12 +99,8 @@ class Phase:
         """Determine if phase should run based on context & configuration."""
         if not self.is_enabled:
             return False
-        control = ctx.control
-        # A budget spent before continuous fuzzing starts still buys it one scenario rather than an empty run.
         if self.name is PhaseName.CONTINUOUS_FUZZING:
-            return not (
-                control.is_interrupted or control.is_server_unavailable or control.has_reached_the_failure_limit
-            )
+            return ctx.control.can_start_testing
         return not ctx.has_to_stop
 
     def enable(self) -> None:

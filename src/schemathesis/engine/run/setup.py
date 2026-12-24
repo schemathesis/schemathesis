@@ -44,7 +44,8 @@ def execute(ctx: EngineContext, phase: Phase) -> EventGenerator:
     if not ctx.has_to_stop:
         payload.dictionaries = dictionary_loading.load_dictionaries(ctx)
         yield from dictionary_loading.load_errors(payload.dictionaries)
-    if not ctx.has_to_stop:
+    # Tests may rely on what the hook prepares, so it runs whenever any test follows.
+    if ctx.control.can_start_testing:
         try:
             dispatch_setup(ctx.schema)
         except HookExecutionError as exc:

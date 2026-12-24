@@ -126,6 +126,7 @@
 - Unreported failures and test cases in `st fuzz` runs stopped with Ctrl-C.
 - `st fuzz` using only the first user when the WFC auth document lists several.
 - `max-time` under `[project.fuzz]` ignored by `st fuzz`.
+- `setup` hooks skipped in `st fuzz` when API probing uses up `--max-time`.
 - Sporadic runtime error in `st fuzz` with multiple workers when hooks call `context.suggest`.
 - `warnings` under `[[project]]` ignored by `st fuzz`.
 

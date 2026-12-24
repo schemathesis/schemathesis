@@ -142,6 +142,7 @@ class EngineContext:
         stop_event: threading.Event,
         observations: Observations | None = None,
         max_time: int | None = None,
+        is_continuous: bool = False,
     ) -> None:
         self.schema = schema
         schema.raise_app_exceptions = False
@@ -150,6 +151,7 @@ class EngineContext:
             stop_event=stop_event,
             max_failures=schema.config.max_failures,
             max_time=max_time,
+            is_continuous=is_continuous,
             start_time=self.start_time,
         )
         self.outcome_cache = {}

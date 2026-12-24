@@ -610,7 +610,11 @@ def teardown(context, schema):
     assert cli.main(args[0], api.schema_url, args[1], hooks=module) == snapshot_cli
 
 
-def test_setup_hook_skipped_when_probing_spends_time_budget(ctx, cli):
+# `st fuzz` tests at least one scenario even when no time is left, `st run` tests nothing.
+@pytest.mark.parametrize(
+    ("command", "expected"), [("run", ["teardown"]), ("fuzz", ["setup", "test", "teardown"])], ids=["run", "fuzz"]
+)
+def test_setup_hook_runs_only_before_tests_when_probing_spends_time_budget(ctx, cli, command, expected):
     calls = []
     app = _lifecycle_app(ctx, calls)
 
@@ -619,8 +623,9 @@ def test_setup_hook_skipped_when_probing_spends_time_budget(ctx, cli):
         time.sleep(1)
         return ""
 
-    cli.run_openapi_app(app, "--max-time=1", hooks=ctx.write_pymodule(LIFECYCLE_HOOKS))
-    assert calls == ["teardown"]
+    url = ctx.openapi.serve(app).schema_url
+    cli.main(command, url, "--max-time=1", hooks=ctx.write_pymodule(LIFECYCLE_HOOKS))
+    assert [call for call, _ in groupby(calls)] == expected
 
 
 def test_teardown_hook_interrupt(ctx, cli, snapshot_cli):
