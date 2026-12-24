@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from functools import lru_cache
+from functools import lru_cache, partial
 from os import PathLike
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, NoReturn, TypeVar, cast
@@ -123,7 +123,7 @@ def from_url(
         ```
 
     """
-    import requests
+    from schemathesis.transport.requests import request_schema
 
     if config is None:
         config = SchemathesisConfig.discover()
@@ -132,7 +132,9 @@ def from_url(
     kwargs = {**config.projects.get_default().schema_request_kwargs(), **kwargs}
 
     def fetch(request_kwargs: dict[str, Any]) -> Any:
-        response = load_from_url(requests.post, url=url, wait_for_schema=wait_for_schema, **request_kwargs)
+        response = load_from_url(
+            partial(request_schema, "POST"), url=url, wait_for_schema=wait_for_schema, **request_kwargs
+        )
         return extract_schema_from_response(response, lambda r: load_json_lossy(r.content, r.encoding))
 
     schema = _introspect(fetch, kwargs, url)

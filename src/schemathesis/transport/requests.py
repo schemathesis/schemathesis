@@ -76,6 +76,51 @@ class SameHostRedirectsSession(requests.Session):
         return target
 
 
+# Describe the client and the transfer. `requests` sets both authorization headers anew for every redirect.
+_HEADERS_FOR_ANY_HOST = frozenset(
+    {
+        "accept",
+        "accept-encoding",
+        "authorization",
+        "connection",
+        "content-length",
+        "content-type",
+        "proxy-authorization",
+        "transfer-encoding",
+        "user-agent",
+    }
+)
+
+
+class _SchemaSession(requests.Session):
+    """`requests.Session` for a single request that keeps its credentials from other hosts it is redirected to."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._requested_url: str | None = None
+
+    @override
+    def send(self, request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:
+        assert request.url is not None
+        if self._requested_url is None:
+            self._requested_url = request.url
+        # The `requests` stubs leave this method unannotated.
+        elif self.should_strip_auth(self._requested_url, request.url):  # type: ignore[no-untyped-call]
+            for name in list(request.headers):
+                if name.lower() not in _HEADERS_FOR_ANY_HOST:
+                    del request.headers[name]
+            # The session holds only cookies set by responses.
+            request.prepare_cookies(self.cookies)
+            kwargs["cert"] = None
+        return super().send(request, **kwargs)
+
+
+def request_schema(method: str, url: str, **kwargs: Any) -> requests.Response:
+    """Like `requests.request`, but custom headers, cookies and the client certificate stay on the host of `url`."""
+    with _SchemaSession() as session:
+        return session.request(method, url, **kwargs)
+
+
 class ManagedCookiesSession(SameHostRedirectsSession):
     """`requests.Session` whose response cookies are dropped between generated requests."""
 

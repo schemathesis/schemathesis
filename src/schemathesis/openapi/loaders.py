@@ -4,6 +4,7 @@ import enum
 import json
 import re
 from collections.abc import Mapping
+from functools import partial
 from os import PathLike
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
@@ -116,7 +117,7 @@ def from_url(
         ```
 
     """
-    import requests
+    from schemathesis.transport.requests import request_schema
 
     if config is None:
         config = SchemathesisConfig.discover()
@@ -124,7 +125,7 @@ def from_url(
         wait_for_schema = config.wait_for_schema
     kwargs = {**config.projects.get_default().schema_request_kwargs(), **kwargs}
 
-    response = load_from_url(requests.get, url=url, wait_for_schema=wait_for_schema, **kwargs)
+    response = load_from_url(partial(request_schema, "GET"), url=url, wait_for_schema=wait_for_schema, **kwargs)
     content_type = detect_content_type(headers=response.headers, path=url)
     schema = load_content(decode_lossy(response.content, response.encoding), content_type)
     return _from_dict(schema, config=config, stringify=False, location=url)
