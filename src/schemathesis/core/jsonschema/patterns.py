@@ -1939,6 +1939,22 @@ def extend_unanchored_ends(pattern: str) -> str:
     return _serialize(nodes, global_flags=parsed.state.flags & ~_DEFAULT_FLAGS)
 
 
+@lru_cache(maxsize=256)
+def without_lookaheads(pattern: str) -> str | None:
+    """The pattern without its top-level `(?=...)` conditions, or `None` when it has none."""
+    parsed = sre_parse.parse(pattern)
+    nodes = [node for node in parsed if not (node[0] == sre.ASSERT and node[1][0] == 1)]
+    if len(nodes) == len(parsed):
+        return None
+    try:
+        updated = _serialize(nodes, global_flags=parsed.state.flags & ~_DEFAULT_FLAGS)
+        re.compile(updated)
+    except (re.error, InternalError):
+        # A back-reference to a group inside a dropped condition points nowhere.
+        return None
+    return updated
+
+
 _CATEGORY_TEXT = {
     sre.CATEGORY_DIGIT: r"\d",
     sre.CATEGORY_NOT_DIGIT: r"\D",
@@ -1952,6 +1968,8 @@ _CATEGORY_TEXT = {
 def _single_char_text(node: _Node) -> str | None:
     """Regex text for a node that matches exactly one character, or `None` for any other node."""
     op, value = node
+    if op == sre.ANY:
+        return "."
     if op == LITERAL:
         return re.escape(chr(value))
     if op == NOT_LITERAL:

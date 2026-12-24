@@ -73,6 +73,7 @@ from schemathesis.core.jsonschema.patterns import (
     pattern_requires_char_outside,
     pattern_requires_literal,
     pin_pattern_length,
+    without_lookaheads,
 )
 from schemathesis.core.jsonschema.resolver import Resolver, make_root_resolver, resolve_reference_with_uri
 from schemathesis.core.jsonschema.types import (
@@ -493,6 +494,10 @@ def _pattern_strategy(
     rules = character_rules(compiled.pattern)
     if rules is None:
         strategy = _from_regex_within(compiled, alphabet, refine)
+        # Regex draws write out what a lookahead asks for on top of the text it checks, overshooting the length bounds.
+        body = without_lookaheads(compiled.pattern)
+        if body is not None:
+            strategy = _from_regex_within(re.compile(body, re.ASCII), alphabet, refine) | strategy
     else:
         strategy = refine(_character_rules_strategy(rules, alphabet))
     session.pattern_strategies[key] = strategy

@@ -2022,6 +2022,7 @@ def test_positive_string_reaches_lengths_far_from_what_the_pattern_emits_natural
         (r"^(?:ab)++$", 40),
         (r"^(?:^)*[a-z]+$", 8),
         (r"^(?:abc){1,2}$", 6),
+        (r"^(?=[a-z]{3})[a-z]+$", 8),
     ],
 )
 def test_positive_string_conforms_for_a_pattern_the_length_walk_cannot_pin(pctx, pattern, length):
@@ -2030,13 +2031,9 @@ def test_positive_string_conforms_for_a_pattern_the_length_walk_cannot_pin(pctx,
     assert_covered_values_conform(pctx, schema)
 
 
-@pytest.mark.parametrize(
-    "pattern",
-    [r"^(?>[a-z]+)[0-9]$", r"^(?=[a-z]{3})[a-z]+$"],
-    ids=["atomic", "lookahead"],
-)
-def test_positive_string_absent_where_a_length_bound_and_a_pattern_shape_neither_path_handles(pctx, pattern):
-    # Both patterns generate alone; a length the rewrite cannot express leaves only draw-and-discard, which never lands.
+def test_positive_string_absent_where_a_length_bound_and_a_pattern_shape_neither_path_handles(pctx):
+    # The pattern generates alone; a length the rewrite cannot express leaves only draw-and-discard, which never lands.
+    pattern = r"^(?>[a-z]+)[0-9]$"
     assert cover_schema(pctx, {"type": "string", "pattern": pattern}) != []
     assert cover_schema(pctx, {"type": "string", "pattern": pattern, "minLength": 8, "maxLength": 8}) == []
 
