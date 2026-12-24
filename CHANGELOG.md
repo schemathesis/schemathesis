@@ -128,6 +128,7 @@
 - Missing `running without cache` message for unreadable cache directories on Python 3.14+.
 - `st replay` marking failures as fixed after sign-in redirects or undocumented responses.
 - Internal error on TLS failures mid-response and `requests` exceptions raised in hooks with plain text.
+- `--request-cert-key` rejected when placed before `--request-cert` or when the config file sets the certificate.
 
 ### :racing_car: Performance
 

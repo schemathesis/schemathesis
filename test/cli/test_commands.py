@@ -139,6 +139,27 @@ def test_certificate_only_key(cli, tmp_path, snapshot_cli):
     assert cli.run("http://127.0.0.1", f"--request-cert-key={tmp_path}") == snapshot_cli
 
 
+@pytest.mark.parametrize("command", ["run", "fuzz"])
+@pytest.mark.parametrize(
+    "config",
+    [
+        {},
+        {"request-cert-key": "client.key"},
+        # The key from the command line does not apply to a certificate set for a single operation
+        {"operations": [{"include-name": "GET /api/success", "request-cert": "client.pem"}]},
+    ],
+    ids=["no-certificate", "only-key-in-config", "operation-certificate"],
+)
+def test_certificate_key_without_certificate(cli, tmp_path, command, config):
+    result = cli.main(command, "http://127.0.0.1", f"--request-cert-key={tmp_path}", config=config)
+    assert result.exit_code == 2, result.stdout
+    assert result.stderr == (
+        f"Usage: schemathesis {command} [OPTIONS] LOCATION\n"
+        f"Try 'schemathesis {command} --help' for help.\n\n"
+        "Error: The `--request-cert` option must be specified if `--request-cert-key` is used.\n"
+    )
+
+
 @pytest.mark.parametrize("header", ["Authorization", "authorization"])
 def test_auth_and_authorization_header_are_disallowed(ctx, cli, header, snapshot_cli):
     api = ctx.openapi.apps.success()
@@ -242,6 +263,60 @@ def test_certificates(cli, app_runner, tmp_path):
         f"--tls-verify={server.ca_path}",
     )
     assert presented["/openapi.json"] == presented["/api/success"] == {server.cert_der}
+
+
+@pytest.mark.parametrize("args", [["run"], ["fuzz", "--max-time=1"]], ids=["run", "fuzz"])
+@pytest.mark.parametrize(
+    ("options", "in_config"),
+    [
+        (["--request-cert={cert}", "--request-cert-key={key}"], False),
+        (["--request-cert-key={key}", "--request-cert={cert}"], False),
+        (["--request-cert-key={key}"], True),
+    ],
+    ids=["key-after-certificate", "key-before-certificate", "certificate-in-config"],
+)
+def test_certificate_with_separate_key(cli, app_runner, tmp_path, args, options, in_config):
+    app = openapi_basic.success().server
+    presented = {}
+
+    @app.before_request
+    def record_client_certificate():
+        presented.setdefault(request.path, set()).add(ssl.PEM_cert_to_DER_cert(request.environ["SSL_CLIENT_CERT"]))
+
+    server = app_runner.run_client_cert_flask_app(app, tmp_path)
+    # Without the key, the certificate alone is unusable
+    key, marker, chain = server.cert_path.read_text().partition("-----BEGIN CERTIFICATE-----")
+    paths = {"cert": tmp_path / "separate.pem", "key": tmp_path / "separate.key"}
+    paths["cert"].write_text(marker + chain)
+    paths["key"].write_text(key)
+    command, *rest = args
+    result = cli.main(
+        command,
+        f"https://127.0.0.1:{server.port}/openapi.json",
+        f"--tls-verify={server.ca_path}",
+        *(option.format(**paths) for option in options),
+        *rest,
+        config={"request-cert": str(paths["cert"])} if in_config else {},
+    )
+    assert result.exit_code == 0, result.stdout
+    assert presented["/openapi.json"] == presented["/api/success"] == {server.cert_der}
+
+
+@pytest.mark.parametrize("args", [["run"], ["fuzz", "--max-time=1"]], ids=["run", "fuzz"])
+def test_certificate_key_with_named_project_certificate(ctx, cli, tmp_path, args):
+    api = ctx.openapi.apps.success()
+    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
+    cert.touch()
+    key.touch()
+    command, *rest = args
+    result = cli.main(
+        command,
+        api.schema_url,
+        f"--request-cert-key={key}",
+        *rest,
+        config={"project": [{"title": "Test", "request-cert": str(cert)}]},
+    )
+    assert result.exit_code == 0, result.stdout
 
 
 def test_hypothesis_database_with_derandomize(ctx, cli, snapshot_cli):

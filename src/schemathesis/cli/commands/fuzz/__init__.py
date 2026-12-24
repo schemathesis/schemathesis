@@ -66,7 +66,7 @@ from schemathesis.cli.options import (
     WARNINGS,
     WORKERS,
 )
-from schemathesis.cli.validation import validate_auth_overlap, validate_wfc_user
+from schemathesis.cli.validation import validate_auth_overlap, validate_request_cert_key, validate_wfc_user
 from schemathesis.config import (
     HealthCheck,
     SchemathesisConfig,
@@ -225,6 +225,7 @@ def fuzz(
 
     validate_auth_overlap(auth, headers)
     validate_wfc_user(config, auth_wfc, auth_wfc_user)
+    validate_request_cert_key(config, request_cert, request_cert_key)
 
     config.update(
         color=color,

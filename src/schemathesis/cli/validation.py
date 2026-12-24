@@ -55,6 +55,14 @@ def validate_wfc_user(config: SchemathesisConfig, path: str | None, user: str | 
         raise click.UsageError(WFC_USER_REQUIRES_PATH_MESSAGE)
 
 
+def validate_request_cert_key(config: SchemathesisConfig, cert: str | None, key: str | None) -> None:
+    if key is None or cert is not None:
+        return
+    projects = (config.projects.default, *config.projects.named.values())
+    if not any(project.request_cert is not None for project in projects):
+        raise click.UsageError(MISSING_REQUEST_CERT_MESSAGE)
+
+
 def validate_tls_verify(value: bool | str | None) -> None:
     if isinstance(value, str) and not file_exists(value):
         raise click.UsageError(MISSING_TLS_VERIFY_FILE_MESSAGE.format(value))
@@ -204,14 +212,6 @@ def validate_headers(
         _validate_header(key, value, where="Header")
         headers[key] = value
     return headers
-
-
-def validate_request_cert_key(
-    ctx: click.core.Context, param: click.core.Parameter, raw_value: str | None
-) -> str | None:
-    if raw_value is not None and "request_cert" not in ctx.params:
-        raise click.UsageError(MISSING_REQUEST_CERT_MESSAGE)
-    return raw_value
 
 
 def reduce_list(
