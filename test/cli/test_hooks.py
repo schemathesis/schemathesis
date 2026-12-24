@@ -52,23 +52,29 @@ def before_call(context, case, kwargs):
     assert cli.run(api.schema_url, "--phases=stateful", "--max-examples=1", hooks=module) == snapshot_cli
 
 
-def test_hypothesis_deadline_from_hooks_is_reported(ctx, cli):
+# A delay on the first call only does not repeat when Hypothesis replays the test case.
+@pytest.mark.parametrize("delays", ["repeat(0.15)", "chain([0.15], repeat(0))"], ids=["every-call", "first-call"])
+def test_hypothesis_deadline_from_hooks_is_reported(ctx, cli, delays):
     api = ctx.openapi.apps.success()
     module = ctx.write_pymodule(
-        """
+        f"""
 import time
+from itertools import chain, repeat
 import hypothesis
 
 hypothesis.settings.register_profile("tight", deadline=50)
 hypothesis.settings.load_profile("tight")
+delays = {delays}
 
 @schemathesis.hook
 def before_call(context, case, kwargs):
-    time.sleep(0.15)
+    time.sleep(next(delays))
 """
     )
     result = cli.run(api.schema_url, "--phases=fuzzing", "--max-examples=2", hooks=module)
-    assert "exceeds the deadline of 50.00ms" in result.stdout
+    assert re.search(
+        r"Test running time is too slow! It took .+ms, which exceeds the deadline of 50\.00ms", result.stdout
+    )
 
 
 @pytest.mark.parametrize("max_examples", [3, 30])

@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 
 import httpx
 import pytest
@@ -125,3 +127,49 @@ def test_truncated_copy_drops_values_derived_from_full_body(response_factory):
 @pytest.mark.parametrize("client", ["httpx", "httpx2"])
 def test_httpx_http_version_without_prefix(response_factory, client):
     assert Response.from_any(getattr(response_factory, client)()).http_version == "1.1"
+
+
+VALIDATE_WITHOUT_MODULES = """
+import sys
+
+_, schema_url, response_kind, *modules = sys.argv
+for name in modules:
+    sys.modules[name] = None
+
+import schemathesis
+
+case = schemathesis.openapi.from_url(schema_url)["/api/failure"]["GET"].Case()
+if response_kind == "httpx2":
+    import httpx2
+
+    response = httpx2.get(case.as_transport_kwargs()["url"])
+else:
+    response = {"status": 500}
+try:
+    case.validate_response(response, checks=[schemathesis.checks.not_a_server_error])
+except Exception as exc:
+    print(f"{type(exc).__name__}: {exc}")
+"""
+
+
+@pytest.mark.parametrize(
+    ("response", "modules", "expected"),
+    [
+        ("httpx2", ["httpx"], "FailureGroup: Schemathesis found 1 distinct failure"),
+        (
+            "unsupported",
+            ["httpx", "httpx2"],
+            "IncorrectUsage: Unsupported response type: `dict`. Expected one of: `requests.Response`, "
+            "`httpx.Response`, `httpx2.Response`, `werkzeug.test.TestResponse` or `schemathesis.Response`.",
+        ),
+    ],
+    ids=["httpx2-response", "unsupported-response"],
+)
+def test_validate_response_without_optional_clients(ctx, response, modules, expected):
+    api = ctx.openapi.apps.failure()
+    result = subprocess.run(
+        [sys.executable, "-c", VALIDATE_WITHOUT_MODULES, api.schema_url, response, *modules],
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout.splitlines()[0] == expected, result.stderr

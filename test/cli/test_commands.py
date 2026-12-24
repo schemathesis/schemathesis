@@ -953,6 +953,33 @@ def test_max_time_cuts_hanging_request_in_coverage_phase(ctx, cli, snapshot_cli)
     assert result == snapshot_cli
 
 
+def test_max_time_does_not_count_the_request_it_cuts_in_stateful_phase(ctx, cli):
+    app = ctx.openapi.make_flask_app(linked_users())
+    release = threading.Event()
+    answered = []
+    cut = []
+
+    @app.route("/users", methods=["POST"])
+    def create_user():
+        answered.append("POST /users")
+        return jsonify({"id": 1}), 201
+
+    @app.route("/users/<int:user_id>")
+    def get_user(user_id):
+        cut.append(f"GET /users/{user_id}")
+        release.wait()
+        return jsonify({"id": user_id})
+
+    try:
+        result = cli.run_openapi_app(
+            app, "--max-time=2", "--request-timeout=30", "--phases=stateful", "--checks=not_a_server_error"
+        )
+    finally:
+        release.set()
+    assert cut == ["GET /users/1"]
+    assert f"  {len(answered)} generated, {len(answered)} passed" in result.stdout
+
+
 def test_max_time_reports_unreached_operations(ctx, cli, snapshot_cli):
     operation = {
         "get": {
@@ -5993,6 +6020,30 @@ def test_custom_handler_error_under_time_budget(ctx, cli, snapshot_cli, factory,
     raise_on_event(events.ScenarioFinished, AttributeError("oops"))
     api = ctx.openapi.serve(factory())
     assert cli.run(api.schema_url, "--max-time=10", f"--phases={phase}") == snapshot_cli
+
+
+HIDE_CURSOR = "\x1b[?25l"
+SHOW_CURSOR = "\x1b[?25h"
+
+
+@pytest.mark.skipif(platform.system() == "Windows", reason="Escape codes depend on the console")
+def test_keyboard_interrupt_between_passes_restores_terminal_cursor(ctx, cli):
+    starts = count(1)
+    raise_on_event(
+        events.PhaseStarted,
+        KeyboardInterrupt,
+        condition=lambda event: event.phase.name == PhaseName.FUZZING and next(starts) == 2,
+    )
+    api = ctx.openapi.apps.success()
+    result = cli.run(
+        api.schema_url,
+        "--max-time=10",
+        "--max-examples=1",
+        "--phases=fuzzing",
+        env={"PYTEST_VERSION": None, "FORCE_COLOR": "1"},
+    )
+    assert result.exit_code == 130, result.stdout
+    assert re.findall(r"\x1b\[\?25[lh]", result.stdout)[-2:] == [HIDE_CURSOR, SHOW_CURSOR]
 
 
 INTERNAL_ERROR_MESSAGE = "Bearer SECRET-TOKEN, see http://user:password@example.com/x"
