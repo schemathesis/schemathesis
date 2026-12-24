@@ -1121,7 +1121,7 @@ def build_example_aware_strategy(
     @st.composite
     def with_examples(draw: st.DrawFn) -> Any:
         # True randomness keeps the example rate uniform under shrinking
-        random = draw(st.randoms(use_true_random=True))
+        random = draw(uniform_randoms())
 
         if random.random() >= EXAMPLE_USAGE_PROBABILITY:
             return draw(original_strategy)
@@ -1176,7 +1176,7 @@ def build_parameter_example_aware_strategy(
             return result
 
         # True randomness keeps the example rate uniform under shrinking
-        random = draw(st.randoms(use_true_random=True))
+        random = draw(uniform_randoms())
 
         chosen: dict[str, JsonValue] = {}
         if correlated and random.random() < EXAMPLE_USAGE_PROBABILITY:

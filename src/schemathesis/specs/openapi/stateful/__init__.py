@@ -24,7 +24,7 @@ from schemathesis.engine.link_calibration import DEFAULT_USE_PROBABILITY, LinkCa
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.case import Case
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
-from schemathesis.generation.hypothesis import add_database_key
+from schemathesis.generation.hypothesis import add_database_key, uniform_randoms
 from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema
 from schemathesis.generation.meta import CaseMetadata, ComponentInfo, TestPhase
 from schemathesis.generation.stateful.control import TransitionController, UnbuildableOperationFound
@@ -370,7 +370,7 @@ def into_step_input(
     def builder(_output: StepOutput) -> st.SearchStrategy[StepInput]:
         @st.composite
         def inner(draw: st.DrawFn, output: StepOutput) -> StepInput:
-            random = draw(st.randoms(use_true_random=True))
+            random = draw(uniform_randoms())
 
             transition = link.extract(output)
 

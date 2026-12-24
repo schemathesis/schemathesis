@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import enum
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
-from functools import wraps
-from typing import Any, Literal, TypeAlias, TypeVar
+from functools import lru_cache, wraps
+from typing import Any, Literal, TypeAlias
 
 from hypothesis import reject
 from hypothesis import strategies as st
@@ -25,9 +25,6 @@ from schemathesis.specs.openapi.headers import PLAIN_HEADER_FORMATS
 from schemathesis.specs.openapi.negative.types import Draw, Schema
 from schemathesis.specs.openapi.negative.utils import can_negate, is_binary_format
 
-T = TypeVar("T")
-
-
 PathKeyword: TypeAlias = Literal[
     "properties", "items", "oneOf", "anyOf", "allOf", "additionalProperties", "patternProperties"
 ]
@@ -39,6 +36,11 @@ MAX_WALK_DEPTH = 32
 MAX_SECONDARY_TARGETS = 2
 # Chance of each extra mutation target.
 SECONDARY_TARGET_PROBABILITY = 0.45
+# Hypothesis validates every new strategy object, so strategies without varying input are built once.
+_ENABLED_OPERATORS = st.shared(FeatureStrategy(), key="operators")
+_ENABLED_PROPERTIES = st.shared(FeatureStrategy(), key="properties")
+_ENABLED_TYPES = st.shared(FeatureStrategy(), key="types")
+_ENABLED_KEYWORDS = st.shared(FeatureStrategy(), key="keywords")
 
 
 @dataclass(slots=True)
@@ -456,7 +458,7 @@ class MutationContext:
         random_state = draw(uniform_randoms())
         # Operator-swarm mask: each case sees a random subset of operators
         # (Groce et al., "Swarm Testing", ISSTA '12, DOI 10.1145/2338965.2336763).
-        enabled_operators = draw(st.shared(FeatureStrategy(), key="operators"))
+        enabled_operators = draw(_ENABLED_OPERATORS)
 
         # Uniform sampling over every reachable target keeps deep leaves from drawing exponentially less weight
         # than the root (Regehr, blog.regehr.org/archives/1700)
@@ -546,7 +548,7 @@ class MutationContext:
         self.ensure_bundle(target.schema)
         masked = [operator for operator in applicable if enabled_operators.is_enabled(operator.__name__)]
         candidates = masked or applicable
-        for operator in draw(ordered(candidates, unique_by=lambda fn: fn.__name__)):
+        for operator in draw(_in_random_order(tuple(candidates))):
             result, metadata = operator(self, draw, target.schema)
             if result == MutationResult.SUCCESS and metadata is not None and metadata.mutations:
                 return metadata.mutations[0]
@@ -596,7 +598,7 @@ def remove_required_property(
         property_name = draw(st.sampled_from(sorted(required)))
     else:
         candidate = draw(st.sampled_from(sorted(required)))
-        enabled_properties = draw(st.shared(FeatureStrategy(), key="properties"))
+        enabled_properties = draw(_ENABLED_PROPERTIES)
         candidates = [candidate, *sorted([prop for prop in required if enabled_properties.is_enabled(prop)])]
         property_name = draw(st.sampled_from(candidates))
     required.remove(property_name)
@@ -653,7 +655,7 @@ def change_type(
     else:
         candidate = draw(st.sampled_from(sorted(candidates)))
         candidates.remove(candidate)
-        enabled_types = draw(st.shared(FeatureStrategy(), key="types"))
+        enabled_types = draw(_ENABLED_TYPES)
         # Sorted before the filter: the first query for a name is what draws it, so an unordered
         # query order makes the same seed generate different data from one process to the next.
         remaining_candidates = [
@@ -878,7 +880,7 @@ def negate_constraints(
     def is_mutation_candidate(k: str, v: Any) -> bool:
         return is_negatable_keyword(k, v, location=ctx.location, allow_extra_parameters=ctx.allow_extra_parameters)
 
-    enabled_keywords = draw(st.shared(FeatureStrategy(), key="keywords"))
+    enabled_keywords = draw(_ENABLED_KEYWORDS)
     candidates = []
     mutation_candidates = [key for key, value in copied.items() if is_mutation_candidate(key, value)]
     if mutation_candidates:
@@ -939,6 +941,7 @@ DEPENDENCIES = {
 }
 
 
-def ordered(items: Sequence[T], unique_by: Callable[[T], Any]) -> st.SearchStrategy[list[T]]:
-    """All of `items` in random order; they must be unique under `unique_by`."""
-    return st.lists(st.sampled_from(items), min_size=len(items), unique_by=unique_by)
+@lru_cache
+def _in_random_order(operators: tuple[Mutator, ...]) -> st.SearchStrategy[list[Mutator]]:
+    """All of `operators` in random order."""
+    return st.lists(st.sampled_from(operators), min_size=len(operators), unique_by=lambda operator: operator.__name__)
