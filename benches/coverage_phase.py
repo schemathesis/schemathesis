@@ -12,12 +12,6 @@ from schemathesis.specs.openapi.formats import get_default_format_strategies
 
 setup()
 
-
-@pytest.fixture(autouse=True)
-def _clear_caches() -> None:
-    clear_all()
-
-
 CONTEXTS = [
     CoverageContext(
         root_schema={},
@@ -38,7 +32,6 @@ CONTEXTS = [
         update_pattern=update_quantifier,
     ).with_negative(),
 ]
-CONTEXT_NAMES = [",".join([m.value for m in ctx.generation_modes]) for ctx in CONTEXTS]
 
 BASIC_TYPES = [
     {"type": "string"},
@@ -48,28 +41,12 @@ BASIC_TYPES = [
     {"type": "null"},
 ]
 
-
-@pytest.mark.benchmark(group="coverage-basic-types")
-@pytest.mark.parametrize("ctx", CONTEXTS, ids=CONTEXT_NAMES)
-@pytest.mark.parametrize("schema", BASIC_TYPES, ids=lambda x: f"basic-{x['type']}")
-def test_basic_types(benchmark, ctx, schema):
-    benchmark(lambda: list(cover_schema_iter(ctx, schema)))
-
-
 STRING_CONSTRAINTS = [
     {"type": "string", "minLength": 5},
     {"type": "string", "maxLength": 10},
     {"type": "string", "pattern": "^[a-z]+$"},
     {"type": "string", "format": "email"},
 ]
-
-
-@pytest.mark.benchmark(group="coverage-string-constraints")
-@pytest.mark.parametrize("ctx", CONTEXTS, ids=CONTEXT_NAMES)
-@pytest.mark.parametrize("schema", STRING_CONSTRAINTS, ids=lambda x: f"string-{list(x.keys())[1]}")
-def test_string_constraints(benchmark, ctx, schema):
-    benchmark(lambda: list(cover_schema_iter(ctx, schema)))
-
 
 EMAIL_PATTERN = (
     r"^[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+)*"
@@ -81,14 +58,6 @@ PATTERN_WITH_LENGTH_CONSTRAINTS = [
     {"type": "string", "pattern": r"^\w{2,4}:\d{3,5}:[A-F]{1,2}$", "minLength": 10, "maxLength": 10},
     {"type": "string", "format": "email", "pattern": EMAIL_PATTERN, "maxLength": 254},
 ]
-
-
-@pytest.mark.benchmark(group="coverage-pattern-with-length")
-@pytest.mark.parametrize("ctx", CONTEXTS, ids=CONTEXT_NAMES)
-@pytest.mark.parametrize("schema", PATTERN_WITH_LENGTH_CONSTRAINTS, ids=lambda x: x["pattern"][:50])
-def test_pattern_with_length_constraints(benchmark, ctx, schema):
-    benchmark(lambda: list(cover_schema_iter(ctx, schema)))
-
 
 # The built-in generators, so the length windows below are measured against a real format driver.
 FORMAT_CONTEXT = CoverageContext(
@@ -105,21 +74,9 @@ FORMAT_WITH_LENGTH_CONSTRAINTS = [
     {"type": "string", "format": "uuid", "minLength": 1},
     {"type": "string", "format": "email", "maxLength": 255},
     {"type": "string", "format": "uri", "minLength": 1, "maxLength": 2083},
+    {"type": "string", "format": "email", "pattern": r"^[^@]+@[^@]+\.[^@]+$", "maxLength": 254},
+    {"type": "string", "format": "email", "pattern": EMAIL_PATTERN, "maxLength": 254},
 ]
-
-
-@pytest.mark.benchmark(group="coverage-format-with-length")
-@pytest.mark.parametrize("schema", FORMAT_WITH_LENGTH_CONSTRAINTS, ids=lambda x: x["format"])
-def test_format_with_length_constraints(benchmark, schema):
-    benchmark(lambda: list(cover_schema_iter(FORMAT_CONTEXT, schema)))
-
-
-@pytest.mark.benchmark(group="coverage-format-with-pattern-and-length")
-@pytest.mark.parametrize("pattern", [r"^[^@]+@[^@]+\.[^@]+$", EMAIL_PATTERN], ids=["short", "long"])
-def test_email_pattern_with_length_constraints(benchmark, pattern):
-    schema = {"type": "string", "format": "email", "pattern": pattern, "maxLength": 254}
-    benchmark(lambda: list(cover_schema_iter(FORMAT_CONTEXT, schema)))
-
 
 NUMBER_CONSTRAINTS = [
     {"type": "number", "minimum": 0, "maximum": 100},
@@ -127,27 +84,11 @@ NUMBER_CONSTRAINTS = [
     {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
 ]
 
-
-@pytest.mark.benchmark(group="coverage-number-constraints")
-@pytest.mark.parametrize("ctx", CONTEXTS, ids=CONTEXT_NAMES)
-@pytest.mark.parametrize("schema", NUMBER_CONSTRAINTS, ids=lambda x: f"number-{list(x.keys())[1]}")
-def test_number_constraints(benchmark, ctx, schema):
-    benchmark(lambda: list(cover_schema_iter(ctx, schema)))
-
-
 ARRAY_CONSTRAINTS = [
     {"type": "array", "items": {"type": "string"}},
     {"type": "array", "minItems": 2, "maxItems": 5},
     {"type": "array", "uniqueItems": True},
 ]
-
-
-@pytest.mark.benchmark(group="coverage-array-constraints")
-@pytest.mark.parametrize("ctx", CONTEXTS, ids=CONTEXT_NAMES)
-@pytest.mark.parametrize("schema", ARRAY_CONSTRAINTS, ids=lambda x: f"array-{list(x.keys())[1]}")
-def test_array_constraints(benchmark, ctx, schema):
-    benchmark(lambda: list(cover_schema_iter(ctx, schema)))
-
 
 OBJECT_CONSTRAINTS = [
     {"type": "object", "properties": {"name": {"type": "string"}, "age": {"type": "integer"}}},
@@ -155,28 +96,12 @@ OBJECT_CONSTRAINTS = [
     {"type": "object", "additionalProperties": False, "properties": {"key": {"type": "string"}}},
 ]
 
-
-@pytest.mark.benchmark(group="coverage-object-constraints")
-@pytest.mark.parametrize("ctx", CONTEXTS, ids=CONTEXT_NAMES)
-@pytest.mark.parametrize("schema", OBJECT_CONSTRAINTS, ids=lambda x: f"object-{list(x.keys())[1]}")
-def test_object_constraints(benchmark, ctx, schema):
-    benchmark(lambda: list(cover_schema_iter(ctx, schema)))
-
-
 # Combined schemas
 COMBINED_SCHEMAS = [
     {"anyOf": [{"type": "string"}, {"type": "integer"}]},
     {"oneOf": [{"type": "number", "multipleOf": 5}, {"type": "number", "multipleOf": 3}]},
     {"allOf": [{"type": "string"}, {"minLength": 5}]},
 ]
-
-
-@pytest.mark.benchmark(group="coverage-combined-schemas")
-@pytest.mark.parametrize("ctx", CONTEXTS, ids=CONTEXT_NAMES)
-@pytest.mark.parametrize("schema", COMBINED_SCHEMAS, ids=lambda x: f"combined-{list(x.keys())[0]}")
-def test_combined_schemas(benchmark, ctx, schema):
-    benchmark(lambda: list(cover_schema_iter(ctx, schema)))
-
 
 COMPLEX_NESTED_SCHEMAS = [
     {
@@ -208,9 +133,30 @@ COMPLEX_NESTED_SCHEMAS = [
     },
 ]
 
+SCHEMAS_BY_FAMILY = {
+    "basic_types": BASIC_TYPES,
+    "strings": STRING_CONSTRAINTS + PATTERN_WITH_LENGTH_CONSTRAINTS,
+    "numbers": NUMBER_CONSTRAINTS,
+    "arrays_and_objects": ARRAY_CONSTRAINTS + OBJECT_CONSTRAINTS,
+    "nested_and_combined": COMBINED_SCHEMAS + COMPLEX_NESTED_SCHEMAS,
+}
 
-@pytest.mark.benchmark(group="coverage-complex-nested-schemas")
-@pytest.mark.parametrize("ctx", CONTEXTS, ids=CONTEXT_NAMES)
-@pytest.mark.parametrize("schema", COMPLEX_NESTED_SCHEMAS, ids=lambda x: f"complex-{x['type']}")
-def test_complex_nested_schemas(benchmark, ctx, schema):
-    benchmark(lambda: list(cover_schema_iter(ctx, schema)))
+
+def _generate(contexts, schemas):
+    # Drop what a previous iteration memoized, so each one pays for a cold run.
+    clear_all()
+    for context in contexts:
+        for schema in schemas:
+            for _ in cover_schema_iter(context, schema):
+                pass
+
+
+@pytest.mark.benchmark(group="coverage-values")
+@pytest.mark.parametrize("schemas", SCHEMAS_BY_FAMILY.values(), ids=SCHEMAS_BY_FAMILY)
+def test_coverage_values(benchmark, schemas):
+    benchmark(_generate, CONTEXTS, schemas)
+
+
+@pytest.mark.benchmark(group="coverage-values")
+def test_coverage_values_for_formats(benchmark):
+    benchmark(_generate, [FORMAT_CONTEXT], FORMAT_WITH_LENGTH_CONSTRAINTS)

@@ -95,7 +95,7 @@ def test_stateful_users(benchmark):
     benchmark(_execute, STATEFUL_USERS, "stateful", max_examples=20)
 
 
-def _run_cli(path: str) -> None:
+def _run_cli(path: str, config_path: str) -> None:
     from click.testing import CliRunner
 
     from schemathesis.cli import schemathesis as cli
@@ -104,6 +104,7 @@ def _run_cli(path: str) -> None:
         CliRunner().invoke(
             cli,
             [
+                f"--config-file={config_path}",
                 "run",
                 str(path),
                 "--phases=coverage",
@@ -118,6 +119,10 @@ def _run_cli(path: str) -> None:
 
 @pytest.mark.benchmark(group="cli-run")
 def test_wide_properties_cli(benchmark, tmp_path_factory):
-    path = tmp_path_factory.mktemp("schemas") / "wide_properties.json"
+    directory = tmp_path_factory.mktemp("schemas")
+    path = directory / "wide_properties.json"
     path.write_text(json.dumps(WIDE_PROPERTIES_CLI))
-    benchmark(_run_cli, path)
+    # Values cached on disk by one round would change the requests of the next.
+    config_path = directory / "schemathesis.toml"
+    config_path.write_text("[cache]\nenabled = false\n")
+    benchmark(_run_cli, path, config_path)
