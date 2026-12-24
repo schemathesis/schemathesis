@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     import httpx2
     import requests
     import requests.auth
+    import werkzeug
     from requests.structures import CaseInsensitiveDict
     from werkzeug.test import TestResponse
 
@@ -481,7 +482,7 @@ class Case(Generic[OperationT]):
     def call(
         self,
         base_url: str | None = None,
-        session: requests.Session | None = None,
+        session: requests.Session | werkzeug.Client | None = None,
         headers: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
         cookies: dict[str, Any] | None = None,
@@ -493,8 +494,9 @@ class Case(Generic[OperationT]):
 
         Args:
             base_url: Override the schema's base URL.
-            session: Reuse an existing requests session. TLS verification follows the `tls-verify` option,
-                not `session.verify`; use `schema.config.update(tls_verify=False)` to disable it.
+            session: Reuse an existing requests session, or a `werkzeug.Client` for WSGI applications.
+                TLS verification follows the `tls-verify` option, not `session.verify`; use
+                `schema.config.update(tls_verify=False)` to disable it.
             headers: Additional headers.
             params: Additional query parameters.
             cookies: Additional cookies.
@@ -502,8 +504,9 @@ class Case(Generic[OperationT]):
 
         """
         hook_context = HookContext(operation=self.operation)
+        # Werkzeug clients have no default headers.
         drop_credentials_unused_with(
-            self, headers={**(session.headers if session is not None else {}), **(headers or {})}, cookies=cookies or {}
+            self, headers={**getattr(session, "headers", {}), **(headers or {})}, cookies=cookies or {}
         )
         # Revalidation reacts only to edits a `before_call` hook makes, not to auth/overrides applied earlier in place.
         self._sync_validated_hashes()
@@ -680,7 +683,7 @@ class Case(Generic[OperationT]):
     def call_and_validate(
         self,
         base_url: str | None = None,
-        session: requests.Session | None = None,
+        session: requests.Session | werkzeug.Client | None = None,
         headers: dict[str, Any] | None = None,
         checks: Sequence[CheckFunction | ResponseCheck] | None = None,
         additional_checks: Sequence[CheckFunction | ResponseCheck] | None = None,
@@ -691,8 +694,9 @@ class Case(Generic[OperationT]):
 
         Args:
             base_url: Override the schema's base URL.
-            session: Reuse an existing requests session. TLS verification follows the `tls-verify` option,
-                not `session.verify`; use `schema.config.update(tls_verify=False)` to disable it.
+            session: Reuse an existing requests session, or a `werkzeug.Client` for WSGI applications.
+                TLS verification follows the `tls-verify` option, not `session.verify`; use
+                `schema.config.update(tls_verify=False)` to disable it.
             headers: Additional headers to send.
             checks: Explicit set of checks to run.
             additional_checks: Additional custom checks to run.
