@@ -971,6 +971,7 @@ OBJECT_WITH_ARRAY_PARAMETER = {
     "properties": {"a": {"type": "array", "items": {"type": "integer"}}, "b": {"type": "integer"}},
 }
 NESTED_OBJECT_PARAMETER = {"type": "object", "properties": {"a": {"type": "object"}}, "additionalProperties": False}
+UNTYPED_OBJECT_PARAMETER = {"properties": {"a": {"type": "integer"}}}
 DEEP_OBJECT = {"style": "deepObject", "explode": True}
 JOINED = {"explode": False}
 
@@ -1025,6 +1026,12 @@ JOINED = {"explode": False}
         ({"schema": OBJECT_PARAMETER, **DEEP_OBJECT}, {"filter[a]": "1", "filter[b]": "x"}, False),
         ({"schema": CLOSED_OBJECT_PARAMETER, **DEEP_OBJECT}, {"filter[b]": "x"}, True),
         ({"schema": NESTED_OBJECT_PARAMETER, **DEEP_OBJECT}, {"filter[a][b]": "x"}, False),
+        ({"schema": UNTYPED_OBJECT_PARAMETER}, {"a": "0.5"}, True),
+        ({"schema": UNTYPED_OBJECT_PARAMETER}, {"a": "1"}, False),
+        ({"schema": UNTYPED_OBJECT_PARAMETER}, {"filter": "abc"}, False),
+        ({"schema": UNTYPED_OBJECT_PARAMETER, **JOINED}, {"filter": "a,abc"}, False),
+        ({"schema": UNTYPED_OBJECT_PARAMETER, **DEEP_OBJECT}, {"filter[a]": "abc"}, True),
+        ({"schema": UNTYPED_OBJECT_PARAMETER, **DEEP_OBJECT}, {"filter[a]": "1"}, False),
         ({"content": {"application/json": {"schema": ARRAY_PARAMETER}}}, {"filter": "null"}, True),
         ({"content": {"application/json": {"schema": ARRAY_PARAMETER}}}, {"filter": "[1, 2]"}, False),
         ({"content": {"application/json": {"schema": OBJECT_PARAMETER}}}, {"filter": '{"a": "x"}'}, True),
@@ -1072,6 +1079,12 @@ JOINED = {"explode": False}
         "deep-object-valid",
         "deep-object-undeclared-member",
         "deep-object-nested-member",
+        "untyped-object-invalid-member",
+        "untyped-object-valid",
+        "untyped-object-text",
+        "untyped-joined-object-text",
+        "untyped-deep-object-invalid-member",
+        "untyped-deep-object-valid",
         "json-array-null",
         "json-array-valid",
         "json-object-invalid-member",

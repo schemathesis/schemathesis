@@ -1033,8 +1033,11 @@ def _query_parameter_reads_as_valid(parameter: OpenApiParameter, query: Mapping[
         if not texts:
             return not parameter.is_required
         return any(is_valid(_parse_json_header_value(text)) for text in texts)
-    if "content" in definition or not _has_top_level_type(schema):
+    if "content" in definition:
         return True
+    if not _has_top_level_type(schema):
+        # Declared members apply even without `type: object`, but text under the parameter's own name may be of any type.
+        return bool(texts) or _query_object_members_read_as_valid(parameter, query)
     types = parameter_types(schema)
     if any(sent_text_is_valid(text, is_valid, types) for text in texts):
         return True
