@@ -28,10 +28,8 @@ from google.rpc import status_pb2  # type: ignore[import-untyped]
 from hypothesis import strategies as st
 from typing_extensions import override
 
-from schemathesis import auths
 from schemathesis.config._checks import NOT_A_SERVER_ERROR_EXPECTED_STATUSES
 from schemathesis.core import NOT_SET, SCHEMATHESIS_TEST_CASE_HEADER, Body, NotSet, Specification
-from schemathesis.core.control import SkipTest
 from schemathesis.core.errors import (
     IncorrectUsage,
     InvalidSchema,
@@ -45,24 +43,16 @@ from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.result import Ok, Result
 from schemathesis.core.schema_analysis import SchemaWarning
 from schemathesis.core.statistic import ApiStatistic, StatefulInference
-from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE
 from schemathesis.core.transport import CallOutcome, Response, StatusClass
 from schemathesis.core.warnings import SchemathesisWarning
 from schemathesis.filters import FilterUsage, OperationContext
 from schemathesis.generation import GenerationMode
+from schemathesis.generation.body_cases import body_cases
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
-from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema
-from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
 from schemathesis.generation.jsonschema.context import Alphabet
-from schemathesis.generation.meta import (
-    PhaseInfo,
-    TestPhase,
-    build_phase_data,
-    uniform_metadata,
-)
+from schemathesis.generation.meta import TestPhase
 from schemathesis.grpc.checks import MalformedGrpcMessage, UndeclaredGrpcFields, UndecodableGrpcRequest
-from schemathesis.hooks import HookContext, apply_to_all_dispatchers
 from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, OperationDefinition, UndeclaredResponses
 from schemathesis.specs.grpc import coverage, error_feedback
 from schemathesis.specs.grpc.converter import (
@@ -567,15 +557,17 @@ class GrpcSchema(BaseSchema):
                 bodies = bodies.map(lambda generated: with_value(operation, generated, body.field, body.value))
         else:
             bodies = st.just(body)
-        return grpc_cases(
+        return body_cases(
             operation=operation,
             bodies=bodies,
+            parameters={"headers": headers},
             hooks=hooks,
             auth_storage=auth_storage,
+            phase=phase,
             # A body the message's JSON mapping rejects fails to encode on the client and never reaches the server.
             skip=generation_mode.is_negative and generation.modes == [GenerationMode.NEGATIVE],
-            headers=headers,
-            phase=phase,
+            unsatisfiable_reason=f"No `{operation.definition.raw.input_type.full_name}` message satisfies "
+            "its required fields and validation rules",
         )
 
     @override
@@ -887,52 +879,6 @@ def _decode(
     raise MalformedGrpcMessage(
         operation=operation.label, type_name=name, message=f"Cannot decode the {what} as `{name}`: {reason}"
     )
-
-
-@st.composite
-def grpc_cases(
-    draw: Callable,
-    *,
-    operation: APIOperation,
-    bodies: SearchStrategy[Any],
-    hooks: HookDispatcher | None,
-    auth_storage: AuthStorage | None,
-    skip: bool,
-    headers: dict[str, Any] | None,
-    phase: TestPhase,
-) -> Case:
-    if skip:
-        raise SkipTest("Negative test cases are not available for gRPC operations")
-    started_at = Instant()
-    hook_context = HookContext(operation=operation)
-    bodies = apply_to_all_dispatchers(
-        operation, hook_context, hooks, bodies, "body", generation_mode=GenerationMode.POSITIVE
-    )
-    if bodies is EMPTY_STRATEGY:
-        # Drawing from it only rejects the input, which stateful testing reads as nothing to test.
-        raise UnsatisfiableSchema(
-            f"Cannot generate test data for `{operation.label}`\n\n"
-            f"No `{operation.definition.raw.input_type.full_name}` message satisfies "
-            "its required fields and validation rules"
-        )
-    body_ = draw(bodies)
-    headers_ = draw(
-        apply_to_all_dispatchers(
-            operation, hook_context, hooks, st.just(headers), "headers", generation_mode=GenerationMode.POSITIVE
-        )
-    )
-    case = operation.Case(
-        headers=headers_,
-        body=body_,
-        media_type=MEDIA_TYPE,
-        _meta=uniform_metadata(
-            mode=GenerationMode.POSITIVE,
-            phase=PhaseInfo(name=phase, data=build_phase_data(phase, "Positive test case")),
-            generation_time=started_at.elapsed,
-        ),
-    )
-    auths.set_on_case(case, auths.AuthContext(operation=operation, app=operation.app), auth_storage)
-    return case
 
 
 @dataclass(slots=True)

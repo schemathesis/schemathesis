@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Generator, Hashable, Iterator, Mapping
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, partial
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -30,6 +30,7 @@ from schemathesis.core.transforms import UNRESOLVABLE, resolve_pointer, split_bo
 from schemathesis.core.transport import CallOutcome, is_uninformative_status
 from schemathesis.filters import FilterUsage, OperationContext
 from schemathesis.generation import GenerationMode
+from schemathesis.generation.body_cases import draw_parameters
 from schemathesis.generation.case import Case
 from schemathesis.generation.coverage import GenerationSession
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
@@ -88,9 +89,6 @@ if TYPE_CHECKING:
     from schemathesis.python._constants.pool import ConstantDraw
     from schemathesis.resources import ResourcePool
 
-
-# Shared by every draw, so `LazyStrategy` construction happens once.
-_NONE_STRATEGY: st.SearchStrategy = st.none()
 
 # Query fields every federation subgraph exposes for the gateway; tested only when requested.
 FEDERATION_FIELDS = frozenset({"_entities", "_service"})
@@ -677,16 +675,18 @@ def graphql_cases(
             )
     body = graphql.print_ast(ast_node)
 
-    path_parameters_ = _generate_parameter(
-        ParameterLocation.PATH, path_parameters, draw, operation, hook_context, hooks, effective_mode
+    draw_container = partial(
+        draw_parameters,
+        draw,
+        operation=operation,
+        context=hook_context,
+        hooks=hooks,
+        generation_mode=effective_mode,
     )
-    headers_ = _generate_parameter(
-        ParameterLocation.HEADER, headers, draw, operation, hook_context, hooks, effective_mode
-    )
-    cookies_ = _generate_parameter(
-        ParameterLocation.COOKIE, cookies, draw, operation, hook_context, hooks, effective_mode
-    )
-    query_ = _generate_parameter(ParameterLocation.QUERY, query, draw, operation, hook_context, hooks, effective_mode)
+    path_parameters_ = draw_container("path_parameters", path_parameters)
+    headers_ = draw_container("headers", headers)
+    cookies_ = draw_container("cookies", cookies)
+    query_ = draw_container("query", query)
 
     description = "Positive test case" if effective_mode == GenerationMode.POSITIVE else "Negative test case"
     instance = build_case(
@@ -742,28 +742,6 @@ def build_case(
         ),
         media_type=media_type or "application/json",
     )
-
-
-def _generate_parameter(
-    location: ParameterLocation,
-    explicit: NotSet | dict[str, Any] | None,
-    draw: Callable,
-    operation: APIOperation,
-    context: HookContext,
-    hooks: HookDispatcher | None,
-    generation_mode: GenerationMode,
-) -> Any:
-    # GraphQL cases have only a body
-    container = location.container_name
-    if explicit is None or isinstance(explicit, NotSet):
-        strategy = apply_to_all_dispatchers(
-            operation, context, hooks, _NONE_STRATEGY, container, generation_mode=generation_mode
-        )
-    else:
-        strategy = apply_to_all_dispatchers(
-            operation, context, hooks, st.just(explicit), container, generation_mode=generation_mode
-        )
-    return draw(strategy)
 
 
 def _query_strategy(
