@@ -13,7 +13,7 @@ from schemathesis.core.error_feedback import (
     RequiresAuthPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.core.transport import AUTH_REJECTION_STATUSES
+from schemathesis.core.transport import AUTH_REJECTION_STATUSES, is_success_status
 from schemathesis.specs.openapi._auth_retry import build_retry_transport_kwargs
 from schemathesis.specs.openapi.adapter.security import declares_security
 from schemathesis.specs.openapi.schemas import OpenApiSchema
@@ -46,7 +46,7 @@ def _already_inferred(store: ErrorFeedbackStore, operation_label: str) -> bool:
 
 def _is_auth_success(operation: APIOperation, retry_status: int) -> bool:
     """A retry confirms inference iff it slips past the auth gate without crashing the server."""
-    if 200 <= retry_status < 300:
+    if is_success_status(retry_status):
         return True
     if retry_status in AUTH_REJECTION_STATUSES or retry_status >= 500:
         return False

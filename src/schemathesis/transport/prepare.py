@@ -12,7 +12,7 @@ from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER, media_types
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.mutations import OperatorKind
 from schemathesis.core.output.sanitization import (
-    is_sensitive_key,
+    is_sensitive_name,
     sanitize_headers,
     sanitize_pairs,
     sanitize_query,
@@ -276,9 +276,7 @@ def _sanitize_multipart_files(
 ) -> list[tuple[str, tuple[Any, ...]]]:
     """Multipart parts with the content of sensitive fields replaced; filenames and content types are kept."""
     return [
-        (name, (part[0], config.replacement, *part[2:]))
-        if is_sensitive_key(name, keys_to_sanitize=config.keys_to_sanitize, sensitive_markers=config.sensitive_markers)
-        else (name, part)
+        (name, (part[0], config.replacement, *part[2:])) if is_sensitive_name(name, config=config) else (name, part)
         for name, part in files
     ]
 

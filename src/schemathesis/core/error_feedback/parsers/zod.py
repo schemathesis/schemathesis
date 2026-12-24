@@ -132,11 +132,14 @@ def _classify_invalid_enum_value(issue: dict) -> tuple[ClassificationResult, ...
     return enum_from_values(issue.get("options"))
 
 
-def _classify_invalid_string(issue: dict) -> tuple[ClassificationResult, ...]:
-    validation = issue.get("validation")
-    if not isinstance(validation, str) or validation not in _STRING_VALIDATION_FORMATS:
+def _string_format(name: object) -> tuple[ClassificationResult, ...]:
+    if not isinstance(name, str) or name not in _STRING_VALIDATION_FORMATS:
         return ()
-    return ((ObservationKind.FORMAT, FormatPayload(name=_STRING_VALIDATION_FORMATS[validation])),)
+    return ((ObservationKind.FORMAT, FormatPayload(name=_STRING_VALIDATION_FORMATS[name])),)
+
+
+def _classify_invalid_string(issue: dict) -> tuple[ClassificationResult, ...]:
+    return _string_format(issue.get("validation"))
 
 
 def _classify_invalid_value(issue: dict) -> tuple[ClassificationResult, ...]:
@@ -151,9 +154,7 @@ def _classify_invalid_format(issue: dict) -> tuple[ClassificationResult, ...]:
         if match is None:
             return ()
         return ((ObservationKind.PATTERN, PatternPayload(regex=match.group("source"))),)
-    if not isinstance(format_name, str) or format_name not in _STRING_VALIDATION_FORMATS:
-        return ()
-    return ((ObservationKind.FORMAT, FormatPayload(name=_STRING_VALIDATION_FORMATS[format_name])),)
+    return _string_format(format_name)
 
 
 def _classify_invalid_date(issue: dict) -> tuple[ClassificationResult, ...]:

@@ -10,7 +10,7 @@ from graphql.execution.values import get_directive_values
 
 from schemathesis.core.jsonschema.types import to_json_type_name
 from schemathesis.core.output import pluralize
-from schemathesis.core.transport import Response, StatusClass, load_json_lossy
+from schemathesis.core.transport import Response, StatusClass, is_success_status, load_json_lossy
 from schemathesis.generation.case import Case
 from schemathesis.graphql.checks import (
     GraphQLClientError,
@@ -335,7 +335,7 @@ class UnknownEnumValue(Mismatch):
 def validate_data(case: Case, response: Response) -> None:
     """Check the `data` of an error-free response against the selection set of the query that produced it."""
     # Other statuses may come from a proxy or a framework that sends no GraphQL response at all.
-    if not 200 <= response.status_code < 300:
+    if not is_success_status(response.status_code):
         return
     payload = parse_payload(response)
     if not isinstance(payload, dict) or payload.get("errors"):

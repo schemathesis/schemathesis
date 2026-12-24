@@ -18,6 +18,7 @@ from schemathesis.config._dictionaries import (
 from schemathesis.core import SpecificationFeature, SpecificationKind
 from schemathesis.core.errors import AuthenticationError, DictionaryLoadingError, InvalidSchema
 from schemathesis.core.transforms import Unresolvable, resolve_pointer_all
+from schemathesis.core.transport import is_success_status
 from schemathesis.engine import events
 from schemathesis.engine.run import PhaseName
 
@@ -174,7 +175,7 @@ def _fetch(
     except Exception as exc:
         # Errors from hooks or invalid request arguments, reported as for a test case.
         return exc
-    is_success = 200 <= response.status_code < 300
+    is_success = is_success_status(response.status_code)
     try:
         document = response.json()
     except ValueError:

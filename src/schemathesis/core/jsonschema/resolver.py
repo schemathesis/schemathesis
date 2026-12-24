@@ -23,7 +23,7 @@ from schemathesis.core.errors import (
 )
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue
 from schemathesis.core.transforms import UNRESOLVABLE, resolve_pointer
-from schemathesis.core.transport import DEFAULT_RESPONSE_TIMEOUT
+from schemathesis.core.transport import DEFAULT_RESPONSE_TIMEOUT, is_success_status
 
 IN_MEMORY_BASE_URI = "urn:schemathesis:root"
 _FRAGMENT_MISS = object()
@@ -208,7 +208,7 @@ def _load_remote_uri(uri: str) -> Any:
     def _suffix() -> str:
         return f"(HTTP {response.status_code}, Content-Type={content_type}, size={len(body)})"
 
-    if not (200 <= response.status_code < 300):
+    if not is_success_status(response.status_code):
         raise RemoteDocumentError(f"Failed to fetch {uri} {_suffix()}")
 
     if _looks_like_html(content_type, body):

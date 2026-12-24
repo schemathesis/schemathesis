@@ -47,6 +47,7 @@ from schemathesis.core.transport import (
     expand_status_codes,
     find_header,
     has_header,
+    is_success_status,
     response_content_type,
 )
 from schemathesis.core.validation import contains_lone_surrogate
@@ -2266,7 +2267,7 @@ def _resource_recreated_after_delete(
         if (
             case.operation.method.lower() not in _NON_CREATION_METHODS
             and resp is not None
-            and 200 <= resp.status_code < 300
+            and is_success_status(resp.status_code)
             and _is_prefix_operation(
                 ResourcePath(case.path, case.path_parameters or {}),
                 delete_path,
@@ -2325,9 +2326,9 @@ def use_after_free(ctx: CheckContext, response: Response, case: Case) -> bool | 
         if (
             related_case.operation.method.lower() == "delete"
             and parent_response is not None
-            and 200 <= parent_response.status_code < 300
+            and is_success_status(parent_response.status_code)
             and delete_response is not None
-            and 200 <= delete_response.status_code < 300
+            and is_success_status(delete_response.status_code)
             and related_case.path_parameters
         ):
             # A DELETE without path parameters targets a collection, so a later read on that path is a list read.
@@ -2446,7 +2447,7 @@ def _openapi_ignored_auth(ctx: CheckContext, response: Response, case: Case) -> 
     if case.meta is not None and case.meta.is_negative_at(ParameterLocation.PATH):
         return None
     security_parameters = get_security_parameters(case.operation)
-    if security_parameters and 200 <= response.status_code < 300:
+    if security_parameters and is_success_status(response.status_code):
         # Probes can't remove credentials the schema doesn't declare, so their outcome proves nothing
         if _has_undeclared_explicit_authorization(ctx, response, security_parameters):
             return None
@@ -2519,7 +2520,7 @@ def _enforces_auth(response: Response, authenticated: Response) -> bool:
 
 def _raise_no_auth_error(response: Response, case: Case, auth: AuthScenario) -> NoReturn:
     reason = http.client.responses.get(response.status_code, "Unknown")
-    accepted = 200 <= response.status_code < 300
+    accepted = is_success_status(response.status_code)
 
     if auth == AuthScenario.NO_AUTH:
         title = (
@@ -2674,7 +2675,7 @@ def resource_was_deleted(recorder: RecordedScenario, case: Case, *, created_by: 
         if method in SAFE_METHODS:
             continue
         prior_response = recorder.find_response(case_id=prior_case.id)
-        if prior_response is None or not (200 <= prior_response.status_code < 300):
+        if prior_response is None or not is_success_status(prior_response.status_code):
             continue
         prior_path = ResourcePath(prior_case.path, prior_case.path_parameters or {})
         if method == "DELETE":

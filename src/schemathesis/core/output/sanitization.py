@@ -28,15 +28,16 @@ def is_sensitive_key(key: object, keys_to_sanitize: Sequence[str], sensitive_mar
     return any(marker in lowered for marker in sensitive_markers)
 
 
+def is_sensitive_name(name: object, *, config: SanitizationConfig) -> bool:
+    """Whether `config` tells to mask the value under `name`."""
+    return is_sensitive_key(name, config.keys_to_sanitize, config.sensitive_markers)
+
+
 def sanitize_value(item: object, *, config: SanitizationConfig) -> None:
     """Replace sensitive values within `item` with `config.replacement`; recurses into nested dicts/lists."""
     if isinstance(item, MAPPING_TYPES):
         for key in item:
-            if is_sensitive_key(
-                key,
-                keys_to_sanitize=config.keys_to_sanitize,
-                sensitive_markers=config.sensitive_markers,
-            ):
+            if is_sensitive_key(key, config.keys_to_sanitize, config.sensitive_markers):
                 if isinstance(item[key], list):
                     item[key] = [config.replacement]
                 else:
@@ -98,9 +99,7 @@ def sanitize_headers(headers: MutableMapping[str, Any], *, config: SanitizationC
                 headers[name] = [sanitize_cookies(item, config) for item in value]
             else:
                 headers[name] = sanitize_cookies(value, config)
-        elif is_sensitive_key(
-            name, keys_to_sanitize=config.keys_to_sanitize, sensitive_markers=config.sensitive_markers
-        ):
+        elif is_sensitive_name(name, config=config):
             headers[name] = [config.replacement] if isinstance(value, list) else config.replacement
 
 
@@ -109,7 +108,7 @@ def sanitize_header(name: str, value: str, *, config: SanitizationConfig) -> str
     sanitize_cookies = _COOKIE_SANITIZERS.get(name.lower())
     if sanitize_cookies is not None:
         return sanitize_cookies(value, config)
-    if is_sensitive_key(name, keys_to_sanitize=config.keys_to_sanitize, sensitive_markers=config.sensitive_markers):
+    if is_sensitive_name(name, config=config):
         return config.replacement
     return value
 
@@ -125,9 +124,7 @@ def _sanitize_cookie_header(value: object, config: SanitizationConfig) -> str:
             # Empty segments, e.g. after a trailing `;`, hold no value
             if pair.strip():
                 return config.replacement
-        elif is_sensitive_key(
-            name.strip(), keys_to_sanitize=config.keys_to_sanitize, sensitive_markers=config.sensitive_markers
-        ):
+        elif is_sensitive_name(name.strip(), config=config):
             pairs[index] = f"{name}={config.replacement}"
     return ";".join(pairs)
 
@@ -145,9 +142,7 @@ def _sanitize_set_cookie_header(value: object, config: SanitizationConfig) -> st
     name, separator, _ = cookie.partition("=")
     if not separator:
         return config.replacement
-    if is_sensitive_key(
-        name.strip(), keys_to_sanitize=config.keys_to_sanitize, sensitive_markers=config.sensitive_markers
-    ):
+    if is_sensitive_name(name.strip(), config=config):
         return f"{name}={config.replacement}{attributes_separator}{attributes}"
     return value
 

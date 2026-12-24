@@ -6,7 +6,7 @@ import os
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Literal, get_args
+from typing import Literal, TypeGuard, get_args
 
 from schemathesis.config._env import resolve
 from schemathesis.config._error import ConfigError
@@ -351,6 +351,11 @@ def _decode_escapes(body: str, *, name: str, line_no: int, path: str) -> str:
         else:
             raise fail(f"unknown escape `\\{nxt}`")
     return "".join(out)
+
+
+def is_entry_value(value: object) -> TypeGuard[EntryValue]:
+    """Whether `value` is a text or a number, like the values written in a dictionary."""
+    return isinstance(value, (str, int, float)) and not isinstance(value, bool)
 
 
 def coerce_entries_for_type(entries: tuple[DictionaryEntry, ...], ty: str) -> tuple[tuple[int, EntryValue], ...]:

@@ -264,7 +264,7 @@ def http_status_class(status_code: int) -> StatusClass:
     status_class = _HTTP_STATUS_CLASSES.get(status_code)
     if status_class is not None:
         return status_class
-    if 200 <= status_code < 300:
+    if is_success_status(status_code):
         return StatusClass.SUCCESS
     if 300 <= status_code < 400:
         return StatusClass.REDIRECT
@@ -295,6 +295,10 @@ class CallOutcome(enum.Enum):
     UNINFORMATIVE = "uninformative"
     # The server does not serve the operation at this address, whatever the data.
     NOT_SERVED = "not_served"
+
+
+def is_success_status(status_code: int) -> bool:
+    return 200 <= status_code < 300
 
 
 def is_uninformative_status(status_code: int) -> bool:

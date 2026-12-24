@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 from xml.parsers import expat
 
+from schemathesis.core.transport import is_success_status
+
 if TYPE_CHECKING:
     from schemathesis.core.transport import Response
     from schemathesis.generation.case import Case
@@ -174,7 +176,7 @@ def _failure(exchange: Exchange) -> Iterator[Hashable]:
 
 def _parameters(exchange: Exchange) -> Iterator[Hashable]:
     # A refused request says nothing about which parameters the operation acts on.
-    if 200 <= exchange.response.status_code < 300:
+    if is_success_status(exchange.response.status_code):
         yield exchange.query_parameters
 
 
@@ -331,7 +333,7 @@ class BehaviorCensus:
         with self._lock:
             alphabet = self._alphabets.get(operation_label)
             return alphabet is not None and any(
-                isinstance(status, int) and 200 <= status < 300 for status in alphabet._features.get("status", ())
+                isinstance(status, int) and is_success_status(status) for status in alphabet._features.get("status", ())
             )
 
     def counts(self) -> dict[str, BehaviorCounts]:

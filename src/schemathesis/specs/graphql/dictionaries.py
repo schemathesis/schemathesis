@@ -19,6 +19,7 @@ from schemathesis.config._dictionaries import (
     GraphQLBindingPath,
     ParameterDictionaryBinding,
     coerce_entries_for_type,
+    is_entry_value,
     is_graphql_binding_key,
     parse_graphql_path,
 )
@@ -278,8 +279,7 @@ def _schema_value(
     if strategy is EMPTY_STRATEGY:
         return None
     value = draw(strategy)
-    # An entry is a text or a number, like the values written in a dictionary.
-    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+    if not is_entry_value(value):
         return None
     fitting = _fitting((DictionaryEntry(value=value, index=entry_index),), scalar_name, type_key)
     return fitting[0][1] if fitting else None

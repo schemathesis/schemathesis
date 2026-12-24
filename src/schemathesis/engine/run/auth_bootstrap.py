@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Literal
 
 from schemathesis.core.errors import HookExecutionError
 from schemathesis.core.transforms import resolve_pointer
+from schemathesis.core.transport import is_success_status
 from schemathesis.engine import Status, events
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.engine.run import PhaseName
@@ -62,11 +63,11 @@ def _sign_up_and_log_in(
         return _failure(spec, "sign-up")
     body, media_type = sign_up
     response = yield from _call(ctx, suite_id, register, body, media_type=media_type)
-    if isinstance(response, Exception) or not _is_success(response):
+    if isinstance(response, Exception) or not is_success_status(response.status_code):
         return _failure(spec, "register", response)
     credentials = {name: body[name] for name in spec.credentials}
     response = yield from _call(ctx, suite_id, login, credentials, media_type=spec.login_media_type)
-    if isinstance(response, Exception) or not _is_success(response):
+    if isinstance(response, Exception) or not is_success_status(response.status_code):
         return _failure(spec, "login", response)
     token = _extract_token(response, spec.token_pointer)
     if token is None:
@@ -100,7 +101,7 @@ def _call(
         status = Status.ERROR
     else:
         recorder.record_response(case_id=case.id, response=result)
-        status = Status.SUCCESS if _is_success(result) else Status.FAILURE
+        status = Status.SUCCESS if is_success_status(result.status_code) else Status.FAILURE
     yield events.ScenarioFinished(
         id=started.id,
         suite_id=suite_id,
@@ -113,10 +114,6 @@ def _call(
         is_final=False,
     )
     return result
-
-
-def _is_success(response: Response) -> bool:
-    return 200 <= response.status_code < 300
 
 
 def _failure(

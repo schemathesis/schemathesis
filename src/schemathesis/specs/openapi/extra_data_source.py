@@ -16,7 +16,7 @@ from schemathesis.core.jsonschema.bundler import BundleError
 from schemathesis.core.jsonschema.types import JsonSchema
 from schemathesis.core.parameters import ParameterLocation, plain_str_values
 from schemathesis.core.transforms import UNRESOLVABLE, format_body_key, resolve_path, split_body_key
-from schemathesis.core.transport import response_content_type
+from schemathesis.core.transport import is_success_status, response_content_type
 from schemathesis.generation.meta import CoverageScenario, coverage_scenario
 from schemathesis.resources import ExtraDataSource, PoolDraw, PoolPick
 from schemathesis.resources.repository import ResourceInstance, ResourceRepository
@@ -729,7 +729,7 @@ class OpenApiExtraDataSource(ExtraDataSource):
         semantic_active = (
             self.semantic_index is not None
             and operation.label in self.semantic_eligible_operations
-            and 200 <= response.status_code < 300
+            and is_success_status(response.status_code)
             and not origin_only
         )
         if not has_descriptors and not semantic_active:

@@ -8,7 +8,7 @@ from urllib.parse import unquote
 from schemathesis.auths import AuthContext
 from schemathesis.core.jsonschema import resolve_with_root_bundle
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.core.transport import SAFE_METHODS, response_content_type
+from schemathesis.core.transport import SAFE_METHODS, is_success_status, response_content_type
 from schemathesis.openapi.checks import ObjectLevelAuthorizationViolation
 from schemathesis.specs.openapi._auth_retry import remove_auth_from_cookie_header, send_probe
 from schemathesis.specs.openapi.adapter.security import declares_security
@@ -61,7 +61,7 @@ def check_object_level_authorization(ctx: CheckContext, response: Response, case
 
 def _owner_read(ctx: CheckContext, response: Response, case: Case) -> _OwnerRead | None:
     # Replaying a write as another identity would change the owner's data.
-    if case.method != "GET" or not 200 <= response.status_code < 300 or case.meta is None:
+    if case.method != "GET" or not is_success_status(response.status_code) or case.meta is None:
         return None
     provider = escalating_provider(case.operation.schema)
     owner = case.auth_identity
@@ -273,7 +273,7 @@ def is_equivalent(owner: object, peer: object, value: object, schema: JsonSchema
 
 
 def _equivalent_response(response: Response, owner_body: object, value: object, schema: JsonSchemaObject) -> bool:
-    return 200 <= response.status_code < 300 and is_equivalent(owner_body, _json_body(response), value, schema)
+    return is_success_status(response.status_code) and is_equivalent(owner_body, _json_body(response), value, schema)
 
 
 def _lists_equivalent(listed: object, owner: object, value: object, schema: JsonSchemaObject) -> bool:

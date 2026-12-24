@@ -27,7 +27,7 @@ from schemathesis.core.result import Ok, Result
 from schemathesis.core.statistic import ApiStatistic, StatefulInference
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE, resolve_pointer, split_body_path
-from schemathesis.core.transport import CallOutcome, is_uninformative_status
+from schemathesis.core.transport import CallOutcome, is_success_status, is_uninformative_status
 from schemathesis.filters import FilterUsage, OperationContext
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.body_cases import draw_parameters
@@ -443,7 +443,7 @@ class GraphQLSchema(BaseSchema):
 
     @override
     def response_status_code(self, response: Response) -> int:
-        if not 200 <= response.status_code < 300:
+        if not is_success_status(response.status_code):
             return response.status_code
         try:
             payload = parse_payload(response)

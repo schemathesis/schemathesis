@@ -19,7 +19,7 @@ from schemathesis.core.failures import (
     ServerError,
 )
 from schemathesis.core.shell import ShellType, detect_shell
-from schemathesis.core.transport import StatusClass, http_status_class
+from schemathesis.core.transport import StatusClass, http_status_class, is_success_status
 from schemathesis.core.version import SCHEMATHESIS_VERSION
 from schemathesis.engine.events import EngineFinished, EngineStarted, ScenarioFinished
 from schemathesis.engine.summary import running_time
@@ -110,11 +110,11 @@ def fault_category(failure: Failure) -> tuple[int, str] | None:
     if isinstance(failure, RejectedPositiveData):
         return (204 if failure.status_code == 406 else 207), description
     if isinstance(failure, (AcceptedNegativeData, MissingHeaderNotRejected)):
-        return (206 if 200 <= failure.status_code < 300 else INVALID_INPUT_ACCEPTED), description
+        return (206 if is_success_status(failure.status_code) else INVALID_INPUT_ACCEPTED), description
     if isinstance(failure, UnsupportedMethodResponse):
         if failure.failure_reason == "missing_allow_header":
             return 110, description
-        if failure.failure_reason == "wrong_status" and 200 <= failure.status_code < 300:
+        if failure.failure_reason == "wrong_status" and is_success_status(failure.status_code):
             return 310, description
         return UNMAPPED_METHOD, description
     if isinstance(failure, UseAfterFree):

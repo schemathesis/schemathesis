@@ -98,6 +98,11 @@ class SemanticValueIndex:
     by_name: dict[tuple[str, str], BoundedValues] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
+    def _tiers(
+        self, format_token: str | None, pattern_hash: str | None, normalized_name: str | None
+    ) -> tuple[tuple[dict[tuple[str, str], BoundedValues], str | None], ...]:
+        return (self.by_format, format_token), (self.by_pattern, pattern_hash), (self.by_name, normalized_name or None)
+
     def add(
         self,
         *,
@@ -109,12 +114,10 @@ class SemanticValueIndex:
         source_operation: str,
     ) -> None:
         with self._lock:
-            if format_token is not None:
-                self.by_format.setdefault((type_token, format_token), BoundedValues()).add(value, source_operation)
-            elif pattern_hash is not None:
-                self.by_pattern.setdefault((type_token, pattern_hash), BoundedValues()).add(value, source_operation)
-            elif normalized_name:
-                self.by_name.setdefault((type_token, normalized_name), BoundedValues()).add(value, source_operation)
+            for index, key in self._tiers(format_token, pattern_hash, normalized_name):
+                if key is not None:
+                    index.setdefault((type_token, key), BoundedValues()).add(value, source_operation)
+                    return
 
     def lookup(
         self,
@@ -129,22 +132,9 @@ class SemanticValueIndex:
         if format_token is not None and not is_pool_eligible(type_token=type_token, format_token=format_token):
             return ()
         with self._lock:
-            if name_only:
-                if not normalized_name:
-                    return ()
-                bucket = self.by_name.get((type_token, normalized_name))
-                return bucket.entries() if bucket is not None and len(bucket) > 0 else ()
-            if format_token is not None:
-                bucket = self.by_format.get((type_token, format_token))
-                if bucket is not None and len(bucket) > 0:
-                    return bucket.entries()
-            if pattern_hash is not None:
-                bucket = self.by_pattern.get((type_token, pattern_hash))
-                if bucket is not None and len(bucket) > 0:
-                    return bucket.entries()
-            if normalized_name:
-                bucket = self.by_name.get((type_token, normalized_name))
-                if bucket is not None and len(bucket) > 0:
+            tiers = self._tiers(format_token, pattern_hash, normalized_name)
+            for index, key in tiers[-1:] if name_only else tiers:
+                if key is not None and (bucket := index.get((type_token, key))):
                     return bucket.entries()
             return ()
 
