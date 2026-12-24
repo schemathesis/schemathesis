@@ -21,6 +21,7 @@
 - Runs ending with an internal error on malformed parameters, `consumes`, `operationId` or `null` operations.
 - Single-line GraphQL definitions in files like `schema.txt` or `schema.yaml` rejected as invalid Open API.
 - Misleading GraphQL error for malformed YAML and JSON schema files.
+- Custom headers, cookies and client certificates sent to other hosts when the schema URL redirects there.
 
 #### Data generation
 

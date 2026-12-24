@@ -157,6 +157,94 @@ def test_missing_certificate_file_reported_as_loader_error(tmp_path, loader, url
     assert exc_info.value.message.endswith(f"invalid path: {path}")
 
 
+CREDENTIALS = {
+    "headers": {"X-API-Key": "secret", "Authorization": "Bearer secret", "User-Agent": "custom"},
+    "cookies": {"session": "secret"},
+}
+
+
+@pytest.fixture
+def redirect_to(app_runner):
+    def start(target):
+        app = Flask("redirect")
+
+        @app.route("/schema", methods=["GET", "POST"])
+        def schema():
+            # Keeps the method and the body, which GraphQL introspection needs.
+            return redirect(target, code=307)
+
+        return app_runner.openapi_url(app, path="/schema")
+
+    return start
+
+
+@pytest.mark.parametrize(
+    ("app", "path", "loader"),
+    [
+        (basic.success, "/openapi.json", schemathesis.openapi.from_url),
+        (bookstore.books, "/graphql", schemathesis.graphql.from_url),
+    ],
+    ids=["openapi", "graphql"],
+)
+def test_redirect_to_another_host_drops_credentials(app_runner, redirect_to, app, path, loader):
+    server = app().server
+    received = []
+    server.before_request(lambda: received.append(dict(request.headers)))
+    schema = loader(redirect_to(app_runner.openapi_url(server, path=path)), **CREDENTIALS)
+    assert len(list(schema.get_all_operations())) > 0
+    assert len(received) > 0
+    for headers in received:
+        assert "secret" not in str(headers)
+        assert headers["User-Agent"] == "custom"
+
+
+def test_redirect_within_a_host_keeps_credentials(app_runner):
+    app = basic.success().server
+    received = []
+    app.before_request(lambda: received.append(dict(request.headers)))
+    app.add_url_rule("/old", "old", lambda: redirect("/openapi.json"))
+    schemathesis.openapi.from_url(app_runner.openapi_url(app, path="/old"), **CREDENTIALS)
+    assert [(headers["X-Api-Key"], headers["Authorization"], headers["Cookie"]) for headers in received] == [
+        ("secret", "Bearer secret", "session=secret")
+    ] * 2
+
+
+def test_cookie_set_during_redirects_to_another_host(app_runner, redirect_to):
+    app = basic.success().server
+    received = []
+
+    @app.route("/login")
+    def login():
+        response = redirect("/openapi.json")
+        response.set_cookie("gateway", "passed")
+        return response
+
+    app.before_request(lambda: received.append((request.path, dict(request.cookies))))
+    schemathesis.openapi.from_url(redirect_to(app_runner.openapi_url(app, path="/login")), **CREDENTIALS)
+    assert received == [("/login", {}), ("/openapi.json", {"gateway": "passed"})]
+
+
+def test_redirect_to_another_host_does_not_present_the_client_certificate(app_runner, redirect_to, tmp_path):
+    running = app_runner.run_client_cert_flask_app(basic.success().server, tmp_path)
+    settings = {"verify": False, "cert": str(running.cert_path)}
+    url = f"https://127.0.0.1:{running.port}/openapi.json"
+    schemathesis.openapi.from_url(url, **settings)
+    # The other host refuses clients without a certificate.
+    with pytest.raises(LoaderError):
+        schemathesis.openapi.from_url(redirect_to(url), **settings)
+
+
+def test_redirect_to_another_host_uses_its_own_netrc_credentials(app_runner, redirect_to, tmp_path, monkeypatch):
+    netrc = tmp_path / "netrc"
+    netrc.write_text("machine localhost login test password test")
+    monkeypatch.setenv("NETRC", str(netrc))
+    app = basic.success().server
+    received = []
+    app.before_request(lambda: received.append(request.headers["Authorization"]))
+    schemathesis.openapi.from_url(redirect_to(app_runner.openapi_url(app).replace("127.0.0.1", "localhost")))
+    assert received == ["Basic dGVzdDp0ZXN0"]
+
+
 def test_redirect_loop_reported_as_loader_error(app_runner):
     app = Flask(__name__)
 
