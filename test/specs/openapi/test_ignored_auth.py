@@ -618,10 +618,11 @@ def test_server_error_without_auth_is_reported():
         (300, []),
         (399, []),
         (400, ["400 Bad Request"]),
+        (422, ["422 Unprocessable Content"]),
         (500, ["500 Internal Server Error"]),
         (599, ["599 Unknown"]),
     ],
-    ids=["redirect", "last-redirect-status", "bad-request", "server-error", "unknown-status"],
+    ids=["redirect", "last-redirect-status", "bad-request", "unprocessable", "server-error", "unknown-status"],
 )
 def test_invalid_auth_probe_response(status_code, expected):
     app = _api_with_basic_auth(invalid=status_code)

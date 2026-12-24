@@ -345,16 +345,24 @@ def test_django_disallowed_host_with_debug(django_settings):
     )
 
 
-def test_server_error_is_not_explained_as_disallowed_host():
+@pytest.mark.parametrize(
+    ("status_code", "expected"),
+    [
+        (422, "Failed to load schema due to client error (HTTP 422 Unprocessable Content)"),
+        (500, "Failed to load schema due to server error (HTTP 500 Internal Server Error)"),
+    ],
+    ids=["client-error", "server-error"],
+)
+def test_error_status_is_not_explained_as_disallowed_host(status_code, expected):
     app = Flask("test_app")
 
     @app.route("/schema")
     def schema():
-        return "", 500
+        return "", status_code
 
     with pytest.raises(LoaderError) as exc:
         schemathesis.openapi.from_wsgi("/schema", app)
-    assert str(exc.value) == "Failed to load schema due to server error (HTTP 500 Internal Server Error)"
+    assert str(exc.value) == expected
 
 
 def make_flask_bad_request_app():
