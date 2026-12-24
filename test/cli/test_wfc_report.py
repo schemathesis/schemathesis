@@ -387,14 +387,15 @@ class AfterRunFails:
     assert (tmp_path / "report.sh").read_text(encoding="utf-8") == "#!/usr/bin/env bash\n"
 
 
-def test_path_extensions_are_not_endpoints(ctx, cli, tmp_path):
+def test_path_extensions_are_not_endpoints(ctx, cli, tmp_path, app_runner):
     raw = ctx.openapi.build_schema({"/items": {"get": {}}})
     raw["paths"]["x-internal"] = "Not an operation"
     schema = tmp_path / "schema.json"
     schema.write_text(json.dumps(raw), encoding="utf-8")
     path = tmp_path / "report.json"
 
-    cli.run(str(schema), "--url=http://127.0.0.1:1", f"--report-wfc-path={path}", "--phases=examples")
+    url = f"http://127.0.0.1:{app_runner.run_resetting_server()}"
+    cli.run(str(schema), f"--url={url}", f"--report-wfc-path={path}", "--phases=examples")
 
     assert load_report(path)["problemDetails"]["rest"]["endpointIds"] == ["GET:/items"]
 

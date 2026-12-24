@@ -465,7 +465,7 @@ def test_examples_from_cli(ctx, cli, schema_with_examples):
     assert "9 generated" in result.stdout
 
 
-def test_network_error_with_flaky_generation(ctx, cli, snapshot_cli, schema_with_examples):
+def test_network_error_with_flaky_generation(ctx, cli, app_runner, snapshot_cli, schema_with_examples):
     # A user hook that makes data generation flaky.
     module = ctx.write_pymodule(
         """
@@ -491,7 +491,7 @@ def before_generate_case(context, strategy):
     assert (
         cli.run(
             str(schema_file),
-            "--url=http://127.0.0.1:1",
+            f"--url=http://127.0.0.1:{app_runner.run_resetting_server()}",
             "--phases=fuzzing",
             hooks=module,
         )
