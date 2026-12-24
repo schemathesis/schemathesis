@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from unittest.mock import patch
 
 import requests
@@ -8,8 +9,8 @@ from schemathesis import Case
 from schemathesis.core.transport import Response
 
 
-def install_stub_call(*, headers: dict[str, list[str]] | None = None, content: bytes = b"{}") -> None:
-    """Make every `Case.call` return a fixed 200 response without sending a request."""
+def install_stub_call(*, headers: dict[str, list[str]] | None = None, content: bytes = b"{}") -> Callable[[], None]:
+    """Make every `Case.call` return a fixed 200 response without sending a request; the result undoes it."""
     response = Response(
         status_code=200,
         headers={"Content-Type": ["application/json"]} if headers is None else headers,
@@ -24,4 +25,6 @@ def install_stub_call(*, headers: dict[str, list[str]] | None = None, content: b
         case.freeze_metadata()
         return response
 
-    patch("schemathesis.Case.call", new=call).start()
+    patcher = patch("schemathesis.Case.call", new=call)
+    patcher.start()
+    return patcher.stop
