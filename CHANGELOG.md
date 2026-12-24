@@ -140,6 +140,7 @@
 - Ctrl-C sometimes ignored while `st run` or `st fuzz` prepares to send requests.
 - `key values mismatch` errors when `request-cert` overrides a certificate configured with a separate key.
 - Sporadic runtime error on 401 responses when using `cache_by_key` auth with multiple workers.
+- Credentials of two WFC users in one request repeated after a `401` response.
 - `st replay` marking GraphQL failures as fixed when a 200 response reports rejected credentials.
 - Expired tokens never refreshed when GraphQL servers report `UNAUTHENTICATED` in a 200 response.
 - Hang at exit after Ctrl-C while an in-process ASGI application starts.

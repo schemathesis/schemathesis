@@ -102,7 +102,9 @@ class EscalatingAuthProvider:
 
     def get(self, case: Case, context: AuthContext) -> Any:
         # The operation may move to another identity before `set`, so the credentials keep the one they belong to.
-        index = self.index_for(context.operation.label)
+        # A case that already has credentials keeps its identity, or they would mix with those of another one.
+        identity = case.auth_identity
+        index = self.index_for(context.operation.label) if identity is None else self.names.index(identity)
         data = self.providers[index].get(case, context)
         return (index, data) if data is not None else None
 
