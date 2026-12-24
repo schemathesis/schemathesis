@@ -1668,7 +1668,8 @@ def test_keyboard_interrupt_while_handling_an_event(ctx, cli):
                 signal.raise_signal(signal.SIGINT)
 
     api = ctx.openapi.apps.users_crud()
-    result = cli.run(api.schema_url, "--phases=stateful", "--max-examples=1")
+    # A request may finish before Ctrl-C lands; it must not add a failure to the last line.
+    result = cli.run(api.schema_url, "--phases=stateful", "--max-examples=1", "--checks=not_a_server_error")
     assert result.exit_code == 130, result.stdout
     assert re.fullmatch(r"=+ Interrupted after \d+\.\d{2}s =+", result.stdout.strip().splitlines()[-1])
     assert [thread.name for thread in threading.enumerate() if thread.name == "schemathesis_stateful_tests"] == []
