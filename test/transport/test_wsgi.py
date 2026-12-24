@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import ANY
 
 import pytest
@@ -86,6 +88,59 @@ def test_wsgi_returns_response_for_handled_http_exception(ctx):
     response = operation.Case().call(app=app)
 
     assert (response.status_code, response.json()) == (404, {"message": "No such user"})
+
+
+@pytest.mark.parametrize("own_error", [None, ValueError("own")], ids=["plain-500", "crash"])
+def test_wsgi_crash_of_concurrent_request_is_not_reported(ctx, own_error):
+    app = Flask(__name__)
+    other_error = KeyError("other")
+    handled = threading.Event()
+    other_crashed = threading.Event()
+
+    @app.route("/api/slow", methods=["GET"])
+    def slow():
+        if own_error is not None:
+            raise own_error
+        return jsonify({"error": "database is down"}), 500
+
+    @app.route("/api/crash", methods=["GET"])
+    def crash():
+        raise other_error
+
+    @app.teardown_request
+    def stay_in_flight(_):
+        if request.path == "/api/slow":
+            handled.set()
+            other_crashed.wait(timeout=30)
+
+    schema = ctx.openapi.load_schema({"/api/slow": {"get": {}}, "/api/crash": {"get": {}}})
+    schema.raise_app_exceptions = False
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        slow_call = executor.submit(schema["/api/slow"]["GET"].Case().call, app=app)
+        assert handled.wait(timeout=30)
+        crash_response = schema["/api/crash"]["GET"].Case().call(app=app)
+        other_crashed.set()
+        slow_response = slow_call.result(timeout=30)
+
+    assert (slow_response.status_code, slow_response.app_exception) == (500, own_error)
+    assert (crash_response.status_code, crash_response.app_exception) == (500, other_error)
+
+
+def test_wsgi_crash_of_nested_request_is_not_reported(ctx):
+    app = Flask(__name__)
+
+    @app.route("/api/crash", methods=["GET"])
+    def crash():
+        raise ValueError("something broke")
+
+    @app.route("/api/status", methods=["GET"])
+    def status():
+        return jsonify({"crash": app.test_client().get("/api/crash").status_code})
+
+    operation = ctx.openapi.load_operation("GET /api/status")
+    response = operation.Case().call(app=app)
+
+    assert (response.status_code, response.json()) == (200, {"crash": 500})
 
 
 @pytest.mark.hypothesis_nested
