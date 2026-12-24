@@ -65,17 +65,12 @@ def classify_operation(*, field_name: str, root_type: RootType) -> OperationRole
     if root_type == RootType.QUERY:
         return OperationRole.READER
 
-    leading = _LEADING_TOKEN_RE.match(field_name)
-    if leading is not None:
-        token = leading.group(0).lower()
-        if token in PRODUCER_PREFIXES:
-            return OperationRole.PRODUCER
-        if token in CLEANUP_PREFIXES:
-            return OperationRole.CLEANUP
-
+    matches = [_LEADING_TOKEN_RE.match(field_name)]
     trailing = _TRAILING_TOKEN_RE.search(field_name)
     if trailing is not None and trailing.start() != 0:
-        token = trailing.group(0).lower()
+        matches.append(trailing)
+    for match in filter(None, matches):
+        token = match.group(0).lower()
         if token in PRODUCER_PREFIXES:
             return OperationRole.PRODUCER
         if token in CLEANUP_PREFIXES:

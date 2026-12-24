@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any, TypeVar
 
 import graphql
@@ -34,6 +35,20 @@ def replace_selections(
     ):
         return selection_set
     return replace_node(selection_set, selections=tuple(selections))
+
+
+def iter_fields(
+    selection_set: graphql.SelectionSetNode, parent_type: graphql.GraphQLObjectType
+) -> Iterator[tuple[int, graphql.FieldNode, graphql.GraphQLField]]:
+    """Selected fields of `parent_type` with their positions.
+
+    Skips inline fragments and meta-fields such as `__typename`, which are absent from the type's fields.
+    """
+    for index, selection in enumerate(selection_set.selections):
+        if isinstance(selection, graphql.FieldNode):
+            field = parent_type.fields.get(selection.name.value)
+            if field is not None:
+                yield index, selection, field
 
 
 def unwrap_non_null(type_: graphql.GraphQLType) -> graphql.GraphQLType:

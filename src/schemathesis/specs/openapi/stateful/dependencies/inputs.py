@@ -9,7 +9,7 @@ from schemathesis.core import media_types
 from schemathesis.core.errors import InvalidSchema, MalformedMediaType
 from schemathesis.core.jsonschema import maybe_resolve_bundled, resolve_bundled_ref, schema_with_bundle
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, get_type
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, declared_types, get_type
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import format_body_key
 from schemathesis.specs.openapi.adapter.parameters import resource_name_from_ref
@@ -30,7 +30,6 @@ from schemathesis.specs.openapi.stateful.dependencies.models import (
     OutputSlot,
     ResourceDefinition,
     ResourceMap,
-    declared_types,
     field_value_types,
     find_input,
     holds_only_array_values,
@@ -673,8 +672,7 @@ def _array_fk_fields(
     # Each followed reference spends depth, so an array whose items point back at it terminates.
     candidates = [(target, max_depth - 1), (schema, max_depth)] if target is not schema else [(schema, max_depth)]
     for node, depth in candidates:
-        declared = node.get("type")
-        if declared == "array" or (isinstance(declared, list) and holds_only_arrays((node,))):
+        if holds_only_arrays((node,)):
             items = node.get("items")
             if depth < 1 or not isinstance(items, dict):
                 return []

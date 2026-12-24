@@ -11,11 +11,13 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import chain, product
-from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypeGuard, get_args, overload
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypeGuard, TypeVar, get_args, overload
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.errors import IncorrectUsage
 from schemathesis.core.version import SCHEMATHESIS_VERSION
+
+T = TypeVar("T")
 
 # Lowercased header name -> values; a list keeps repeated headers like Set-Cookie.
 Headers: TypeAlias = dict[str, list[str]]
@@ -60,6 +62,18 @@ _UTF8_BOM = b"\xef\xbb\xbf"
 # Marks a `requests.Response` whose event stream was cut short, until it becomes a `Response`
 STREAM_CUT_SHORT_ATTRIBUTE = "_schemathesis_stream_cut_short"
 APP_EXCEPTION_ATTRIBUTE = "_schemathesis_app_exception"
+
+
+def find_header(headers: Iterable[tuple[str, T]], name: str) -> T | None:
+    """Value of the first header called `name`, ignoring case; `None` without one."""
+    lowered = name.lower()
+    return next((value for key, value in headers if key.lower() == lowered), None)
+
+
+def has_header(headers: Iterable[str], name: str) -> bool:
+    """Whether `headers` names contain `name`, ignoring case."""
+    lowered = name.lower()
+    return any(key.lower() == lowered for key in headers)
 
 
 def response_content_type(response: Response) -> str | None:

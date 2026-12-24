@@ -7,18 +7,18 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     location_for_parameter,
+    number_limit,
     observe_at,
     parse_number,
+    size_limit,
     split_field_path,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    NumericBoundPayload,
     Observation,
     ObservationKind,
     ParameterPath,
     PatternPayload,
-    SizeBoundPayload,
     TypeMismatchPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
@@ -68,22 +68,13 @@ def _resolve_type(expected: str) -> str | None:
 
 
 def _length_classification(match: re.Match[str]) -> ClassificationResult:
-    value = int(match.group("n"))
-    payload = (
-        SizeBoundPayload(min=value, max=None) if match.group("op") == ">=" else SizeBoundPayload(min=None, max=value)
-    )
-    return ObservationKind.SIZE_BOUND, payload
+    return size_limit(int(match.group("n")), BoundDirection.MIN if match.group("op") == ">=" else BoundDirection.MAX)
 
 
 def _numeric_classification(match: re.Match[str]) -> ClassificationResult:
     op = match.group("op")
     direction = BoundDirection.MIN if op in {">=", ">"} else BoundDirection.MAX
-    exclusive = op in {">", "<"}
-    return ObservationKind.NUMERIC_BOUND, NumericBoundPayload(
-        bound=parse_number(match.group("n")),
-        direction=direction,
-        exclusive=exclusive,
-    )
+    return number_limit(parse_number(match.group("n")), direction, exclusive=op in {">", "<"})
 
 
 def _classify(message: str) -> ClassificationResult | None:

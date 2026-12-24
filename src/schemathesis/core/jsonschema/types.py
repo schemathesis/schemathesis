@@ -1,3 +1,4 @@
+from collections.abc import Collection, Mapping
 from typing import Any
 
 JsonSchemaObject = dict[str, Any]
@@ -18,6 +19,33 @@ def get_type(schema: JsonSchema) -> list[str]:
     if ty is ANY_TYPE or not isinstance(ty, list):
         return list(ANY_TYPE)
     return [t for t in ALL_TYPES if t in ty]
+
+
+def declared_types(schema: Mapping[str, Any]) -> frozenset[str] | None:
+    """Types the `type` keyword of `schema` lists; `None` without one."""
+    declared = schema.get("type")
+    if isinstance(declared, str):
+        return frozenset((declared,))
+    if isinstance(declared, list):
+        return frozenset(item for item in declared if isinstance(item, str))
+    return None
+
+
+def declares_type(schema: Mapping[str, Any], name: str) -> bool:
+    """Whether the `type` keyword of `schema` lists `name`; a schema without `type` lists nothing."""
+    declared = schema.get("type")
+    return name in declared if isinstance(declared, list) else declared == name
+
+
+def intersect_types(left: Collection[str], right: Collection[str]) -> list[str]:
+    """Types both sides allow, in the order of `left`."""
+    shared = [name for name in left if name in right]
+    # Every integer is a number, so listing both still allows the integers.
+    if "integer" not in shared and (
+        ("integer" in left and "number" in right) or ("number" in left and "integer" in right)
+    ):
+        shared.append("integer")
+    return shared
 
 
 def as_object_schema(schema: JsonSchema) -> JsonSchemaObject:

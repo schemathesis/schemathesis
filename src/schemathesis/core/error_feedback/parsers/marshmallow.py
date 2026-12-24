@@ -9,6 +9,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
     location_for_parameter,
+    number_limit,
     numeric_bound,
     observe_at,
     parse_number,
@@ -19,7 +20,6 @@ from schemathesis.core.error_feedback.store import (
     BoundDirection,
     EnumPayload,
     FormatPayload,
-    NumericBoundPayload,
     Observation,
     ObservationKind,
     ParameterPath,
@@ -114,21 +114,15 @@ def _classify(message: str) -> tuple[ClassificationResult, ...]:
     range_pair = _RANGE_BETWEEN.match(message)
     if range_pair is not None:
         return (
-            (
-                ObservationKind.NUMERIC_BOUND,
-                NumericBoundPayload(
-                    bound=parse_number(range_pair.group("min")),
-                    direction=BoundDirection.MIN,
-                    exclusive=range_pair.group("min_inc") is None,
-                ),
+            number_limit(
+                parse_number(range_pair.group("min")),
+                BoundDirection.MIN,
+                exclusive=range_pair.group("min_inc") is None,
             ),
-            (
-                ObservationKind.NUMERIC_BOUND,
-                NumericBoundPayload(
-                    bound=parse_number(range_pair.group("max")),
-                    direction=BoundDirection.MAX,
-                    exclusive=range_pair.group("max_inc") is None,
-                ),
+            number_limit(
+                parse_number(range_pair.group("max")),
+                BoundDirection.MAX,
+                exclusive=range_pair.group("max_inc") is None,
             ),
         )
     for pattern, handler in _REGEX_HANDLERS:

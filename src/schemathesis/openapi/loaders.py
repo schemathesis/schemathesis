@@ -319,15 +319,19 @@ def load_content(content: str, content_type: ContentType) -> dict[str, Any]:
         return _load_yaml(content)
 
 
+def _syntax_error(exc: Exception) -> LoaderError:
+    return LoaderError(
+        LoaderErrorKind.SYNTAX_ERROR,
+        SCHEMA_SYNTAX_ERROR,
+        extras=[entry for entry in str(exc).splitlines() if entry],
+    )
+
+
 def _load_json(content: str) -> dict[str, Any]:
     try:
         return json.loads(content)
     except json.JSONDecodeError as exc:
-        raise LoaderError(
-            LoaderErrorKind.SYNTAX_ERROR,
-            SCHEMA_SYNTAX_ERROR,
-            extras=[entry for entry in str(exc).splitlines() if entry],
-        ) from exc
+        raise _syntax_error(exc) from exc
 
 
 def _load_yaml(content: str) -> dict[str, Any]:
@@ -336,11 +340,7 @@ def _load_yaml(content: str) -> dict[str, Any]:
     try:
         return deserialize_yaml(content)
     except yaml.YAMLError as exc:
-        raise LoaderError(
-            LoaderErrorKind.SYNTAX_ERROR,
-            SCHEMA_SYNTAX_ERROR,
-            extras=[entry for entry in str(exc).splitlines() if entry],
-        ) from exc
+        raise _syntax_error(exc) from exc
 
 
 SCHEMA_INVALID_ERROR = "The provided API schema does not appear to be a valid OpenAPI schema"

@@ -313,6 +313,16 @@ def test_multiple_hooks_per_spec(ctx):
         assert int(case.query["id"]) % 2 == 0
 
 
+def assert_query_holds_square_of_id(schema):
+    strategy = schema["/api/custom_format"]["GET"].as_strategy()
+
+    @run_given(case=strategy, max_examples=3)
+    def test(case):
+        value = case.query["id"]
+        assert value.isdigit()
+        assert case.query["square"] == int(value) ** 2
+
+
 @pytest.mark.hypothesis_nested
 def test_flatmap(ctx):
     api = ctx.openapi.apps.custom_format()
@@ -327,13 +337,7 @@ def test_flatmap(ctx):
         value = query["id"]
         return st.fixed_dictionaries({"id": st.just(value), "square": st.just(int(value) ** 2)})
 
-    strategy = schema["/api/custom_format"]["GET"].as_strategy()
-
-    @run_given(case=strategy, max_examples=3)
-    def test(case):
-        value = case.query["id"]
-        assert value.isdigit()
-        assert case.query["square"] == int(value) ** 2
+    assert_query_holds_square_of_id(schema)
 
 
 @pytest.mark.hypothesis_nested
@@ -405,13 +409,7 @@ def test_case_hooks(ctx):
     def flatmap_case(context, case):
         return st.just(case)
 
-    strategy = schema["/api/custom_format"]["GET"].as_strategy()
-
-    @run_given(case=strategy, max_examples=3)
-    def test(case):
-        value = case.query["id"]
-        assert value.isdigit()
-        assert case.query["square"] == int(value) ** 2
+    assert_query_holds_square_of_id(schema)
 
 
 @pytest.mark.hypothesis_nested

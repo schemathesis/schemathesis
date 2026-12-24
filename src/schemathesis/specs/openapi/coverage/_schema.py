@@ -43,7 +43,7 @@ try:
 except ImportError:
     c_make_encoder = None
 
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator
 from json.encoder import JSONEncoder, encode_basestring_ascii
 from typing import Any, TypeVar, cast
 
@@ -81,7 +81,10 @@ from schemathesis.core.jsonschema.types import (
     JsonSchema,
     JsonSchemaObject,
     JsonValue,
+    declared_types,
+    declares_type,
     get_type,
+    intersect_types,
     to_json_type_name,
 )
 from schemathesis.core.parameters import EXTRA_PROPERTY_LOCATIONS, HEADER_LOCATIONS, ParameterLocation
@@ -195,10 +198,9 @@ def _extra_property_schema(schema: JsonSchemaObject) -> JsonSchema:
 
 def _is_strictly_valid(value: Any, schema: dict[str, Any], ctx: CoverageContext) -> bool:
     # Binary payloads pass unchecked; other values fail when no validator loads.
-    declared_type = schema.get("type")
     # Bytes go out as strings, so a schema whose `type` rules strings out cannot take them.
-    if isinstance(value, bytes) and declared_type is not None:
-        return "string" in (declared_type if isinstance(declared_type, list) else [declared_type])
+    if isinstance(value, bytes) and schema.get("type") is not None:
+        return declares_type(schema, "string")
     return contains_binary(value) or _is_accepted(value, schema, ctx, when_unchecked=False)
 
 
@@ -1777,13 +1779,7 @@ def _allowed_value_key(value: Any) -> object:
 def _intersect_types(current: Any, value: Any) -> Any:
     current_types = current if isinstance(current, list) else [current]
     value_types = value if isinstance(value, list) else [value]
-    shared = [name for name in current_types if name in value_types]
-    # Every integer is a number, so listing both still allows the integers.
-    if "integer" not in shared and (
-        ("integer" in current_types and "number" in value_types)
-        or ("number" in current_types and "integer" in value_types)
-    ):
-        shared.append("integer")
+    shared = intersect_types(current_types, value_types)
     return shared[0] if len(shared) == 1 else shared
 
 
@@ -1832,12 +1828,7 @@ def _branch_as_validated(ctx: CoverageContext, branch: JsonSchema) -> JsonSchema
 
 
 def _has_array_sibling(sub_schemas: list) -> bool:
-    for sub in sub_schemas:
-        if isinstance(sub, dict):
-            ty = sub.get("type")
-            if ty == "array" or (isinstance(ty, list) and "array" in ty):
-                return True
-    return False
+    return any(isinstance(sub, dict) and declares_type(sub, "array") for sub in sub_schemas)
 
 
 def _generate_oversized_string(ctx: CoverageContext, new_schema: dict[str, Any], target_length: int) -> str | None:
@@ -3198,12 +3189,8 @@ def _implies_array_type(schema: JsonSchemaObject) -> bool:
 
 
 def _type_excludes_object(schema: JsonSchemaObject) -> bool:
-    ty = schema.get("type")
-    if isinstance(ty, str):
-        return ty != "object"
-    if isinstance(ty, list):
-        return "object" not in ty
-    return False
+    types = declared_types(schema)
+    return types is not None and "object" not in types
 
 
 def _ensure_object_template_with_baseline(
@@ -3484,8 +3471,7 @@ def _read_as_double_at_or_past(value: int, *, going_up: bool) -> int:
 def _just_past(schema: JsonSchemaObject, bound: int | float, *, going_up: bool) -> int | float | None:
     """One step outside an inclusive bound, a unit or the float spacing past it; `None` when no value lies past it."""
     direction = 1 if going_up else -1
-    declared = schema.get("type")
-    if "integer" in (declared if isinstance(declared, list) else [declared]):
+    if declares_type(schema, "integer"):
         return (floor(bound) if going_up else ceil(bound)) + direction
     if schema.get("format") == "float":
         # A single-precision reader narrows the value, so the step reaches at least the next single.
@@ -3502,9 +3488,7 @@ def _just_past(schema: JsonSchemaObject, bound: int | float, *, going_up: bool) 
 
 def _positive_number(ctx: CoverageContext, schema: JsonSchemaObject) -> Generator[GeneratedValue, None, None]:
     # Other types in a union get their own pass; without the pin, a draw may miss the numeric type.
-    declared = schema.get("type")
-    declared_types = declared if isinstance(declared, list) else [declared]
-    pinned = "integer" if "integer" in declared_types else "number"
+    pinned = "integer" if declares_type(schema, "integer") else "number"
     schema = {**schema, "type": pinned}
     is_integer = pinned == "integer"
     is_float32 = not is_integer and schema.get("format") == "float"
@@ -3966,20 +3950,20 @@ def _negative_enum(
         location=ctx.current_path,
     )
     # Entries contradicting `type` never appear as positives, so emit them as negatives to keep the keyword covered.
-    declared_types = set(get_type(schema))
-    if declared_types:
+    allowed_types = set(get_type(schema))
+    if allowed_types:
         reads_as_valid = _reads_as_valid(ctx, schema)
         for entry in value:
             entry_type = to_json_type_name(entry)
-            if entry_type in declared_types:
+            if entry_type in allowed_types:
                 continue
             # Integer values satisfy `type: number` in JSON Schema.
-            if entry_type == "integer" and "number" in declared_types:
+            if entry_type == "integer" and "number" in allowed_types:
                 continue
             # Draft 6 and later read whole floats like `1.0` as integers.
             if (
                 entry_type == "number"
-                and "integer" in declared_types
+                and "integer" in allowed_types
                 and make_validator({"type": "integer"}, ctx.validator_cls).is_valid(entry)
             ):
                 continue
@@ -4598,14 +4582,7 @@ def _negative_type(
     if cache_key is not None:
         cached = ctx.session.values.get(cache_key)
         if cached is not MISSING:
-            for value in cached:
-                if seen.insert(value) and ctx.wire.representable(value):
-                    yield NegativeValue(
-                        value,
-                        scenario=CoverageScenario.INCORRECT_TYPE,
-                        description="Incorrect type",
-                        location=ctx.current_path,
-                    )
+            yield from _incorrect_type_values(ctx, cached, seen)
             return
     nullable = schema.get("nullable") is True
     strategies = {
@@ -4726,7 +4703,13 @@ def _negative_type(
             generated_values.append(blank)
     if cache_key is not None:
         ctx.session.values[cache_key] = generated_values
-    for value in generated_values:
+    yield from _incorrect_type_values(ctx, generated_values, seen)
+
+
+def _incorrect_type_values(
+    ctx: CoverageContext, values: Iterable[Any], seen: HashSet
+) -> Generator[GeneratedValue, None, None]:
+    for value in values:
         if seen.insert(value) and ctx.wire.representable(value):
             yield NegativeValue(
                 value, scenario=CoverageScenario.INCORRECT_TYPE, description="Incorrect type", location=ctx.current_path

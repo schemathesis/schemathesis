@@ -103,16 +103,23 @@ def lowercase_first_letter(name: str) -> str:
     return name[0].lower() + name[1:]
 
 
+def size_limit(limit: int, direction: BoundDirection) -> ClassificationResult:
+    """One side of a size bound."""
+    if direction is BoundDirection.MIN:
+        return ObservationKind.SIZE_BOUND, SizeBoundPayload(min=limit, max=None)
+    return ObservationKind.SIZE_BOUND, SizeBoundPayload(min=None, max=limit)
+
+
+def number_limit(bound: float, direction: BoundDirection, *, exclusive: bool) -> ClassificationResult:
+    """One side of a numeric bound."""
+    return ObservationKind.NUMERIC_BOUND, NumericBoundPayload(bound=bound, direction=direction, exclusive=exclusive)
+
+
 def size_bound(*, direction: BoundDirection) -> RegexHandler:
     """Handler for one side of a size bound captured in match group 1."""
 
     def handler(match: re.Match[str]) -> ClassificationResult:
-        value = int(match.group(1))
-        if direction is BoundDirection.MIN:
-            payload = SizeBoundPayload(min=value, max=None)
-        else:
-            payload = SizeBoundPayload(min=None, max=value)
-        return ObservationKind.SIZE_BOUND, payload
+        return size_limit(int(match.group(1)), direction)
 
     return handler
 
@@ -131,20 +138,16 @@ def numeric_bound(*, direction: BoundDirection, exclusive: bool) -> RegexHandler
     """Handler for a numeric bound captured in match group 1."""
 
     def handler(match: re.Match[str]) -> ClassificationResult:
-        return ObservationKind.NUMERIC_BOUND, NumericBoundPayload(
-            bound=parse_number(match.group(1)),
-            direction=direction,
-            exclusive=exclusive,
-        )
+        return number_limit(parse_number(match.group(1)), direction, exclusive=exclusive)
 
     return handler
 
 
 def inclusive_range(low: float, high: float) -> tuple[ClassificationResult, ...]:
     """Both sides of a numeric range that includes its bounds."""
-    return tuple(
-        (ObservationKind.NUMERIC_BOUND, NumericBoundPayload(bound=bound, direction=direction, exclusive=False))
-        for bound, direction in ((low, BoundDirection.MIN), (high, BoundDirection.MAX))
+    return (
+        number_limit(low, BoundDirection.MIN, exclusive=False),
+        number_limit(high, BoundDirection.MAX, exclusive=False),
     )
 
 

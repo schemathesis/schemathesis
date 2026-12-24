@@ -15,6 +15,7 @@ from schemathesis.core.jsonschema import (
     resolve_with_root_bundle,
     schema_with_bundle,
 )
+from schemathesis.core.jsonschema.types import declares_type
 from schemathesis.core.parameters import RAW_QUERY_STRING_KEY, DelimitedValue, RawQueryString
 from schemathesis.core.transforms import to_wire_text
 from schemathesis.transport.serialization import Binary, encode_cookie_text
@@ -332,10 +333,7 @@ def _has_object_branch(schema: dict[str, Any] | None) -> bool:
             if not isinstance(branch, dict):
                 continue
             resolved = resolve_with_root_bundle(branch, schema)
-            branch_type = resolved.get("type")
-            if branch_type == "object" or (isinstance(branch_type, list) and "object" in branch_type):
-                return True
-            if "properties" in resolved:
+            if declares_type(resolved, "object") or "properties" in resolved:
                 return True
     return False
 

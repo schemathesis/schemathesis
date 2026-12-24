@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from itertools import cycle, islice
@@ -409,45 +409,46 @@ def extract_top_level(
             for example_keyword in dict.fromkeys((body.adapter.example_keyword, "example")):
                 if isinstance(definition, dict) and example_keyword in definition:
                     value = definition[example_keyword]
-                    if (
+                    is_valid = (
                         example_is_valid(value, body_validator)
                         if definition is body.definition
                         else example_is_valid(value, declared_validator)
                         and _example_survives_float32(value, definition)
-                    ):
-                        yield BodyExample(value=value, media_type=body.media_type)
-                    else:
-                        completed = _completed_body_example(
-                            value, body.validation_schema, declared_validator, operation
-                        )
-                        if completed is not None:
-                            yield BodyExample(value=completed, media_type=body.media_type)
+                    )
+                    yield from _body_example(value, body, declared_validator, operation, is_valid=is_valid)
         if body.adapter.examples_container_keyword in body.definition:
             for value in extract_inner_examples(
                 body.definition[body.adapter.examples_container_keyword],
                 operation.schema.root_resolver,
                 media_type=body.media_type,
             ):
-                if example_is_valid(value, body_validator):
-                    yield BodyExample(value=value, media_type=body.media_type)
-                else:
-                    completed = _completed_body_example(value, body.validation_schema, declared_validator, operation)
-                    if completed is not None:
-                        yield BodyExample(value=completed, media_type=body.media_type)
+                is_valid = example_is_valid(value, body_validator)
+                yield from _body_example(value, body, declared_validator, operation, is_valid=is_valid)
         for expanded_schema, expanded_resolver in expanded:
             if isinstance(expanded_schema, dict):
                 container = expanded_schema.get(body.adapter.examples_container_keyword)
                 for value in _iter_schema_examples(container, expanded_resolver):
-                    if example_is_valid(value, declared_validator) and _example_survives_float32(
+                    is_valid = example_is_valid(value, declared_validator) and _example_survives_float32(
                         value, expanded_schema
-                    ):
-                        yield BodyExample(value=value, media_type=body.media_type)
-                    else:
-                        completed = _completed_body_example(
-                            value, body.validation_schema, declared_validator, operation
-                        )
-                        if completed is not None:
-                            yield BodyExample(value=completed, media_type=body.media_type)
+                    )
+                    yield from _body_example(value, body, declared_validator, operation, is_valid=is_valid)
+
+
+def _body_example(
+    value: object,
+    body: OpenApiBody,
+    validator: jsonschema_rs.Validator | None,
+    operation: APIOperation,
+    *,
+    is_valid: bool,
+) -> Iterator[BodyExample]:
+    if is_valid:
+        yield BodyExample(value=value, media_type=body.media_type)
+        return
+    # An invalid example may only omit values, which generation can fill in.
+    completed = _completed_body_example(value, body.validation_schema, validator, operation)
+    if completed is not None:
+        yield BodyExample(value=completed, media_type=body.media_type)
 
 
 @overload

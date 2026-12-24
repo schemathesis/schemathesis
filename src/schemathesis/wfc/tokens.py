@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from schemathesis.core.transforms import UNRESOLVABLE, resolve_pointer
+from schemathesis.core.transport import find_header
 
 from .errors import WFCTokenExtractionError
 
@@ -33,10 +34,9 @@ def extract_token_from_body(body: Any, selector: str) -> str:
 
 def extract_token_from_header(headers: Mapping[str, str] | Headers, name: str) -> str:
     """Extract a token from response headers (case-insensitive)."""
-    name_lower = name.lower()
-    for header_name, header_value in headers.items():
-        if header_name.lower() == name_lower:
-            return header_value
+    value = find_header(headers.items(), name)
+    if value is not None:
+        return value
     available = ", ".join(f"'{header_name}'" for header_name, _ in headers.items())
     raise WFCTokenExtractionError(f"Header '{name}' not found in response. Available headers: {available or 'none'}")
 

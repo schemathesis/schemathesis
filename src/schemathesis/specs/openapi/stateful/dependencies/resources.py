@@ -9,11 +9,11 @@ from schemathesis.core.errors import InvalidSchema, MalformedMediaType, RefResol
 from schemathesis.core.jsonschema import resolve_bundled_ref
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY, BundleError
 from schemathesis.core.jsonschema.resolver import Resolver, resolve_reference_uri
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, get_type
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, declared_types, get_type, intersect_types
 from schemathesis.core.transforms import decode_pointer, encode_pointer
 from schemathesis.specs.openapi.adapter.content_types import produces_v2
 from schemathesis.specs.openapi.adapter.parameters import resource_name_from_ref
-from schemathesis.specs.openapi.adapter.references import maybe_resolve_with_resolver
+from schemathesis.specs.openapi.adapter.references import maybe_resolve_with_resolver, try_resolve_with_resolver
 from schemathesis.specs.openapi.converter import WRITE_ONLY_KEYWORDS, has_annotation
 from schemathesis.specs.openapi.stateful.dependencies import naming
 from schemathesis.specs.openapi.stateful.dependencies.models import (
@@ -783,16 +783,8 @@ def write_only_fields(response: OpenApiResponse) -> set[str]:
     return {
         name
         for name, (field_resolver, field) in properties.items()
-        if has_annotation(field, WRITE_ONLY_KEYWORDS, field_resolver, _follow_reference)
+        if has_annotation(field, WRITE_ONLY_KEYWORDS, field_resolver, try_resolve_with_resolver)
     }
-
-
-def _follow_reference(resolver: Resolver, node: Mapping[str, Any]) -> tuple[Resolver, object] | None:
-    try:
-        return maybe_resolve_with_resolver(node, resolver)
-    except (RefResolutionError, InvalidSchema):
-        # A broken reference hides only the annotations behind it
-        return None
 
 
 def referenced_schema_names(response: OpenApiResponse, pointer: str) -> dict[str, str]:
@@ -853,7 +845,7 @@ def allowed_values(schema: Mapping[str, Any], resolver: Resolver | None) -> list
     """
     bundled = schema.get(BUNDLE_STORAGE_KEY)
     values: list[Any] | None = None
-    types: set[str] | None = None
+    types: frozenset[str] | None = None
     # Each node records whether it sits under a nullable schema.
     pending: list[tuple[Resolver | None, Mapping[str, Any], bool]] = [(resolver, schema, False)]
     # `allOf` chains may be recursive.
@@ -878,13 +870,12 @@ def allowed_values(schema: Mapping[str, Any], resolver: Resolver | None) -> list
         listed = [node["const"]] if "const" in node else node.get("enum")
         if isinstance(listed, list):
             values = listed if values is None else [value for value in values if contains_value(listed, value)]
-        declared = node.get("type")
-        if isinstance(declared, (str, list)):
-            node_types = {declared} if isinstance(declared, str) else set(declared)
+        node_types = declared_types(node)
+        if node_types is not None:
             # `nullable` adds `null` to the type; `enum` still decides whether `null` is allowed.
             if nullable:
-                node_types.add("null")
-            types = node_types if types is None else _intersect_types(types, node_types)
+                node_types |= {"null"}
+            types = node_types if types is None else frozenset(intersect_types(types, node_types))
         branches = node.get("allOf")
         if isinstance(branches, list):
             pending.extend((current_resolver, branch, nullable) for branch in branches if isinstance(branch, dict))
@@ -898,14 +889,6 @@ def allowed_values(schema: Mapping[str, Any], resolver: Resolver | None) -> list
             if _json_type(value) in types or (_json_type(value) == "integer" and "number" in types)
         ]
     return values
-
-
-def _intersect_types(left: set[str], right: set[str]) -> set[str]:
-    common = left & right
-    # `integer` is a subset of `number`.
-    if ("integer" in left and "number" in right) or ("number" in left and "integer" in right):
-        common.add("integer")
-    return common
 
 
 def _is_nullable(schema: Mapping[str, Any]) -> bool:

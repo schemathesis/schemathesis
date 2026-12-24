@@ -8,19 +8,21 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     DictHandler,
     format_handler,
+    int_or_none,
     location_for_parameter,
     lowercase_first_letter,
+    number_limit,
     number_or_none,
     observe,
     observe_at,
     required_handler,
+    size_limit,
     split_field_path,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     EnumPayload,
     FormatPayload,
-    NumericBoundPayload,
     Observation,
     ObservationKind,
     ParameterPath,
@@ -89,12 +91,8 @@ def _oneof_handler(issue: dict) -> tuple[ClassificationResult, ...]:
 
 
 def _len_handler(issue: dict) -> tuple[ClassificationResult, ...]:
-    param = issue.get("param")
-    if not isinstance(param, str):
-        return ()
-    try:
-        value = int(param)
-    except ValueError:
+    value = int_or_none(issue.get("param"))
+    if value is None:
         return ()
     return ((ObservationKind.SIZE_BOUND, SizeBoundPayload(min=value, max=value)),)
 
@@ -106,12 +104,7 @@ def _bound_handler(direction: BoundDirection, exclusive: bool) -> DictHandler:
         bound = number_or_none(issue.get("param"))
         if bound is None:
             return ()
-        return (
-            (
-                ObservationKind.NUMERIC_BOUND,
-                NumericBoundPayload(bound=bound, direction=direction, exclusive=exclusive),
-            ),
-        )
+        return (number_limit(bound, direction, exclusive=exclusive),)
 
     return handler
 
@@ -125,26 +118,13 @@ def _polymorphic_bound_handler(direction: BoundDirection) -> DictHandler:
             return ()
         kind = issue.get("kind")
         if kind in _SIZE_KINDS:
-            try:
-                limit = int(param)
-            except ValueError:
-                return ()
-            payload = (
-                SizeBoundPayload(min=limit, max=None)
-                if direction is BoundDirection.MIN
-                else SizeBoundPayload(min=None, max=limit)
-            )
-            return ((ObservationKind.SIZE_BOUND, payload),)
+            limit = int_or_none(param)
+            return () if limit is None else (size_limit(limit, direction),)
         if kind in _NUMERIC_KINDS:
             bound = number_or_none(param)
             if bound is None:
                 return ()
-            return (
-                (
-                    ObservationKind.NUMERIC_BOUND,
-                    NumericBoundPayload(bound=bound, direction=direction, exclusive=False),
-                ),
-            )
+            return (number_limit(bound, direction, exclusive=False),)
         return ()
 
     return handler

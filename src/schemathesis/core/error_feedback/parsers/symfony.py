@@ -10,19 +10,19 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     format_handler,
     inclusive_range,
     int_or_none,
+    number_limit,
     number_or_none,
     observe,
     required_handler,
+    size_limit,
     split_field_path,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     EnumPayload,
-    NumericBoundPayload,
     Observation,
     ObservationKind,
     PatternPayload,
-    SizeBoundPayload,
     TypeMismatchPayload,
 )
 
@@ -77,11 +77,7 @@ def _size_handler(direction: BoundDirection) -> DictHandler:
         limit = int_or_none(_params(violation).get("{{ limit }}"))
         if limit is None:
             return ()
-        if direction is BoundDirection.MIN:
-            payload = SizeBoundPayload(min=limit, max=None)
-        else:
-            payload = SizeBoundPayload(min=None, max=limit)
-        return ((ObservationKind.SIZE_BOUND, payload),)
+        return (size_limit(limit, direction),)
 
     return handler
 
@@ -91,12 +87,7 @@ def _bound_handler(direction: BoundDirection, exclusive: bool) -> DictHandler:
         bound = number_or_none(_params(violation).get("{{ compared_value }}"))
         if bound is None:
             return ()
-        return (
-            (
-                ObservationKind.NUMERIC_BOUND,
-                NumericBoundPayload(bound=bound, direction=direction, exclusive=exclusive),
-            ),
-        )
+        return (number_limit(bound, direction, exclusive=exclusive),)
 
     return handler
 

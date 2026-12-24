@@ -14,7 +14,7 @@ from schemathesis.core.errors import (
     read_timeout_error,
 )
 from schemathesis.core.timing import Instant
-from schemathesis.core.transport import DEFAULT_RESPONSE_TIMEOUT, USER_AGENT
+from schemathesis.core.transport import DEFAULT_RESPONSE_TIMEOUT, USER_AGENT, has_header
 
 if TYPE_CHECKING:
     import requests
@@ -38,7 +38,7 @@ SchemaResponse = TypeVar("SchemaResponse", bound=_SchemaResponse)
 def prepare_request_kwargs(kwargs: dict[str, Any]) -> None:
     """Add the default User-Agent unless one is set."""
     headers = kwargs.setdefault("headers", {})
-    if "user-agent" not in {header.lower() for header in headers}:
+    if not has_header(headers, "User-Agent"):
         kwargs["headers"]["User-Agent"] = USER_AGENT
 
 

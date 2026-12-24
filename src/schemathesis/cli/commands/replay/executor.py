@@ -15,7 +15,7 @@ from schemathesis.core.media_types import is_json
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE, iter_decoded_pointer_segments
-from schemathesis.core.transport import Response, status_label
+from schemathesis.core.transport import Response, find_header, status_label
 from schemathesis.reporting.crashes import CrashCheck, CrashFile, CrashLink, CrashStep
 
 if TYPE_CHECKING:
@@ -699,7 +699,7 @@ def _is_masked(value: object, replacement: str) -> bool:
 def _masked_parameters(step: CrashStep, replacement: str) -> list[tuple[ParameterLocation, str]]:
     """Sent parameters whose whole value was masked; the current credentials may replace them."""
     # The recorded `Cookie` header masks each sensitive cookie on its own, including ones sent via `-H`
-    recorded_cookie = next((value for name, value in step.request_headers.items() if name.lower() == "cookie"), "")
+    recorded_cookie = find_header(step.request_headers.items(), "Cookie") or ""
     cookies = {**_cookie_values(recorded_cookie), **step.cookies}
     return [
         *(

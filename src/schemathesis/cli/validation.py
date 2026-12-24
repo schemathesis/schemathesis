@@ -14,6 +14,7 @@ from schemathesis.cli.ext.options import CsvEnumChoice
 from schemathesis.config import ReportFormat, SchemathesisConfig, SchemathesisWarning, get_workers_count
 from schemathesis.core import errors, rate_limit, string_to_boolean, validation
 from schemathesis.core.fs import file_exists
+from schemathesis.core.transport import has_header
 from schemathesis.core.validation import has_invalid_characters, is_latin_1_encodable
 from schemathesis.filters import expression_to_filter_function
 from schemathesis.generation import GenerationMode
@@ -160,7 +161,7 @@ def validate_auth(
 
 def validate_auth_overlap(auth: tuple[str, str] | None, headers: dict[str, str]) -> None:
     auth_is_set = auth is not None
-    header_is_set = "authorization" in {header.lower() for header in headers}
+    header_is_set = has_header(headers, "Authorization")
     if auth_is_set and header_is_set:
         raise click.BadParameter(
             "The `--auth` and `--header` options were both used to set the 'Authorization' header, "
