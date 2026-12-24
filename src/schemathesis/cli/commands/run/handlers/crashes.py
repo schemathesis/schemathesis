@@ -86,7 +86,7 @@ def _run(
         )
 
         failed: set[str] = set()
-        # Names of the checks that passed, by operation label
+        # Names of the checks that compared a response and passed, by operation label
         passed: dict[str, set[str]] = {}
         while True:
             item = queue.get()
@@ -108,9 +108,17 @@ def _run(
                         writer.write(crash)
             else:
                 for case_id, checks in item.recorder.checks.items():
-                    label = item.recorder.cases[case_id].value.operation.label
-                    passed.setdefault(label, set()).update(
-                        check.name for check in checks if check.status == Status.SUCCESS
+                    operation = item.recorder.cases[case_id].value.operation
+                    names = passed.setdefault(operation.label, set())
+                    response = item.recorder.find_response(case_id=case_id)
+                    # A response the schema documents nothing for does not show that the failure is fixed
+                    names.update(
+                        check.name
+                        for check in checks
+                        if check.status == Status.SUCCESS
+                        and check.name not in names
+                        and response is not None
+                        and operation.schema.documents_checked_part(check.name, operation, response)
                     )
 
         for operation in passed.keys() - failed:
