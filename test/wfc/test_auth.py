@@ -1848,6 +1848,63 @@ def test_login_during_user_change_applies_one_user(ctx, tmp_path):
     assert (dict(case.headers), case.auth_identity) == ({"Authorization": "Bearer bob"}, "bob")
 
 
+@pytest.mark.parametrize(
+    "refusals",
+    [[("one", 403)], [("one", 403), (None, 401)]],
+    ids=["operation-moved-to-no-credentials", "operation-moved-to-next-user"],
+)
+def test_request_repeated_after_login_keeps_its_user(ctx, tmp_path, refusals):
+    app = ctx.openapi.make_flask_app({"/api/protected": {"get": {}}})
+    issued = itertools.count(1)
+    sent = []
+
+    @app.route("/api/login/<user>", methods=["POST"])
+    def login(user):
+        return jsonify({"access_token": f"{user}-{next(issued)}"})
+
+    @app.route("/api/protected")
+    def protected():
+        sent.append({name: request.headers[name] for name in ("X-One", "X-Two") if name in request.headers})
+        if len(sent) > 1:
+            return jsonify({}), 200
+        # Other requests to the operation are refused while this one is in progress.
+        for user, status in refusals:
+            escalating_provider(schema).record("GET /api/protected", user, status)
+        return jsonify({}), 401
+
+    doc = {
+        "auth": [
+            {
+                "name": user,
+                "loginEndpointAuth": _login(
+                    endpoint=f"/api/login/{user}", token=_token(sendName=header, sendTemplate="{token}")
+                ),
+            }
+            for user, header in (("one", "X-One"), ("two", "X-Two"))
+        ]
+    }
+    config = schemathesis.Config.from_dict({"auth": {"wfc": {"path": _write(tmp_path, doc)}}})
+    schema = schemathesis.openapi.from_wsgi("/openapi.json", app, config=config)
+    operation = schema["/api/protected"]["GET"]
+    case = operation.Case()
+    schema.auth.set(case, AuthContext(operation=operation, app=app))
+
+    case.call_and_validate()
+
+    assert (sent, case.auth_identity) == ([{"X-One": "one-1"}, {"X-One": "one-2"}], "one")
+
+
+def test_reapplied_credentials_keep_their_user(ctx, tmp_path):
+    schema = _peer_schema(ctx, tmp_path)
+    case = _authenticated_case(schema)
+    escalating_provider(schema).record("GET /api/protected", "alice", 403)
+    escalating_provider(schema).record("GET /api/protected", None, 401)
+
+    case.reapply_auth()
+
+    assert (dict(case.headers), case.auth_identity) == ({"Authorization": "ApiKey alice", "X-Tenant": "alice"}, "alice")
+
+
 def test_success_without_credentials_does_not_settle_the_user(ctx, tmp_path):
     schema = _peer_schema(ctx, tmp_path)
     provider = escalating_provider(schema)
