@@ -52,7 +52,7 @@ from schemathesis.specs.openapi.negative.mutations import (
 )
 from schemathesis.specs.openapi.negative.utils import can_negate
 from schemathesis.transport.requests import REQUESTS_TRANSPORT
-from test.utils import assert_requests_call, find_first, iter_strings, run_given
+from test.utils import assert_requests_call, bounding_box_operation, find_first, iter_strings, run_given
 
 MAX_EXAMPLES = 15
 SUPPRESSED_HEALTH_CHECKS = [HealthCheck.too_slow, HealthCheck.filter_too_much, HealthCheck.data_too_large]
@@ -926,35 +926,7 @@ def test_openapi_31_legacy_exclusive_bounds_in_negative_generation(ctx):
 
 def test_openapi_31_prefix_items_query_param_negative_generation(ctx):
     # Draft 2020-12 `prefixItems` must not fail meta-validation in the negative-path validator.
-    schema = ctx.openapi.load_schema(
-        {
-            "/box": {
-                "parameters": [
-                    ctx.openapi.parameter(
-                        "query",
-                        "box",
-                        {
-                            "type": "array",
-                            "minItems": 4,
-                            "maxItems": 4,
-                            "prefixItems": [
-                                {"type": "number", "minimum": -180.0, "maximum": 180.0},
-                                {"type": "number", "minimum": -90.0, "maximum": 90.0},
-                                {"type": "number", "minimum": -180.0, "maximum": 180.0},
-                                {"type": "number", "minimum": -90.0, "maximum": 90.0},
-                            ],
-                            "items": {"type": "number", "minimum": -180.0, "maximum": 180.0},
-                        },
-                        required=None,
-                    )
-                ],
-                "get": {},
-            },
-        },
-        version="3.1.0",
-    )
-
-    operation = schema["/box"]["GET"]
+    operation = bounding_box_operation(ctx)
 
     @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=1)
     def test(case):

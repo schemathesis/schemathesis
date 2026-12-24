@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from typing import Any, TypeAlias, TypeVar
 
+from schemathesis.core.jsonschema import iter_branches
 from schemathesis.core.jsonschema.resolver import Resolver
 from schemathesis.core.jsonschema.types import ALL_TYPES, JsonSchema, JsonSchemaObject, declared_types
 from schemathesis.core.parameters import ParameterLocation, iter_path_parameters
@@ -690,18 +691,14 @@ def iter_array_items(
         items = node.get("items")
         if isinstance(items, dict):
             yield node_scope, items
-        for keyword in ("anyOf", "oneOf"):
-            branches = node.get(keyword)
-            if not isinstance(branches, list):
-                continue
-            for branch in branches:
-                branch_chain = list(_iter_scoped_all_of_chain(branch, node_scope, resolve))
-                if holds_only_arrays(branch_node for _, branch_node in branch_chain):
-                    yield from (
-                        (branch_scope, branch_node["items"])
-                        for branch_scope, branch_node in branch_chain
-                        if isinstance(branch_node.get("items"), dict)
-                    )
+        for branch in iter_branches(node, ("anyOf", "oneOf")):
+            branch_chain = list(_iter_scoped_all_of_chain(branch, node_scope, resolve))
+            if holds_only_arrays(branch_node for _, branch_node in branch_chain):
+                yield from (
+                    (branch_scope, branch_node["items"])
+                    for branch_scope, branch_node in branch_chain
+                    if isinstance(branch_node.get("items"), dict)
+                )
 
 
 def types_overlap(left: Collection[str], right: Collection[str]) -> bool:

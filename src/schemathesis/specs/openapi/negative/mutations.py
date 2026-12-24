@@ -12,7 +12,7 @@ from hypothesis import strategies as st
 from hypothesis.strategies._internal.featureflags import FeatureFlags, FeatureStrategy
 
 from schemathesis.core.error_feedback.store import ParameterPath
-from schemathesis.core.jsonschema import ALL_KEYWORDS, BUNDLE_STORAGE_KEY, get_type
+from schemathesis.core.jsonschema import ALL_KEYWORDS, BUNDLE_STORAGE_KEY, bundled_name, get_type
 from schemathesis.core.jsonschema.bundler import REFERENCE_TO_BUNDLE_PREFIX, definition_location
 from schemathesis.core.jsonschema.types import JsonSchemaObject, JsonValue
 from schemathesis.core.media_types import is_form_urlencoded, is_xml
@@ -95,9 +95,8 @@ def compute_mutation_targets(raw_schema: JsonSchemaObject | bool) -> tuple[Mutat
         new_stack = stack + (id(node),)
 
         # Descend into a bundled `$ref`, then fall through: its siblings (`{$ref, minLength: 3}`) are mutable too
-        ref = node.get("$ref")
-        if isinstance(ref, str) and ref.startswith(REFERENCE_TO_BUNDLE_PREFIX):
-            target_name = ref.rsplit("/", 1)[-1]
+        target_name = bundled_name(node.get("$ref"))
+        if target_name is not None:
             target = bundle_map.get(target_name)
             if isinstance(target, dict) and id(target) not in new_stack:
                 walk(target, recipe + (WalkStep("$ref", target_name),), new_stack)
@@ -179,10 +178,9 @@ def _materialize_one(
 
 def _own_reference(node: JsonSchemaObject, bundle_map: JsonSchemaObject, owned: set[str]) -> JsonSchemaObject | None:
     # Other places may reference the same definition, so mutate a copy to keep the change at the recorded path.
-    reference = node.get("$ref")
-    if not isinstance(reference, str) or not reference.startswith(REFERENCE_TO_BUNDLE_PREFIX):
+    name = bundled_name(node.get("$ref"))
+    if name is None:
         return None
-    name = reference.rsplit("/", 1)[-1]
     target = bundle_map.get(name)
     if not isinstance(target, dict):
         return None

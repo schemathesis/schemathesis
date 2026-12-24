@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from schemathesis.core.error_feedback.field_inference import infer_path_from_request
 from schemathesis.core.error_feedback.parsers import PARSERS
-from schemathesis.core.error_feedback.parsers.extractors import inclusive_range, observe_at
+from schemathesis.core.error_feedback.parsers.extractors import inclusive_range, iter_texts, observe_at
 from schemathesis.core.error_feedback.store import (
     DateTimeShape,
     DateTimeShapePayload,
@@ -87,14 +87,7 @@ def _carrier_strings(body: object) -> list[str]:
         return [body]
     if not isinstance(body, dict):
         return []
-    strings = [value for key in _CARRIER_KEYS if isinstance(value := body.get(key), str)]
-    for array_key in _ARRAY_KEYS:
-        items = body.get(array_key)
-        if isinstance(items, list):
-            for item in items:
-                if isinstance(item, dict):
-                    strings.extend(value for key in _CARRIER_KEYS if isinstance(value := item.get(key), str))
-    return strings
+    return list(iter_texts(body, _CARRIER_KEYS, array_keys=_ARRAY_KEYS, item_keys=_CARRIER_KEYS))
 
 
 def _extract_path(message: str) -> ParameterPath | None:

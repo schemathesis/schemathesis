@@ -7,7 +7,13 @@ from typing import TYPE_CHECKING, Any
 
 from schemathesis.core import media_types
 from schemathesis.core.errors import InvalidSchema, MalformedMediaType
-from schemathesis.core.jsonschema import maybe_resolve_bundled, resolve_bundled_ref, schema_with_bundle
+from schemathesis.core.jsonschema import (
+    bundled_target,
+    iter_branches,
+    maybe_resolve_bundled,
+    resolve_bundled_ref,
+    schema_with_bundle,
+)
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, declared_types, get_type
 from schemathesis.core.parameters import ParameterLocation
@@ -338,16 +344,13 @@ def _composed_nodes(schema: JsonSchemaObject, bundled: JsonSchemaObject) -> list
         reference = node.get("$ref")
         if isinstance(reference, str) and reference not in seen:
             seen.add(reference)
-            target = bundled.get(reference.rsplit("/", 1)[-1])
+            target = bundled_target(reference, bundled)
             if isinstance(target, dict):
                 collect(target)
         nodes.append(node)
-        for key in ("allOf", "oneOf", "anyOf"):
-            branches = node.get(key)
-            if isinstance(branches, list):
-                for branch in branches:
-                    if isinstance(branch, dict):
-                        collect(branch)
+        for branch in iter_branches(node, ("allOf", "oneOf", "anyOf")):
+            if isinstance(branch, dict):
+                collect(branch)
 
     collect(schema)
     return nodes
@@ -400,7 +403,7 @@ def _takes_object(schema: object, bundled: dict[str, JsonSchema], seen: frozense
         return False
     reference = schema.get("$ref")
     if isinstance(reference, str) and reference not in seen:
-        target = bundled.get(reference.rsplit("/", 1)[-1])
+        target = bundled_target(reference, bundled)
         if target is not None and not _takes_object(target, bundled, seen | {reference}):
             return False
     for key in ("anyOf", "oneOf"):
@@ -693,10 +696,8 @@ def _array_branch_fk_fields(
     return [
         entry
         for node in iter_all_of_chain(schema, scan.bundled, _resolve_bundled)
-        for keyword in ("anyOf", "oneOf")
-        if isinstance(node.get(keyword), list)
-        for branch in node[keyword]
-        if holds_only_arrays(iter_all_of_chain(branch, scan.bundled, _resolve_bundled))
+        for branch in iter_branches(node, ("anyOf", "oneOf"))
+        if isinstance(branch, dict) and holds_only_arrays(iter_all_of_chain(branch, scan.bundled, _resolve_bundled))
         for entry in _container_fk_fields(branch, scan, max_depth)
     ]
 
@@ -720,13 +721,7 @@ def _takes_array(schema: JsonSchema) -> bool:
         chain = list(iter_all_of_chain(candidate, bundled, _resolve_bundled))
         declared = [types for types in map(declared_types, chain) if types is not None]
         if not declared:
-            pending.extend(
-                branch
-                for node in chain
-                for keyword in ("anyOf", "oneOf")
-                if isinstance(node.get(keyword), list)
-                for branch in node[keyword]
-            )
+            pending.extend(branch for node in chain for branch in iter_branches(node, ("anyOf", "oneOf")))
         elif all("array" in types for types in declared):
             return True
     return False
@@ -763,7 +758,7 @@ def _array_items(schema: dict[str, Any], bundled: dict[str, Any]) -> dict[str, A
 
 def _resolve_bundled(schema: dict[str, Any], bundled: dict[str, Any]) -> tuple[dict[str, Any], object] | None:
     reference = schema["$ref"]
-    return (bundled, bundled.get(reference.rsplit("/", 1)[-1])) if isinstance(reference, str) else None
+    return (bundled, bundled_target(reference, bundled)) if isinstance(reference, str) else None
 
 
 def unbind_single_values_from_array_fields(operations: OperationMap, deferred: dict[str, DeferredBindings]) -> None:
@@ -863,12 +858,7 @@ def _item_references(node: JsonSchemaObject) -> Iterator[str]:
 
     A branch adding keywords, as in `allOf: [$ref Base, {properties: ...}]`, makes another schema than `Base`.
     """
-    candidates = [node, try_unwrap_all_of(node)]
-    for keyword in ("anyOf", "oneOf"):
-        branches = node.get(keyword)
-        if isinstance(branches, list):
-            candidates.extend(branches)
-    for candidate in candidates:
+    for candidate in (node, try_unwrap_all_of(node), *iter_branches(node, ("anyOf", "oneOf"))):
         if isinstance(candidate, dict) and isinstance(reference := candidate.get("$ref"), str):
             yield reference
 

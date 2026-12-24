@@ -8,6 +8,7 @@ from schemathesis.core.error_feedback.field_inference import infer_path_from_req
 from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     inclusive_range,
+    iter_texts,
     number_limit,
     observe_at,
     parse_number,
@@ -129,24 +130,6 @@ _DEFAULT_MESSAGE_MARKER = "default message ["
 # Error arrays, and the keys of their entries, that hold a user-facing message.
 _CARRIER_ARRAY_KEYS = ("fieldErrors", "errors", "subErrors")
 _CARRIER_ITEM_KEYS = ("message", "defaultMessage")
-
-
-def _iter_carrier_strings(body: dict) -> Iterable[str]:
-    for key in _TOP_LEVEL_KEYS:
-        value = body.get(key)
-        if isinstance(value, str):
-            yield value
-    for array_key in _CARRIER_ARRAY_KEYS:
-        items = body.get(array_key)
-        if not isinstance(items, list):
-            continue
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            for key in _CARRIER_ITEM_KEYS:
-                value = item.get(key)
-                if isinstance(value, str):
-                    yield value
 
 
 def _classify(message: str) -> tuple[tuple[ObservationKind, ObservationPayload], ...]:
@@ -388,7 +371,7 @@ class SpringParser:
     @staticmethod
     def _extract_unexpected_properties(operation: APIOperation, body: dict) -> Iterable[Observation]:
         # `Unrecognized field` (body) and `parameter name "X" is not allowed` (query) name a property to drop.
-        for message in _iter_carrier_strings(body):
+        for message in iter_texts(body, _TOP_LEVEL_KEYS, array_keys=_CARRIER_ARRAY_KEYS, item_keys=_CARRIER_ITEM_KEYS):
             for match in _UNRECOGNIZED_FIELD.finditer(message):
                 yield Observation(
                     operation_label=operation.label,

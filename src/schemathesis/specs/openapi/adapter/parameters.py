@@ -24,6 +24,7 @@ from schemathesis.core.jsonschema import (
     Bundler,
     bundled_name,
     example_is_valid,
+    iter_branches,
     make_validator,
     maybe_resolve_bundled,
     property_schemas,
@@ -525,10 +526,9 @@ def _branch_formats(schema: JsonSchemaObject) -> Iterator[object]:
         visited.append(current)
         if "format" in current:
             yield current["format"]
-        for keyword in ("allOf", "anyOf", "oneOf"):
-            branches = current.get(keyword)
-            if isinstance(branches, list):
-                pending.extend(branch for branch in branches if isinstance(branch, dict))
+        pending.extend(
+            branch for branch in iter_branches(current, ("allOf", "anyOf", "oneOf")) if isinstance(branch, dict)
+        )
 
 
 def _captured_variants_active(extra_data_source: ExtraDataSource | None, operation: APIOperation) -> bool:

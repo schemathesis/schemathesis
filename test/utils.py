@@ -443,3 +443,43 @@ def lone_surrogate_operation(ctx, location: str, schema: dict[str, Any]) -> APIO
         body = {"type": "object", "properties": {"value": schema}, "required": ["value"]}
         definition = {"requestBody": ctx.openapi.request_body(body)}
     return ctx.openapi.load_operation("POST /foo", definition)
+
+
+def inferred_links(graph):
+    return [
+        [entry.producer_operation_ref, entry.status_code, definition.to_openapi()]
+        for entry in graph.iter_links()
+        for definition in entry.links.values()
+    ]
+
+
+def bounding_box_operation(ctx) -> APIOperation:
+    # A positional array query parameter: west, south, east, north.
+    schema = ctx.openapi.load_schema(
+        {
+            "/box": {
+                "parameters": [
+                    ctx.openapi.parameter(
+                        "query",
+                        "box",
+                        {
+                            "type": "array",
+                            "minItems": 4,
+                            "maxItems": 4,
+                            "prefixItems": [
+                                {"type": "number", "minimum": -180.0, "maximum": 180.0},
+                                {"type": "number", "minimum": -90.0, "maximum": 90.0},
+                                {"type": "number", "minimum": -180.0, "maximum": 180.0},
+                                {"type": "number", "minimum": -90.0, "maximum": 90.0},
+                            ],
+                            "items": {"type": "number", "minimum": -180.0, "maximum": 180.0},
+                        },
+                        required=None,
+                    )
+                ],
+                "get": {},
+            },
+        },
+        version="3.1.0",
+    )
+    return schema["/box"]["GET"]

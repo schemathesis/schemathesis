@@ -17,6 +17,7 @@ from schemathesis.generation.modes import GenerationMode
 from schemathesis.specs.openapi.stateful import dependencies
 from schemathesis.specs.openapi.stateful.dependencies import analyze, naming
 from schemathesis.specs.openapi.stateful.dependencies.models import infer_fk_target
+from test.utils import inferred_links
 
 KNOWN_INCORRECT_FIELD_MAPPINGS = {
     "merge-empty-schema-then-detailed": frozenset(
@@ -114,14 +115,6 @@ def operation_with_body(
 def analyze_dependencies(ctx, paths, **kwargs):
     schema = ctx.openapi.load_schema(paths, **kwargs)
     return schema, analyze(schema)
-
-
-def inferred_links(graph):
-    return [
-        [entry.producer_operation_ref, entry.status_code, definition.to_openapi()]
-        for entry in graph.iter_links()
-        for definition in entry.links.values()
-    ]
 
 
 ORDER_REQUEST_WITH_CUSTOMER = {

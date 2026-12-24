@@ -308,6 +308,21 @@ def _is_primitive_value(value: object, type_token: str) -> bool:
     return isinstance(value, (int, float))
 
 
+def _reusable_shape(schema: JsonSchemaObject, type_token: str) -> tuple[str | None, str | None] | None:
+    """`format` and hashed `pattern` that values of a primitive share, or `None` when operations cannot share them."""
+    if type_token in ("integer", "number") and not _is_numeric_bounded(schema):
+        return None
+    # Values of `const` and `enum`, such as a `type` discriminator, name no resource and fit no other schema.
+    if "const" in schema or "enum" in schema:
+        return None
+    format_token = schema.get("format")
+    pattern = schema.get("pattern")
+    return (
+        format_token if isinstance(format_token, str) else None,
+        pattern_hash(pattern) if isinstance(pattern, str) and pattern else None,
+    )
+
+
 @dataclass(slots=True)
 class _WalkBudget:
     nodes_left: int
@@ -412,18 +427,14 @@ def _walk_ingestion(
         if type_token in ("string", "integer", "number"):
             if name is None or not _is_primitive_value(body, type_token):
                 return
-            if type_token in ("integer", "number") and not _is_numeric_bounded(schema):
+            shape = _reusable_shape(schema, type_token)
+            if shape is None:
                 return
-            # `const` and `enum` values are not reusable resource references.
-            if "const" in schema or "enum" in schema:
-                return
-            format_token = schema.get("format") if isinstance(schema.get("format"), str) else None
+            format_token, pattern_key = shape
             if format_token in _INTERNAL_FORMATS:
                 format_token = None
             if format_token is not None and not is_pool_eligible(type_token=type_token, format_token=format_token):
                 return
-            pattern = schema.get("pattern") if isinstance(schema.get("pattern"), str) else None
-            pattern_key = pattern_hash(pattern) if pattern else None
             normalized = normalize_for_matching(name) if name else None
             # mypy cannot see the primitive check above narrowing `body`.
             yield IngestionLeaf(type_token, format_token, pattern_key, normalized, body)  # type: ignore[arg-type]
@@ -540,16 +551,10 @@ def _walk_consumer(
             )
         return
     if type_token in ("string", "integer", "number") and name is not None:
-        if type_token in ("integer", "number") and not _is_numeric_bounded(schema):
+        shape = _reusable_shape(schema, type_token)
+        if shape is None or shape[0] in _INTERNAL_FORMATS:
             return
-        # A pool value would break a `const` or `enum`, such as a `type` discriminator.
-        if "const" in schema or "enum" in schema:
-            return
-        format_token = schema.get("format") if isinstance(schema.get("format"), str) else None
-        if format_token in _INTERNAL_FORMATS:
-            return
-        pattern = schema.get("pattern") if isinstance(schema.get("pattern"), str) else None
-        pattern_key = pattern_hash(pattern) if pattern else None
+        format_token, pattern_key = shape
         descriptors.append(
             LeafDescriptor(
                 path=path,

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING
 
 from schemathesis.core.error_feedback.store import (
@@ -101,6 +101,19 @@ def lowercase_first_letter(name: str) -> str:
     if not name or not name[0].isupper():
         return name
     return name[0].lower() + name[1:]
+
+
+def iter_texts(
+    body: dict[str, object], keys: Sequence[str], *, array_keys: Sequence[str], item_keys: Sequence[str]
+) -> Iterator[str]:
+    """Strings under `keys` of `body`, then those under `item_keys` of the objects its `array_keys` list."""
+    yield from (value for key in keys if isinstance(value := body.get(key), str))
+    for array_key in array_keys:
+        items = body.get(array_key)
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict):
+                    yield from (value for key in item_keys if isinstance(value := item.get(key), str))
 
 
 def size_limit(limit: int, direction: BoundDirection) -> ClassificationResult:
