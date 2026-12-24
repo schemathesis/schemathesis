@@ -1,12 +1,16 @@
+import platform
+import signal
 import subprocess
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import Annotated
 
 import anyio
 import pytest
 import requests
+from anyio.from_thread import BlockingPortal
 from fastapi import Cookie, FastAPI, Header, Request
 from fastapi.responses import PlainTextResponse
 from hypothesis import Phase
@@ -18,6 +22,8 @@ from schemathesis.python.asgi import ASGIClient, shutdown_lifespans
 from test.utils import run_given
 
 TEXT_PLAIN = [(b"content-type", b"text/plain")]
+
+requires_posix_signals = pytest.mark.skipif(platform.system() == "Windows", reason="Needs POSIX signals")
 
 
 async def send_response(send, body=b"", *, headers=None):
@@ -202,6 +208,89 @@ def test_startup_failure_reported_to_every_caller():
         with pytest.raises(RuntimeError, match="startup exploded"), ASGIClient(app):
             pass
     assert attempts == [1]
+
+
+@requires_posix_signals
+def test_application_starts_again_after_interrupted_startup():
+    startups = []
+
+    async def app(scope, receive, send):
+        await receive()
+        startups.append(1)
+        if len(startups) == 1:
+            signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+            await anyio.sleep(5)
+            return
+        await send({"type": "lifespan.startup.complete"})
+        await receive()
+        await send({"type": "lifespan.shutdown.complete"})
+
+    def load():
+        with ASGIClient(app):
+            pass
+
+    with pytest.raises(KeyboardInterrupt):
+        load()
+    # A `KeyboardInterrupt` raised in the main thread would stop the whole test session.
+    with ThreadPoolExecutor() as executor:
+        assert executor.submit(load).exception() is None
+    shutdown_lifespans()
+    assert startups == [1, 1]
+
+
+# Ctrl-C lands when the application is already scheduled but nothing waits for its startup yet.
+def test_application_interrupted_before_its_startup_is_cancelled():
+    is_finished = threading.Event()
+
+    async def app(scope, receive, send):
+        try:
+            with anyio.move_on_after(10):
+                await receive()
+        finally:
+            is_finished.set()
+
+    def interrupt_once_scheduled(frame, event, arg):
+        if event == "return" and frame.f_code is BlockingPortal.start_task_soon.__code__:
+            sys.setprofile(None)
+            signal.raise_signal(signal.SIGINT)
+
+    sys.setprofile(interrupt_once_scheduled)
+    try:
+        with pytest.raises(KeyboardInterrupt), ASGIClient(app):
+            pass
+    finally:
+        sys.setprofile(None)
+    assert is_finished.wait(timeout=5)
+
+
+# Ctrl-C lands right after the application started.
+@requires_posix_signals
+def test_application_started_before_an_interrupt_is_shut_down():
+    messages = []
+    is_started = threading.Event()
+
+    def interrupt_once_started(signum, frame):
+        assert is_started.wait(timeout=30)
+        raise KeyboardInterrupt
+
+    async def app(scope, receive, send):
+        messages.append((await receive())["type"])
+        signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+        await send({"type": "lifespan.startup.complete"})
+        await anyio.sleep(0)
+        is_started.set()
+        with anyio.move_on_after(10):
+            messages.append((await receive())["type"])
+            await send({"type": "lifespan.shutdown.complete"})
+
+    original = signal.signal(signal.SIGINT, interrupt_once_started)
+    try:
+        with pytest.raises(KeyboardInterrupt), ASGIClient(app):
+            pass
+    finally:
+        signal.signal(signal.SIGINT, original)
+    shutdown_lifespans()
+    assert messages == ["lifespan.startup", "lifespan.shutdown"]
 
 
 def test_shutdown_failure_at_interpreter_exit_is_silent():
