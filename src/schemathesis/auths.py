@@ -769,6 +769,46 @@ def apply_configured_auth(case: Case) -> None:
     set_on_case(case, AuthContext(operation=case.operation, app=case.operation.app), case._auth_storage)
 
 
+def without_credentials(case: Case) -> Case:
+    """Copy `case` without the credentials it carries, including configured ones the schema does not declare."""
+    stripped = case.operation.schema.without_credentials(case)
+    if not case._has_explicit_auth:
+        return stripped
+    configured = _configured_credentials(case)
+    containers = [
+        (configured.headers, case.headers, stripped.headers),
+        (configured.query, case.query, stripped.query),
+        (configured.cookies, case.cookies, stripped.cookies),
+    ]
+    # Values set next to a declared credential, like a tenant header, may be required to reach the auth check.
+    if any(name in sent and name not in left for names, sent, left in containers for name in names):
+        return stripped
+    for names, _, left in containers:
+        for name in names:
+            left.pop(name, None)
+    return stripped
+
+
+def _configured_credentials(case: Case) -> Case:
+    """A copy of `case` carrying only what its configured auth sets."""
+    from schemathesis.wfc.escalation import escalating_provider
+
+    empty = case.derive()
+    for container in (empty.headers, empty.query, empty.cookies):
+        container.clear()
+    if case.auth_identity is None:
+        empty._auth_storage = case._auth_storage
+        apply_configured_auth(empty)
+        return empty
+    # The operation may have moved to another user since.
+    escalating = escalating_provider(case.operation.schema)
+    assert escalating is not None
+    provider = escalating.provider_for(case.auth_identity)
+    context = AuthContext(operation=case.operation, app=case.operation.app)
+    provider.set(empty, provider.get(empty, context), context)
+    return empty
+
+
 def refresh_auth(case: Case, context: AuthContext | None = None) -> bool:
     """Replace the cached credentials `case` was sent with; tell whether logins under `context` obtained all new ones.
 
