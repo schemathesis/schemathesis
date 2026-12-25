@@ -416,6 +416,9 @@ class CaseEmitter:
         kwargs = data.kwargs if kwargs is None else kwargs
         raw = data.raw if raw is None else raw
         extra: dict[str, Any] = {"method": method} if method is not None else {}
+        if "cookies" in kwargs:
+            # Cases built from the same template must not see cookies that hooks or overrides set on each other.
+            kwargs = {**kwargs, "cookies": dict(kwargs["cookies"])}
         return self.operation.Case(
             **kwargs,
             **extra,

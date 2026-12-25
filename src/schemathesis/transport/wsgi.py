@@ -8,6 +8,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from typing_extensions import override
 
+from schemathesis.auths import replaceable_login_cookies
 from schemathesis.core import Body, NotSet, media_types
 from schemathesis.core.app_output import inside_application
 from schemathesis.core.rate_limit import ratelimit
@@ -182,7 +183,13 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         client = session or wsgi.get_client(application)
         raise_app_exceptions = case.operation.schema.raise_app_exceptions
         passed_cookies = cookies or {}
-        cookies = prepare_cookies({**(serialize_cookies(case) or {}), **(cookies or {})})
+        case_cookies = serialize_cookies(case) or {}
+        if session is not None:
+            # A login kept in the client goes out instead of a generated one.
+            for name in replaceable_login_cookies(case):
+                if session.get_cookie(name) is not None:
+                    case_cookies.pop(name, None)
+        cookies = prepare_cookies({**case_cookies, **passed_cookies})
 
         config = case.operation.schema.config
         rate_limit = config.rate_limit_for(operation=case.operation)

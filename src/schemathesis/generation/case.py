@@ -120,6 +120,8 @@ class Case(Generic[OperationT]):
     _base_url: str | None
     # Credentials generated for security requirements that explicit ones may make unused.
     _generated_credentials: list[tuple[ParameterLocation, str, Any]]
+    # Generated values of login cookies; a login kept in the session replaces them.
+    _generated_login_cookies: dict[str, Any]
     _components: dict
     _freeze_metadata: bool
 
@@ -144,6 +146,7 @@ class Case(Generic[OperationT]):
         "_replaceable_credentials",
         "_base_url",
         "_generated_credentials",
+        "_generated_login_cookies",
         "_components",
         "_freeze_metadata",
     )
@@ -187,6 +190,7 @@ class Case(Generic[OperationT]):
         object.__setattr__(self, "_replaceable_credentials", [])
         object.__setattr__(self, "_base_url", None)
         object.__setattr__(self, "_generated_credentials", [])
+        object.__setattr__(self, "_generated_login_cookies", {})
         object.__setattr__(self, "_components", store_components(self))
         object.__setattr__(self, "_freeze_metadata", False)
 

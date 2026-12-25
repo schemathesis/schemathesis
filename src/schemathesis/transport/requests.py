@@ -17,6 +17,7 @@ from typing_extensions import override
 from urllib3.exceptions import DecodeError, MaxRetryError, ProtocolError, ReadTimeoutError
 from urllib3.filepost import encode_multipart_formdata
 
+from schemathesis.auths import replaceable_login_cookies
 from schemathesis.core import Body, NotSet, media_types
 from schemathesis.core.errors import IncorrectUsage, SerializationNotPossible, is_read_timeout, read_timeout_error
 from schemathesis.core.file_samples import MEDIA_TYPE_FILE_SAMPLES
@@ -319,8 +320,11 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         if max_redirects:
             session.max_redirects = max_redirects
         session.headers = {}
-        # The session's own cookies go out unless the case sets the same ones.
+        # The session's own cookies go out unless the case sets the same ones. A generated login does not count.
         case_cookies = data.get("cookies") or {}
+        for name in replaceable_login_cookies(case):
+            if name in session.cookies and name not in (kwargs.get("cookies") or {}):
+                case_cookies.pop(name, None)
         session_cookies = {cookie.name: cookie.value for cookie in session.cookies if cookie.name not in case_cookies}
 
         verify = data.get("verify", True)
