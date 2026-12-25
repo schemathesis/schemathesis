@@ -544,6 +544,28 @@ def test_printable_body_round_trips_through_shell(monkeypatch, shell, body, expe
     assert printed.stdout.decode() == expected
 
 
+@pytest.mark.parametrize("shell", ["bash", "zsh", "fish"])
+@pytest.mark.parametrize(
+    "method", ["GET'", "GET`ID`", "GET|ID", "GET&ID"], ids=["quote", "backtick", "pipe", "ampersand"]
+)
+def test_method_round_trips_through_shell(ctx, monkeypatch, shell, method):
+    executable = shutil.which(shell)
+    if executable is None:
+        pytest.skip(f"{shell} is not installed")
+    monkeypatch.setenv("SHELL", f"/bin/{shell}")
+    operation = ctx.openapi.load_schema(
+        {"/users": {"additionalOperations": {method: {"responses": {"200": {"description": "OK"}}}}}}, version="3.2.0"
+    )["/users"][method]
+    # An unbalanced quote in the method would turn the header value into shell code
+    command = operation.Case(headers={"X-Trace": "a;echo injected;#"}).as_curl_command()
+    arguments = command.removeprefix("curl ")
+    printed = subprocess.run(
+        [executable, "-c", f"printf '%s\\n' {arguments}"], capture_output=True, text=True, check=False
+    )
+    assert printed.stderr == ""
+    assert printed.stdout.splitlines() == ["-X", method, "-H", "X-Trace: a;echo injected;#", "http://localhost/users"]
+
+
 def test_multipart_with_array_of_bytes_body(ctx, curl):
     multipart_schema = schemathesis.openapi.from_dict(
         {

@@ -18,6 +18,7 @@ from schemathesis.core.failures import (
     ResponseTimeExceeded,
     ServerError,
 )
+from schemathesis.core.output import escape_nonprintable
 from schemathesis.core.shell import ShellType, detect_shell
 from schemathesis.core.transport import StatusClass, http_status_class, is_success_status
 from schemathesis.core.version import SCHEMATHESIS_VERSION
@@ -196,7 +197,7 @@ def export_failures(
             explanation = group.format(index=index, curl=None, config=config)
             lines.append("")
             start = len(lines)
-            lines.append(f"# {label}")
+            lines.append(f"# {escape_nonprintable(label)}")
             # Every explanation line stays a comment, whatever the response body contains.
             lines.extend(f"# {line}" if line else "#" for line in explanation.splitlines())
             lines.append("#")

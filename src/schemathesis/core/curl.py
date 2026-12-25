@@ -44,7 +44,10 @@ def generate(
 ) -> CurlCommand:
     _filter_headers(headers, known_generated_headers or {})
     warnings: list[str] = []
-    command = "curl -I" if method.upper() == "HEAD" and body is None else f"curl -X {method}"
+    if method.upper() == "HEAD" and body is None:
+        command = "curl -I"
+    else:
+        command = f"curl -X {_escape_and_quote(method, warnings, 'Method')}"
 
     for key, value in headers.items():
         # curl drops an empty header unless it ends with `;`
