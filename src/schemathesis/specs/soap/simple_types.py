@@ -1,0 +1,301 @@
+"""JSON Schemas for the values of XML Schema simple types."""
+
+from __future__ import annotations
+
+import math
+import re
+from decimal import Decimal
+from fractions import Fraction
+from typing import TYPE_CHECKING, Any
+
+from xmlschema.validators import XsdAtomic, XsdComplexType, XsdList, XsdSimpleType, XsdUnion
+
+from schemathesis.specs.soap import formats
+from schemathesis.specs.soap.wsdl import XSD, UnsupportedMessage, local_name
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
+    from xmlschema.validators import XsdPatternFacets
+
+    from schemathesis.core.jsonschema.types import JsonSchemaObject
+
+_LIMITS = frozenset({"minInclusive", "minExclusive", "maxInclusive", "maxExclusive"})
+_DIGITS = frozenset({"totalDigits", "fractionDigits"})
+_LENGTHS = frozenset({"length", "minLength", "maxLength"})
+_TEXT = _LENGTHS | {"pattern"}
+# Restrictions that generated values follow, by the built-in type they are on or the primitive type it comes from.
+_SUPPORTED = {
+    "decimal": _LIMITS | _DIGITS,
+    "float": _LIMITS,
+    "double": _LIMITS,
+    "string": _TEXT,
+    "anyURI": _TEXT,
+    "QName": _TEXT,
+    "hexBinary": _LENGTHS,
+    "ID": frozenset(),
+    "IDREF": frozenset(),
+    "ENTITY": frozenset(),
+}
+# Types whose values are unique or refer to other parts of the document, so a listed value is not valid everywhere.
+_CONTEXTUAL = frozenset({"ID", "IDREF", "ENTITY", "QName", "NOTATION"})
+_NOT_WHITESPACE = r"[^\s\u0085]"
+# Values without leading, trailing or repeated whitespace, which the receiver would otherwise remove.
+_COLLAPSED = f"^(?:{_NOT_WHITESPACE}+(?: {_NOT_WHITESPACE}+)*)?$"
+# The schema library ends patterns with it for Python, where `$` alone also matches before a trailing line feed.
+_LINE_END = r"(?!\n\Z)"
+# Escapes that regular expression engines read differently, as characters that all of them agree on.
+_ESCAPES = {
+    r"\w": "[A-Za-z0-9]",
+    r"\W": r"""[ !"#%&'()*,./:;?@\-]""",
+    r"\D": r"[^\p{Nd}]",
+    r"\S": _NOT_WHITESPACE,
+}
+# Decimal digits a 64-bit float always keeps.
+_FLOAT_DIGITS = 15
+# Fraction digits of generated decimals, unless the limits of a type need more.
+_FRACTION_DIGITS = 6
+_FLOAT_LIMIT = 3.4028234e38
+
+
+def simple_type(type_: XsdSimpleType) -> JsonSchemaObject:
+    """Schema of the values of a type; raises `UnsupportedMessage`."""
+    facets = _facets(type_)
+    if type_.is_list():
+        return _list(type_, facets)
+    if type_.is_union():
+        return _union(type_, facets)
+    builtin = _builtin_name(type_)
+    primitive = local_name(type_.primitive_type.name or "") if isinstance(type_, XsdAtomic) else builtin
+    if "enumeration" in facets and not _CONTEXTUAL & {builtin, primitive}:
+        return _enumeration(type_)
+    _refuse_other(facets, _SUPPORTED.get(builtin, _SUPPORTED.get(primitive, frozenset())), f"`xs:{builtin}`")
+    if builtin == "boolean":
+        return {"type": "boolean"}
+    if primitive in ("decimal", "float", "double"):
+        return _number(type_, primitive, facets)
+    if primitive == "hexBinary" and _LENGTHS & facets.keys():
+        low, high = _length_limits(facets)
+        return {"type": "string", "pattern": f"^(?:[0-9A-F]{{2}}){{{low},{'' if high is None else high}}}$"}
+    return _string(type_, builtin, facets)
+
+
+def item_type(type_: XsdSimpleType) -> XsdSimpleType:
+    """Type of the items of a list type, which a restriction has from its base."""
+    return next(ancestor.item_type for ancestor in _chain(type_) if isinstance(ancestor, XsdList))
+
+
+def _chain(type_: XsdSimpleType) -> Iterator[XsdSimpleType]:
+    """The type and the types it restricts, the most derived first."""
+    current: XsdSimpleType | None = type_
+    while current is not None:
+        yield current
+        base = current.base_type
+        # A restriction in simple content has a complex type as its base.
+        content = base.content if isinstance(base, XsdComplexType) else base
+        current = content if isinstance(content, XsdSimpleType) else None
+
+
+def _facets(type_: XsdSimpleType) -> dict[str, list[Any]]:
+    """Restrictions of the type and the types it restricts, by name."""
+    collected: dict[str, list[Any]] = {}
+    for ancestor in _chain(type_):
+        is_builtin = ancestor.name is not None and ancestor.name.startswith(XSD)
+        for name, facet in ancestor.facets.items():
+            key = local_name(name or "")
+            # Generators of built-in types follow their other restrictions.
+            if key != "whiteSpace" and (not is_builtin or key in _LIMITS | _LENGTHS):
+                collected.setdefault(key, []).append(facet)
+    return collected
+
+
+def _refuse_other(facets: dict[str, list[Any]], supported: frozenset[str], kind: str) -> None:
+    for name in facets:
+        if name not in supported:
+            raise UnsupportedMessage(f"`{name}` on {kind}")
+
+
+def _builtin_name(type_: XsdSimpleType) -> str:
+    names = (ancestor.name for ancestor in _chain(type_))
+    return next(local_name(name) for name in names if name is not None and name.startswith(XSD))
+
+
+def _enumeration(type_: XsdSimpleType) -> JsonSchemaObject:
+    """Values of the most derived type that lists them, as written in the schema, that its other limits allow."""
+    listing = next(ancestor for ancestor in _chain(type_) if f"{XSD}enumeration" in ancestor.facets).elem
+    assert listing is not None
+    values = [node.get("value", "") for node in listing.iter(f"{XSD}enumeration")]
+    valid = [value for value in values if type_.is_valid(value)]
+    if not valid:
+        raise UnsupportedMessage("enumeration without a valid value")
+    return {"enum": valid}
+
+
+def _length_limits(facets: dict[str, list[Any]]) -> tuple[int, int | None]:
+    low = max((facet.value for name in ("length", "minLength") for facet in facets.get(name, ())), default=0)
+    high = min((facet.value for name in ("length", "maxLength") for facet in facets.get(name, ())), default=None)
+    return low, high
+
+
+def _string(type_: XsdSimpleType, builtin: str, facets: dict[str, list[Any]]) -> JsonSchemaObject:
+    schema: JsonSchemaObject = {"type": "string"}
+    low, high = _length_limits(facets)
+    if high == 0 and not type_.is_valid(""):
+        raise UnsupportedMessage("length limits without a valid value")
+    if low:
+        schema["minLength"] = low
+    if high is not None:
+        schema["maxLength"] = high
+    if type_.white_space != "preserve" and builtin in ("string", "normalizedString"):
+        builtin = "token"
+    # A value matches one pattern of each type in the chain.
+    patterns = [_pattern(facet) for facet in facets.get("pattern", ())]
+    if facets and builtin in formats.LEXICAL_PATTERNS:
+        patterns.append(formats.LEXICAL_PATTERNS[builtin])
+    elif patterns and type_.white_space != "preserve":
+        patterns.append(_COLLAPSED)
+    if patterns:
+        schema["allOf"] = [{"pattern": pattern} for pattern in patterns]
+    elif builtin != "string":
+        format_name = formats.name_for(builtin)
+        if format_name is None:
+            raise UnsupportedMessage(f"`xs:{builtin}`")
+        schema["format"] = format_name
+    return schema
+
+
+def _pattern(facet: XsdPatternFacets) -> str:
+    source = "|".join(pattern.pattern.removesuffix(_LINE_END) for pattern in facet.patterns)
+    return re.sub(r"\\.", lambda escape: _ESCAPES.get(escape[0], escape[0]), source)
+
+
+def _list(type_: XsdSimpleType, facets: dict[str, list[Any]]) -> JsonSchemaObject:
+    if "enumeration" in facets:
+        return _enumeration(type_)
+    _refuse_other(facets, _LENGTHS, "a list type")
+    low, high = _length_limits(facets)
+    schema: JsonSchemaObject = {"type": "array", "items": _without_whitespace(simple_type(item_type(type_)))}
+    if low:
+        schema["minItems"] = low
+    if high is not None:
+        schema["maxItems"] = high
+    return schema
+
+
+def _without_whitespace(schema: JsonSchemaObject) -> JsonSchemaObject:
+    """Schema of the values that stay one item in a list, where whitespace separates them."""
+    if "anyOf" in schema:
+        return {"anyOf": [_without_whitespace(member) for member in schema["anyOf"]]}
+    if "enum" in schema:
+        values = [value for value in schema["enum"] if value.split() == [value]]
+        if not values:
+            raise UnsupportedMessage("list of values with whitespace")
+        return {"enum": values}
+    if schema["type"] != "string":
+        return schema
+    if "allOf" not in schema and "pattern" not in schema and schema.get("format") in (None, formats.TOKEN):
+        limits = {name: value for name, value in schema.items() if name != "format"}
+        return {**limits, "pattern": formats.LEXICAL_PATTERNS["NMTOKEN"]}
+    return {"allOf": [schema, {"pattern": f"^{_NOT_WHITESPACE}+$"}]}
+
+
+def _union(type_: XsdSimpleType, facets: dict[str, list[Any]]) -> JsonSchemaObject:
+    if "enumeration" in facets:
+        return _enumeration(type_)
+    _refuse_other(facets, frozenset(), "a union type")
+    members = []
+    failure: UnsupportedMessage | None = None
+    # A restriction has the member types of its base.
+    for member in next(ancestor.member_types for ancestor in _chain(type_) if isinstance(ancestor, XsdUnion)):
+        try:
+            members.append(simple_type(member))
+        except UnsupportedMessage as exc:
+            failure = exc
+    if failure is not None and not members:
+        raise failure
+    return {"anyOf": members}
+
+
+def _number(type_: XsdSimpleType, primitive: str, facets: dict[str, list[Any]]) -> JsonSchemaObject:
+    if primitive != "decimal":
+        schema = _range(facets, lambda value, _: float(value))
+        if primitive == "float":
+            schema["minimum"] = max(schema.get("minimum", -_FLOAT_LIMIT), -_FLOAT_LIMIT)
+            schema["maximum"] = min(schema.get("maximum", _FLOAT_LIMIT), _FLOAT_LIMIT)
+        return schema
+    total_digits = min((facet.value for facet in facets.get("totalDigits", ())), default=None)
+    fraction_digits = min((facet.value for facet in facets.get("fractionDigits", ())), default=total_digits)
+    if any(ancestor.name == f"{XSD}integer" for ancestor in _chain(type_)):
+        fraction_digits = 0
+    if fraction_digits is None:
+        return _range(facets, _written_float)
+    # The more digits a value has after the point, the smaller it is, so one number of them does not reach all values.
+    branches = {
+        digits: branch
+        for digits in range(fraction_digits + 1)
+        if (branch := _with_digits(digits, total_digits, facets)) is not None
+    }
+    if not branches:
+        raise UnsupportedMessage("number limits without a valid value")
+    fewest = min(branches)
+    most = max((digits for digits in branches if digits <= _FRACTION_DIGITS), default=fewest)
+    return branches[fewest] if fewest == most else {"anyOf": [branches[fewest], branches[most]]}
+
+
+def _range(facets: dict[str, list[Any]], convert: Callable[[Any, float], float]) -> JsonSchemaObject:
+    """Numbers within the limits; `convert` gets each limit and the direction in which it allows values."""
+    schema: JsonSchemaObject = {"type": "number"}
+    for name, keyword, strictest, direction in (
+        ("minInclusive", "minimum", max, math.inf),
+        ("minExclusive", "exclusiveMinimum", max, math.inf),
+        ("maxInclusive", "maximum", min, -math.inf),
+        ("maxExclusive", "exclusiveMaximum", min, -math.inf),
+    ):
+        if name in facets:
+            limit = strictest(facet.value for facet in facets[name])
+            if not math.isinf(limit):
+                schema[keyword] = convert(limit, direction)
+    return schema
+
+
+def _written_float(limit: Decimal, direction: float) -> float:
+    """The float nearest to a limit that is within it when written as text."""
+    result = float(limit)
+    written = Decimal(repr(result))
+    if (direction > 0 and written < limit) or (direction < 0 and written > limit):
+        return math.nextafter(result, direction)
+    return result
+
+
+def _with_digits(
+    fraction_digits: int, total_digits: int | None, facets: dict[str, list[Any]]
+) -> JsonSchemaObject | None:
+    """Numbers with up to `fraction_digits` digits after the point, unless the limits allow none."""
+    if fraction_digits:
+        total_digits = _FLOAT_DIGITS if total_digits is None else min(total_digits, _FLOAT_DIGITS)
+    # Limits in units of the last digit.
+    lowest, highest = [], []
+    if total_digits is not None:
+        lowest.append(1 - 10**total_digits)
+        highest.append(10**total_digits - 1)
+    for name in _LIMITS & facets.keys():
+        for facet in facets[name]:
+            limit = Fraction(facet.value) * 10**fraction_digits
+            if name == "minInclusive":
+                lowest.append(math.ceil(limit))
+            elif name == "minExclusive":
+                lowest.append(math.floor(limit) + 1)
+            elif name == "maxInclusive":
+                highest.append(math.floor(limit))
+            else:
+                highest.append(math.ceil(limit) - 1)
+    if lowest and highest and max(lowest) > min(highest):
+        return None
+    schema: JsonSchemaObject = {"type": "integer"}
+    if fraction_digits:
+        schema = {"type": "number", "multipleOf": float(Decimal(1).scaleb(-fraction_digits))}
+    for keyword, limits, strictest in (("minimum", lowest, max), ("maximum", highest, min)):
+        if limits:
+            limit = strictest(limits)
+            schema[keyword] = float(Decimal(limit).scaleb(-fraction_digits)) if fraction_digits else limit
+    return schema

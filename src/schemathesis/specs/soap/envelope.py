@@ -6,10 +6,11 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from xmlschema.validators import XsdAtomic, XsdAttribute, XsdComplexType, XsdGroup
+from xmlschema.validators import XsdAtomic, XsdAttribute, XsdComplexType, XsdGroup, XsdSimpleType
 
 from schemathesis.specs.soap.converter import ANY_TYPE, ATTRIBUTE_PREFIX, TEXT_KEY, element_keys, repeats
-from schemathesis.specs.soap.wsdl import XSD, local_name, namespace_of
+from schemathesis.specs.soap.simple_types import item_type
+from schemathesis.specs.soap.wsdl import local_name, namespace_of
 from schemathesis.transport.serialization import XML_SCHEMA_INSTANCE_NAMESPACE, escape_xml, escape_xml_attribute
 
 if TYPE_CHECKING:
@@ -125,7 +126,12 @@ def _lexical(type_: XsdType | None, value: object) -> str:
     """Text of a value as its simple type writes it."""
     if isinstance(value, bool):
         return "true" if value else "false"
-    if isinstance(value, float) and isinstance(type_, XsdAtomic) and type_.primitive_type.name == f"{XSD}decimal":
+    if isinstance(value, list):
+        items = item_type(type_) if isinstance(type_, XsdSimpleType) and type_.is_list() else None
+        return " ".join(_lexical(items, item) for item in value)
+    if isinstance(value, float) and not (
+        isinstance(type_, XsdAtomic) and local_name(type_.primitive_type.name or "") in ("float", "double")
+    ):
         # `xs:decimal` has no exponent form.
         return format(Decimal(repr(value)), "f")
     return str(value)

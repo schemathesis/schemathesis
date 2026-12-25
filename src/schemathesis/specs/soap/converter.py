@@ -10,7 +10,6 @@ from urllib.parse import quote, unquote
 
 from xmlschema.validators import (
     XsdAnyElement,
-    XsdAtomic,
     XsdAttribute,
     XsdComplexType,
     XsdElement,
@@ -18,8 +17,8 @@ from xmlschema.validators import (
     XsdSimpleType,
 )
 
-from schemathesis.specs.soap import formats
-from schemathesis.specs.soap.wsdl import XSD, UnsupportedMessage, local_name, request_message
+from schemathesis.specs.soap.simple_types import simple_type
+from schemathesis.specs.soap.wsdl import XSD, UnsupportedMessage, request_message
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -35,7 +34,6 @@ DEFINITIONS = "#/$defs/"
 ATTRIBUTE_PREFIX = "@"
 # Property with the text of an element that also has attributes.
 TEXT_KEY = "$value"
-_FLOAT_LIMIT = 3.4028234e38
 
 
 def repeats(element: XsdElement) -> bool:
@@ -192,7 +190,7 @@ class Converter:
 
     def of_type(self, type_: XsdType) -> JsonSchemaObject:
         if isinstance(type_, XsdSimpleType):
-            return _simple(type_)
+            return simple_type(type_)
         assert isinstance(type_, XsdComplexType)
         if type_.name == ANY_TYPE:
             # Sent as an empty element.
@@ -248,7 +246,7 @@ class Converter:
             for key, element in elements.items():
                 add(key, element.min_occurs > 0, partial(self._occurrences, element))
         else:
-            add(TEXT_KEY, True, partial(_simple, content))
+            add(TEXT_KEY, True, partial(simple_type, content))
         return _object(properties, required)
 
     def _occurrences(self, element: XsdElement) -> JsonSchemaObject:
@@ -276,51 +274,4 @@ def _unsupported_particles(content: XsdGroup) -> Iterator[tuple[str, str]]:
 
 
 def _attribute(attribute: XsdAttribute) -> JsonSchemaObject:
-    return {"const": attribute.fixed} if attribute.fixed is not None else _simple(attribute.type)
-
-
-def _simple(type_: XsdSimpleType) -> JsonSchemaObject:
-    if type_.is_list():
-        raise UnsupportedMessage("list type")
-    if type_.is_union():
-        raise UnsupportedMessage("union type")
-    builtin = _builtin_name(type_)
-    if builtin == "string":
-        return {"type": "string"}
-    if builtin == "boolean":
-        return {"type": "boolean"}
-    if builtin in ("decimal", "double"):
-        return {"type": "number"}
-    if builtin == "float":
-        return {"type": "number", "minimum": -_FLOAT_LIMIT, "maximum": _FLOAT_LIMIT}
-    format_name = formats.name_for(builtin)
-    if format_name is not None:
-        return {"type": "string", "format": format_name}
-    # What is left are integers and types whose values depend on the rest of the document.
-    if not isinstance(type_, XsdAtomic) or type_.primitive_type.name != f"{XSD}decimal":
-        raise UnsupportedMessage(f"`xs:{builtin}`")
-    schema: JsonSchemaObject = {"type": "integer"}
-    if type_.min_value is not None:
-        schema["minimum"] = type_.min_value
-    if type_.max_value is not None:
-        schema["maximum"] = type_.max_value
-    return schema
-
-
-def _builtin_name(type_: XsdSimpleType) -> str:
-    """Name of the built-in type that `type_` is or restricts; raises if a restriction limits the values."""
-    limit = None
-    while type_.name is None or not type_.name.startswith(XSD):
-        for name in type_.facets:
-            # Receivers normalize whitespace themselves.
-            if name != f"{XSD}whiteSpace":
-                limit = local_name(name or "")
-        base = type_.base_type
-        # A restriction in simple content has a complex type as its base.
-        content = base.content if isinstance(base, XsdComplexType) else base
-        assert isinstance(content, XsdSimpleType)
-        type_ = content
-    builtin = local_name(type_.name)
-    if limit is not None:
-        raise UnsupportedMessage(f"`{limit}` on `xs:{builtin}`")
-    return builtin
+    return {"const": attribute.fixed} if attribute.fixed is not None else simple_type(attribute.type)
