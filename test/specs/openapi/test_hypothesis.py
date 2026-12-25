@@ -17,7 +17,7 @@ from flask import jsonify, request
 from hypothesis import HealthCheck, Phase, assume, find, given, settings
 from hypothesis import strategies as st
 from hypothesis.database import InMemoryExampleDatabase
-from hypothesis.errors import FailedHealthCheck, NoSuchExample, Unsatisfiable
+from hypothesis.errors import FailedHealthCheck, InvalidArgument, NoSuchExample, Unsatisfiable
 from hypothesis.internal.observability import with_observability_callback
 from jsonschema_rs import Draft4Validator
 
@@ -30,7 +30,7 @@ from schemathesis.core.parameters import ParameterLocation
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis import examples
 from schemathesis.generation.hypothesis.builder import HypothesisTestConfig, HypothesisTestMode, create_test
-from schemathesis.generation.hypothesis.examples import generate_many
+from schemathesis.generation.hypothesis.examples import generate_many, generate_one
 from schemathesis.generation.meta import CaseMetadata, FuzzingPhaseData, GenerationInfo, PhaseInfo, TestPhase
 from schemathesis.openapi.generation.filters import is_valid_header
 from schemathesis.specs.openapi import _hypothesis, formats
@@ -443,6 +443,17 @@ def test_format_values_follow_codec_changed_after_generation():
     config.update(codec="ascii")
     strategy = make_positive_strategy(schema, "GET /y", ParameterLocation.QUERY, None, config, Draft4Validator)
     assert [value["q"] for value in generate_many(strategy, 50) if not value["q"].isascii()] == []
+
+
+@pytest.mark.parametrize("character", ["\ud7ff", "\ue000", "\U0010ffff"], ids=ascii)
+def test_every_character_utf8_encodes_is_generated(character):
+    characters = st.characters(codec="utf-8", min_codepoint=ord(character), max_codepoint=ord(character))
+    assert generate_one(characters) == character
+
+
+def test_characters_another_codec_cannot_encode_are_not_generated():
+    with pytest.raises(InvalidArgument, match="No characters are allowed"):
+        generate_one(st.characters(codec="latin-1", min_codepoint=0x100))
 
 
 # Hypothesis draws literals from local modules, so the data for a seed would depend on what is imported.
