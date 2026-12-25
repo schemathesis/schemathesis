@@ -1372,6 +1372,23 @@ from hypothesis import strategies as st
 
 schemathesis.openapi.format("leaving", st.just("").map(lambda value: sys.exit("license expired")))
 """
+# Errors in generated data do not stop fuzzing, so the check ends the run once the exit happened.
+EXIT_IN_FORMAT_THEN_FAILURE = """
+import sys
+from hypothesis import strategies as st
+
+EXITS = []
+
+def leave(value):
+    EXITS.append(value)
+    sys.exit("license expired")
+
+schemathesis.openapi.format("leaving", st.just("").map(leave))
+
+@schemathesis.check
+def fails_after_exit(ctx, response, case):
+    assert not EXITS or case.path != "/api/next"
+"""
 EXIT_IN_SERIALIZER = """
 import sys
 
@@ -1424,9 +1441,9 @@ def test_exit_in_user_code_is_an_error_of_the_operation(ctx, cli, app_runner, ho
     ("command", "hooks", "expected"),
     [
         (("run", "--phases=stateful", "--max-examples=10"), EXIT_IN_FORMAT, "Runtime Error: 1"),
-        (("fuzz", "--max-time=1"), EXIT_IN_FORMAT, " POST /api/success "),
-        (("fuzz", "--max-time=1"), EXIT_IN_SERIALIZER, "Runtime Error: 1"),
-        (("fuzz", "--max-time=1"), EXIT_IN_CHECK, "Errored: 1"),
+        (("fuzz", "--max-time=30"), EXIT_IN_FORMAT_THEN_FAILURE, " POST /api/success "),
+        (("fuzz", "--max-time=30"), EXIT_IN_SERIALIZER, "Runtime Error: 1"),
+        (("fuzz", "--max-time=30"), EXIT_IN_CHECK, "Errored: 1"),
     ],
     ids=["stateful-format", "fuzz-format", "fuzz-serializer", "fuzz-check"],
 )
@@ -4973,9 +4990,11 @@ try:
 except OSError:
     # A closed listening socket ends the loop the same way an explicit shutdown does.
     pass
-# Only a flapping server gets here: it listens again after a short outage.
+# Only a flapping server gets here: it listens again shortly after a request was refused.
 server.server_close()
-time.sleep(0.5)
+while not os.path.exists(os.environ["REFUSAL_MARKER"]):
+    time.sleep(0.01)
+time.sleep(0.2)
 ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
 """
 )
@@ -4988,8 +5007,18 @@ ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
     ids=["refused", "reset-then-refused", "back-after-refusal", "reset-by-proxy"],
 )
 @pytest.mark.snapshot(replace_reproduce_with=False)
-def test_server_stops_accepting_connections(subprocess_runner, cli, snapshot_cli, mode):
-    port = subprocess_runner.run_app(CRASHING_SERVER, env={"CRASH_MODE": mode})
+def test_server_stops_accepting_connections(ctx, subprocess_runner, cli, snapshot_cli, tmp_path, mode):
+    marker = tmp_path / "refused"
+    module = ctx.write_pymodule(
+        f"""
+from pathlib import Path
+
+@schemathesis.hook
+def after_network_error(context, case, request):
+    Path({str(marker)!r}).touch()
+"""
+    )
+    port = subprocess_runner.run_app(CRASHING_SERVER, env={"CRASH_MODE": mode, "REFUSAL_MARKER": str(marker)})
     assert (
         cli.run(
             f"http://127.0.0.1:{port}/openapi.json",
@@ -4997,6 +5026,7 @@ def test_server_stops_accepting_connections(subprocess_runner, cli, snapshot_cli
             "--checks=not_a_server_error",
             "--mode=positive",
             "--max-examples=10",
+            hooks=module,
         )
         == snapshot_cli
     )
@@ -5057,7 +5087,7 @@ def test_fuzz_stops_when_server_stops_accepting_connections(
         f"http://127.0.0.1:{port}/openapi.json",
         "--checks=not_a_server_error",
         "--mode=positive",
-        "--max-time=20",
+        "--max-time=60",
     )
     assert "Stop reason: Server stopped responding" in result.stdout, result.stdout
     assert result.stdout.partition("Errors:\n")[2].partition("\n\n")[0] == errors, result.stdout

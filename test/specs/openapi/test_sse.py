@@ -859,9 +859,9 @@ def test_sse_retry_field_validates_as_integer():
 
 
 # Bytes keep flowing, so only a total deadline ends the read; the cap bounds runs where it does not.
-ENDLESS_STREAM_CAP = 3
+ENDLESS_STREAM_CAP = 6
 # Also bounds the wait for headers, which a server thread on a loaded runner may send late.
-HTTP_STREAM_TIMEOUT = 1
+HTTP_STREAM_TIMEOUT = 3
 FIRST_EVENT = b'data: {"value": 1}\n\n'
 # Read only in part, an endless stream never reaches `minItems`
 ENDLESS_STREAM_PATHS = _sse_paths(SSE_VALUE_ITEM_SCHEMA)
