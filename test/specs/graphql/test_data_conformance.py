@@ -221,6 +221,12 @@ def test_matching_data(ctx, field, query, data):
             {"items": [{"title": None}]},
             "`items[0].title`: null for non-nullable `String!`",
         ),
+        (
+            "book",
+            "{ deferred: book { title } }",
+            {"deferred": {"title": None}},
+            "`deferred.title`: null for non-nullable `String!`",
+        ),
     ],
     ids=[
         "null-for-non-null-field",
@@ -241,6 +247,7 @@ def test_matching_data(ctx, field, query, data):
         "impossible-typename",
         "union-matching-no-type",
         "union-member-with-a-wrong-field",
+        "alias-containing-a-directive-name",
     ],
 )
 def test_mismatching_data(ctx, field, query, data, message):
@@ -254,9 +261,10 @@ def test_mismatching_data(ctx, field, query, data, message):
         "query Q($skip: Boolean!) { book { title @skip(if: $skip) } }",
         "query A { book { title } } query B { book { title } }",
         "{ book { ... @defer { title } } }",
+        "{ book { title tags @stream } }",
         "subscription { book { title } }",
     ],
-    ids=["syntax-error", "variables", "several-operations", "deferred-fragment", "no-root-type"],
+    ids=["syntax-error", "variables", "several-operations", "deferred-fragment", "streamed-list", "no-root-type"],
 )
 def test_data_of_queries_that_cannot_be_matched_is_not_checked(ctx, query):
     _call(ctx, "book", query, {"data": {"book": {}}})

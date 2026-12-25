@@ -247,14 +247,15 @@ def _check_against_query(case: Case, data: JsonObject) -> list[Mismatch]:
     if not isinstance(case.body, str):
         return []
     try:
-        document = graphql.parse(case.body)
+        document = graphql.parse(case.body, no_location=True)
     except graphql.GraphQLSyntaxError:
         return []
     operations = [node for node in document.definitions if isinstance(node, graphql.OperationDefinitionNode)]
     # Queries with variables are skipped: `@skip` and `@include` would need their values to pick the fields.
     if len(operations) != 1 or operations[0].variable_definitions:
         return []
-    if _uses_incremental_delivery(document):
+    # Directive names can also appear in field names and strings, so a text match needs a look at the parsed query.
+    if any(name in case.body for name in INCREMENTAL_DELIVERY_DIRECTIVES) and _uses_incremental_delivery(document):
         return []
     schema = cast("GraphQLSchema", case.operation.schema).client_schema
     root = _root_type_for(schema, operations[0].operation)

@@ -43,7 +43,7 @@ def _operation_node(case: Case) -> graphql.OperationDefinitionNode | None:
     if not isinstance(case.body, str):
         return None
     try:
-        document = graphql.parse(case.body)
+        document = graphql.parse(case.body, no_location=True)
     except graphql.GraphQLSyntaxError:
         return None
     return next((d for d in document.definitions if isinstance(d, graphql.OperationDefinitionNode)), None)
@@ -93,11 +93,12 @@ class GraphQLResourcePool:
         body = response.content
         if not body:
             return
+        data = parse_response_data(body)
+        # Parsing the query costs more than reading a response with nothing to capture.
+        if data is None or all(value is None for value in data.values()):
+            return
         operation_node = _operation_node(case)
         if operation_node is None:
-            return
-        data = parse_response_data(body)
-        if data is None:
             return
         self.capture(operation_node=operation_node, response_data=data)
 
