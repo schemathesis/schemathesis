@@ -36,6 +36,8 @@ from schemathesis.schemas import APIOperation, BaseSchema
 from test.apps.builders import with_default_responses
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# More levels than the JSON parser of any supported Python version can read.
+DEEPLY_NESTED_ARRAY = "[" * 200_000 + "]" * 200_000
 
 
 def profile_max_examples() -> int | None:

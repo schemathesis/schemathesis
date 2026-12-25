@@ -10,7 +10,7 @@ from schemathesis.core.errors import LoaderError
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.graphql import loaders
 from schemathesis.transport.prepare import normalize_base_url
-from test.utils import run_given
+from test.utils import DEEPLY_NESTED_ARRAY, run_given
 
 RAW_SCHEMA = """
 type Book {
@@ -102,6 +102,28 @@ def test_from_invalid_json_file(tmp_path, data):
     path.write_text(data)
     with pytest.raises(LoaderError, match="The provided API schema does not appear to be a valid GraphQL schema"):
         loaders.from_path(str(path))
+
+
+def test_file_nested_too_deeply(tmp_path):
+    path = tmp_path / "schema.json"
+    path.write_text(f'{{"data": {DEEPLY_NESTED_ARRAY}}}')
+    with pytest.raises(LoaderError, match="does not appear to be a valid GraphQL schema") as exc:
+        loaders.from_path(str(path))
+    assert exc.value.extras == ["JSON is nested too deeply to parse"]
+
+
+def test_introspection_response_nested_too_deeply(app_runner):
+    app = Flask(__name__)
+
+    @app.route("/graphql", methods=["POST"])
+    def endpoint():
+        # An unread body makes the server reset the connection, and Windows then drops the response.
+        request.get_data()
+        return Response(f'{{"data": {DEEPLY_NESTED_ARRAY}}}', content_type="application/json")
+
+    with pytest.raises(LoaderError, match="does not appear to be a valid GraphQL schema") as exc:
+        loaders.from_url(app_runner.openapi_url(app, path="/graphql"))
+    assert exc.value.extras == ["JSON is nested too deeply to parse"]
 
 
 @pytest.mark.parametrize("charset", ["bogus-xyz", "undefined"])

@@ -40,6 +40,7 @@ from schemathesis.cli.output import (
 )
 from schemathesis.config import ProjectConfig
 from schemathesis.core import SpecificationFeature
+from schemathesis.core.errors import TooDeeplyNested
 from schemathesis.core.failures import case_header, reason_phrase
 from schemathesis.core.output import format_response_payload, pluralize
 from schemathesis.core.output.sanitization import sanitized
@@ -587,6 +588,8 @@ def extraction_failure_reason(failure: ExtractionFailure) -> list[str]:
     if failure.error:
         if isinstance(failure.error, (JSONDecodeError, UnicodeDecodeError)):
             return ["Failed to parse JSON from response"]
+        if isinstance(failure.error, TooDeeplyNested):
+            return [str(failure.error)]
         return [f"{failure.error.__class__.__name__}: {failure.error}"]
     if failure.parameter_name == "body":
         lines = [f"Could not resolve request body via {failure.expression}"]

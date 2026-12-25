@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 import jsonschema_rs
 
 from schemathesis.core import deserialization, media_types
-from schemathesis.core.errors import DefinitionKind, InvalidSchema, SchemaLocation
+from schemathesis.core.errors import DefinitionKind, InvalidSchema, SchemaLocation, TooDeeplyNested
 from schemathesis.core.failures import Failure, FailureGroup, MalformedJson, as_reported_failure
 from schemathesis.core.jsonschema import bundled_name
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY, unbundle_path
@@ -153,6 +153,9 @@ def validate_documented_response(
     except NotImplementedError:
         # Expected for media types without a deserializer (images, binary formats).
         return None
+    except TooDeeplyNested:
+        # The limit is Python's, so it says nothing about the API.
+        raise
     except Exception as exc:
         failures.append(
             ContentDeserializationError(

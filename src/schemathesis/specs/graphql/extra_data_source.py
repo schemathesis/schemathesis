@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import threading
 from collections import deque
 from typing import TYPE_CHECKING, Any, Final, cast
 
 import graphql
 
+from schemathesis.core.transport import load_json
 from schemathesis.resources import PoolPick
 from schemathesis.specs.graphql._helpers import _root_type_for, _unwrap
 from schemathesis.specs.graphql.handles import Handle, SchemaIndex
@@ -30,7 +30,7 @@ DEFAULT_MAX_PER_KEY: Final = 32
 def parse_response_data(body: bytes) -> dict[str, Any] | None:
     """Return `data` from a successful GraphQL response, or None if missing/errored."""
     try:
-        payload = json.loads(body)
+        payload = load_json(body)
     except (ValueError, UnicodeDecodeError):
         return None
     if not isinstance(payload, dict) or payload.get("errors"):

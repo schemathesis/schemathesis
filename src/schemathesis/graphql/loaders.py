@@ -10,9 +10,9 @@ from typing import IO, TYPE_CHECKING, Any, NoReturn, TypeVar, cast
 from schemathesis import wfc
 from schemathesis.config import SchemathesisConfig
 from schemathesis.core.app_output import inside_application
-from schemathesis.core.errors import LoaderError, LoaderErrorKind
+from schemathesis.core.errors import LoaderError, LoaderErrorKind, TooDeeplyNested
 from schemathesis.core.loaders import load_from_url, prepare_request_kwargs, raise_for_status, require_relative_url
-from schemathesis.core.transport import load_json_lossy
+from schemathesis.core.transport import load_json, load_json_lossy
 from schemathesis.hooks import load_with_hooks
 from schemathesis.python import django, wsgi
 
@@ -216,11 +216,13 @@ def from_file(file: IO[str] | str, *, config: SchemathesisConfig | None = None) 
                 type_["isOneOf"] = cast(graphql.GraphQLInputObjectType, document.type_map[type_["name"]]).is_one_of
     except Exception as exc:
         try:
-            schema = json.loads(data)
+            schema = load_json(data)
             if not is_introspection_result(schema):
                 _on_invalid_schema(exc)
         except json.JSONDecodeError:
             _on_invalid_schema(exc, extras=[entry for entry in str(exc).splitlines() if entry])
+        except TooDeeplyNested as nested:
+            _on_invalid_schema(nested, extras=[str(nested)])
     return from_dict(schema, config=config)
 
 
@@ -339,6 +341,8 @@ def extract_schema_from_response(response: R, callback: Callable[[R], Any]) -> d
             LoaderErrorKind.UNEXPECTED_CONTENT_TYPE,
             "Received unsupported content while expecting a JSON payload for GraphQL",
         ) from exc
+    except TooDeeplyNested as exc:
+        _on_invalid_schema(exc, extras=[str(exc)])
     return decoded
 
 

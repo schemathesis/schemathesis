@@ -23,6 +23,7 @@ from schemathesis.core.errors import (
     HookExecutionError,
     InvalidTransition,
     SerializationNotPossible,
+    TooDeeplyNested,
     UnexpectedExit,
     UnresolvableReference,
     UnsupportedType,
@@ -177,7 +178,7 @@ class EngineErrorInfo:
     def has_useful_traceback(self) -> bool:
         if isinstance(self._error, AuthenticationError):
             return self._error.show_traceback
-        if isinstance(self._error, (DictionaryLoadingError, ApplicationShutdownError)):
+        if isinstance(self._error, (DictionaryLoadingError, ApplicationShutdownError, TooDeeplyNested)):
             return False
         return self._kind not in (
             RuntimeErrorKind.CONFIG_ERROR,

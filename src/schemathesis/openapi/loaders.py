@@ -14,10 +14,10 @@ from schemathesis.config import SchemathesisConfig
 from schemathesis.core import media_types
 from schemathesis.core.app_output import inside_application
 from schemathesis.core.deserialization import deserialize_yaml
-from schemathesis.core.errors import LoaderError, LoaderErrorKind
+from schemathesis.core.errors import LoaderError, LoaderErrorKind, TooDeeplyNested
 from schemathesis.core.loaders import load_from_url, prepare_request_kwargs, raise_for_status, require_relative_url
 from schemathesis.core.transforms import replace_decimals, stringify_keys
-from schemathesis.core.transport import decode_lossy
+from schemathesis.core.transport import decode_lossy, load_json
 from schemathesis.hooks import load_with_hooks
 from schemathesis.python import django, wsgi
 
@@ -194,10 +194,7 @@ def from_file(file: IO[str] | str, *, config: SchemathesisConfig | None = None) 
         data = file
     else:
         data = file.read()
-    try:
-        schema = json.loads(data)
-    except json.JSONDecodeError:
-        schema = _load_yaml(data)
+    schema = load_content(data, ContentType.UNKNOWN)
     return _from_dict(schema, config=config, stringify=False)
 
 
@@ -329,8 +326,8 @@ def _syntax_error(exc: Exception) -> LoaderError:
 
 def _load_json(content: str) -> dict[str, Any]:
     try:
-        return json.loads(content)
-    except json.JSONDecodeError as exc:
+        return load_json(content)
+    except (json.JSONDecodeError, TooDeeplyNested) as exc:
         raise _syntax_error(exc) from exc
 
 

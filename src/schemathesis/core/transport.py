@@ -14,7 +14,7 @@ from itertools import chain, product
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypeGuard, TypeVar, get_args, overload
 
 from schemathesis.core import NOT_SET
-from schemathesis.core.errors import IncorrectUsage
+from schemathesis.core.errors import IncorrectUsage, TooDeeplyNested
 from schemathesis.core.version import SCHEMATHESIS_VERSION
 
 T = TypeVar("T")
@@ -167,12 +167,20 @@ def decode_lossy(content: bytes, encoding: str | None) -> str:
         return content.decode("utf-8", errors="replace")
 
 
+def load_json(content: str | bytes) -> Any:
+    """Parse JSON, raising `TooDeeplyNested` for documents beyond the nesting limit of the Python version in use."""
+    try:
+        return json.loads(content)
+    except RecursionError as exc:
+        raise TooDeeplyNested("JSON is nested too deeply to parse") from exc
+
+
 def load_json_lossy(content: bytes, encoding: str | None) -> Any:
     """Parse JSON from raw bytes, keeping stdlib BOM/UTF-16/32 detection; a lying charset falls back to lossy text."""
     try:
-        return json.loads(content)
+        return load_json(content)
     except UnicodeDecodeError:
-        return json.loads(decode_lossy(content, encoding))
+        return load_json(decode_lossy(content, encoding))
 
 
 def parse_set_cookie(headers: Iterable[str]) -> dict[str, str]:
@@ -559,11 +567,12 @@ class Response:
 
         Raises:
             json.JSONDecodeError: If content is not valid JSON
+            ValueError: If content is nested too deeply to parse
 
         """
         if self._deserialized is NOT_SET:
             rendered = self.render_content(self.content) if self.render_content is not None else None
-            self._deserialized = json.loads(rendered if rendered is not None else self.text)
+            self._deserialized = load_json(rendered if rendered is not None else self.text)
         return self._deserialized
 
     def clear_cache(self) -> None:
