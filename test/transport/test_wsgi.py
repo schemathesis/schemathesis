@@ -14,7 +14,11 @@ from werkzeug import Client
 from werkzeug.exceptions import HTTPException
 
 import schemathesis
+from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import to_wire_string
+from schemathesis.generation import GenerationMode
+from schemathesis.generation.meta import negated_parameters
+from test.specs.openapi.coverage.helpers import collect_cases
 from test.utils import run_given
 
 
@@ -230,7 +234,60 @@ def test_wsgi_client_keeps_cookies_between_calls(ctx, make_client, method):
     assert [getattr(operation.Case(), method)(session=client).json() for _ in range(2)] == [1, 2]
 
 
-def _login_app(ctx, respond):
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"base_url": "http://localhost:81"},
+        {"base_url": "http://127.0.0.1"},
+        {"base_url": "http://api.Example.com:8080"},
+        {"base_url": "http://[::1]"},
+        {"base_url": "http://my_service"},
+        {"base_url": "http://127.0.0.1", "headers": {"host": "api.example.com:8080"}},
+    ],
+    ids=["port", "ip-address", "domain", "ipv6-address", "underscore", "host-header"],
+)
+@pytest.mark.parametrize(
+    "make_session",
+    [lambda app: None, Flask.test_client, lambda app: requests.Session()],
+    ids=["default", "flask", "requests"],
+)
+def test_cookies_reach_the_app_on_any_host(ctx, make_session, arguments):
+    app = ctx.openapi.make_flask_app({"/me": {"get": {"responses": {"200": {"description": "OK"}}}}})
+
+    @app.route("/me")
+    def me():
+        return jsonify(request.cookies)
+
+    case = schemathesis.openapi.from_wsgi("/openapi.json", app)["/me"]["GET"].Case(cookies={"theme": "dark"})
+    response = case.call(session=make_session(app), cookies={"login": "passed"}, **arguments)
+
+    assert response.json() == {"theme": "dark", "login": "passed"}
+
+
+def test_cookies_set_for_call_with_malformed_host_header(ctx):
+    def app(environ, start_response):
+        start_response("204 NO CONTENT", [])
+        return []
+
+    case = ctx.openapi.load_operation("GET /me").Case(cookies={"theme": "dark"})
+
+    assert case.call(app=app, headers={"Host": "a..b"}).status_code == 204
+
+
+def test_wsgi_client_keeps_no_cookies_set_for_call_to_non_ascii_host(ctx):
+    app = ctx.openapi.make_flask_app({"/me": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    client = app.test_client()
+    case = schemathesis.openapi.from_wsgi("/openapi.json", app)["/me"]["GET"].Case(cookies={"theme": "dark"})
+
+    case.call(base_url="http://b\u00fccher.example", session=client)
+
+    assert client.get_cookie("theme", domain="xn--bcher-kva.example") is None
+
+
+HOSTS = pytest.mark.parametrize("host", ["localhost", "api.example.com"])
+
+
+def _login_app(ctx, respond, host):
     app = ctx.openapi.make_flask_app({"/me": {"get": {"responses": {"200": {"description": "OK"}}}}})
     app.add_url_rule("/me", view_func=respond)
     # Errors reach the client instead of becoming a 500 response.
@@ -238,7 +295,9 @@ def _login_app(ctx, respond):
     client = app.test_client()
     # 2100-01-01
     expiry = {"max_age": 60, "expires": 4102444800}
-    client.set_cookie("login", "valid", origin_only=False, secure=True, httponly=True, samesite="Lax", **expiry)
+    client.set_cookie(
+        "login", "valid", domain=host, origin_only=False, secure=True, httponly=True, samesite="Lax", **expiry
+    )
     return client, schemathesis.openapi.from_wsgi("/openapi.json", app)["/me"]["GET"].Case()
 
 
@@ -248,8 +307,9 @@ def _respond_with_cookie(**kwargs):
     return response
 
 
+@HOSTS
 @pytest.mark.parametrize("crashes", [False, True], ids=["success", "crash"])
-def test_wsgi_client_stays_logged_in_after_call_with_other_cookies(ctx, crashes):
+def test_wsgi_client_stays_logged_in_after_call_with_other_cookies(ctx, crashes, host):
     sent = []
 
     def respond():
@@ -258,33 +318,72 @@ def test_wsgi_client_stays_logged_in_after_call_with_other_cookies(ctx, crashes)
             raise ValueError("something broke")
         return jsonify({})
 
-    client, case = _login_app(ctx, respond)
-    login = client.get_cookie("login")
+    client, case = _login_app(ctx, respond, host)
+    login = client.get_cookie("login", domain=host)
     cookies = {"login": "other", "theme": "dark"}
 
     with pytest.raises(ValueError, match="something broke") if crashes else nullcontext():
-        case.call(session=client, cookies=cookies)
+        case.call(base_url=f"http://{host}", session=client, cookies=cookies)
 
-    assert (sent, client.get_cookie("login"), client.get_cookie("theme")) == ([cookies], login, None)
+    assert (sent, client.get_cookie("login", domain=host)) == ([cookies], login)
+    assert client.get_cookie("theme", domain=host) is None
 
 
+@HOSTS
 @pytest.mark.parametrize(
     ("response_cookie", "expected"),
     [({"value": "renewed"}, {"login": "renewed"}), ({"value": "other"}, {"login": "other"}), ({"max_age": 0}, {})],
     ids=["new-login", "same-value", "logout"],
 )
-def test_wsgi_client_keeps_login_changes_made_by_app(ctx, response_cookie, expected):
+def test_wsgi_client_keeps_login_changes_made_by_app(ctx, response_cookie, expected, host):
     sent = []
 
     def respond():
         sent.append(request.cookies.to_dict())
         return _respond_with_cookie(**response_cookie)
 
-    client, case = _login_app(ctx, respond)
-    case.call(session=client, cookies={"login": "other"})
-    case.call(session=client)
+    client, case = _login_app(ctx, respond, host)
+    case.call(base_url=f"http://{host}", session=client, cookies={"login": "other"})
+    case.call(base_url=f"http://{host}", session=client)
 
     assert sent == [{"login": "other"}, expected]
+
+
+@pytest.mark.hypothesis_nested
+@HOSTS
+@pytest.mark.parametrize(
+    ("mode", "is_login_sent"),
+    [(GenerationMode.POSITIVE, True), (GenerationMode.NEGATIVE, False)],
+    ids=["valid", "invalid"],
+)
+def test_wsgi_client_login_replaces_only_valid_generated_one(ctx, mode, is_login_sent, host):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/me": {
+                "get": {
+                    "parameters": [ctx.openapi.parameter("cookie", "login", {"type": "string", "pattern": "^good"})],
+                    "security": [{"login": []}],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        },
+        components={"securitySchemes": {"login": {"type": "apiKey", "in": "cookie", "name": "login"}}},
+    )
+    sent = set()
+
+    @app.route("/me")
+    def me():
+        sent.add(request.cookies.get("login") == "valid")
+        return jsonify({})
+
+    client = app.test_client()
+    client.set_cookie("login", "valid", domain=host)
+
+    for case in collect_cases(schemathesis.openapi.from_wsgi("/openapi.json", app)["/me"]["GET"], mode):
+        if mode == GenerationMode.POSITIVE or ("login", ParameterLocation.COOKIE) in negated_parameters(case.meta):
+            case.call(base_url=f"http://{host}", session=client)
+
+    assert sent == {is_login_sent}
 
 
 def sign_request(request):

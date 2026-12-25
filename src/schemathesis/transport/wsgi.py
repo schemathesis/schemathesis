@@ -192,10 +192,11 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         raise_app_exceptions = case.operation.schema.raise_app_exceptions
         passed_cookies = cookies or {}
         case_cookies = serialize_cookies(case) or {}
+        host = _cookie_host(data)
         if session is not None:
             # A login kept in the client goes out instead of a generated one.
             for name in replaceable_login_cookies(case):
-                if session.get_cookie(name) is not None:
+                if session.get_cookie(name, domain=host) is not None:
                     case_cookies.pop(name, None)
         cookies = prepare_cookies({**case_cookies, **passed_cookies})
 
@@ -204,7 +205,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
 
         with (
             _capture_server_exception(application) as captured,
-            cookie_handler(client, cookies, get_removed_cookies(case)),
+            cookie_handler(client, cookies, get_removed_cookies(case), host),
             ratelimit(rate_limit, config.base_url),
         ):
             data["environ_overrides"] = {**(data.get("environ_overrides") or {}), _CAPTURED_EXCEPTION_KEY: captured}
@@ -322,32 +323,49 @@ def _capture_server_exception(application: object) -> Generator[_CapturedServerE
         got_request_exception.disconnect(_on_exception, application)
 
 
+def _cookie_host(data: dict[str, Any]) -> str:
+    """Host that cookies must belong to for the test client to send them with the request."""
+    from werkzeug.test import EnvironBuilder
+    from werkzeug.wsgi import get_current_url
+
+    try:
+        environ = EnvironBuilder(base_url=data.get("base_url"), headers=data["headers"]).get_environ()
+        host = urlsplit(get_current_url(environ, host_only=True)).hostname or wsgi.HOST
+        # The client stores cookies under the encoded host and never matches them to one that encoding changes.
+        return host if host.encode("idna").decode() == host else wsgi.HOST
+    except ValueError:
+        # No cookie belongs to a malformed host.
+        return wsgi.HOST
+
+
 @contextmanager
-def cookie_handler(client: werkzeug.Client, cookies: dict[str, Any], removed: list[str]) -> Generator[None, None, None]:
-    """Send `cookies` and none of the `removed` ones with one call, then bring back the ones the client had."""
+def cookie_handler(
+    client: werkzeug.Client, cookies: dict[str, Any], removed: list[str], host: str
+) -> Generator[None, None, None]:
+    """Send `cookies` and none of the `removed` ones to `host` once, then bring back the ones the client had."""
     replaced = []
     try:
         for key in {**dict.fromkeys(removed), **cookies}:
-            original = client.get_cookie(key)
+            original = client.get_cookie(key, domain=host)
             if key in cookies:
                 # A `None` cookie goes with an empty value, as other transports send it.
-                client.set_cookie(key=key, value="" if cookies[key] is None else cookies[key], domain="localhost")
+                client.set_cookie(key=key, value="" if cookies[key] is None else cookies[key], domain=host)
             else:
-                client.delete_cookie(key=key, domain="localhost")
-            replaced.append((key, original, client.get_cookie(key)))
+                client.delete_cookie(key=key, domain=host)
+            replaced.append((key, original, client.get_cookie(key, domain=host)))
         yield
     finally:
         for key, original, sent in replaced:
             # The application set or deleted this cookie in its response.
-            if client.get_cookie(key) is not sent:
+            if client.get_cookie(key, domain=host) is not sent:
                 continue
             if original is None:
-                client.delete_cookie(key=key, domain="localhost")
+                client.delete_cookie(key=key, domain=host)
             else:
                 client.set_cookie(
                     key=key,
                     value=original.decoded_value,
-                    domain="localhost",
+                    domain=host,
                     origin_only=original.origin_only,
                     expires=original.expires,
                     max_age=original.max_age,
