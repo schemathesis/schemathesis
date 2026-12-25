@@ -112,9 +112,9 @@ def _preflight_operations(
                 )
             except (SkipTest, unittest.SkipTest) as exc:
                 skip_reason = str(exc)
-            except Exception as exc:
+            except (Exception, SystemExit) as exc:
                 # Other generation errors exclude the operation.
-                last_exc = exc
+                last_exc = UnexpectedExit(exc) if isinstance(exc, SystemExit) else exc
                 viable_modes = []
                 break
         if viable_modes:
