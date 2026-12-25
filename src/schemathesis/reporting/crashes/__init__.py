@@ -170,6 +170,8 @@ class CrashStep:
     cookies: dict[str, Any] = field(default_factory=dict)
     case_body: Any = NOT_SET
     media_type: str | None = None
+    # Content types picked for multipart parts by property name; None when nothing was picked, or in older crash files.
+    multipart_content_types: dict[str, str] | None = None
     # Index of the recorded parent step this link extracts from, not always the previous one; None at root.
     parent_index: int | None = None
     # The configured identity that sent this step; None when no named identity did, or in older crash files.
@@ -200,6 +202,7 @@ class CrashStep:
             "cookies": to_json_safe(self.cookies),
             "case_body": encode_case_body(self.case_body),
             "media_type": self.media_type,
+            "multipart_content_types": self.multipart_content_types,
             "parent_index": self.parent_index,
             "auth_identity": self.auth_identity,
             "operation": self.operation,
@@ -227,6 +230,7 @@ class CrashStep:
             cookies=from_json_safe(data.get("cookies", {})),
             case_body=decode_case_body(data["case_body"]) if "case_body" in data else NOT_SET,
             media_type=data.get("media_type"),
+            multipart_content_types=data.get("multipart_content_types"),
             parent_index=data.get("parent_index"),
             auth_identity=data.get("auth_identity"),
             operation=data.get("operation"),
@@ -529,6 +533,7 @@ def build_crashes_from_recorder(
                 cookies=case_cookies,
                 case_body=case_body,
                 media_type=case.media_type,
+                multipart_content_types=case.multipart_content_types,
                 parent_index=index_by_case_id.get(node.parent_id) if node.parent_id is not None else None,
                 auth_identity=case.auth_identity,
                 operation=case.operation.label,

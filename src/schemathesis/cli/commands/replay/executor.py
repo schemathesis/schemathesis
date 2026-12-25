@@ -687,6 +687,7 @@ def _build_case(operation: APIOperation, step: CrashStep) -> Case:
         cookies=step.cookies,
         body=step.case_body,
         media_type=step.media_type,
+        multipart_content_types=step.multipart_content_types,
     )
     if step.meta is not None:
         case._meta = CaseMetadata.from_dict(step.meta)
