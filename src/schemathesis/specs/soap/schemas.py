@@ -29,7 +29,7 @@ from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
 from schemathesis.generation.meta import TestPhase
 from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, OperationDefinition, UndeclaredResponses
 from schemathesis.specs.soap.converter import RequestSchema, request_schema
-from schemathesis.specs.soap.envelope import InvalidValue, write_envelope
+from schemathesis.specs.soap.envelope import InvalidValue, add_headers, write_envelope
 from schemathesis.specs.soap.formats import alphabet, message_values
 from schemathesis.specs.soap.wsdl import (
     Definitions,
@@ -334,12 +334,14 @@ class SoapSchema(BaseSchema):
         generation = self.config.generation_for(operation=operation, phase=phase.value)
         bodies: SearchStrategy[Body]
         if isinstance(body, NotSet):
-            schema = self._supported_schema(operation.label).schema
-            if schema is None:
+            schema = self._supported_schema(operation.label)
+            if schema.schema is None:
                 # An empty value makes the transport send the envelope.
                 bodies = st.just({})
             else:
-                bodies = _message_values(schema, generation)
+                bodies = _message_values(schema.schema, generation)
+            if schema.headers is not None and bodies is not EMPTY_STRATEGY:
+                bodies = st.builds(add_headers, bodies, _message_values(schema.headers, generation))
         else:
             bodies = st.just(body)
         return body_cases(
