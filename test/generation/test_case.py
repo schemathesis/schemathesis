@@ -18,6 +18,7 @@ from fastapi import FastAPI, Request
 from hypothesis import Phase
 from hypothesis import strategies as st
 from hypothesis.vendor.pretty import pretty
+from requests.structures import CaseInsensitiveDict
 
 import schemathesis
 from schemathesis.checks import not_a_server_error
@@ -1011,6 +1012,38 @@ def test_call_drops_none_headers(ctx, echo_app, transport):
     received = case.call().json()["headers"]
     assert "X-Absent" not in received
     assert received["X-Present"] == "a"
+
+
+@pytest.fixture(params=["requests", "wsgi", "asgi"])
+def echo_operation(request, ctx, echo_app):
+    if request.param == "requests":
+        schema = ctx.openapi.load_app_schema(echo_app)
+    elif request.param == "wsgi":
+        schema = schemathesis.openapi.from_wsgi("/openapi.json", echo_app)
+    else:
+        app = FastAPI()
+
+        @app.get("/users")
+        def users(request: Request):
+            return {"headers": dict(request.headers)}
+
+        schema = schemathesis.openapi.from_asgi("/openapi.json", app)
+    return schema["/users"]["GET"]
+
+
+@pytest.mark.parametrize("make_session", [lambda: None, requests.Session], ids=["no-session", "plain-session"])
+def test_call_sends_case_headers_over_client_defaults(echo_operation, make_session):
+    headers = {"User-Agent": "own/1.0", "Accept": "text/plain", "Accept-Encoding": "identity", "Connection": "close"}
+    received = CaseInsensitiveDict(echo_operation.Case(headers=headers).call(session=make_session()).json()["headers"])
+    assert {name: received[name] for name in headers} == headers
+
+
+@pytest.mark.parametrize("name", ["User-Agent", "Accept"])
+def test_call_sends_session_headers_over_case_ones(echo_operation, name):
+    session = requests.Session()
+    session.headers[name] = "kept"
+    received = CaseInsensitiveDict(echo_operation.Case(headers={name: "own"}).call(session=session).json()["headers"])
+    assert received[name] == "kept"
 
 
 @pytest.mark.parametrize(
