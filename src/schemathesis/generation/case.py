@@ -535,8 +535,10 @@ class Case(Generic[OperationT]):
             # Add reproduction code for check failures and app errors (e.g., ASGI/WSGI internal errors)
             verify = kwargs.get("verify", True)
             try:
-                curl = self.as_reproduction_command(headers=headers, verify=verify)
-                exc.add_note(f"\nReproduce with:\n\n    {curl}")
+                # No request reproduces a failed application startup
+                if not transport_._is_startup_error(exc):
+                    curl = self.as_reproduction_command(headers=headers, verify=verify)
+                    exc.add_note(f"\nReproduce with:\n\n    {curl}")
             except Exception:
                 # Curl generation can fail for the same reason, e.g. a malformed path template; keep the original error
                 pass

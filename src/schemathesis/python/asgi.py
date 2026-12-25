@@ -219,6 +219,12 @@ def _lifespan_state(app: ASGIApp) -> dict[str, Any]:
     return dict(lifespan.state) if lifespan is not None else {}
 
 
+def _is_startup_error(error: Exception) -> bool:
+    """Whether an application raised `error` while starting, before it could handle any request."""
+    # Copied, as other threads may start applications meanwhile
+    return any(lifespan.error is error for lifespan in list(_LIFESPANS.values()))
+
+
 def _start_lifespan(app: ASGIApp) -> None:
     key = id(app)
 

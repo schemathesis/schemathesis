@@ -86,6 +86,10 @@ class BaseTransport(Generic[S]):
         """Send the case using this transport."""
         raise NotImplementedError
 
+    def _is_startup_error(self, error: Exception) -> bool:
+        """Whether the application raised `error` while starting, before it could handle any request."""
+        return False
+
     def serializer(self, *media_types: str) -> Callable[[Serializer], Serializer]:
         """Register a serializer for given media types."""
 
