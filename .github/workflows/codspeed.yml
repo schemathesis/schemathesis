@@ -60,7 +60,7 @@ jobs:
         run: uvx --from=pytest --with=".[bench]" pytest --version
 
       - name: Run benchmarks
-        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+        uses: CodSpeedHQ/action@3035313c2eadbc2a714709ef24bffd2f82b9c469 # v5.8.2
         with:
           mode: "simulation"
           # Allocator time depends on the heap state left by earlier benchmarks and on the runner's CPU.
@@ -100,7 +100,7 @@ jobs:
       # `benches/memory/` so the job above collects nothing from them: it globs `benches/*`, and a
       # directory is walked with the default `test_*.py` filter these modules deliberately fail.
       - name: Run memory benchmarks
-        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+        uses: CodSpeedHQ/action@3035313c2eadbc2a714709ef24bffd2f82b9c469 # v5.8.2
         env:
           # Python's own allocator serves objects up to 512 bytes, which CodSpeed does not see.
           PYTHONMALLOC: malloc
