@@ -21,7 +21,7 @@ from schemathesis.core.failures import (
 from schemathesis.core.shell import ShellType, detect_shell
 from schemathesis.core.transport import StatusClass, http_status_class, is_success_status
 from schemathesis.core.version import SCHEMATHESIS_VERSION
-from schemathesis.engine.events import EngineFinished, EngineStarted, ScenarioFinished
+from schemathesis.engine.events import EngineFinished, EngineStarted, FuzzScenarioFinished, ScenarioFinished
 from schemathesis.engine.summary import running_time
 from schemathesis.openapi.checks import (
     AllowHeaderMismatch,
@@ -265,7 +265,9 @@ class WfcReportHandler(EventHandler["BaseExecutionContext"]):
             self.started_at = event.timestamp
         elif isinstance(event, EngineFinished):
             self.finished = event
-        elif isinstance(event, ScenarioFinished) and event.is_test_scenario:
+        elif isinstance(event, FuzzScenarioFinished) or (
+            isinstance(event, ScenarioFinished) and event.is_test_scenario
+        ):
             self._record(event.recorder)
 
     def _record(self, recorder: ScenarioRecorder) -> None:
