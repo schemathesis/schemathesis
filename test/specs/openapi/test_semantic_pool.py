@@ -1390,8 +1390,8 @@ def test_parameter_set_strategy_does_not_leak_generated_value_through_filter(ctx
     assert drawn, "strategy produced no values"
 
 
-def test_strategy_caching_disabled_for_captured_variant_consumer(ctx):
-    # Captured-variant consumers bind variants at build time, so the strategy must rebuild each call.
+def test_strategy_rebuilt_for_captured_variant_consumer_after_new_values(ctx):
+    # Captured-variant consumers bind variants at build time, so new values need a new strategy.
     schema = ctx.openapi.load_schema(
         {
             "/users": {
@@ -1420,12 +1420,11 @@ def test_strategy_caching_disabled_for_captured_variant_consumer(ctx):
     first = parameter_set.get_strategy(
         consumer, config, GenerationMode.POSITIVE, feedback=FeedbackSources(extra_data_source=extra_data_source)
     )
+    extra_data_source.repository.record_response(operation="POST /users", status_code=201, payload={"id": "abc"})
     second = parameter_set.get_strategy(
         consumer, config, GenerationMode.POSITIVE, feedback=FeedbackSources(extra_data_source=extra_data_source)
     )
-    assert first is not second, (
-        "consumer-side captured variants are bound at build time; the strategy must not be cached"
-    )
+    assert first is not second
 
 
 def _email_provenance_setup():

@@ -531,6 +531,20 @@ def _branch_formats(schema: JsonSchemaObject) -> Iterator[object]:
         )
 
 
+@dataclass(slots=True, frozen=True)
+class _CapturedStrategy:
+    """Strategy built over captured variants, valid while they and every other source stay the same."""
+
+    key: StrategyCacheKey
+    variants: list[CapturedVariant] | None
+    strategy: st.SearchStrategy
+
+    def matches(
+        self, key: StrategyCacheKey, captured: tuple[list[CapturedVariant], VariantUsageTracker] | None
+    ) -> bool:
+        return self.variants is (captured[0] if captured is not None else None) and self.key == key
+
+
 def _captured_variants_active(extra_data_source: ExtraDataSource | None, operation: APIOperation) -> bool:
     """Whether caching would freeze captured resource values; semantic-only sources read live data."""
     if extra_data_source is None:
@@ -1642,6 +1656,7 @@ class OpenApiBody(OpenApiComponent):
         "_mutation_targets",
         "_strategy_cache",
         "_base_strategy_cache",
+        "_captured_strategy_cache",
         "_is_negatable",
     )
 
@@ -1690,6 +1705,8 @@ class OpenApiBody(OpenApiComponent):
         self._strategy_cache: dict[GenerationMode, tuple[StrategyCacheKey, st.SearchStrategy]] = {}
         # Strategies beneath the captured-variant overlay, for operations that consume captured values.
         self._base_strategy_cache: dict[GenerationMode, tuple[StrategyCacheKey, st.SearchStrategy]] = {}
+        # The latest strategy with captured variants on top, reused until the variants change.
+        self._captured_strategy_cache: dict[GenerationMode, _CapturedStrategy] = {}
         self._is_negatable: bool | NotSet = NOT_SET
 
     @property
@@ -1868,7 +1885,8 @@ class OpenApiBody(OpenApiComponent):
         paired: PairedEntries | None = None,
     ) -> st.SearchStrategy:
         strategy_key = _strategy_cache_key(operation, generation_config, feedback, mix_examples)
-        # Captured variants and paired entries change from case to case, so only the strategy beneath them is cached
+        # Paired entries change from case to case, and captured variants with new responses, so the strategy beneath
+        # them is cached on its own.
         builds_per_case = paired is not None or _captured_variants_active(feedback.extra_data_source, operation)
         overlay_key = None if builds_per_case else strategy_key
         # Only the latest strategy per mode is kept; a new feedback generation replaces it.
@@ -1879,6 +1897,11 @@ class OpenApiBody(OpenApiComponent):
         captured = _captured_variants(
             feedback.extra_data_source, operation, ParameterLocation.BODY, self.optimized_schema
         )
+        reuse_key = strategy_key if builds_per_case and paired is None else None
+        if reuse_key is not None:
+            reused = self._captured_strategy_cache.get(generation_mode)
+            if reused is not None and reused.matches(reuse_key, captured):
+                return reused.strategy
         schema = _adjusted_schema(self.optimized_schema, operation, ParameterLocation.BODY, feedback.error_feedback)
         if captured is not None and generation_mode.is_negative:
             strategy = self._build_negative_aware_strategy(
@@ -1906,6 +1929,10 @@ class OpenApiBody(OpenApiComponent):
 
         if overlay_key is not None:
             self._strategy_cache[generation_mode] = (overlay_key, strategy)
+        elif reuse_key is not None:
+            self._captured_strategy_cache[generation_mode] = _CapturedStrategy(
+                reuse_key, captured[0] if captured is not None else None, strategy
+            )
         return strategy
 
     def _build_strategy(
@@ -2581,6 +2608,7 @@ class OpenApiParameterSet(ParameterSet):
         "_schema_cache",
         "_strategy_cache",
         "_base_strategy_cache",
+        "_captured_strategy_cache",
         "_strict_validator",
     )
 
@@ -2604,6 +2632,8 @@ class OpenApiParameterSet(ParameterSet):
         self._strategy_cache: dict[tuple[frozenset[str], GenerationMode, StrategyCacheKey], st.SearchStrategy] = {}
         # Strategies beneath the captured-variant overlay, for operations that consume captured values.
         self._base_strategy_cache: dict[tuple[frozenset[str], GenerationMode, StrategyCacheKey], st.SearchStrategy] = {}
+        # The latest strategy with captured variants on top, reused until the variants change.
+        self._captured_strategy_cache: dict[tuple[frozenset[str], GenerationMode], _CapturedStrategy] = {}
         self._strict_validator: jsonschema_rs.Validator | NotSet = NOT_SET
 
     def add(self, parameter: OpenApiParameter) -> None:
@@ -2712,8 +2742,8 @@ class OpenApiParameterSet(ParameterSet):
         exclude_key = _EMPTY_EXCLUDE_KEY if not exclude else frozenset(exclude)
         strategy_key = _strategy_cache_key(operation, generation_config, feedback, mix_examples)
         cache_key = (exclude_key, generation_mode, strategy_key) if strategy_key is not None else None
-        # Captured variants and paired entries are bound at build time, so their consumers cache only the strategy
-        # beneath them.
+        # Paired entries change from case to case, and captured variants with new responses, so the strategy beneath
+        # them is cached on its own.
         builds_per_case = paired is not None or _captured_variants_active(feedback.extra_data_source, operation)
         if cache_key is not None and not builds_per_case and cache_key in self._strategy_cache:
             return self._strategy_cache[cache_key]
@@ -2722,6 +2752,12 @@ class OpenApiParameterSet(ParameterSet):
             self.get_schema_with_exclusions(exclude), operation, self.location, feedback.error_feedback
         )
         captured = _captured_variants(feedback.extra_data_source, operation, self.location, schema)
+        reuse_key = strategy_key if builds_per_case and paired is None else None
+        if reuse_key is not None:
+            reused = self._captured_strategy_cache.get((exclude_key, generation_mode))
+            if reused is not None and reused.matches(reuse_key, captured):
+                return reused.strategy
+        source = captured
         if captured is not None and self.location == ParameterLocation.PATH:
             captured = self._fit_for_path(*captured)
         if captured is not None and generation_mode.is_negative:
@@ -2750,6 +2786,10 @@ class OpenApiParameterSet(ParameterSet):
 
         if cache_key is not None and not builds_per_case:
             self._strategy_cache[cache_key] = strategy
+        elif reuse_key is not None:
+            self._captured_strategy_cache[(exclude_key, generation_mode)] = _CapturedStrategy(
+                reuse_key, source[0] if source is not None else None, strategy
+            )
         return strategy
 
     def _fit_for_path(

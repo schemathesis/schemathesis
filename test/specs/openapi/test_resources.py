@@ -15,6 +15,7 @@ from hypothesis.vendor.pretty import pretty
 import schemathesis
 from schemathesis.config import GenerationConfig
 from schemathesis.core import deserialization
+from schemathesis.core.error_feedback.store import ErrorFeedbackStore, Observation, ObservationKind, SizeBoundPayload
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.engine import events
 from schemathesis.engine.run import PhaseName
@@ -2027,6 +2028,56 @@ def test_consumer_strategies_use_values_captured_after_previous_builds(ctx, mode
     path, bodies = draw_values()
     assert {"id": "second-item"} in path
     assert {"itemId": "second-item"} in bodies
+
+
+def test_consumer_strategies_follow_constraints_learned_after_previous_builds(ctx):
+    schema = ctx.openapi.load_schema(
+        {
+            "/items": {
+                "post": {
+                    "responses": {
+                        "201": ctx.openapi.response({"type": "object", "properties": {"id": {"type": "string"}}})
+                    }
+                }
+            },
+            "/items/{id}": {
+                "get": {
+                    "parameters": [
+                        ctx.openapi.parameter("path", "id", {"type": "string"}),
+                        ctx.openapi.parameter("query", "note", {"type": "string"}, required=True),
+                    ]
+                }
+            },
+        }
+    )
+    data_source = schema.create_extra_data_source()
+    data_source.repository.record_response(operation="POST /items", status_code=201, payload={"id": "first-item"})
+    operation = schema["/items/{id}"]["GET"]
+    store = ErrorFeedbackStore()
+    feedback = FeedbackSources(extra_data_source=data_source, error_feedback=store)
+
+    def draw_notes() -> list[str]:
+        strategy = operation.query.get_strategy(
+            operation, GenerationConfig(), GenerationMode.POSITIVE, feedback=feedback
+        )
+        return [
+            (value.value if isinstance(value, GeneratedValue) else value)["note"]
+            for value in generate_many(strategy, 30)
+        ]
+
+    assert any(len(note) < 5 for note in draw_notes())
+    store.record(
+        Observation(
+            operation_label=operation.label,
+            location=ParameterLocation.QUERY,
+            parameter_path=("note",),
+            kind=ObservationKind.SIZE_BOUND,
+            raw_message="size must be at least 5",
+            payload=SizeBoundPayload(min=5, max=None),
+        )
+    )
+    store.checkpoint()
+    assert all(len(note) >= 5 for note in draw_notes())
 
 
 def test_pool_overlay_keeps_required_fields_for_body_without_type_object(ctx):

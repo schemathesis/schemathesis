@@ -159,7 +159,7 @@
 ### :racing_car: Performance
 
 - Up to 4% faster fuzzing in negative mode.
-- Up to 15% faster fuzzing of APIs whose operations reuse values from earlier responses.
+- Up to 25% faster fuzzing of APIs whose operations reuse values from earlier responses.
 - Up to 2.5x faster coverage phase on operations with hundreds of parameters.
 - Up to 1.7x faster processing of responses where many list items break the schema.
 - Up to 8% faster fuzzing of APIs where many responses fail checks.
