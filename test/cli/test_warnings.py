@@ -1261,6 +1261,23 @@ def test_fail_on_list_displays_the_warnings_it_names(ctx, cli, snapshot_cli):
     )
 
 
+def test_fail_on_all_covers_warnings_enabled_on_the_command_line(ctx, cli):
+    app = _orders_app(ctx, accept_every=10)
+
+    result = cli.run_openapi_app(
+        app,
+        "--max-examples=10",
+        "--phases=fuzzing",
+        "--mode=positive",
+        "--checks=not_a_server_error",
+        "--warnings=low_valid_rate",
+        config={"warnings": {"fail-on": True}},
+    )
+
+    assert result.exit_code == ExitCode.TESTS_FAILED
+    assert "Warnings fail the run" in result.stdout
+
+
 @pytest.mark.parametrize("extra", [[], ["--checks=not_a_server_error"]], ids=["all-checks", "passing-checks"])
 def test_method_not_allowed_warning_in_cli_output(cli, ctx, snapshot_cli, extra):
     api = ctx.openapi.apps.unimplemented_method()
