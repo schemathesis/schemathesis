@@ -282,7 +282,7 @@ def test_build_crashes_tolerates_unknown_response_charset(case_factory, response
     assert len(crashes) == 1
 
 
-@pytest.mark.parametrize("tag", ["__schemathesis_bytes__", "__schemathesis_binary__"])
+@pytest.mark.parametrize("tag", ["__schemathesis_bytes__", "__schemathesis_binary__", "__schemathesis_delimited__"])
 def test_crash_step_roundtrips_dict_that_looks_like_bytes_sentinel(tag):
     # A generated dict that happens to mimic the bytes-encoding tag must survive as a dict, not decode to bytes.
     payload = {tag: "aGVsbG8="}
