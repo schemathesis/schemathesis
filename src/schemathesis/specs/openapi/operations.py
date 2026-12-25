@@ -32,7 +32,7 @@ from schemathesis.specs.openapi.adapter import OpenApiResponses
 from schemathesis.specs.openapi.adapter.parameters import OpenApiBody, OpenApiParameter, OpenApiParameterSet
 from schemathesis.specs.openapi.adapter.references import maybe_resolve_with_resolver
 from schemathesis.specs.openapi.adapter.security import OpenApiSecurityParameters, has_optional_auth
-from schemathesis.specs.openapi.adapter.servers import resolve_operation_base_url
+from schemathesis.specs.openapi.adapter.servers import is_another_host, resolve_operation_base_url
 from schemathesis.specs.openapi.utils import parse_spec_version
 
 if TYPE_CHECKING:
@@ -498,6 +498,7 @@ class OperationLoader:
         schema = self.schema
         if schema.config.base_url is not None:
             base_url = schema.get_base_url()
+            is_on_another_host = False
         else:
             variables = schema.config.servers.variables or None
             base_url = resolve_operation_base_url(
@@ -507,6 +508,7 @@ class OperationLoader:
                 location=schema.location,
                 variables=variables,
             )
+            is_on_another_host = is_another_host(base_url, schema.location)
         responses = self._parse_responses(definition, resolver)
         security = self._parse_security(definition)
         items, schema_errors = _drop_malformed_media_types(parameters.items, path, method)
@@ -526,6 +528,7 @@ class OperationLoader:
                 cookies=OpenApiParameterSet(ParameterLocation.COOKIE, adapter=schema.adapter),
                 skipped_parameters=parameters.skipped,
                 schema_errors=schema_errors,
+                is_on_another_host=is_on_another_host,
             )
         )
         for parameter in _named_after_placeholder(items, path):

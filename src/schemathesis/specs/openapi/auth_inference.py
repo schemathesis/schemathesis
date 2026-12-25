@@ -94,7 +94,7 @@ def record_auth_inference(
     if response.status_code not in AUTH_REJECTION_STATUSES:
         return
     operation = case.operation
-    if not isinstance(operation.schema, OpenApiSchema):
+    if not isinstance(operation.schema, OpenApiSchema) or operation.is_on_another_host:
         return
     # Inferred security counts too.
     if declares_security(operation):

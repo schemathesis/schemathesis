@@ -762,6 +762,8 @@ def set_on_case(case: Case, context: AuthContext, auth_storage: AuthStorage | No
 def _set_on_case(case: Case, context: AuthContext, auth_storage: AuthStorage | None) -> None:
     __tracebackhide__ = True
     case._cached_credentials = ()
+    if case.operation.is_on_another_host:
+        return
     # 1. Programmatic auth
     if auth_storage is not None:
         # Credentials re-applied later must come from the same source.
@@ -796,7 +798,7 @@ def set_learned_on_case(case: Case) -> None:
 
     Values already on the case win: if the credentials would replace any of them, the case is left unchanged.
     """
-    if case._has_explicit_auth:
+    if case._has_explicit_auth or case.operation.is_on_another_host:
         return
     schema = case.operation.schema
     # These sources take precedence over the schema's security and were already applied at generation time.
@@ -932,6 +934,19 @@ def without_credentials(case: Case) -> Case:
     for names, _, left in containers:
         for name in names:
             left.pop(name, None)
+    return stripped
+
+
+def without_configured_values(case: Case) -> Case:
+    """Copy `case` without the header and query values that configured headers and auth set on it."""
+    stripped = case.derive()
+    for name in case.operation.schema.config.headers_for(operation=case.operation):
+        stripped.headers.pop(name, None)
+    if case._has_explicit_auth:
+        configured = _configured_credentials(case)
+        for names, container in ((configured.headers, stripped.headers), (configured.query, stripped.query)):
+            for name in names:
+                container.pop(name, None)
     return stripped
 
 

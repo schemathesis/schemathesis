@@ -580,6 +580,28 @@ def test_nested_collection_without_the_parent_value_is_not_listed(ctx):
     assert listing_case(case, schema["/users/{user}/orders"]["GET"]) is None
 
 
+def test_lists_on_another_host_are_not_requested(ctx):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/orders": {
+                "get": {
+                    "servers": [{"url": "http://another.example.com"}],
+                    "responses": {"200": ctx.openapi.response({"type": "array", "items": ORDER_SCHEMA})},
+                }
+            },
+            "/orders/{order_id}": {
+                "get": {
+                    "parameters": [{"name": "order_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "responses": {"200": ctx.openapi.response(ORDER_SCHEMA)},
+                }
+            },
+        }
+    )
+    schema = ctx.openapi.load_app_schema(app)
+    case = schema["/orders/{order_id}"]["GET"].Case(path_parameters={"order_id": 1})
+    assert list(listings(case)) == []
+
+
 def test_dependency_candidates_skip_unrelated_slots_and_operations(ctx):
     parameter = {"in": "path", "required": True, "schema": {"type": "integer"}}
     schema = ctx.openapi.load_schema(

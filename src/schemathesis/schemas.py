@@ -1143,6 +1143,8 @@ class APIOperation(Generic[P, R, S, SchemaT]):
     skipped_parameters: list[SkippedParameter] = field(default_factory=list, repr=False, compare=False)
     # Schema errors in parts left out of an otherwise testable operation, reported while the rest is tested.
     schema_errors: list[InvalidSchema] = field(default_factory=list, repr=False, compare=False)
+    # The schema sends this operation to another host than its own, which must not get the configured credentials.
+    is_on_another_host: bool = field(default=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not self.label:

@@ -297,7 +297,7 @@ def is_collection(operation: APIOperation) -> bool:
 
 def listing_case(case: Case, operation: APIOperation | None, query: dict[str, Any] | None = None) -> Case | None:
     """A request to the collection `operation` with the path values `case` already has, sent as its owner."""
-    if operation is None or not is_collection(operation):
+    if operation is None or operation.is_on_another_host or not is_collection(operation):
         return None
     names = [parameter.name for parameter in operation.path_parameters]
     if any(name not in (case.path_parameters or {}) for name in names):
