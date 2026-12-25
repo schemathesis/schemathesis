@@ -1155,6 +1155,37 @@ def test_invalid_header_set_by_hook_is_sent(ctx, cli, hook):
     assert {request.headers.get("X-Mode") for request in api.requests if request.path == "/api/success"} == {"slow"}
 
 
+@pytest.mark.parametrize("name", ["X-Token", "Authorization"])
+def test_configured_header_is_left_out_when_hook_sets_another_one(ctx, cli, name):
+    api = ctx.openapi.apps.success()
+    schema_path = ctx.openapi.write_schema(
+        {"/success": {"get": {"parameters": [ctx.openapi.parameter("header", name, {"type": "string"})]}}}
+    )
+    module = ctx.write_pymodule(
+        """
+@schemathesis.hook
+def before_call(context, case, kwargs):
+    case.headers["X-Request-Id"] = "42"
+"""
+    )
+
+    cli.run(
+        str(schema_path),
+        f"--url={api.base_url}/api",
+        "--phases=coverage",
+        "--mode=negative",
+        f"--header={name}: secret",
+        hooks=module,
+    )
+
+    sent = [
+        (request.headers.get(name), request.headers.get("X-Request-Id"))
+        for request in api.requests
+        if request.path == "/api/success"
+    ]
+    assert (None, "42") in sent
+
+
 def test_refreshed_credentials_are_not_sent_in_missing_header_case(ctx, cli):
     app = ctx.openapi.make_flask_app(
         {

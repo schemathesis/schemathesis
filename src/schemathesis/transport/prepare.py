@@ -167,11 +167,9 @@ def get_exclude_headers(case: Case) -> list[str]:
     if not case.meta.generation.mode.is_negative:
         return []
 
-    left_out = case.meta.left_out_header
-    if left_out is not None:
-        value = case._get_header(left_out)
-        # A value set by a hook is sent even if it is invalid.
-        return [left_out] if value is None or value == case.meta._left_out_value else []
+    if case.meta.left_out_header is not None:
+        left_out = case._left_out_header
+        return [left_out] if left_out is not None else []
 
     if isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)):
         # Exclude only removed parameters; a constraint-violating value must reach the server.

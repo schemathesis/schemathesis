@@ -387,6 +387,9 @@ class OpenApiSchema(BaseSchema):
             if location == ParameterLocation.HEADER and coverage_scenario(case) in MEDIA_TYPE_PROBES:
                 # Headers cannot validate a Content-Type probe, which is negative through its media type.
                 is_valid = None
+            elif location == ParameterLocation.HEADER and case._left_out_header is not None:
+                # Auth or config may give the header a value, but the request is sent without it.
+                is_valid = False
             else:
                 try:
                     is_valid = case._validate_component(location, validation_value, validator_cls)
