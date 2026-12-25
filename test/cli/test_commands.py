@@ -6718,7 +6718,7 @@ async def failure():
     [
         ("run", "--phases=fuzzing", "--max-examples=3", "--workers=1"),
         ("run", "--phases=fuzzing", "--max-examples=3", "--workers=3"),
-        ("fuzz", "--max-time=1", "--continue-on-failure"),
+        ("fuzz", "--max-time=30", "--max-failures=5", "--continue-on-failure"),
     ],
     ids=["run", "run-workers", "fuzz"],
 )
