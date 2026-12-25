@@ -2370,6 +2370,48 @@ def test_replay_applies_auth_provider_from_hooks(cli, ctx, tmp_path):
 
 
 @pytest.mark.parametrize(
+    ("parameter", "sent"),
+    [
+        ({"in": "query", "style": "form", "explode": False}, "color=red,dark%20blue"),
+        ({"in": "query", "style": "spaceDelimited", "explode": False}, "color=red%20dark%20blue"),
+        ({"in": "query", "style": "pipeDelimited", "explode": False}, "color=red%7Cdark%20blue"),
+        ({"in": "query", "allowReserved": True, "schema": {"type": "string", "enum": ["red/blue"]}}, "color=red/blue"),
+        ({"in": "cookie", "style": "cookie", "explode": True}, "color=red; color=dark%20blue"),
+    ],
+    ids=["form", "space-delimited", "pipe-delimited", "allow-reserved", "cookie"],
+)
+def test_replay_sends_parameter_as_encoded_in_run(cli, ctx, parameter, sent):
+    schema = {"type": "array", "items": {"type": "string"}, "enum": [["red", "dark blue"]]}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "parameters": [{"name": "color", "required": True, "schema": schema, **parameter}],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        },
+        version="3.2.0",
+    )
+
+    @app.route("/items")
+    def items():
+        received = (request.query_string.decode(), request.headers.get("Cookie"))
+        return ("", 500) if sent in received else jsonify([])
+
+    api = ctx.openapi.serve(app)
+    result = cli.run(
+        api.schema_url, "--phases=fuzzing", "--mode=positive", "--max-examples=1", "-c", "not_a_server_error"
+    )
+    assert result.exit_code == 1, result.output
+
+    result = cli.main("replay")
+
+    assert result.exit_code == 1, result.output
+    assert "1 failed" in result.output
+
+
+@pytest.mark.parametrize(
     ("query", "sent"),
     [
         ("id=1&id=2&name=a%20b&flag=", {"id": ["1", "2"], "name": ["a b"], "flag": [""]}),

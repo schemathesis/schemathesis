@@ -188,6 +188,7 @@
 - Runs of ASGI applications sometimes hanging at exit after pressing Ctrl-C twice.
 - `teardown` hooks running before the last request finishes when Ctrl-C interrupts a starting phase.
 - Sporadic `KeyError` runtime errors with multiple workers on free-threaded Python.
+- `st replay` marking failures as fixed for delimited arrays, `allowReserved` and `style: cookie` parameters.
 - Operations stuck on a refused user when the WFC auth document lists several users.
 - Random credentials in requests meant to have none after a WFC user is refused.
 - Coverage phase staying on a refused user when the WFC auth document lists several.
