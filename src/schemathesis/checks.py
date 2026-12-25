@@ -12,7 +12,7 @@ from typing_extensions import TypeIs
 from schemathesis.auths import without_credentials
 from schemathesis.config import ChecksConfig, ConfigError
 from schemathesis.core import NOT_SET, NotSet
-from schemathesis.core.errors import IncorrectUsage
+from schemathesis.core.errors import IncorrectUsage, UnexpectedExit
 from schemathesis.core.failures import (
     AcceptServerError,
     ContentTypeServerError,
@@ -680,11 +680,14 @@ def run_checks(
                 skip_check = check(ctx, response, case)
             except (Failure, AssertionError, FailureGroup) as exc:
                 raised = exc
-            except Exception as exc:
+            except (Exception, SystemExit) as exc:
                 import requests
 
                 if ctx.internals.recorder is not None and not isinstance(exc, requests.RequestException):
                     ctx.internals.recorder.record_check_error(name=name, case_id=case.id)
+                if isinstance(exc, SystemExit):
+                    # Left alone, it silently ends the thread that tests the operation.
+                    raise UnexpectedExit(exc) from exc
                 raise
             else:
                 if not skip_check and on_success:

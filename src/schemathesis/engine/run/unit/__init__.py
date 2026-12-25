@@ -16,6 +16,7 @@ from schemathesis.core.errors import (
     HookExecutionError,
     InvalidRegexPattern,
     InvalidSchema,
+    UnexpectedExit,
     is_regex_validation_error,
 )
 from schemathesis.core.result import Err, Ok, Result
@@ -355,6 +356,9 @@ def _run_scenario(
     except Exception as exc:
         # An unexpected crash still closes the scenario as an error, otherwise the operation reads as skipped.
         _finish_with_error(events_queue, exc, scenario_started)
+    except SystemExit as exc:
+        # Left alone, it silently ends the worker, and its remaining operations go untested.
+        _finish_with_error(events_queue, UnexpectedExit(exc), scenario_started)
 
 
 def _build_driver_generator(

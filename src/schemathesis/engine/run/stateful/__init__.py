@@ -5,6 +5,7 @@ import threading
 from contextlib import closing
 from typing import TYPE_CHECKING
 
+from schemathesis.core.errors import UnexpectedExit
 from schemathesis.engine import Status, events
 from schemathesis.engine.run import (
     Phase,
@@ -42,6 +43,9 @@ def _run_state_machines(
         execute_state_machine_loop(state_machine=state_machine, event_queue=event_queue, engine=engine)
     except Exception as exc:
         crashes.append(exc)
+    except SystemExit as exc:
+        # Left alone, it silently ends the phase.
+        crashes.append(UnexpectedExit(exc))
 
 
 def execute(engine: EngineContext, phase: Phase) -> events.EventGenerator:

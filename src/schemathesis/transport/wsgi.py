@@ -194,7 +194,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             started_at = Instant()
             try:
                 response = client.open(**data)
-            except Exception as exc:
+            except (Exception, SystemExit) as exc:
                 if raise_app_exceptions:
                     raise
                 # A server would respond with an error; the application left that to its caller

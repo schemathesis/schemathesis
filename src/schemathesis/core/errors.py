@@ -267,6 +267,20 @@ class HookExecutionError(SchemathesisError):
         return f"Error in `{self.hook_name}` hook{owner}: {type(self.original_error).__name__}: {self.original_error}"
 
 
+class UnexpectedExit(SchemathesisError):
+    """Raised when user code or the application under test calls `sys.exit()`."""
+
+    original_error: SystemExit
+
+    __slots__ = ("original_error",)
+
+    def __init__(self, original_error: SystemExit) -> None:
+        self.original_error = original_error
+
+    def __str__(self) -> str:
+        return format_exception(self.original_error)
+
+
 class InvalidRegexType(InvalidSchema):
     """Raised when an invalid type is used where a regex pattern is expected."""
 

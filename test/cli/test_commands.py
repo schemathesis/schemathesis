@@ -1358,6 +1358,103 @@ def broken_check(ctx, response, case):
     )
 
 
+EXIT_IN_CHECK = """
+import sys
+
+@schemathesis.check
+def leaving(ctx, response, case):
+    if case.path == "/api/success":
+        sys.exit("license expired")
+"""
+EXIT_IN_FORMAT = """
+import sys
+from hypothesis import strategies as st
+
+schemathesis.openapi.format("leaving", st.just("").map(lambda value: sys.exit("license expired")))
+"""
+EXIT_IN_SERIALIZER = """
+import sys
+
+@schemathesis.serializer("text/plain")
+def leaving(ctx, value):
+    sys.exit("license expired")
+"""
+
+
+# An exit that ends only the worker thread leaves the rest of its operations untested, and the run passes.
+@pytest.mark.parametrize("workers", [1, 3])
+@pytest.mark.parametrize("hooks", [EXIT_IN_CHECK, EXIT_IN_FORMAT], ids=["check", "format"])
+def test_exit_in_user_code_is_an_error_of_the_operation(ctx, cli, hooks, workers):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/api/success": {
+                "get": {"parameters": [ctx.openapi.parameter("query", "q", {"type": "string", "format": "leaving"})]}
+            },
+            "/api/failure": {"get": {}},
+        }
+    )
+    app.add_url_rule("/api/success", "success", lambda: {})
+    app.add_url_rule("/api/failure", "failure", lambda: ({}, 500))
+    result = cli.run_openapi_app(
+        app,
+        "--phases=fuzzing",
+        "--max-examples=3",
+        "--checks=all",
+        "--mode=positive",
+        f"--workers={workers}",
+        hooks=ctx.write_pymodule(hooks),
+    )
+    assert (
+        result.exit_code,
+        "SystemExit: license expired" in result.stdout,
+        "UnexpectedExit" in result.stdout,
+        "Errored: 1" in result.stdout,
+        "Server error: 1" in result.stdout,
+    ) == (1, True, False, True, True), result.stdout
+
+
+@pytest.mark.parametrize(
+    ("command", "hooks", "expected"),
+    [
+        (("run", "--phases=stateful", "--max-examples=3"), EXIT_IN_FORMAT, "Runtime Error: 1"),
+        (("fuzz", "--max-time=1"), EXIT_IN_FORMAT, " POST /api/success "),
+        (("fuzz", "--max-time=1"), EXIT_IN_SERIALIZER, "Runtime Error: 1"),
+        (("fuzz", "--max-time=1"), EXIT_IN_CHECK, "Errored: 1"),
+    ],
+    ids=["stateful-format", "fuzz-format", "fuzz-serializer", "fuzz-check"],
+)
+def test_exit_in_user_code_fails_the_run(ctx, cli, app_runner, command, hooks, expected):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/api/success": {
+                "post": {
+                    "parameters": [
+                        ctx.openapi.parameter("query", "q", {"type": "string", "format": "leaving"}, required=False)
+                    ],
+                    "requestBody": {"required": True, "content": {"text/plain": {"schema": {"type": "string"}}}},
+                    "responses": {"200": {"description": "OK", "links": {"Next": {"operationId": "next"}}}},
+                }
+            },
+            "/api/next": {"get": {"operationId": "next"}},
+        }
+    )
+    app.add_url_rule("/api/success", "success", lambda: {}, methods=["POST"])
+    app.add_url_rule("/api/next", "next", lambda: {})
+    result = cli.main(
+        command[0],
+        app_runner.openapi_url(app),
+        *command[1:],
+        "--checks=all",
+        "--mode=positive",
+        hooks=ctx.write_pymodule(hooks),
+    )
+    assert (result.exit_code, "SystemExit: license expired" in result.stdout, expected in result.stdout) == (
+        1,
+        True,
+        True,
+    ), result.stdout
+
+
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_chunked_encoding_error(cli, raw_http_server, snapshot_cli):
     def empty_chunk_length(connection):
@@ -6587,6 +6684,78 @@ def test_app_handler_exception_is_a_server_error_in_fuzz(ctx, cli):
     module = _write_app(ctx, CRASHING_FLASK, filename="crashing_app")
     stdout = cli.main("fuzz", "/openapi.json", f"--app={module}:app", "--max-time=1", "-c", "not_a_server_error").stdout
     assert "ST101 Server error: 1" in stdout and "Runtime Error" not in stdout, stdout
+
+
+EXITING_PATHS = {"/api/exit": {"get": {}}, "/api/failure": {"get": {}}}
+EXITING_FLASK = """
+import sys
+from flask import Flask, jsonify
+
+app = Flask("exiting")
+app.add_url_rule("/api/exit", "exit", lambda: sys.exit("license expired"))
+app.add_url_rule("/api/failure", "failure", lambda: ({{}}, 500))
+app.add_url_rule("/openapi.json", "spec", lambda: jsonify({schema!r}))
+"""
+EXITING_FASTAPI = """
+import sys
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+
+app = FastAPI()
+
+@app.get("/api/exit")
+async def leave():
+    sys.exit("license expired")
+
+@app.get("/api/failure")
+async def failure():
+    return JSONResponse({}, 500)
+"""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("run", "--phases=fuzzing", "--max-examples=3", "--workers=1"),
+        ("run", "--phases=fuzzing", "--max-examples=3", "--workers=3"),
+        ("fuzz", "--max-time=1", "--continue-on-failure"),
+    ],
+    ids=["run", "run-workers", "fuzz"],
+)
+@pytest.mark.parametrize("source", [EXITING_FLASK, EXITING_FASTAPI], ids=["flask", "fastapi"])
+def test_app_handler_exit_is_a_server_error(ctx, cli, source, command):
+    if source is EXITING_FLASK:
+        source = source.format(schema=ctx.openapi.build_schema(EXITING_PATHS))
+    module = ctx.write_pymodule(source, filename="exiting_app")
+    result = cli.main(command[0], "/openapi.json", f"--app={module}:app", *command[1:], "-c", "not_a_server_error")
+    assert (
+        result.exit_code,
+        "SystemExit: license expired" in result.stdout,
+        "UnexpectedExit" in result.stdout,
+        "Server error: 2" in result.stdout,
+        "error" in result.stdout.splitlines()[-1],
+    ) == (1, True, False, True, False), result.stdout
+
+
+def test_app_exit_during_startup_is_reported(ctx, cli):
+    module = ctx.write_pymodule(
+        """
+import sys
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+
+@asynccontextmanager
+async def lifespan(app):
+    sys.exit("DATABASE_URL is not set")
+    yield
+
+app = FastAPI(lifespan=lifespan)
+""",
+        filename="exiting_app",
+    )
+    result = cli.run("/openapi.json", f"--app={module}:app")
+    expected = "The application failed while serving its schema at `/openapi.json`: SystemExit: DATABASE_URL is not set"
+    assert expected in result.output, result.output
 
 
 NOISY_FLASK = """
