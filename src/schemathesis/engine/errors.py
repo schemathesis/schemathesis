@@ -23,6 +23,7 @@ from schemathesis.core.errors import (
     HookExecutionError,
     InvalidTransition,
     SerializationNotPossible,
+    UnexpectedExit,
     UnresolvableReference,
     UnsupportedType,
     format_exception,
@@ -203,8 +204,8 @@ class EngineErrorInfo:
         # For AuthenticationError, show only the original exception's traceback
         if isinstance(self._error, AuthenticationError) and self._error.__cause__ is not None:
             return format_exception(self._error.__cause__, with_traceback=True)
-        # For HookExecutionError, show only the original exception's traceback
-        if isinstance(self._error, HookExecutionError):
+        # For errors that wrap one from user code, show only the original exception's traceback
+        if isinstance(self._error, (HookExecutionError, UnexpectedExit)):
             return format_exception(self._error.original_error, with_traceback=True)
         return format_exception(self._error, with_traceback=True)
 

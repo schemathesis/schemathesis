@@ -137,6 +137,7 @@
 #### CLI and configuration
 
 - Fuzzing phase shown as an error without details after several distinct failures in one operation.
+- Failures missed, or runs hanging, when the tested application or a custom check calls `sys.exit()`.
 - `st replay` not reaching the server after runs with `--origin` or the `origin` setting.
 - Ctrl-C sometimes ignored while `st run` or `st fuzz` prepares to send requests.
 - `key values mismatch` errors when `request-cert` overrides a certificate configured with a separate key.

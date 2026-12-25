@@ -17,6 +17,7 @@ from hypothesis.strategies import one_of, sampled_from
 from urllib3.exceptions import InsecureRequestWarning
 
 from schemathesis.core.control import SkipTest
+from schemathesis.core.errors import UnexpectedExit
 from schemathesis.core.failures import FailureGroup
 from schemathesis.core.result import Ok
 from schemathesis.core.transport import Response
@@ -385,6 +386,10 @@ def _draw_case(
             raise
         excluded_operations.add(operation.label)
         _report_once(exc, label=operation.label, seen_labels=seen_error_labels, event_queue=event_queue)
+        return None
+    except SystemExit as exc:
+        excluded_operations.add(operation.label)
+        _report_once(UnexpectedExit(exc), label=operation.label, seen_labels=seen_error_labels, event_queue=event_queue)
         return None
 
 
@@ -758,4 +763,7 @@ def _run_forever_thread(
                 rejected_duplicates=rejected_duplicates,
                 event_queue=event_queue,
             )
+        except SystemExit as exc:
+            # Left alone, it silently ends the worker.
+            event_queue.put(_suite_error(UnexpectedExit(exc)))
         return

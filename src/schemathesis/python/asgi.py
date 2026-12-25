@@ -20,6 +20,7 @@ from anyio.streams.stapled import StapledObjectStream
 from urllib3.exceptions import ReadTimeoutError
 
 from schemathesis.core import media_types
+from schemathesis.core.errors import UnexpectedExit
 from schemathesis.core.transport import (
     APP_EXCEPTION_ATTRIBUTE,
     DEFAULT_MAX_STREAM_EVENTS,
@@ -97,6 +98,14 @@ def _shutdown() -> None:
             _PORTAL = None
 
 
+async def _call_app(app: ASGIApp, scope: Scope, receive: Receive, send: Send) -> None:
+    try:
+        await app(scope, receive, send)
+    except SystemExit as exc:
+        # Left alone, it stops the event loop shared by every application.
+        raise UnexpectedExit(exc) from exc
+
+
 class _Lifespan:
     __slots__ = (
         "app",
@@ -164,7 +173,7 @@ class _Lifespan:
         scope: Scope = {"type": "lifespan", "asgi": {"version": "3.0"}, "state": self.state}
         try:
             with anyio.CancelScope() as self.cancel_scope:
-                await self.app(scope, self._app_receive, self.send_stream.send)
+                await _call_app(self.app, scope, self._app_receive, self.send_stream.send)
         except Exception:
             # Apps without lifespan support reject the scope before asking for a message, and servers keep serving them.
             if self.asked_for_message:
@@ -410,12 +419,12 @@ class _ASGIAdapter(requests.adapters.HTTPAdapter):
         async def run() -> None:
             nonlocal app_scope
             with anyio.CancelScope() as app_scope, anyio.fail_after(read_timeout):
-                await self.app(scope, receive, send)
+                await _call_app(self.app, scope, receive, send)
 
         portal = _get_portal()
         response_complete = portal.call(anyio.Event)
         cut_at_deadline = False
-        app_exception: Exception | None = None
+        app_exception: Exception | SystemExit | None = None
         try:
             portal.call(run)
         except TimeoutError:
@@ -432,7 +441,7 @@ class _ASGIAdapter(requests.adapters.HTTPAdapter):
         except Exception as exc:
             if self.raise_app_exceptions:
                 raise
-            app_exception = exc
+            app_exception = exc.original_error if isinstance(exc, UnexpectedExit) else exc
             if not response_started:
                 # A server would respond with an error; the application left that to its caller
                 raw_kwargs.update(

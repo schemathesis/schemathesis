@@ -28,6 +28,7 @@ from schemathesis.core.errors import (
     InvalidSchema,
     LoaderError,
     LoaderErrorKind,
+    UnexpectedExit,
     format_exception,
 )
 from schemathesis.core.fs import file_exists
@@ -327,8 +328,9 @@ def _load_schema(location: str, config: ProjectConfig, module: Any, app: object 
         except (LoaderError, HookExecutionError):
             raise
         except Exception as exc:
+            error = exc.original_error if isinstance(exc, UnexpectedExit) else exc
             raise click.UsageError(
-                f"The application failed while serving its schema at `{location}`: {type(exc).__name__}: {exc}"
+                f"The application failed while serving its schema at `{location}`: {type(error).__name__}: {error}"
             ) from None
     loader = detect_loader(location, module)
 
