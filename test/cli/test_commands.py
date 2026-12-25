@@ -1534,6 +1534,29 @@ def test_proxy_error(ctx, cli, snapshot_cli):
         assert cli.run(str(ctx.makefile(api.spec)), f"--url={api.base_url}", f"--proxy={proxy}") == snapshot_cli
 
 
+def test_proxy_from_environment(ctx, cli):
+    api = ctx.openapi.apps.success()
+    # The base URL has no server, so only requests that go through the proxy arrive.
+    cli.run_and_assert(
+        str(ctx.makefile(api.spec)),
+        "--url=http://api.invalid",
+        "--max-examples=1",
+        env={"http_proxy": api.base_url, "no_proxy": ""},
+    )
+    assert "/api/success" in {request.path for request in api.requests}
+
+
+@pytest.mark.parametrize("variable", ["REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"])
+def test_ca_bundle_from_environment(cli, app_runner, tmp_path, variable):
+    server = app_runner.run_client_cert_flask_app(openapi_basic.success().server, tmp_path)
+    cli.run_and_assert(
+        f"https://127.0.0.1:{server.port}/openapi.json",
+        f"--request-cert={server.cert_path}",
+        "--max-examples=1",
+        env={variable: str(server.ca_path)},
+    )
+
+
 @pytest.fixture
 def digits_format(ctx):
     return ctx.write_pymodule(

@@ -195,6 +195,21 @@ def test_operation_auth_and_headers_stay_with_their_operation(ctx, cli, tmp_path
     }
 
 
+@pytest.mark.parametrize("name", ["custom", ".netrc"], ids=["variable", "home"])
+def test_netrc_credentials_are_sent(ctx, cli, tmp_path, name):
+    api = ctx.openapi.apps.success()
+    netrc = tmp_path / name
+    netrc.write_text("machine 127.0.0.1 login netrc password secret\n")
+    if name == "custom":
+        env = {"NETRC": str(netrc)}
+    else:
+        env = {"NETRC": None, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
+    cli.run_and_assert(api.schema_url, "--phases=fuzzing", "--max-examples=1", "--checks=not_a_server_error", env=env)
+    assert {request.headers.get("Authorization") for request in api.requests if request.path == "/api/success"} == {
+        "Basic bmV0cmM6c2VjcmV0"
+    }
+
+
 def test_configured_authorization_headers_win_over_netrc(ctx, cli, tmp_path):
     api = ctx.openapi.apps.success_and_text()
     netrc = tmp_path / "netrc"

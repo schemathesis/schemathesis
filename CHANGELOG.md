@@ -179,6 +179,7 @@
 ### :racing_car: Performance
 
 - Up to 4% faster fuzzing in negative mode.
+- Up to 2% faster test runs in environments without proxies, custom CA bundles or netrc files.
 - Up to 25% faster fuzzing of APIs whose operations reuse values from earlier responses.
 - Up to 2.5x faster coverage phase on operations with hundreds of parameters.
 - Up to 20% faster stateful testing when earlier responses provide thousands of reusable values.

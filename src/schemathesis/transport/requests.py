@@ -10,6 +10,7 @@ from http.client import RemoteDisconnected
 from io import BytesIO
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode, urljoin, urlparse
+from urllib.request import getproxies
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -126,8 +127,23 @@ def request_schema(method: str, url: str, **kwargs: Any) -> requests.Response:
         return session.request(method, url, **kwargs)
 
 
+_NETRC_PATHS = ("~/.netrc", "~/_netrc")
+
+
+def _has_environment_settings() -> bool:
+    """Whether proxies, a CA bundle or netrc credentials for `requests` are set outside of Schemathesis."""
+    if getproxies() or os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE"):
+        return True
+    return any(os.path.exists(os.path.expanduser(path)) for path in (os.environ.get("NETRC", ""), *_NETRC_PATHS))
+
+
 class ManagedCookiesSession(SameHostRedirectsSession):
     """`requests.Session` whose response cookies are dropped between generated requests."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        # Otherwise `requests` looks these settings up again for every request.
+        self.trust_env = _has_environment_settings()
 
 
 # Reserved top-level domain that no server has, so cookies that belong to it are not sent.
