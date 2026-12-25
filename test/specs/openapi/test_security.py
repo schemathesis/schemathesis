@@ -1049,12 +1049,12 @@ def _api_key_or_bearer_app(ctx, security=({"ApiKey": []}, {"Bearer": []})):
     return app, api_keys
 
 
-def _cookie_or_bearer_app(ctx):
+def _cookie_or_bearer_app(ctx, security=({"Bearer": []}, {"Session": []})):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "get": {
-                    "security": [{"Bearer": []}, {"Session": []}],
+                    "security": list(security),
                     "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
                 }
             }
@@ -1063,6 +1063,7 @@ def _cookie_or_bearer_app(ctx):
             "securitySchemes": {
                 "Bearer": {"type": "http", "scheme": "bearer"},
                 "Session": {"type": "apiKey", "name": "session", "in": "cookie"},
+                "CsrfToken": {"type": "apiKey", "name": "X-CSRF-Token", "in": "header"},
             }
         },
     )
@@ -1201,6 +1202,155 @@ def test_no_alternative_credentials_with_call_cookies(ctx):
 
     assert authorization_headers
     assert set(authorization_headers) == {None}
+
+
+def _logged_in_session(ctx, app):
+    session = requests.Session()
+    session.cookies.set("session", "valid")
+    return ctx.openapi.load_app_schema(app), session
+
+
+def _logged_in_flask_client(ctx, app):
+    client = app.test_client()
+    client.set_cookie("session", "valid")
+    return schemathesis.openapi.from_wsgi("/openapi.json", app), client
+
+
+LOGGED_IN_CLIENTS = pytest.mark.parametrize(
+    "connect", [_logged_in_session, _logged_in_flask_client], ids=["network-session", "flask-client"]
+)
+
+
+@LOGGED_IN_CLIENTS
+def test_no_alternative_credentials_with_login_cookie_in_client(ctx, connect):
+    app, authorization_headers = _cookie_or_bearer_app(ctx)
+    schema, client = connect(ctx, app)
+
+    @run_given(case=schema["/items"]["GET"].as_strategy(), max_examples=10, derandomize=True)
+    def test(case):
+        assert case.call_and_validate(session=client).status_code == 200
+
+    # The `ignored_auth` check repeats a request with invalid credentials.
+    assert set(authorization_headers) == {None, "Bearer SCHEMATHESIS-INVALID-VALUE"}
+
+
+def _session_with_auth():
+    session = requests.Session()
+    session.auth = ("user", "password")
+    return session
+
+
+@pytest.mark.parametrize("transport", ["network", "wsgi"])
+@pytest.mark.parametrize(
+    "arguments",
+    [lambda: {"session": _session_with_auth()}, lambda: {"auth": ("user", "password")}],
+    ids=["session", "call-argument"],
+)
+def test_no_alternative_credentials_with_requests_auth(ctx, transport, arguments):
+    app, api_keys = _api_key_or_bearer_app(ctx)
+    if transport == "network":
+        schema = ctx.openapi.load_app_schema(app)
+    else:
+        schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+
+    @run_given(case=schema["/items"]["GET"].as_strategy(), max_examples=10, derandomize=True)
+    def test(case):
+        case.call(**arguments())
+
+    assert api_keys
+    assert set(api_keys) == {None}
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [({}, True), ({"X-CSRF-Token": "valid"}, False)],
+    ids=["one-credential", "both-credentials"],
+)
+def test_alternative_credentials_kept_unless_session_meets_whole_requirement(ctx, headers, expected):
+    app, authorization_headers = _cookie_or_bearer_app(ctx, security=({"Bearer": []}, {"Session": [], "CsrfToken": []}))
+    schema, session = _logged_in_session(ctx, app)
+    session.headers.update(headers)
+
+    @run_given(case=schema["/items"]["GET"].as_strategy(), max_examples=10, derandomize=True)
+    def test(case):
+        case.call(session=session)
+
+    assert authorization_headers
+    assert (set(authorization_headers) != {None}) is expected
+
+
+@LOGGED_IN_CLIENTS
+@pytest.mark.parametrize(
+    ("generation", "edit", "arguments"),
+    [
+        ({}, {}, {"headers": {"Authorization": "Bearer chosen"}}),
+        ({}, {"Authorization": "Bearer chosen"}, {}),
+        ({"headers": {"Authorization": "Bearer chosen"}}, {}, {}),
+    ],
+    ids=["call-argument", "set-on-case", "strategy-argument"],
+)
+def test_chosen_credentials_sent_next_to_login_cookie(ctx, connect, generation, edit, arguments):
+    app, authorization_headers = _cookie_or_bearer_app(ctx)
+    schema, client = connect(ctx, app)
+
+    @run_given(case=schema["/items"]["GET"].as_strategy(**generation), max_examples=3)
+    def test(case):
+        case.headers.update(edit)
+        case.call(session=client, **arguments)
+
+    assert set(authorization_headers) == {"Bearer chosen"}
+
+
+def _choose_in_strategy(context, strategy):
+    return strategy.map(lambda headers: {**headers, "Authorization": "Bearer chosen"})
+
+
+def _choose_in_headers(context, headers):
+    return {**headers, "Authorization": "Bearer chosen"}
+
+
+def _choose_before_call(context, case, kwargs):
+    case.headers["Authorization"] = "Bearer chosen"
+
+
+@LOGGED_IN_CLIENTS
+@pytest.mark.parametrize(
+    ("name", "hook"),
+    [
+        ("before_generate_headers", _choose_in_strategy),
+        ("map_headers", _choose_in_headers),
+        ("before_call", _choose_before_call),
+    ],
+    ids=["before-generate-headers", "map-headers", "before-call"],
+)
+def test_credentials_set_by_hook_sent_next_to_login_cookie(ctx, connect, name, hook):
+    app, authorization_headers = _cookie_or_bearer_app(ctx)
+    schema, client = connect(ctx, app)
+    schemathesis.hook(name)(hook)
+
+    @run_given(case=schema["/items"]["GET"].as_strategy(), max_examples=3)
+    def test(case):
+        case.call(session=client)
+
+    assert set(authorization_headers) == {"Bearer chosen"}
+
+
+@LOGGED_IN_CLIENTS
+def test_invalid_credentials_sent_next_to_login_cookie(ctx, connect):
+    app, authorization_headers = _cookie_or_bearer_app(ctx)
+    schema, client = connect(ctx, app)
+
+    @run_given(
+        case=schema["/items"]["GET"].as_strategy(generation_mode=GenerationMode.NEGATIVE),
+        max_examples=10,
+        derandomize=True,
+    )
+    def test(case):
+        if case.meta.is_negative_at(ParameterLocation.HEADER):
+            case.call(session=client)
+
+    assert authorization_headers
+    assert None not in authorization_headers
 
 
 def test_alternative_credentials_generated_without_auth(ctx, cli):
