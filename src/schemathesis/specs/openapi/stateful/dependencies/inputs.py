@@ -1470,15 +1470,13 @@ def disambiguate_path_suffix_matches(operations: OperationMap, resources: Resour
         for input_slot in operation.inputs:
             if input_slot.parameter_location != ParameterLocation.PATH:
                 continue
-            if not isinstance(input_slot.parameter_name, str):
-                continue
             if input_slot.parameter_name != leaf_param:
                 continue
             modules = producer_modules.get(input_slot.resource.name)
             if not modules or consumer_module in modules:
                 continue
             # Anchor the lookup on the segment owning this path parameter.
-            path_name = naming.from_path(operation.path, parameter_name=input_slot.parameter_name)
+            path_name = naming.from_path(operation.path, parameter_name=leaf_param)
             if not path_name:
                 continue
             path_name_lower = path_name.lower()

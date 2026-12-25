@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import click
 
 from schemathesis.cli.commands.fuzz.handlers.output import FuzzOutputHandler
+from schemathesis.cli.commands.run.handlers.allure import AllureHandler
 from schemathesis.cli.commands.run.handlers.base import BaseOutputHandler, EventHandler
 from schemathesis.cli.commands.run.handlers.crashes import CrashHandler
 from schemathesis.cli.commands.run.handlers.gitlab import GitLabReportHandler
@@ -47,13 +48,8 @@ _REPORT_HANDLER_FORMATS: dict[type[EventHandler], ReportFormat] = {
     PytestReportHandler: ReportFormat.PYTEST,
     GitLabReportHandler: ReportFormat.GITLAB,
     HtmlReportHandler: ReportFormat.HTML,
+    AllureHandler: ReportFormat.ALLURE,
 }
-try:
-    from schemathesis.cli.commands.run.handlers.allure import AllureHandler
-
-    _REPORT_HANDLER_FORMATS[AllureHandler] = ReportFormat.ALLURE
-except ImportError:
-    pass
 
 _BUILT_IN_HANDLERS: tuple[type[EventHandler], ...] = (
     *_REPORT_HANDLER_FORMATS,
@@ -132,8 +128,6 @@ def initialize_report_handlers(
             open_file(path, _report_option(config, params, report_format))
             handlers.append(make_handler(path))
     if config.reports.allure.enabled:
-        from schemathesis.cli.commands.run.handlers.allure import AllureHandler
-
         allure_path = config.reports.get_path(ReportFormat.ALLURE)
         prepare_directory(allure_path, _report_option(config, params, ReportFormat.ALLURE))
         handlers.append(AllureHandler(output_dir=allure_path, config=config.output))

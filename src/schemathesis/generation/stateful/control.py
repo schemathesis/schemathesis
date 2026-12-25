@@ -5,7 +5,6 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
-from schemathesis.core import DEFAULT_MAX_SCENARIO_STEPS
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.engine.supervisor import SchedulingDirective
 
@@ -95,8 +94,8 @@ def _scenario_step_count() -> int:
 
     # A running Hypothesis test exposes its own settings as the default ones.
     current = hypothesis.settings.default
-    if current is None:
-        return DEFAULT_MAX_SCENARIO_STEPS
+    # Hypothesis always has a loaded profile.
+    assert current is not None
     return current.stateful_step_count
 
 
