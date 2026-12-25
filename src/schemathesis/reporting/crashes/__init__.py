@@ -26,7 +26,12 @@ from schemathesis.core.output.sanitization import (
     sanitized_copy,
     url_for_output,
 )
-from schemathesis.core.parameters import CONTAINER_TO_LOCATION, ParameterLocation
+from schemathesis.core.parameters import (
+    CONTAINER_TO_LOCATION,
+    RAW_QUERY_STRING_KEY,
+    ParameterLocation,
+    RawQueryString,
+)
 from schemathesis.core.result import Ok
 from schemathesis.core.storage import atomic_write_text, retry_while_locked
 from schemathesis.core.timing import format_timestamp
@@ -62,6 +67,15 @@ def _query_to_dict(query: object, sent_url: str) -> dict[str, Any]:
     for name, value in pairs:
         output.setdefault(name, []).extend(value if isinstance(value, (list, tuple)) else [value])
     return {name: values[0] if len(values) == 1 else values for name, values in output.items()}
+
+
+def _load_query(data: dict[str, object]) -> dict[str, object]:
+    query = from_json_safe(data)
+    raw_query = query.get(RAW_QUERY_STRING_KEY)
+    # A whole query string goes out as is, not as a parameter; JSON drops the type that marks it.
+    if isinstance(raw_query, str):
+        query[RAW_QUERY_STRING_KEY] = RawQueryString(raw_query)
+    return query
 
 
 def _crash_filename(operation: str, check_name: str, fingerprint: str) -> str:
@@ -208,7 +222,7 @@ class CrashStep:
             meta=from_json_safe(data.get("meta")),
             path=data.get("path", ""),
             path_parameters=from_json_safe(data.get("path_parameters", {})),
-            query=from_json_safe(data.get("query", {})),
+            query=_load_query(data.get("query", {})),
             case_headers=from_json_safe(data.get("case_headers", {})),
             cookies=from_json_safe(data.get("cookies", {})),
             case_body=decode_case_body(data["case_body"]) if "case_body" in data else NOT_SET,
