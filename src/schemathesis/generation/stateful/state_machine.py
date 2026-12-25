@@ -15,7 +15,13 @@ from hypothesis.stateful import Rule, RuleBasedStateMachine, RuleStrategy
 from schemathesis.auths import reauth_and_replay
 from schemathesis.checks import CheckFunction
 from schemathesis.core import DEFAULT_MAX_SCENARIO_STEPS
-from schemathesis.core.errors import STATEFUL_TESTING_GUIDE_URL, NoLinksFound
+from schemathesis.core.errors import (
+    STATEFUL_TESTING_GUIDE_URL,
+    InvalidSchema,
+    NoLinksFound,
+    SerializationNotPossible,
+    UnsupportedType,
+)
 from schemathesis.core.failures import Failure, reported_failures
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.result import Ok, Result
@@ -23,8 +29,9 @@ from schemathesis.core.timing import Instant
 from schemathesis.core.transport import Response
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.generation.case import Case
+from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema
 from schemathesis.generation.stateful import STATEFUL_TESTS_LABEL, StatefulCallbackMark, StatefulSchemaMark
-from schemathesis.generation.stateful.control import TransitionController
+from schemathesis.generation.stateful.control import TransitionController, UnbuildableOperationFound
 
 if TYPE_CHECKING:
     import hypothesis
@@ -37,7 +44,7 @@ if TYPE_CHECKING:
     from schemathesis.core.parameters import ContainerName
     from schemathesis.generation.stateful.control import BundleTransitions, Transitions
     from schemathesis.hooks import HookContext
-    from schemathesis.schemas import BaseSchema
+    from schemathesis.schemas import APIOperation, BaseSchema
 
 
 DEFAULT_STATE_MACHINE_SETTINGS = hypothesis.settings(
@@ -566,6 +573,23 @@ class RecordingStateMachine(APIStateMachine):
             transport_kwargs=kwargs or None,
             recorder=self.recorder,
         )
+
+
+def draw_step_case(
+    draw: Callable[[st.SearchStrategy[Case]], Case],
+    strategy: st.SearchStrategy[Case],
+    operation: APIOperation,
+    machine: RecordingStateMachine | None = None,
+) -> Case:
+    """Draw a case for a step of `machine`, by default the one that is running."""
+    try:
+        return draw(strategy)
+    except (InvalidSchema, UnsatisfiableSchema, SerializationNotPossible, UnsupportedType) as exc:
+        running: object = draw(st.runner(default=None)) if machine is None else machine
+        # When the run records such operations, it reports this one and continues without it
+        if isinstance(running, RecordingStateMachine) and running.control.drop_unbuildable(operation, exc):
+            raise UnbuildableOperationFound from exc
+        raise
 
 
 class BundleStateMachine(RecordingStateMachine):

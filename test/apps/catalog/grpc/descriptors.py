@@ -152,7 +152,8 @@ def users_descriptor_set(*, annotated: bool = False) -> bytes:
     return descriptor_pb2.FileDescriptorSet(file=files).SerializeToString()
 
 
-def library_descriptor_set() -> bytes:
+def library_descriptor_set(*, string_rules: dict[str, dict] | None = None) -> bytes:
+    """`library.Library`; `string_rules` maps a message to `buf.validate` rules for its first field."""
     library = descriptor_pb2.FileDescriptorProto(name="library.proto", package="library", syntax="proto3")
     book = library.message_type.add(name="Book")
     _field(book, "name", 1, FieldDescriptorProto.TYPE_STRING)
@@ -178,7 +179,23 @@ def library_descriptor_set() -> bytes:
     service.method.add(
         name="ListBooks", input_type=".library.ListBooksRequest", output_type=".library.ListBooksResponse"
     )
-    return descriptor_pb2.FileDescriptorSet(file=[library]).SerializeToString()
+    if string_rules is None:
+        return descriptor_pb2.FileDescriptorSet(file=[library]).SerializeToString()
+    imports = [_file_of(descriptor_pb2), _protovalidate_file()]
+    rules = descriptor_pool.DescriptorPool()
+    for file in imports:
+        rules.Add(file)
+        library.dependency.append(file.name)
+    for item in library.message_type:
+        if item.name in string_rules:
+            _set_extension(
+                rules,
+                item.field[0].options,
+                "google.protobuf.FieldOptions",
+                "buf.validate.field",
+                {"string": string_rules[item.name]},
+            )
+    return descriptor_pb2.FileDescriptorSet(file=[*imports, library]).SerializeToString()
 
 
 def side_effects_descriptor_set() -> bytes:

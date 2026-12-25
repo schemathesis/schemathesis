@@ -136,8 +136,11 @@ class TransitionController:
         # Optional engine-side record of operations whose data cannot be generated, by label; they are never scheduled.
         self.unbuildable: dict[str, tuple[APIOperation, Exception]] | None = None
 
+    def is_unbuildable(self, label: str) -> bool:
+        return self.unbuildable is not None and label in self.unbuildable
+
     def _is_skipped(self, label: str) -> bool:
-        if self.unbuildable is not None and label in self.unbuildable:
+        if self.is_unbuildable(label):
             return True
         return self.supervisor is not None and self.supervisor.verdict(label).directive is SchedulingDirective.SKIP
 
