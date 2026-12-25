@@ -210,6 +210,20 @@ def test_startup_failure_reported_to_every_caller():
     assert attempts == [1]
 
 
+def test_startup_failure_traceback_does_not_grow():
+    async def app(scope, receive, send):
+        await receive()
+        raise RuntimeError("startup exploded")
+
+    lengths = []
+    for _ in range(4):
+        with pytest.raises(RuntimeError, match="startup exploded") as caught, ASGIClient(app):
+            pass
+        lengths.append(len(caught.traceback))
+        assert caught.traceback[-1].name == "app"
+    assert lengths[1] == lengths[3], lengths
+
+
 @requires_posix_signals
 def test_application_starts_again_after_interrupted_startup():
     startups = []
