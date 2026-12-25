@@ -465,7 +465,10 @@ def test_examples_from_cli(ctx, cli, schema_with_examples):
     assert "9 generated" in result.stdout
 
 
-def test_network_error_with_flaky_generation(ctx, cli, app_runner, snapshot_cli, schema_with_examples):
+# A refused connection counts as an error of the test case, a reset one as a server crash.
+@pytest.mark.parametrize("is_refused", [True, False], ids=["refused", "reset"])
+def test_network_error_with_flaky_generation(ctx, cli, app_runner, snapshot_cli, schema_with_examples, is_refused):
+    port = 1 if is_refused else app_runner.run_resetting_server()
     # A user hook that makes data generation flaky.
     module = ctx.write_pymodule(
         """
@@ -491,7 +494,7 @@ def before_generate_case(context, strategy):
     assert (
         cli.run(
             str(schema_file),
-            f"--url=http://127.0.0.1:{app_runner.run_resetting_server()}",
+            f"--url=http://127.0.0.1:{port}",
             "--phases=fuzzing",
             hooks=module,
         )
