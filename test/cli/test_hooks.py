@@ -45,6 +45,59 @@ def before_call(context, case, kwargs):
     } == {expected}
 
 
+@pytest.mark.parametrize("phase", ["fuzzing", "coverage"])
+@pytest.mark.parametrize(
+    ("hook", "expected"),
+    [
+        ("def before_call(context, case, kwargs):\n    case.headers['x-run'] = 'hook'", "hook"),
+        ("def map_case(context, case):\n    case.headers['x-run'] = 'hook'\n    return case", "hook"),
+        ("def before_call(context, case, kwargs):\n    case.headers.pop('X-Run', None)", None),
+        ("def before_call(context, case, kwargs):\n    case.headers['X-Other'] = 'hook'", "configured"),
+    ],
+    ids=["before_call", "map_case", "removed", "another-header"],
+)
+def test_hook_changes_configured_header(ctx, cli, phase, hook, expected):
+    api = ctx.openapi.apps.success()
+    module = ctx.write_pymodule(f"@schemathesis.hook\n{hook}\n")
+    cli.run(api.schema_url, f"--phases={phase}", "--max-examples=1", "-H", "X-Run: configured", hooks=module)
+    assert {request.headers.get("X-Run") for request in api.requests if request.path == "/api/success"} == {expected}
+
+
+def test_checks_judge_header_set_by_hook_over_configured_one(ctx, cli):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "parameters": [ctx.openapi.parameter("header", "X-Mode", {"type": "string", "enum": ["fast"]})],
+                    "responses": {"200": {"description": "OK"}, "400": {"description": "Bad Request"}},
+                }
+            }
+        }
+    )
+
+    @app.route("/items")
+    def items():
+        return jsonify({}), 200 if request.headers.get("X-Mode") == "fast" else 400
+
+    module = ctx.write_pymodule(
+        """
+@schemathesis.hook
+def before_call(context, case, kwargs):
+    case.headers["X-Mode"] = "slow"
+"""
+    )
+    result = cli.run_openapi_app(
+        app,
+        "--phases=coverage",
+        "--mode=negative",
+        "--checks=negative_data_rejection",
+        "-H",
+        "X-Mode: fast",
+        hooks=module,
+    )
+    assert result.exit_code == ExitCode.OK, result.stdout
+
+
 @pytest.mark.parametrize("phase", ["fuzzing", "stateful"])
 @pytest.mark.snapshot(replace_phase_statistic=True)
 def test_before_call_system_exit(ctx, cli, snapshot_cli, phase):

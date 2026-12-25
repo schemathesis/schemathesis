@@ -337,7 +337,7 @@ class HookDispatcher:
             if _filters_by_generation_mode(hook):
                 strategy = strategy.map(partial(_map_case, hook, context))
             elif not _should_skip_hook(hook, context):
-                strategy = strategy.map(partial(hook, context))
+                strategy = strategy.map(partial(call_map_case, hook, context))
         for hook in self.get_all_by_name("flatmap_case"):
             if _filters_by_generation_mode(hook):
                 strategy = strategy.flatmap(partial(_flatmap_case, hook, context))
@@ -384,7 +384,16 @@ def _keep_case(hook: Callable, context: HookContext, check: Callable[[Case], boo
 
 
 def _map_case(hook: Callable, context: HookContext, case: Case) -> Case:
-    return case if _should_skip_hook(hook, context, case) else hook(context, case)
+    return case if _should_skip_hook(hook, context, case) else call_map_case(hook, context, case)
+
+
+def call_map_case(hook: Callable, context: HookContext, case: Case) -> Case:
+    before = dict(case.headers)
+    mapped = hook(context, case)
+    # The coverage phase skips cases for which the hook returns nothing.
+    if mapped is not None:
+        mapped._record_hook_headers(before)
+    return mapped
 
 
 def _flatmap_case(hook: Callable, context: HookContext, case: Case) -> st.SearchStrategy[Case]:

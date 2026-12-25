@@ -32,6 +32,7 @@ from schemathesis.generation.meta import CoveragePhaseData, TestPhase
 from schemathesis.hooks import (
     HookContext,
     HookDispatcher,
+    call_map_case,
     dispatch_before_add_examples,
 )
 
@@ -74,7 +75,7 @@ def _apply_filter_and_map_hooks(
             if not hook(hook_context, case):
                 return None
         for hook in dispatcher.applicable("map_case", hook_context, case):
-            case = hook(hook_context, case)
+            case = call_map_case(hook, hook_context, case)
     return case
 
 

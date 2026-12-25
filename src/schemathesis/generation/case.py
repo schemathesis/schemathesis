@@ -123,6 +123,8 @@ class Case(Generic[OperationT]):
     _auth_identity: str | None
     # Credentials to replace when another WFC auth entry takes over: set by the current one, or generated without one.
     _replaceable_credentials: list[tuple[ParameterLocation, str, Any]]
+    # Lower-case names of headers that hooks set or removed; configured values do not replace them.
+    _hook_headers: frozenset[str]
     # Base URL the latest `call` sent this case to; `None` means the operation's own.
     _base_url: str | None
     # Credentials generated for security requirements that explicit ones may make unused.
@@ -153,6 +155,7 @@ class Case(Generic[OperationT]):
         "_cached_credentials",
         "_auth_identity",
         "_replaceable_credentials",
+        "_hook_headers",
         "_base_url",
         "_generated_credentials",
         "_unhooked_credentials",
@@ -198,6 +201,7 @@ class Case(Generic[OperationT]):
         object.__setattr__(self, "_cached_credentials", ())
         object.__setattr__(self, "_auth_identity", None)
         object.__setattr__(self, "_replaceable_credentials", [])
+        object.__setattr__(self, "_hook_headers", frozenset())
         object.__setattr__(self, "_base_url", None)
         object.__setattr__(self, "_generated_credentials", [])
         object.__setattr__(self, "_unhooked_credentials", [])
@@ -320,6 +324,13 @@ class Case(Generic[OperationT]):
         from requests.structures import CaseInsensitiveDict
 
         return CaseInsensitiveDict(self.headers).get(name)
+
+    def _record_hook_headers(self, before: Mapping[str, Any]) -> None:
+        """Remember the headers that a hook changed, given the ones the case had `before` it."""
+        after = dict(self.headers)
+        changed = {name.lower() for name in {*before, *after} if before.get(name, NOT_SET) != after.get(name, NOT_SET)}
+        if changed:
+            self._hook_headers |= changed
 
     @property
     def _left_out_header(self) -> str | None:
@@ -467,6 +478,7 @@ class Case(Generic[OperationT]):
             multipart_content_types=self.multipart_content_types,
             meta=meta.copy() if meta is not None else None,
         )
+        derived._hook_headers = self._hook_headers
         if keep_auth:
             derived._auth = self._auth
             derived._has_explicit_auth = self._has_explicit_auth
@@ -577,7 +589,11 @@ class Case(Generic[OperationT]):
         )
         # Revalidation reacts only to edits a `before_call` hook makes, not to auth/overrides applied earlier in place.
         self._sync_validated_hashes()
+        before = dict(self.headers)
         dispatch_before_call(GLOBAL_HOOK_DISPATCHER, context=hook_context, case=self, kwargs=kwargs)
+        self._record_hook_headers(before)
+        if headers:
+            headers = {name: value for name, value in headers.items() if name.lower() not in self._hook_headers}
 
         session = kwargs.pop("session", session)
         base_url = kwargs.pop("base_url", base_url)
