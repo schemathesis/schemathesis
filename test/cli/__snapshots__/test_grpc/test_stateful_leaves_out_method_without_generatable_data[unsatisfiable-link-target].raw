@@ -21,12 +21,9 @@ Schemathesis dev
 ___________________________ library.Library/GetBook ____________________________
 Schema Error
 
-Cannot generate test data for this operation
+Cannot generate test data for `library.Library/GetBook`
 
-Unable to identify the specific parameter. Common causes:
-  - Type mismatch (e.g., enum with strings but type: integer)
-  - Contradictory constraints (e.g., minimum > maximum)
-  - Regex that's too complex to generate values for
+No value satisfies the validation rules of field `name` in message `library.GetBookRequest`
 
 Tip: Review all parameters and request body schemas for conflicting constraints.
 

@@ -872,6 +872,64 @@ def old_protovalidate_descriptor_set() -> bytes:
     return descriptor_pb2.FileDescriptorSet(file=[well_known, protovalidate, old]).SerializeToString()
 
 
+def contradictory_descriptor_set() -> bytes:
+    """`shop.v1.Shop`, whose methods, except `CreateReceipt`, take messages that no value satisfies."""
+    imports = [_file_of(descriptor_pb2), _protovalidate_file()]
+    rules = descriptor_pool.DescriptorPool()
+    for file in imports:
+        rules.Add(file)
+    shop = descriptor_pb2.FileDescriptorProto(
+        name="shop.proto", package="shop.v1", syntax="proto3", dependency=[file.name for file in imports]
+    )
+    repeated = FieldDescriptorProto.LABEL_REPEATED
+    impossible = {"string": {"minLen": "10", "maxLen": "3"}}
+    index = shop.message_type.add(name="StockIndex")
+    entry = index.nested_type.add(name="ItemsEntry", options=descriptor_pb2.MessageOptions(map_entry=True))
+    _field(entry, "key", 1, FieldDescriptorProto.TYPE_STRING)
+    _field(entry, "value", 2, FieldDescriptorProto.TYPE_MESSAGE, type_name=".shop.v1.LineItem")
+    messages = [
+        ("LineItem", "sku_code", FieldDescriptorProto.TYPE_STRING, {}, impossible),
+        ("Refund", "refund_note", FieldDescriptorProto.TYPE_STRING, {}, impossible),
+        (
+            "Order",
+            "first_item",
+            FieldDescriptorProto.TYPE_MESSAGE,
+            {"type_name": ".shop.v1.LineItem"},
+            {"required": True},
+        ),
+        (
+            "Cart",
+            "items",
+            FieldDescriptorProto.TYPE_MESSAGE,
+            {"type_name": ".shop.v1.LineItem", "label": repeated},
+            {"repeated": {"minItems": "1"}},
+        ),
+        (
+            "StockIndex",
+            "items",
+            FieldDescriptorProto.TYPE_MESSAGE,
+            {"type_name": ".shop.v1.StockIndex.ItemsEntry", "label": repeated},
+            {"map": {"minPairs": "1"}},
+        ),
+        (
+            "Category",
+            "parent",
+            FieldDescriptorProto.TYPE_MESSAGE,
+            {"type_name": ".shop.v1.Category"},
+            {"required": True},
+        ),
+    ]
+    for name, field, kind, extra, value in messages:
+        item = index if name == index.name else shop.message_type.add(name=name)
+        _field(item, field, 1, kind, **extra)
+        _set_extension(rules, item.field[0].options, "google.protobuf.FieldOptions", "buf.validate.field", value)
+    _field(shop.message_type.add(name="Receipt"), "note", 1, FieldDescriptorProto.TYPE_STRING)
+    service = shop.service.add(name="Shop")
+    for name in ("Refund", "Order", "Cart", "StockIndex", "Category", "Receipt"):
+        service.method.add(name=f"Create{name}", input_type=f".shop.v1.{name}", output_type=f".shop.v1.{name}")
+    return descriptor_pb2.FileDescriptorSet(file=[*imports, shop]).SerializeToString()
+
+
 def _set_extension(
     pool: descriptor_pool.DescriptorPool,
     options: message.Message,

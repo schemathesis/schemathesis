@@ -245,6 +245,16 @@ def _passed_on_to(schema: JsonSchema, cause: canonical.Cause) -> Generator[str, 
                     yield f"{cause.pointer}/prefixItems/{index}"
         elif keyword in ("items", "contains"):
             yield f"{cause.pointer}/{keyword}"
+        elif keyword == "minProperties" and isinstance(node.get("additionalProperties"), dict):
+            yield f"{cause.pointer}/additionalProperties"
+
+
+def locate_unsatisfiable(schema: JsonSchema, draft: int) -> str | None:
+    """The pointer to the subschema that leaves the whole schema without values, if the analysis finds one."""
+    reasons = _find_unsatisfiable(schema, draft)
+    if reasons is None or "" not in reasons:
+        return None
+    return _blame(schema, reasons, "")
 
 
 def describe_unsatisfiable(
@@ -330,10 +340,7 @@ def is_empty_strategy_error(exc: InvalidArgument) -> bool:
 
 def unsatisfiable_cause(operation: APIOperation) -> str:
     """What makes the operation's schema impossible to satisfy; probes every parameter, so only for error paths."""
-    unsatisfiable = operation.schema.find_unsatisfiable_parameter(operation)
-    if unsatisfiable is None:
-        return GENERIC_UNSATISFIABLE_MESSAGE
-    return unsatisfiable.get_error_message(operation.schema.config.output)
+    return operation.schema.describe_unsatisfiable_operation(operation) or GENERIC_UNSATISFIABLE_MESSAGE
 
 
 def build_unsatisfiable_error(

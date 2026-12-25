@@ -67,6 +67,7 @@ from schemathesis.specs.grpc.converter import (
     request_message,
     rewrite_json,
 )
+from schemathesis.specs.grpc.diagnostics import unsatisfiable_reason
 from schemathesis.specs.grpc.formats import message_values
 from schemathesis.specs.grpc.stateful import (
     LinkedValue,
@@ -565,9 +566,12 @@ class GrpcSchema(BaseSchema):
             phase=phase,
             # A body the message's JSON mapping rejects fails to encode on the client and never reaches the server.
             skip=generation_mode.is_negative and generation.modes == [GenerationMode.NEGATIVE],
-            unsatisfiable_reason=f"No `{operation.definition.raw.input_type.full_name}` message satisfies "
-            "its required fields and validation rules",
         )
+
+    @override
+    def describe_unsatisfiable_operation(self, operation: APIOperation) -> str | None:
+        reason = unsatisfiable_reason(operation.definition.raw.input_type)
+        return None if reason is None else f"Cannot generate test data for `{operation.label}`\n\n{reason}"
 
     @override
     def iter_coverage_cases(
