@@ -869,19 +869,17 @@ def _undeclared_credentials_api(ctx, *, enforces_auth):
     return ctx.openapi.load_app_schema(app)
 
 
-def _ignored_auth_failures(schema, *, before=None, auth_storage=None):
-    failures = []
-
+def _assert_ignored_auth_failures(schema, expected, *, before=None, auth_storage=None):
     @run_given(case=schema["/items"]["GET"].as_strategy(auth_storage=auth_storage), max_examples=1)
     def test(case):
         if before is not None:
             before()
+        failures = []
         try:
             case.call_and_validate(checks=[ignored_auth])
         except FailureGroup as exc:
-            failures.extend(str(failure) for failure in exc.exceptions)
-
-    return failures
+            failures = [str(failure) for failure in exc.exceptions]
+        assert failures == expected
 
 
 UNDECLARED_CREDENTIALS_EXPECTED = pytest.mark.parametrize(
@@ -911,7 +909,7 @@ def test_undeclared_credentials_from_custom_auth(ctx, container, enforces_auth, 
         def set(self, case, data, context):
             getattr(case, container)["X-Key" if container == "headers" else "key"] = data
 
-    assert _ignored_auth_failures(schema) == expected
+    _assert_ignored_auth_failures(schema, expected)
 
 
 @pytest.mark.hypothesis_nested
@@ -928,7 +926,7 @@ def test_undeclared_credentials_from_auth_of_one_test(ctx, enforces_auth, expect
         def set(self, case, data, context):
             case.headers["X-Key"] = data
 
-    assert _ignored_auth_failures(schema, auth_storage=auth_storage) == expected
+    _assert_ignored_auth_failures(schema, expected, auth_storage=auth_storage)
 
 
 @pytest.mark.hypothesis_nested
@@ -942,7 +940,7 @@ def test_undeclared_credentials_from_wfc_auth(ctx, tmp_path, names, enforces_aut
     )
     register_wfc_auth(schema, WFCAuthConfig(path=str(path)))
 
-    assert _ignored_auth_failures(schema) == expected
+    _assert_ignored_auth_failures(schema, expected)
 
 
 @pytest.mark.hypothesis_nested
@@ -962,9 +960,8 @@ def test_undeclared_credentials_of_another_wfc_user(ctx, tmp_path):
     register_wfc_auth(schema, WFCAuthConfig(path=str(path)))
 
     # The operation has moved to the second user since the case was generated.
-    assert (
-        _ignored_auth_failures(schema, before=lambda: restore_identity_assignments(schema, {"GET /items": "second"}))
-        == []
+    _assert_ignored_auth_failures(
+        schema, [], before=lambda: restore_identity_assignments(schema, {"GET /items": "second"})
     )
 
 
@@ -999,7 +996,7 @@ def test_undeclared_header_beside_declared_credentials_is_kept(ctx):
             case.headers["Authorization"] = data
             case.headers["X-Tenant"] = "acme"
 
-    assert _ignored_auth_failures(schema) == []
+    _assert_ignored_auth_failures(schema, [])
 
 
 def make_app(auth_location):
