@@ -351,7 +351,8 @@ def _replay_sequence(
                 )
 
         try:
-            response = case.call(base_url=base_url, session=session)
+            # Passed explicitly, so configured headers win over recorded ones, as in a run.
+            response = case.call(base_url=base_url, session=session, headers=dict(session.headers))
         except Exception as exc:
             return _errored_outcome(str(exc), elapsed=instant.elapsed_ms, step_outcomes=step_outcomes)
 
@@ -408,7 +409,7 @@ def _replay_sequence(
             recorded_response=_recorded_response(sequence[checked_index], checked.response),
             recorded_checks=recorded_checks,
             recorder=recorder,
-            transport_kwargs={"base_url": base_url, "session": session},
+            transport_kwargs={"base_url": base_url, "session": session, "headers": dict(session.headers)},
         )
     except Exception as exc:
         return _errored_outcome(f"check evaluation failed - {exc}", elapsed=elapsed, step_outcomes=step_outcomes)
