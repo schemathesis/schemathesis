@@ -134,6 +134,7 @@
 - Unmasked secrets in crash files and NDJSON reports for Open API 3.2 `in: querystring` parameters.
 - Traceback on report paths in directories without access on Python 3.13 and older.
 - `success` scan status in GitLab reports of runs cut short by an error or Ctrl-C.
+- Missing failures in Allure reports when pytest tests send the same request but fail differently.
 - Exceptions of other requests reported for in-process Flask apps tested with multiple workers.
 - Cookies missing from requests to WSGI apps when `base_url` or `Host` names another host.
 - Allure severity showing a milder later failure for operations that also have a server error.
