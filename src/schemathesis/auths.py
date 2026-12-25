@@ -21,7 +21,14 @@ from typing import (
 from schemathesis.core.errors import AuthenticationError, IncorrectUsage, SchemathesisError
 from schemathesis.core.marks import Mark
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.core.transport import RequestSettings, StatusClass, decode_lossy, load_json_lossy, parse_set_cookie
+from schemathesis.core.transport import (
+    RequestSettings,
+    StatusClass,
+    decode_lossy,
+    has_header,
+    load_json_lossy,
+    parse_set_cookie,
+)
 from schemathesis.filters import FilterSet, FilterValue, MatcherFunc, RegexValue, attach_filter_chain
 from schemathesis.generation.meta import negated_parameters
 from schemathesis.transport import is_asgi_app
@@ -623,7 +630,9 @@ def apply_basic_auth(case: Case, username: str, password: str) -> None:
 
 
 def _should_skip_auth_for_negative_testing(case: Case, param_name: str, param_location: ParameterLocation) -> bool:
-    return (param_name, param_location) in negated_parameters(case.meta)
+    negated = [name for name, location in negated_parameters(case.meta) if location == param_location]
+    # Header names are case-insensitive, query and cookie names are not.
+    return has_header(negated, param_name) if param_location == ParameterLocation.HEADER else param_name in negated
 
 
 def set_on_generated_case(

@@ -317,7 +317,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             current_session_headers = session.headers
             if isinstance(session.auth, tuple):
                 excluded_headers = get_exclude_headers(case)
-                if "Authorization" in excluded_headers:
+                if has_header(excluded_headers, "Authorization"):
                     current_session_auth = session.auth
                     session.auth = None
             close_session = False

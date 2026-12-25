@@ -53,29 +53,6 @@ class SecurityParameter:
     definition: dict[str, Any]
 
 
-def _matches_security_parameter(
-    definition: Mapping[str, Any],
-    param_name: str,
-    param_location: ParameterLocation,
-) -> bool:
-    """Whether the scheme `definition` sets this parameter."""
-    ty = definition.get("type")
-
-    # Swagger 2.0 writes HTTP Basic as its own `basic` type.
-    if ty in ("http", "basic"):
-        return param_name == "Authorization" and param_location == ParameterLocation.HEADER
-
-    if ty == "apiKey":
-        loc = definition.get("in")
-        return (
-            isinstance(loc, str)
-            and param_name == definition.get("name")
-            and param_location == _IN_TO_CREDENTIAL_LOCATION.get(loc)
-        )
-
-    return False
-
-
 class OpenApiSecurity:
     raw_schema: Mapping[str, Any]
     adapter: SecurityAdapter
@@ -151,7 +128,7 @@ class OpenApiSecurity:
     def is_security_param_negated(self, case: Case) -> bool:
         """Whether the case negates one of the schema's security parameters."""
         return any(
-            _matches_security_parameter(definition, name, location)
+            _credential_of(definition) == _credential_key(location, name)
             for name, location in negated_parameters(case.meta)
             for definition in self.security_definitions.values()
         )
