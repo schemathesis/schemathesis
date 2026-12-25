@@ -82,7 +82,8 @@ def _auth_bootstrap_line(payload: AuthBootstrapPayload, spec: AuthFlowSteps) -> 
         icon, color = "🚫  ", "red"
         detail = " ".join(f"{payload.status_code or ''} {payload.message or ''}".split())[:100]
         text = {
-            "sign-up": f"no valid body could be generated for {spec.register_operation}",
+            "sign-up": f"no valid body could be generated for {spec.register_operation}"
+            + (f": {detail}" if detail else ""),
             "register": f"{spec.register_operation} failed: {detail}",
             "login": f"{spec.login_operation} failed: {detail}",
             "extract": f"no token at {spec.token_pointer} in the {spec.login_operation} response",

@@ -15,6 +15,7 @@ SignUpBehavior = Literal[
     "login-rejects",
     "no-token",
     "unsatisfiable-password",
+    "custom-format",
     "admin-only",
     "ordinary-role",
     "logout",
@@ -29,6 +30,7 @@ def sign_up_and_login(behavior: SignUpBehavior = "ok") -> OpenAPIApp:
         if behavior == "unsatisfiable-password"
         else {"type": "string", "minLength": 8}
     )
+    first_name = {"type": "string", "format": "custom"} if behavior == "custom-format" else {"type": "string"}
     credentials = {"email": {"type": "string", "minLength": 5}, "username": {"type": "string"}, "password": password}
     spec = build_schema(
         {
@@ -42,7 +44,7 @@ def sign_up_and_login(behavior: SignUpBehavior = "ok") -> OpenAPIApp:
                                     "required": ["email", "password", "firstName"],
                                     "properties": {
                                         **credentials,
-                                        "firstName": {"type": "string"},
+                                        "firstName": first_name,
                                         "role": {
                                             "type": "string",
                                             "enum": ["MEMBER"] if behavior == "ordinary-role" else ["USER", "ADMIN"],
