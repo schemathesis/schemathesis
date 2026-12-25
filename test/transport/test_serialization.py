@@ -11,7 +11,7 @@ from datetime import date
 from decimal import Decimal
 from email.parser import BytesParser
 from email.policy import HTTP
-from io import StringIO
+from io import BytesIO, StringIO
 from urllib.parse import parse_qsl, unquote
 from xml.etree import ElementTree
 
@@ -21,6 +21,7 @@ from hypothesis import HealthCheck, Phase, given, settings
 from hypothesis import strategies as st
 
 import schemathesis
+from schemathesis.core import NOT_SET
 from schemathesis.core.errors import (
     SERIALIZATION_FOR_TYPE_IS_NOT_POSSIBLE_MESSAGE,
     SerializationError,
@@ -1371,6 +1372,48 @@ def test_wsgi_multipart_binary_property_arrives_as_a_file(ctx):
         {"file": "\x01\x02data"},
         {"file": "file"},
         {"note": "hello"},
+    )
+
+
+@pytest.mark.parametrize("transport", ["wsgi", "http"])
+@pytest.mark.parametrize("body", [NOT_SET, {"note": "generated"}], ids=["no-body", "body"])
+def test_files_passed_to_call_replace_the_body(ctx, transport, body):
+    app = _multipart_upload_app(ctx, {"note": {"type": "string"}}, "multipart/form-data")
+    case = _load_schema(ctx, app, transport)["/upload"]["POST"].Case(body=body, media_type="multipart/form-data")
+    response = case.call(
+        files={"a": b"1", "b": ("b.csv", BytesIO(b"2"), "text/csv"), "c": (None, "3")}, data={"note": "passed"}
+    )
+    received = response.json()
+    assert (received["files"], received["filenames"], received["form"]) == (
+        {"a": "1", "b": "2"},
+        {"a": "a", "b": "b.csv"},
+        {"c": "3", "note": "passed"},
+    )
+    # The reported request is the one the application received.
+    assert (response.request.headers["Content-Type"], response.request.body.decode()) == (
+        received["content_type"],
+        received["raw"],
+    )
+
+
+@pytest.mark.parametrize("transport", ["wsgi", "http"])
+def test_empty_files_passed_to_call_drop_the_body(ctx, transport):
+    app = _multipart_upload_app(ctx, {"note": {"type": "string"}}, "multipart/form-data")
+    case = _load_schema(ctx, app, transport)["/upload"]["POST"].Case(
+        body={"note": "generated"}, media_type="multipart/form-data"
+    )
+    received = case.call(files={}).json()
+    assert (received["files"], received["form"]) == ({}, {})
+
+
+@pytest.mark.parametrize("transport", ["wsgi", "http"])
+def test_files_passed_to_call_keep_explicit_content_type(ctx, transport):
+    app = _multipart_upload_app(ctx, {"note": {"type": "string"}}, "multipart/form-data")
+    case = _load_schema(ctx, app, transport)["/upload"]["POST"].Case()
+    response = case.call(files={"a": b"1"}, headers={"Content-Type": "application/octet-stream"})
+    assert (response.request.headers["Content-Type"], response.json()["content_type"]) == (
+        "application/octet-stream",
+        "application/octet-stream",
     )
 
 
