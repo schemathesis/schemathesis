@@ -704,3 +704,11 @@ def test_empty_multipart_curl_body_keeps_closing_delimiter(multipart_schema, mon
     command = case.as_curl_command()
     boundary = HEADER_BOUNDARY.search(command)[1]
     assert f"-d $'--{boundary}--\\r\\n'" in command, command
+
+
+def test_head_request_reproduced_with_head_option(ctx, app_runner, curl):
+    operation = ctx.openapi.load_operation("HEAD /users")
+    app = make_permissive_flask_app(operation.schema.raw_schema)
+    command = operation.Case().as_curl_command(base_url=app_runner.openapi_url(app, path=""))
+    assert curl.run(command).ret == 0
+    assert command.startswith("curl -I ")
