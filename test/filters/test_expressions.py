@@ -23,6 +23,7 @@ from schemathesis.filters import parse_expression
         ('/user/email == "user@example.com"', ("/user/email", "==", "user@example.com")),
         ('/user/middleName == ""', ("/user/middleName", "==", "")),
         ("/user/data == {invalid:json}", ("/user/data", "==", "{invalid:json}")),
+        ('/user/note != "a == b"', ("/user/note", "!=", "a == b")),
     ],
 )
 def test_valid_expressions(expression, expected):

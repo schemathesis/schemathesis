@@ -498,14 +498,11 @@ def is_deprecated(ctx: HasAPIOperation) -> bool:
 def parse_expression(expression: str) -> tuple[str, str, Any]:
     expression = expression.strip()
 
-    for op in ("==", "!="):
-        try:
-            pointer, value = expression.split(op, 1)
-            break
-        except ValueError:
-            continue
-    else:
+    positions = {op: expression.find(op) for op in ("==", "!=") if op in expression}
+    if not positions:
         raise ValueError(f"Invalid expression: {expression}")
+    op = min(positions, key=positions.__getitem__)
+    pointer, value = expression.split(op, 1)
 
     pointer = pointer.strip()
     value = value.strip()
