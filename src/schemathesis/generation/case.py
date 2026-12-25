@@ -314,6 +314,12 @@ class Case(Generic[OperationT]):
         for location in self._meta.components:
             self._meta.update_validated_hash(location, self._hash_container(self.get_container(location)))
 
+    def _get_header(self, name: str) -> Any:
+        """Value of a header in any letter case; hooks and auth providers may replace `headers` with a plain `dict`."""
+        from requests.structures import CaseInsensitiveDict
+
+        return CaseInsensitiveDict(self.headers).get(name)
+
     def _record_starting_state(self) -> None:
         """Take the containers as they are now as the case's starting state, not as edits to the generated values.
 
@@ -325,6 +331,9 @@ class Case(Generic[OperationT]):
         self._sync_validated_hashes()
         for location in list(self._meta._dirty):
             self._meta.clear_dirty(location)
+        name = self._meta.left_out_header
+        if name is not None:
+            self._meta._left_out_value = self._get_header(name)
 
     def _check_modifications(self) -> None:
         """Detect in-place modifications by comparing container hashes."""
