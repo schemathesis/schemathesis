@@ -124,6 +124,8 @@
 #### Python API
 
 - `AttributeError` on `werkzeug.Client` or Flask test clients passed as `session` to `case.call` or `case.call_and_validate`.
+- Headers passed to `case.call` replaced by session headers spelled in another letter case.
+- Session headers missing from the reproduce command when `case.call` fails to get a response.
 
 #### `st fuzz`
 

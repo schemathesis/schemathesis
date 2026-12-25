@@ -47,7 +47,7 @@ from schemathesis.hooks import (
     dispatch_after_network_error,
     dispatch_before_call,
 )
-from schemathesis.transport.prepare import base_url_from_request_url, prepare_path
+from schemathesis.transport.prepare import base_url_from_request_url, get_session_headers, prepare_path
 from schemathesis.transport.serialization import contains_binary
 
 if TYPE_CHECKING:
@@ -536,19 +536,21 @@ class Case(Generic[OperationT]):
             # Configuration errors - don't add reproduction code
             raise
         except Exception as exc:
+            import requests
+
             # Add reproduction code for check failures and app errors (e.g., ASGI/WSGI internal errors)
             verify = kwargs.get("verify", True)
             try:
                 # No request reproduces a failed application startup
                 if not transport_._is_startup_error(exc):
+                    if isinstance(session, requests.Session):
+                        headers = {**get_session_headers(self, session), **(headers or {})}
                     curl = self.as_reproduction_command(headers=headers, verify=verify)
                     exc.add_note(f"\nReproduce with:\n\n    {curl}")
             except Exception:
                 # Curl generation can fail for the same reason, e.g. a malformed path template; keep the original error
                 pass
             # Notify hooks about network-level failures (connection errors, timeouts, etc.)
-            import requests
-
             request = getattr(exc, "request", None)
             if isinstance(request, requests.PreparedRequest):
                 dispatch_after_network_error(

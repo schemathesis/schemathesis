@@ -1274,10 +1274,50 @@ def test_call_network_error_masks_sensitive_query(ctx, server, error, expected):
     ]
 
 
+@pytest.mark.parametrize("transport", ["requests", "wsgi", "asgi"])
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        (None, "-H 'Authorization: [Filtered]' -H 'x-tenant: session'"),
+        ({"X-Tenant": "passed"}, "-H 'Authorization: [Filtered]' -H 'X-Tenant: passed'"),
+    ],
+    ids=["session", "session-and-call"],
+)
+def test_reproduction_command_of_failed_call_has_session_headers(ctx, transport, headers, expected):
+    async def asgi_app(scope, receive, send):
+        raise ZeroDivisionError
+
+    def wsgi_app(environ, start_response):
+        raise ZeroDivisionError
+
+    session = requests.Session()
+    session.headers.update({"Authorization": "Bearer s3cr3t", "x-tenant": "session"})
+    app = {"requests": None, "wsgi": wsgi_app, "asgi": asgi_app}[transport]
+    case = ctx.openapi.load_operation("GET /items").Case()
+    with refusing_url() as base_url, pytest.raises((requests.ConnectionError, ZeroDivisionError)) as exc_info:
+        case.call(base_url=base_url, session=session, headers=headers, **({"app": app} if app else {}))
+    assert exc_info.value.__notes__ == [f"\nReproduce with:\n\n    curl -X GET {expected} {base_url}/items"]
+
+
 def test_merge_at():
     data = {"params": {"A": 1}}
     merge_at(data, "params", {"B": 2})
     assert data == {"params": {"A": 1, "B": 2}}
+
+
+@pytest.mark.parametrize("transport", ["requests", "wsgi"])
+def test_call_headers_win_over_session_ones_in_other_case(ctx, echo_app, transport):
+    if transport == "requests":
+        schema = ctx.openapi.load_app_schema(echo_app)
+    else:
+        schema = schemathesis.openapi.from_wsgi("/openapi.json", echo_app)
+    session = requests.Session()
+    session.headers["x-token"] = "session"
+    headers = {"X-Token": "passed"}
+    received = schema["/users"]["GET"].Case().call(session=session, headers=headers).json()["headers"]
+    assert received["X-Token"] == "passed"
+    # The same headers may go with another session next.
+    assert headers == {"X-Token": "passed"}
 
 
 @pytest.mark.parametrize(("call_arg", "received_as"), [("headers", "headers"), ("params", "query")])
