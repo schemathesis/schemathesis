@@ -265,6 +265,7 @@ def test_unsatisfiable_operation_error(ctx):
             },
         }
     )
+    schema.config.generation.update(modes=[GenerationMode.POSITIVE])
 
     with pytest.raises(UnsatisfiableSchema, match="Cannot generate test data for query parameter 'q'"):
         schema.as_state_machine().run()
