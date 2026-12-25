@@ -252,6 +252,8 @@ class CaseMetadata:
     # Wire-form containers taken once after generation; per key, a value still equal to it validates in typed form,
     # while one a hook overwrote validates as is.
     _initial_containers: dict[ParameterLocation, Any] = field(default_factory=dict, init=False)
+    # Value that auth or config gave to the header this case leaves out; it is not sent, unlike one set by a hook.
+    _left_out_value: Any = field(default=None, init=False)
 
     def copy(self) -> CaseMetadata:
         """A copy that revalidating another case's containers cannot change."""
@@ -262,7 +264,20 @@ class CaseMetadata:
             raw_containers=dict(self.raw_containers),
         )
         copied._initial_hashes = dict(self._initial_hashes)
+        copied._left_out_value = self._left_out_value
         return copied
+
+    @property
+    def left_out_header(self) -> str | None:
+        """Name of the required header a coverage case leaves out."""
+        data = self.phase.data
+        if (
+            isinstance(data, CoveragePhaseData)
+            and data.scenario == CoverageScenario.MISSING_PARAMETER
+            and data.parameter_location == ParameterLocation.HEADER
+        ):
+            return data.parameter
+        return None
 
     def is_negative_at(self, location: ParameterLocation) -> bool:
         component = self.components.get(location)

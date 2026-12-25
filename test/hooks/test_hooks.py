@@ -1128,3 +1128,65 @@ def test_scoped_extensions_do_not_reach_schemas_tested_after_the_scope(ctx):
         {"Authorization": "scoped", "X-Scoped": "hook"},
         {"Authorization": None, "X-Scoped": None},
     ]
+
+
+@pytest.mark.parametrize(
+    "hook",
+    [
+        "def before_call(context, case, kwargs):\n    case.headers['x-mode'] = 'slow'",
+        "def map_case(context, case):\n    case.headers['x-mode'] = 'slow'\n    return case",
+        "def before_call(context, case, kwargs):\n    case.headers = {'x-mode': 'slow'}",
+    ],
+    ids=["before_call", "map_case", "replaced-headers"],
+)
+def test_invalid_header_set_by_hook_is_sent(ctx, cli, hook):
+    api = ctx.openapi.apps.success()
+    schema_path = ctx.openapi.write_schema(
+        {
+            "/success": {
+                "get": {"parameters": [ctx.openapi.parameter("header", "X-Mode", {"type": "string", "enum": ["fast"]})]}
+            }
+        }
+    )
+    module = ctx.write_pymodule(f"@schemathesis.hook\n{hook}\n")
+
+    cli.run(str(schema_path), f"--url={api.base_url}/api", "--phases=coverage", "--mode=negative", hooks=module)
+
+    assert {request.headers.get("X-Mode") for request in api.requests if request.path == "/api/success"} == {"slow"}
+
+
+def test_refreshed_credentials_are_not_sent_in_missing_header_case(ctx, cli):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "parameters": [ctx.openapi.parameter("header", "Authorization", {"type": "string"})],
+                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
+                }
+            }
+        }
+    )
+    sent = []
+
+    @app.route("/items")
+    def items():
+        sent.append(request.headers.get("Authorization"))
+        return jsonify({}), 401
+
+    module = ctx.write_pymodule(
+        """
+logins = []
+
+@schemathesis.auth()
+class Auth:
+    def get(self, case, context):
+        logins.append(1)
+        return f"token-{len(logins)}"
+
+    def set(self, case, data, context):
+        case.headers["Authorization"] = data
+"""
+    )
+    cli.run_openapi_app(app, "--phases=coverage", "--mode=negative", "--checks=missing_required_header", hooks=module)
+    # The first request leaves the header out, and so does its replay with a new token.
+    assert sent[:2] == [None, None]

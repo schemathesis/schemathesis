@@ -39,6 +39,7 @@
 
 - Operations with failures reported as skipped in negative mode when a hook drops generated values.
 - Operations skipped in negative mode when a hook drops one of several parameter locations.
+- Required headers set by hooks missing from a coverage-phase request when their value is invalid.
 
 #### Request serialization
 

@@ -747,6 +747,20 @@ def replaceable_login_cookies(case: Case) -> list[str]:
 def set_on_case(case: Case, context: AuthContext, auth_storage: AuthStorage | None) -> None:
     """Set authentication data on this case from the highest-priority auth source that is defined."""
     __tracebackhide__ = True
+    meta = case._meta
+    left_out = meta.left_out_header if meta is not None else None
+    if meta is None or left_out is None:
+        _set_on_case(case, context, auth_storage)
+        return
+    before = case._get_header(left_out)
+    _set_on_case(case, context, auth_storage)
+    after = case._get_header(left_out)
+    if after != before:
+        meta._left_out_value = after
+
+
+def _set_on_case(case: Case, context: AuthContext, auth_storage: AuthStorage | None) -> None:
+    __tracebackhide__ = True
     case._cached_credentials = ()
     # 1. Programmatic auth
     if auth_storage is not None:
