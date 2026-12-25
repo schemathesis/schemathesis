@@ -25,6 +25,7 @@ from werkzeug.test import TestResponse
 
 # Import eagerly: otherwise `pytester` drops and re-imports them around in-process runs. Generated data shifts, and
 # reports compare statuses from two copies of the same enum.
+import schemathesis.cli.loaders
 import schemathesis.reporting.html
 import schemathesis.specs.openapi.schemas  # noqa: F401
 from schemathesis.cli.commands.run.handlers import output
