@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Generic, TypeVar, assert_never
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 import jsonschema_rs
 from jsonschema_rs import Validator
@@ -52,6 +52,7 @@ from schemathesis.transport.prepare import (
     base_url_from_request_url,
     get_session_headers,
     normalize_params,
+    params_by_name,
     prepare_path,
 )
 from schemathesis.transport.serialization import contains_binary
@@ -533,8 +534,7 @@ class Case(Generic[OperationT]):
         if added := normalize_params(kwargs.pop("params", None)):
             from schemathesis.transport.requests import merge_params_override
 
-            if isinstance(added, str):
-                added = parse_qs(added, keep_blank_values=True)
+            added = params_by_name(added)
             query: dict[str, Any] = {"query": normalize_params(self.query)}
             merge_params_override(query, "query", added)
             self.query = query["query"]
@@ -680,6 +680,8 @@ class Case(Generic[OperationT]):
             transport_kwargs = {**(transport_kwargs or {}), "base_url": sent_base_url}
         auth = None
         if transport_kwargs:
+            if "params" in transport_kwargs:
+                transport_kwargs = {**transport_kwargs, "params": normalize_params(transport_kwargs["params"])}
             auth = transport_kwargs.get("auth")
             session = transport_kwargs.get("session")
             # A session sends its own credentials with every request.

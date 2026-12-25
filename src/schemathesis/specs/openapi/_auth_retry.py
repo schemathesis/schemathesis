@@ -6,6 +6,7 @@ from base64 import b64encode
 from collections.abc import MutableMapping
 from http.cookies import CookieError, SimpleCookie
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote_plus
 
 from schemathesis.core.parameters import ParameterLocation
 
@@ -73,6 +74,12 @@ def remove_auth_from_container(
                 container.pop(parameter.name, None)
 
 
+def remove_auth_from_query_string(query: str, security_parameters: list[SecurityParameter]) -> str:
+    """Strip auth parameters from a query string, leaving the rest as written."""
+    names = {parameter.name for parameter in security_parameters if parameter.location == ParameterLocation.QUERY}
+    return "&".join(part for part in query.lstrip("?").split("&") if unquote_plus(part.partition("=")[0]) not in names)
+
+
 def parse_cookie_header(value: str) -> SimpleCookie | None:
     """Cookies in a `Cookie` header value, or `None` if the header is unparsable."""
     parsed: SimpleCookie = SimpleCookie()
@@ -130,6 +137,8 @@ def build_retry_transport_kwargs(
                 container = container.copy()
                 remove_auth_from_container(container, security_parameters, location=location)
                 kwargs[container_name] = container
+            elif container_name == "params" and isinstance(container, str):
+                kwargs[container_name] = remove_auth_from_query_string(container, security_parameters)
     # A configured `Cookie` header would otherwise re-add the auth cookie to every retried request.
     headers = kwargs.get("headers")
     if isinstance(headers, dict):

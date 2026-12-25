@@ -5,7 +5,7 @@ import re
 from collections.abc import Iterable, Mapping
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import parse_qs, quote, urlsplit, urlunsplit
 
 from schemathesis.config import SanitizationConfig
 from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER, media_types
@@ -52,6 +52,13 @@ def normalize_params(params: QueryParameters | None) -> Mapping[str, Any] | str 
     for name, value in params:
         normalized.setdefault(name, []).extend(value if isinstance(value, (list, tuple)) else [value])
     return normalized
+
+
+def params_by_name(params: Mapping[str, Any] | str | None) -> Mapping[str, Any]:
+    """Query parameters by their decoded names."""
+    if isinstance(params, str):
+        return parse_qs(params.lstrip("?"), keep_blank_values=True)
+    return params or {}
 
 
 def replaces_body(kwargs: Mapping[str, Any]) -> bool:

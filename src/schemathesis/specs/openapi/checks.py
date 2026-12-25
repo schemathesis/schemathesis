@@ -98,7 +98,7 @@ from schemathesis.specs.openapi.utils import (
     wire_items_are_valid,
     with_declared_header_names,
 )
-from schemathesis.transport.prepare import prepare_path, replaces_body
+from schemathesis.transport.prepare import params_by_name, prepare_path, replaces_body
 from schemathesis.transport.serialization import contains_binary
 
 if TYPE_CHECKING:
@@ -2613,11 +2613,11 @@ def _contains_auth(
         elif has_cookie(parameter):
             is_explicit = is_explicit_cookie(name)
         elif has_query(parameter):
-            transport_params = internals.transport_kwargs.get("params") if internals.transport_kwargs else None
+            transport_params = params_by_name((internals.transport_kwargs or {}).get("params"))
             is_explicit = bool(
                 (internals.override and name in internals.override.query)
                 or (response._override and name in response._override.query)
-                or (isinstance(transport_params, dict) and name in transport_params)
+                or name in transport_params
             )
         else:
             continue

@@ -362,17 +362,22 @@ def test_remove_auth_strips_cookie_from_headers(ctx, case_factory, cookie_header
 
 
 @pytest.mark.parametrize(
-    ("headers", "expected"),
+    ("location", "kwargs", "expected"),
     [
-        ({"Cookie": "sid=abc"}, {}),
-        ({"Cookie": "sid=abc; theme=dark", "X-Trace": "1"}, {"Cookie": "theme=dark", "X-Trace": "1"}),
-        ({"cookie": "sid=abc; theme=dark"}, {"cookie": "theme=dark"}),
-        ({"Cookie": "sid=a; $=b"}, {}),
+        ("cookie", {"headers": {"Cookie": "sid=abc"}}, {"headers": {}}),
+        (
+            "cookie",
+            {"headers": {"Cookie": "sid=abc; theme=dark", "X-Trace": "1"}},
+            {"headers": {"Cookie": "theme=dark", "X-Trace": "1"}},
+        ),
+        ("cookie", {"headers": {"cookie": "sid=abc; theme=dark"}}, {"headers": {"cookie": "theme=dark"}}),
+        ("cookie", {"headers": {"Cookie": "sid=a; $=b"}}, {"headers": {}}),
+        ("query", {"params": "?a=%20&sid=1&flag&s%69d=2&sid"}, {"params": "a=%20&flag"}),
     ],
-    ids=["only-param", "mixed", "lowercase", "unparsable"],
+    ids=["only-param", "mixed", "lowercase", "unparsable", "query-string"],
 )
-def test_retry_transport_kwargs_strip_auth_cookie_from_headers(headers, expected):
-    assert build_retry_transport_kwargs({"headers": headers}, [api_key("sid", "cookie")]) == {"headers": expected}
+def test_retry_transport_kwargs_strip_credentials_from_text(location, kwargs, expected):
+    assert build_retry_transport_kwargs(kwargs, [api_key("sid", location)]) == expected
 
 
 @pytest.mark.parametrize("ignores_auth", [True, False])
@@ -1170,11 +1175,19 @@ def _validate_call(case, **arguments):
     case.validate_response(response, checks=[ignored_auth])
 
 
+def _validate_call_with_its_arguments(case, **arguments):
+    case.validate_response(case.call(**arguments), checks=[ignored_auth], transport_kwargs=arguments)
+
+
 def _call_and_validate(case, **arguments):
     assert case.call_and_validate(checks=[ignored_auth], **arguments).status_code == 200
 
 
-@pytest.mark.parametrize("send", [_validate_call, _call_and_validate], ids=["call", "call-and-validate"])
+@pytest.mark.parametrize(
+    "send",
+    [_validate_call, _validate_call_with_its_arguments, _call_and_validate],
+    ids=["call", "call-transport-kwargs", "call-and-validate"],
+)
 @pytest.mark.parametrize(
     ("location", "arguments"),
     [
@@ -1182,8 +1195,10 @@ def _call_and_validate(case, **arguments):
         ("header", {"headers": {"X-Key": "valid"}}),
         ("query", {"params": {"X-Key": "valid"}}),
         ("query", {"params": [("X-Key", "valid")]}),
+        ("query", {"params": "X-Key=valid"}),
+        ("query", {"params": b"?X%2DKey=valid"}),
     ],
-    ids=["cookies", "headers", "params", "params-pairs"],
+    ids=["cookies", "headers", "params", "params-pairs", "params-string", "params-encoded-bytes"],
 )
 def test_credentials_passed_to_wsgi_call(ctx, location, arguments, send):
     app = ctx.openapi.make_flask_app(
