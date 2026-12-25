@@ -144,6 +144,7 @@
 - `st replay` not reaching the server after runs with `--origin` or the `origin` setting.
 - Ctrl-C sometimes ignored while `st run` or `st fuzz` prepares to send requests.
 - `key values mismatch` errors when `request-cert` overrides a certificate configured with a separate key.
+- Configured credentials replacing invalid `Authorization` or differently spelled API key headers in negative tests.
 - Sporadic runtime error on 401 responses when using `cache_by_key` auth with multiple workers.
 - Credentials of two WFC users in one request repeated after a `401` response.
 - `st replay` marking GraphQL failures as fixed when a 200 response reports rejected credentials.

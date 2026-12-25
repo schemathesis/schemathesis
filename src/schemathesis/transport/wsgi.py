@@ -14,7 +14,7 @@ from schemathesis.core.app_output import inside_application
 from schemathesis.core.rate_limit import ratelimit
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import to_wire_text
-from schemathesis.core.transport import Response, read_event_stream
+from schemathesis.core.transport import Response, has_header, read_event_stream
 from schemathesis.generation.case import Case
 from schemathesis.generation.overrides import Override
 from schemathesis.python import wsgi
@@ -175,9 +175,11 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         data.update({key: value for key, value in kwargs.items() if key not in data})
 
         excluded_headers = get_exclude_headers(case)
-        for name in excluded_headers:
-            data["headers"].pop(name, None)
-        if "Authorization" not in excluded_headers:
+        data["headers"] = {
+            name: value for name, value in data["headers"].items() if not has_header(excluded_headers, name)
+        }
+        is_authorization_excluded = has_header(excluded_headers, "Authorization")
+        if not is_authorization_excluded:
             data["headers"].update(_auth_headers(case, auth, data))
 
         client = session or wsgi.get_client(application)
@@ -260,8 +262,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             verify=False,
             stream_cut_short=stream_cut_short,
             _override=Override.from_send_kwargs({"headers": headers, "params": params, "cookies": passed_cookies}),
-            _explicit_auth=kwargs.get("auth") is not None
-            or (auth is not None and "Authorization" not in excluded_headers),
+            _explicit_auth=kwargs.get("auth") is not None or (auth is not None and not is_authorization_excluded),
             app_exception=captured.exception,
         )
 

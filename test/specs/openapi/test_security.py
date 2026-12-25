@@ -11,7 +11,9 @@ from schemathesis.core.jsonschema.resolver import make_root_resolver
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.examples import generate_many
+from schemathesis.generation.meta import negated_parameters
 from schemathesis.specs.openapi.adapter.security import extract_security_definitions_v3
+from test.specs.openapi.coverage.helpers import collect_cases
 from test.utils import run_given
 
 
@@ -402,6 +404,94 @@ def test_configured_auth_skipped_when_negated_alongside_body(ctx, auth):
     ]
     assert negated_with_body
     assert "Basic dXNlcjpzZWNyZXQ=" not in [case.headers.get("Authorization") for case in negated_with_body]
+
+
+API_KEY_SCHEME = {"type": "apiKey", "in": "header", "name": "X-API-Key"}
+BASIC_SCHEME = {"type": "http", "scheme": "basic"}
+
+
+@pytest.mark.parametrize(
+    ("parameter", "scheme", "auth", "configured"),
+    [
+        ("x-api-key", API_KEY_SCHEME, {"openapi": {"login": {"api_key": "configured"}}}, "configured"),
+        (
+            "authorization",
+            BASIC_SCHEME,
+            {"openapi": {"login": {"username": "user", "password": "secret"}}},
+            "Basic dXNlcjpzZWNyZXQ=",
+        ),
+        (
+            "authorization",
+            BASIC_SCHEME,
+            {"basic": {"username": "user", "password": "secret"}},
+            "Basic dXNlcjpzZWNyZXQ=",
+        ),
+    ],
+    ids=["api-key", "http-basic", "generic-basic"],
+)
+def test_configured_auth_skipped_when_negated_header_is_declared_in_another_case(
+    ctx, parameter, scheme, auth, configured
+):
+    operation = ctx.openapi.load_operation(
+        "GET /test",
+        {
+            "security": [{"login": []}],
+            "parameters": [ctx.openapi.parameter("header", parameter, {"type": "string", "minLength": 5})],
+        },
+        components={"securitySchemes": {"login": scheme}},
+    )
+    operation.schema.config.auth = AuthConfig.from_dict(auth)
+    fuzzing = generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 10)
+    coverage = [
+        case
+        for case in collect_cases(operation, GenerationMode.NEGATIVE)
+        if (parameter, ParameterLocation.HEADER) in negated_parameters(case.meta)
+    ]
+    assert fuzzing
+    assert coverage
+    assert configured not in [case.headers.get(parameter) for case in [*fuzzing, *coverage]]
+
+
+@pytest.mark.parametrize(
+    "scheme",
+    [
+        {"type": "oauth2", "flows": {"clientCredentials": {"tokenUrl": "https://example.com/token", "scopes": {}}}},
+        {"type": "openIdConnect", "openIdConnectUrl": "https://example.com/.well-known/openid-configuration"},
+    ],
+    ids=["oauth2", "openid-connect"],
+)
+def test_configured_token_skipped_when_declared_authorization_header_is_negated(ctx, scheme):
+    operation = ctx.openapi.load_operation(
+        "GET /test",
+        {
+            "security": [{"login": []}],
+            "parameters": [ctx.openapi.parameter("header", "Authorization", {"type": "string", "minLength": 5})],
+        },
+        components={"securitySchemes": {"login": scheme}},
+    )
+    operation.schema.config.auth = AuthConfig.from_dict({"openapi": {"login": {"bearer": "configured"}}})
+    cases = generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 10)
+    assert cases
+    assert "Bearer configured" not in [case.headers.get("Authorization") for case in cases]
+
+
+def test_configured_auth_sent_beside_negated_query_parameter_named_in_another_case(ctx):
+    operation = ctx.openapi.load_operation(
+        "GET /test",
+        {
+            "security": [{"login": []}],
+            "parameters": [ctx.openapi.parameter("query", "api_key", {"type": "integer"})],
+        },
+        components={"securitySchemes": {"login": {"type": "apiKey", "in": "query", "name": "API_KEY"}}},
+    )
+    operation.schema.config.auth = AuthConfig.from_dict({"openapi": {"login": {"api_key": "configured"}}})
+    negated = [
+        case
+        for case in collect_cases(operation, GenerationMode.NEGATIVE)
+        if ("api_key", ParameterLocation.QUERY) in negated_parameters(case.meta)
+    ]
+    assert negated
+    assert {case.query["API_KEY"] for case in negated} == {"configured"}
 
 
 SECURITY_REQUIRED_CASES = [

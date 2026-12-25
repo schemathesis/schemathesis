@@ -254,6 +254,34 @@ def test_negative_data_rejection_with_valid_header_kept_in_session(ctx, app_runn
     assert any(sent_with_token)
 
 
+@TRANSPORTS
+@pytest.mark.parametrize(
+    ("declared", "headers", "auth"),
+    [("x-api-key", {"X-API-Key": "valid"}, None), ("authorization", {}, ("user", "secret"))],
+    ids=["session-header", "session-auth"],
+)
+def test_session_does_not_send_left_out_header_declared_in_another_case(
+    ctx, app_runner, transport, declared, headers, auth
+):
+    app = ctx.openapi.make_flask_app({"/me": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    sent = []
+
+    @app.route("/me")
+    def me():
+        sent.append(request.headers.get(declared))
+        return jsonify({})
+
+    session = requests.Session()
+    session.headers.update(headers)
+    session.auth = auth
+    meta = _build_meta(_missing_in_coverage(ParameterLocation.HEADER, declared), location=ParameterLocation.HEADER)
+    case = _load(app, app_runner, transport)["/me"]["GET"].Case(_meta=meta)
+
+    case.call(session=session)
+
+    assert sent == [None]
+
+
 def _invalid_value(*path):
     return _mutation(path=path, operator=OperatorKind.CHANGE_TYPE, keywords=("type",), parameter=path[-1])
 
