@@ -105,6 +105,7 @@ class _Lifespan:
         "send_stream",
         "task",
         "error",
+        "error_traceback",
         "startup_finished",
         "state",
         "asked_for_message",
@@ -120,6 +121,8 @@ class _Lifespan:
         self.send_stream: StapledObjectStream = StapledObjectStream(*anyio.create_memory_object_stream(math.inf))
         self.task: Future[None] | None = None
         self.error: BaseException | None = None
+        # Every caller raises the same `error`; without resetting to this, each adds its frames to those of the others.
+        self.error_traceback: types.TracebackType | None = None
         # Set once startup succeeded or failed; callers arriving during startup wait for it.
         self.startup_finished = threading.Event()
         # Filled in by the application during startup; each request gets a shallow copy.
@@ -216,14 +219,14 @@ def _start_lifespan(app: ASGIApp) -> None:
     if started is not None:
         started.startup_finished.wait()
         if started.error is not None:
-            raise started.error
+            raise started.error.with_traceback(started.error_traceback)
         return
 
     with startup_lock:
         started = _LIFESPANS.get(key)
         if started is not None:
             if started.error is not None:
-                raise started.error
+                raise started.error.with_traceback(started.error_traceback)
             return
         lifespan = _Lifespan(app, portal)
         # Registered first: callers share a startup failure instead of retrying it, and exit stops a half-started app.
@@ -232,6 +235,7 @@ def _start_lifespan(app: ASGIApp) -> None:
             lifespan.start()
         except Exception as exc:
             lifespan.error = exc
+            lifespan.error_traceback = exc.__traceback__
             raise
         except BaseException as exc:
             # Only the caller was interrupted, e.g. by Ctrl-C. A ready application stays registered and is shut down as
