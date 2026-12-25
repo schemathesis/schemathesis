@@ -142,9 +142,7 @@ class OpenAPIAnalysis:
         )
 
     def inject_links(self) -> int:
-        """Inject inferred links and return their count; 0 when links were already injected."""
-        if self._links_injected:
-            return 0
+        """Inject inferred links and return their count."""
         injected = dependencies.inject_links(self.schema)
         self._links_injected = True
         return injected

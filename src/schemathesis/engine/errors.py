@@ -532,11 +532,12 @@ def is_unrecoverable_network_error(exc: Exception) -> bool:
 
     if isinstance(exc, (requests.Timeout, requests.exceptions.ChunkedEncodingError)):
         return True
-    if isinstance(exc.__context__, ProtocolError):
-        if len(exc.__context__.args) == 2 and isinstance(exc.__context__.args[1], RemoteDisconnected):
-            return True
-        if len(exc.__context__.args) == 1 and exc.__context__.args[0] == "Response ended prematurely":
-            return True
+    if (
+        isinstance(exc.__context__, ProtocolError)
+        and len(exc.__context__.args) == 2
+        and isinstance(exc.__context__.args[1], RemoteDisconnected)
+    ):
+        return True
 
     return has_connection_reset(exc)
 

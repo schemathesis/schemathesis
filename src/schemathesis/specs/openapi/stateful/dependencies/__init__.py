@@ -606,9 +606,7 @@ def _resolve_link_name_collision(
 
 
 def _is_subset_link(inferred: NormalizedLink, existing: NormalizedLink) -> bool:
-    if inferred.path != existing.path or inferred.method != existing.method:
-        return False
-
+    """Whether `existing`, a link to the same operation, sets everything `inferred` does."""
     if not inferred.parameters.issubset(existing.parameters):
         return False
 

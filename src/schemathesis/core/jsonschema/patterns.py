@@ -9,7 +9,7 @@ import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any, NamedTuple, TypeAlias, TypeGuard
+from typing import Any, NamedTuple, TypeAlias
 
 from schemathesis.core.errors import InternalError
 from schemathesis.core.jsonschema import pattern_matcher
@@ -157,34 +157,13 @@ def _serialize_intervals(intervals: list[_Interval]) -> str:
 
 def _negated_class(raw: str) -> str:
     """Raw class contents accepting every codepoint `raw` rejects."""
-    intervals = _class_intervals(f"[{raw}]")
-    # Every class this is called with is written as literals and ranges, so it reads back as one set.
-    assert intervals is not None, raw
-    return _serialize_intervals(_negated_intervals(intervals))
-
-
-def _class_intervals(cls: str) -> list[_Interval] | None:
-    """The codepoints a flat `[...]` accepts, or `None` when it contains something beyond literals and ranges."""
-    parsed = _parse_regex(cls)
-    if parsed is None or len(parsed) != 1:
-        return None
-    op, value = parsed[0]
-    # A one-member class is optimized down to the member itself.
-    if op == LITERAL:
-        return [(value, value)]
-    if op != sre.IN:
-        return None
-    items = list(value)
-    negated = bool(items) and items[0][0] == sre.NEGATE
-    intervals: list[_Interval] = []
-    for item_op, item_value in items[1:] if negated else items:
-        if item_op == LITERAL:
-            intervals.append((item_value, item_value))
-        elif item_op == sre.RANGE:
-            intervals.append(item_value)
-        else:
-            return None
-    return _negated_intervals(intervals) if negated else _merged(intervals)
+    parsed = _parse_regex(f"[{raw}]")
+    assert parsed is not None, raw
+    # Every class this is called with is written as several literals and ranges, so it reads back as one set of them.
+    ((_, members),) = parsed
+    return _serialize_intervals(
+        _negated_intervals([(value, value) if op == LITERAL else value for op, value in members])
+    )
 
 
 def _serialize_range(low: int, high: int) -> str:
@@ -402,9 +381,7 @@ def enforced_pattern(pattern: object) -> str | None:
     return current
 
 
-def is_valid_python_regex(pattern: object) -> TypeGuard[str]:
-    if not isinstance(pattern, str):
-        return False
+def is_valid_python_regex(pattern: str) -> bool:
     # Python's `re` reads a nested `[:alnum:]` as literal characters; report it invalid so callers translate it first.
     if _POSIX_CLASS_RE.search(pattern):
         return False
@@ -592,8 +569,6 @@ def pattern_requires_char_outside(pattern: str, allowed: str) -> bool:
 
 def _char_class_excludes_all(items: list[_Node], allowed_codes: frozenset[int]) -> bool:
     """True if the class `[...]` matches no char in `allowed_codes`."""
-    if not items:
-        return False
     # Negated classes (`[^...]`) match almost anything, including allowed chars.
     if items[0][0] == sre.NEGATE:
         return False
@@ -806,8 +781,6 @@ def _serialize_subpattern(value: _SubpatternValue) -> str:
     flags = _serialize_flags(add_flags, del_flags)
     if group_id is None or group_id == 0:
         return f"(?{flags}:{inner})" if flags else f"(?:{inner})"
-    if flags:
-        return f"(?{flags}:({inner}))"
     return f"({inner})"
 
 

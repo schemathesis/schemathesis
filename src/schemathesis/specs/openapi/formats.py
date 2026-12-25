@@ -411,7 +411,7 @@ _URI_LENGTHS = (len(_URI_SCHEME) + _MIN_DOMAIN_LENGTH, MAX_STRING_LENGTH)
 
 
 def _domain_label_lengths(total: int) -> list[int]:
-    """Label lengths that render as a `total`-character domain, each inside the label cap."""
+    """Label lengths that render as a `total`-character domain with a dot, each inside the label cap."""
     lengths = []
     remaining = total
     while remaining > _MAX_DOMAIN_LABEL_LENGTH:
@@ -420,7 +420,7 @@ def _domain_label_lengths(total: int) -> list[int]:
         remaining -= lengths[-1] + 1
     lengths.append(remaining)
     # A dotless domain is well-formed, yet the stricter checkers real services run reject it.
-    if len(lengths) == 1 and lengths[0] >= 3:
+    if len(lengths) == 1:
         lengths = [lengths[0] - 2, 1]
     return lengths
 
@@ -430,8 +430,6 @@ def _domain_of_length(total: int) -> st.SearchStrategy[str]:
 
     lengths = _domain_label_lengths(total)
     head = st.text(alphabet=_LABEL_CHARACTERS, min_size=lengths[0], max_size=lengths[0])
-    if len(lengths) == 1:
-        return head
     # Only the first label is drawn: a long domain would outgrow the generation buffer, and only its length matters.
     filler = ".".join("a" * length for length in lengths[1:])
     return head.map(lambda label: f"{label}.{filler}")

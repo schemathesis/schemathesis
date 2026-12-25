@@ -163,8 +163,7 @@ def _build_location_schema(
 ) -> dict[str, Any] | None:
     """Return the merged parameter-set schema for the given location, or None when empty."""
     container = operation.get_parameter_set(location)
-    if not isinstance(container, OpenApiParameterSet):
-        return None
+    assert isinstance(container, OpenApiParameterSet)
     schema = container.schema
     if not schema.get("properties"):
         return None

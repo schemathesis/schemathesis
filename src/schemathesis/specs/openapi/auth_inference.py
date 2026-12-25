@@ -35,15 +35,6 @@ def _intersect_configured_schemes(schema: OpenApiSchema) -> list[str]:
     return [name for name in configured if name in declared]
 
 
-def _already_inferred(store: ErrorFeedbackStore, operation_label: str) -> bool:
-    """Whether the operation already has a `REQUIRES_AUTHENTICATION` observation."""
-    observations = store.observations(
-        operation_label=operation_label,
-        location=ParameterLocation.PATH,
-    )
-    return any(observation.kind is ObservationKind.REQUIRES_AUTHENTICATION for observation in observations)
-
-
 def _is_auth_success(operation: APIOperation, retry_status: int) -> bool:
     """A retry confirms inference iff it slips past the auth gate without crashing the server."""
     if is_success_status(retry_status):
@@ -105,9 +96,8 @@ def record_auth_inference(
     operation = case.operation
     if not isinstance(operation.schema, OpenApiSchema):
         return
+    # Inferred security counts too.
     if declares_security(operation):
-        return
-    if _already_inferred(store, operation.label):
         return
 
     candidate_schemes = _intersect_configured_schemes(operation.schema)

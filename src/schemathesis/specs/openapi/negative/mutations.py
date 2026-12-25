@@ -251,11 +251,9 @@ def _disjoint_descriptor_pool(
         return longer[: len(shorter)] == shorter
 
     def shares_oneof_sibling(a: tuple[WalkStep, ...], b: tuple[WalkStep, ...]) -> bool:
-        for step_a, step_b in zip(a, b, strict=False):
-            if step_a == step_b:
-                continue
-            return step_a.keyword in ("oneOf", "anyOf") and step_a.keyword == step_b.keyword
-        return False
+        # Neither walk is a prefix of the other, so they differ at some step.
+        step_a, step_b = next(steps for steps in zip(a, b, strict=False) if steps[0] != steps[1])
+        return step_a.keyword in ("oneOf", "anyOf") and step_a.keyword == step_b.keyword
 
     def keep(candidate: MutationTargetDescriptor) -> bool:
         for picked in chosen:
@@ -469,11 +467,8 @@ class MutationContext:
             secondary = _materialize_one(new_schema, secondary_descriptor, bundle_map, owned)
             if secondary is None:
                 continue
-            secondary_operators = self._applicable_operators(secondary)
-            if not secondary_operators:
-                continue
             chosen_descriptors.append(secondary_descriptor)
-            chosen.append((secondary, secondary_operators))
+            chosen.append((secondary, self._applicable_operators(secondary)))
 
         mutations: list[Mutation] = []
         for descriptor, (target, applicable) in zip(chosen_descriptors, chosen, strict=True):
@@ -549,9 +544,7 @@ class MutationContext:
             return [negate_constraints, change_type, remove_required_property]
         if self.location.is_in_header or self.location == ParameterLocation.QUERY:
             return [negate_constraints] if is_root else [negate_constraints, change_type]
-        if self.location == ParameterLocation.PATH:
-            return [] if is_root else [negate_constraints, change_type]
-        return []
+        return [] if is_root else [negate_constraints, change_type]
 
 
 def remove_required_property(ctx: MutationContext, draw: Draw, schema: Schema) -> Mutation | None:
