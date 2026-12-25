@@ -4,11 +4,13 @@ import subprocess
 import sys
 
 import pytest
+from fastapi import FastAPI
+from fastapi.responses import PlainTextResponse, RedirectResponse
 from flask import Flask, Response, request
 
 import schemathesis
 import schemathesis.soap
-from schemathesis.core.errors import OperationNotFound
+from schemathesis.core.errors import IncorrectUsage, OperationNotFound
 from schemathesis.core.result import Err, Ok
 from schemathesis.errors import LoaderError
 from test.apps.catalog.soap import orders
@@ -221,6 +223,219 @@ def service_documents(app_runner):
     return serve
 
 
+def load_for_any_host(url, **kwargs):
+    # The addresses in these documents are not on the host that serves them.
+    schema = schemathesis.soap.from_url(url, **kwargs)
+    schema.config.update(base_url=ADDRESS)
+    return schema
+
+
+def test_from_url(service_documents):
+    documents = {}
+    base_url, _ = service_documents(documents)
+    documents["/service?wsdl"] = orders.orders_wsdl(f"{base_url}/soap")
+    schema = schemathesis.soap.from_url(f"{base_url}/service?wsdl")
+    assert labels(schema) == ORDERS_LABELS
+    assert schema.get_base_url() == base_url
+    assert schema["Orders"]["GetOrder"].path == "/soap"
+
+
+def test_wsdl_is_requested_by_the_given_url(app_runner):
+    app = Flask("wsdl")
+    queries = []
+
+    @app.route("/my service")
+    def wsdl():
+        queries.append(request.query_string)
+        if len(queries) == 1:
+            return Response(status=503)
+        return Response(orders.orders_wsdl(f"{request.host_url}soap"), content_type="text/xml")
+
+    port = app_runner.run_flask_app(app)
+    schema = schemathesis.soap.from_url(
+        f"http://127.0.0.1:{port}/my service?wsdl&tenant=north+west", wait_for_schema=10
+    )
+    assert labels(schema) == ORDERS_LABELS
+    assert queries == [b"wsdl&tenant=north+west"] * 2
+
+
+@pytest.mark.parametrize("path", ["/service?wsdl", "/my service?wsdl"], ids=["plain", "with-space"])
+def test_unavailable_wsdl(service_documents, path):
+    base_url, _ = service_documents({})
+    with pytest.raises(LoaderError, match="404"):
+        schemathesis.soap.from_url(f"{base_url}{path}")
+
+
+def test_from_url_does_not_read_local_files(tmp_path):
+    path = tmp_path / "orders.wsdl"
+    path.write_text(orders.orders_wsdl(ADDRESS))
+    with pytest.raises(LoaderError):
+        schemathesis.soap.from_url(path.as_uri())
+
+
+# Serve text by path, or redirect to another path.
+def wsgi_application(documents):
+    app = Flask("service")
+
+    @app.route("/<path:path>")
+    def document(path):
+        content = documents[f"/{path}"]
+        if content.startswith("<"):
+            return Response(content, content_type="text/xml")
+        return Response(status=302, headers={"Location": content})
+
+    return app
+
+
+def asgi_application(documents):
+    app = FastAPI()
+
+    @app.get("/{path:path}", response_class=PlainTextResponse)
+    def document(path: str):
+        content = documents[f"/{path}"]
+        return content if content.startswith("<") else RedirectResponse(content)
+
+    return app
+
+
+IN_PROCESS = pytest.mark.parametrize(
+    ("load", "application"),
+    [(schemathesis.soap.from_wsgi, wsgi_application), (schemathesis.soap.from_asgi, asgi_application)],
+    ids=["wsgi", "asgi"],
+)
+
+
+@IN_PROCESS
+def test_from_an_application(load, application):
+    app = application(
+        {
+            "/service": "/v2/service?wsdl",
+            "/v2/service": IMPORTING_WSDL.format(location="types.xsd", address=ADDRESS),
+            "/v2/types.xsd": REMOTE_TYPES,
+        }
+    )
+    config = schemathesis.Config.from_dict({"output": {"sanitization": {"enabled": False}}})
+    for path in ("/service?wsdl", "service?wsdl"):
+        schema = load(path, app, config=config)
+        assert not schema.config.output.sanitization.enabled
+        assert labels(schema) == ["Remote.Ping"]
+        assert (schema.app, schema.get_base_url()) == (app, "")
+
+
+@IN_PROCESS
+def test_application_with_a_schema_on_another_host(service_documents, load, application):
+    base_url, requests = service_documents({"/types.xsd": REMOTE_TYPES})
+    wsdl = IMPORTING_WSDL.format(location=f"{base_url}/types.xsd", address=ADDRESS)
+    schema = load("/service?wsdl", application({"/service": wsdl}), headers={"X-Token": "secret"})
+    assert labels(schema) == ["Remote.Ping"]
+    ((_, headers),) = requests
+    assert "X-Token" not in headers
+
+
+CREDENTIALS = pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"headers": {"X-Token": "secret"}},
+        {"auth": ("user", "secret")},
+        {"cookies": {"session": "secret"}},
+        {"params": {"api_key": "secret"}},
+    ],
+    ids=["headers", "auth", "cookies", "params"],
+)
+
+
+@CREDENTIALS
+@pytest.mark.parametrize("is_redirect", [True, False], ids=["redirect", "import"])
+def test_credentials_are_not_sent_to_another_host(service_documents, kwargs, is_redirect):
+    other_url, requests = service_documents({"/service": orders.calculator_wsdl(ADDRESS), "/types.xsd": REMOTE_TYPES})
+    if is_redirect:
+        path, document = "/service", f"{other_url}/service"
+    else:
+        path, document = "/types.xsd", IMPORTING_WSDL.format(location=f"{other_url}/types.xsd", address=ADDRESS)
+    base_url, _ = service_documents(dict.fromkeys(("/service?wsdl", "/service?wsdl&api_key=secret"), document))
+    assert len(labels(load_for_any_host(f"{base_url}/service?wsdl", **kwargs))) == 1
+    ((url, headers),) = requests
+    assert url == path
+    assert {"X-Token", "Authorization", "Cookie"}.isdisjoint(dict(headers))
+
+
+@pytest.mark.parametrize(
+    "host", ["localhost", "LocalHost", "other@localhost"], ids=["same", "letter-case", "user-name"]
+)
+def test_credentials_are_sent_to_the_host_of_the_wsdl(service_documents, host):
+    documents = {"/types.xsd": REMOTE_TYPES}
+    base_url, requests = service_documents(documents)
+    port = base_url.rpartition(":")[2]
+    documents["/service?wsdl"] = IMPORTING_WSDL.format(location=f"http://{host}:{port}/types.xsd", address=ADDRESS)
+    schema = load_for_any_host(f"http://localhost:{port}/service?wsdl", headers={"X-Token": "secret"})
+    assert labels(schema) == ["Remote.Ping"]
+    assert [headers.get("X-Token") for _, headers in requests] == ["secret"] * 2
+
+
+def test_configured_headers_are_sent_for_the_wsdl(service_documents):
+    base_url, requests = service_documents({"/service": orders.calculator_wsdl(ADDRESS)})
+    config = schemathesis.Config.from_dict({"headers": {"X-Token": "secret"}})
+    assert labels(load_for_any_host(f"{base_url}/service", config=config)) == ["Calculator.Add"]
+    assert [headers.get("X-Token") for _, headers in requests] == ["secret"]
+
+
+def test_user_name_and_password_of_the_wsdl_url_are_sent_for_its_schemas(service_documents):
+    documents = {"/types.xsd": REMOTE_TYPES}
+    base_url, requests = service_documents(documents)
+    documents["/service?wsdl"] = IMPORTING_WSDL.format(location=f"{base_url}/types.xsd", address=ADDRESS)
+    url = base_url.replace("://", "://user:secret@")
+    assert labels(load_for_any_host(f"{url}/service?wsdl")) == ["Remote.Ping"]
+    assert len({headers["Authorization"] for _, headers in requests}) == 1
+
+
+def test_password_of_the_wsdl_url_is_not_in_error_messages(service_documents):
+    base_url, _ = service_documents({"/service": IMPORTING_WSDL.format(location="missing.xsd", address=ADDRESS)})
+    url = base_url.replace("://", "://user:secret@")
+    schema = load_for_any_host(f"{url}/service")
+    (result,) = schema.get_all_operations()
+    assert f"{base_url}/missing.xsd" in result.err().message
+    with pytest.raises(LoaderError) as exc:
+        schemathesis.soap.from_url(f"{url}/other")
+    assert "secret" not in f"{result.err().message} {schema.location} {exc.value.url}"
+
+
+@pytest.mark.parametrize(
+    ("location", "expected"),
+    [
+        ("types.xsd", "/ws/types.xsd"),
+        ("/schemas/types.xsd", "/schemas/types.xsd"),
+        ("?xsd=1", "/ws/service?xsd=1"),
+        ("types?name=a+b&amp;path=%2Fx", "/ws/types?name=a+b&path=%2Fx"),
+    ],
+    ids=["relative", "absolute-path", "query", "escapes"],
+)
+def test_schema_locations_are_relative_to_the_wsdl(service_documents, location, expected):
+    documents = {
+        "/ws/service?wsdl": IMPORTING_WSDL.format(location=location, address=ADDRESS),
+        expected: INCLUDING_SCHEMA.format(location="?part=2"),
+        f"{expected.partition('?')[0]}?part=2": REMOTE_TYPES,
+    }
+    base_url, requests = service_documents(documents)
+    assert labels(load_for_any_host(f"{base_url}/ws/service?wsdl")) == ["Remote.Ping"]
+    assert [url for url, _ in requests] == list(documents)
+
+
+def test_wsdl_that_redirects_endlessly(service_documents):
+    base_url, _ = service_documents({"/service?wsdl": "/service?wsdl"})
+    with pytest.raises(LoaderError, match="redirects"):
+        schemathesis.soap.from_url(f"{base_url}/service?wsdl")
+
+
+def test_files_named_by_a_downloaded_wsdl_are_not_read(tmp_path, service_documents):
+    types = tmp_path / "types.xsd"
+    types.write_text(REMOTE_TYPES)
+    base_url, _ = service_documents({"/service": IMPORTING_WSDL.format(location=types.as_uri(), address=ADDRESS)})
+    (result,) = load_for_any_host(f"{base_url}/service").get_all_operations()
+    message = result.err().message
+    assert "`Ping` is not declared in the loaded schemas; imported schemas could not be loaded" in message
+    assert types.as_uri() in message
+
+
 def test_locations_are_relative_to_the_redirect_target(tmp_path, service_documents):
     base_url, _ = service_documents(
         {
@@ -235,7 +450,8 @@ def test_locations_are_relative_to_the_redirect_target(tmp_path, service_documen
     )
     path = tmp_path / "main.wsdl"
     path.write_text(WSDL_IMPORTING_WSDL.format(location=f"{base_url}/service?wsdl"))
-    assert labels(schemathesis.soap.from_path(path)) == ["Remote.Ping"]
+    for schema in (load_for_any_host(f"{base_url}/service?wsdl"), schemathesis.soap.from_path(path)):
+        assert labels(schema) == ["Remote.Ping"]
 
 
 def test_imported_documents_are_requested_without_the_configured_credentials(service_documents):
@@ -366,6 +582,14 @@ def test_ambiguous_content_does_not_hide_other_schema_errors(tmp_path, declarati
     with pytest.raises(LoaderError) as exc:
         schemathesis.soap.from_path(path)
     assert message in "".join(exc.value.extras)
+
+
+def test_schemas_with_ambiguous_content_are_downloaded_once(service_documents):
+    documents = {"/service?wsdl": IMPORTING_WSDL.format(location="types.xsd", address=ADDRESS)}
+    documents["/types.xsd"] = TYPES_WITH_TWO_WILDCARDS
+    base_url, requests = service_documents(documents)
+    assert labels(load_for_any_host(f"{base_url}/service?wsdl")) == ["Remote.Ping"]
+    assert [url for url, _ in requests] == list(documents)
 
 
 # XLink has a well-known schema, so documents import it without saying where it is.
@@ -578,3 +802,45 @@ def test_missing_extra():
     code = "import sys; sys.modules['xmlschema'] = None; import schemathesis.soap; schemathesis.soap.from_file('')"
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert "pip install 'schemathesis[soap]'" in result.stderr
+
+
+def test_address_that_spells_the_same_host_differently():
+    schema = schemathesis.soap.from_file(orders.orders_wsdl("http://LocalHost:80/soap"))
+    schema.location = "http://localhost/service?wsdl"
+    assert schema.get_base_url() == "http://localhost"
+
+
+@pytest.mark.parametrize(
+    ("address", "location"),
+    [
+        ("https://localhost/soap", "http://localhost/service?wsdl"),
+        ("http://localhost/soap", "https://localhost/service?wsdl"),
+        ("https://localhost/soap", "https://localhost/service?wsdl"),
+    ],
+    ids=["https-address", "https-wsdl", "both"],
+)
+def test_https_is_kept(address, location):
+    schema = schemathesis.soap.from_file(orders.orders_wsdl(address))
+    schema.location = location
+    assert schema.get_base_url() == "https://localhost"
+
+
+@pytest.mark.parametrize(
+    ("document", "message"),
+    [
+        (orders.orders_wsdl("http://production.example/soap"), "Pass `--url http://production.example/soap`"),
+        (
+            orders.two_port_calculator_wsdl("http://production.example/first", "http://production.example/second"),
+            "Pass `--origin http://production.example`",
+        ),
+        (orders.calculator_wsdl("http://HOST:PORT/soap"), "Pass the address of the service with `--url`"),
+    ],
+    ids=["one-address", "several-addresses", "placeholder-port"],
+)
+def test_address_that_needs_an_explicit_target(service_documents, document, message):
+    base_url, _ = service_documents({"/service?wsdl": document})
+    schema = schemathesis.soap.from_url(f"{base_url}/service?wsdl")
+    with pytest.raises(IncorrectUsage, match=message):
+        schema.get_base_url()
+    schema.config.update(base_url=f"{base_url}/soap")
+    assert schema.get_base_url() == f"{base_url}/soap"

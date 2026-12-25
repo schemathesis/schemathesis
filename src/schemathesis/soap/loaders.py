@@ -3,23 +3,29 @@ from __future__ import annotations
 import importlib
 import io
 from collections.abc import Callable
+from functools import partial
 from os import PathLike
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
+from urllib.parse import urljoin
 
 from schemathesis.config import SchemathesisConfig
+from schemathesis.core.app_output import inside_application
 from schemathesis.core.errors import LoaderError, LoaderErrorKind
-from schemathesis.core.loaders import load_from_url
+from schemathesis.core.loaders import load_from_url, prepare_request_kwargs, raise_for_status, require_relative_url
 from schemathesis.hooks import load_with_hooks
+from schemathesis.python import django, wsgi
 
 if TYPE_CHECKING:
+    import requests
+
     from schemathesis.config import ProjectConfig
     from schemathesis.specs.soap.schemas import SoapSchema
     from schemathesis.specs.soap.wsdl import RemoteDocument
 
 EXTRA_HINT = "Loading WSDL documents requires the `soap` extra: `pip install 'schemathesis[soap]'`"
 # WSDLs often import schemas from public sites, which must not receive the credentials of the tested API.
-CONNECTION_SETTINGS = ("proxies", "verify")
+CONNECTION_SETTINGS = ("proxies", "timeout", "verify")
 
 
 def require_extra() -> None:
@@ -28,6 +34,43 @@ def require_extra() -> None:
         importlib.import_module("xmlschema")
     except ImportError as exc:
         raise ImportError(EXTRA_HINT) from exc
+
+
+def from_url(
+    url: str, *, config: SchemathesisConfig | None = None, wait_for_schema: float | None = None, **kwargs: Any
+) -> SoapSchema:
+    """Load a SOAP service from the URL of its WSDL.
+
+    Args:
+        url: Full URL to the WSDL document
+        config: Custom configuration. If `None`, uses auto-discovered config
+        wait_for_schema: Maximum time in seconds to wait for the document to be available
+        **kwargs: Additional parameters passed to `requests.get()` (headers, timeout, auth, etc.).
+
+    Example:
+        ```python
+        import schemathesis
+
+        schema = schemathesis.soap.from_url("http://localhost:8080/orders?wsdl")
+        ```
+
+    """
+    import requests
+
+    from schemathesis.transport.requests import request_schema
+
+    if config is None:
+        config = SchemathesisConfig.discover()
+    if wait_for_schema is None:
+        wait_for_schema = config.wait_for_schema
+    kwargs = {**config.projects.get_default().schema_request_kwargs(), **kwargs}
+    user, password = requests.utils.get_auth_from_url(url)
+    if user:
+        # Links to the same host do not repeat the credentials, and messages should not show them.
+        kwargs.setdefault("auth", (user, password))
+        url = requests.utils.urldefragauth(url)
+    download = partial(_download, partial(request_schema, "GET"), wait_for_schema=wait_for_schema, **kwargs)
+    return _load(url, fetch=_fetch_by_host(url, download, kwargs), config=config, location=url)
 
 
 def from_path(path: PathLike | str, *, config: SchemathesisConfig | None = None) -> SoapSchema:
@@ -74,24 +117,116 @@ def from_file(file: IO[str] | IO[bytes] | str | bytes, *, config: SchemathesisCo
     return _load(source, config=config, location=None)
 
 
-def _remote_fetch(config: SchemathesisConfig) -> Callable[[str], RemoteDocument]:
-    """Download documents a WSDL refers to, with the configured TLS and proxy settings only."""
-    import requests
+def from_wsgi(path: str, app: Any, *, config: SchemathesisConfig | None = None, **kwargs: Any) -> SoapSchema:
+    """Load a SOAP service from a WSGI application that serves its WSDL.
 
+    Args:
+        path: Relative URL path to the WSDL document (e.g., "/orders?wsdl")
+        app: WSGI application instance
+        config: Custom configuration. If `None`, uses auto-discovered config
+        **kwargs: Additional request parameters passed to the WSGI test client
+
+    Example:
+        ```python
+        import schemathesis
+
+        schema = schemathesis.soap.from_wsgi("/orders?wsdl", app)
+        ```
+
+    """
+    require_relative_url(path)
+    prepare_request_kwargs(kwargs)
+    client = wsgi.get_client(app)
+
+    def download(url: str) -> RemoteDocument:
+        from schemathesis.specs.soap.wsdl import RemoteDocument
+
+        with inside_application():
+            response = client.get(url, follow_redirects=True, **kwargs)
+        with django.explain_disallowed_host(app, host=wsgi.HOST):
+            raise_for_status(response)
+        return RemoteDocument(content=response.get_data(), url=response.request.url)
+
+    return _from_application(path, app, host=wsgi.HOST, download=download, config=config)
+
+
+def from_asgi(path: str, app: Any, *, config: SchemathesisConfig | None = None, **kwargs: Any) -> SoapSchema:
+    """Load a SOAP service from an ASGI application that serves its WSDL.
+
+    Args:
+        path: Relative URL path to the WSDL document (e.g., "/orders?wsdl")
+        app: ASGI application instance
+        config: Custom configuration. If `None`, uses auto-discovered config
+        **kwargs: Additional request parameters passed to the ASGI test client
+
+    Example:
+        ```python
+        import schemathesis
+
+        schema = schemathesis.soap.from_asgi("/orders?wsdl", app)
+        ```
+
+    """
+    from schemathesis.python import asgi
+
+    require_relative_url(path)
+
+    def download(url: str) -> RemoteDocument:
+        with inside_application(), asgi.get_client(app) as client, django.explain_disallowed_host(app, host=asgi.HOST):
+            return _download(client.get, url, **kwargs)
+
+    return _from_application(path, app, host=asgi.HOST, download=download, config=config)
+
+
+def _from_application(
+    path: str, app: Any, *, host: str, download: Callable[[str], RemoteDocument], config: SchemathesisConfig | None
+) -> SoapSchema:
+    if config is None:
+        config = SchemathesisConfig.discover()
+    url = urljoin(f"http://{host}", path)
+    fetch = _fetch_by_host(url, download, config.projects.get_default().schema_request_kwargs())
+    return _load(url, fetch=fetch, config=config, location=path, app=app)
+
+
+def _download(send: Callable[..., requests.Response], url: str, **kwargs: Any) -> RemoteDocument:
     from schemathesis.specs.soap.wsdl import RemoteDocument
 
-    configured = config.projects.get_default().schema_request_kwargs()
-    settings: dict[str, Any] = {key: value for key, value in configured.items() if key in CONNECTION_SETTINGS}
+    response = load_from_url(send, url=url, **kwargs)
+    return RemoteDocument(content=response.content, url=response.url)
 
-    def fetch(url: str) -> RemoteDocument:
-        response = load_from_url(requests.get, url=url, **settings)
-        return RemoteDocument(content=response.content, url=response.url)
+
+def _remote_download(settings: dict[str, Any]) -> Callable[[str], RemoteDocument]:
+    """Download documents from any host, with only the connection settings among `settings`."""
+    import requests
+
+    return partial(
+        _download, requests.get, **{key: value for key, value in settings.items() if key in CONNECTION_SETTINGS}
+    )
+
+
+def _fetch_by_host(
+    url: str, download: Callable[[str], RemoteDocument], settings: dict[str, Any]
+) -> Callable[[str], RemoteDocument]:
+    """Use `download` for documents on the host of `url`, and only connection settings for the ones on other hosts."""
+    import requests
+
+    download_remote = _remote_download(settings)
+
+    def fetch(target: str) -> RemoteDocument:
+        # The `requests` stubs leave this method unannotated.
+        is_other_host = requests.Session().should_strip_auth(url, target)  # type: ignore[no-untyped-call]
+        return download_remote(target) if is_other_host else download(target)
 
     return fetch
 
 
 def _load(
-    source: io.StringIO | io.BytesIO | Path, *, config: SchemathesisConfig | None, location: str | None
+    source: io.StringIO | io.BytesIO | Path | str,
+    *,
+    config: SchemathesisConfig | None,
+    location: str | None,
+    fetch: Callable[[str], RemoteDocument] | None = None,
+    app: Any = None,
 ) -> SoapSchema:
     require_extra()
     from schemathesis.specs.soap import wsdl
@@ -99,8 +234,11 @@ def _load(
 
     if config is None:
         config = SchemathesisConfig.discover()
+    if fetch is None:
+        fetch = _remote_download(config.projects.get_default().schema_request_kwargs())
+    document = fetch(source) if isinstance(source, str) else source
     try:
-        definitions = wsdl.read(source, fetch=_remote_fetch(config))
+        definitions = wsdl.read(document, fetch=fetch)
     except wsdl.InvalidWsdl as exc:
         raise LoaderError(
             LoaderErrorKind.WSDL_INVALID_DOCUMENT,
@@ -117,6 +255,6 @@ def _load(
     raw_schema = {"info": {"title": definitions.name}, "services": services}
 
     def build(project_config: ProjectConfig) -> SoapSchema:
-        return SoapSchema(raw_schema, config=project_config, location=location, definitions=definitions)
+        return SoapSchema(raw_schema, config=project_config, app=app, location=location, definitions=definitions)
 
     return load_with_hooks(raw_schema, config, build)
