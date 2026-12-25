@@ -24,12 +24,14 @@ from schemathesis.generation.stateful.control import (
 from schemathesis.generation.stateful.state_machine import (
     BundleStateMachine,
     ExtractedParam,
+    draw_step_case,
     normalize_name,
     unique_rule_name,
 )
 
 if TYPE_CHECKING:
     from schemathesis.core import Body, NotSet
+    from schemathesis.generation.case import Case
     from schemathesis.generation.feedback import FeedbackSources
     from schemathesis.generation.stateful.state_machine import StepOutput
     from schemathesis.schemas import APIOperation, BaseSchema
@@ -116,14 +118,19 @@ def create_linked_body_state_machine(
     return machine
 
 
+def _case_strategy(operation: APIOperation, feedback: FeedbackSources | None) -> st.SearchStrategy[Case]:
+    # Built on the first draw, so an operation whose schema is invalid does not affect the others.
+    return st.deferred(lambda: operation.as_strategy(phase=TestPhase.STATEFUL, feedback=feedback))
+
+
 def _root_rule(
     rule_name: str, operation: APIOperation, fields: tuple[str, ...], target: Bundle, feedback: FeedbackSources | None
 ) -> Callable[..., MultipleResults[Produced]]:
     label = operation.label
-    strategy = operation.as_strategy(phase=TestPhase.STATEFUL, feedback=feedback)
+    strategy = _case_strategy(operation, feedback)
 
     def body(self: LinkedBodyStateMachine, data: st.DataObject) -> MultipleResults[Produced]:
-        case = data.draw(strategy)
+        case = draw_step_case(data.draw, strategy, operation, self)
         output = self._run_case(case, rule_name=rule_name, parent_id=None)
         result = self._produce(output, fields)
         if result.values:
@@ -146,7 +153,7 @@ def _link_rule(
     produced: dict[str, tuple[str, ...]],
     feedback: FeedbackSources | None,
 ) -> Callable[..., MultipleResults[Produced] | None]:
-    strategy = operation.as_strategy(phase=TestPhase.STATEFUL, feedback=feedback)
+    strategy = _case_strategy(operation, feedback)
     # E.g. a page token is only valid with the arguments of the request that got it.
     repeats_request = link.source == link.target
 
@@ -154,7 +161,7 @@ def _link_rule(
         if link.source_field not in parent.values:
             return None
         value = parent.values[link.source_field]
-        case = data.draw(strategy)
+        case = draw_step_case(data.draw, strategy, operation, self)
         if repeats_request:
             case.body = parent.body
         self.schema.write_link_value(case, ParameterLocation.BODY, link.target_field, NOT_SET, value)

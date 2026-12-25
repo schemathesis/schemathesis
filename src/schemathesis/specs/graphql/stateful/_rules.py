@@ -14,7 +14,12 @@ from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.result import Ok
 from schemathesis.generation import overrides
 from schemathesis.generation.meta import TestPhase
-from schemathesis.generation.stateful.state_machine import BASE_EXPLORATION_RATE, ExtractedParam
+from schemathesis.generation.stateful.state_machine import (
+    BASE_EXPLORATION_RATE,
+    ExtractedParam,
+    RecordingStateMachine,
+    draw_step_case,
+)
 from schemathesis.specs.graphql._helpers import _unwrap, replace_node, replace_selections, resource_type
 from schemathesis.specs.graphql.handles import Handle, SchemaIndex, bundle_name, deleted_bundle_name
 from schemathesis.specs.graphql.inference import OperationRole, RootType, classify_operation
@@ -253,13 +258,22 @@ def _bundle_substituter(
 
 
 def _draw_case(
+    machine: RecordingStateMachine,
     data: st.DataObject,
     operation: APIOperation,
     mutate_ast: Callable[[graphql.OperationDefinitionNode, Random], graphql.OperationDefinitionNode],
 ) -> Case:
     # Configured headers go with every step, as they do when the CLI sends the request.
     configured = overrides.with_config_headers(operation.schema.config, operation=operation).as_strategy_kwargs()
-    return data.draw(graphql_cases(operation=operation, phase=TestPhase.STATEFUL, mutate_ast=mutate_ast, **configured))
+    strategy = graphql_cases(operation=operation, phase=TestPhase.STATEFUL, mutate_ast=mutate_ast, **configured)
+    return draw_step_case(data.draw, strategy, operation, machine)
+
+
+def _unless_unbuildable(label: str) -> Callable[[RecordingStateMachine], bool]:
+    def allowed(machine: RecordingStateMachine) -> bool:
+        return not machine.control.is_unbuildable(label)
+
+    return allowed
 
 
 def _linked_ids(
@@ -304,7 +318,7 @@ def _make_producer_rule(
     def body(self: Any, data: st.DataObject) -> Any:
         operation = self.schema[root_label][field_name]
 
-        case = _draw_case(data, operation, _inject_field(field_name, (*record_path, "id")))
+        case = _draw_case(self, data, operation, _inject_field(field_name, (*record_path, "id")))
         output = self._run_case(case, rule_name=rule_name, parent_id=None)
         if output is None:
             return multiple()
@@ -385,7 +399,7 @@ def _make_handle_producer_rule(
     def body(self: Any, data: st.DataObject) -> Any:
         operation = self.schema[root_label][field_name]
 
-        case = _draw_case(data, operation, _inject_field(field_name, (*record_path, handle.field_name)))
+        case = _draw_case(self, data, operation, _inject_field(field_name, (*record_path, handle.field_name)))
         output = self._run_case(case, rule_name=rule_name, parent_id=None)
         if output is None:
             return multiple()
@@ -394,7 +408,7 @@ def _make_handle_producer_rule(
     body.__name__ = rule_name
     # Hypothesis' rule wrapper is not annotated.
     decorated = rule(target=target_bundle, data=st.data())(body)  # type: ignore[no-untyped-call]
-    return rule_name, decorated
+    return rule_name, precondition(_unless_unbuildable(f"{root_label}.{field_name}"))(decorated)
 
 
 def _make_consumer_rule(
@@ -421,6 +435,7 @@ def _make_consumer_rule(
         operation = self.schema[root_label][field_name]
         sent: set[Handle] = set()
         case = _draw_case(
+            self,
             data,
             operation,
             _bundle_substituter(self.schema, consumed, bundle_args, exploration_rate=BASE_EXPLORATION_RATE, sent=sent),
@@ -479,7 +494,10 @@ def _make_lifecycle_rule(
         operation = self.schema[root_label][field_name]
         sent: set[Handle] = set()
         case = _draw_case(
-            data, operation, _bundle_substituter(self.schema, consumed, bundle_args, exploration_rate=0.0, sent=sent)
+            self,
+            data,
+            operation,
+            _bundle_substituter(self.schema, consumed, bundle_args, exploration_rate=0.0, sent=sent),
         )
         primary_id = bundle_args[primary_argument]
         origins = self._id_origins if is_cleanup else self._deleted_id_origins
@@ -500,6 +518,8 @@ def _make_lifecycle_rule(
     body.__name__ = rule_name
     if target_bundle is not None:
         # Hypothesis' rule wrapper is not annotated.
-        return rule_name, rule(target=target_bundle, data=st.data(), **bundle_kwargs)(body)  # type: ignore[no-untyped-call]
-    # Hypothesis' rule wrapper is not annotated.
-    return rule_name, rule(data=st.data(), **bundle_kwargs)(body)  # type: ignore[no-untyped-call]
+        decorated = rule(target=target_bundle, data=st.data(), **bundle_kwargs)(body)  # type: ignore[no-untyped-call]
+    else:
+        # Hypothesis' rule wrapper is not annotated.
+        decorated = rule(data=st.data(), **bundle_kwargs)(body)  # type: ignore[no-untyped-call]
+    return rule_name, precondition(_unless_unbuildable(f"{root_label}.{field_name}"))(decorated)

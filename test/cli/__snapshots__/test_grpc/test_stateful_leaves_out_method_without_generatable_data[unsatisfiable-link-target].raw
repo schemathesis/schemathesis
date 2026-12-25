@@ -1,0 +1,78 @@
+Exit code: 1
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ✅  Loaded specification from api.binpb (in 0.00s)
+
+     Base URL:         grpc://127.0.0.1
+     Specification:    gRPC
+     Operations:       3 selected / 3 total
+
+ 🚫  Stateful (in 0.00s)
+
+     Scenarios:    N
+     API Links:    N covered / 2 selected / 2 total (2 inferred)
+
+     ✅ N passed  ❌ 1 failed
+
+==================================== ERRORS ====================================
+___________________________ library.Library/GetBook ____________________________
+Schema Error
+
+Cannot generate test data for this operation
+
+Unable to identify the specific parameter. Common causes:
+  - Type mismatch (e.g., enum with strings but type: integer)
+  - Contradictory constraints (e.g., minimum > maximum)
+  - Regex that's too complex to generate values for
+
+Tip: Review all parameters and request body schemas for conflicting constraints.
+
+Need more help?
+    Join our Discord server: https://discord.gg/R9ASRAmHnA
+
+=================================== FAILURES ===================================
+________________________________ Stateful tests ________________________________
+1. Test Case ID: <PLACEHOLDER>
+
+- ST101 Server error
+
+INTERNAL: cannot read the second page
+
+    <EMPTY>
+
+Reproduce with:
+
+    <PLACEHOLDER>
+
+    st replay <PLACEHOLDER>
+
+=================================== SUMMARY ====================================
+
+API Operations:
+  Selected: 3/3
+  Tested: 2
+  Errored: 1
+
+Test Phases:
+  ⏭  Examples (not supported)
+  ⏭  Coverage (disabled)
+  ⏭  Fuzzing (disabled)
+  🚫 Stateful
+
+Failures:
+  ❌ ST101 Server error: 1
+
+For more information, run `st explain ST101`.
+
+Errors:
+  🚫 Schema Error: 1
+
+Test cases:
+  N generated, N found N unique failures
+
+Seed: 42
+
+========================= 1 failure, 1 error in 1.00s ==========================

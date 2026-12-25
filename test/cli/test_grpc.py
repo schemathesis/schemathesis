@@ -9,6 +9,7 @@ import pytest
 from test.apps.catalog.grpc.descriptors import (
     accounts_descriptor_set,
     all_types_descriptor_set,
+    library_descriptor_set,
     side_effects_descriptor_set,
     users_descriptor_set,
     write_descriptor_set,
@@ -491,6 +492,24 @@ def test_stateful_reaches_created_names_and_page_tokens(ctx, cli, snapshot_cli, 
     server = ctx.grpc.apps.library()
     assert (
         cli.run(server.target, "--phases=fuzzing,stateful", "--max-examples=10", "--seed=1", "--warnings=off", *extra)
+        == snapshot_cli
+    )
+
+
+@pytest.mark.parametrize(
+    "string_rules",
+    [
+        {"CreateBookRequest": {"pattern": "^([a-z]+$"}},
+        {"GetBookRequest": {"pattern": "^([a-z]+$"}},
+        {"GetBookRequest": {"minLen": "10", "maxLen": "3"}},
+    ],
+    ids=["invalid-pattern", "invalid-pattern-link-target", "unsatisfiable-link-target"],
+)
+def test_stateful_leaves_out_method_without_generatable_data(ctx, cli, snapshot_cli, tmp_path, string_rules):
+    server = ctx.grpc.apps.library()
+    write_descriptor_set(tmp_path, library_descriptor_set(string_rules=string_rules))
+    assert (
+        cli.run("api.binpb", f"--url={server.target}", "--phases=stateful", "--max-examples=10", "--seed=1")
         == snapshot_cli
     )
 
