@@ -10,7 +10,13 @@ from typing import IO, TYPE_CHECKING, Any
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.failures import Failure
-from schemathesis.core.output.sanitization import sanitize_headers, sanitize_query, sanitize_url, sanitize_value
+from schemathesis.core.output.sanitization import (
+    sanitize_headers,
+    sanitize_query,
+    sanitize_raw_query,
+    sanitize_url,
+    sanitize_value,
+)
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.result import Err, Ok
 from schemathesis.core.transforms import Unresolvable
@@ -162,28 +168,27 @@ def serialize(obj: Any, *, sanitization: SanitizationConfig | None = None) -> An
                 dc_data[public_name] = value
         # A recorded case contains the same credentials as the request sent from it.
         if sanitization is not None and cls_name == "Case":
-            _sanitize_parameters(dc_data, headers="headers", cookies="cookies", query="query", config=sanitization)
+            _sanitize_parameters(dc_data, headers="headers", cookies="cookies", config=sanitization)
+            if "query" in dc_data:
+                dc_data["query"] = sanitize_query(dc_data["query"], config=sanitization)
         # Typed copies of the case's parameters contain the same credentials as the case itself.
         if sanitization is not None and cls_name == "CaseMetadata":
+            containers = dc_data.get("raw_containers", {})
             _sanitize_parameters(
-                dc_data.get("raw_containers", {}),
-                headers=ParameterLocation.HEADER,
-                cookies=ParameterLocation.COOKIE,
-                query=ParameterLocation.QUERY,
-                config=sanitization,
+                containers, headers=ParameterLocation.HEADER, cookies=ParameterLocation.COOKIE, config=sanitization
             )
+            if ParameterLocation.QUERY in containers:
+                containers[ParameterLocation.QUERY] = sanitize_raw_query(
+                    containers[ParameterLocation.QUERY], config=sanitization
+                )
         return dc_data
     return str(obj)
 
 
-def _sanitize_parameters(
-    containers: dict[str, Any], *, headers: str, cookies: str, query: str, config: SanitizationConfig
-) -> None:
+def _sanitize_parameters(containers: dict[str, Any], *, headers: str, cookies: str, config: SanitizationConfig) -> None:
     if isinstance(containers.get(headers), dict):
         sanitize_headers(containers[headers], config=config)
     sanitize_value(containers.get(cookies), config=config)
-    if query in containers:
-        containers[query] = sanitize_query(containers[query], config=config)
 
 
 def _write_line(stream: IO[str], data: dict[str, Any]) -> None:

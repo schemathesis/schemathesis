@@ -6,13 +6,13 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.parse import parse_qs, quote_plus, urljoin, urlsplit
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.curl import get_excluded_headers
 from schemathesis.core.failures import Failure, LabeledResponse, labeled_command
 from schemathesis.core.media_types import is_json
-from schemathesis.core.parameters import ParameterLocation
+from schemathesis.core.parameters import RAW_QUERY_STRING_KEY, ParameterLocation
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE, iter_decoded_pointer_segments
 from schemathesis.core.transport import Response, find_header, status_label
@@ -778,6 +778,9 @@ def has_unrestorable_masked_values(crash: CrashFile, replacement: str) -> bool:
             if any(replacement in str(value) and not _is_masked(value, replacement) for value in container.values()):
                 return True
         if any(replacement in str(value) for value in step.path_parameters.values()):
+            return True
+        # Masks inside a whole query string are percent-encoded
+        if quote_plus(replacement) in str(step.query.get(RAW_QUERY_STRING_KEY)):
             return True
         if replacement in str(step.case_body):
             return True

@@ -9,7 +9,7 @@ from collections.abc import Mapping, Set
 from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import parse_qsl, urlsplit
 
 import schemathesis
@@ -19,6 +19,8 @@ from schemathesis.core.fs import file_exists
 from schemathesis.core.output.sanitization import (
     headers_for_output,
     sanitize_headers,
+    sanitize_query,
+    sanitize_raw_query,
     sanitize_value,
     sanitized_copy,
     url_for_output,
@@ -475,6 +477,8 @@ def build_crashes_from_recorder(
             for location, container in raw_containers.items():
                 if location == ParameterLocation.HEADER.name and isinstance(container, dict):
                     sanitize_headers(container, config=sanitization)
+                elif location == ParameterLocation.QUERY.name:
+                    raw_containers[location] = sanitize_raw_query(container, config=sanitization)
                 else:
                     sanitize_value(container, config=sanitization)
             meta_dict["raw_containers"] = raw_containers
@@ -482,7 +486,8 @@ def build_crashes_from_recorder(
         case_path_parameters = dict(case.path_parameters)
         sanitize_mapping(case_path_parameters)
         case_query = _query_to_dict(case.query, request.uri)
-        sanitize_mapping(case_query)
+        if enabled:
+            case_query = cast("dict[str, Any]", sanitize_query(case_query, config=sanitization))
         case_headers = dict(case.headers)
         case_headers = headers_for_output(case_headers, config=sanitization)
         case_cookies = dict(case.cookies)

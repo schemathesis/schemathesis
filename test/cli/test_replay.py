@@ -29,6 +29,7 @@ from schemathesis.cli.output import make_console
 from schemathesis.config import OutputConfig
 from schemathesis.core import NOT_SET
 from schemathesis.core.failures import ServerError
+from schemathesis.core.parameters import RAW_QUERY_STRING_KEY
 from schemathesis.core.transforms import UNRESOLVABLE
 from schemathesis.reporting.crashes import MANIFEST_FILENAME, CrashCheck, CrashFile, CrashLink, CrashStep, CrashWriter
 from schemathesis.schemas import BaseSchema
@@ -2527,8 +2528,12 @@ def test_replay_masked_body_is_errored(cli, app_runner, ctx, crash_factory, tmp_
     [
         ("/users/[Filtered]", {"path_parameters": {"id": "[Filtered]"}}),
         ("/users/1", {"path_parameters": {"id": "1"}, "request_headers": {"X-Trace": "abc [Filtered] def"}}),
+        (
+            "/users/1?api_key=%5BFiltered%5D&page=1",
+            {"path_parameters": {"id": "1"}, "query": {RAW_QUERY_STRING_KEY: "api_key=%5BFiltered%5D&page=1"}},
+        ),
     ],
-    ids=["masked-path-parameter", "partially-masked-header"],
+    ids=["masked-path-parameter", "partially-masked-header", "masked-query-string"],
 )
 def test_replay_unrestorable_masked_value_is_errored(
     cli, app_runner, ctx, crash_factory, tmp_path, url_path, step_fields, snapshot_cli
