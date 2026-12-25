@@ -66,6 +66,11 @@ def replaces_body(kwargs: Mapping[str, Any]) -> bool:
     return any(key in kwargs for key in BODY_KWARGS)
 
 
+def is_form_data(data: object) -> bool:
+    """Whether `data` holds form fields rather than an already encoded body."""
+    return bool(data) and isinstance(data, (Mapping, list, tuple))
+
+
 def serialize_body(case: Case, serializer: Serializer | None, kwargs: Mapping[str, Any]) -> dict[str, Any]:
     """Transport arguments for the generated body.
 

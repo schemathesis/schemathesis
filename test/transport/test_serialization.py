@@ -1376,21 +1376,44 @@ def test_wsgi_multipart_binary_property_arrives_as_a_file(ctx):
 
 
 @pytest.mark.parametrize("transport", ["wsgi", "http"])
+@pytest.mark.parametrize("media_type", ["multipart/form-data", "application/json"], ids=["multipart", "json"])
 @pytest.mark.parametrize("body", [NOT_SET, {"note": "generated"}], ids=["no-body", "body"])
-def test_files_passed_to_call_replace_the_body(ctx, transport, body):
-    app = _multipart_upload_app(ctx, {"note": {"type": "string"}}, "multipart/form-data")
-    case = _load_schema(ctx, app, transport)["/upload"]["POST"].Case(body=body, media_type="multipart/form-data")
-    response = case.call(
-        files={"a": b"1", "b": ("b.csv", BytesIO(b"2"), "text/csv"), "c": (None, "3")}, data={"note": "passed"}
-    )
+@pytest.mark.parametrize("data", [None, {"note": "passed"}], ids=["no-data", "data"])
+def test_files_passed_to_call_replace_the_body(ctx, transport, data, body, media_type):
+    app = _multipart_upload_app(ctx, {"note": {"type": "string"}}, media_type)
+    case = _load_schema(ctx, app, transport)["/upload"]["POST"].Case(body=body, media_type=media_type)
+    response = case.call(files={"a": b"1", "b": ("b.csv", BytesIO(b"2"), "text/csv"), "c": (None, "3")}, data=data)
     received = response.json()
     assert (received["files"], received["filenames"], received["form"]) == (
         {"a": "1", "b": "2"},
         {"a": "a", "b": "b.csv"},
-        {"c": "3", "note": "passed"},
+        {"c": "3", **(data or {})},
     )
     # The reported request is the one the application received.
     assert (response.request.headers["Content-Type"], response.request.body.decode()) == (
+        received["content_type"],
+        received["raw"],
+    )
+
+
+@pytest.mark.parametrize("transport", ["wsgi", "http"])
+@pytest.mark.parametrize("media_type", ["multipart/form-data", "application/json"], ids=["multipart", "json"])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"data": {"note": ["a", "b"]}},
+        {"data": [("note", "a"), ("note", "b")]},
+        {"data": {"note": ["a", "b"]}, "files": {}},
+    ],
+    ids=["mapping", "pairs", "empty-files"],
+)
+def test_form_data_passed_to_call_replaces_the_body(ctx, transport, media_type, arguments):
+    app = _multipart_upload_app(ctx, {"note": {"type": "string"}}, media_type)
+    case = _load_schema(ctx, app, transport)["/upload"]["POST"].Case(body={"note": "generated"}, media_type=media_type)
+    response = case.call(**arguments)
+    received = response.json()
+    assert (received["content_type"], received["raw"]) == ("application/x-www-form-urlencoded", "note=a&note=b")
+    assert (response.request.headers["Content-Type"], response.request.body) == (
         received["content_type"],
         received["raw"],
     )
@@ -1407,14 +1430,26 @@ def test_empty_files_passed_to_call_drop_the_body(ctx, transport):
 
 
 @pytest.mark.parametrize("transport", ["wsgi", "http"])
-def test_files_passed_to_call_keep_explicit_content_type(ctx, transport):
+@pytest.mark.parametrize("arguments", [{"files": {"a": b"1"}}, {"data": {"note": "a"}}], ids=["files", "data"])
+def test_body_passed_to_call_keeps_explicit_content_type(ctx, transport, arguments):
     app = _multipart_upload_app(ctx, {"note": {"type": "string"}}, "multipart/form-data")
     case = _load_schema(ctx, app, transport)["/upload"]["POST"].Case()
-    response = case.call(files={"a": b"1"}, headers={"Content-Type": "application/octet-stream"})
-    assert (response.request.headers["Content-Type"], response.json()["content_type"]) == (
+    response = case.call(headers={"content-type": "application/octet-stream"}, **arguments)
+    received = response.json()
+    assert (response.request.headers["Content-Type"], received["content_type"]) == (
         "application/octet-stream",
         "application/octet-stream",
     )
+    assert received["raw"]
+
+
+@pytest.mark.parametrize(
+    "arguments", [{"files": {"note": (None, "a")}}, {"data": {"note": "a"}}], ids=["files", "data"]
+)
+def test_wsgi_form_passed_to_call_with_multipart_header_is_readable(ctx, arguments):
+    operation = _multipart_upload_echo(ctx, {"note": {"type": "string"}}, "application/json")
+    received = operation.Case().call(headers={"Content-Type": "multipart/form-data"}, **arguments).json()
+    assert (received["content_type"].partition(";")[0], received["form"]) == ("multipart/form-data", {"note": "a"})
 
 
 @pytest.mark.parametrize("media_type", ["multipart/mixed", "multipart/related"], ids=["mixed", "related"])

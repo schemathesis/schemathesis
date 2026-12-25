@@ -24,6 +24,7 @@ from schemathesis.transport.prepare import (
     get_exclude_headers,
     get_removed_cookies,
     get_session_headers,
+    is_form_data,
     normalize_base_url,
     prepare_cookies,
     prepare_headers,
@@ -87,21 +88,14 @@ def _without_none(headers: Mapping[str, Any]) -> dict[str, Any]:
     return {name: value for name, value in headers.items() if value is not None}
 
 
-def _encode_files(files: Any, data: Any) -> tuple[bytes, str]:
-    """Multipart body and its content type, as network transports send `files` next to `data`."""
+def _encode_form(files: Any, data: Any) -> tuple[bytes | str, str]:
+    """Body and its content type, as network transports send form fields in `data` and `files`."""
     import requests
 
     prepared = requests.PreparedRequest()
     prepared.headers = requests.structures.CaseInsensitiveDict()
     prepared.prepare_body(data, files)
-    return cast("bytes", prepared.body), prepared.headers["Content-Type"]
-
-
-def _declare_multipart(headers: dict[str, Any], content_type: str) -> None:
-    """Set the multipart `content_type` unless `headers` declare another media type."""
-    declared = next((name for name in headers if name.lower() == "content-type"), "Content-Type")
-    if declared not in headers or media_types.is_multipart(headers[declared]):
-        headers[declared] = content_type
+    return cast("bytes | str", prepared.body), prepared.headers["Content-Type"]
 
 
 class WSGITransport(BaseTransport["werkzeug.Client"]):
@@ -193,22 +187,28 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         application = kwargs.pop("app")
         base_url = normalize_base_url(kwargs.pop("base_url", None), host=wsgi.HOST)
 
-        files_content_type = None
+        files = None
         if "files" in kwargs:
             files = kwargs.pop("files")
             # Without files, `data` still replaces the generated body.
             kwargs.setdefault("data", None)
-            if files:
+        sent_headers = headers
+        if files or is_form_data(kwargs.get("data")):
+            passed_headers = requests.structures.CaseInsensitiveDict({**(case.headers or {}), **(headers or {})})
+            declared = passed_headers.get("Content-Type")
+            is_multipart = media_types.is_multipart(declared)
+            # Werkzeug encodes fields without files as multipart when a header asks for it.
+            if files or not is_multipart:
                 # Encoded once: file objects can be read only one time, and the reported request needs the same body.
-                kwargs["data"], files_content_type = _encode_files(files, kwargs["data"])
+                kwargs["data"], content_type = _encode_form(files, kwargs["data"])
                 kwargs.pop("json", None)
+                if declared is None or is_multipart:
+                    sent_headers = requests.structures.CaseInsensitiveDict(headers or {})
+                    sent_headers["Content-Type"] = content_type
 
         body = {key: kwargs[key] for key in BODY_KWARGS if key in kwargs}
-        data = self.serialize_case(case, headers=headers, params=params, base_url=base_url, **body)
+        data = self.serialize_case(case, headers=sent_headers, params=params, base_url=base_url, **body)
         data.update({key: value for key, value in kwargs.items() if key not in data})
-
-        if files_content_type is not None:
-            _declare_multipart(data["headers"], files_content_type)
 
         excluded_headers = get_exclude_headers(case)
         data["headers"] = {
@@ -262,7 +262,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         requests_kwargs = REQUESTS_TRANSPORT.serialize_case(
             case,
             base_url=base_url or normalize_base_url(case.operation.base_url, host=wsgi.HOST),
-            headers=headers,
+            headers=sent_headers,
             params=params,
             cookies=cookies,
             **body,
@@ -270,8 +270,6 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         # The reported request is the one sent, with the caller's body rather than the generated one.
         requests_kwargs.update(body)
         requests_kwargs["headers"] = _without_none(requests_kwargs["headers"])
-        if files_content_type is not None:
-            _declare_multipart(requests_kwargs["headers"], files_content_type)
 
         response_headers: dict[str, list[str]] = {}
         for name, value in response.headers:
