@@ -147,6 +147,7 @@ def serialize_recorder(
                     {
                         "code_sample": check.failure_info.code_sample,
                         "failure": check.failure_info.failure.asdict(),
+                        "unique_key": check.failure_info.failure._unique_key,
                     }
                     if check.failure_info is not None
                     else None
@@ -264,6 +265,7 @@ def deserialize_recorder(data: dict) -> tuple[ScenarioRecorder, float]:
                     severity=Severity(failure_data["severity"]),
                     weaknesses=tuple((pair[0], pair[1]) for pair in failure_data.get("weaknesses", ())),
                 )
+                failure.worker_unique_key = info["unique_key"]
                 failure_info: CheckFailureInfo | None = CheckFailureInfo(
                     _code_sample=info["code_sample"],
                     failure=failure,
@@ -292,11 +294,21 @@ def deserialize_recorder(data: dict) -> tuple[ScenarioRecorder, float]:
     return recorder, data["elapsed_sec"]
 
 
+class _RebuiltFailure(Failure):
+    __slots__ = ("worker_unique_key",)
+
+    worker_unique_key: str
+
+    @property
+    def _unique_key(self) -> str:
+        return self.worker_unique_key
+
+
 @cache
-def _rebuilt_failure_class(code: str) -> type[Failure]:
+def _rebuilt_failure_class(code: str) -> type[_RebuiltFailure]:
     """A class with the original failure's name and code; its other fields stay in the worker."""
     original = get_failure_class(code) or Failure
-    return type(original.__name__, (Failure,), {"__slots__": (), "code": original.code})
+    return type(original.__name__, (_RebuiltFailure,), {"__slots__": (), "code": original.code})
 
 
 def _schema_id(schema: SchemaMetadata) -> str:

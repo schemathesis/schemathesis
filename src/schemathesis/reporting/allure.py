@@ -81,7 +81,7 @@ class AllureWriter:
         self._results: dict[str, TestResult] = {}
         self._elapsed: dict[str, float] = {}
         self._failures: dict[str, list[GroupedFailures]] = {}
-        self._seen_failures: dict[str, set[tuple[str, str, Failure]]] = {}
+        self._seen_failures: dict[str, set[tuple[str, Failure]]] = {}
         self._skip_reasons: dict[str, str] = {}
         self._status_messages: dict[str, str] = {}
         self._attachment_bodies: dict[str, bytes] = {}
@@ -140,11 +140,10 @@ class AllureWriter:
             # Run-level failures have no curl to dedup on; keep each.
             if group.code_sample is not None:
                 seen = self._seen_failures.setdefault(label, set())
-                # Different custom checks can compare equal when their failures come from another process; titles differ.
-                new = [failure for failure in group.failures if (group.code_sample, failure.title, failure) not in seen]
+                new = [failure for failure in group.failures if (group.code_sample, failure) not in seen]
                 if not new:
                     continue
-                seen.update((group.code_sample, failure.title, failure) for failure in new)
+                seen.update((group.code_sample, failure) for failure in new)
                 group = replace(group, failures=new)
             self._failures.setdefault(label, []).append(group)
 

@@ -3,6 +3,7 @@ import re
 from xml.etree import ElementTree
 
 import pytest
+from flask import request
 
 from schemathesis.core.failures import AuthScenario, IgnoredAuth
 from schemathesis.engine.recorder import ScenarioRecorder
@@ -970,6 +971,67 @@ def test_failure_weaknesses_survive_xdist_transport(case_factory, scenario, weak
 
     [check] = restored.checks[case.id]
     assert check.failure_info.failure.weaknesses == weaknesses
+
+
+@pytest.mark.parametrize("xdist", [False, True], ids=["in-process", "xdist"])
+@pytest.mark.parametrize(
+    ("checks", "titles"),
+    [
+        ("not_a_server_error", ["- ST101 Server error", "- ST101 Server error"]),
+        (
+            "first_check, second_check",
+            ["- ST901 Custom check failed: `first_check`", "- ST901 Custom check failed: `second_check`"],
+        ),
+    ],
+    ids=["status-codes", "custom-checks"],
+)
+def test_reports_show_different_failures_of_one_test(testdir, tmp_path, ctx, checks, titles, xdist):
+    examples = {"first": {"value": 500}, "second": {"value": 503}}
+    status = {"name": "status", "in": "query", "schema": {"type": "integer"}, "examples": examples}
+    paths = {"/users": {"get": {"parameters": [status], "responses": {"200": {"description": "OK"}}}}}
+    app = ctx.openapi.make_flask_app(paths)
+
+    @app.route("/users")
+    def users():
+        return "", int(request.args["status"])
+
+    api = ctx.openapi.serve(app)
+    junit_path = tmp_path / "junit.xml"
+    allure_dir = tmp_path / "allure-results"
+    _make_xdist_test(
+        ctx,
+        testdir,
+        f"""
+from hypothesis import Phase
+from schemathesis.checks import not_a_server_error
+
+schema.config.reports.update(junit_path=r"{junit_path}", allure_path=r"{allure_dir}")
+
+@schemathesis.check
+def first_check(ctx, response, case):
+    assert response.status_code != 500
+
+@schemathesis.check
+def second_check(ctx, response, case):
+    assert response.status_code != 503
+
+@schema.parametrize()
+@settings(phases=[Phase.explicit])
+def test_api(case):
+    case.call_and_validate(checks=[{checks}])
+""",
+        base_url=api.base_url,
+        paths=paths,
+    )
+
+    testdir.runpytest(*(("-n", "2") if xdist else ())).assert_outcomes(failed=1)
+
+    (result,) = allure_results(allure_dir)
+    reports = [
+        "\n".join(step["statusDetails"]["message"] for step in result["steps"]),
+        "\n".join(failure.text for failure in ElementTree.parse(junit_path).iter("failure")),
+    ]
+    assert [sorted(line for line in text.splitlines() if line.startswith("- ")) for text in reports] == [titles, titles]
 
 
 # The test sends requests with its own client, as tests using an async client do.
