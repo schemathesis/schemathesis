@@ -761,13 +761,21 @@ def test_missing_path_parameter(ctx):
     assert len(event.recorder.cases) > 0
 
 
-def test_malformed_server_url_template(ctx):
+@pytest.mark.parametrize(
+    ("url", "message"),
+    [
+        ("https://x.test/{unclosed", "'servers[0].url' is not a valid URL template"),
+        ("http://[::1/", "'servers[0].url' is not a valid URL: Invalid IPv6 URL"),
+    ],
+    ids=["template", "url"],
+)
+def test_malformed_server_url(ctx, url, message):
     # A malformed `servers` entry surfaces as a schema error.
     schema = ctx.openapi.from_full_schema(
         {
             "openapi": "3.0.0",
             "info": {"title": "T", "version": "1"},
-            "servers": [{"url": "https://x.test/{unclosed"}],
+            "servers": [{"url": url}],
             "paths": {"/p": {"get": {"responses": {"200": {"description": "OK"}}}}},
         }
     )
@@ -775,7 +783,7 @@ def test_malformed_server_url_template(ctx):
     stream = EventStream(schema, max_examples=1).execute()
 
     stream.assert_errors()
-    assert "'servers[0].url' is not a valid URL template" in str(stream.find(events.NonFatalError).info)
+    assert message in str(stream.find(events.NonFatalError).info)
 
 
 def test_identical_schema_errors_across_generation_modes_reported_once(ctx):

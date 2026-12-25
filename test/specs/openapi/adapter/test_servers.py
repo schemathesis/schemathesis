@@ -144,6 +144,13 @@ def test_relative_url_combines_with_location(ctx):
         ),
         (
             {
+                "servers": [{"url": "http://[::1/"}],
+                "responses": {"200": {"description": "OK"}},
+            },
+            r"'operation.servers\[0\].url' is not a valid URL: Invalid IPv6 URL",
+        ),
+        (
+            {
                 "servers": [{"not_url": "bogus"}],
                 "responses": {"200": {"description": "OK"}},
             },
@@ -157,7 +164,7 @@ def test_relative_url_combines_with_location(ctx):
             "servers",
         ),
     ],
-    ids=["missing-variable", "missing-url", "servers-not-list"],
+    ids=["missing-variable", "invalid-url", "missing-url", "servers-not-list"],
 )
 def test_invalid_servers_raises(ctx, operation_definition, match):
     schema = ctx.openapi.load_schema({"/items": {"get": operation_definition}})
