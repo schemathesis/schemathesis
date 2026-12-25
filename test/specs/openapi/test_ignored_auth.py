@@ -1164,8 +1164,28 @@ def test_session_credentials_replace_generated_ones_in_wsgi_app(ctx, location, n
     assert statuses == {200}
 
 
-@pytest.mark.parametrize(("location", "argument"), [("cookie", "cookies"), ("header", "headers"), ("query", "params")])
-def test_credentials_passed_to_wsgi_call(ctx, location, argument):
+def _validate_call(case, **arguments):
+    response = case.call(**arguments)
+    assert response.status_code == 200
+    case.validate_response(response, checks=[ignored_auth])
+
+
+def _call_and_validate(case, **arguments):
+    assert case.call_and_validate(checks=[ignored_auth], **arguments).status_code == 200
+
+
+@pytest.mark.parametrize("send", [_validate_call, _call_and_validate], ids=["call", "call-and-validate"])
+@pytest.mark.parametrize(
+    ("location", "arguments"),
+    [
+        ("cookie", {"cookies": {"X-Key": "valid"}}),
+        ("header", {"headers": {"X-Key": "valid"}}),
+        ("query", {"params": {"X-Key": "valid"}}),
+        ("query", {"params": [("X-Key", "valid")]}),
+    ],
+    ids=["cookies", "headers", "params", "params-pairs"],
+)
+def test_credentials_passed_to_wsgi_call(ctx, location, arguments, send):
     app = ctx.openapi.make_flask_app(
         {
             "/me": {
@@ -1184,10 +1204,7 @@ def test_credentials_passed_to_wsgi_call(ctx, location, argument):
         return jsonify({}), 200 if sent.get("X-Key") == "valid" else 401
 
     case = schemathesis.openapi.from_wsgi("/openapi.json", app)["/me"]["GET"].Case()
-    response = case.call(**{argument: {"X-Key": "valid"}})
-
-    assert response.status_code == 200
-    case.validate_response(response, checks=[ignored_auth])
+    send(case, **arguments)
 
 
 LOGGED_IN_CLIENTS = pytest.mark.parametrize(
