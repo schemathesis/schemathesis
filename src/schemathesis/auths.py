@@ -28,6 +28,7 @@ from schemathesis.transport import is_asgi_app
 
 if TYPE_CHECKING:
     import requests.auth
+    import werkzeug
     from werkzeug.datastructures import Headers
 
     from schemathesis.core.jsonschema.types import JsonValue
@@ -650,6 +651,7 @@ def set_on_generated_case(
         _drop_generated_credentials(case, generated)
         return
     case._generated_credentials = generated
+    case._unhooked_credentials = [entry for entry in generated if has_hooks is None or not has_hooks(entry[0])]
     if schema.auth.is_defined:
         declared = schema.alternative_credentials(case.operation, include_required=True)
         credentials = _generated_values(case, declared, provided)
@@ -673,21 +675,47 @@ def _generated_values(
     return values
 
 
-def drop_credentials_unused_with(case: Case, *, headers: Mapping[str, Any], cookies: Mapping[str, Any]) -> None:
-    """Drop generated credentials of security requirements other than the one explicit headers and cookies satisfy.
+def drop_credentials_unused_with(
+    case: Case,
+    *,
+    headers: Mapping[str, Any],
+    cookies: Mapping[str, Any],
+    session: requests.Session | werkzeug.Client | None,
+    auth: object,
+) -> None:
+    """Drop generated credentials of security requirements other than the one explicit credentials satisfy.
 
-    Explicit ones are configured headers, plus the `headers` and `cookies` passed to this call.
+    Explicit ones are configured headers, the `headers`, `cookies` and `auth` passed to this call, and a login kept in
+    `session`.
     """
     schema = case.operation.schema
     if not case._generated_credentials or schema.is_security_param_negated(case):
         return
     headers = {**schema.config.headers_for(operation=case.operation), **headers}
-    if not (headers or cookies):
-        return
-    unused = schema.unused_credentials(case.operation, headers, cookies)
-    _drop_generated_credentials(
-        case, [credential for credential in case._generated_credentials if credential[:2] in unused]
-    )
+    if headers or cookies:
+        unused = schema.unused_credentials(case.operation, headers, cookies)
+        _drop_generated_credentials(case, [entry for entry in case._generated_credentials if entry[:2] in unused])
+    login_headers, login_cookies = _login_kept_in(session, schema.login_cookies(case.operation))
+    if auth is not None:
+        login_headers["Authorization"] = auth
+    if login_headers or login_cookies:
+        unused = schema.unused_credentials(case.operation, {**headers, **login_headers}, {**cookies, **login_cookies})
+        # Hooks may have set the others, and such values are sent next to the login.
+        _drop_generated_credentials(case, [entry for entry in case._unhooked_credentials if entry[:2] in unused])
+
+
+def _login_kept_in(
+    session: requests.Session | werkzeug.Client | None, cookie_names: list[str]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Headers and cookies that log in requests sent through `session`, besides its own `headers`."""
+    import requests
+
+    if session is None:
+        return {}, {}
+    if isinstance(session, requests.Session):
+        headers = {"Authorization": session.auth} if session.auth is not None else {}
+        return headers, dict.fromkeys(name for name in cookie_names if name in session.cookies)
+    return {}, dict.fromkeys(name for name in cookie_names if session.get_cookie(name) is not None)
 
 
 def _drop_generated_credentials(case: Case, generated: list[tuple[ParameterLocation, str, Any]]) -> None:

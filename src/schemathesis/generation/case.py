@@ -120,6 +120,8 @@ class Case(Generic[OperationT]):
     _base_url: str | None
     # Credentials generated for security requirements that explicit ones may make unused.
     _generated_credentials: list[tuple[ParameterLocation, str, Any]]
+    # The ones among them that no hook could have set.
+    _unhooked_credentials: list[tuple[ParameterLocation, str, Any]]
     # Generated values of login cookies; a login kept in the session replaces them.
     _generated_login_cookies: dict[str, Any]
     _components: dict
@@ -146,6 +148,7 @@ class Case(Generic[OperationT]):
         "_replaceable_credentials",
         "_base_url",
         "_generated_credentials",
+        "_unhooked_credentials",
         "_generated_login_cookies",
         "_components",
         "_freeze_metadata",
@@ -190,6 +193,7 @@ class Case(Generic[OperationT]):
         object.__setattr__(self, "_replaceable_credentials", [])
         object.__setattr__(self, "_base_url", None)
         object.__setattr__(self, "_generated_credentials", [])
+        object.__setattr__(self, "_unhooked_credentials", [])
         object.__setattr__(self, "_generated_login_cookies", {})
         object.__setattr__(self, "_components", store_components(self))
         object.__setattr__(self, "_freeze_metadata", False)
@@ -510,7 +514,11 @@ class Case(Generic[OperationT]):
         hook_context = HookContext(operation=self.operation)
         # Werkzeug clients have no default headers.
         drop_credentials_unused_with(
-            self, headers={**getattr(session, "headers", {}), **(headers or {})}, cookies=cookies or {}
+            self,
+            headers={**getattr(session, "headers", {}), **(headers or {})},
+            cookies=cookies or {},
+            session=session,
+            auth=kwargs.get("auth"),
         )
         # Revalidation reacts only to edits a `before_call` hook makes, not to auth/overrides applied earlier in place.
         self._sync_validated_hashes()
