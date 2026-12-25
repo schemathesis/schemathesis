@@ -515,35 +515,38 @@ class OpenApiExtraDataSource(ExtraDataSource):
         """Collect complete value sets that preserve relationships between properties."""
         variants: list[CapturedVariant] = []
         seen: set[str] = set()
+        keyed = [(slot.lookup_key, slot.requirement) for slot in slots]
 
         for resource_name, instances in instances_by_resource.items():
             for instance in instances:
                 filled: dict[str, Any] = {}
-                # Context-only slots attribute to `instance` too, as its context was captured with it.
-                draws: list[PoolDraw] = []
-                for slot in slots:
-                    req = slot.requirement
-                    if req.resource_name == resource_name:
-                        value = instance.data.get(req.resource_field)
+                for lookup_key, requirement in keyed:
+                    if requirement.resource_name == resource_name:
+                        value = instance.data.get(requirement.resource_field)
                     else:
-                        value = self._context_value(instance, slot.lookup_key, req)
-                    if value is not None and not self._is_tombstoned(req.resource_name, value):
-                        filled[slot.lookup_key] = value
-                        draws.append(
-                            _build_pool_draw_from_requirement(
-                                location=location,
-                                parameter_name=slot.lookup_key,
-                                requirement=req,
-                                instance=instance,
-                                value=value,
-                            )
-                        )
-                if len(filled) == len(slots):
-                    overlay = _assemble_variant(slots, filled)
-                    key = jsonschema_rs.canonical.json.to_string(overlay)
-                    if key not in seen:
-                        seen.add(key)
-                        variants.append(CapturedVariant(overlay=overlay, draws=tuple(draws), _key=key))
+                        value = self._context_value(instance, lookup_key, requirement)
+                    if value is None or self._is_tombstoned(requirement.resource_name, value):
+                        break
+                    filled[lookup_key] = value
+                if len(filled) != len(slots):
+                    continue
+                overlay = _assemble_variant(slots, filled)
+                key = jsonschema_rs.canonical.json.to_string(overlay)
+                if key in seen:
+                    continue
+                seen.add(key)
+                # Context-only slots attribute to `instance` too, as its context was captured with it.
+                draws = tuple(
+                    _build_pool_draw_from_requirement(
+                        location=location,
+                        parameter_name=lookup_key,
+                        requirement=requirement,
+                        instance=instance,
+                        value=filled[lookup_key],
+                    )
+                    for lookup_key, requirement in keyed
+                )
+                variants.append(CapturedVariant(overlay=overlay, draws=draws, _key=key))
 
         return variants
 
