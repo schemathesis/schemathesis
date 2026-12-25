@@ -4265,6 +4265,34 @@ def test_missing_required_header_default_accepts_401(ctx, cli, tmp_path):
     verify_missing_required_header(cassette_path, "X-API-Token", "SUCCESS")
 
 
+@pytest.mark.parametrize("name", ["X-Token", "Authorization"])
+def test_missing_required_header_restored_by_hook(ctx, cli, name):
+    api = ctx.openapi.apps.success()
+    schema_path = ctx.openapi.write_schema(
+        {"/success": {"get": {"parameters": [ctx.openapi.parameter("header", name, {"type": "string"})]}}}
+    )
+    module = ctx.write_pymodule(
+        f"""
+@schemathesis.hook
+def before_call(context, case, kwargs):
+    case.headers[{name!r}] = "secret"
+"""
+    )
+
+    result = cli.run(
+        str(schema_path),
+        f"--url={api.base_url}/api",
+        "--phases=coverage",
+        "--mode=negative",
+        "--checks=missing_required_header",
+        hooks=module,
+    )
+
+    sent = [request.headers.get(name) for request in api.requests if request.path == "/api/success"]
+    assert "secret" in sent
+    assert result.exit_code == 0, result.stdout
+
+
 def test_missing_required_accept_header(ctx, cli, tmp_path):
     api = ctx.openapi.apps.success()
     cassette_path = tmp_path / "missing_accept_header.yaml"

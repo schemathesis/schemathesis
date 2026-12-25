@@ -1824,6 +1824,9 @@ def missing_required_header(ctx: CheckContext, response: Response, case: Case) -
         and data.parameter_location == ParameterLocation.HEADER
         and data.scenario == CoverageScenario.MISSING_PARAMETER
     ):
+        # A hook can set the header again before the request is sent.
+        if has_header(response.request.headers, data.parameter):
+            return None
         if data.parameter.lower() == "authorization":
             expected_statuses = frozenset({401})
             is_expected = response.status_code in expected_statuses
