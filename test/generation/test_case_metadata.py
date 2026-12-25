@@ -443,6 +443,17 @@ def test_replacing_query_container_revalidates_as_negative(ctx, query):
     assert case.meta.components[ParameterLocation.QUERY].mode == GenerationMode.NEGATIVE
 
 
+@pytest.mark.parametrize("location", ["query", "header", "cookie"])
+def test_removing_optional_parameters_keeps_case_positive(ctx, location):
+    operation = ctx.openapi.load_operation(
+        "GET /items",
+        {"parameters": [ctx.openapi.parameter(location, "key", {"type": "string", "enum": ["a"]}, required=False)]},
+    )
+    case = find_first(operation.as_strategy(generation_mode=GenerationMode.POSITIVE), lambda case: True, max_examples=1)
+    setattr(case, ParameterLocation(location).container_name, None)
+    assert case.generation_mode == GenerationMode.POSITIVE
+
+
 def test_header_case_insensitive_dict_hash(ctx):
     operation = ctx.openapi.load_operation(
         "GET /users",
