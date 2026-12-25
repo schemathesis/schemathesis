@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import inspect
+import sys
 from collections.abc import Callable
 from functools import lru_cache
 from typing import TYPE_CHECKING, Final
@@ -115,6 +117,7 @@ def setup() -> None:
     engine.BUFFER_SIZE = INTERNAL_BUFFER_SIZE
     collections.BUFFER_SIZE = INTERNAL_BUFFER_SIZE
     _skip_local_constants()
+    _use_known_utf8_characters()
     setup._is_patched = True  # type: ignore[attr-defined]
 
 
@@ -133,3 +136,24 @@ def _skip_local_constants() -> None:
     HypothesisProvider._local_constants = property(lambda self: no_constants)  # type: ignore[assignment]
     # Constant choices this thread cached earlier may include local constants.
     cached_choices.clear()
+
+
+def _use_known_utf8_characters() -> None:
+    # Without a cache in the current directory, Hypothesis finds the characters a codec can encode by trying every one,
+    # which takes most of a second. UTF-8 encodes all of them except surrogates
+    from hypothesis.internal import charmap
+    from hypothesis.internal.intervalsets import IntervalSet
+
+    intervals_from_codec = charmap.intervals_from_codec
+    utf8_characters: object = IntervalSet(((0, 0xD7FF), (0xE000, sys.maxunicode)))
+    returned = inspect.signature(intervals_from_codec).return_annotation
+    if returned == tuple[IntervalSet, IntervalSet]:
+        # The second set is for characters that decode to different ones, which UTF-8 does not have
+        utf8_characters = (utf8_characters, IntervalSet(()))
+    elif returned is not IntervalSet:  # pragma: no cover
+        return
+
+    def _intervals_from_codec(codec_name: str) -> object:
+        return utf8_characters if codec_name == "utf-8" else intervals_from_codec(codec_name)
+
+    charmap.intervals_from_codec = _intervals_from_codec  # type: ignore[assignment]
