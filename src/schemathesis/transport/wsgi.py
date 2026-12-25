@@ -27,10 +27,12 @@ from schemathesis.transport.prepare import (
     is_form_data,
     is_sent_as,
     normalize_base_url,
+    normalize_params,
     prepare_cookies,
     prepare_headers,
     prepare_path,
     prepare_url,
+    replaces_body,
     serialize_body,
     serialize_cookies,
 )
@@ -99,6 +101,16 @@ def _encode_form(files: Any, data: Any) -> tuple[bytes | str, str]:
     return cast("bytes | str", prepared.body), prepared.headers["Content-Type"]
 
 
+def _encode_multipart_fields(data: Any) -> tuple[bytes, str]:
+    """Multipart body and its content type for form fields in `data`; network transports need `files` to send one."""
+    from werkzeug.test import EnvironBuilder
+
+    environ = EnvironBuilder(
+        method="POST", data=normalize_params(data), content_type="multipart/form-data"
+    ).get_environ()
+    return environ["wsgi.input"].read(), environ["CONTENT_TYPE"]
+
+
 class WSGITransport(BaseTransport["werkzeug.Client"]):
     @override
     def serialize_case(self, case: Case, **kwargs: Any) -> dict[str, Any]:
@@ -117,11 +129,13 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         extra = serialize_body(case, serializer, kwargs)
 
         # A raw multipart payload has no boundary, so declaring it multipart would make it unparsable.
+        # The same goes for a body the caller passes: one that is multipart comes with its own header.
         if (
             media_type
             and not isinstance(case.body, NotSet)
             and is_sent_as(media_type, kwargs)
             and not _is_raw_multipart(media_type, extra.get("data"))
+            and not (media_types.is_multipart(media_type) and replaces_body(kwargs))
         ):
             final_headers.setdefault("Content-Type", media_type)
 
@@ -203,14 +217,15 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             passed_headers = requests.structures.CaseInsensitiveDict({**(case.headers or {}), **(headers or {})})
             declared = passed_headers.get("Content-Type")
             is_multipart = media_types.is_multipart(declared)
-            # Werkzeug encodes fields without files as multipart when a header asks for it.
-            if files or not is_multipart:
-                # Encoded once: file objects can be read only one time, and the reported request needs the same body.
+            # Encoded once: file objects can be read only one time, and the reported request needs the same body.
+            if is_multipart and not files:
+                kwargs["data"], content_type = _encode_multipart_fields(kwargs["data"])
+            else:
                 kwargs["data"], content_type = _encode_form(files, kwargs["data"])
-                kwargs.pop("json", None)
-                if declared is None or is_multipart:
-                    sent_headers = requests.structures.CaseInsensitiveDict(headers or {})
-                    sent_headers["Content-Type"] = content_type
+            kwargs.pop("json", None)
+            if declared is None or is_multipart:
+                sent_headers = requests.structures.CaseInsensitiveDict(headers or {})
+                sent_headers["Content-Type"] = content_type
 
         body = {key: kwargs[key] for key in BODY_KWARGS if key in kwargs}
         data = self.serialize_case(case, headers=sent_headers, params=params, base_url=base_url, **body)

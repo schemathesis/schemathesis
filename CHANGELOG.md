@@ -50,6 +50,7 @@
 - Swagger 2.0 header arrays joined by commas regardless of `collectionFormat` in the coverage phase.
 - Runtime error on query parameters passed to `case.call` as pairs or bytes.
 - Query string of the base URL missing from requests to WSGI apps in GraphQL tests.
+- Runtime errors and wrong `Content-Type` for `data` in multipart `case.call` requests to WSGI apps.
 - XML names, attributes and text nodes declared under `prefixItems` ignored in request bodies.
 - Unreadable or empty `files` and form `data` in `case.call` for operations declaring other media types.
 - Runtime error on `Decimal` examples, defaults and enum values in JSON bodies of `from_dict` schemas.
