@@ -89,7 +89,7 @@ from .operations import (
 )
 from .serialization import _build_urlencoded_serializer
 from .stateful import LinkedBody, collect_transitions, create_state_machine, label_invalid_link_values
-from .utils import PathTemplate, compile_path_template, parse_spec_version, read_from_wire
+from .utils import PathTemplate, compile_path_template, parse_spec_version, read_from_wire, with_declared_header_names
 from .validation import documents_checked_part, validate_documented_response
 
 if TYPE_CHECKING:
@@ -379,9 +379,9 @@ class OpenApiSchema(BaseSchema):
                 left_out = {name: item for name, item in original.items() if (location, name, None) in credentials}
                 value = {**left_out, **value}
             if location == ParameterLocation.HEADER and isinstance(value, Mapping):
-                # Header names are case-insensitive, and undeclared headers like auth never make the input invalid.
-                declared = {parameter.name.lower(): parameter.name for parameter in case.operation.headers}
-                value = {declared[name.lower()]: item for name, item in value.items() if name.lower() in declared}
+                # Undeclared headers like auth never make the input invalid.
+                named = with_declared_header_names(value, case.operation)
+                value = {name: item for name, item in named.items() if name in case.operation.headers}
             validation_value = _validation_value(meta, location, value, current_hash)
             is_valid: bool | None
             if location == ParameterLocation.HEADER and coverage_scenario(case) in MEDIA_TYPE_PROBES:

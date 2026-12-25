@@ -96,6 +96,7 @@ from schemathesis.specs.openapi.utils import (
     sent_text_is_valid,
     sibling_template_declares,
     wire_items_are_valid,
+    with_declared_header_names,
 )
 from schemathesis.transport.prepare import prepare_path, replaces_body
 from schemathesis.transport.serialization import contains_binary
@@ -1369,9 +1370,12 @@ def _deep_object_member(wire_name: str, properties: Mapping[str, JsonSchema]) ->
     return None
 
 
-def _headers_as_read(headers: Mapping[str, object]) -> dict[str, object]:
-    """Header values as the application reads them: servers drop the spaces and tabs around each value."""
-    return {name: value.strip(" \t") if isinstance(value, str) else value for name, value in headers.items()}
+def _headers_as_read(headers: Mapping[str, object], operation: APIOperation) -> dict[str, object]:
+    """Headers as the application reads them: names ignore case, spaces and tabs around each value are dropped."""
+    return {
+        name: value.strip(" \t") if isinstance(value, str) else value
+        for name, value in with_declared_header_names(headers, operation).items()
+    }
 
 
 def _path_values_as_read(values: Mapping[str, object], container: OpenApiParameterSet) -> dict[str, object]:
@@ -1417,7 +1421,7 @@ def _non_body_negative_values_match_schema(response: Response, case: Case) -> bo
         if isinstance(v, dict):
             v = plain_str_values(v)
         if location == ParameterLocation.HEADER:
-            v = _headers_as_read(v)
+            v = _headers_as_read(v, case.operation)
         try:
             if location == ParameterLocation.PATH:
                 v = _path_values_as_read(v, container)
@@ -1963,7 +1967,7 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
         meta_for_location = meta.components.get(location)
         value = case.get_container(location)
         if isinstance(value, Mapping) and location == ParameterLocation.HEADER:
-            value = _headers_as_read(value)
+            value = _headers_as_read(value, case.operation)
         if isinstance(value, Mapping) and meta_for_location is not None and meta_for_location.mode.is_negative:
             container = case.operation.get_parameter_set(location)
             schema = container.schema

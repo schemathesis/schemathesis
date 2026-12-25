@@ -3061,22 +3061,29 @@ def test_negative_data_rejection_validates_boolean_text_in_headers_and_cookies(
     ],
     ids=["trailing-space", "trailing-tabs", "only-whitespace", "too-long"],
 )
+@pytest.mark.parametrize("sent_name", ["Idempotency-Key", "idempotency-key"], ids=["same-case", "other-case"])
+@pytest.mark.parametrize("required", [True, False], ids=["required", "optional"])
 @pytest.mark.parametrize("extra", [{}, {"X-Extra": "1"}], ids=["declared-only", "with-undeclared-header"])
 def test_negative_data_rejection_validates_headers_without_surrounding_whitespace(
-    ctx, response_factory, value, reported, extra
+    ctx, response_factory, value, reported, sent_name, required, extra
 ):
     # HTTP servers drop leading and trailing spaces and tabs from header values before the application reads them.
     operation = ctx.openapi.load_operation(
         "POST /tasks",
         {
             "parameters": [
-                ctx.openapi.parameter("header", "Idempotency-Key", {"type": "string", "minLength": 1, "maxLength": 255})
+                ctx.openapi.parameter(
+                    "header",
+                    "Idempotency-Key",
+                    {"type": "string", "minLength": 1, "maxLength": 255},
+                    required=required,
+                )
             ],
             "responses": {"201": {"description": "Created"}},
         },
     )
     case = _negative_case(
-        operation, ParameterLocation.HEADER, "Idempotency-Key", None, headers={"Idempotency-Key": value, **extra}
+        operation, ParameterLocation.HEADER, "Idempotency-Key", None, headers={sent_name: value, **extra}
     )
     response = response_factory.requests(status_code=201)
     _assert_rejection(case, response, reported=reported)

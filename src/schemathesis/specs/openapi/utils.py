@@ -118,6 +118,12 @@ def read_from_wire(operation: APIOperation, location: ParameterLocation, value: 
     return parsed
 
 
+def with_declared_header_names(headers: Mapping[str, object], operation: APIOperation) -> dict[str, object]:
+    """Headers with declared ones named as in the schema: header names are case-insensitive, schema properties are not."""
+    declared = {parameter.name.lower(): parameter.name for parameter in operation.headers}
+    return {declared.get(name.lower(), name): value for name, value in headers.items()}
+
+
 def numeric_wire_value_is_valid(coerced: object, is_valid: Callable[[object], bool]) -> bool:
     # Values like `nan` or `1e400` parse as non-finite floats that servers may read as numbers.
     return _has_non_finite_number(coerced) or is_valid(coerced)
