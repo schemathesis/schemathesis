@@ -51,6 +51,7 @@ from schemathesis.generation.meta import (
     GenerationInfo,
     PhaseInfo,
 )
+from schemathesis.resources import PoolPick
 from schemathesis.specs.openapi._hypothesis import _build_custom_formats, _dictionary_pairs
 from schemathesis.specs.openapi.adapter.content_types import produces_v2
 from schemathesis.specs.openapi.adapter.parameters import (
@@ -317,6 +318,10 @@ class TemplateValue:
     raw: dict[str, Any]
     components: dict[ParameterLocation, ComponentInfo]
 
+    def without_body(self) -> TemplateValue:
+        """The same request with no body sent; `components` still describe the body the template holds."""
+        return replace(self, kwargs=_without_body(self.kwargs), raw=_without_body(self.raw))
+
 
 class Dedup(Enum):
     # Keyed by the request either mode already sent.
@@ -349,9 +354,7 @@ class CaseEmitter:
     """Builds and deduplicates the cases one operation's coverage run emits."""
 
     operation: APIOperation
-    correlated: dict[tuple[ParameterLocation, str], Any]
-    correlated_draws: tuple[PoolDraw, ...]
-    correlated_misses: tuple[tuple[str, str], ...]
+    pool_pick: PoolPick
     seen_positive: HashSet
     seen_negative: HashSet
 
@@ -388,8 +391,8 @@ class CaseEmitter:
             generation=generation,
             components=components,
             phase=phase,
-            pool_draws=_filter_draws_for_case(raw, self.correlated, self.correlated_draws),
-            pool_misses=_filter_misses_for_case(raw, self.correlated_misses),
+            pool_draws=_filter_draws_for_case(raw, self.pool_pick),
+            pool_misses=_filter_misses_for_case(raw, self.pool_pick.misses),
             raw_containers=raw_containers,
         )
         meta._initial_hashes.update(
@@ -409,13 +412,10 @@ class CaseEmitter:
         parameter: str | None = None,
         parameter_location: ParameterLocation | None = None,
         method: HttpMethod | None = None,
-        kwargs: dict[str, Any] | None = None,
-        raw: dict[str, Any] | None = None,
         initial_hashes: dict[ParameterLocation, int] | None = None,
     ) -> Case:
-        kwargs = data.kwargs if kwargs is None else kwargs
-        raw = data.raw if raw is None else raw
         extra: dict[str, Any] = {"method": method} if method is not None else {}
+        kwargs = data.kwargs
         if "cookies" in kwargs:
             # Cases built from the same template must not see cookies that hooks or overrides set on each other.
             kwargs = {**kwargs, "cookies": dict(kwargs["cookies"])}
@@ -432,7 +432,7 @@ class CaseEmitter:
                     parameter=parameter,
                     parameter_location=parameter_location,
                 ),
-                raw=raw,
+                raw=data.raw,
                 initial_hashes={} if initial_hashes is None else initial_hashes,
             ),
         )
@@ -448,20 +448,16 @@ class CaseEmitter:
         location: str | None = None,
         parameter: str | None = None,
         parameter_location: ParameterLocation | None = None,
-        method: HttpMethod | None = None,
-        kwargs: dict[str, Any] | None = None,
-        raw: dict[str, Any] | None = None,
         dedup: Dedup = Dedup.REQUEST,
         body_canonical: str | None = None,
     ) -> Case | None:
-        checked_kwargs = data.kwargs if kwargs is None else kwargs
         initial_hashes: dict[ParameterLocation, int] = {}
         if dedup is Dedup.REQUEST:
-            is_new, initial_hashes = self.is_new_request(checked_kwargs, mode, body_canonical)
+            is_new, initial_hashes = self.is_new_request(data.kwargs, mode, body_canonical)
             if not is_new:
                 return None
         if dedup is Dedup.NEGATIVE_SET:
-            request, key, initial_hashes = _dedup_key_and_hashes(checked_kwargs)
+            request, key, initial_hashes = _dedup_key_and_hashes(data.kwargs)
             if not self.seen_negative.insert(request, key=key):
                 return None
         case = self.build(
@@ -473,9 +469,6 @@ class CaseEmitter:
             location=location,
             parameter=parameter,
             parameter_location=parameter_location,
-            method=method,
-            kwargs=kwargs,
-            raw=raw,
             initial_hashes=initial_hashes,
         )
         if dedup is Dedup.WIRE_REQUEST:
@@ -742,11 +735,7 @@ def _first_positive_body(run: CoverageRun, body: OpenApiBody) -> object:
     return None if value is None else value.value
 
 
-def _filter_draws_for_case(
-    raw: dict[str, Any],
-    correlated: dict[tuple[ParameterLocation, str], Any],
-    draws: tuple[PoolDraw, ...],
-) -> tuple[PoolDraw, ...]:
+def _filter_draws_for_case(raw: dict[str, Any], pool_pick: PoolPick) -> tuple[PoolDraw, ...]:
     """Keep only draws whose pooled value is actually present in the yielded case.
 
     Coverage variants can omit an optional resource-bound slot or replace it with a mutated
@@ -756,12 +745,12 @@ def _filter_draws_for_case(
     Operates on the pre-serialization `raw` view so the comparison is a plain ``==`` against
     the original pool value — no URL-quoting or stringification reversal needed.
     """
-    if not draws:
+    if not pool_pick.draws:
         return ()
     result: list[PoolDraw] = []
-    for draw in draws:
+    for draw in pool_pick.draws:
         location = ParameterLocation(draw.location)
-        expected = correlated[(location, draw.parameter_name)]
+        expected = pool_pick.values[(location, draw.parameter_name)]
         actual = _case_slot_value(raw, location, draw.parameter_name)
         if actual is _SENTINEL_ABSENT:
             continue
@@ -1309,11 +1298,8 @@ def _parameter_mutations(run: CoverageRun) -> Generator[Case, None, None]:
             except StopIteration:
                 break
 
-            kwargs = data.kwargs
-            raw = data.raw
             if is_content_type_mutation:
-                kwargs = _without_body(kwargs)
-                raw = _without_body(raw)
+                data = data.without_body()
 
             if value.generation_mode == GenerationMode.NEGATIVE:
                 if not template.can_emit(GenerationMode.NEGATIVE):
@@ -1339,8 +1325,6 @@ def _parameter_mutations(run: CoverageRun) -> Generator[Case, None, None]:
                 location=value.location,
                 parameter=name,
                 parameter_location=location,
-                kwargs=kwargs,
-                raw=raw,
             )
             if case is not None:
                 yield case
@@ -1388,78 +1372,45 @@ def _content_type_probes(run: CoverageRun) -> Generator[Case, None, None]:
     template = run.template
     emitter = run.emitter
     data = template.unmodified()
-    data = TemplateValue(
-        kwargs=data.kwargs,
-        raw=data.raw,
-        components={**data.components, ParameterLocation.HEADER: ComponentInfo(mode=GenerationMode.NEGATIVE)},
+    data = replace(
+        data, components={**data.components, ParameterLocation.HEADER: ComponentInfo(mode=GenerationMode.NEGATIVE)}
     )
-    for scenario, content_type, description in (
-        (
-            CoverageScenario.MALFORMED_CONTENT_TYPE,
-            "multipart/form-data",
-            "Malformed Content-Type: multipart/form-data without boundary",
-        ),
-        (CoverageScenario.MALFORMED_CONTENT_TYPE, ";", "Malformed Content-Type: ;"),
-        (
-            CoverageScenario.UNSUPPORTED_CONTENT_TYPE,
-            "application/xml" if any(body.media_type == "text/plain" for body in run.operation.body) else "text/plain",
-            None,
-        ),
-    ):
-        if scenario == CoverageScenario.UNSUPPORTED_CONTENT_TYPE and not run.operation.body:
-            continue
-        headers = _without_header(data.kwargs.get("headers", {}), "content-type")
-        headers["Content-Type"] = content_type
-        kwargs = {**data.kwargs, "headers": headers}
-        raw_headers = _without_header(data.raw.get("headers", {}), "content-type")
-        raw_headers["Content-Type"] = content_type
-        raw = {**data.raw, "headers": raw_headers}
-        if content_type == "multipart/form-data" and data.kwargs.get("media_type") == "multipart/form-data":
-            kwargs = _without_body(kwargs)
-            raw = _without_body(raw)
+    for name, value, scenario, description in _malformed_headers(operation):
+        probe = replace(data, kwargs=_with_header(data.kwargs, name, value), raw=_with_header(data.raw, name, value))
+        if value == "multipart/form-data" and data.kwargs.get("media_type") == "multipart/form-data":
+            probe = probe.without_body()
         yield emitter.build(
-            data,
+            probe,
             mode=GenerationMode.NEGATIVE,
             elapsed=Instant().elapsed,
             scenario=scenario,
-            description=description or f"Unsupported Content-Type: {content_type}",
+            description=description,
             location="/",
-            parameter="Content-Type",
+            parameter=name,
             parameter_location=ParameterLocation.HEADER,
-            kwargs=kwargs,
-            raw=raw,
         )
+
+
+def _malformed_headers(operation: APIOperation) -> Generator[tuple[str, str, CoverageScenario, str], None, None]:
+    """Name, value, scenario and description of each header probe."""
+    name = "Content-Type"
+    scenario = CoverageScenario.MALFORMED_CONTENT_TYPE
+    yield name, "multipart/form-data", scenario, f"Malformed {name}: multipart/form-data without boundary"
+    yield name, ";", scenario, f"Malformed {name}: ;"
+    if operation.body:
+        is_text = any(body.media_type == "text/plain" for body in operation.body)
+        value = "application/xml" if is_text else "text/plain"
+        yield name, value, CoverageScenario.UNSUPPORTED_CONTENT_TYPE, f"Unsupported {name}: {value}"
     # Frameworks parse `Accept` before any handler runs, so an unparsable one can fail every operation.
-    yield emitter.build(
-        data,
-        mode=GenerationMode.NEGATIVE,
-        elapsed=Instant().elapsed,
-        scenario=CoverageScenario.MALFORMED_ACCEPT,
-        description="Malformed Accept: ;",
-        location="/",
-        parameter="Accept",
-        parameter_location=ParameterLocation.HEADER,
-        kwargs={**data.kwargs, "headers": {**_without_header(data.kwargs.get("headers", {}), "accept"), "Accept": ";"}},
-        raw={**data.raw, "headers": {**_without_header(data.raw.get("headers", {}), "accept"), "Accept": ";"}},
-    )
-    accept = (
-        "text/csv" if any(media_types.is_xml(media_type) for media_type in _produced(operation)) else "application/xml"
-    )
-    yield emitter.build(
-        data,
-        mode=GenerationMode.NEGATIVE,
-        elapsed=Instant().elapsed,
-        scenario=CoverageScenario.UNSATISFIABLE_ACCEPT,
-        description=f"Unsatisfiable Accept: {accept}",
-        location="/",
-        parameter="Accept",
-        parameter_location=ParameterLocation.HEADER,
-        kwargs={
-            **data.kwargs,
-            "headers": {**_without_header(data.kwargs.get("headers", {}), "accept"), "Accept": accept},
-        },
-        raw={**data.raw, "headers": {**_without_header(data.raw.get("headers", {}), "accept"), "Accept": accept}},
-    )
+    yield "Accept", ";", CoverageScenario.MALFORMED_ACCEPT, "Malformed Accept: ;"
+    is_xml = any(media_types.is_xml(media_type) for media_type in _produced(operation))
+    value = "text/csv" if is_xml else "application/xml"
+    yield "Accept", value, CoverageScenario.UNSATISFIABLE_ACCEPT, f"Unsatisfiable Accept: {value}"
+
+
+def _with_header(container: dict[str, Any], name: str, value: str) -> dict[str, Any]:
+    headers = {**_without_header(container.get("headers", {}), name.lower()), name: value}
+    return {**container, "headers": headers}
 
 
 def _produced(operation: APIOperation) -> list[str]:
@@ -1530,12 +1481,9 @@ def _missing_required(run: CoverageRun) -> Generator[Case, None, None]:
                 value={k: v for k, v in container.items() if k != name},
                 generation_mode=GenerationMode.NEGATIVE,
             )
-            kwargs = data.kwargs
-            raw = data.raw
             # For missing Content-Type header test, don't send body
             if _is_content_type_header(location, name):
-                kwargs = _without_body(kwargs)
-                raw = _without_body(raw)
+                data = data.without_body()
 
             case = emitter.emit(
                 data,
@@ -1545,8 +1493,6 @@ def _missing_required(run: CoverageRun) -> Generator[Case, None, None]:
                 description=f"Missing `{name}` at {location.value}",
                 parameter=name,
                 parameter_location=location,
-                kwargs=kwargs,
-                raw=raw,
                 dedup=Dedup.NEGATIVE_SET,
             )
             if case is not None:
@@ -1594,182 +1540,139 @@ def _schema_to_violate(parameter: OpenApiParameter, valid_value: object) -> Json
 
 def _container_combinations(run: CoverageRun) -> Generator[Case, None, None]:
     operation = run.operation
-    template = run.template
-    emitter = run.emitter
-    generation_modes = run.generation_modes
-    validator_cls = run.validator_cls
-    # Generate combinations for each location
     for location, declared_set in [
         (ParameterLocation.QUERY, operation.query),
         (ParameterLocation.HEADER, operation.headers),
         (ParameterLocation.COOKIE, operation.cookies),
     ]:
         parameter_set = [parameter for parameter in declared_set if (location, parameter.name) not in run.overridden]
-        if not parameter_set:
-            continue
+        if parameter_set:
+            yield from _location_combinations(run, location, parameter_set)
 
-        container_name = location.container_name
-        base_container = template.get(container_name, {})
 
-        # Get required and optional parameters
-        required = {p.name for p in parameter_set if p.is_required}
-        all_params = {p.name for p in parameter_set}
-        optional = sorted(all_params - required)
-        # Optional parameters without a positive value are never sent, so positive combinations leave them out.
-        sendable_optional = [name for name in optional if name in base_container]
+def _location_combinations(
+    run: CoverageRun, location: ParameterLocation, parameter_set: list[OpenApiParameter]
+) -> Generator[Case, None, None]:
+    template = run.template
+    base_container = template.get(location.container_name, {})
+    emits_positive = GenerationMode.POSITIVE in run.generation_modes and template.can_emit(GenerationMode.POSITIVE)
+    emits_negative = GenerationMode.NEGATIVE in run.generation_modes
 
-        # Helper function to create and yield a case
-        def make_case(
-            container_values: dict,
-            scenario: CoverageScenario,
-            description: str,
-            _location: ParameterLocation,
-            _parameter: str | None,
-            _generation_mode: GenerationMode,
-            _instant: Instant,
-            _dedup: Dedup = Dedup.WIRE_REQUEST,
-        ) -> Case | None:
-            data = template.with_location(location=_location, value=container_values, generation_mode=_generation_mode)
-            return emitter.emit(
-                data,
-                mode=_generation_mode,
-                elapsed=_instant.elapsed,
-                scenario=scenario,
-                description=description,
-                parameter=_parameter,
-                parameter_location=_location,
-                dedup=_dedup,
+    required = {p.name for p in parameter_set if p.is_required}
+    all_params = {p.name for p in parameter_set}
+    optional = sorted(all_params - required)
+    # Optional parameters without a positive value are never sent, so positive combinations leave them out.
+    sendable_optional = [name for name in optional if name in base_container]
+
+    def make_case(
+        values: dict[str, Any],
+        scenario: CoverageScenario,
+        description: str,
+        mode: GenerationMode,
+        instant: Instant,
+        parameter: str | None = None,
+        dedup: Dedup = Dedup.WIRE_REQUEST,
+    ) -> Case | None:
+        data = template.with_location(location=location, value=values, generation_mode=mode)
+        return run.emitter.emit(
+            data,
+            mode=mode,
+            elapsed=instant.elapsed,
+            scenario=scenario,
+            description=description,
+            parameter=parameter,
+            parameter_location=location,
+            dedup=dedup,
+        )
+
+    def positive(values: dict[str, Any], scenario: CoverageScenario, description: str) -> Generator[Case, None, None]:
+        case = make_case(values, scenario, description, GenerationMode.POSITIVE, Instant())
+        if case is not None:
+            yield case
+
+    def negative(combination: dict[str, Any], dedup: Dedup) -> Generator[Case, None, None]:
+        schema = _combination_schema(combination, required, parameter_set)
+        declared = _container_without_wire_bounds(schema, parameter_set)
+        context = _coverage_context(run, schema, location, [GenerationMode.NEGATIVE], is_required=bool(required))
+        iterator = cover_schema_iter(context, schema)
+        if declared is not None:
+            iterator = _drop_negatives_the_schema_accepts(iterator, declared, run.validator_cls)
+        while True:
+            instant = Instant()
+            try:
+                more = next(iterator)
+            except StopIteration:
+                break
+            case = make_case(
+                more.value, more.scenario, more.description, GenerationMode.NEGATIVE, instant, more.parameter, dedup
             )
-
-        def _combination_schema(
-            combination: dict[str, Any], _required: set[str], _parameter_set: Iterable[OpenApiParameter]
-        ) -> dict[str, Any]:
-            properties = {
-                parameter.name: _schema_to_violate(parameter, combination[parameter.name])
-                for parameter in _parameter_set
-                if parameter.name in combination
-            }
-            schema: dict[str, Any] = {"properties": properties, "additionalProperties": False}
-            # A required parameter the template could not seed is absent from the combination; requiring it
-            # anyway would describe a container nothing satisfies.
-            required_present = [name for name in _required if name in properties]
-            # Draft 4 rejects an empty `required` array.
-            if required_present:
-                schema["required"] = required_present
-            # Each parameter keeps its bundled definitions next to itself, but their references point at
-            # the document root - which is this schema, not the parameter it came from.
-            bundle: dict[str, Any] = {}
-            for property_schema in properties.values():
-                if isinstance(property_schema, dict):
-                    bundle.update(property_schema.get(BUNDLE_STORAGE_KEY) or {})
-            if bundle:
-                schema[BUNDLE_STORAGE_KEY] = bundle
-            return schema
-
-        def _yield_negative(
-            subschema: dict[str, Any],
-            _location: ParameterLocation,
-            is_required: bool,
-            _dedup: Dedup,
-            _declared: JsonSchemaObject | None,
-        ) -> Generator[Case, None, None]:
-            iterator = cover_schema_iter(
-                _coverage_context(run, subschema, _location, [GenerationMode.NEGATIVE], is_required=is_required),
-                subschema,
-            )
-            if _declared is not None:
-                iterator = _drop_negatives_the_schema_accepts(iterator, _declared, validator_cls)
-            while True:
-                instant = Instant()
-                try:
-                    more = next(iterator)
-                except StopIteration:
-                    break
-                case = make_case(
-                    more.value,
-                    more.scenario,
-                    more.description,
-                    _location,
-                    more.parameter,
-                    GenerationMode.NEGATIVE,
-                    instant,
-                    _dedup,
-                )
-                # Deduplicate before filtering so even a filtered case blocks a later wire duplicate.
-                if case is None or more.scenario == CoverageScenario.OBJECT_MISSING_REQUIRED_PROPERTY:
-                    continue
-                yield case
-
-        # 1. Generate only required properties
-        if required and all_params != required:
-            only_required = {k: v for k, v in base_container.items() if k in required}
-            if GenerationMode.POSITIVE in generation_modes and template.can_emit(GenerationMode.POSITIVE):
-                case = make_case(
-                    only_required,
-                    CoverageScenario.OBJECT_ONLY_REQUIRED,
-                    "Only required properties",
-                    location,
-                    None,
-                    GenerationMode.POSITIVE,
-                    Instant(),
-                )
-                if case is not None:
-                    yield case
-            if GenerationMode.NEGATIVE in generation_modes:
-                subschema = _combination_schema(only_required, required, parameter_set)
-                declared = _container_without_wire_bounds(subschema, parameter_set)
-                yield from _yield_negative(subschema, location, bool(required), Dedup.WIRE_NEGATIVE_SET, declared)
-
-        # 2. Generate combinations with required properties and one optional property
-        for opt_param in optional:
-            combo = {k: v for k, v in base_container.items() if k in required or k == opt_param}
-            if combo == base_container:
+            # Deduplicate before filtering so even a filtered case blocks a later wire duplicate.
+            if case is None or more.scenario == CoverageScenario.OBJECT_MISSING_REQUIRED_PROPERTY:
                 continue
-            if GenerationMode.POSITIVE in generation_modes and template.can_emit(GenerationMode.POSITIVE):
-                if opt_param in sendable_optional:
-                    scenario = CoverageScenario.OBJECT_REQUIRED_AND_OPTIONAL
-                    description = f"All required properties and optional '{opt_param}'"
-                else:
-                    scenario = CoverageScenario.OBJECT_ONLY_REQUIRED
-                    description = "Only required properties"
-                case = make_case(
-                    combo,
-                    scenario,
-                    description,
-                    location,
-                    None,
-                    GenerationMode.POSITIVE,
-                    Instant(),
-                )
-                if case is not None:
-                    yield case
-            if GenerationMode.NEGATIVE in generation_modes:
-                subschema = _combination_schema(combo, required, parameter_set)
-                declared = _container_without_wire_bounds(subschema, parameter_set)
-                yield from _yield_negative(subschema, location, bool(required), Dedup.WIRE_REQUEST, declared)
+            yield case
 
-        # 3. Generate one combination for each size from 2 to N-1 of optional parameters
-        if (
-            len(sendable_optional) > 1
-            and GenerationMode.POSITIVE in generation_modes
-            and template.can_emit(GenerationMode.POSITIVE)
-        ):
-            for size in range(2, len(sendable_optional)):
-                for combination in combinations(sendable_optional, size):
-                    combo = {k: v for k, v in base_container.items() if k in required or k in combination}
-                    if combo != base_container:
-                        case = make_case(
-                            combo,
-                            CoverageScenario.OBJECT_REQUIRED_AND_OPTIONAL,
-                            f"All required and {size} optional properties",
-                            location,
-                            None,
-                            GenerationMode.POSITIVE,
-                            Instant(),
-                        )
-                        if case is not None:
-                            yield case
-                        break
+    # 1. Generate only required properties
+    if required and all_params != required:
+        only_required = {k: v for k, v in base_container.items() if k in required}
+        if emits_positive:
+            yield from positive(only_required, CoverageScenario.OBJECT_ONLY_REQUIRED, "Only required properties")
+        if emits_negative:
+            yield from negative(only_required, Dedup.WIRE_NEGATIVE_SET)
+
+    # 2. Generate combinations with required properties and one optional property
+    for opt_param in optional:
+        combo = {k: v for k, v in base_container.items() if k in required or k == opt_param}
+        if combo == base_container:
+            continue
+        if emits_positive:
+            if opt_param in sendable_optional:
+                scenario = CoverageScenario.OBJECT_REQUIRED_AND_OPTIONAL
+                description = f"All required properties and optional '{opt_param}'"
+            else:
+                scenario = CoverageScenario.OBJECT_ONLY_REQUIRED
+                description = "Only required properties"
+            yield from positive(combo, scenario, description)
+        if emits_negative:
+            yield from negative(combo, Dedup.WIRE_REQUEST)
+
+    # 3. Generate one combination for each size from 2 to N-1 of optional parameters
+    if emits_positive:
+        for size in range(2, len(sendable_optional)):
+            for combination in combinations(sendable_optional, size):
+                combo = {k: v for k, v in base_container.items() if k in required or k in combination}
+                if combo != base_container:
+                    yield from positive(
+                        combo,
+                        CoverageScenario.OBJECT_REQUIRED_AND_OPTIONAL,
+                        f"All required and {size} optional properties",
+                    )
+                    break
+
+
+def _combination_schema(
+    combination: dict[str, Any], required: set[str], parameter_set: list[OpenApiParameter]
+) -> dict[str, Any]:
+    properties = {
+        parameter.name: _schema_to_violate(parameter, combination[parameter.name])
+        for parameter in parameter_set
+        if parameter.name in combination
+    }
+    schema: dict[str, Any] = {"properties": properties, "additionalProperties": False}
+    # A required parameter the template could not seed is absent from the combination; requiring it
+    # anyway would describe a container nothing satisfies.
+    required_present = [name for name in required if name in properties]
+    # Draft 4 rejects an empty `required` array.
+    if required_present:
+        schema["required"] = required_present
+    # Each parameter keeps its bundled definitions next to itself, but their references point at
+    # the document root - which is this schema, not the parameter it came from.
+    bundle: dict[str, Any] = {}
+    for property_schema in properties.values():
+        if isinstance(property_schema, dict):
+            bundle.update(property_schema.get(BUNDLE_STORAGE_KEY) or {})
+    if bundle:
+        schema[BUNDLE_STORAGE_KEY] = bundle
+    return schema
 
 
 def iter_coverage_cases(
@@ -1809,18 +1712,9 @@ def iter_coverage_cases(
     validator_cls = operation.schema.adapter.jsonschema_validator_cls
     update_pattern = update_quantifier
 
-    correlated: dict[tuple[ParameterLocation, str], Any]
-    correlated_draws: tuple[PoolDraw, ...]
-    correlated_misses: tuple[tuple[str, str], ...]
-    if extra_data_source is not None:
-        pool_pick = extra_data_source.pick_correlated_values(operation=operation)
-        correlated = pool_pick.values
-        correlated_draws = pool_pick.draws
-        correlated_misses = pool_pick.misses
-    else:
-        correlated = {}
-        correlated_draws = ()
-        correlated_misses = ()
+    pool_pick = (
+        PoolPick() if extra_data_source is None else extra_data_source.pick_correlated_values(operation=operation)
+    )
 
     dictionary_values = {}
     if operation.schema.config.dictionaries:
@@ -1837,9 +1731,7 @@ def iter_coverage_cases(
         )
     emitter = CaseEmitter(
         operation=operation,
-        correlated=correlated,
-        correlated_draws=correlated_draws,
-        correlated_misses=correlated_misses,
+        pool_pick=pool_pick,
         seen_positive=HashSet(),
         seen_negative=HashSet(),
     )
@@ -1857,7 +1749,7 @@ def iter_coverage_cases(
         error_feedback=error_feedback,
         responses=responses,
         # A value the user bound to a parameter leads over one the API returned.
-        correlated={**correlated, **dictionary_values},
+        correlated={**pool_pick.values, **dictionary_values},
         overridden=overridden,
     )
     for parameter_set in (operation.path_parameters, operation.headers, operation.cookies, operation.query):

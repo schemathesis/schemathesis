@@ -14,16 +14,6 @@ class ShellType(StrEnum):
     FISH = "fish"
     UNKNOWN = "unknown"
 
-    @property
-    def supports_ansi_c_quoting(self) -> bool:
-        r"""Whether shell supports $'...\xHH' syntax."""
-        return self in (ShellType.BASH, ShellType.ZSH)
-
-    @property
-    def supports_hex_in_quotes(self) -> bool:
-        r"""Whether shell interprets \xHH in single quotes."""
-        return self == ShellType.FISH
-
 
 @dataclass(frozen=True, slots=True)
 class EscapeResult:
@@ -35,9 +25,6 @@ class EscapeResult:
 
     original_bytes: bytes | None
     """Original bytes if warning is needed, for detailed display."""
-
-    shell_used: ShellType
-    """Which shell type the escaping is for."""
 
 
 def detect_shell() -> ShellType:
@@ -123,57 +110,30 @@ def escape_for_shell(value: str, shell: ShellType | None = None) -> EscapeResult
                 escaped_value=quote_printable(value + _truncated_marker(full_size), shell),
                 needs_warning=True,
                 original_bytes=None,
-                shell_used=shell,
             )
         return EscapeResult(
             escaped_value=value,
             needs_warning=False,
             original_bytes=None,
-            shell_used=shell,
         )
 
-    # Lone surrogates cannot be sent, but must not crash failure reporting
-    original_bytes = value.encode("utf-8", "surrogatepass")
     suffix = _truncated_marker(full_size) if truncated else ""
-
-    if shell.supports_ansi_c_quoting:
-        escaped = _escape_with_ansi_c(value)
-        return EscapeResult(
-            escaped_value=f"$'{escaped}'{suffix}",
-            needs_warning=truncated,
-            original_bytes=None,
-            shell_used=shell,
-        )
-
-    if shell.supports_hex_in_quotes:
-        return EscapeResult(
-            escaped_value=f"{_escape_with_hex(value)}{suffix}",
-            needs_warning=truncated,
-            original_bytes=None,
-            shell_used=shell,
-        )
-
-    # Unknown shell: Show bash-style with warning
-    escaped = _escape_with_ansi_c(value)
+    # An unknown shell gets bash-style quoting with a warning
+    is_unknown = shell == ShellType.UNKNOWN
+    escaped = _escape_with_hex(value) if shell == ShellType.FISH else f"$'{_escape_with_ansi_c(value)}'"
     return EscapeResult(
-        escaped_value=f"$'{escaped}'{suffix}",
-        needs_warning=True,
-        original_bytes=original_bytes,
-        shell_used=ShellType.BASH,
+        escaped_value=f"{escaped}{suffix}",
+        needs_warning=truncated or is_unknown,
+        # Lone surrogates cannot be sent, but must not crash failure reporting
+        original_bytes=value.encode("utf-8", "surrogatepass") if is_unknown else None,
     )
 
 
 def _escape_with_ansi_c(value: str) -> str:
     result = []
     for char in value:
-        if char == "\t":
-            result.append("\\t")
-        elif char == "\n":
-            result.append("\\n")
-        elif char == "\r":
-            result.append("\\r")
-        elif not char.isprintable():
-            result.append(_hex_bytes(char))
+        if not char.isprintable():
+            result.append(_READABLE_ESCAPES.get(char) or _hex_bytes(char))
         elif char in ("'", "\\"):
             # The only characters that end or escape inside $'...'; `$` and backticks are literal there
             result.append(f"\\{char}")

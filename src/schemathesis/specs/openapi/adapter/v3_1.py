@@ -1,5 +1,3 @@
-from functools import partial
-
 from jsonschema_rs import Draft202012Validator
 
 from schemathesis.specs.openapi import serialization
@@ -43,17 +41,11 @@ ref_siblings = True
 extract_parameter_schema: ExtractParameterSchema = parameters.extract_parameter_schema_v3
 extract_raw_response_schema: ExtractRawResponseSchema = responses.extract_raw_response_schema_v3
 resolve_response_media_type: ResolveResponseMediaType = responses.resolve_response_media_type_v3
-extract_schema_for_media_type: ExtractSchemaForMediaType = partial(
-    responses.extract_schema_for_media_type_v3, upgrade_legacy_exclusive_bounds=True, merge_ref_siblings=True
-)
-extract_stream_schema: ExtractSchemaForMediaType = partial(
-    responses.extract_stream_schema_v3, upgrade_legacy_exclusive_bounds=True, merge_ref_siblings=True
-)
-extract_header_schema: ExtractHeaderSchema = partial(
-    responses.extract_header_schema_v3, upgrade_legacy_exclusive_bounds=True, merge_ref_siblings=True
-)
+extract_schema_for_media_type: ExtractSchemaForMediaType = responses.extract_schema_for_media_type_v3
+extract_stream_schema: ExtractSchemaForMediaType = responses.extract_stream_schema_v3
+extract_header_schema: ExtractHeaderSchema = responses.extract_header_schema_v3
 iter_parameters: IterParameters = parameters.iter_parameters_v3
-build_path_parameter: BuildPathParameter = parameters.build_path_parameter_v3_1
+build_path_parameter: BuildPathParameter = parameters.build_path_parameter_v3
 iter_response_examples: IterResponseExamples = responses.iter_response_examples_v3
 extract_security_parameters: ExtractSecurityParameters = security.extract_security_parameters_v3
 prepare_multipart: PrepareMultipart = formdata.prepare_multipart_v3

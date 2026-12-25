@@ -23,8 +23,7 @@ def analyze(ctx: EngineContext, phase: Phase) -> Generator[EngineEvent, None, bo
         return True
     # Runs for any loaded app and any `@schemathesis.python.constants` source; records failures for the
     # latter so a registered source that silently produced nothing is surfaced as a warning.
-    pool = ctx.extract_constants()
-    warnings = [*warnings, *iter_constants_warnings(pool)]
+    warnings = [*warnings, *iter_constants_warnings(ctx.constants_extraction)]
 
     if warnings:
         yield events.SetupWarnings(phase=phase, warnings=warnings)

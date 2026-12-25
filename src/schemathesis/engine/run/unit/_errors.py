@@ -37,6 +37,7 @@ from schemathesis.generation.hypothesis.reporting import (
 )
 
 if TYPE_CHECKING:
+    from schemathesis.engine.run.unit._scenario import Scenario
     from schemathesis.schemas import APIOperation
 
 
@@ -96,14 +97,10 @@ def translate_iteration_exception(
 
 
 def classify_test_exception(
-    exc: Exception | BaseExceptionGroup,
-    *,
-    operation: APIOperation,
-    state: TestingState,
-    errors: list[Exception],
-    non_fatal_error: NonFatalErrorFactory,
+    exc: Exception | BaseExceptionGroup, scenario: Scenario
 ) -> tuple[Status, list[events.NonFatalError]]:
     """Map an exception raised by a Hypothesis-driven test into a scenario status and events to report."""
+    operation, state, non_fatal_error = scenario.operation, scenario.state, scenario.non_fatal_error
     # Hypothesis groups the failures it found and shrank separately
     if isinstance(exc, Failure) or (
         isinstance(exc, BaseExceptionGroup) and exc.split((FailureGroup, Failure))[1] is None
@@ -117,11 +114,9 @@ def classify_test_exception(
         # It could be an error in user-defined extensions, network errors or internal Schemathesis errors
         return Status.ERROR, []
     if isinstance(exc, hypothesis.errors.Flaky) or is_inconsistent_replay(exc):
-        return _classify_flaky(exc, state=state, errors=errors, non_fatal_error=non_fatal_error)
+        return _classify_flaky(exc, scenario)
     if isinstance(exc, BaseExceptionGroup):
-        return Status.ERROR, list(
-            _iter_group_errors(exc, operation=operation, state=state, non_fatal_error=non_fatal_error)
-        )
+        return Status.ERROR, list(_iter_group_errors(exc, scenario))
     if isinstance(exc, hypothesis.errors.FailedHealthCheck):
         return Status.ERROR, [non_fatal_error(build_health_check_error(operation, exc, with_tip=False))]
     if isinstance(exc, hypothesis.errors.Unsatisfiable):
@@ -130,9 +125,9 @@ def classify_test_exception(
         return Status.ERROR, [non_fatal_error(exc)]
     if isinstance(exc, AssertionError):
         # Comes from `hypothesis`
-        return Status.ERROR, [_from_assertion_error(exc, operation=operation, non_fatal_error=non_fatal_error)]
+        return Status.ERROR, [_from_assertion_error(exc, scenario)]
     if isinstance(exc, hypothesis.errors.InvalidArgument):
-        return Status.ERROR, [_from_invalid_argument(exc, operation=operation, non_fatal_error=non_fatal_error)]
+        return Status.ERROR, [_from_invalid_argument(exc, scenario)]
     if isinstance(exc, hypothesis.errors.DeadlineExceeded):
         return Status.ERROR, [non_fatal_error(DeadlineExceeded.from_exc(exc))]
     if isinstance(exc, ValidationError):
@@ -152,15 +147,13 @@ def _unsatisfiable_error(operation: APIOperation, non_fatal_error: NonFatalError
     )
 
 
-def _from_invalid_argument(
-    exc: hypothesis.errors.InvalidArgument, *, operation: APIOperation, non_fatal_error: NonFatalErrorFactory
-) -> events.NonFatalError:
+def _from_invalid_argument(exc: hypothesis.errors.InvalidArgument, scenario: Scenario) -> events.NonFatalError:
     if is_empty_strategy_error(exc):
-        return non_fatal_error(build_unsatisfiable_error(operation, with_tip=False))
-    health_check = build_health_check_error(operation, exc, with_tip=False)
+        return scenario.non_fatal_error(build_unsatisfiable_error(scenario.operation, with_tip=False))
+    health_check = build_health_check_error(scenario.operation, exc, with_tip=False)
     if isinstance(health_check, hypothesis.errors.FailedHealthCheck):
-        return non_fatal_error(health_check)
-    return non_fatal_error(exc)
+        return scenario.non_fatal_error(health_check)
+    return scenario.non_fatal_error(exc)
 
 
 def _from_validation_error(
@@ -181,23 +174,20 @@ def _non_string_pattern_error(exc: Exception) -> InvalidRegexType | None:
 
 
 def _classify_flaky(
-    exc: hypothesis.errors.Flaky | AssertionError | IndexError,
-    *,
-    state: TestingState,
-    errors: list[Exception],
-    non_fatal_error: NonFatalErrorFactory,
+    exc: hypothesis.errors.Flaky | AssertionError | IndexError, scenario: Scenario
 ) -> tuple[Status, list[events.NonFatalError]]:
+    non_fatal_error = scenario.non_fatal_error
     if isinstance(exc.__cause__, hypothesis.errors.DeadlineExceeded):
         return Status.ERROR, [non_fatal_error(DeadlineExceeded.from_exc(exc.__cause__))]
     if isinstance(exc, hypothesis.errors.FlakyFailure):
         deadlines = [sub for sub in exc.exceptions if isinstance(sub, hypothesis.errors.DeadlineExceeded)]
         if deadlines:
             return Status.ERROR, [non_fatal_error(DeadlineExceeded.from_exc(sub)) for sub in deadlines]
-    if errors:
+    if scenario.errors:
         return Status.ERROR, []
     # Unrecoverable network errors, e.g. timeouts, skip `errors` and reach Hypothesis as raised;
     # report them here so a replay-induced `Flaky` does not read as a check failure.
-    unrecoverable = state.unrecoverable_network_error
+    unrecoverable = scenario.state.unrecoverable_network_error
     if unrecoverable is not None:
         return Status.ERROR, [non_fatal_error(unrecoverable.error, code_sample=unrecoverable.code_sample)]
     # Hypothesis could not reproduce the result on replay. Check failures are recorded when they happen,
@@ -205,13 +195,8 @@ def _classify_flaky(
     return Status.SUCCESS, []
 
 
-def _iter_group_errors(
-    exc: BaseExceptionGroup,
-    *,
-    operation: APIOperation,
-    state: TestingState,
-    non_fatal_error: NonFatalErrorFactory,
-) -> Iterator[events.NonFatalError]:
+def _iter_group_errors(exc: BaseExceptionGroup, scenario: Scenario) -> Iterator[events.NonFatalError]:
+    operation, state, non_fatal_error = scenario.operation, scenario.state, scenario.non_fatal_error
     unexplained: list[Exception] = []
     reported = False
     seen_schema_errors: set[tuple[str, str, str]] = set()
@@ -259,11 +244,9 @@ def _is_unrecorded_error(exc: BaseException) -> TypeGuard[Exception]:
     return isinstance(exc, Exception) and not isinstance(exc, (Failure, FailureGroup, UnexpectedError))
 
 
-def _from_assertion_error(
-    exc: AssertionError, *, operation: APIOperation, non_fatal_error: NonFatalErrorFactory
-) -> events.NonFatalError:
+def _from_assertion_error(exc: AssertionError, scenario: Scenario) -> events.NonFatalError:
     try:
-        operation.schema.validate()
+        scenario.operation.schema.validate()
         message = "Unexpected error during testing of this API operation"
         text = str(exc)
         if text:
@@ -271,6 +254,6 @@ def _from_assertion_error(
         try:
             raise InternalError(message) from exc
         except InternalError as internal:
-            return non_fatal_error(internal)
+            return scenario.non_fatal_error(internal)
     except ValidationError as error:
-        return non_fatal_error(_invalid_schema(error, operation))
+        return scenario.non_fatal_error(_invalid_schema(error, scenario.operation))

@@ -13,7 +13,7 @@ from schemathesis.resources import PoolPick
 from schemathesis.specs.graphql._helpers import _root_type_for, _unwrap
 from schemathesis.specs.graphql.handles import Handle, SchemaIndex
 from schemathesis.specs.graphql.inference import OperationRole, classify_operation
-from schemathesis.specs.graphql.substitution import iter_operation_pool_values
+from schemathesis.specs.graphql.substitution import operation_pool_values
 
 if TYPE_CHECKING:
     from random import Random
@@ -117,7 +117,7 @@ class GraphQLResourcePool:
         operation_node = _operation_node(case)
         if operation_node is None:
             return
-        for handle, value in iter_operation_pool_values(operation_node, self._schema, self._index):
+        for handle, value in operation_pool_values(operation_node, self._schema, self._index):
             self.tombstone(handle=handle, value=value)
 
     def pick_correlated_values(

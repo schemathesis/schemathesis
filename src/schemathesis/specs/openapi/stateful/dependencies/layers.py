@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Hashable
+from contextlib import suppress
+from graphlib import CycleError, TopologicalSorter
 from typing import TYPE_CHECKING, TypeVar
 
 from schemathesis.core.transport import restful_method_priority
@@ -21,7 +23,7 @@ def _restful_order_key(label: str) -> tuple[int, str]:
 
 
 def compute_dependency_layers(graph: DependencyGraph) -> list[list[str]] | None:
-    """Group operations into layers that depend only on earlier layers (Kahn's algorithm).
+    """Group operations into layers that depend only on earlier layers.
 
     None when no operation depends on another.
     """
@@ -43,57 +45,37 @@ def compute_dependency_layers(graph: DependencyGraph) -> list[list[str]] | None:
     if not any(dependencies.values()):
         return None
 
-    # Reverse edges, so in-degree updates visit only dependents instead of every operation
-    dependents = _reversed_edges(dependencies)
-    layers = _peel_layers({label: [label] for label in graph.operations}, dependencies, dependents)
+    layers = _peel_layers({label: [label] for label in graph.operations}, dependencies)
     # Every operation has a dependency, so the graph has cycles
     if not layers:
-        return _compute_layers_with_cycles(graph, dependencies, dependents)
+        return _compute_layers_with_cycles(graph, dependencies)
 
     processed = {label for layer in layers for label in layer}
     if len(processed) < len(graph.operations):
         # Operations on cycles go to a final layer
         remaining = sorted(set(graph.operations.keys()) - processed, key=_restful_order_key)
-        if remaining:
-            layers.append(remaining)
+        layers.append(remaining)
 
-    return layers or None
-
-
-def _reversed_edges(edges: dict[Node, set[Node]]) -> dict[Node, set[Node]]:
-    reverse: dict[Node, set[Node]] = defaultdict(set)
-    for node, targets in edges.items():
-        for target in targets:
-            reverse[target].add(node)
-    return reverse
-
-
-def _peel_layers(
-    operations: dict[Node, list[str]], dependencies: dict[Node, set[Node]], dependents: dict[Node, set[Node]]
-) -> list[list[str]]:
-    """Operations of the nodes that depend only on earlier layers; nodes on cycles and behind them are left out."""
-    in_degree = {node: len(dependencies.get(node, ())) for node in operations}
-    ready = [node for node, degree in in_degree.items() if degree == 0]
-    layers: list[list[str]] = []
-    while ready:
-        layers.append(sorted((label for node in ready for label in operations[node]), key=_restful_order_key))
-        following: list[Node] = []
-        for node in ready:
-            for dependent in dependents[node]:
-                in_degree[dependent] -= 1
-                if in_degree[dependent] == 0:
-                    following.append(dependent)
-        ready = following
     return layers
 
 
-def _compute_layers_with_cycles(
-    graph: DependencyGraph,
-    dependencies: dict[str, set[str]],
-    dependents: dict[str, set[str]],
-) -> list[list[str]] | None:
+def _peel_layers(operations: dict[Node, list[str]], dependencies: dict[Node, set[Node]]) -> list[list[str]]:
+    """Operations of the nodes that depend only on earlier layers; nodes on cycles and behind them are left out."""
+    sorter = TopologicalSorter({node: dependencies.get(node, ()) for node in operations})
+    # After a cycle is reported, the sorter still yields every node that is not on or behind one
+    with suppress(CycleError):
+        sorter.prepare()
+    layers: list[list[str]] = []
+    while sorter.is_active():
+        ready = sorter.get_ready()
+        layers.append(sorted((label for node in ready for label in operations[node]), key=_restful_order_key))
+        sorter.done(*ready)
+    return layers
+
+
+def _compute_layers_with_cycles(graph: DependencyGraph, dependencies: dict[str, set[str]]) -> list[list[str]]:
     """Layer strongly connected components as single units, so cycles do not block layering."""
-    sccs = _find_sccs(graph, dependents)
+    sccs = _find_sccs(graph, dependencies)
 
     op_to_scc: dict[str, int] = {}
     for scc_idx, scc_ops in enumerate(sccs):
@@ -108,14 +90,10 @@ def _compute_layers_with_cycles(
             if scc_idx != dep_scc_idx:
                 scc_dependencies[scc_idx].add(dep_scc_idx)
 
-    layers = _peel_layers(dict(enumerate(sccs)), scc_dependencies, _reversed_edges(scc_dependencies))
-    return layers or None
+    return _peel_layers(dict(enumerate(sccs)), scc_dependencies)
 
 
-def _find_sccs(
-    graph: DependencyGraph,
-    dependents: dict[str, set[str]],
-) -> list[list[str]]:
+def _find_sccs(graph: DependencyGraph, dependencies: dict[str, set[str]]) -> list[list[str]]:
     """Find strongly connected components using Tarjan's algorithm."""
     index_counter = [0]
     stack: list[str] = []
@@ -131,7 +109,7 @@ def _find_sccs(
         stack.append(op_label)
         on_stack.add(op_label)
 
-        for other_label in dependents[op_label]:
+        for other_label in dependencies.get(op_label, ()):
             if other_label not in index:
                 strongconnect(other_label)
                 lowlinks[op_label] = min(lowlinks[op_label], lowlinks[other_label])

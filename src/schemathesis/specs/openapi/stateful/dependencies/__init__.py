@@ -129,9 +129,7 @@ def analyze(schema: OpenApiSchema) -> DependencyGraph:
             owner = resources.get(resource_name)
             if owner is None or owner.source < DefinitionSource.SCHEMA_WITH_PROPERTIES:
                 continue
-            field = naming.find_matching_field(
-                parameter=parameter_name, resource=owner.name, fields=owner.fields, types=owner.types
-            )
+            field = owner.matching_field(parameter_name)
             # `{project_key}` under `/project-members` refers to a project, not the member's `key`.
             if field is None or not naming.parameter_names_resource_field(
                 parameter=parameter_name, field=field, resource=owner.name
@@ -515,7 +513,7 @@ def _response_slots(schema: OpenApiSchema) -> Iterator[tuple[dict[str, Any], str
         raw_responses = entry.definition.get("responses", {})
         try:
             responses = OpenApiResponses.from_definition(
-                raw_responses, entry.resolver, entry.scope, schema.adapter, schema.response_schema_cache
+                raw_responses, entry.resolver, schema.adapter, schema.response_schema_cache
             )
         except (InvalidSchema, RefResolutionError):
             continue

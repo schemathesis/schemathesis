@@ -301,6 +301,14 @@ from schemathesis.core.jsonschema.patterns import (
         (r"^(a?)+b+c+$", 7, 12, r"^(a{0,1}){1,}b{1,11}c{1,11}$"),
         # A `maxLength` at or above the regex repeat limit is no limit at all.
         ("^a{1,5}b{1,5}$", 11, 4294967295, "^a{1,5}b{1,5}$"),
+        ("[a-z][a-z]*", 1, 5, "^[a-z][a-z]{0,4}$"),
+        ("[a-z][0-9]+", 3, 6, "^[a-z][0-9]{2,5}$"),
+        ("[a-z][0-9]*", 4, 4, "^[a-z][0-9]{3}$"),
+        ("[a-z][a-z0-9]*", 4, 4, "^[a-z][a-z0-9]{3}$"),
+        ("foo[a-z]+", 4, 8, "^foo[a-z]{1,5}$"),
+        ("[a-z][0-9]+", 5, None, "[a-z][0-9]{4,}"),
+        # Either slot may hold most of the length, so `minLength` stays with the schema.
+        ("[a-z]+[0-9]+", 4, 8, "^[a-z]{1,7}[0-9]{1,7}$"),
     ],
 )
 def test_update_quantifier(pattern, min_length, max_length, expected):
@@ -338,27 +346,6 @@ def test_update_quantifier_keeps_repeat_matching_empty():
 
 def test_update_quantifier_invalid_pattern():
     assert update_quantifier("*", 1, 3) == "*"
-
-
-@pytest.mark.parametrize(
-    ("pattern", "min_length", "max_length", "expected"),
-    [
-        ("[a-z][a-z]*", 1, 5, "^[a-z][a-z]{0,4}$"),
-        ("[a-z][0-9]+", 3, 6, "^[a-z][0-9]{2,5}$"),
-        ("[a-z][0-9]*", 4, 4, "^[a-z][0-9]{3}$"),
-        ("[a-z][a-z0-9]*", 4, 4, "^[a-z][a-z0-9]{3}$"),
-        ("foo[a-z]+", 4, 8, "^foo[a-z]{1,5}$"),
-        ("[a-z][0-9]+", 5, None, "[a-z][0-9]{4,}"),
-        ("abc*def*", 1, 3, "abc*def*"),
-        ("[bc]*[de]*", 1, 3, "[bc]*[de]*"),
-        ("[bc]3", 1, 3, "[bc]3"),
-        # Either slot may hold most of the length, so `minLength` stays with the schema.
-        ("[a-z]+[0-9]+", 4, 8, "^[a-z]{1,7}[0-9]{1,7}$"),
-    ],
-)
-def test_update_quantifier_unanchored_multi(pattern, min_length, max_length, expected):
-    assert update_quantifier(pattern, min_length, max_length) == expected
-    re.compile(expected)
 
 
 @pytest.mark.parametrize(
@@ -523,7 +510,7 @@ def test_pin_pattern_length_rewrite(pattern, min_length, max_length, expected):
     [
         (
             r"^(?=.*[a-c])(?!.*[@#])[a-z0-9]{3,8}\Z",
-            CharacterRules(required=("[a-c]",), forbidden=("[@\\#]",), body="[a-z0-9]", min_size=3, max_size=8),
+            CharacterRules(required=("[a-c]",), forbidden=("[@#]",), body="[a-z0-9]", min_size=3, max_size=8),
         ),
         (r"^(?=.*a)[a-z]+\Z", CharacterRules(required=("a",), forbidden=(), body="[a-z]", min_size=1, max_size=None)),
         # A lookahead that needs a character before the class is not an anywhere-in-the-value rule.

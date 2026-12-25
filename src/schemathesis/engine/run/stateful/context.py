@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import queue
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from schemathesis.core.failures import Failure
 from schemathesis.engine import Status
+from schemathesis.engine.errors import TestingState
 from schemathesis.engine.link_calibration import MIN_SAMPLES
 from schemathesis.generation.metrics import MetricCollector
 
@@ -18,6 +20,9 @@ DEAD_END_SENDS = MIN_SAMPLES
 
 @dataclass
 class StatefulContext:
+    # Where events of the run go.
+    event_queue: queue.Queue
+    state: TestingState = field(default_factory=TestingState)
     # All seen failure keys, both grouped and individual ones
     seen_in_run: set[Failure] = field(default_factory=set)
     seen_in_suite: set[Failure] = field(default_factory=set)

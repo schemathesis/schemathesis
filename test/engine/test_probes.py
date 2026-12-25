@@ -7,9 +7,7 @@ from unittest.mock import ANY
 
 import pytest
 from flask import Flask, request
-from requests import Session
 
-from schemathesis.core.transport import USER_AGENT
 from schemathesis.engine import events
 from schemathesis.engine.context import EngineContext
 from schemathesis.engine.run import PhaseName, probes
@@ -60,14 +58,6 @@ def engine_ctx(openapi_30):
 HERE = Path(__file__).absolute().parent
 
 
-DEFAULT_HEADERS = {
-    "User-Agent": [USER_AGENT],
-    "Accept": ["*/*"],
-    "Accept-Encoding": ["gzip, deflate"],
-    "Connection": ["keep-alive"],
-}
-
-
 @pytest.mark.parametrize(
     "kwargs",
     [
@@ -76,10 +66,7 @@ DEFAULT_HEADERS = {
     ],
 )
 def test_detect_null_byte_detected(engine_ctx, null_byte_strict_url, kwargs):
-    session = Session()
     engine_ctx.schema.config.update(base_url=null_byte_strict_url)
-    if "auth" in kwargs:
-        session.auth = kwargs["auth"]
     engine_ctx.schema.config.update(**kwargs)
     results = probes.run(engine_ctx)
     null_byte_result = next(r for r in results if isinstance(r.probe, probes.NullByteInHeader))

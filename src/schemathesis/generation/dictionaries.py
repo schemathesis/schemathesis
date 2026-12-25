@@ -355,9 +355,7 @@ def pair_operation_dictionaries(
                 places.append((binding.dictionary, binding.probability, eligible))
     if any(_bindings_under(operation, config, BODY_PREFIX)):
         for schema in body_schemas:
-            for body_binding in resolve_body_bindings(
-                operation=operation, body_schema=schema, generation_config=generation_config
-            ):
+            for body_binding in resolve_body_bindings(operation=operation, body_schema=schema):
                 # A wildcard reaches many fields, while a pair fills one.
                 if WILDCARD not in split_body_path(body_binding.pointer):
                     eligible = _classify_entries(
@@ -422,9 +420,7 @@ def leading_dictionary_values(
                     values[(location, name)] = _as_sent(value, location)
     if any(_bindings_under(operation, config, BODY_PREFIX)):
         for schema in body_schemas:
-            for body_binding in resolve_body_bindings(
-                operation=operation, body_schema=schema, generation_config=generation_config
-            ):
+            for body_binding in resolve_body_bindings(operation=operation, body_schema=schema):
                 value = first_valid(body_binding.dictionary, body_binding.entries, body_binding.leaf_schema)
                 if value is not None:
                     values[(ParameterLocation.BODY, body_binding.pointer[1:])] = value
@@ -588,7 +584,6 @@ def resolve_body_bindings(
     *,
     operation: APIOperation,
     body_schema: JsonSchema,
-    generation_config: GenerationConfig,
 ) -> list[_ResolvedBodyBinding]:
     # Operation-scope vetoes global entries under the same key regardless of form; unresolved paths drop.
     resolved = []
@@ -653,24 +648,14 @@ def _bindings_under(
     if not config.dictionaries and not operation.schema.suggestions.dictionaries:
         return
     operation_config = config.operations.get_for_operation(operation)
-    operation_scoped_keys = {key for key in operation_config.parameters if key.startswith(prefix)}
-    seen: set[str] = set()
-    sources = (
-        (True, operation_config.parameters),
-        (False, config.parameters),
-        *((False, suggested) for suggested in operation.schema.suggestions.parameters(operation.label)),
-    )
-    for is_operation_source, source in sources:
+    merged = dict(operation_config.parameters)
+    for source in (config.parameters, *operation.schema.suggestions.parameters(operation.label)):
         for key, binding in source.items():
-            if not key.startswith(prefix):
-                continue
-            if not is_operation_source and key in operation_scoped_keys:
-                continue
-            if not isinstance(binding, ParameterDictionaryBinding):
-                continue
-            if key in seen:
-                continue
-            seen.add(key)
+            # A global literal does not veto a suggested binding.
+            if isinstance(binding, ParameterDictionaryBinding):
+                merged.setdefault(key, binding)
+    for key, binding in merged.items():
+        if key.startswith(prefix) and isinstance(binding, ParameterDictionaryBinding):
             yield key, binding
 
 
@@ -972,32 +957,20 @@ def _substitute_entries(
     return items
 
 
-def walk_substitute(
-    target: JsonValue,
-    segments: list[str],
-    replace: Callable[[JsonValue], JsonValue],
-    *,
-    create_missing: bool = False,
-) -> JsonValue:
+def walk_substitute(target: JsonValue, segments: list[str], literal: JsonValue) -> JsonValue:
     if not segments:
-        return replace(target)
+        return literal
     head, *rest = segments
     if head == "*":
         if not isinstance(target, list):
             return target
-        return [walk_substitute(item, rest, replace, create_missing=create_missing) for item in target]
+        return [walk_substitute(item, rest, literal) for item in target]
     if isinstance(target, dict):
-        if head not in target:
-            # Force-insert only when the remaining path is fully scalar — a `*` in `rest` would
-            # need an array of unknown length, so leave missing optional arrays untouched.
-            if not create_missing or "*" in rest:
-                return target
-            new_dict = dict(target)
-            new_dict[head] = walk_substitute({}, rest, replace, create_missing=True)
-            return new_dict
-        new_dict = dict(target)
-        new_dict[head] = walk_substitute(target[head], rest, replace, create_missing=create_missing)
-        return new_dict
-    if create_missing and "*" not in segments and isinstance(target, (str, int, float, bool, type(None))):
-        return walk_substitute({}, segments, replace, create_missing=True)
+        # Force-insert only when the remaining path is fully scalar - a `*` in `rest` would
+        # need an array of unknown length, so leave missing optional arrays untouched.
+        if head not in target and "*" in rest:
+            return target
+        return {**target, head: walk_substitute(target.get(head, {}), rest, literal)}
+    if "*" not in segments and isinstance(target, (str, int, float, bool, type(None))):
+        return walk_substitute({}, segments, literal)
     return target

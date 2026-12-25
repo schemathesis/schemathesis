@@ -35,7 +35,7 @@ division by zero
 
     Traceback (most recent call last):
       File "/package-root/engine/run/unit/_case.py", line XXX, in run_one_case
-        _do_call_and_validate(
+        _do_call_and_validate(case=case, ctx=ctx, scenario=scenario)
       File "/package-root/engine/run/unit/_case.py", line XXX, in _do_call_and_validate
         validate_case(
       File "/package-root/engine/_rate_limit_retry.py", line XXX, in validate_case

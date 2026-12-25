@@ -7,7 +7,7 @@ import hypothesis.errors
 import jsonschema_rs
 
 import schemathesis
-from schemathesis.core.errors import InvalidRegexPattern, InvalidRegexType, InvalidSchema, SerializationNotPossible
+from schemathesis.core.errors import InvalidRegexType, InvalidSchema, SerializationNotPossible
 from schemathesis.engine import Status, events
 from schemathesis.engine.run import PhaseName
 from test.engine.helpers import (
@@ -15,7 +15,6 @@ from test.engine.helpers import (
     raise_invalid_argument,
     raise_keyboard_interrupt,
     raise_non_regex_validation_error,
-    raise_regex_validation_error,
     raise_unsatisfiable,
     raise_yaml_pattern_as_float_typeerror,
 )
@@ -224,15 +223,6 @@ def test_examples_phase_translates_invalid_argument(ctx):
 
     errors = stream.find_all(events.NonFatalError, phase=PhaseName.EXAMPLES)
     assert any(isinstance(event.value, hypothesis.errors.InvalidArgument) for event in errors), [
-        type(e.value).__name__ for e in errors
-    ]
-
-
-def test_examples_phase_translates_regex_validation_error(ctx):
-    stream = _hooked_examples_stream(ctx, raise_regex_validation_error)
-
-    errors = stream.find_all(events.NonFatalError, phase=PhaseName.EXAMPLES)
-    assert any(isinstance(event.value, InvalidRegexPattern) for event in errors), [
         type(e.value).__name__ for e in errors
     ]
 

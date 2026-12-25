@@ -7,7 +7,7 @@ import graphql
 from schemathesis.specs.graphql._helpers import _unwrap, resource_type
 from schemathesis.specs.graphql.bundles import collect_id_typed_object_types
 from schemathesis.specs.graphql.handles import Handle, SchemaIndex
-from schemathesis.specs.graphql.substitution import candidate_handle
+from schemathesis.specs.graphql.substitution import argument_handles
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -21,7 +21,7 @@ def discover_handles(schema: graphql.GraphQLSchema, index: SchemaIndex) -> set[H
 
     wanted: set[Handle] = set()
     for field_def, enclosing in _root_fields(schema):
-        for handle in _arg_handles(field_def, enclosing, index):
+        for handle in argument_handles(field_def, enclosing, index).values():
             if handle.field_name != "id":
                 wanted.add(handle)
 
@@ -53,32 +53,9 @@ def _returns_type(field_def: graphql.GraphQLField, type_name: str) -> bool:
     return _return_object_name(field_def) == type_name
 
 
-def _arg_handles(field_def: graphql.GraphQLField, enclosing: str | None, index: SchemaIndex) -> set[Handle]:
-    handles: set[Handle] = set()
-    for argument_name, argument in field_def.args.items():
-        handle = candidate_handle(
-            scalar_name=_unwrap(argument.type).name,
-            argument_name=argument_name,
-            enclosing_field_type=enclosing,
-            index=index,
-        )
-        if handle is not None:
-            handles.add(handle)
-    return handles
-
-
 def _requires_handle(field_def: graphql.GraphQLField, handle: Handle, index: SchemaIndex) -> bool:
     # A producer requires the handle when an argument resolves to it, or is named exactly like the handle
     # field (a bare field name, e.g. `project(fullPath:): Project`, that cannot seed itself).
-    for argument_name, argument in field_def.args.items():
-        if argument_name == handle.field_name:
-            return True
-        resolved = candidate_handle(
-            scalar_name=_unwrap(argument.type).name,
-            argument_name=argument_name,
-            enclosing_field_type=handle.type_name,
-            index=index,
-        )
-        if resolved == handle:
-            return True
-    return False
+    return (
+        handle.field_name in field_def.args or handle in argument_handles(field_def, handle.type_name, index).values()
+    )

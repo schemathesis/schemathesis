@@ -60,7 +60,7 @@ def _is_register(operation: APIOperation, body: _Body) -> bool:
 
 
 def _find_login(
-    operations: list[tuple[APIOperation, _Body]], register: APIOperation, register_body: _Body
+    operations: list[tuple[APIOperation, _Body]], register_body: _Body
 ) -> tuple[APIOperation, _Body, frozenset[str]] | None:
     for operation, body in operations:
         # A templated login path cannot be fetched as-is.
@@ -140,7 +140,7 @@ def detect_auth_flow(schema: OpenApiSchema) -> AuthFlowSpec | None:
     for register, register_body in operations:
         if not _is_register(register, register_body):
             continue
-        found = _find_login(operations, register, register_body)
+        found = _find_login(operations, register_body)
         if found is None:
             continue
         login, login_body, credentials = found

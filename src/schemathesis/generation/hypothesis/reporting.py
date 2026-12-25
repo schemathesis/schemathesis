@@ -328,6 +328,14 @@ def is_empty_strategy_error(exc: InvalidArgument) -> bool:
     return "because it has no values" in message or "no elements can be drawn from the element strategy" in message
 
 
+def unsatisfiable_cause(operation: APIOperation) -> str:
+    """What makes the operation's schema impossible to satisfy; probes every parameter, so only for error paths."""
+    unsatisfiable = operation.schema.find_unsatisfiable_parameter(operation)
+    if unsatisfiable is None:
+        return GENERIC_UNSATISFIABLE_MESSAGE
+    return unsatisfiable.get_error_message(operation.schema.config.output)
+
+
 def build_unsatisfiable_error(
     operation: APIOperation, *, with_tip: bool, filter_tracker: FilterCaseTracker | None = None
 ) -> Unsatisfiable:
@@ -339,13 +347,7 @@ def build_unsatisfiable_error(
             message += "\n\nTip: Review your `filter_case` hook to ensure it accepts at least some generated cases"
         return Unsatisfiable(message)
 
-    unsatisfiable = operation.schema.find_unsatisfiable_parameter(operation)
-
-    if unsatisfiable is not None:
-        message = unsatisfiable.get_error_message(operation.schema.config.output)
-    else:
-        message = GENERIC_UNSATISFIABLE_MESSAGE
-
+    message = unsatisfiable_cause(operation)
     if with_tip:
         message += "\n\nTip: Review all parameters and request body schemas for conflicting constraints"
 

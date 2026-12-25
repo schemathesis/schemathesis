@@ -332,10 +332,13 @@ def _has_object_branch(schema: dict[str, Any] | None) -> bool:
         for branch in schema.get(keyword) or []:
             if not isinstance(branch, dict):
                 continue
-            resolved = resolve_with_root_bundle(branch, schema)
-            if declares_type(resolved, "object") or "properties" in resolved:
+            if _is_object_schema(resolve_with_root_bundle(branch, schema)):
                 return True
     return False
+
+
+def _is_object_schema(schema: dict[str, Any]) -> bool:
+    return declares_type(schema, "object") or "properties" in schema
 
 
 def _query_object_conversions(
@@ -389,13 +392,7 @@ def _schema_has_nested_object_properties(schema: dict[str, Any] | None) -> bool:
     for property_schema in properties.values():
         if not isinstance(property_schema, dict):
             continue
-        resolved = resolve_with_root_bundle(property_schema, schema)
-        property_type = resolved.get("type")
-        if property_type == "object":
-            return True
-        if isinstance(property_type, list) and "object" in property_type:
-            return True
-        if isinstance(resolved, dict) and "properties" in resolved:
+        if _is_object_schema(resolve_with_root_bundle(property_schema, schema)):
             return True
     return False
 
@@ -501,8 +498,7 @@ def to_json(item: Generated, name: str) -> None:
 
 @conversion
 def delimited(item: Generated, name: str, delimiter: str) -> None:
-    values = force_iterable(item[name] if item[name] is not None else ())
-    item[name] = delimiter.join(to_wire_text(value) for value in values)
+    item[name] = delimiter.join(_array_items(item[name]))
 
 
 # Comma and pipe stay literal in URLs; whitespace delimiters need percent-encoding.
@@ -512,7 +508,7 @@ _WIRE_DELIMITERS = {",": ",", "|": "|", " ": "%20", "\t": "%09"}
 @conversion
 def delimited_encoded(item: Generated, name: str, delimiter: str, safe: str = "") -> None:
     """Join query/path items, percent-encoding each but keeping the delimiter literal and splittable."""
-    values = [to_wire_text(value) for value in force_iterable(item[name] if item[name] is not None else ())]
+    values = _array_items(item[name])
     logical = delimiter.join(values)
     wire = _WIRE_DELIMITERS.get(delimiter, quote(delimiter, safe=""))
     encoded = wire.join(quote(value, safe=safe) for value in values)
@@ -598,17 +594,8 @@ def nested_object(item: Generated, name: str) -> None:
     """Recursive brackets: `request={"pagination": {"page": 1}}` becomes `request[pagination][page]=1`."""
     generated = item.pop(name)
     # An empty object expands to nothing, so the parameter is omitted.
-    if generated == {}:
-        return
-    if not generated:
-        item[name] = ""
-        return
-    if not isinstance(generated, dict):
-        item[name] = generated
-        return
-    flat: dict[str, Any] = {}
-    _flatten_nested(generated, name, flat)
-    item.update(flat)
+    if generated != {}:
+        item.update(expanded_member(name, generated or ""))
 
 
 def _flatten_nested(value: Any, prefix: str, out: dict[str, Any]) -> None:

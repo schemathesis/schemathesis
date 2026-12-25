@@ -509,8 +509,7 @@ def _walker_labels(schema: OpenApiSchema) -> dict[str, list[str]]:
         ),
         "path_and_method_maps": sorted(f"{method.upper()} {path}" for path in list(schema) for method in schema[path]),
         "operation_lookup": sorted(
-            f"{entry.method.upper()} {entry.path}"
-            for entry in schema._operation_lookup._get_operations_by_reference().values()
+            f"{entry.method.upper()} {entry.path}" for entry in schema._operation_lookup.entries()
         ),
     }
 

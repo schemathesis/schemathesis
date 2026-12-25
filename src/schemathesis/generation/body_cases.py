@@ -24,28 +24,57 @@ if TYPE_CHECKING:
     from schemathesis.core import Body
     from schemathesis.core.parameters import ContainerName
     from schemathesis.generation.case import Case
+    from schemathesis.generation.dictionaries import DictionaryDraw
     from schemathesis.hooks import HookDispatcher
+    from schemathesis.python._constants.pool import ConstantDraw
     from schemathesis.schemas import APIOperation
 
 # Shared by every draw, so it is built once.
 _NONE_STRATEGY: st.SearchStrategy[None] = st.none()
 
 
-def draw_parameters(
+def draw_case(
     draw: Callable,
-    container: ContainerName,
-    value: NotSet | dict[str, Any] | None,
     *,
     operation: APIOperation,
     context: HookContext,
     hooks: HookDispatcher | None,
-    generation_mode: GenerationMode,
-) -> dict[str, Any] | None:
-    """Parameters the schema does not describe: the given `value`, if any, after hooks."""
-    strategy = _NONE_STRATEGY if value is None or isinstance(value, NotSet) else st.just(value)
-    return draw(
-        apply_to_all_dispatchers(operation, context, hooks, strategy, container, generation_mode=generation_mode)
+    auth_storage: AuthStorage | None,
+    body: Body,
+    # Containers that hooks can change, with their explicitly given values.
+    parameters: Mapping[ContainerName, NotSet | dict[str, Any] | None],
+    mode: GenerationMode,
+    phase: TestPhase,
+    started_at: Instant,
+    media_type: str | None = None,
+    constants_draws: tuple[ConstantDraw, ...] = (),
+    dictionary_draws: tuple[DictionaryDraw, ...] = (),
+) -> Case:
+    """A case with `body` and the parameters the schema does not describe, after hooks and auth."""
+    containers: dict[ContainerName, dict[str, Any] | None] = {}
+    for name, value in parameters.items():
+        strategy = _NONE_STRATEGY if value is None or isinstance(value, NotSet) else st.just(value)
+        containers[name] = draw(
+            apply_to_all_dispatchers(operation, context, hooks, strategy, name, generation_mode=mode)
+        )
+    description = "Positive test case" if mode.is_positive else "Negative test case"
+    case = operation.Case(
+        path_parameters=containers.get("path_parameters"),
+        headers=containers.get("headers"),
+        cookies=containers.get("cookies"),
+        query=containers.get("query"),
+        body=body,
+        media_type=media_type,
+        _meta=uniform_metadata(
+            mode=mode,
+            phase=PhaseInfo(name=phase, data=build_phase_data(phase, description)),
+            generation_time=started_at.elapsed,
+            constants_draws=constants_draws,
+            dictionary_draws=dictionary_draws,
+        ),
     )
+    auths.set_on_case(case, auths.AuthContext(operation=operation, app=operation.app), auth_storage)
+    return case
 
 
 @st.composite
@@ -54,7 +83,6 @@ def body_cases(
     *,
     operation: APIOperation,
     bodies: SearchStrategy[Body],
-    # Containers that hooks can change, with their explicitly given values.
     parameters: Mapping[ContainerName, dict[str, Any] | None],
     hooks: HookDispatcher | None,
     auth_storage: AuthStorage | None,
@@ -75,30 +103,15 @@ def body_cases(
     if bodies is EMPTY_STRATEGY:
         # Drawing from it only rejects the input, which stateful testing reads as nothing to test.
         raise UnsatisfiableSchema(f"Cannot generate test data for `{operation.label}`\n\n{unsatisfiable_reason}")
-    body = draw(bodies)
-    containers = {
-        name: draw_parameters(
-            draw,
-            name,
-            value,
-            operation=operation,
-            context=context,
-            hooks=hooks,
-            generation_mode=GenerationMode.POSITIVE,
-        )
-        for name, value in parameters.items()
-    }
-    case = operation.Case(
-        path_parameters=containers.get("path_parameters"),
-        headers=containers.get("headers"),
-        cookies=containers.get("cookies"),
-        query=containers.get("query"),
-        body=body,
-        _meta=uniform_metadata(
-            mode=GenerationMode.POSITIVE,
-            phase=PhaseInfo(name=phase, data=build_phase_data(phase, "Positive test case")),
-            generation_time=started_at.elapsed,
-        ),
+    return draw_case(
+        draw,
+        operation=operation,
+        context=context,
+        hooks=hooks,
+        auth_storage=auth_storage,
+        body=draw(bodies),
+        parameters=parameters,
+        mode=GenerationMode.POSITIVE,
+        phase=phase,
+        started_at=started_at,
     )
-    auths.set_on_case(case, auths.AuthContext(operation=operation, app=operation.app), auth_storage)
-    return case

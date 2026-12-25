@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import ItemsView, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 import jsonschema_rs
@@ -12,10 +12,10 @@ from schemathesis.core.errors import InvalidSchema, MalformedMediaType, RefResol
 from schemathesis.core.jsonschema import FANCY_REGEX_OPTIONS, supplemental_formats
 from schemathesis.core.jsonschema.bundler import Bundle, bundle
 from schemathesis.core.jsonschema.resolver import Resolver
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, iter_objects
 from schemathesis.core.transport import expand_status_code
 from schemathesis.specs.openapi import types
-from schemathesis.specs.openapi.adapter.protocol import ResponseAdapter
+from schemathesis.specs.openapi.adapter.protocol import ExtractSchemaForMediaType, ResponseAdapter, is_draft_2020_12
 from schemathesis.specs.openapi.adapter.references import (
     has_example_references,
     iter_example_values,
@@ -28,9 +28,6 @@ from schemathesis.specs.openapi.converter import repair_lone_surrogates, to_json
 if TYPE_CHECKING:
     from schemathesis.specs.openapi.content_keywords import SseValidator
 
-# Cache key when no Content-Type header is present
-_NO_MEDIA_TYPE = ""
-
 
 @dataclass(slots=True)
 class ResolvedSchema:
@@ -42,19 +39,8 @@ class ResolvedSchema:
     # Missing component the documented schema names; tells "unvalidatable" apart from "nothing documented"
     unresolvable_reference: str | None = None
     has_discriminator: bool = False
-
-
-@dataclass(slots=True)
-class CachedValidation:
-    """Cached schema and validator for a media type."""
-
-    schema: JsonSchema | None
-    validator: jsonschema_rs.Validator | None
-    name_to_uri: dict[str, str]
-    unresolvable_reference: str | None = None
-    has_discriminator: bool = False
     # Shared by every response documenting the same schema; validators are looked up by it.
-    bundled: Bundle | None = None
+    bundled: Bundle | None = field(default=None, compare=False)
 
 
 def _build_response_validator(
@@ -84,44 +70,20 @@ class ResponseSchemaCache:
         self,
         schema: JsonSchema,
         resolver: Resolver,
-        scope: str,
-        nullable_keyword: str,
-        *,
-        upgrade_legacy_exclusive_bounds: bool,
-        merge_ref_siblings: bool,
+        adapter: ResponseAdapter,
     ) -> Bundle:
         try:
             text = jsonschema_rs.canonical.json.to_string(schema)
         except ValueError:
             # Python-built schemas can hold non-JSON values (`datetime.date`); build those uncached
-            return _build_prepared_schema(
-                schema,
-                resolver,
-                nullable_keyword,
-                upgrade_legacy_exclusive_bounds=upgrade_legacy_exclusive_bounds,
-                merge_ref_siblings=merge_ref_siblings,
-            )
-        key = (
-            id(resolver.schema),
-            resolver.base_uri,
-            scope,
-            text,
-            nullable_keyword,
-            upgrade_legacy_exclusive_bounds,
-            merge_ref_siblings,
-        )
+            return _build_prepared_schema(schema, resolver, adapter)
+        key = (id(resolver.schema), resolver.base_uri, text, adapter)
         cached = self._bundles.get(key)
         if cached is None:
             with self._lock:
                 cached = self._bundles.get(key)
                 if cached is None:
-                    bundled = _build_prepared_schema(
-                        schema,
-                        resolver,
-                        nullable_keyword,
-                        upgrade_legacy_exclusive_bounds=upgrade_legacy_exclusive_bounds,
-                        merge_ref_siblings=merge_ref_siblings,
-                    )
+                    bundled = _build_prepared_schema(schema, resolver, adapter)
                     cached = self._bundles[key] = (bundled, resolver.schema)
         return cached[0]
 
@@ -148,7 +110,6 @@ class OpenApiResponse:
     resolver: Resolver
     # Media types given by `$ref` resolve their own references in the document the `$ref` points to
     media_type_resolvers: dict[str, Resolver]
-    scope: str
     adapter: ResponseAdapter
     cache: ResponseSchemaCache
 
@@ -158,10 +119,9 @@ class OpenApiResponse:
         "source",
         "resolver",
         "media_type_resolvers",
-        "scope",
         "adapter",
         "cache",
-        "_validation_cache",
+        "_schemas",
         "_sse_validator",
         "_stream_schemas",
         "_sse_stream_validator",
@@ -169,14 +129,11 @@ class OpenApiResponse:
     )
 
     def __post_init__(self) -> None:
-        self._validation_cache: dict[str, CachedValidation] = {}
+        self._schemas: dict[str | None, ResolvedSchema] = {}
         self._sse_validator: SseValidator | NotSet = NOT_SET
-        self._stream_schemas: dict[str, ResolvedSchema] = {}
+        self._stream_schemas: dict[str | None, ResolvedSchema] = {}
         self._sse_stream_validator: SseValidator | NotSet = NOT_SET
         self._headers: OpenApiResponseHeaders | NotSet = NOT_SET
-
-    def _get_cache_key(self, media_type: str | None) -> str:
-        return media_type if media_type is not None else _NO_MEDIA_TYPE
 
     def _resolver_for(self, media_type: str | None) -> Resolver:
         if media_type is None:
@@ -186,87 +143,44 @@ class OpenApiResponse:
     def get_schema(self, media_type: str | None = None) -> ResolvedSchema:
         """Schema for `media_type`, or for the default one; its `schema` is `None` when nothing is documented."""
         resolved_media_type = self.adapter.resolve_response_media_type(self.definition, media_type)
-        cache_key = self._get_cache_key(resolved_media_type)
-
-        if cache_key not in self._validation_cache:
-            try:
-                bundled = self.adapter.extract_schema_for_media_type(
-                    self.definition,
-                    resolved_media_type,
-                    self._resolver_for(resolved_media_type),
-                    self.scope,
-                    self.adapter.nullable_keyword,
-                    self.cache,
-                )
-            except RefResolutionError as exc:
-                # An unassemblable schema leaves only this response unvalidatable
-                self._validation_cache[cache_key] = CachedValidation(
-                    schema=None, validator=None, name_to_uri={}, unresolvable_reference=unresolvable_reference(exc)
-                )
-            else:
-                # The validator is built on first use
-                if bundled is not None:
-                    self._validation_cache[cache_key] = CachedValidation(
-                        schema=bundled.schema,
-                        validator=None,
-                        name_to_uri=bundled.name_to_uri,
-                        has_discriminator=_contains_discriminator(bundled.schema),
-                        bundled=bundled,
-                    )
-                else:
-                    self._validation_cache[cache_key] = CachedValidation(schema=None, validator=None, name_to_uri={})
-
-        cached = self._validation_cache[cache_key]
-        return ResolvedSchema(
-            schema=cached.schema,
-            media_type=resolved_media_type,
-            name_to_uri=cached.name_to_uri,
-            unresolvable_reference=cached.unresolvable_reference,
-            has_discriminator=cached.has_discriminator,
-        )
+        resolved = self._schemas.get(resolved_media_type)
+        if resolved is None:
+            resolved = self._resolve_schema(self.adapter.extract_schema_for_media_type, resolved_media_type)
+            self._schemas[resolved_media_type] = resolved
+        return resolved
 
     def get_stream_schema(self, media_type: str | None) -> ResolvedSchema:
         """Return the schema covering a whole event stream, with its events read as an array."""
-        cache_key = self._get_cache_key(media_type)
-        resolved = self._stream_schemas.get(cache_key)
+        resolved = self._stream_schemas.get(media_type)
         if resolved is None:
-            try:
-                bundled = self.adapter.extract_stream_schema(
-                    self.definition,
-                    media_type,
-                    self._resolver_for(media_type),
-                    self.scope,
-                    self.adapter.nullable_keyword,
-                    self.cache,
-                )
-            except RefResolutionError as exc:
-                resolved = ResolvedSchema(
-                    schema=None,
-                    media_type=media_type,
-                    name_to_uri={},
-                    unresolvable_reference=unresolvable_reference(exc),
-                )
-            else:
-                resolved = ResolvedSchema(
-                    schema=bundled.schema if bundled is not None else None,
-                    media_type=media_type,
-                    name_to_uri=bundled.name_to_uri if bundled is not None else {},
-                )
-            self._stream_schemas[cache_key] = resolved
+            resolved = self._resolve_schema(self.adapter.extract_stream_schema, media_type)
+            self._stream_schemas[media_type] = resolved
+        return resolved
+
+    def _resolve_schema(self, extract: ExtractSchemaForMediaType, media_type: str | None) -> ResolvedSchema:
+        resolver = self._resolver_for(media_type)
+        resolved = ResolvedSchema(schema=None, media_type=media_type, name_to_uri={})
+        try:
+            bundled = extract(self.definition, media_type, resolver, self.adapter, self.cache)
+        except RefResolutionError as exc:
+            # An unassemblable schema leaves only this response unvalidatable
+            resolved.unresolvable_reference = unresolvable_reference(exc)
+            return resolved
+        if bundled is not None:
+            resolved.schema = bundled.schema
+            resolved.name_to_uri = bundled.name_to_uri
+            resolved.has_discriminator = _contains_discriminator(bundled.schema)
+            resolved.bundled = bundled
         return resolved
 
     def get_validator(
         self, resolved_media_type: str | None, *, validate_formats: bool = True
     ) -> jsonschema_rs.Validator | None:
         """Cached validator for a non-SSE media type that `get_schema` resolved."""
-        cached = self._validation_cache[self._get_cache_key(resolved_media_type)]
-
-        if cached.validator is None and cached.bundled is not None:
-            cached.validator = self.cache.validator(
-                cached.bundled, self.adapter.jsonschema_validator_cls, validate_formats
-            )
-
-        return cached.validator
+        bundled = self._schemas[resolved_media_type].bundled
+        if bundled is None:
+            return None
+        return self.cache.validator(bundled, self.adapter.jsonschema_validator_cls, validate_formats)
 
     def get_sse_validator(self, resolved_media_type: str | None, schema: JsonSchema) -> SseValidator | None:
         """Cached SSE validator; `None` for a non-SSE media type."""
@@ -332,9 +246,7 @@ class OpenApiResponse:
     def headers(self) -> OpenApiResponseHeaders:
         if self._headers is NOT_SET:
             headers = self.definition.get("headers", {})
-            self._headers = OpenApiResponseHeaders(
-                dict(_iter_resolved_headers(headers, self.resolver, self.scope, self.adapter))
-            )
+            self._headers = OpenApiResponseHeaders(dict(_iter_resolved_headers(headers, self.resolver, self.adapter)))
         assert not isinstance(self._headers, NotSet)
         return self._headers
 
@@ -371,7 +283,6 @@ class OpenApiResponse:
 class OpenApiResponses:
     _inner: dict[str, OpenApiResponse]
     resolver: Resolver
-    scope: str
     adapter: ResponseAdapter
     cache: ResponseSchemaCache
 
@@ -380,18 +291,12 @@ class OpenApiResponses:
         cls,
         definition: types.v3.Responses | types.v2.Responses,
         resolver: Resolver,
-        scope: str,
         adapter: ResponseAdapter,
         cache: ResponseSchemaCache,
     ) -> OpenApiResponses:
         return cls(
-            dict(
-                _iter_resolved_responses(
-                    definition=definition, resolver=resolver, scope=scope, adapter=adapter, cache=cache
-                )
-            ),
+            dict(_iter_resolved_responses(definition=definition, resolver=resolver, adapter=adapter, cache=cache)),
             resolver=resolver,
-            scope=scope,
             adapter=adapter,
             cache=cache,
         )
@@ -409,7 +314,6 @@ class OpenApiResponses:
             source=definition,
             resolver=self.resolver,
             media_type_resolvers={},
-            scope=self.scope,
             adapter=self.adapter,
             cache=self.cache,
         )
@@ -460,7 +364,6 @@ class OpenApiResponses:
 def _iter_resolved_responses(
     definition: types.v3.Responses | types.v2.Responses,
     resolver: Resolver,
-    scope: str,
     adapter: ResponseAdapter,
     cache: ResponseSchemaCache,
 ) -> Iterator[tuple[str, OpenApiResponse]]:
@@ -487,7 +390,6 @@ def _iter_resolved_responses(
                 media_type_resolvers[media_type] = media_type_resolver
             resolved = {**source, "content": resolved_content}
         _ensure_schemas(resolved.get("content", {}), status_code)
-        new_scope = response_resolver.base_uri
         yield (
             status_code,
             OpenApiResponse(
@@ -496,7 +398,6 @@ def _iter_resolved_responses(
                 source=source,
                 resolver=response_resolver,
                 media_type_resolvers=media_type_resolvers,
-                scope=new_scope,
                 adapter=adapter,
                 cache=cache,
             ),
@@ -539,22 +440,6 @@ def _resolve_media_type(entry: object, resolver: Resolver) -> tuple[Resolver, ob
         return resolver, entry
 
 
-def extract_response_schema_v2(
-    response: Mapping[str, Any], resolver: Resolver, scope: str, nullable_keyword: str, cache: ResponseSchemaCache
-) -> Bundle | None:
-    _, schema = extract_raw_response_schema_v2(response)
-    if schema is not None:
-        return cache.prepared(
-            schema,
-            resolver,
-            scope,
-            nullable_keyword,
-            upgrade_legacy_exclusive_bounds=False,
-            merge_ref_siblings=False,
-        )
-    return None
-
-
 def extract_raw_response_schema_v2(response: Mapping[str, Any]) -> tuple[str | None, JsonSchema | None]:
     return None, response.get("schema")
 
@@ -574,27 +459,21 @@ def extract_raw_response_schema_v3(
     return first_media_type, first_schema
 
 
-def _build_prepared_schema(
-    schema: JsonSchema,
-    resolver: Resolver,
-    nullable_keyword: str,
-    *,
-    upgrade_legacy_exclusive_bounds: bool = False,
-    merge_ref_siblings: bool = False,
-) -> Bundle:
+def _build_prepared_schema(schema: JsonSchema, resolver: Resolver, adapter: ResponseAdapter) -> Bundle:
+    is_2020_12 = is_draft_2020_12(adapter)
     # `RefResolutionError` propagates: callers decide what an unassemblable response schema means.
-    bundled = bundle(schema, resolver, ref_siblings=merge_ref_siblings)
+    bundled = bundle(schema, resolver, ref_siblings=adapter.ref_siblings)
     # Bundling already cloned the schema
     converted = to_json_schema(
         bundled.schema,
-        nullable_keyword,
+        adapter.nullable_keyword,
         is_response_schema=True,
         update_quantifiers=False,
         clone=False,
-        upgrade_legacy_exclusive_bounds=upgrade_legacy_exclusive_bounds,
+        upgrade_legacy_exclusive_bounds=is_2020_12,
         # Both follow from a Draft 2020-12 validator, which reads `prefixItems` and rejects array-form `items`
-        convert_prefix_items=not upgrade_legacy_exclusive_bounds,
-        merge_ref_siblings=merge_ref_siblings,
+        convert_prefix_items=not is_2020_12,
+        merge_ref_siblings=adapter.ref_siblings,
     )
     return Bundle(schema=converted, name_to_uri=bundled.name_to_uri)
 
@@ -608,12 +487,12 @@ def extract_schema_for_media_type_v2(
     response: Mapping[str, Any],
     media_type: str | None,
     resolver: Resolver,
-    scope: str,
-    nullable_keyword: str,
+    adapter: ResponseAdapter,
     cache: ResponseSchemaCache,
 ) -> Bundle | None:
     """Swagger 2.0 has single schema regardless of media type."""
-    return extract_response_schema_v2(response, resolver, scope, nullable_keyword, cache)
+    _, schema = extract_raw_response_schema_v2(response)
+    return cache.prepared(schema, resolver, adapter) if schema is not None else None
 
 
 def resolve_response_media_type_v3(response: Mapping[str, Any], media_type: str | None) -> str | None:
@@ -655,13 +534,10 @@ def extract_schema_for_media_type_v3(
     response: Mapping[str, Any],
     media_type: str | None,
     resolver: Resolver,
-    scope: str,
-    nullable_keyword: str,
+    adapter: ResponseAdapter,
     cache: ResponseSchemaCache,
     *,
     schema_covers_stream: bool = False,
-    upgrade_legacy_exclusive_bounds: bool = False,
-    merge_ref_siblings: bool = False,
 ) -> Bundle | None:
     """Extract schema for specific media type from OpenAPI 3.x response; one event's schema for event streams."""
     media_type_object = _media_type_object(response, media_type)
@@ -672,27 +548,17 @@ def extract_schema_for_media_type_v3(
     if schema is None:
         return None
 
-    return cache.prepared(
-        schema,
-        resolver,
-        scope,
-        nullable_keyword,
-        upgrade_legacy_exclusive_bounds=upgrade_legacy_exclusive_bounds,
-        merge_ref_siblings=merge_ref_siblings,
-    )
+    return cache.prepared(schema, resolver, adapter)
 
 
 def extract_stream_schema_v3(
     response: Mapping[str, Any],
     media_type: str | None,
     resolver: Resolver,
-    scope: str,
-    nullable_keyword: str,
+    adapter: ResponseAdapter,
     cache: ResponseSchemaCache,
     *,
     schema_covers_stream: bool = False,
-    upgrade_legacy_exclusive_bounds: bool = False,
-    merge_ref_siblings: bool = False,
 ) -> Bundle | None:
     """Extract the schema an event stream documents for all of its events, read as an array."""
     media_type_object = _media_type_object(response, media_type)
@@ -704,22 +570,14 @@ def extract_stream_schema_v3(
     schema = media_type_object.get("schema")
     if schema is None:
         return None
-    return cache.prepared(
-        schema,
-        resolver,
-        scope,
-        nullable_keyword,
-        upgrade_legacy_exclusive_bounds=upgrade_legacy_exclusive_bounds,
-        merge_ref_siblings=merge_ref_siblings,
-    )
+    return cache.prepared(schema, resolver, adapter)
 
 
 def extract_stream_schema_v2(
     response: Mapping[str, Any],
     media_type: str | None,
     resolver: Resolver,
-    scope: str,
-    nullable_keyword: str,
+    adapter: ResponseAdapter,
     cache: ResponseSchemaCache,
 ) -> Bundle | None:
     return None
@@ -775,10 +633,9 @@ class OpenApiResponseHeader:
     name: str
     definition: Mapping[str, Any]
     resolver: Resolver
-    scope: str
     adapter: ResponseAdapter
 
-    __slots__ = ("name", "definition", "resolver", "scope", "adapter", "_bundle", "_validator", "_unresolvable")
+    __slots__ = ("name", "definition", "resolver", "adapter", "_bundle", "_validator", "_unresolvable")
 
     def __post_init__(self) -> None:
         self._bundle: Bundle | NotSet = NOT_SET
@@ -787,10 +644,10 @@ class OpenApiResponseHeader:
 
     @classmethod
     def unvalidatable(
-        cls, name: str, resolver: Resolver, scope: str, adapter: ResponseAdapter, reference: str
+        cls, name: str, resolver: Resolver, adapter: ResponseAdapter, reference: str
     ) -> OpenApiResponseHeader:
         """A header whose own definition refers to a component the document does not define."""
-        instance = cls(name=name, definition={}, resolver=resolver, scope=scope, adapter=adapter)
+        instance = cls(name=name, definition={}, resolver=resolver, adapter=adapter)
         instance._unresolvable = reference
         return instance
 
@@ -807,9 +664,7 @@ class OpenApiResponseHeader:
     def _get_bundle(self) -> Bundle:
         if self._bundle is NOT_SET:
             try:
-                self._bundle = self.adapter.extract_header_schema(
-                    self.definition, self.resolver, self.scope, self.adapter.nullable_keyword
-                )
+                self._bundle = self.adapter.extract_header_schema(self.definition, self.resolver, self.adapter)
             except RefResolutionError as exc:
                 self._unresolvable = unresolvable_reference(exc)
                 self._bundle = Bundle(schema={}, name_to_uri={})
@@ -846,7 +701,6 @@ class OpenApiResponseHeader:
 def _iter_resolved_headers(
     definition: types.v3.Headers | types.v2.Headers,
     resolver: Resolver,
-    scope: str,
     adapter: ResponseAdapter,
 ) -> Iterator[tuple[str, OpenApiResponseHeader]]:
     for name, header in definition.items():
@@ -856,15 +710,12 @@ def _iter_resolved_headers(
             # The header definition itself is missing, so there is nothing left to validate against.
             yield (
                 name,
-                OpenApiResponseHeader.unvalidatable(name, resolver, scope, adapter, unresolvable_reference(exc)),
+                OpenApiResponseHeader.unvalidatable(name, resolver, adapter, unresolvable_reference(exc)),
             )
             continue
-        new_scope = header_resolver.base_uri
         yield (
             name,
-            OpenApiResponseHeader(
-                name=name, definition=resolved, resolver=header_resolver, scope=new_scope, adapter=adapter
-            ),
+            OpenApiResponseHeader(name=name, definition=resolved, resolver=header_resolver, adapter=adapter),
         )
 
 
@@ -879,33 +730,21 @@ def _header_content(header: Mapping[str, Any]) -> tuple[str, Mapping[str, Any]] 
     return media_type, media_type_object
 
 
-def extract_header_schema_v2(
-    header: Mapping[str, Any], resolver: Resolver, scope: str, nullable_keyword: str
-) -> Bundle:
-    return _build_prepared_schema(cast(dict, header), resolver, nullable_keyword, merge_ref_siblings=False)
+def extract_header_schema_v2(header: Mapping[str, Any], resolver: Resolver, adapter: ResponseAdapter) -> Bundle:
+    return _build_prepared_schema(cast(dict, header), resolver, adapter)
 
 
 def extract_header_schema_v3(
     header: Mapping[str, Any],
     resolver: Resolver,
-    scope: str,
-    nullable_keyword: str,
-    *,
-    upgrade_legacy_exclusive_bounds: bool = False,
-    merge_ref_siblings: bool = False,
+    adapter: ResponseAdapter,
 ) -> Bundle:
     schema = header.get("schema", {})
     content = _header_content(header)
     if content is not None:
         resolver, media_type_object = maybe_resolve_with_resolver(content[1], resolver, allow_boolean=True)
         schema = media_type_object.get("schema", {})
-    return _build_prepared_schema(
-        schema,
-        resolver,
-        nullable_keyword,
-        upgrade_legacy_exclusive_bounds=upgrade_legacy_exclusive_bounds,
-        merge_ref_siblings=merge_ref_siblings,
-    )
+    return _build_prepared_schema(schema, resolver, adapter)
 
 
 def iter_response_examples_v2(response: Mapping[str, Any], status_code: str) -> Iterator[tuple[str, object]]:
@@ -934,13 +773,4 @@ def iter_response_examples_v3(response: Mapping[str, Any], status_code: str) -> 
 
 
 def _contains_discriminator(schema: JsonSchema) -> bool:
-    stack: list[object] = [schema]
-    while stack:
-        node = stack.pop()
-        if isinstance(node, dict):
-            if isinstance(node.get("discriminator"), dict):
-                return True
-            stack.extend(node.values())
-        elif isinstance(node, list):
-            stack.extend(node)
-    return False
+    return any(isinstance(node.get("discriminator"), dict) for node in iter_objects(schema))

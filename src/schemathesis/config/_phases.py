@@ -20,7 +20,7 @@ class ExtraDataSourcesConfig(DiffBase):
 
     responses: bool
 
-    __slots__ = ("responses", "_is_default")
+    __slots__ = ("responses",)
 
     def __init__(
         self,
@@ -28,7 +28,6 @@ class ExtraDataSourcesConfig(DiffBase):
         responses: bool = True,
     ) -> None:
         self.responses = responses
-        self._is_default = responses
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ExtraDataSourcesConfig:
@@ -50,11 +49,10 @@ class ErrorFeedbackConfig(DiffBase):
 
     is_enabled: bool
 
-    __slots__ = ("is_enabled", "_is_default")
+    __slots__ = ("is_enabled",)
 
     def __init__(self, *, enabled: bool = True) -> None:
         self.is_enabled = enabled
-        self._is_default = enabled
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ErrorFeedbackConfig:
@@ -139,8 +137,6 @@ class ExamplesPhaseConfig(DiffBase):
         "checks",
         "operation_ordering",
         "extra_data_sources",
-        "_extra_data_sources_is_default",
-        "_is_default",
     )
 
     def __init__(
@@ -159,15 +155,6 @@ class ExamplesPhaseConfig(DiffBase):
         self.checks = checks or ChecksConfig()
         self.operation_ordering = OperationOrdering(operation_ordering)
         self.extra_data_sources = extra_data_sources or ExtraDataSourcesConfig()
-        self._extra_data_sources_is_default = extra_data_sources is None
-        self._is_default = (
-            enabled
-            and not fill_missing
-            and generation is None
-            and checks is None
-            and self.operation_ordering == OperationOrdering.AUTO
-            and self._extra_data_sources_is_default
-        )
 
     @classmethod
     def from_dict(
@@ -206,8 +193,6 @@ class CoveragePhaseConfig(DiffBase):
         "unexpected_methods",
         "operation_ordering",
         "extra_data_sources",
-        "_extra_data_sources_is_default",
-        "_is_default",
     )
 
     def __init__(
@@ -228,16 +213,6 @@ class CoveragePhaseConfig(DiffBase):
         self.checks = checks or ChecksConfig()
         self.operation_ordering = OperationOrdering(operation_ordering)
         self.extra_data_sources = extra_data_sources or ExtraDataSourcesConfig()
-        self._extra_data_sources_is_default = extra_data_sources is None
-        self._is_default = (
-            enabled
-            and not generate_duplicate_query_parameters
-            and generation is None
-            and checks is None
-            and unexpected_methods is None
-            and self.operation_ordering == OperationOrdering.AUTO
-            and self._extra_data_sources_is_default
-        )
 
     @classmethod
     def from_dict(
@@ -304,7 +279,7 @@ class StatefulPhaseConfig(DiffBase):
     inference: InferenceConfig
     link_calibration: bool
 
-    __slots__ = ("enabled", "generation", "checks", "max_steps", "inference", "link_calibration", "_is_default")
+    __slots__ = ("enabled", "generation", "checks", "max_steps", "inference", "link_calibration")
 
     def __init__(
         self,
@@ -322,14 +297,6 @@ class StatefulPhaseConfig(DiffBase):
         self.checks = checks or ChecksConfig()
         self.inference = inference or InferenceConfig()
         self.link_calibration = link_calibration
-        self._is_default = (
-            enabled
-            and generation is None
-            and checks is None
-            and max_steps is None
-            and inference is None
-            and link_calibration
-        )
 
     @classmethod
     def from_dict(

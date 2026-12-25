@@ -1,4 +1,4 @@
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
 JsonSchemaObject = dict[str, Any]
@@ -8,6 +8,18 @@ JsonValue = dict[str, "JsonValue"] | list["JsonValue"] | str | int | float | boo
 
 ANY_TYPE = ["null", "boolean", "number", "string", "array", "object"]
 ALL_TYPES = ["null", "boolean", "integer", "number", "string", "array", "object"]
+
+
+def iter_objects(value: object) -> Iterator[dict[str, Any]]:
+    """Every object nested in a JSON-shaped value, itself included."""
+    stack = [value]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            yield node
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
 
 
 def get_type(schema: JsonSchema) -> list[str]:

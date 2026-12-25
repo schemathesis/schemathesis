@@ -36,16 +36,10 @@ extract_raw_response_schema: ExtractRawResponseSchema = partial(
     responses.extract_raw_response_schema_v3, schema_covers_stream=True
 )
 extract_schema_for_media_type: ExtractSchemaForMediaType = partial(
-    responses.extract_schema_for_media_type_v3,
-    schema_covers_stream=True,
-    upgrade_legacy_exclusive_bounds=True,
-    merge_ref_siblings=True,
+    responses.extract_schema_for_media_type_v3, schema_covers_stream=True
 )
 extract_stream_schema: ExtractSchemaForMediaType = partial(
-    responses.extract_stream_schema_v3,
-    schema_covers_stream=True,
-    upgrade_legacy_exclusive_bounds=True,
-    merge_ref_siblings=True,
+    responses.extract_stream_schema_v3, schema_covers_stream=True
 )
 validate_schema: ValidateSchema = validators.validate_v3_2
 # Open API 3.2 security requirements may refer to a scheme by URI reference

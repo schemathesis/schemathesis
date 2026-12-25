@@ -866,24 +866,6 @@ def test_inline_remote_refs(testdir, deeply_nested_schema, setup, check):
     assert jsonschema_rs.canonical.json.to_string(deeply_nested_schema) == original
 
 
-def make_header_param(**kwargs):
-    return {
-        "/data": {
-            "get": {
-                "parameters": [
-                    {
-                        "name": "key",
-                        "in": "header",
-                        "required": True,
-                        "schema": {"type": "string", **kwargs},
-                    }
-                ],
-                "responses": {"200": {"description": "OK"}},
-            }
-        }
-    }
-
-
 @pytest.mark.parametrize("subschema", [True, False], ids=["true", "false"])
 def test_boolean_header_schema(ctx, subschema):
     # Open API 3.1 lets a parameter be written as a boolean, which matches every value or none.

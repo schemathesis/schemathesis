@@ -40,6 +40,22 @@ class OptionSpec:
         self.kwargs = kwargs
 
 
+def _boolean(name: str, help: str) -> OptionSpec:
+    return OptionSpec(
+        name,
+        help=help,
+        type=str,
+        default=None,
+        show_default=True,
+        metavar="BOOLEAN",
+        callback=convert_boolean_string,
+    )
+
+
+def _report_file(name: str, help: str) -> OptionSpec:
+    return OptionSpec(name, help=help, type=click.File("w", encoding="utf-8"), is_eager=True)
+
+
 LOCATION = OptionSpec(
     "location",
     type=str,
@@ -294,25 +310,11 @@ REQUEST_CERT_KEY = OptionSpec(
     show_default=False,
 )
 
-OUTPUT_SANITIZE = OptionSpec(
-    "--output-sanitize",
-    type=str,
-    default=None,
-    show_default=True,
-    help="Enable or disable automatic output sanitization to obscure sensitive data",
-    metavar="BOOLEAN",
-    callback=convert_boolean_string,
+OUTPUT_SANITIZE = _boolean(
+    "--output-sanitize", "Enable or disable automatic output sanitization to obscure sensitive data"
 )
 
-OUTPUT_TRUNCATE = OptionSpec(
-    "--output-truncate",
-    help="Truncate schemas and responses in error messages",
-    type=str,
-    default=None,
-    show_default=True,
-    metavar="BOOLEAN",
-    callback=convert_boolean_string,
-)
+OUTPUT_TRUNCATE = _boolean("--output-truncate", "Truncate schemas and responses in error messages")
 
 GENERATION_MODE = OptionSpec(
     "--mode",
@@ -350,14 +352,8 @@ GENERATION_DETERMINISTIC = OptionSpec(
     show_default=True,
 )
 
-GENERATION_ALLOW_X00 = OptionSpec(
-    "--generation-allow-x00",
-    help="Whether to allow the generation of 'NULL' bytes within strings",
-    type=str,
-    default=None,
-    show_default=True,
-    metavar="BOOLEAN",
-    callback=convert_boolean_string,
+GENERATION_ALLOW_X00 = _boolean(
+    "--generation-allow-x00", "Whether to allow the generation of 'NULL' bytes within strings"
 )
 
 GENERATION_CODEC = OptionSpec(
@@ -380,24 +376,12 @@ GENERATION_MAXIMIZE = OptionSpec(
     metavar="METRIC",
 )
 
-GENERATION_WITH_SECURITY_PARAMETERS = OptionSpec(
-    "--generation-with-security-parameters",
-    help="Whether to generate security parameters",
-    type=str,
-    default=None,
-    show_default=True,
-    callback=convert_boolean_string,
-    metavar="BOOLEAN",
+GENERATION_WITH_SECURITY_PARAMETERS = _boolean(
+    "--generation-with-security-parameters", "Whether to generate security parameters"
 )
 
-GENERATION_GRAPHQL_ALLOW_NULL = OptionSpec(
-    "--generation-graphql-allow-null",
-    help="Whether to use `null` values for optional arguments in GraphQL queries",
-    type=str,
-    default=None,
-    show_default=True,
-    callback=convert_boolean_string,
-    metavar="BOOLEAN",
+GENERATION_GRAPHQL_ALLOW_NULL = _boolean(
+    "--generation-graphql-allow-null", "Whether to use `null` values for optional arguments in GraphQL queries"
 )
 
 GENERATION_DATABASE = OptionSpec(
@@ -497,61 +481,21 @@ REPORT_DIR = OptionSpec(
     show_default=True,
 )
 
-REPORT_JUNIT_PATH = OptionSpec(
-    "--report-junit-path",
-    help="Custom path for JUnit XML report",
-    type=click.File("w", encoding="utf-8"),
-    is_eager=True,
-)
+REPORT_JUNIT_PATH = _report_file("--report-junit-path", "Custom path for JUnit XML report")
 
-REPORT_VCR_PATH = OptionSpec(
-    "--report-vcr-path",
-    help="Custom path for VCR cassette",
-    type=click.File("w", encoding="utf-8"),
-    is_eager=True,
-)
+REPORT_VCR_PATH = _report_file("--report-vcr-path", "Custom path for VCR cassette")
 
-REPORT_HAR_PATH = OptionSpec(
-    "--report-har-path",
-    help="Custom path for HAR file",
-    type=click.File("w", encoding="utf-8"),
-    is_eager=True,
-)
+REPORT_HAR_PATH = _report_file("--report-har-path", "Custom path for HAR file")
 
-REPORT_NDJSON_PATH = OptionSpec(
-    "--report-ndjson-path",
-    help="Custom path for NDJSON events file",
-    type=click.File("w", encoding="utf-8"),
-    is_eager=True,
-)
+REPORT_NDJSON_PATH = _report_file("--report-ndjson-path", "Custom path for NDJSON events file")
 
-REPORT_JSON_PATH = OptionSpec(
-    "--report-json-path",
-    help="Custom path for the JSON run report",
-    type=click.File("w", encoding="utf-8"),
-    is_eager=True,
-)
+REPORT_JSON_PATH = _report_file("--report-json-path", "Custom path for the JSON run report")
 
-REPORT_WFC_PATH = OptionSpec(
-    "--report-wfc-path",
-    help="Custom path for the WFC Report JSON file",
-    type=click.File("w", encoding="utf-8"),
-    is_eager=True,
-)
+REPORT_WFC_PATH = _report_file("--report-wfc-path", "Custom path for the WFC Report JSON file")
 
-REPORT_PYTEST_PATH = OptionSpec(
-    "--report-pytest-path",
-    help="Custom path for the pytest file reproducing failures",
-    type=click.File("w", encoding="utf-8"),
-    is_eager=True,
-)
+REPORT_PYTEST_PATH = _report_file("--report-pytest-path", "Custom path for the pytest file reproducing failures")
 
-REPORT_GITLAB_PATH = OptionSpec(
-    "--report-gitlab-path",
-    help="Custom path for the GitLab security report JSON file",
-    type=click.File("w", encoding="utf-8"),
-    is_eager=True,
-)
+REPORT_GITLAB_PATH = _report_file("--report-gitlab-path", "Custom path for the GitLab security report JSON file")
 
 REPORT_ALLURE_PATH = OptionSpec(
     "--report-allure-path",

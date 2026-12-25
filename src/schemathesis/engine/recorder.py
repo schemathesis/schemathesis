@@ -89,8 +89,6 @@ class ScenarioRecorder:
     shrinks_failures: bool
     __slots__ = (
         "label",
-        "status",
-        "roots",
         "cases",
         "checks",
         "filtered_failures",

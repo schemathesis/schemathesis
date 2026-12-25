@@ -109,15 +109,15 @@ def test_escape_with_hex(input_value, expected):
 
 
 @pytest.mark.parametrize(
-    ("input_value", "shell_type", "expected_escaped", "expected_warning", "expected_shell"),
+    ("input_value", "shell_type", "expected_escaped", "expected_warning"),
     [
-        ("hello", ShellType.BASH, "hello", False, ShellType.BASH),
-        ("0\x1f", ShellType.BASH, "$'0\\x1f'", False, ShellType.BASH),
-        ("0\x1f", ShellType.ZSH, "$'0\\x1f'", False, ShellType.ZSH),
-        ("0\x1f", ShellType.FISH, "'0'\\x1f", False, ShellType.FISH),
-        ("0\x1f", ShellType.UNKNOWN, "$'0\\x1f'", True, ShellType.BASH),
+        ("hello", ShellType.BASH, "hello", False),
+        ("0\x1f", ShellType.BASH, "$'0\\x1f'", False),
+        ("0\x1f", ShellType.ZSH, "$'0\\x1f'", False),
+        ("0\x1f", ShellType.FISH, "'0'\\x1f", False),
+        ("0\x1f", ShellType.UNKNOWN, "$'0\\x1f'", True),
         # autodetect
-        ("hello", None, "hello", False, None),
+        ("hello", None, "hello", False),
     ],
     ids=[
         "bash-printable",
@@ -128,12 +128,10 @@ def test_escape_with_hex(input_value, expected):
         "autodetect",
     ],
 )
-def test_escape_for_shell(input_value, shell_type, expected_escaped, expected_warning, expected_shell):
+def test_escape_for_shell(input_value, shell_type, expected_escaped, expected_warning):
     result = escape_for_shell(input_value, shell_type)
     assert result.escaped_value == expected_escaped
     assert result.needs_warning == expected_warning
-    if expected_shell is not None:
-        assert result.shell_used == expected_shell
     if expected_warning:
         assert result.original_bytes == b"0\x1f"
 

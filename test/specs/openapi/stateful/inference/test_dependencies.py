@@ -13967,9 +13967,6 @@ def test_identifier_inside_a_path_segment_takes_a_prefixed_schema(ctx):
     ]
 
 
-PRODUCT_NAME_BODY = {"type": "object", "properties": {"productName": {"type": "string"}}, "required": ["productName"]}
-
-
 @pytest.mark.parametrize(
     ["field", "identifier"],
     [
@@ -14933,18 +14930,6 @@ def test_item_path_parameter_not_bound_to_resource_other_collections_list(ctx):
         },
     )
     assert input_bindings(graph, "GET /groups/{id}/aggregated/list")["id"] == "Group"
-
-
-STREAM_TARGET_INDEX = {
-    "type": "object",
-    "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
-    "required": ["id"],
-}
-GEOBLOCK = {
-    "type": "object",
-    "properties": {"stream_target_id": {"type": "string"}, "countries": {"type": "string"}},
-    "required": ["stream_target_id"],
-}
 
 
 # `Geoblock.stream_target_id` already feeds `{id}`, so the placeholder keeps its binding.

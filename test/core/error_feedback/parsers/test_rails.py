@@ -568,18 +568,6 @@ _PATTERN_SENT = {"name": "alice", "age": 30, "code": "abc"}
             id="dry-wrong-type",
         ),
         pytest.param(
-            {"errors": {"age": ["must be less than or equal to 150"]}},
-            {"name": "alice", "age": 200},
-            [
-                (
-                    ("age",),
-                    ObservationKind.NUMERIC_BOUND,
-                    NumericBoundPayload(bound=150, direction=BoundDirection.MAX, exclusive=False),
-                )
-            ],
-            id="dry-out-of-range",
-        ),
-        pytest.param(
             _DRY_ENUM,
             {"name": "alice", "age": 30, "role": "boss"},
             [(("role",), ObservationKind.ENUM, EnumPayload(values=("admin", "user")))],

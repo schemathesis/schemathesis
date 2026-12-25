@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 import schemathesis
 from schemathesis.core.jsonschema.types import JsonSchemaObject
@@ -41,21 +41,7 @@ def collect_dependency_metrics(raw_schema: JsonSchemaObject) -> DependencyMetric
 
 
 def add_dependency_metrics(items: Iterable[DependencyMetrics]) -> DependencyMetrics:
-    resources = 0
-    inputs = 0
-    outputs = 0
-    links = 0
-    fieldless_resources = 0
-    for item in items:
-        resources += item.resources
-        inputs += item.inputs
-        outputs += item.outputs
-        links += item.links
-        fieldless_resources += item.fieldless_resources
+    collected = list(items)
     return DependencyMetrics(
-        resources=resources,
-        inputs=inputs,
-        outputs=outputs,
-        links=links,
-        fieldless_resources=fieldless_resources,
+        **{field.name: sum(getattr(item, field.name) for item in collected) for field in fields(DependencyMetrics)}
     )

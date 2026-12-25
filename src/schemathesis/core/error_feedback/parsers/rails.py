@@ -14,6 +14,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     size_bound,
     size_bound_exact,
     split_field_path,
+    type_mismatch,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
@@ -21,7 +22,6 @@ from schemathesis.core.error_feedback.store import (
     Observation,
     ObservationKind,
     ParameterPath,
-    TypeMismatchPayload,
 )
 
 if TYPE_CHECKING:
@@ -70,7 +70,7 @@ _RAILS_VOCABULARY: frozenset[str] = frozenset(
 )
 
 
-def _walk_modern(body: ModernShape, path: ParameterPath = ()) -> Iterator[WalkPair]:
+def _walk_modern(body: ModernShape) -> Iterator[WalkPair]:
     """Walk the `errors.as_json` dict of string lists; dotted keys like `address.street` become nested paths."""
     for raw_key, value in body.items():
         if not isinstance(raw_key, str) or raw_key == _BASE_KEY:
@@ -80,7 +80,7 @@ def _walk_modern(body: ModernShape, path: ParameterPath = ()) -> Iterator[WalkPa
             continue
         for item in value:
             if isinstance(item, str) and item:
-                yield (path + key_path, item)
+                yield (key_path, item)
 
 
 def _split_legacy_message(line: str) -> tuple[str, str] | None:
@@ -97,7 +97,7 @@ def _split_legacy_message(line: str) -> tuple[str, str] | None:
     return "_".join(head.split()).lower(), line[match.start() :]
 
 
-def _walk_legacy(messages: LegacyShape, path: ParameterPath = ()) -> Iterator[WalkPair]:
+def _walk_legacy(messages: LegacyShape) -> Iterator[WalkPair]:
     """Walk the legacy `full_messages` list of humanised strings."""
     for line in messages:
         if not isinstance(line, str) or not line:
@@ -108,7 +108,7 @@ def _walk_legacy(messages: LegacyShape, path: ParameterPath = ()) -> Iterator[Wa
         field, message = split
         if field == _BASE_KEY:
             continue
-        yield (path + (field,), message)
+        yield ((field,), message)
 
 
 _LITERAL_MESSAGES: dict[str, ClassificationResult] = {
@@ -117,14 +117,8 @@ _LITERAL_MESSAGES: dict[str, ClassificationResult] = {
     "must be filled": (ObservationKind.MUST_NOT_BE_BLANK, None),
     "must exist": (ObservationKind.MUST_NOT_BE_BLANK, None),
     "is missing": (ObservationKind.MUST_NOT_BE_BLANK, None),
-    "is not a number": (
-        ObservationKind.TYPE_MISMATCH,
-        TypeMismatchPayload(type_name="number"),
-    ),
-    "must be an integer": (
-        ObservationKind.TYPE_MISMATCH,
-        TypeMismatchPayload(type_name="integer"),
-    ),
+    "is not a number": type_mismatch("number"),
+    "must be an integer": type_mismatch("integer"),
 }
 
 

@@ -1,5 +1,4 @@
 import json
-import pathlib
 from io import StringIO
 
 import pytest
@@ -19,9 +18,6 @@ from schemathesis.specs.openapi._hypothesis import get_parameters_strategy
 from schemathesis.specs.openapi.stateful import dependencies
 from tools.corpus.io import load_from_corpus, read_corpus_file
 from tools.stub_call import install_stub_call
-
-CURRENT_DIR = pathlib.Path(__file__).parent.absolute()
-CATALOG_DIR = CURRENT_DIR / "data"
 
 setup()
 CONFIG = SchemathesisConfig()

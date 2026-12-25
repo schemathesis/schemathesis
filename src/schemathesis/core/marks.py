@@ -27,28 +27,12 @@ class Mark(Generic[T]):
         self._default = default
         self._check = check
 
-    def _get_default(self) -> T | None:
-        if callable(self._default):
-            return self._default()
-        return self._default
-
-    def _check_value(self, value: T) -> bool:
-        if self._check is not None:
-            return self._check(value)
-        return True
-
     def get(self, func: Callable) -> T | None:
         """The value, or the default when it is unset or fails `check`."""
-        metadata = getattr(func, METADATA_ATTR, None)
-        if metadata is None:
-            return self._get_default()
-        value = getattr(metadata, self.attr_name, NOT_SET)
-        if value is NOT_SET:
-            return self._get_default()
-        assert not isinstance(value, NotSet)
-        if self._check_value(value):
+        value = getattr(getattr(func, METADATA_ATTR, None), self.attr_name, NOT_SET)
+        if not isinstance(value, NotSet) and (self._check is None or self._check(value)):
             return value
-        return self._get_default()
+        return self._default() if callable(self._default) else self._default
 
     def set(self, func: Callable, value: T) -> None:
         if not hasattr(func, METADATA_ATTR):
@@ -57,7 +41,4 @@ class Mark(Generic[T]):
         setattr(metadata, self.attr_name, value)
 
     def is_set(self, func: Callable) -> bool:
-        metadata = getattr(func, METADATA_ATTR, None)
-        if metadata is None:
-            return False
-        return hasattr(metadata, self.attr_name)
+        return hasattr(getattr(func, METADATA_ATTR, None), self.attr_name)

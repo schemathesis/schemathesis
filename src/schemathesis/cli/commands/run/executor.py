@@ -8,7 +8,6 @@ from schemathesis.cli.executor import execute_event_loop
 from schemathesis.cli.loaders import into_event_stream
 from schemathesis.config import ProjectConfig, SchemathesisWarning
 from schemathesis.engine import from_schema
-from schemathesis.engine.events import EventGenerator
 
 
 def execute(
@@ -26,17 +25,6 @@ def execute(
         filter_set=filter_set,
         engine_callback=lambda schema: from_schema(schema).execute(),
     )
-    _execute(event_stream, config=config, args=args, params=params, startup_warnings=startup_warnings)
-
-
-def _execute(
-    event_stream: EventGenerator,
-    *,
-    config: ProjectConfig,
-    args: list[str],
-    params: dict[str, Any],
-    startup_warnings: list[tuple[SchemathesisWarning | None, str]],
-) -> None:
     execute_event_loop(
         event_stream,
         config=config,

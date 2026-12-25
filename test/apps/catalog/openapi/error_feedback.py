@@ -25,10 +25,15 @@ _TOKEN_CONVERSION_ERROR = (
 REQUIRED_FIELDS: tuple[str, ...] = ("email", "username", "password")
 
 
-def _string_fields_body(
-    properties: dict[str, object], *, required: list[str] | None = None, example: dict[str, str] | None = None
+def _json_body_paths(
+    properties: dict[str, object],
+    *,
+    path: str = "/users",
+    method: str = "post",
+    required: list[str] | None = None,
+    example: dict[str, str] | None = None,
 ) -> dict[str, object]:
-    # `POST /users` taking a JSON object; a 400 rejects the body, a 500 is the planted bug.
+    # One operation taking a JSON object; a 400 rejects the body, a 500 is the planted bug.
     schema: dict[str, object] = {"type": "object", "properties": properties}
     if required is not None:
         schema["required"] = required
@@ -36,8 +41,8 @@ def _string_fields_body(
     if example is not None:
         media_type["example"] = example
     return {
-        "/users": {
-            "post": {
+        path: {
+            method: {
                 "requestBody": {"required": True, "content": {"application/json": media_type}},
                 "responses": {"400": {"description": "Bad"}, "500": {"description": "Server Error"}},
             }
@@ -45,21 +50,26 @@ def _string_fields_body(
     }
 
 
-def _register_required_fields_handler(app: Flask) -> None:
-    # Rejects a body with a blank email, username or password, and fails with a 500 otherwise.
-    @app.route("/users", methods=["POST"])
-    def create_user() -> Any:
-        body = request.get_json(silent=True)
-        if not isinstance(body, dict):
-            return jsonify({"messages": ["Please provide Request Body in valid JSON format"]}), 400
-        missing = [
-            f"{name} - must not be blank"
-            for name in REQUIRED_FIELDS
-            if not isinstance(body.get(name), str) or not body[name].strip()
-        ]
-        if missing:
-            return jsonify({"messages": missing}), 400
-        return "", 500
+def _blank_fields(body: dict[str, Any], names: tuple[str, ...] = REQUIRED_FIELDS) -> list[str]:
+    return [
+        f"{name} - must not be blank" for name in names if not isinstance(body.get(name), str) or not body[name].strip()
+    ]
+
+
+def _users_handler(find_issues: Callable[[dict[str, Any]], list[str]]) -> Callable[[Flask], None]:
+    # Rejects a body with the messages `find_issues` returns, and fails with a 500 when there are none.
+    def register(app: Flask) -> None:
+        @app.route("/users", methods=["POST"])
+        def create_user() -> Any:
+            body = request.get_json(silent=True)
+            if not isinstance(body, dict):
+                return jsonify({"messages": ["Please provide Request Body in valid JSON format"]}), 400
+            issues = find_issues(body)
+            if issues:
+                return jsonify({"messages": issues}), 400
+            return "", 500
+
+    return register
 
 
 def _planted_bug_properties() -> dict[str, object]:
@@ -73,14 +83,14 @@ def _planted_bug_properties() -> dict[str, object]:
 
 def planted_bug() -> OpenAPIApp:
     # 4xx required-fields gate hides a planted 500 until feedback fills the body.
-    return flask_app(_string_fields_body(_planted_bug_properties()), _register_required_fields_handler)
+    return flask_app(_json_body_paths(_planted_bug_properties()), _users_handler(_blank_fields))
 
 
 def planted_bug_with_quiet_operation() -> OpenAPIApp:
     # `POST /users` teaches the parsers; `GET /health` never errors, so it learns nothing.
     spec = build_schema(
         {
-            **_string_fields_body(_planted_bug_properties()),
+            **_json_body_paths(_planted_bug_properties()),
             "/health": {
                 "get": {
                     "parameters": [{"name": "q", "in": "query", "schema": {"type": "string"}}],
@@ -90,7 +100,7 @@ def planted_bug_with_quiet_operation() -> OpenAPIApp:
         }
     )
     app = make_flask_app_from_schema(spec)
-    _register_required_fields_handler(app)
+    _users_handler(_blank_fields)(app)
 
     @app.route("/health", methods=["GET"])
     def health() -> Any:
@@ -102,41 +112,31 @@ def planted_bug_with_quiet_operation() -> OpenAPIApp:
 def planted_bug_taught_by_examples() -> OpenAPIApp:
     # The declared example trips the 400 gate, so the parsers learn before the coverage pass generates.
     return flask_app(
-        _string_fields_body(
+        _json_body_paths(
             {"name": {"type": "string"}, "description": {"type": "string"}},
             example={"name": "", "description": ""},
         ),
-        _register_required_fields_handler,
+        _users_handler(_blank_fields),
     )
 
 
 def two_stage_planted_bug() -> OpenAPIApp:
     # The second constraint is only revealed once the first is satisfied, so one repeat cannot reach the bug.
-    spec = build_schema(
-        _string_fields_body(
-            {"name": {"type": "string"}, "description": {"type": "string"}, "contact": {"type": "string"}}
-        )
-    )
-    app = make_flask_app_from_schema(spec)
-
-    @app.route("/users", methods=["POST"])
-    def create_user() -> Any:
-        body = request.get_json(silent=True)
-        if not isinstance(body, dict):
-            return jsonify({"messages": ["Please provide Request Body in valid JSON format"]}), 400
-        blank = [
-            f"{name} - must not be blank"
-            for name in ("name", "description")
-            if not isinstance(body.get(name), str) or not body[name].strip()
-        ]
+    def find_issues(body: dict[str, Any]) -> list[str]:
+        blank = _blank_fields(body, ("name", "description"))
         if blank:
-            return jsonify({"messages": blank}), 400
+            return blank
         contact = body.get("contact")
         if not isinstance(contact, str) or "@" not in contact:
-            return jsonify({"messages": ["contact - must be a well-formed email address"]}), 400
-        return "", 500
+            return ["contact - must be a well-formed email address"]
+        return []
 
-    return OpenAPIApp(spec=spec, server=app, kind="flask")
+    return flask_app(
+        _json_body_paths(
+            {"name": {"type": "string"}, "description": {"type": "string"}, "contact": {"type": "string"}}
+        ),
+        _users_handler(find_issues),
+    )
 
 
 def nested_planted_bug() -> OpenAPIApp:
@@ -194,8 +194,15 @@ SIZE_BOUNDED_FIELDS: tuple[tuple[str, int, int], ...] = (
 
 def size_bound_planted_bug() -> OpenAPIApp:
     # Multiple bounded fields so observations cross the calibration threshold during coverage.
-    spec = build_schema(
-        _string_fields_body(
+    def find_issues(body: dict[str, Any]) -> list[str]:
+        return [
+            f"{field} - size must be between {lo} and {hi}"
+            for field, lo, hi in SIZE_BOUNDED_FIELDS
+            if not isinstance(body.get(field), str) or not lo <= len(body[field]) <= hi
+        ]
+
+    return flask_app(
+        _json_body_paths(
             {
                 "username": {"type": "string"},
                 "title": {"type": "string"},
@@ -203,25 +210,9 @@ def size_bound_planted_bug() -> OpenAPIApp:
                 "tags": {"type": "array", "items": {"type": "string"}},
             },
             required=[field for field, _, _ in SIZE_BOUNDED_FIELDS],
-        )
+        ),
+        _users_handler(find_issues),
     )
-    app = make_flask_app_from_schema(spec)
-
-    @app.route("/users", methods=["POST"])
-    def create_user() -> Any:
-        body = request.get_json(silent=True)
-        if not isinstance(body, dict):
-            return jsonify({"messages": ["Please provide Request Body in valid JSON format"]}), 400
-        issues = [
-            f"{field} - size must be between {lo} and {hi}"
-            for field, lo, hi in SIZE_BOUNDED_FIELDS
-            if not isinstance(body.get(field), str) or not lo <= len(body[field]) <= hi
-        ]
-        if issues:
-            return jsonify({"messages": issues}), 400
-        return "", 500
-
-    return OpenAPIApp(spec=spec, server=app, kind="flask")
 
 
 def malformed_content_type_rejection() -> OpenAPIApp:
@@ -260,48 +251,21 @@ FORMAT_FIELDS: tuple[tuple[str, str, str], ...] = (
 
 def format_planted_bug() -> OpenAPIApp:
     # Multiple format-bounded fields so observations cross the threshold during coverage.
-    spec = build_schema(
-        {
-            "/users": {
-                "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {field: {"type": "string"} for field, _, _ in FORMAT_FIELDS}
-                                    | {"tags": {"type": "array", "items": {"type": "string"}}},
-                                    "required": [field for field, _, _ in FORMAT_FIELDS],
-                                }
-                            }
-                        },
-                    },
-                    "responses": {
-                        "400": {"description": "Bad"},
-                        "500": {"description": "Server Error"},
-                    },
-                }
-            }
-        }
-    )
-    app = make_flask_app_from_schema(spec)
-
-    @app.route("/users", methods=["POST"])
-    def create_user() -> Any:
-        body = request.get_json(silent=True)
-        if not isinstance(body, dict):
-            return jsonify({"messages": ["Please provide Request Body in valid JSON format"]}), 400
-        issues = [
+    def find_issues(body: dict[str, Any]) -> list[str]:
+        return [
             f"{field} - {message}"
             for field, format_name, message in FORMAT_FIELDS
             if not is_valid(body.get(field), {"type": "string", "format": format_name})
         ]
-        if issues:
-            return jsonify({"messages": issues}), 400
-        return "", 500
 
-    return OpenAPIApp(spec=spec, server=app, kind="flask")
+    return flask_app(
+        _json_body_paths(
+            {field: {"type": "string"} for field, _, _ in FORMAT_FIELDS}
+            | {"tags": {"type": "array", "items": {"type": "string"}}},
+            required=[field for field, _, _ in FORMAT_FIELDS],
+        ),
+        _users_handler(find_issues),
+    )
 
 
 NUMERIC_BOUNDED_FIELDS: tuple[tuple[str, str, float, str], ...] = (
@@ -314,42 +278,7 @@ NUMERIC_BOUNDED_FIELDS: tuple[tuple[str, str, float, str], ...] = (
 
 def numeric_bound_planted_bug() -> OpenAPIApp:
     # Multiple bounded numeric fields so observations cross the threshold during coverage.
-    spec = build_schema(
-        {
-            "/users": {
-                "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "score": {"type": "integer"},
-                                        "rating": {"type": "integer"},
-                                        "price": {"type": "number"},
-                                        "tags": {"type": "array", "items": {"type": "string"}},
-                                    },
-                                    "required": ["score", "rating", "price"],
-                                }
-                            }
-                        },
-                    },
-                    "responses": {
-                        "400": {"description": "Bad"},
-                        "500": {"description": "Server Error"},
-                    },
-                }
-            }
-        }
-    )
-    app = make_flask_app_from_schema(spec)
-
-    @app.route("/users", methods=["POST"])
-    def create_user() -> Any:
-        body = request.get_json(silent=True)
-        if not isinstance(body, dict):
-            return jsonify({"messages": ["Please provide Request Body in valid JSON format"]}), 400
+    def find_issues(body: dict[str, Any]) -> list[str]:
         score = body.get("score")
         rating = body.get("rating")
         price = body.get("price")
@@ -360,43 +289,36 @@ def numeric_bound_planted_bug() -> OpenAPIApp:
             issues.append(f"rating - {NUMERIC_BOUNDED_FIELDS[1][1]}")
         if not isinstance(price, (int, float)) or isinstance(price, bool) or price <= 0:
             issues.append(f"price - {NUMERIC_BOUNDED_FIELDS[2][1]}")
-        if issues:
-            return jsonify({"messages": issues}), 400
-        return "", 500
+        return issues
 
-    return OpenAPIApp(spec=spec, server=app, kind="flask")
+    return flask_app(
+        _json_body_paths(
+            {
+                "score": {"type": "integer"},
+                "rating": {"type": "integer"},
+                "price": {"type": "number"},
+                "tags": {"type": "array", "items": {"type": "string"}},
+            },
+            required=["score", "rating", "price"],
+        ),
+        _users_handler(find_issues),
+    )
 
 
 def positive_numeric_gate_planted_bug() -> OpenAPIApp:
     # Three positive-integer gates so observations cross the threshold during coverage.
     spec = build_schema(
-        {
-            "/cart": {
-                "put": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "productId": {"type": "integer"},
-                                        "quantity": {"type": "integer"},
-                                        "warehouseId": {"type": "integer"},
-                                        "tags": {"type": "array", "items": {"type": "string"}},
-                                    },
-                                    "required": ["productId", "quantity", "warehouseId"],
-                                }
-                            }
-                        },
-                    },
-                    "responses": {
-                        "400": {"description": "Bad"},
-                        "500": {"description": "Server Error"},
-                    },
-                }
-            }
-        }
+        _json_body_paths(
+            {
+                "productId": {"type": "integer"},
+                "quantity": {"type": "integer"},
+                "warehouseId": {"type": "integer"},
+                "tags": {"type": "array", "items": {"type": "string"}},
+            },
+            path="/cart",
+            method="put",
+            required=["productId", "quantity", "warehouseId"],
+        )
     )
     app = make_flask_app_from_schema(spec)
 
@@ -501,48 +423,21 @@ PATTERN_FIELDS: tuple[tuple[str, str], ...] = (
 
 def pattern_planted_bug() -> OpenAPIApp:
     # Multiple `@Pattern`-bounded fields so observations cross the threshold during coverage.
-    spec = build_schema(
-        {
-            "/users": {
-                "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {field: {"type": "string"} for field, _ in PATTERN_FIELDS}
-                                    | {"tags": {"type": "array", "items": {"type": "string"}}},
-                                    "required": [field for field, _ in PATTERN_FIELDS],
-                                }
-                            }
-                        },
-                    },
-                    "responses": {
-                        "400": {"description": "Bad"},
-                        "500": {"description": "Server Error"},
-                    },
-                }
-            }
-        }
-    )
-    app = make_flask_app_from_schema(spec)
-
-    @app.route("/users", methods=["POST"])
-    def create_user() -> Any:
-        body = request.get_json(silent=True)
-        if not isinstance(body, dict):
-            return jsonify({"messages": ["Please provide Request Body in valid JSON format"]}), 400
-        issues = [
+    def find_issues(body: dict[str, Any]) -> list[str]:
+        return [
             f'{field} - must match "{regex}"'
             for field, regex in PATTERN_FIELDS
             if not isinstance(body.get(field), str) or not re.fullmatch(regex, body[field])
         ]
-        if issues:
-            return jsonify({"messages": issues}), 400
-        return "", 500
 
-    return OpenAPIApp(spec=spec, server=app, kind="flask")
+    return flask_app(
+        _json_body_paths(
+            {field: {"type": "string"} for field, _ in PATTERN_FIELDS}
+            | {"tags": {"type": "array", "items": {"type": "string"}}},
+            required=[field for field, _ in PATTERN_FIELDS],
+        ),
+        _users_handler(find_issues),
+    )
 
 
 ZONELESS_DATE_TIME = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$"
@@ -578,29 +473,11 @@ def _register_jackson_typed_handler(app: Flask) -> None:
 def jackson_typed_planted_bug() -> OpenAPIApp:
     # Multiple Jackson-typed fields so observations cross the threshold during coverage.
     return flask_app(
-        {
-            "/users": {
-                "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {field: {"type": "string"} for field, _, _, _ in JACKSON_TYPED_FIELDS}
-                                    | {"tags": {"type": "array", "items": {"type": "string"}}},
-                                    "required": [field for field, _, _, _ in JACKSON_TYPED_FIELDS],
-                                }
-                            }
-                        },
-                    },
-                    "responses": {
-                        "400": {"description": "Bad"},
-                        "500": {"description": "Server Error"},
-                    },
-                }
-            }
-        },
+        _json_body_paths(
+            {field: {"type": "string"} for field, _, _, _ in JACKSON_TYPED_FIELDS}
+            | {"tags": {"type": "array", "items": {"type": "string"}}},
+            required=[field for field, _, _, _ in JACKSON_TYPED_FIELDS],
+        ),
         _register_jackson_typed_handler,
     )
 
@@ -691,25 +568,11 @@ def _reservations_app(respond: Callable[[object], Any]) -> OpenAPIApp:
             return respond(body.get("from") if isinstance(body, dict) else None)
 
     return flask_app(
-        {
-            "/reservations": {
-                "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"from": {"type": "string", "format": "date-time"}},
-                                    "required": ["from"],
-                                }
-                            }
-                        },
-                    },
-                    "responses": {"400": {"description": "Bad"}, "500": {"description": "Server Error"}},
-                }
-            }
-        },
+        _json_body_paths(
+            {"from": {"type": "string", "format": "date-time"}},
+            path="/reservations",
+            required=["from"],
+        ),
         register,
     )
 
@@ -717,25 +580,11 @@ def _reservations_app(respond: Callable[[object], Any]) -> OpenAPIApp:
 def echo_unmarshal_type_planted_bug() -> OpenAPIApp:
     # The schema types `quantity` as a string while the Go struct decodes an integer; only Echo's bind error says so.
     spec = build_schema(
-        {
-            "/orders": {
-                "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"quantity": {"type": "string"}},
-                                    "required": ["quantity"],
-                                }
-                            }
-                        },
-                    },
-                    "responses": {"400": {"description": "Bad"}, "500": {"description": "Server Error"}},
-                }
-            }
-        }
+        _json_body_paths(
+            {"quantity": {"type": "string"}},
+            path="/orders",
+            required=["quantity"],
+        )
     )
     app = make_flask_app_from_schema(spec)
 
@@ -827,29 +676,11 @@ ENUM_TYPED_FIELDS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
 
 def jackson_enum_planted_bug() -> OpenAPIApp:
     spec = build_schema(
-        {
-            "/users": {
-                "post": {
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {field: {"type": "string"} for field, _, _, _ in ENUM_TYPED_FIELDS}
-                                    | {"tags": {"type": "array", "items": {"type": "string"}}},
-                                    "required": [field for field, _, _, _ in ENUM_TYPED_FIELDS],
-                                }
-                            }
-                        },
-                    },
-                    "responses": {
-                        "400": {"description": "Bad"},
-                        "500": {"description": "Server Error"},
-                    },
-                }
-            }
-        }
+        _json_body_paths(
+            {field: {"type": "string"} for field, _, _, _ in ENUM_TYPED_FIELDS}
+            | {"tags": {"type": "array", "items": {"type": "string"}}},
+            required=[field for field, _, _, _ in ENUM_TYPED_FIELDS],
+        )
     )
     app = make_flask_app_from_schema(spec)
 

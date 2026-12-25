@@ -138,7 +138,6 @@ class SchemathesisFunction(Function):
         *args: Any,
         test_func: Callable,
         schema: BaseSchema,
-        test_name: str | None = None,
         operation_label: str | None = None,
         operation_tags: list[str] | None = None,
         **kwargs: Any,
@@ -146,7 +145,6 @@ class SchemathesisFunction(Function):
         super().__init__(*args, **kwargs)
         self.test_function = test_func
         self.schema = schema
-        self.test_name = test_name
         self.operation_label = operation_label
         self.operation_tags = operation_tags
 
@@ -612,6 +610,20 @@ def _register_allure_forwarder(
     return forwarder
 
 
+def _start_allure(
+    config: pytest.Config, reports: ReportsConfig, label: str, writers: Sequence[ReportWriter]
+) -> tuple[AllureHookForwarder | None, AllureCallBuffer | None]:
+    # Allure is an optional extra; other reports work without it.
+    if not reports.allure.enabled:
+        return None, None
+    if not _is_xdist_worker(config):
+        return _register_allure_forwarder(label, writers), None
+    from schemathesis.reporting.allure import AllureCallBuffer
+
+    buffer = AllureCallBuffer()
+    return _register_allure_forwarder(label, [buffer]), buffer
+
+
 def _unregister_allure_forwarder(forwarder: AllureHookForwarder, outcome: PytestReportOutcome) -> None:
     import allure_commons
 
@@ -733,17 +745,7 @@ def report_subtest(
     dispatcher, writers = entry
     dispatcher.start(schema, label)
 
-    allure_buffer = None
-    forwarder = None
-    # Allure is an optional extra; other reports work without it.
-    if reports.allure.enabled:
-        if _is_xdist_worker(item.config):
-            from schemathesis.reporting.allure import AllureCallBuffer
-
-            allure_buffer = AllureCallBuffer()
-            forwarder = _register_allure_forwarder(label, [allure_buffer])
-        else:
-            forwarder = _register_allure_forwarder(label, writers)
+    forwarder, allure_buffer = _start_allure(item.config, reports, label, writers)
     item.stash[_SUBTEST_OUTCOME_KEY] = PytestReportOutcome(Status.SUCCESS)
     try:
         yield
@@ -788,22 +790,11 @@ def _setup_operation_reporting(item: SchemathesisFunction, schema: BaseSchema, l
         return
     dispatcher, writers = entry
     dispatcher.start(schema, label)
-    if _is_xdist_worker(item.config):
-        if reports.allure.enabled:
-            from schemathesis.reporting.allure import AllureCallBuffer
-
-            buffer = AllureCallBuffer()
-            forwarder = _register_allure_forwarder(label, [buffer])
-            assert forwarder is not None
-            item.stash[_ALLURE_BUFFER_KEY] = buffer
-            item.stash[_ALLURE_FORWARDER_KEY] = forwarder
-        return
-
-    # Allure is an optional extra; other reports work without it.
-    if reports.allure.enabled:
-        forwarder = _register_allure_forwarder(label, writers)
-        if forwarder is not None:
-            item.stash[_ALLURE_FORWARDER_KEY] = forwarder
+    forwarder, allure_buffer = _start_allure(item.config, reports, label, writers)
+    if forwarder is not None:
+        item.stash[_ALLURE_FORWARDER_KEY] = forwarder
+    if allure_buffer is not None:
+        item.stash[_ALLURE_BUFFER_KEY] = allure_buffer
 
 
 def _setup_stateful_test(item: pytest.Item, item_cls: type, schema: BaseSchema) -> None:
@@ -846,15 +837,11 @@ def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> 
 def _teardown_reporting(item: pytest.Item) -> None:
     item_cls = getattr(item, "cls", None)
     if item_cls is not None and StatefulSchemaMark.is_set(item_cls):
-        _teardown_stateful_test(item, item_cls)
+        StatefulCallbackMark.set(item_cls, None)
         return
     if not isinstance(item, SchemathesisFunction) or item.operation_label is None:
         return
     _teardown_operation_reporting(item, item.operation_label)
-
-
-def _teardown_stateful_test(item: pytest.Item, item_cls: type) -> None:
-    StatefulCallbackMark.set(item_cls, None)
 
 
 def _teardown_operation_reporting(item: SchemathesisFunction, label: str) -> None:

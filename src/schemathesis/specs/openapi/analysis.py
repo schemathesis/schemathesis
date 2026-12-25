@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 from schemathesis.config import InferenceAlgorithm
-from schemathesis.core import NOT_SET, NotSet
 from schemathesis.core.result import Ok
 from schemathesis.core.schema_analysis import SchemaWarning
 from schemathesis.resources import ExtraDataSource, ResourceRepository
@@ -51,85 +51,52 @@ def _collect_semantic_eligible_operations(schema: OpenApiSchema) -> frozenset[st
 class OpenAPIAnalysis:
     """Derived data for an OpenAPI schema, computed once and shared across features."""
 
-    __slots__ = (
-        "schema",
-        "_links_injected",
-        "_responses_unshared",
-        "_dependency_graph",
-        "_dependency_layers",
-        "_resource_descriptors",
-        "_extra_data_source",
-        "_inferencer",
-        "_warnings_cache",
-        "_schema_warnings_cache",
-        "_auth_flow",
-    )
-
     def __init__(self, schema: OpenApiSchema) -> None:
         self.schema = schema
         self._links_injected = False
         self._responses_unshared = False
-        self._dependency_graph: dependencies.DependencyGraph | None = None
-        self._dependency_layers: list[list[str]] | None | NotSet = NOT_SET
-        self._resource_descriptors: Sequence[ResourceDescriptor] | None = None
-        self._extra_data_source: ExtraDataSource | None | NotSet = NOT_SET
-        self._inferencer: LinkInferencer | None = None
-        self._warnings_cache: Mapping[str, Sequence[SchemaWarning]] | None = None
-        self._schema_warnings_cache: Sequence[SchemaWarning] | None = None
-        self._auth_flow: AuthFlowSpec | None | NotSet = NOT_SET
 
-    @property
+    @cached_property
     def dependency_graph(self) -> dependencies.DependencyGraph:
         """Graph of API operations and their resource dependencies."""
-        if self._dependency_graph is None:
-            self._dependency_graph = dependencies.analyze(self.schema)
-        return self._dependency_graph
+        return dependencies.analyze(self.schema)
 
-    @property
+    @cached_property
     def dependency_layers(self) -> list[list[str]] | None:
         """Operation labels in layers that run in sequence, each layer in parallel; `None` without a useful ordering."""
-        if self._dependency_layers is NOT_SET:
-            self._dependency_layers = compute_dependency_layers(self.dependency_graph)
-        assert not isinstance(self._dependency_layers, NotSet)
-        return self._dependency_layers
+        return compute_dependency_layers(self.dependency_graph)
 
-    @property
+    @cached_property
     def resource_descriptors(self) -> Sequence[ResourceDescriptor]:
         """Descriptors identifying resources that can be captured from API responses."""
-        if self._resource_descriptors is None:
-            self._resource_descriptors = build_descriptors(self.schema)
-        return self._resource_descriptors
+        return build_descriptors(self.schema)
 
-    @property
+    @cached_property
     def extra_data_source(self) -> ExtraDataSource | None:
         """Captured API data for generation; `None` when no operation has anything to capture or feed."""
-        if self._extra_data_source is NOT_SET:
-            descriptors = self.resource_descriptors
-            requirements = build_parameter_requirements(self.dependency_graph)
-            inputs_by_label = build_inputs_by_label(self.dependency_graph)
-            created_keys_by_label = build_created_keys_by_label(self.dependency_graph)
-            semantic_eligible = _collect_semantic_eligible_operations(self.schema)
-            if not descriptors and not inputs_by_label and not created_keys_by_label and not semantic_eligible:
-                self._extra_data_source = None
-            else:
-                repository = ResourceRepository(descriptors)
-                self._populate_from_response_examples(repository)
-                headers = self.schema.config.headers_for()
-                basic_auth = self.schema.config.auth.basic
-                if headers:
-                    seed_pool_from_headers(repository, headers, requirements.values())
-                if basic_auth is not None:
-                    seed_pool_from_basic_auth(repository, basic_auth, requirements.values())
-                self._extra_data_source = OpenApiExtraDataSource(
-                    repository=repository,
-                    requirements=requirements,
-                    inputs_by_label=inputs_by_label,
-                    created_keys_by_label=created_keys_by_label,
-                    semantic_index=SemanticValueIndex() if semantic_eligible else None,
-                    semantic_eligible_operations=semantic_eligible,
-                )
-        assert not isinstance(self._extra_data_source, NotSet)
-        return self._extra_data_source
+        descriptors = self.resource_descriptors
+        requirements = build_parameter_requirements(self.dependency_graph)
+        inputs_by_label = build_inputs_by_label(self.dependency_graph)
+        created_keys_by_label = build_created_keys_by_label(self.dependency_graph)
+        semantic_eligible = _collect_semantic_eligible_operations(self.schema)
+        if not descriptors and not inputs_by_label and not created_keys_by_label and not semantic_eligible:
+            return None
+        repository = ResourceRepository(descriptors)
+        self._populate_from_response_examples(repository)
+        headers = self.schema.config.headers_for()
+        basic_auth = self.schema.config.auth.basic
+        if headers:
+            seed_pool_from_headers(repository, headers, requirements.values())
+        if basic_auth is not None:
+            seed_pool_from_basic_auth(repository, basic_auth, requirements.values())
+        return OpenApiExtraDataSource(
+            repository=repository,
+            requirements=requirements,
+            inputs_by_label=inputs_by_label,
+            created_keys_by_label=created_keys_by_label,
+            semantic_index=SemanticValueIndex() if semantic_eligible else None,
+            semantic_eligible_operations=semantic_eligible,
+        )
 
     def _populate_from_response_examples(self, repository: ResourceRepository) -> None:
         """Pre-populate the resource pool with examples from response schemas."""
@@ -153,21 +120,17 @@ class OpenAPIAnalysis:
                         documented_status=response.status_code,
                     )
 
-    @property
+    @cached_property
     def auth_flow(self) -> AuthFlowSpec | None:
         """Detected sign-up and login flow, or `None` when no flow matches."""
-        if isinstance(self._auth_flow, NotSet):
-            from schemathesis.specs.openapi.auth_flow.detection import detect_auth_flow
+        from schemathesis.specs.openapi.auth_flow.detection import detect_auth_flow
 
-            self._auth_flow = detect_auth_flow(self.schema)
-        return self._auth_flow
+        return detect_auth_flow(self.schema)
 
-    @property
+    @cached_property
     def inferencer(self) -> LinkInferencer:
         """Link inferencer for runtime operation matching via URL routing."""
-        if self._inferencer is None:
-            self._inferencer = LinkInferencer.from_schema(self.schema)
-        return self._inferencer
+        return LinkInferencer.from_schema(self.schema)
 
     def should_inject_links(self) -> bool:
         return (
@@ -193,22 +156,12 @@ class OpenAPIAnalysis:
             self._responses_unshared = True
 
     def iter_warnings(self) -> Iterator[SchemaWarning]:
-        warnings_map = self._get_warnings_map()
-        for warnings in warnings_map.values():
+        for warnings in self._operation_warnings.values():
             yield from warnings
-        yield from self._get_schema_warnings()
+        yield from self._schema_warnings
 
-    def _get_warnings_map(self) -> Mapping[str, Sequence[SchemaWarning]]:
-        if self._warnings_cache is None:
-            self._warnings_cache = self._collect_warnings()
-        return self._warnings_cache
-
-    def _get_schema_warnings(self) -> Sequence[SchemaWarning]:
-        if self._schema_warnings_cache is None:
-            self._schema_warnings_cache = self._collect_schema_warnings()
-        return self._schema_warnings_cache
-
-    def _collect_warnings(self) -> Mapping[str, Sequence[SchemaWarning]]:
+    @cached_property
+    def _operation_warnings(self) -> Mapping[str, Sequence[SchemaWarning]]:
         """Collect operation-level warnings."""
         warnings_map: dict[str, list[SchemaWarning]] = defaultdict(list)
         # Reference targets are shared between operations, so their verdicts are computed once.
@@ -224,6 +177,7 @@ class OpenAPIAnalysis:
                     warnings_map[operation.label].append(reference_warning)
         return warnings_map
 
-    def _collect_schema_warnings(self) -> Sequence[SchemaWarning]:
+    @cached_property
+    def _schema_warnings(self) -> Sequence[SchemaWarning]:
         """Collect schema-level warnings."""
         return [*detect_unused_openapi_auth(self.schema), *detect_dictionary_mismatches(self.schema)]

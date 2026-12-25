@@ -33,25 +33,20 @@ def run_test(
     suite_id: uuid.UUID,
     scenario_id: uuid.UUID,
 ) -> events.EventGenerator:
-    errors: list[Exception] = []
     skip_reason = None
     assert phase in TESTING_PHASES
     scenario = start_scenario(operation=operation, ctx=ctx, phase=phase, suite_id=suite_id, scenario_id=scenario_id)
     recorder = scenario.recorder
-    state = scenario.state
     generation = scenario.generation
     # Without `continue-on-failure`, Hypothesis stops at a failure and shrinks it, replaying the minimal input last
     recorder.shrinks_failures = not scenario.continue_on_failure and not generation.no_shrink
-    non_fatal_error = scenario.non_fatal_error
-
-    pending_events: list[events.EngineEvent] = []
     try:
         setup_hypothesis_database_key(
             test_function, operation, generation=generation, failed_before=scenario.failed_before
         )
         with catch_warnings(record=True), ignore_hypothesis_output():
             try:
-                test_function(ctx=ctx, scenario=scenario, errors=errors, pending_events=pending_events)
+                test_function(ctx=ctx, scenario=scenario)
             except BaseExceptionGroup as group:
                 # A stop that cuts off the final replay of found failures arrives as one more failure.
                 stops, remaining = group.split((BudgetExpired, ServerWentAway))
@@ -67,14 +62,12 @@ def run_test(
         )
     except BudgetExpired:
         # Only this operation's share ran out; keep what it produced, errors included.
-        status, skip_reason, stored = _settle_stopped(
-            scenario, errors, skip_reason=StopReason.MAX_TIME.skip_explanation
-        )
+        status, skip_reason, stored = _settle_stopped(scenario, skip_reason=StopReason.MAX_TIME.skip_explanation)
         if stored is not None:
             yield stored
     except ServerWentAway:
         status, skip_reason, stored = _settle_stopped(
-            scenario, errors, skip_reason=StopReason.SERVER_UNAVAILABLE.skip_explanation
+            scenario, skip_reason=StopReason.SERVER_UNAVAILABLE.skip_explanation
         )
         if stored is not None:
             yield stored
@@ -82,9 +75,7 @@ def run_test(
         yield scenario.finished(Status.INTERRUPTED, skip_reason)
         raise
     except (Exception, BaseExceptionGroup) as exc:
-        status, error_events = classify_test_exception(
-            exc, operation=operation, state=state, errors=errors, non_fatal_error=non_fatal_error
-        )
+        status, error_events = classify_test_exception(exc, scenario)
         yield from error_events
 
     # Generation may skip the test after a failure was already found.
@@ -94,22 +85,22 @@ def run_test(
     missing = MissingPathParameters.get(test_function)
     if missing:
         status = Status.ERROR
-        yield non_fatal_error(missing)
+        yield scenario.non_fatal_error(missing)
 
-    yield from iter_closing_events(scenario, ctx, pending_events=pending_events, errors=errors)
+    yield from iter_closing_events(scenario, ctx)
 
     yield finish_scenario(scenario, ctx, status, skip_reason)
 
 
 def _settle_stopped(
-    scenario: Scenario, errors: list[Exception], *, skip_reason: str | None
+    scenario: Scenario, *, skip_reason: str | None
 ) -> tuple[Status, str | None, events.NonFatalError | None]:
     """Status of a scenario the run stopped early, plus the error event of a request that failed before the stop."""
     stored = scenario.state.unrecoverable_network_error
     if stored is not None:
         # A request that timed out or crashed before the stop is still this operation's own finding.
         return Status.ERROR, None, scenario.non_fatal_error(stored.error, code_sample=stored.code_sample)
-    if errors:
+    if scenario.errors:
         return Status.ERROR, None, None
     if not scenario.recorder.has_responses():
         return Status.SKIP, skip_reason, None

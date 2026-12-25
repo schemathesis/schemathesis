@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from schemathesis.core.timing import Instant
@@ -39,6 +39,10 @@ class Scenario:
     continue_on_failure: bool
     # The operation's fuzzing already failed in an earlier cycle of this run.
     failed_before: bool
+    # Errors raised while testing cases; reported once the scenario ends.
+    errors: list[Exception] = field(default_factory=list)
+    # Events to emit once the scenario ends.
+    pending_events: list[events.EngineEvent] = field(default_factory=list)
 
     def non_fatal_error(self, error: Exception, code_sample: str | None = None) -> events.NonFatalError:
         return events.NonFatalError(
@@ -110,15 +114,9 @@ def finish_scenario(
     return scenario.finished(status, skip_reason, skip_warning=verdict.warning)
 
 
-def iter_closing_events(
-    scenario: Scenario,
-    ctx: EngineContext,
-    *,
-    pending_events: list[events.EngineEvent],
-    errors: list[Exception],
-) -> Iterator[events.EngineEvent]:
+def iter_closing_events(scenario: Scenario, ctx: EngineContext) -> Iterator[events.EngineEvent]:
     """Yield deferred events and deduplicated errors, then feed what the scenario captured into the resource pool."""
-    yield from pending_events
-    for error in deduplicate_errors(errors):
+    yield from scenario.pending_events
+    for error in deduplicate_errors(scenario.errors):
         yield scenario.non_fatal_error(error)
     record_extra_data_from_recorder(ctx, scenario.operation, scenario.recorder)

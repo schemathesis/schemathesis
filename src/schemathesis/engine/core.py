@@ -35,6 +35,14 @@ if TYPE_CHECKING:
     from schemathesis.generation.case import Case
 
 
+# Specification features that phases need; the others run for every specification.
+PHASE_FEATURES = {
+    PhaseName.EXAMPLES: SpecificationFeature.EXAMPLES,
+    PhaseName.COVERAGE: SpecificationFeature.COVERAGE,
+    PhaseName.STATEFUL_TESTING: SpecificationFeature.STATEFUL_TESTING,
+}
+
+
 @dataclass(slots=True)
 class Engine:
     schema: ApiSchema
@@ -80,63 +88,19 @@ class Engine:
 
     def _create_execution_plan(self) -> ExecutionPlan:
         """Create execution plan based on configuration."""
-        phases = [
-            self.get_phase_config(PhaseName.SETUP, is_supported=True, requires_transitions=False),
-            self.get_phase_config(
-                PhaseName.EXAMPLES,
-                is_supported=self.schema.specification.supports_feature(SpecificationFeature.EXAMPLES),
-                requires_transitions=False,
-            ),
-            self.get_phase_config(
-                PhaseName.COVERAGE,
-                is_supported=self.schema.specification.supports_feature(SpecificationFeature.COVERAGE),
-                requires_transitions=False,
-            ),
-            self.get_phase_config(PhaseName.FUZZING, is_supported=True, requires_transitions=False),
-            self.get_phase_config(
-                PhaseName.STATEFUL_TESTING,
-                is_supported=self.schema.specification.supports_feature(SpecificationFeature.STATEFUL_TESTING),
-                requires_transitions=True,
-            ),
-        ]
-        return ExecutionPlan(phases)
+        return ExecutionPlan([self._create_phase(name) for name in (PhaseName.SETUP, *TESTING_PHASES)])
 
-    def get_phase_config(
-        self,
-        phase_name: PhaseName,
-        *,
-        is_supported: bool,
-        requires_transitions: bool,
-    ) -> Phase:
-        """Helper to determine phase configuration with proper skip reasons."""
-        # Check if feature is supported by the schema
-        if not is_supported:
-            return Phase(
-                name=phase_name,
-                is_enabled=False,
-                skip_reason=PhaseSkipReason.NOT_SUPPORTED,
-            )
-
-        phase = phase_name.value
-        if phase_name in TESTING_PHASES and not self.schema.config.phases.get_by_name(name=phase).enabled:
-            return Phase(
-                name=phase_name,
-                is_enabled=False,
-                skip_reason=PhaseSkipReason.DISABLED,
-            )
-
-        if requires_transitions and self.schema.statistic.transitions.total == 0:
-            return Phase(
-                name=phase_name,
-                is_enabled=False,
-                skip_reason=PhaseSkipReason.NOT_APPLICABLE,
-            )
-
-        return Phase(
-            name=phase_name,
-            is_enabled=True,
-            skip_reason=None,
-        )
+    def _create_phase(self, name: PhaseName) -> Phase:
+        """A phase with the reason to skip it, if any."""
+        feature = PHASE_FEATURES.get(name)
+        skip_reason = None
+        if feature is not None and not self.schema.specification.supports_feature(feature):
+            skip_reason = PhaseSkipReason.NOT_SUPPORTED
+        elif name in TESTING_PHASES and not self.schema.config.phases.get_by_name(name=name.value).enabled:
+            skip_reason = PhaseSkipReason.DISABLED
+        elif name is PhaseName.STATEFUL_TESTING and self.schema.statistic.transitions.total == 0:
+            skip_reason = PhaseSkipReason.NOT_APPLICABLE
+        return Phase(name, is_enabled=skip_reason is None, skip_reason=skip_reason)
 
 
 def preflight_error(engine: EngineContext) -> events.NonFatalError | None:

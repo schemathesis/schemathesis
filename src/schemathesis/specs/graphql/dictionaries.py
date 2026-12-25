@@ -29,13 +29,10 @@ from schemathesis.core.transforms import format_body_path
 from schemathesis.generation.dictionaries import DictionaryDraw, draw_paired_entries, pair_dictionaries
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY, build
 from schemathesis.specs.graphql._helpers import (
-    _root_type_for,
-    _unwrap,
-    iter_fields,
-    replace_field,
-    replace_node,
-    replace_selections,
-    unwrap_non_null,
+    ReplaceScalar,
+    SelectedField,
+    replace_argument_scalars,
+    without_list_items,
 )
 from schemathesis.specs.graphql.substitution import fits_graphql_float, fits_graphql_int, scalar_value_node
 
@@ -142,113 +139,37 @@ def substitute_dictionaries(
     draw: DrawSchemaValue | None = None,
 ) -> tuple[graphql.OperationDefinitionNode, list[DictionaryDraw]]:
     """Replace argument literals with configured dictionary entries; also return the applied draws."""
-    root = _root_type_for(client_schema, operation_node.operation)
-    if root is None:
-        return operation_node, []
     context = _Context(bindings=bindings, operation_label=operation_label, random=random, draw=draw, draws=[])
-    selection_set = _walk(operation_node.selection_set, root, context, ())
-    if selection_set is not operation_node.selection_set:
-        operation_node = replace_node(operation_node, selection_set=selection_set)
-    return operation_node, context.draws
 
+    def replacer_for(field: SelectedField) -> ReplaceScalar:
+        paired = _draw_pairs(field, context)
 
-def _walk(
-    selection_set: graphql.SelectionSetNode | None,
-    parent_type: graphql.GraphQLObjectType,
-    context: _Context,
-    path: tuple[str, ...],
-) -> graphql.SelectionSetNode:
-    assert selection_set is not None, "the operation root and object-typed fields always have a selection set"
-    selections = list(selection_set.selections)
-    # Arguments inside inline fragments (interface/union selections) are not substituted.
-    for index, selection, field_def in iter_fields(selection_set, parent_type):
-        field_path = (*path, selection.name.value)
-        field = (parent_type.name, selection.name.value)
-        paired = _draw_pairs(selection, field_def, field, field_path, context)
-        arguments = list(selection.arguments or ())
-        for position, argument in enumerate(selection.arguments or ()):
-            if argument.name.value in paired:
-                arguments[position] = replace_node(argument, value=paired[argument.name.value])
-                continue
-            argument_definition = field_def.args.get(argument.name.value)
-            assert argument_definition is not None, "a generated argument exists on its field"
-            replaced = _substitute_value(
-                argument.value,
-                argument_definition.type,
-                context,
-                field,
-                (argument.name.value,),
-                (*field_path, argument.name.value),
-            )
-            if replaced is not None:
-                arguments[position] = replace_node(argument, value=replaced)
-        nested = selection.selection_set
-        unwrapped_return = _unwrap(field_def.type)
-        if isinstance(unwrapped_return, graphql.GraphQLObjectType):
-            nested = _walk(selection.selection_set, unwrapped_return, context, field_path)
-        selections[index] = replace_field(selection, arguments, nested)
-    return replace_selections(selection_set, selections)
+        def replace(scalar_name: str, _value: graphql.ValueNode, path: tuple[str, ...]) -> graphql.ValueNode | None:
+            if path[0] in paired:
+                return paired[path[0]]
+            return _scalar_node(scalar_name, context, field, path)
 
+        return replace
 
-def _substitute_value(
-    value: graphql.ValueNode,
-    value_type: graphql.GraphQLType,
-    context: _Context,
-    field: tuple[str, str],
-    argument_path: tuple[str, ...],
-    body_path: tuple[str, ...],
-) -> graphql.ValueNode | None:
-    inner = unwrap_non_null(value_type)
-    if isinstance(inner, graphql.GraphQLList) and isinstance(value, graphql.ListValueNode):
-        # List elements reuse the argument's `body_path`; individual elements are not distinguished.
-        new_values = list(value.values)
-        replaced_any = False
-        for index, element in enumerate(new_values):
-            replaced = _substitute_value(element, inner.of_type, context, field, (*argument_path, WILDCARD), body_path)
-            if replaced is not None:
-                new_values[index] = replaced
-                replaced_any = True
-        return graphql.ListValueNode(values=tuple(new_values)) if replaced_any else None
-    if isinstance(inner, graphql.GraphQLScalarType):
-        return _scalar_node(inner.name, context, field, argument_path, body_path)
-    if isinstance(inner, graphql.GraphQLInputObjectType) and isinstance(value, graphql.ObjectValueNode):
-        new_fields = list(value.fields)
-        replaced_any = False
-        for index, field_node in enumerate(new_fields):
-            field_def = inner.fields.get(field_node.name.value)
-            assert field_def is not None, "a generated input-object field exists on its input type"
-            replaced = _substitute_value(
-                field_node.value,
-                field_def.type,
-                context,
-                field,
-                (*argument_path, field_node.name.value),
-                (*body_path, field_node.name.value),
-            )
-            if replaced is not None:
-                new_fields[index] = graphql.ObjectFieldNode(name=field_node.name, value=replaced)
-                replaced_any = True
-        return graphql.ObjectValueNode(fields=tuple(new_fields)) if replaced_any else None
-    return None
+    return replace_argument_scalars(operation_node, client_schema, replacer_for), context.draws
 
 
 def _scalar_node(
-    scalar_name: str,
-    context: _Context,
-    field: tuple[str, str],
-    argument_path: tuple[str, ...],
-    body_path: tuple[str, ...],
+    scalar_name: str, context: _Context, field: SelectedField, argument_path: tuple[str, ...]
 ) -> graphql.ValueNode | None:
     type_key = _SCALAR_TYPE_KEYS.get(scalar_name)
     if type_key is None:
         return None
-    found = _find_binding(context, field, argument_path, type_key)
-    if found is None:
+    binding = _find_argument_binding(context, field, argument_path)
+    if binding is not None:
+        dictionary, probability = binding.dictionary, binding.probability
+    elif type_key in context.bindings.type_wide:
+        dictionary, probability = context.bindings.type_wide[type_key]
+    else:
         return None
-    dictionary, probability = found
     if context.random.random() >= probability:
         return None
-    eligible: list[tuple[int, EntryValue | EntrySchema]] = [*_eligible_entries(dictionary, scalar_name, type_key)]
+    eligible: list[tuple[int, EntryValue | EntrySchema]] = [*_fitting(dictionary.entries, scalar_name)]
     if context.draw is not None:
         eligible.extend(
             (entry.index, entry.value) for entry in dictionary.entries if isinstance(entry.value, EntrySchema)
@@ -258,19 +179,17 @@ def _scalar_node(
     entry_index, picked = context.random.choice(eligible)
     if isinstance(picked, EntrySchema):
         assert context.draw is not None
-        drawn = _schema_value(context.draw, picked, entry_index, scalar_name, type_key)
+        drawn = _schema_value(context.draw, picked, scalar_name)
         if drawn is None:
             return None
         entry_value = drawn
     else:
         entry_value = picked
-    _record(context, dictionary, entry_index, entry_value, argument_path, body_path)
+    _record(context, field, dictionary, entry_index, entry_value, argument_path)
     return scalar_value_node(scalar_name, entry_value)
 
 
-def _schema_value(
-    draw: DrawSchemaValue, schema: EntrySchema, entry_index: int, scalar_name: str, type_key: str
-) -> EntryValue | None:
+def _schema_value(draw: DrawSchemaValue, schema: EntrySchema, scalar_name: str) -> EntryValue | None:
     """A value the suggested schema allows, as the scalar takes it; `None` when there is none or it does not fit."""
     try:
         strategy = build(json.loads(schema.text), draft=_SCHEMA_DRAFT, formats={})
@@ -281,22 +200,16 @@ def _schema_value(
     value = draw(strategy)
     if not is_entry_value(value):
         return None
-    fitting = _fitting((DictionaryEntry(value=value, index=entry_index),), scalar_name, type_key)
+    fitting = _fitting((DictionaryEntry(value=value, index=0),), scalar_name)
     return fitting[0][1] if fitting else None
 
 
-def _draw_pairs(
-    selection: graphql.FieldNode,
-    field_def: graphql.GraphQLField,
-    field: tuple[str, str],
-    field_path: tuple[str, ...],
-    context: _Context,
-) -> dict[str, graphql.ValueNode]:
+def _draw_pairs(field: SelectedField, context: _Context) -> dict[str, graphql.ValueNode]:
     """Values for scalar arguments bound to dictionaries whose entries remember each other, drawn together."""
     bound: dict[str, tuple[_ArgumentBinding, str]] = {}
-    for argument in selection.arguments or ():
+    for argument in field.node.arguments or ():
         name = argument.name.value
-        argument_type = graphql.get_nullable_type(field_def.args[name].type)
+        argument_type = graphql.get_nullable_type(field.definition.args[name].type)
         binding = _find_argument_binding(context, field, (name,))
         if (
             binding is not None
@@ -315,7 +228,7 @@ def _draw_pairs(
     eligible: dict[str, dict[int, EntryValue]] = {}
     for name in argument_for.values():
         binding, scalar_name = bound[name]
-        eligible[name] = dict(_eligible_entries(binding.dictionary, scalar_name, _SCALAR_TYPE_KEYS[scalar_name]))
+        eligible[name] = dict(_fitting(binding.dictionary.entries, scalar_name))
     pairs = pair_dictionaries(
         {
             dictionary_name: (bound[name][0].dictionary, bound[name][0].probability, eligible[name])
@@ -327,18 +240,18 @@ def _draw_pairs(
         name = argument_for[dictionary_name]
         binding, scalar_name = bound[name]
         entry_value = eligible[name][entry_index]
-        _record(context, binding.dictionary, entry_index, entry_value, (name,), (*field_path, name))
+        _record(context, field, binding.dictionary, entry_index, entry_value, (name,))
         values[name] = scalar_value_node(scalar_name, entry_value)
     return values
 
 
 def _record(
     context: _Context,
+    field: SelectedField,
     dictionary: DictionaryDefinition,
     entry_index: int,
     entry_value: EntryValue,
     argument_path: tuple[str, ...],
-    body_path: tuple[str, ...],
 ) -> None:
     context.draws.append(
         DictionaryDraw(
@@ -351,43 +264,27 @@ def _record(
             parameter_name=argument_path[-1] if argument_path[-1] != WILDCARD else argument_path[-2],
             value=entry_value,
             matches_schema=True,
-            body_path=format_body_path(body_path),
+            body_path=format_body_path((*field.path, *without_list_items(argument_path))),
         )
     )
 
 
 def _find_argument_binding(
-    context: _Context, field: tuple[str, str], argument_path: tuple[str, ...]
+    context: _Context, field: SelectedField, argument_path: tuple[str, ...]
 ) -> _ArgumentBinding | None:
-    type_name, field_name = field
     for binding in context.bindings.arguments:
         path = binding.path
         if (
-            path.type_name in (WILDCARD, type_name)
-            and path.field_name in (WILDCARD, field_name)
+            path.type_name in (WILDCARD, field.parent_type.name)
+            and path.field_name in (WILDCARD, field.name)
             and path.argument == argument_path
         ):
             return binding
     return None
 
 
-def _find_binding(
-    context: _Context, field: tuple[str, str], argument_path: tuple[str, ...], type_key: str
-) -> tuple[DictionaryDefinition, float] | None:
-    binding = _find_argument_binding(context, field, argument_path)
-    if binding is not None:
-        return binding.dictionary, binding.probability
-    return context.bindings.type_wide.get(type_key)
-
-
-def _eligible_entries(
-    dictionary: DictionaryDefinition, scalar_name: str, type_key: str
-) -> list[tuple[int, EntryValue]]:
-    return _fitting(dictionary.entries, scalar_name, type_key)
-
-
-def _fitting(entries: tuple[DictionaryEntry, ...], scalar_name: str, type_key: str) -> list[tuple[int, EntryValue]]:
-    coerced = coerce_entries_for_type(entries, type_key)
+def _fitting(entries: tuple[DictionaryEntry, ...], scalar_name: str) -> list[tuple[int, EntryValue]]:
+    coerced = coerce_entries_for_type(entries, _SCALAR_TYPE_KEYS[scalar_name])
     if scalar_name == "Int":
         return [entry for entry in coerced if fits_graphql_int(entry[1])]
     if scalar_name == "Float":

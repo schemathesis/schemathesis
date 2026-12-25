@@ -212,9 +212,6 @@ def try_unwrap_composition(schema: Mapping[str, Any], resolver: Resolver) -> Map
     if not interesting:
         return schema
 
-    if len(interesting) == 1:
-        return interesting[0]
-
     # TODO: Support multiple alternatives
     return interesting[0]
 
@@ -444,19 +441,14 @@ def _is_pagination_wrapper(
         "count",
         "total",
         "totalcount",
-        "total_count",
         "totalelements",
-        "total_elements",
         "totalsize",
-        "total_size",
         "done",
         "kind",
         "metadata",
         "page",
         "pagenumber",
-        "page_number",
         "currentpage",
-        "current_page",
         "next",
         "previous",
         "prev",
@@ -464,36 +456,25 @@ def _is_pagination_wrapper(
         "prevpage",
         "nextpageurl",
         "prevpageurl",
-        "next_page_url",
-        "prev_page_url",
-        "next_page_token",
         "nextpagetoken",
         "cursor",
         "nextcursor",
-        "next_cursor",
         "nextlink",
-        "next_link",
         "endcursor",
         "hasmore",
-        "has_more",
         "hasnextpage",
         "haspreviouspage",
         "pagesize",
-        "page_size",
         "perpage",
-        "per_page",
         "limit",
         "size",
         "pageinfo",
-        "page_info",
         "pagination",
         "links",
         "meta",
     }
 
-    has_pagination_metadata = any(
-        prop.lower().replace("_", "").replace("-", "") in pagination_indicators for prop in others
-    )
+    has_pagination_metadata = any(naming.normalize_for_matching(prop) in pagination_indicators for prop in others)
 
     # Other names need pagination metadata or at most 2 properties; a single resource may also have one array field
     if matched_via_known_wrapper or has_pagination_metadata or len(properties) <= 2:

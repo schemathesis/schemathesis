@@ -454,6 +454,24 @@ def resolve_bundled_ref(schema: dict[str, Any], bundled: object) -> dict[str, An
     return target
 
 
+COMBINATORS = ("allOf", "anyOf", "oneOf")
+
+
+def iter_composed(
+    schema: JsonSchemaObject, bundled: object, keywords: Iterable[str] = COMBINATORS
+) -> Iterator[JsonSchemaObject]:
+    """`schema` and every schema its branches under `keywords` reach, references followed, each once."""
+    seen: set[int] = set()
+    pending = [schema]
+    while pending:
+        node = resolve_bundled_ref(pending.pop(), bundled)
+        if id(node) not in seen:
+            seen.add(id(node))
+            yield node
+            branches = [branch for branch in iter_branches(node, keywords) if isinstance(branch, dict)]
+            pending.extend(reversed(branches))
+
+
 def is_unsatisfiable(schema: object) -> bool:
     """True for a schema no value satisfies: `false`, or `not` against the schema that accepts everything."""
     return schema is False or (isinstance(schema, dict) and schema.get("not") == {})

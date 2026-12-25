@@ -273,7 +273,7 @@ def response_headers_conformance(ctx: CheckContext, response: Response, case: Ca
             )
         for exc in validator.iter_errors(coerced):
             errors.append(
-                JsonSchemaError.from_exception(
+                JsonSchemaError(
                     title="Response header does not conform to the schema",
                     operation=case.operation.label,
                     exc=exc,
@@ -577,19 +577,23 @@ def _is_unnamed_form_body(case: Case) -> bool:
     return media_types.parse(case.media_type) == ("multipart", "form-data")
 
 
+def _body_accepts(case: Case, media_type: str, value: object) -> bool:
+    body = case.operation.get_body_for_media_type(media_type)
+    if body is None:
+        return False
+    try:
+        return body.is_valid(value)
+    except ValueError:
+        # A schema no validator loads, e.g. one holding YAML `!!binary` values, leaves validity unknown.
+        return False
+
+
 def _unnamed_form_body_is_valid_as_sent(case: Case, media_type: str) -> bool:
     """Whether a multipart body without named fields satisfies its schema as the empty form a server reads from it."""
     # A urlencoded body goes out as text, read from the fields it holds.
     if media_types.is_form_urlencoded(media_type) or not _is_unnamed_form_body(case):
         return False
-    body = case.operation.get_body_for_media_type(media_type)
-    if body is None:
-        return False
-    try:
-        return body.is_valid({})
-    except ValueError:
-        # A schema no validator loads, e.g. one holding YAML `!!binary` values, leaves validity unknown.
-        return False
+    return _body_accepts(case, media_type, {})
 
 
 def _parts_body_is_valid_as_sent(response: Response, case: Case, media_type: str) -> bool:
@@ -602,14 +606,7 @@ def _parts_body_is_valid_as_sent(response: Response, case: Case, media_type: str
     # A document holding only its closing delimiter has no parts, which a server reads as the empty array.
     if not isinstance(request.body, bytes) or request.body.strip() != f"--{boundary}--".encode():
         return False
-    body = case.operation.get_body_for_media_type(media_type)
-    if body is None:
-        return False
-    try:
-        return body.is_valid([])
-    except ValueError:
-        # A schema no validator loads, e.g. one holding YAML `!!binary` values, leaves validity unknown.
-        return False
+    return _body_accepts(case, media_type, [])
 
 
 def _form_body_is_valid_as_sent(response: Response, case: Case, media_type: str) -> bool:
@@ -1958,9 +1955,7 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
         targeted = {phase_data.parameter_location, *(mutation.parameter_location for mutation in phase_data.mutations)}
         if ParameterLocation.BODY in targeted or ParameterLocation.PATH in targeted:
             return False
-    elif (ParameterLocation.BODY in meta.components and meta.components[ParameterLocation.BODY].mode.is_negative) or (
-        ParameterLocation.PATH in meta.components and meta.components[ParameterLocation.PATH].mode.is_negative
-    ):
+    elif meta.is_negative_at(ParameterLocation.BODY) or meta.is_negative_at(ParameterLocation.PATH):
         # Body or path negations always imply other negations
         return False
     validator_cls = case.operation.schema.adapter.jsonschema_validator_cls
@@ -2508,12 +2503,18 @@ def _has_undeclared_explicit_authorization(
 ) -> bool:
     if any(p.location == ParameterLocation.HEADER and p.name.lower() == "authorization" for p in security_parameters):
         return False
-    sources = [
+    return any(has_header(headers, "Authorization") for headers in _explicit_headers(ctx, response))
+
+
+def _explicit_headers(ctx: CheckContext, response: Response) -> list[Mapping[str, Any]]:
+    """Headers passed by the user: globally, through overrides, or to the call itself."""
+    override = ctx.internals.override
+    sources = (
         ctx.internals.headers,
-        ctx.internals.override.headers if ctx.internals.override else None,
+        override.headers if override else None,
         response._override.headers if response._override else None,
-    ]
-    return any(headers is not None and has_header(headers, "Authorization") for headers in sources)
+    )
+    return [headers for headers in sources if headers is not None]
 
 
 def _enforces_auth(response: Response, authenticated: Response) -> bool:
@@ -2586,12 +2587,8 @@ def _contains_auth(
         )
 
     def is_explicit_cookie(name: str) -> bool:
-        for headers in [
-            internals.headers,
-            (internals.override.headers if internals.override else None),
-            (response._override.headers if response._override else None),
-        ]:
-            if headers is not None and "Cookie" in headers:
+        for headers in _explicit_headers(ctx, response):
+            if "Cookie" in headers:
                 parsed = parse_cookie_header(headers["Cookie"])
                 if parsed is not None and name in parsed:
                     return True
@@ -2605,13 +2602,7 @@ def _contains_auth(
     for parameter in security_parameters:
         name = parameter.name
         if has_parameter_header(parameter):
-            is_explicit = bool(
-                # Explicit CLI headers
-                (internals.headers is not None and name in internals.headers)
-                # Other kinds of overrides
-                or (internals.override and has_header(internals.override.headers, name))
-                or (response._override and has_header(response._override.headers, name))
-            )
+            is_explicit = any(has_header(headers, name) for headers in _explicit_headers(ctx, response))
         elif has_cookie(parameter):
             is_explicit = is_explicit_cookie(name)
         elif has_query(parameter):

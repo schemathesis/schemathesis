@@ -10,19 +10,19 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     enum_from_values,
     location_for_parameter,
+    named_format,
     number_limit,
     observe,
     observe_at,
     size_limit,
+    type_mismatch,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    FormatPayload,
     Observation,
     ObservationKind,
     ParameterPath,
     PatternPayload,
-    TypeMismatchPayload,
 )
 from schemathesis.core.jsonschema.numeric import is_numeric_bound
 from schemathesis.core.parameters import ParameterLocation
@@ -126,7 +126,7 @@ def _classify_invalid_type(issue: dict) -> tuple[ClassificationResult, ...]:
     expected = issue.get("expected")
     if not isinstance(expected, str):
         return ()
-    return ((ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=expected)),)
+    return (type_mismatch(expected),)
 
 
 def _classify_invalid_enum_value(issue: dict) -> tuple[ClassificationResult, ...]:
@@ -136,7 +136,7 @@ def _classify_invalid_enum_value(issue: dict) -> tuple[ClassificationResult, ...
 def _string_format(name: object) -> tuple[ClassificationResult, ...]:
     if not isinstance(name, str) or name not in _STRING_VALIDATION_FORMATS:
         return ()
-    return ((ObservationKind.FORMAT, FormatPayload(name=_STRING_VALIDATION_FORMATS[name])),)
+    return (named_format(_STRING_VALIDATION_FORMATS[name]),)
 
 
 def _classify_invalid_string(issue: dict) -> tuple[ClassificationResult, ...]:
@@ -159,7 +159,7 @@ def _classify_invalid_format(issue: dict) -> tuple[ClassificationResult, ...]:
 
 
 def _classify_invalid_date(issue: dict) -> tuple[ClassificationResult, ...]:
-    return ((ObservationKind.FORMAT, FormatPayload(name="date-time")),)
+    return (named_format("date-time"),)
 
 
 _CODE_HANDLERS: dict[str, CodeHandler] = {

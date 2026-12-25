@@ -635,14 +635,11 @@ class OpenApiSchema(BaseSchema):
             path_resolver, path_item = self.root_resolver, {}
         except RefResolutionError as exc:
             self._operations._raise_invalid_schema(exc, key)
-        scope = path_resolver.base_uri
         dispatch_before_process_path(self, HookContext(), key, path_item)
         if not isinstance(path_item, dict):
             # A non-object Path Item declares no operations.
             path_item = {}
-        return APIOperationMap(
-            self, MethodMap(self, path_resolver, scope, key, CaseInsensitiveDict(path_item), path_item)
-        )
+        return APIOperationMap(self, MethodMap(self, path_resolver, key, CaseInsensitiveDict(path_item), path_item))
 
     @override
     def find_operation_by_label(self, label: str) -> APIOperation | None:
@@ -902,14 +899,12 @@ class MethodMap(Mapping):
 
     _schema: OpenApiSchema
     _resolver: Resolver
-    # Reference resolution scope
-    _scope: str
     _path: str
     _path_item: CaseInsensitiveDict
     # Path Item as declared, so its operations are found under the same keys as when loading all operations
     _raw_path_item: Mapping[str, Any]
 
-    __slots__ = ("_schema", "_resolver", "_scope", "_path", "_path_item", "_raw_path_item")
+    __slots__ = ("_schema", "_resolver", "_path", "_path_item", "_raw_path_item")
 
     def __len__(self) -> int:
         return sum(1 for _ in self)
@@ -929,27 +924,11 @@ class MethodMap(Mapping):
             operation = self._path_item[method]
         else:
             method, operation = self._find_additional_operation(method)
-        schema = self._schema
-        path = self._path
-        loader = schema._operations
-        cached = loader.cached(self._scope, path, method)
-        if cached is not None:
-            return cached
+        loader = self._schema._operations
         try:
-            parameters = loader._iter_parameters(
-                operation, self._path_item.get("parameters", []), resolver=self._resolver
-            )
-            return loader.make_operation(
-                path,
-                method,
-                parameters,
-                operation,
-                self._scope,
-                resolver=self._resolver,
-                path_item=self._path_item,
-            )
+            return loader.load(self._path, method, operation, self._path_item, self._resolver)
         except SCHEMA_PARSING_ERRORS as exc:
-            loader._raise_invalid_schema(exc, path, method)
+            loader._raise_invalid_schema(exc, self._path, method)
 
     def __getitem__(self, item: str) -> APIOperation:
         try:

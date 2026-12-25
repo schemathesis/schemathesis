@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import enum
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import lru_cache, wraps
+from functools import lru_cache
 from typing import Any, Literal, TypeAlias
 
 from hypothesis import reject
@@ -334,23 +333,8 @@ def _synthesize_pattern_property_name(pattern: str) -> str | None:
     return None
 
 
-class MutationResult(int, enum.Enum):
-    """`SUCCESS` when a mutation changed the schema to cover inputs the positive strategy misses."""
-
-    SUCCESS = 1
-    FAILURE = 2
-
-    def __ior__(self, other: Any) -> MutationResult:
-        return self | other
-
-    def __or__(self, other: Any) -> MutationResult:
-        if self == MutationResult.SUCCESS:
-            return self
-        return other
-
-
-# Returns `(SUCCESS, metadata with exactly one mutation)` or `(FAILURE, None)`; the dispatcher relies on it.
-Mutator: TypeAlias = Callable[["MutationContext", Draw, Schema], tuple[MutationResult, MutationMetadata | None]]
+# Changes the schema in place and returns the mutation, or `None` when it does not apply.
+Mutator: TypeAlias = Callable[["MutationContext", Draw, Schema], Mutation | None]
 ANY_TYPE_KEYS = {"$ref", "allOf", "anyOf", "const", "else", "enum", "if", "not", "oneOf", "then", "type"}
 TYPE_SPECIFIC_KEYS = {
     "number": ("multipleOf", "maximum", "exclusiveMaximum", "minimum", "exclusiveMinimum"),
@@ -549,9 +533,9 @@ class MutationContext:
         masked = [operator for operator in applicable if enabled_operators.is_enabled(operator.__name__)]
         candidates = masked or applicable
         for operator in draw(_in_random_order(tuple(candidates))):
-            result, metadata = operator(self, draw, target.schema)
-            if result == MutationResult.SUCCESS and metadata is not None and metadata.mutations:
-                return metadata.mutations[0]
+            mutation = operator(self, draw, target.schema)
+            if mutation is not None:
+                return mutation
         return None
 
     def _applicable_operators(self, target: MutationTarget) -> list[Mutator]:
@@ -570,30 +554,10 @@ class MutationContext:
         return []
 
 
-def for_types(*allowed_types: str) -> Callable[[Mutator], Mutator]:
-    """Immediately return FAILURE for schemas with types not from ``allowed_types``."""
-    _allowed_types = set(allowed_types)
-
-    def wrapper(mutation: Mutator) -> Mutator:
-        @wraps(mutation)
-        def inner(ctx: MutationContext, draw: Draw, schema: Schema) -> tuple[MutationResult, MutationMetadata | None]:
-            types = get_type(schema)
-            if _allowed_types & set(types):
-                return mutation(ctx, draw, schema)
-            return MutationResult.FAILURE, None
-
-        return inner
-
-    return wrapper
-
-
-@for_types("object")
-def remove_required_property(
-    ctx: MutationContext, draw: Draw, schema: Schema
-) -> tuple[MutationResult, MutationMetadata | None]:
+def remove_required_property(ctx: MutationContext, draw: Draw, schema: Schema) -> Mutation | None:
     required = schema.get("required")
-    if not required:
-        return MutationResult.FAILURE, None
+    if not required or "object" not in get_type(schema):
+        return None
     if len(required) == 1:
         property_name = draw(st.sampled_from(sorted(required)))
     else:
@@ -612,7 +576,7 @@ def remove_required_property(
         schema.pop("properties", None)
     schema["type"] = "object"
     # `patternProperties` can still produce this name; the output filter catches that case.
-    mutation = Mutation(
+    return Mutation(
         path=(),
         parameter_location=ctx.location,
         schema_pointer=f"/properties/{property_name}",
@@ -623,18 +587,15 @@ def remove_required_property(
         original_value=None,
         new_value=None,
     )
-    return MutationResult.SUCCESS, MutationMetadata(mutations=(mutation,))
 
 
-def change_type(
-    ctx: MutationContext, draw: Draw, schema: JsonSchemaObject
-) -> tuple[MutationResult, MutationMetadata | None]:
+def change_type(ctx: MutationContext, draw: Draw, schema: JsonSchemaObject) -> Mutation | None:
     if "type" not in schema:
         # No `type`: schema accepts every type; nothing to change.
-        return MutationResult.FAILURE, None
+        return None
     if is_form_urlencoded(ctx.media_type):
         # Form data must stay object-shaped.
-        return MutationResult.FAILURE, None
+        return None
     old_types = get_type(schema)
     # Parameters, XML and binary bodies reach the server as strings, which a `string` schema accepts anyway
     if "string" in old_types and (
@@ -646,10 +607,10 @@ def change_type(
             and (is_binary_format(schema) or (ctx.media_type is not None and is_xml(ctx.media_type)))
         )
     ):
-        return MutationResult.FAILURE, None
+        return None
     candidates = _get_type_candidates_with_weights(ctx, schema, draw)
     if not candidates:
-        return MutationResult.FAILURE, None
+        return None
     if len(candidates) == 1:
         new_type = candidates.pop()
     else:
@@ -670,7 +631,7 @@ def change_type(
     prevent_unsatisfiable_schema(schema, new_type)
     _ensure_number_not_whole(schema, old_types)
 
-    mutation = Mutation(
+    return Mutation(
         path=(),
         parameter_location=ctx.location,
         schema_pointer="",
@@ -681,7 +642,6 @@ def change_type(
         original_value=" | ".join(sorted(old_types)) if len(old_types) > 1 else old_types[0],
         new_value=new_type,
     )
-    return MutationResult.SUCCESS, MutationMetadata(mutations=(mutation,))
 
 
 def _ensure_query_serializes_to_non_empty(ctx: MutationContext, schema: Schema) -> None:
@@ -862,13 +822,11 @@ def has_negatable_target(
     )
 
 
-def negate_constraints(
-    ctx: MutationContext, draw: Draw, schema: Schema
-) -> tuple[MutationResult, MutationMetadata | None]:
+def negate_constraints(ctx: MutationContext, draw: Draw, schema: Schema) -> Mutation | None:
     """Negate schema constraints while keeping the original type."""
     ctx.ensure_bundle(schema)
     if not can_negate(schema):
-        return MutationResult.FAILURE, None
+        return None
     copied = schema.copy()
     bundled = schema.get(BUNDLE_STORAGE_KEY)
     schema.clear()
@@ -885,7 +843,7 @@ def negate_constraints(
     mutation_candidates = [key for key, value in copied.items() if is_mutation_candidate(key, value)]
     if mutation_candidates:
         # Pin one keyword as required-to-negate so the case isn't all-pass at low feature mask.
-        candidate = draw(st.sampled_from([key for key, value in copied.items() if is_mutation_candidate(key, value)]))
+        candidate = draw(st.sampled_from(mutation_candidates))
         candidates.append(candidate)
         candidates.extend(DEPENDENCIES.get(candidate, ()))
     for key, value in copied.items():
@@ -917,7 +875,7 @@ def negate_constraints(
                 if len(value) == 1:
                     parameter = value[0]
                 break
-        mutation = Mutation(
+        return Mutation(
             path=(),
             parameter_location=ctx.location,
             schema_pointer="",
@@ -928,8 +886,7 @@ def negate_constraints(
             original_value=original_required,
             new_value=None,
         )
-        return MutationResult.SUCCESS, MutationMetadata(mutations=(mutation,))
-    return MutationResult.FAILURE, None
+    return None
 
 
 # Keywords whose meaning depends on siblings, which must travel into `not` alongside them.

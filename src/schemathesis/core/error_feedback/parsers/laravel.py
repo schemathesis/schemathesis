@@ -15,13 +15,13 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     observe,
     size_bound,
     split_field_path,
+    type_mismatch,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     Observation,
     ObservationKind,
     ParameterPath,
-    TypeMismatchPayload,
 )
 
 if TYPE_CHECKING:
@@ -63,19 +63,15 @@ def _walk(body: LaravelShape) -> Iterator[WalkPair]:
                 yield (key_path, message)
 
 
-def _type_mismatch(type_name: str) -> ClassificationResult:
-    return ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=type_name)
-
-
 _STATIC_PATTERNS: tuple[tuple[re.Pattern[str], ClassificationResult], ...] = (
     (re.compile(r"^The .+? field is required\.$"), (ObservationKind.MUST_NOT_BE_BLANK, None)),
     (re.compile(r"^The .+? field must be a valid email address\.$"), named_format("email")),
     (re.compile(r"^The .+? field must be a valid URL\.$"), named_format("uri")),
     (re.compile(r"^The .+? field must be a valid UUID\.$"), named_format("uuid")),
     (re.compile(r"^The .+? field must be a valid date\.$"), named_format("date")),
-    (re.compile(r"^The .+? field must be an integer\.$"), _type_mismatch("integer")),
-    (re.compile(r"^The .+? field must be a number\.$"), _type_mismatch("number")),
-    (re.compile(r"^The .+? field must be true or false\.$"), _type_mismatch("boolean")),
+    (re.compile(r"^The .+? field must be an integer\.$"), type_mismatch("integer")),
+    (re.compile(r"^The .+? field must be a number\.$"), type_mismatch("number")),
+    (re.compile(r"^The .+? field must be true or false\.$"), type_mismatch("boolean")),
 )
 
 

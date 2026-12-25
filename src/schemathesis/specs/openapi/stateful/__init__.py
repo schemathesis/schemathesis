@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import jsonschema_rs
 from hypothesis import strategies as st
@@ -27,7 +27,7 @@ from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.hypothesis import add_database_key, uniform_randoms
 from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema
 from schemathesis.generation.meta import CaseMetadata, ComponentInfo, TestPhase
-from schemathesis.generation.stateful.control import TransitionController, UnbuildableOperationFound
+from schemathesis.generation.stateful.control import UnbuildableOperationFound
 from schemathesis.generation.stateful.state_machine import (
     APIStateMachine,
     RecordingStateMachine,
@@ -53,12 +53,7 @@ if TYPE_CHECKING:
 
 class OpenAPIStateMachine(RecordingStateMachine):
     _response_matchers: dict[str, Callable[[StepOutput], str | None]]
-    _transitions: ApiTransitions
-    _root_labels: frozenset[str]
-
-    def __init__(self) -> None:
-        self.control = TransitionController(self._transitions, self._root_labels)
-        super().__init__()
+    _transitions: ClassVar[ApiTransitions]
 
     def _get_target_for_result(self, result: StepOutput) -> str | None:
         matcher = self._response_matchers.get(result.case.operation.label)
@@ -539,17 +534,7 @@ def transition(
     precondition: Callable[[OpenAPIStateMachine], bool],
 ) -> Callable[..., StepOutput | None]:
     def step_function(self: OpenAPIStateMachine, input: StepInput) -> StepOutput | None:
-        if input.transition is not None:
-            self.recorder.record_case(
-                parent_id=input.transition.parent_id,
-                transition=input.transition,
-                case=input.case,
-                is_transition_applied=input.is_applied,
-            )
-        else:
-            self.recorder.record_case(case=input.case)
-        self.control.record_step(input, self.recorder)
-        output = APIStateMachine._step(self, input=input)
+        output = self._record_and_send(input)
         if input.transition is None and output is not None and self._feeds_later_steps(output):
             self.control.record_productive_root(input.case.operation.label)
         return output

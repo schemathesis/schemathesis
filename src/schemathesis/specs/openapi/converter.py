@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any, TypeGuard, TypeVar, overload
 
 import jsonschema_rs
@@ -14,7 +15,7 @@ from schemathesis.core.jsonschema.patterns import (
     pattern_length_bounds,
     update_quantifier,
 )
-from schemathesis.core.jsonschema.types import JsonSchema, declares_type, get_type
+from schemathesis.core.jsonschema.types import JsonSchema, declares_type, get_type, iter_objects
 from schemathesis.core.transforms import deepclone
 from schemathesis.core.validation import contains_lone_surrogate, replace_lone_surrogates
 from schemathesis.specs.openapi.discriminator import get_implicit_discriminator_value
@@ -66,8 +67,7 @@ def to_json_schema(
         return schema
     if clone:
         schema = deepclone(schema)
-    return _to_json_schema(
-        schema,
+    options = _ConversionOptions(
         nullable_keyword=nullable_keyword,
         is_response_schema=is_response_schema,
         update_quantifiers=update_quantifiers,
@@ -80,23 +80,31 @@ def to_json_schema(
         name_to_uri=name_to_uri,
         merge_ref_siblings=merge_ref_siblings,
     )
+    return _to_json_schema(schema, options, None)
+
+
+@dataclass(slots=True)
+class _ConversionOptions:
+    """Settings that stay fixed while one schema is converted."""
+
+    nullable_keyword: str
+    is_response_schema: bool
+    update_quantifiers: bool
+    exact_definitions: frozenset[str]
+    upgrade_legacy_exclusive_bounds: bool
+    convert_prefix_items: bool
+    convert_if_then_else: bool
+    name_to_uri: dict[str, str] | None
+    merge_ref_siblings: bool
 
 
 def _to_json_schema(
     schema: JsonSchema,
+    options: _ConversionOptions,
+    bundle: dict[str, Any] | None,
     *,
-    nullable_keyword: str,
     is_negated: bool = False,
     is_exact: bool = False,
-    exact_definitions: frozenset[str] = frozenset(),
-    is_response_schema: bool = False,
-    update_quantifiers: bool = True,
-    upgrade_legacy_exclusive_bounds: bool = False,
-    convert_prefix_items: bool = True,
-    convert_if_then_else: bool = True,
-    name_to_uri: dict[str, str] | None = None,
-    merge_ref_siblings: bool = True,
-    bundle: dict[str, Any] | None = None,
 ) -> JsonSchema:
     if not isinstance(schema, dict):
         return schema if isinstance(schema, bool) else {}
@@ -110,32 +118,32 @@ def _to_json_schema(
         del schema["$schema"]
 
     # OpenAPI 3.0 and Swagger 2.0 ignore `$ref` siblings; dropping them keeps generation in line with validation.
-    if not merge_ref_siblings and "$ref" in schema:
-        nullable = schema.get(nullable_keyword)
+    if not options.merge_ref_siblings and "$ref" in schema:
+        nullable = schema.get(options.nullable_keyword)
         for key in list(schema):
             if key != "$ref" and key != BUNDLE_STORAGE_KEY:
                 del schema[key]
         if nullable:
-            schema[nullable_keyword] = nullable
+            schema[options.nullable_keyword] = nullable
 
     _repair_annotations(schema)
 
-    if upgrade_legacy_exclusive_bounds:
+    if options.upgrade_legacy_exclusive_bounds:
         _upgrade_legacy_exclusive_bounds(schema)
         _upgrade_legacy_tuple_items(schema)
 
-    if schema.get(nullable_keyword):
-        del schema[nullable_keyword]
+    if schema.get(options.nullable_keyword):
+        del schema[options.nullable_keyword]
         enum = schema.get("enum")
         # An `enum` that omits null forbids null, so requests keep it as written; responses stay lenient.
-        if is_response_schema or not isinstance(enum, list) or None in enum:
+        if options.is_response_schema or not isinstance(enum, list) or None in enum:
             bundled = schema.pop(BUNDLE_STORAGE_KEY, None)
             schema = {"anyOf": [schema, {"type": "null"}]}
             if bundled:
                 schema[BUNDLE_STORAGE_KEY] = bundled
     schema_type = schema.get("type")
     # Responses read an `enum` missing a `type`-listed null as incomplete; requests keep it and never send null.
-    if is_response_schema and isinstance(schema_type, list) and "null" in schema_type:
+    if options.is_response_schema and isinstance(schema_type, list) and "null" in schema_type:
         enum = schema.get("enum")
         if isinstance(enum, list) and None not in enum:
             enum.append(None)
@@ -144,7 +152,7 @@ def _to_json_schema(
         schema["format"] = "binary"
     _normalize_enum(schema)
 
-    if not is_response_schema:
+    if not options.is_response_schema:
         _restrict_integer_format(schema)
 
     pattern = schema.get("pattern")
@@ -162,7 +170,7 @@ def _to_json_schema(
         # Anything but a list holds no examples to read.
         del schema["examples"]
     # Narrowing a pattern drops values its schema allows, which widens an enclosing `not` or `oneOf`.
-    if update_quantifiers and not is_exact:
+    if options.update_quantifiers and not is_exact:
         update_pattern_in_schema(schema)
     # Some schemas put a boolean `required` on the property itself
     properties = schema.get("properties")
@@ -181,7 +189,7 @@ def _to_json_schema(
                     schema["required"].remove(name)
                 del subschema["required"]
 
-    if is_response_schema:
+    if options.is_response_schema:
         if schema_type is None or declares_type(schema, "object"):
             # Write-only properties should not occur in responses
             rewrite_properties(schema, lambda subschema: is_write_only(subschema, bundle))
@@ -192,7 +200,7 @@ def _to_json_schema(
     ensure_required_properties(schema)
 
     # Generation reads Draft 4/7 tuples, `items: [...]`; Draft 2020-12 validators need `prefixItems` intact.
-    if convert_prefix_items and "prefixItems" in schema:
+    if options.convert_prefix_items and "prefixItems" in schema:
         prefix_items = schema.pop("prefixItems")
         if "items" in schema:
             # When both prefixItems and items exist, items becomes additionalItems
@@ -200,71 +208,39 @@ def _to_json_schema(
         schema["items"] = prefix_items
 
     # Rewrite `if`/`then`/`else` as `anyOf` for coverage; Draft 2020-12 validators need the originals.
-    if convert_if_then_else:
+    if options.convert_if_then_else:
         _rewrite_if_then_else(schema)
 
-    if schema_type == "array" and convert_prefix_items:
+    if schema_type == "array" and options.convert_prefix_items:
         _rewrite_allof_of_contains_consts(schema)
 
-    if not is_response_schema:
-        _pin_discriminator_property(schema, name_to_uri, bundle)
+    if not options.is_response_schema:
+        _pin_discriminator_property(schema, options.name_to_uri, bundle)
 
     for keyword, value in schema.items():
         if keyword in IN_VALUE and isinstance(value, dict):
             schema[keyword] = _to_json_schema(
                 value,
-                nullable_keyword=nullable_keyword,
+                options,
+                bundle,
                 is_negated=is_negated != (keyword == "not"),
                 is_exact=is_exact or keyword in EXACT_KEYWORDS,
-                exact_definitions=exact_definitions,
-                is_response_schema=is_response_schema,
-                update_quantifiers=update_quantifiers,
-                upgrade_legacy_exclusive_bounds=upgrade_legacy_exclusive_bounds,
-                convert_prefix_items=convert_prefix_items,
-                convert_if_then_else=convert_if_then_else,
-                name_to_uri=name_to_uri,
-                merge_ref_siblings=merge_ref_siblings,
-                bundle=bundle,
             )
         elif keyword in IN_ITEM and isinstance(value, list):
+            is_item_exact = is_exact or keyword in EXACT_KEYWORDS
             for idx, subschema in enumerate(value):
-                value[idx] = _to_json_schema(
-                    subschema,
-                    nullable_keyword=nullable_keyword,
-                    is_negated=is_negated,
-                    is_exact=is_exact or keyword in EXACT_KEYWORDS,
-                    exact_definitions=exact_definitions,
-                    is_response_schema=is_response_schema,
-                    update_quantifiers=update_quantifiers,
-                    upgrade_legacy_exclusive_bounds=upgrade_legacy_exclusive_bounds,
-                    convert_prefix_items=convert_prefix_items,
-                    convert_if_then_else=convert_if_then_else,
-                    name_to_uri=name_to_uri,
-                    merge_ref_siblings=merge_ref_siblings,
-                    bundle=bundle,
-                )
+                value[idx] = _to_json_schema(subschema, options, bundle, is_negated=is_negated, is_exact=is_item_exact)
         elif keyword in IN_CHILD and isinstance(value, dict):
             for name, subschema in value.items():
+                is_child_exact = is_exact or (keyword == BUNDLE_STORAGE_KEY and name in options.exact_definitions)
                 value[name] = _to_json_schema(
-                    subschema,
-                    nullable_keyword=nullable_keyword,
-                    is_negated=is_negated,
-                    is_exact=is_exact or (keyword == BUNDLE_STORAGE_KEY and name in exact_definitions),
-                    exact_definitions=exact_definitions,
-                    is_response_schema=is_response_schema,
-                    update_quantifiers=update_quantifiers,
-                    upgrade_legacy_exclusive_bounds=upgrade_legacy_exclusive_bounds,
-                    convert_prefix_items=convert_prefix_items,
-                    convert_if_then_else=convert_if_then_else,
-                    name_to_uri=name_to_uri,
-                    merge_ref_siblings=merge_ref_siblings,
-                    bundle=bundle,
+                    subschema, options, bundle, is_negated=is_negated, is_exact=is_child_exact
                 )
 
     # A property an `allOf` branch forbids, e.g. after the read/write-only rewrite, would make `required` unsatisfiable.
     required = schema.get("required")
     if isinstance(required, list) and required:
-        forbidden = _forbidden_in_allof_branches(schema, None if is_response_schema else bundle)
+        forbidden = _forbidden_in_allof_branches(schema, None if options.is_response_schema else bundle)
         if forbidden:
             new_required = [name for name in required if name not in forbidden]
             if new_required:
@@ -793,18 +769,13 @@ def rewrite_properties(schema: dict[str, Any], predicate: Callable[[dict[str, An
 def permit_forbidden_properties(schema: object) -> bool:
     """Let properties nothing can satisfy accept any value again, in place; returns whether anything changed."""
     changed = False
-    if isinstance(schema, dict):
-        properties = schema.get("properties")
+    for node in iter_objects(schema):
+        properties = node.get("properties")
         if isinstance(properties, dict):
             for name, subschema in properties.items():
                 if is_unsatisfiable(subschema):
                     properties[name] = {}
                     changed = True
-        for value in schema.values():
-            changed |= permit_forbidden_properties(value)
-    elif isinstance(schema, list):
-        for value in schema:
-            changed |= permit_forbidden_properties(value)
     return changed
 
 

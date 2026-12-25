@@ -12,8 +12,6 @@ from test.apps.catalog.openapi.under_declared_security import UnderDeclaredSecur
 class DeclareSecurity:
     """Declare `security: [{BearerAuth: []}]` on the operation; the server enforces it as before."""
 
-    priority: int = 0
-
     def apply(self, app: Flask, store: UnderDeclaredSecurityStore) -> None:
         spec = app.config["schema"]
         spec["paths"]["/protected"]["get"]["security"] = [{"BearerAuth": []}]
@@ -24,7 +22,6 @@ class RespondWithStatus:
     """Return `status` (instead of 200) when the bearer token matches."""
 
     status: int
-    priority: int = 0
 
     def apply(self, app: Flask, store: UnderDeclaredSecurityStore) -> None:
         store.config.authed_status = self.status
@@ -36,7 +33,6 @@ class DocumentResponseStatus:
 
     status: int
     description: str = "documented response"
-    priority: int = 0
 
     def apply(self, app: Flask, store: UnderDeclaredSecurityStore) -> None:
         spec = app.config["schema"]
@@ -46,8 +42,6 @@ class DocumentResponseStatus:
 @dataclass(slots=True)
 class RotateTokenOnLogin:
     """Serve `POST /login` outside the spec; each call issues a new token and revokes the previous one."""
-
-    priority: int = 0
 
     def apply(self, app: Flask, store: UnderDeclaredSecurityStore) -> None:
         issued = []
@@ -65,7 +59,6 @@ class ExpectBasicAuth:
 
     username: str
     password: str
-    priority: int = 0
 
     def apply(self, app: Flask, store: UnderDeclaredSecurityStore) -> None:
         store.config.scheme = "Basic"

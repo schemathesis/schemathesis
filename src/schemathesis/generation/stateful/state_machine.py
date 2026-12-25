@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
     from schemathesis.checks import CheckResult
     from schemathesis.core.parameters import ContainerName
-    from schemathesis.generation.stateful.control import BundleTransitions
+    from schemathesis.generation.stateful.control import BundleTransitions, Transitions
     from schemathesis.hooks import HookContext
     from schemathesis.schemas import BaseSchema
 
@@ -526,9 +526,27 @@ class APIStateMachine(RuleBasedStateMachine):
 class RecordingStateMachine(APIStateMachine):
     """Records every step of a scenario so stateful checks can look up earlier cases and responses."""
 
+    _transitions: ClassVar[Transitions]
+    # Labels of operations whose rules start a chain without data from earlier steps.
+    _root_labels: ClassVar[frozenset[str]] = frozenset()
+
     def __init__(self) -> None:
+        self.control = TransitionController(self._transitions, self._root_labels)
         self.recorder = ScenarioRecorder(label=STATEFUL_TESTS_LABEL, config=self.schema.config.output)
         super().__init__()
+
+    def _record_and_send(self, step_input: StepInput) -> StepOutput | None:
+        """Send one step; `None` when an identical input already passed and the step is skipped."""
+        __tracebackhide__ = True
+        transition = step_input.transition
+        self.recorder.record_case(
+            parent_id=transition.parent_id if transition is not None else None,
+            case=step_input.case,
+            transition=transition,
+            is_transition_applied=transition is not None and step_input.is_applied,
+        )
+        self.control.record_step(step_input, self.recorder)
+        return APIStateMachine._step(self, input=step_input)
 
     def after_call(self, response: Response, case: Case) -> None:
         # Always record responses so stateful checks can look up prior responses
@@ -554,12 +572,6 @@ class BundleStateMachine(RecordingStateMachine):
     """State machine whose rules pass values from earlier responses to later requests through Hypothesis bundles."""
 
     _transitions: ClassVar[BundleTransitions]
-    # Labels of operations whose rules start a chain without data from earlier steps.
-    _root_labels: ClassVar[frozenset[str]] = frozenset()
-
-    def __init__(self) -> None:
-        self.control = TransitionController(self._transitions, self._root_labels)
-        super().__init__()
 
     def _add_result_to_targets(self, targets: tuple[str, ...], result: Any) -> None:  # pragma: no cover
         # Hypothesis <=6.131.15 only; newer versions call `_add_results_to_targets`.
@@ -578,30 +590,20 @@ class BundleStateMachine(RecordingStateMachine):
         applied_parameters: list[tuple[ParameterLocation, str | None]] | None = None,
         linked: dict[str, ExtractedParam] | None = None,
     ) -> StepOutput | None:
-        """Send `case` as one step; `None` when an identical input already passed and the step is skipped.
+        """Send `case` as one step, following its parent when there is one.
 
         `linked` maps each body field the step took from its parent's response to where it came from, so replay
         can take it again.
         """
         __tracebackhide__ = True
-        applied = applied_parameters or [(ParameterLocation.BODY, name) for name in linked or {}]
-        if parent_id is not None:
-            transition: Transition | None = Transition(
-                id=rule_name,
-                parent_id=parent_id,
-                is_inferred=False,
-                parameters={"body": linked} if linked else {},
-                request_body=None,
-            )
-            step_input = StepInput(case=case, transition=transition, applied_parameters=applied)
-        else:
-            transition = None
-            step_input = StepInput.initial(case)
-        self.recorder.record_case(
+        if parent_id is None:
+            return self._record_and_send(StepInput.initial(case))
+        transition = Transition(
+            id=rule_name,
             parent_id=parent_id,
-            case=case,
-            transition=transition,
-            is_transition_applied=bool(applied),
+            is_inferred=False,
+            parameters={"body": linked} if linked else {},
+            request_body=None,
         )
-        self.control.record_step(step_input, self.recorder)
-        return APIStateMachine._step(self, input=step_input)
+        applied = applied_parameters or [(ParameterLocation.BODY, name) for name in linked or {}]
+        return self._record_and_send(StepInput(case=case, transition=transition, applied_parameters=applied))

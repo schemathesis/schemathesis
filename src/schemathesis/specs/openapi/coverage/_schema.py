@@ -3,48 +3,15 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Generator, Iterable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import cache, partial
 from hashlib import blake2b
 from itertools import count, islice
+from json import JSONEncoder
 from math import ceil, floor, inf, isinf, nextafter, ulp
-
-from schemathesis.core.jsonschema import (
-    CANONICALIZE_DRAFT_BY_VALIDATOR,
-    FANCY_REGEX_OPTIONS,
-    STANDARD_FORMATS,
-    VALIDATED_FORMATS_BY_DRAFT,
-    is_unsatisfiable,
-    is_valid,
-    make_validator,
-    make_validator_for,
-    make_validator_with_seed,
-    matches_pattern,
-)
-from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
-from schemathesis.core.jsonschema.keywords import ALL_KEYWORDS
-from schemathesis.core.jsonschema.numeric import (
-    bounds_are_unsatisfiable,
-    is_numeric_bound,
-    json_number,
-    next_float32,
-    resolve_inclusive_bounds,
-)
-
-try:
-    from json.encoder import _make_iterencode  # type: ignore[attr-defined]
-except ImportError:
-    _make_iterencode = None
-
-try:
-    from json.encoder import c_make_encoder  # type: ignore[attr-defined]
-except ImportError:
-    c_make_encoder = None
-
-from collections.abc import Callable, Generator, Iterable, Iterator
-from json.encoder import JSONEncoder, encode_basestring_ascii
 from typing import Any, TypeVar, cast
 
 import jsonschema_rs
@@ -62,6 +29,29 @@ from schemathesis.core import (
 )
 from schemathesis.core.cache import MISSING
 from schemathesis.core.errors import InvalidSchema, RefResolutionError
+from schemathesis.core.jsonschema import (
+    CANONICALIZE_DRAFT_BY_VALIDATOR,
+    FANCY_REGEX_OPTIONS,
+    STANDARD_FORMATS,
+    VALIDATED_FORMATS_BY_DRAFT,
+    is_unsatisfiable,
+    is_valid,
+    make_validator,
+    make_validator_for,
+    make_validator_with_seed,
+    matches_pattern,
+    property_schemas,
+    schema_with_bundle,
+)
+from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
+from schemathesis.core.jsonschema.keywords import ALL_KEYWORDS
+from schemathesis.core.jsonschema.numeric import (
+    bounds_are_unsatisfiable,
+    is_numeric_bound,
+    json_number,
+    next_float32,
+    resolve_inclusive_bounds,
+)
 from schemathesis.core.jsonschema.patterns import (
     CharacterRules,
     character_rules,
@@ -86,6 +76,7 @@ from schemathesis.core.jsonschema.types import (
     declares_type,
     get_type,
     intersect_types,
+    iter_objects,
     to_json_type_name,
 )
 from schemathesis.core.parameters import EXTRA_PROPERTY_LOCATIONS, HEADER_LOCATIONS, ParameterLocation
@@ -157,9 +148,7 @@ def _replace_zero_with_nonzero(x: float) -> float:
 
 def _draft_validators(schema: JsonSchema, ctx: CoverageContext) -> list[jsonschema_rs.Validator]:
     """The operation's draft, plus the latest draft for the assertions it adds (`const`, formats); each that loads."""
-    full_schema: JsonSchema = schema
-    if isinstance(schema, dict) and BUNDLE_STORAGE_KEY in ctx.root_schema and BUNDLE_STORAGE_KEY not in schema:
-        full_schema = {**schema, BUNDLE_STORAGE_KEY: ctx.root_schema[BUNDLE_STORAGE_KEY]}
+    full_schema = schema_with_bundle(schema, ctx.root_schema)
     latest = jsonschema_rs.validator_cls_for(full_schema)
     validators: list[jsonschema_rs.Validator] = []
     for validator_cls in dict.fromkeys((ctx.validator_cls, latest)):
@@ -174,11 +163,24 @@ def _schema_for_draft(schema: JsonSchema, validator_cls: type, ctx: CoverageCont
     """The schema as values are drawn for this draft: Draft 4 reads `const` only when it is written as `enum`."""
     if validator_cls is not jsonschema_rs.Draft4Validator or not isinstance(schema, dict):
         return schema
-    bundle = schema.get(BUNDLE_STORAGE_KEY)
-    if bundle is None:
-        return _prepared(schema, draft4=True)
+    return _prepared_with_bundle(ctx.session, schema, None, draft4=True)
+
+
+def _prepared_with_bundle(
+    session: GenerationSession,
+    schema: JsonSchema,
+    update_pattern: Callable[[str, int | None, int | None], str] | None,
+    *,
+    draft4: bool,
+) -> JsonSchema:
+    if not isinstance(schema, dict) or (bundle := schema.get(BUNDLE_STORAGE_KEY)) is None:
+        return _prepared(schema, draft4=draft4)
+    # The bundle is the same for every value, so it is prepared once.
     rest = {key: value for key, value in schema.items() if key != BUNDLE_STORAGE_KEY}
-    return {**_prepared(rest, draft4=True), BUNDLE_STORAGE_KEY: _ready_bundle(ctx.session, bundle, None, True)}
+    return {
+        **_prepared(rest, draft4=draft4),
+        BUNDLE_STORAGE_KEY: _ready_bundle(session, bundle, update_pattern, draft4),
+    }
 
 
 def _is_accepted(value: Any, schema: JsonSchema, ctx: CoverageContext, *, when_unchecked: bool) -> bool:
@@ -504,23 +506,7 @@ def _pattern_strategy(
     return strategy
 
 
-@dataclass
 class CoverageContext:
-    root_schema: dict[str, Any]
-    generation_modes: list[GenerationMode]
-    location: ParameterLocation
-    media_type: tuple[str, str] | None
-    is_required: bool
-    current_path: str
-    custom_formats: dict[str, st.SearchStrategy]
-    validator_cls: type[jsonschema_rs.Validator]
-    update_pattern: Callable[[str, int | None, int | None], str] | None
-    alphabet: Alphabet
-    _resolver: Resolver | None
-    allow_extra_parameters: bool
-    expanding: dict[str, int]
-    generating: dict[str, int]
-
     __slots__ = (
         "root_schema",
         "location",
@@ -554,12 +540,7 @@ class CoverageContext:
         validator_cls: type[jsonschema_rs.Validator],
         update_pattern: Callable[[str, int | None, int | None], str] | None = None,
         alphabet: Alphabet | None = None,
-        _resolver: Resolver | None = None,
-        _root_token_cell: list[object] | None = None,
-        _leaf_reference_cache: dict[str, bool] | None = None,
         allow_extra_parameters: bool = True,
-        expanding: dict[str, int] | None = None,
-        generating: dict[str, int] | None = None,
         session: GenerationSession | None = None,
     ) -> None:
         self.root_schema = root_schema
@@ -572,11 +553,11 @@ class CoverageContext:
         self.validator_cls = validator_cls
         self.update_pattern = update_pattern
         self.alphabet = alphabet if alphabet is not None else Alphabet()
-        self._resolver = _resolver
+        self._resolver: Resolver | None = None
         # Shared with derived contexts: every context over this document returns the same token.
-        self._root_token_cell: list[object] = _root_token_cell if _root_token_cell is not None else [None]
+        self._root_token_cell: list[object] = [None]
         # Also shared: which references name a schema that points nowhere, computed once per document.
-        self._leaf_reference_cache: dict[str, bool] = _leaf_reference_cache if _leaf_reference_cache is not None else {}
+        self._leaf_reference_cache: dict[str, bool] = {}
         self.allow_extra_parameters = allow_extra_parameters
         self.wire = WireSemantics(
             location=location,
@@ -586,9 +567,9 @@ class CoverageContext:
         )
         self.session = session if session is not None else DEFAULT_GENERATION_SESSION
         # How deep the walk is inside each reference, shared with every context derived from this one.
-        self.expanding = expanding if expanding is not None else {}
+        self.expanding: dict[str, int] = {}
         # The same, for building one value; a value nests on its own budget, not the walk's.
-        self.generating = generating if generating is not None else {}
+        self.generating: dict[str, int] = {}
 
     def __repr__(self) -> str:
         # Bound methods serve as Hypothesis filters; the default repr would copy `root_schema` into every retry event.
@@ -717,18 +698,23 @@ class CoverageContext:
     def generate_from(self, strategy: st.SearchStrategy) -> Any:
         return cached_draw(self.session, strategy)
 
+    def draw_key(self, schema: JsonSchema) -> tuple | None:
+        """Everything a value drawn for `schema` depends on, or `None` when the schema has no key."""
+        try:
+            return (
+                self.schema_key(schema),
+                self.session.token_for(self.custom_formats),
+                self.session.token_for(self.update_pattern),
+                self.validator_cls,
+                self.alphabet,
+            )
+        except (TypeError, ValueError):
+            return None
+
     def build_strategy(self, schema: JsonSchema) -> st.SearchStrategy | None:
         draft = CANONICALIZE_DRAFT_BY_VALIDATOR[self.validator_cls]
         draft4 = draft == jsonschema_rs.Draft4
-        if not isinstance(schema, dict) or (bundle := schema.get(BUNDLE_STORAGE_KEY)) is None:
-            prepared = _prepared(schema, draft4=draft4)
-        else:
-            # The bundle is the same for every value, so it is prepared once.
-            rest = {key: value for key, value in schema.items() if key != BUNDLE_STORAGE_KEY}
-            prepared = {
-                **_prepared(rest, draft4=draft4),
-                BUNDLE_STORAGE_KEY: _ready_bundle(self.session, bundle, self.update_pattern, draft4),
-            }
+        prepared = _prepared_with_bundle(self.session, schema, self.update_pattern, draft4=draft4)
         strategy = self._build(prepared, draft)
         if strategy is not None or not isinstance(prepared, dict):
             return strategy
@@ -761,14 +747,10 @@ class CoverageContext:
         if not isinstance(properties, dict):
             return None
         required = set(schema.get("required", []))
-        bundle = schema.get(BUNDLE_STORAGE_KEY)
         kept = {}
-        for name, sub_schema in properties.items():
-            candidate = sub_schema
-            if bundle is not None and isinstance(candidate, dict):
-                candidate = {**candidate, BUNDLE_STORAGE_KEY: bundle}
+        for name, candidate in property_schemas(schema).items():
             if self.build_strategy(candidate) is not None:
-                kept[name] = sub_schema
+                kept[name] = properties[name]
             elif name in required:
                 return None
         if len(kept) == len(properties):
@@ -790,16 +772,7 @@ class CoverageContext:
         """An array of `length` distinct elements, gathered from small draws."""
         batch_schema = {**schema, "type": "array", "minItems": MAX_DRAWN_ARRAY_ITEMS, "maxItems": MAX_DRAWN_ARRAY_ITEMS}
         # Lengths around one boundary differ only in how many elements they take, so they share one set.
-        try:
-            cache_key: tuple | None = (
-                self.schema_key(batch_schema),
-                self.session.token_for(self.custom_formats),
-                self.session.token_for(self.update_pattern),
-                self.validator_cls,
-                self.alphabet,
-            )
-        except (TypeError, ValueError):
-            cache_key = None
+        cache_key = self.draw_key(batch_schema)
         cached = MISSING if cache_key is None else self.session.distinct_elements.get(cache_key)
         # Draw again only when the set is too short for this length but reached the length it was drawn for.
         if isinstance(cached, tuple) and (len(cached[0]) >= length or len(cached[0]) < cached[1]):
@@ -895,16 +868,7 @@ class CoverageContext:
                 raise Unsatisfiable
             return 0
         # Shared parameter schemas recur across operations, and an unsatisfiable one is slow to prove.
-        try:
-            cache_key = (
-                self.schema_key(schema),
-                self.session.token_for(self.custom_formats),
-                self.session.token_for(self.update_pattern),
-                self.validator_cls,
-                self.alphabet,
-            )
-        except (TypeError, ValueError):
-            cache_key = None
+        cache_key = self.draw_key(schema)
         if cache_key is not None:
             cached = self.session.values.get(cache_key)
             if cached is UNSATISFIABLE_RESULT:
@@ -1305,16 +1269,6 @@ def _update_schema_pattern(
             apply_rewritten_pattern(schema, new_pattern, min_length, max_length)
 
 
-def _apply_pattern_optimizations(obj: object, update_pattern: Callable[[str, int | None, int | None], str]) -> None:
-    if isinstance(obj, dict):
-        _update_schema_pattern(obj, update_pattern)
-        for value in obj.values():
-            _apply_pattern_optimizations(value, update_pattern)
-    elif isinstance(obj, list):
-        for item in obj:
-            _apply_pattern_optimizations(item, update_pattern)
-
-
 def _ready_bundle(
     session: GenerationSession,
     bundle: dict[str, Any],
@@ -1331,7 +1285,8 @@ def _ready_bundle(
     else:
         # The rewrite works in place, so it runs on a copy.
         result = deepclone(bundle)
-        _apply_pattern_optimizations(result, update_pattern)
+        for node in iter_objects(result):
+            _update_schema_pattern(node, update_pattern)
         result = _prepared_by_name(result, draft4=draft4, drop=frozenset())
     # The trailing elements pin the keyed objects, so their `id`s cannot be recycled into a stale hit.
     session.ready_bundles[key] = (result, bundle, update_pattern)
@@ -1341,19 +1296,7 @@ def _ready_bundle(
 T = TypeVar("T")
 
 
-if c_make_encoder is not None:
-    _iterencode = c_make_encoder(None, None, encode_basestring_ascii, None, ":", ",", True, False, False)
-elif _make_iterencode is not None:
-    _iterencode = _make_iterencode(
-        None, None, encode_basestring_ascii, None, float.__repr__, ":", ",", True, False, True
-    )
-else:
-    encoder = JSONEncoder(skipkeys=False, sort_keys=False, indent=None, separators=(":", ","))
-    _iterencode = encoder.iterencode
-
-
-def _encode(o: Any) -> str:
-    return "".join(_iterencode(o, False))
+_HASHING_ENCODER = JSONEncoder(check_circular=False, allow_nan=False, sort_keys=True, separators=(",", ":"))
 
 
 def _convert_bytes_for_hashing(value: Any) -> Any:
@@ -1387,7 +1330,7 @@ def _reads_references(value: object) -> bool:
     return False
 
 
-def _to_hashable_key(value: T, _encode: Callable = _encode) -> tuple[type, str | bytes | T]:
+def _to_hashable_key(value: T) -> tuple[type, str | bytes | T]:
     if type(value) is dict or type(value) is list:
         # Canonicalize JSON-shaped values in Rust; bytes inside make it raise, so fall back to the bytes-aware path.
         try:
@@ -1397,7 +1340,7 @@ def _to_hashable_key(value: T, _encode: Callable = _encode) -> tuple[type, str |
             pass
         converted = _convert_bytes_for_hashing(value)
         try:
-            serialized = _encode(converted)
+            serialized = _HASHING_ENCODER.encode(converted)
         except TypeError:
             # The value holds something besides bytes that JSON cannot represent; this error names its type.
             serialized = jsonschema_rs.canonical.json.to_string(converted)
@@ -1527,7 +1470,6 @@ class HashSet:
         self._data.clear()
 
 
-_COMBINATOR_KEYS = frozenset({"anyOf", "oneOf", "allOf", "not", "if", "then", "else"})
 # Keywords that rule values out rather than describe them; generation works around them.
 _CONDITIONAL_KEYS = frozenset({"not", "if", "then", "else"})
 # Keywords holding data, not sub-schemas; their contents are never rewritten.
@@ -1914,11 +1856,8 @@ def _honors_contains(schema: JsonSchemaObject) -> bool:
 
 def _ensure_contains_bounds(ctx: CoverageContext, value: list, schema: JsonSchemaObject) -> list:
     # Generation ignores `minContains` / `maxContains`, so add or replace items to bring the match count within bounds.
-    contains = schema["contains"]
     # Bundled references in `contains` resolve only against the bundle stored at the root.
-    bundle = ctx.root_schema.get(BUNDLE_STORAGE_KEY)
-    if bundle is not None and isinstance(contains, dict):
-        contains = {**contains, BUNDLE_STORAGE_KEY: bundle}
+    contains = schema_with_bundle(schema["contains"], ctx.root_schema)
     min_contains = schema.get("minContains", 1)
     max_contains = schema.get("maxContains")
     matching = [index for index, item in enumerate(value) if is_valid(item, contains)]
@@ -2744,8 +2683,7 @@ def cover_schema_iter(
                 # Draft 4 ignores `$ref` siblings that generation merges in; skip negatives the unmerged schema accepts.
                 unmerged_validator: jsonschema_rs.Validator | None = None
                 if any(k != "$ref" and k in ALL_KEYWORDS for k in schema):
-                    bundle = ctx.root_schema.get(BUNDLE_STORAGE_KEY) if isinstance(ctx.root_schema, dict) else None
-                    check_schema = schema if bundle is None else {**schema, BUNDLE_STORAGE_KEY: bundle}
+                    check_schema = schema_with_bundle(schema, ctx.root_schema)
                     try:
                         unmerged_validator = ctx.validator_cls(
                             check_schema,
@@ -2920,7 +2858,7 @@ def is_valid_for_others(
     value: Any,
     idx: int,
     validators: list[jsonschema_rs.Validator],
-    schemas: list[dict | bool] | None,
+    schemas: list[dict | bool],
     will_be_serialized_to_string: bool,
 ) -> bool:
     for vidx, validator in enumerate(validators):
@@ -2930,7 +2868,7 @@ def is_valid_for_others(
         if validator.is_valid(value):
             return True
         # Form values travel as str(); a branch without a declared type accepts any string, so it can't count.
-        if will_be_serialized_to_string and not isinstance(value, str) and schemas is not None:
+        if will_be_serialized_to_string and not isinstance(value, str):
             accepted_types = _accepted_types(ctx, schemas[vidx])
             if "string" in accepted_types and accepted_types != ANY_TYPE and validator.is_valid(str(value)):
                 return True
@@ -3664,11 +3602,7 @@ def _positive_array(
     if min_items is not None:
         # The template already covers `minItems`.
         larger = min_items + 1
-        if (
-            larger <= MAX_GENERATED_ITEMS
-            and (max_items is None or larger <= max_items)
-            and larger not in seen_constraints
-        ):
+        if larger <= MAX_GENERATED_ITEMS and (max_items is None or larger <= max_items):
             seen_constraints.add(larger)
             value = ctx.generate_from_schema({**schema, "minItems": larger, "maxItems": larger})
             if seen.insert(value):
@@ -3710,25 +3644,18 @@ def _positive_array(
         length = min_items or 1
         item_schema = schema["items"]
         enum_values = _valid_enum_values(item_schema, ctx)
-        if schema.get("uniqueItems") and length > 1:
-            for i, variant in enumerate(enum_values):
-                others = [enum_values[j] for j in range(len(enum_values)) if j != i]
-                value = [variant] + others[: length - 1]
-                if seen.insert(value):
-                    yield PositiveValue(
-                        value,
-                        scenario=CoverageScenario.ENUM_VALUE_ITEMS_ARRAY,
-                        description="Enum value from available for items array",
-                    )
-        else:
-            for variant in enum_values:
+        is_distinct = schema.get("uniqueItems") and length > 1
+        for i, variant in enumerate(enum_values):
+            if is_distinct:
+                value = [variant, *(enum_values[:i] + enum_values[i + 1 :])[: length - 1]]
+            else:
                 value = [variant] * length
-                if seen.insert(value):
-                    yield PositiveValue(
-                        value,
-                        scenario=CoverageScenario.ENUM_VALUE_ITEMS_ARRAY,
-                        description="Enum value from available for items array",
-                    )
+            if seen.insert(value):
+                yield PositiveValue(
+                    value,
+                    scenario=CoverageScenario.ENUM_VALUE_ITEMS_ARRAY,
+                    description="Enum value from available for items array",
+                )
     elif (
         "items" in schema
         and isinstance(schema["items"], dict)
@@ -3809,27 +3736,18 @@ def _iter_positive_object(
     outer_seen = HashSet()
 
     hint_accepted = False
-    if example is not NOT_SET or examples or default is not NOT_SET:
-        if example is not NOT_SET:
-            accepted = _accept_object_hint(example, schema, ctx)
-            if accepted is not NOT_SET:
-                hint_accepted = True
-                yield PositiveValue(accepted, scenario=CoverageScenario.EXAMPLE_VALUE, description="Example value")
-        if examples:
-            for example in examples:
-                accepted = _accept_object_hint(example, schema, ctx)
-                if accepted is not NOT_SET:
-                    hint_accepted = True
-                    yield PositiveValue(accepted, scenario=CoverageScenario.EXAMPLE_VALUE, description="Example value")
-        if (
-            default is not NOT_SET
-            and not (example is not NOT_SET and default == example)
-            and not (examples is not None and any(default == ex for ex in examples))
-        ):
-            accepted = _accept_object_hint(default, schema, ctx)
-            if accepted is not NOT_SET:
-                hint_accepted = True
-                yield PositiveValue(accepted, scenario=CoverageScenario.DEFAULT_VALUE, description="Default value")
+    hints = [] if example is NOT_SET else [example]
+    hints.extend(examples or ())
+    for hint in hints:
+        accepted = _accept_object_hint(hint, schema, ctx)
+        if accepted is not NOT_SET:
+            hint_accepted = True
+            yield PositiveValue(accepted, scenario=CoverageScenario.EXAMPLE_VALUE, description="Example value")
+    if default is not NOT_SET and not any(default == hint for hint in hints):
+        accepted = _accept_object_hint(default, schema, ctx)
+        if accepted is not NOT_SET:
+            hint_accepted = True
+            yield PositiveValue(accepted, scenario=CoverageScenario.DEFAULT_VALUE, description="Default value")
     # Rejected annotations must not suppress the generated baseline.
     if not hint_accepted and template_complete and (template or not ctx.wire.required_form_body()):
         outer_seen.insert(template)
@@ -4379,10 +4297,6 @@ def _violates_format(
     return not conforms_to_format(session, value, format, validator_cls)
 
 
-def _violates_hostname(value: object, session: GenerationSession, validator_cls: type[jsonschema_rs.Validator]) -> bool:
-    return value == "" or not conforms_to_format(session, value, "hostname", validator_cls)
-
-
 # Values valid for the format, and near misses a regex tailored to it rejects
 _FORMAT_PROBES = {
     "uuid": (
@@ -4453,31 +4367,20 @@ def _negative_format(
         # Empty path parameters are invalid
         without_format["minLength"] = 1
     # Draws can be slow, so cache by shape; the same shape recurs across operations.
-    try:
-        shape = {k: v for k, v in without_format.items() if k not in _UNDRAWN_KEYWORDS and not k.startswith("x-")}
-        cache_key = (
-            "negative_format",
-            ctx.schema_key(shape),
-            format,
-            validator_cls,
-            ctx.session.token_for(ctx.custom_formats),
-            ctx.session.token_for(ctx.update_pattern),
-            ctx.alphabet,
-            ctx.location,
-            ctx.media_type,
-        )
-    except (TypeError, ValueError):
-        cache_key = None
+    shape = {k: v for k, v in without_format.items() if k not in _UNDRAWN_KEYWORDS and not k.startswith("x-")}
+    shape_key = ctx.draw_key(shape)
+    cache_key = (
+        None
+        if shape_key is None
+        else ("negative_format", shape_key, format, validator_cls, ctx.location, ctx.media_type)
+    )
     value: str
     if cache_key is not None and (cached := ctx.session.values.get(cache_key)) is not MISSING:
         if cached is UNSATISFIABLE_RESULT:
             raise Unsatisfiable
         value = cached
     else:
-        if format == "hostname":
-            filter_fn = partial(_violates_hostname, session=ctx.session, validator_cls=validator_cls)
-        else:
-            filter_fn = partial(_violates_format, session=ctx.session, format=format, validator_cls=validator_cls)
+        filter_fn = partial(_violates_format, session=ctx.session, format=format, validator_cls=validator_cls)
         try:
             strategy = ctx.build_strategy(without_format)
             if strategy is None:
@@ -4665,13 +4568,10 @@ def _negative_type(
         try:
             re.compile(pattern)
         except re.error:
-            schema = schema.copy()
-            del schema["pattern"]
             return
 
-    if isinstance(schema, dict) and BUNDLE_STORAGE_KEY in ctx.root_schema:
-        schema = dict(schema)
-        schema[BUNDLE_STORAGE_KEY] = ctx.root_schema[BUNDLE_STORAGE_KEY]
+    if BUNDLE_STORAGE_KEY in ctx.root_schema:
+        schema = {**schema, BUNDLE_STORAGE_KEY: ctx.root_schema[BUNDLE_STORAGE_KEY]}
 
     schema = _remove_examples(ctx.session, schema)
 

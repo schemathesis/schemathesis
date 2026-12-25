@@ -507,18 +507,9 @@ def test_overlay_overrides_prior_semantic_substitution(ctx):
         assert value.value["q"] == "DICT"
 
 
-def _path_with_body(body_schema: dict, *, required: bool = True) -> dict:
-    body = {"content": {"application/json": {"schema": body_schema}}}
-    if required:
-        body["required"] = True
-    return {
-        "/items": {
-            "post": {
-                "requestBody": body,
-                "responses": {"200": {"description": "OK"}},
-            }
-        }
-    }
+def _path_with_body(body_schema: dict) -> dict:
+    body = {"required": True, "content": {"application/json": {"schema": body_schema}}}
+    return {"/items": {"post": {"requestBody": body}}}
 
 
 @pytest.mark.hypothesis_nested

@@ -11,30 +11,29 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     int_or_none,
     location_for_parameter,
     lowercase_first_letter,
+    named_format,
     number_limit,
     number_or_none,
     observe,
-    observe_at,
     required_handler,
     size_limit,
     size_range,
     split_field_path,
+    type_mismatch,
+    unknown_property,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     EnumPayload,
-    FormatPayload,
     Observation,
     ObservationKind,
     ParameterPath,
-    TypeMismatchPayload,
 )
 
 if TYPE_CHECKING:
     from schemathesis.generation.case import Case
     from schemathesis.schemas import APIOperation
 
-_FORMAT_TAGS: dict[str, str] = {"email": "email", "url": "uri", "uuid": "uuid"}
 _NUMERIC_KINDS: frozenset[str] = frozenset(
     {"int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "float32", "float64"}
 )
@@ -77,7 +76,7 @@ def _datetime_handler(issue: dict) -> tuple[ClassificationResult, ...]:
     if not isinstance(param, str) or not param:
         return ()
     name = "date-time" if ":" in param else "date"
-    return ((ObservationKind.FORMAT, FormatPayload(name=name)),)
+    return (named_format(name),)
 
 
 def _oneof_handler(issue: dict) -> tuple[ClassificationResult, ...]:
@@ -236,7 +235,7 @@ def _default_observations(message: str, operation: APIOperation, case: Case) -> 
             observe(
                 operation,
                 path,
-                (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=type_name)),
+                type_mismatch(type_name),
                 message,
                 case,
             )
@@ -244,13 +243,7 @@ def _default_observations(message: str, operation: APIOperation, case: Case) -> 
     for match in _UNKNOWN_FIELD.finditer(message):
         path = (match.group("name"),)
         location = location_for_parameter(operation, path, case)
-        observations.append(
-            observe_at(operation.label, location, path, (ObservationKind.UNEXPECTED_PROPERTY, None), message)
-        )
-        # The decoder rejects unknown keys at every level, so invented extras would be refused too.
-        observations.append(
-            observe_at(operation.label, location, (), (ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES, None), message)
-        )
+        observations.extend(unknown_property(operation, location, path, message))
     return tuple(observations)
 
 

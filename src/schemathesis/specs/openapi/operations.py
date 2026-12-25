@@ -212,9 +212,7 @@ class OperationLoader:
         filters_active = not schema.filter_set.is_empty()
         should_skip = self._should_skip
         serves_schema_document = self._serves_schema_document
-        iter_parameters = self._iter_parameters
-        make_operation = self.make_operation
-        cached = self.cached
+        load = self.load
         root_resolver = schema.root_resolver
         for path, path_item in paths.items():
             if _is_specification_extension(path):
@@ -225,29 +223,15 @@ class OperationLoader:
                     raise InvalidSchema("Path is not valid UTF-8", path=path)
                 dispatch_before_process_path(schema, context, path, path_item)
                 path_resolver, path_item = resolve_path_item(root_resolver, path_item)
-                scope = path_resolver.base_uri
                 if not isinstance(path_item, dict):
                     raise InvalidSchema("Path item must be an object", path=path)
-                shared_parameters = path_item.get("parameters", [])
                 for method, entry in iter_path_item_operations(path_item):
                     try:
                         if filters_active and should_skip(path, method, entry):
                             continue
                         if serves_schema_document(path, method, entry):
                             continue
-                        operation = cached(scope, path, method)
-                        if operation is None:
-                            parameters = iter_parameters(entry, shared_parameters, resolver=path_resolver)
-                            operation = make_operation(
-                                path,
-                                method,
-                                parameters,
-                                entry,
-                                scope,
-                                resolver=path_resolver,
-                                path_item=path_item,
-                            )
-                        yield Ok(operation)
+                        yield Ok(load(path, method, entry, path_item, path_resolver))
                     except SCHEMA_PARSING_ERRORS as exc:
                         yield self._into_err(exc, path, method)
             except SCHEMA_PARSING_ERRORS as exc:
@@ -432,7 +416,7 @@ class OperationLoader:
         self,
         definition: OperationObject,
         shared_parameters: Sequence[dict[str, Any]],
-        resolver: Resolver | None = None,
+        resolver: Resolver,
     ) -> ParsedParameters:
         schema = self.schema
         skipped: list[SkippedParameter] = []
@@ -441,7 +425,7 @@ class OperationLoader:
                 definition,
                 shared_parameters,
                 schema.default_media_types,
-                schema.root_resolver if resolver is None else resolver,
+                resolver,
                 schema.adapter,
                 schema._bundler,
                 schema._bundle_cache,
@@ -450,15 +434,12 @@ class OperationLoader:
         )
         return ParsedParameters(items=items, skipped=skipped)
 
-    def _parse_responses(
-        self, definition: OperationObject, scope: str, resolver: Resolver | None = None
-    ) -> OpenApiResponses:
+    def _parse_responses(self, definition: OperationObject, resolver: Resolver) -> OpenApiResponses:
         schema = self.schema
         responses = definition.get("responses", {})
         return OpenApiResponses.from_definition(
             definition=responses,
-            resolver=schema.root_resolver if resolver is None else resolver,
-            scope=scope,
+            resolver=resolver,
             adapter=schema.adapter,
             cache=schema.response_schema_cache,
         )
@@ -473,27 +454,29 @@ class OperationLoader:
             adapter=schema.adapter,
         )
 
-    def make_operation(
+    def load(
         self,
         path: str,
         method: HttpMethodSchema,
-        parameters: ParsedParameters,
         definition: OperationObject,
-        scope: str,
-        resolver: Resolver | None = None,
-        path_item: Mapping[str, Any] | None = None,
+        path_item: Mapping[str, Any],
+        resolver: Resolver,
     ) -> APIOperation:
+        """The operation built earlier, or a new one."""
         __tracebackhide__ = True
-        with self._lock:
-            cached = self.cached(scope, path, method)
-            if cached is None:
-                cached = self._built[(scope, path, method)] = self._build_operation(
-                    path, method, parameters, definition, scope, resolver=resolver, path_item=path_item
-                )
-            return cached
+        scope = resolver.base_uri
+        operation = self._cached(scope, path, method)
+        if operation is None:
+            parameters = self._iter_parameters(definition, path_item.get("parameters", []), resolver)
+            with self._lock:
+                operation = self._cached(scope, path, method)
+                if operation is None:
+                    operation = self._built[(scope, path, method)] = self._build_operation(
+                        path, method, parameters, definition, path_item, resolver
+                    )
+        return operation
 
-    def cached(self, scope: str, path: str, method: str) -> APIOperation | None:
-        """The operation built earlier, so callers can skip parsing its parameters."""
+    def _cached(self, scope: str, path: str, method: str) -> APIOperation | None:
         with self._lock:
             version = self.schema.raw_schema_version.value
             if self._built_at != version:
@@ -507,9 +490,8 @@ class OperationLoader:
         method: HttpMethodSchema,
         parameters: ParsedParameters,
         definition: OperationObject,
-        scope: str,
-        resolver: Resolver | None = None,
-        path_item: Mapping[str, Any] | None = None,
+        path_item: Mapping[str, Any],
+        resolver: Resolver,
     ) -> APIOperation:
         __tracebackhide__ = True
         schema = self.schema
@@ -524,7 +506,7 @@ class OperationLoader:
                 location=schema.location,
                 variables=variables,
             )
-        responses = self._parse_responses(definition, scope, resolver=resolver)
+        responses = self._parse_responses(definition, resolver)
         security = self._parse_security(definition)
         items, schema_errors = _drop_malformed_media_types(parameters.items, path, method)
         operation: APIOperation[OperationParameter, ResponsesContainer, OpenApiSecurityParameters, OpenApiSchema] = (
@@ -552,7 +534,7 @@ class OperationLoader:
             if name in declared_parameter_names:
                 continue
             operation.add_parameter(
-                schema.adapter.build_path_parameter({"name": name, INJECTED_PATH_PARAMETER_KEY: True})
+                schema.adapter.build_path_parameter({"name": name, INJECTED_PATH_PARAMETER_KEY: True}, schema.adapter)
             )
         config = schema.config.generation_for(operation=operation)
         # An empty `{}` requirement allows anonymous access, and a synthesized credential could only be rejected.

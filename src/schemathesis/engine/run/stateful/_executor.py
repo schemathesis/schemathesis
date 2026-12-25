@@ -109,13 +109,7 @@ def _get_hypothesis_settings_kwargs_override(settings: hypothesis.settings) -> d
 
 def _network_nonfatal_error(stored: UnrecoverableNetworkError) -> events.NonFatalError:
     error = UnhealthyAPIError(stored.reason) if stored.reason is not None else stored.error
-    return events.NonFatalError(
-        error=error,
-        phase=PhaseName.STATEFUL_TESTING,
-        label=STATEFUL_TESTS_LABEL,
-        related_to_operation=False,
-        code_sample=stored.code_sample,
-    )
+    return _stateful_error(error, code_sample=stored.code_sample)
 
 
 # The suite status, whether to re-run the suite, and the events to emit.
@@ -130,11 +124,9 @@ def _network_error_outcome(state: TestingState) -> SuiteOutcome | None:
     return Status.ERROR, False, [_network_nonfatal_error(stored)]
 
 
-def _classify_failure_group(
-    exc: FailureGroup, *, ctx: StatefulContext, engine: EngineContext, state: TestingState
-) -> SuiteOutcome:
+def _classify_failure_group(exc: FailureGroup, *, ctx: StatefulContext, engine: EngineContext) -> SuiteOutcome:
     # The state machine stopped on a failed check and already queued the failure; exit, or re-run with it marked known
-    stored = state.take_unrecoverable_network_error()
+    stored = ctx.state.take_unrecoverable_network_error()
     network_events: list[events.EngineEvent] = [_network_nonfatal_error(stored)] if stored is not None else []
     if engine.has_reached_the_failure_limit:
         return Status.FAILURE, False, network_events
@@ -143,15 +135,13 @@ def _classify_failure_group(
     return Status.FAILURE, True, network_events
 
 
-def _classify_flaky(
-    *, ctx: StatefulContext, engine: EngineContext, state: TestingState, settings: hypothesis.settings
-) -> SuiteOutcome:
+def _classify_flaky(*, ctx: StatefulContext, engine: EngineContext, settings: hypothesis.settings) -> SuiteOutcome:
     # A replay that cannot reproduce the failure does not unreport it: the suite already showed it.
     found = Status.FAILURE if ctx.has_new_failures_in_suite else Status.SUCCESS
     if engine.has_reached_the_failure_limit:
         return found, False, []
     # Flakiness from a transient transport failure: surface it and stop, since a replayed drop won't reproduce.
-    network_outcome = _network_error_outcome(state)
+    network_outcome = _network_error_outcome(ctx.state)
     if network_outcome is not None:
         return network_outcome
     # Replaying a scenario after the server state changed ends the suite early; a fresh one spends the rest of the budget.
@@ -166,7 +156,6 @@ def _classify_suite_error(
     *,
     ctx: StatefulContext,
     engine: EngineContext,
-    state: TestingState,
     settings: hypothesis.settings,
 ) -> SuiteOutcome:
     """Map a state machine failure into the suite status, whether to re-run it, and the events to emit."""
@@ -177,7 +166,7 @@ def _classify_suite_error(
         # A fresh suite never schedules the operation; it is reported when this suite finishes
         return Status.ERROR, True, []
     if isinstance(exc, ServerWentAway):
-        return _network_error_outcome(state) or (Status.FAILURE if ctx.seen_in_suite else Status.SUCCESS, False, [])
+        return _network_error_outcome(ctx.state) or (Status.FAILURE if ctx.seen_in_suite else Status.SUCCESS, False, [])
     if isinstance(exc, KeyboardInterrupt):
         # Raised on the stop event or by user code in the state machine; stop the engine to cover the latter
         engine.stop()
@@ -186,14 +175,14 @@ def _classify_suite_error(
         # If `explicit` phase is used and there are no examples
         return Status.SKIP, False, []
     if isinstance(exc, FailureGroup):
-        return _classify_failure_group(exc, ctx=ctx, engine=engine, state=state)
+        return _classify_failure_group(exc, ctx=ctx, engine=engine)
     # Several rules failing to authenticate, or a replay hitting the token-fetch breaker, arrive grouped.
     if isinstance(exc, BaseExceptionGroup):
         auth_errors = exc.subgroup(AuthenticationError)
         if auth_errors is not None:
             return Status.ERROR, False, [_stateful_error(error) for error in _distinct_errors(auth_errors)]
     if isinstance(exc, Flaky) or is_inconsistent_replay(exc):
-        return _classify_flaky(ctx=ctx, engine=engine, state=state, settings=settings)
+        return _classify_flaky(ctx=ctx, engine=engine, settings=settings)
     if isinstance(exc, InvalidDefinition) and ctx.unbuildable_operations:
         # No rule can run once operations without generatable data are left out; each one is reported on its own
         return Status.ERROR, False, []
@@ -202,16 +191,16 @@ def _classify_suite_error(
         return Status.SUCCESS, ctx.completed_scenarios < settings.max_examples, []
     clear_hypothesis_notes(exc)
     # Any other exception is an inner error and the test run should be stopped
-    return _network_error_outcome(state) or (Status.ERROR, False, [_stateful_error(exc)])
+    return _network_error_outcome(ctx.state) or (Status.ERROR, False, [_stateful_error(exc)])
 
 
-def _stateful_error(exc: Exception) -> events.NonFatalError:
+def _stateful_error(exc: Exception, code_sample: str | None = None) -> events.NonFatalError:
     return events.NonFatalError(
         error=exc,
         phase=PhaseName.STATEFUL_TESTING,
         label=STATEFUL_TESTS_LABEL,
         related_to_operation=False,
-        code_sample=None,
+        code_sample=code_sample,
     )
 
 
@@ -244,32 +233,17 @@ def _distinct_errors(group: BaseExceptionGroup) -> list[Exception]:
     return list(distinct.values())
 
 
-def _unresponsive_operation_error(exc: TransportError, *, case: Case, engine: EngineContext) -> events.NonFatalError:
-    health = engine.health.operations[case.operation.label]
+def _unresponsive_operation_error(label: str, *, engine: EngineContext) -> UnresponsiveOperationError:
+    health = engine.health.operations[label]
     total = health.completed + health.transport_failures
-    error = UnresponsiveOperationError(
+    return UnresponsiveOperationError(
         f"{health.transport_failures} of {total} requests failed while other operations responded; "
         "no further requests are sent to this operation"
     )
-    transport_kwargs = engine.get_transport_kwargs(operation=case.operation)
-    return events.NonFatalError(
-        error=error,
-        phase=PhaseName.STATEFUL_TESTING,
-        label=case.operation.label,
-        related_to_operation=True,
-        code_sample=build_code_sample(case, exc.request, transport_kwargs),
-    )
 
 
-def _absorbed_timeout_error(exc: TransportError, *, case: Case, engine: EngineContext) -> events.NonFatalError:
-    transport_kwargs = engine.get_transport_kwargs(operation=case.operation)
-    return events.NonFatalError(
-        error=exc,
-        phase=PhaseName.STATEFUL_TESTING,
-        label=case.operation.label,
-        related_to_operation=True,
-        code_sample=build_code_sample(case, exc.request, transport_kwargs),
-    )
+def _transport_code_sample(exc: TransportError, *, case: Case, engine: EngineContext) -> str:
+    return build_code_sample(case, exc.request, engine.get_transport_kwargs(operation=case.operation))
 
 
 def _unrecoverable_network_error(
@@ -281,9 +255,8 @@ def _unrecoverable_network_error(
         reason = engine.health.abort_reason(now=time.monotonic())
         if reason is None:
             return None
-    transport_kwargs = engine.get_transport_kwargs(operation=case.operation)
     return UnrecoverableNetworkError(
-        error=exc, code_sample=build_code_sample(case, exc.request, transport_kwargs), reason=reason
+        error=exc, code_sample=_transport_code_sample(exc, case=case, engine=engine), reason=reason
     )
 
 
@@ -306,7 +279,7 @@ def _reject_unusable_operation(engine: EngineContext, operation_label: str) -> N
 
 
 def _send_step(
-    machine: RecordingStateMachine, case: Case, *, engine: EngineContext, ctx: StatefulContext, event_queue: queue.Queue
+    machine: RecordingStateMachine, case: Case, *, engine: EngineContext, ctx: StatefulContext
 ) -> Response | None:
     """Send the step's request and validate the response, waiting out rate limits when configured.
 
@@ -331,7 +304,7 @@ def _send_step(
         engine,
         case,
         transport_kwargs=kwargs,
-        emit=event_queue.put,
+        emit=ctx.event_queue.put,
         send=lambda request_kwargs: machine.call(case, **request_kwargs),
         after_response=lambda response: machine.after_call(response, case),
     )
@@ -345,31 +318,30 @@ def _send_step(
 
 
 def _absorb_transport_failure(
-    exc: TransportError,
-    *,
-    case: Case,
-    engine: EngineContext,
-    ctx: StatefulContext,
-    event_queue: queue.Queue,
+    exc: TransportError, *, case: Case, engine: EngineContext, ctx: StatefulContext
 ) -> NoReturn:
     """Skip the step, reporting its operation's first timeout and again once the operation stops responding."""
     label = case.operation.label
     if engine.health.mark_unresponsive(label):
         ctx.mark_timeout_reported(label)
-        event_queue.put(_unresponsive_operation_error(exc, case=case, engine=engine))
-    elif ctx.mark_timeout_reported(label):
-        event_queue.put(_absorbed_timeout_error(exc, case=case, engine=engine))
+        error: Exception | None = _unresponsive_operation_error(label, engine=engine)
+    else:
+        error = exc if ctx.mark_timeout_reported(label) else None
+    if error is not None:
+        ctx.event_queue.put(
+            events.NonFatalError(
+                error=error,
+                phase=PhaseName.STATEFUL_TESTING,
+                label=label,
+                related_to_operation=True,
+                code_sample=_transport_code_sample(exc, case=case, engine=engine),
+            )
+        )
     raise UnsatisfiedAssumption("transport failure absorbed by health monitor") from exc
 
 
 def _record_network_error(
-    exc: Exception,
-    *,
-    case: Case,
-    engine: EngineContext,
-    ctx: StatefulContext,
-    state: TestingState,
-    event_queue: queue.Queue,
+    exc: Exception, *, case: Case, engine: EngineContext, ctx: StatefulContext
 ) -> UnrecoverableNetworkError | None:
     """Keep a connection-level failure for the suite report; a timeout the health monitor absorbs skips the step."""
     # A timeout is per-request: a slow operation shouldn't abort the phase. Connection-level failures
@@ -378,8 +350,8 @@ def _record_network_error(
         return None
     network_error = _unrecoverable_network_error(exc, case=case, engine=engine)
     if network_error is None:
-        _absorb_transport_failure(exc, case=case, engine=engine, ctx=ctx, event_queue=event_queue)
-    state.store_unrecoverable_network_error(network_error)
+        _absorb_transport_failure(exc, case=case, engine=engine, ctx=ctx)
+    ctx.state.store_unrecoverable_network_error(network_error)
     return network_error
 
 
@@ -481,11 +453,11 @@ def _hold_suite_recorder(
         suite_recorders.append(recorder)
 
 
-def _report_unbuildable_operations(ctx: StatefulContext, state: TestingState, event_queue: queue.Queue) -> bool:
+def _report_unbuildable_operations(ctx: StatefulContext) -> bool:
     """Report operations left out since the last report; `True` when there were any."""
     unreported = ctx.take_unreported_unbuildable()
     for operation, error in unreported:
-        event_queue.put(_unbuildable_operation_error(operation, error, state=state))
+        ctx.event_queue.put(_unbuildable_operation_error(operation, error, state=ctx.state))
     return bool(unreported)
 
 
@@ -522,8 +494,6 @@ def _run_step(
     *,
     engine: EngineContext,
     ctx: StatefulContext,
-    state: TestingState,
-    event_queue: queue.Queue,
     unique_inputs: bool,
 ) -> StepOutput | None:
     """Send one scenario step and record its outcome; `None` when this input already passed."""
@@ -548,7 +518,7 @@ def _run_step(
             # The request is never sent, so the case must not count in the summary
             machine.recorder.forget_case(case_id=case.id)
     try:
-        response = _send_step(machine, case, engine=engine, ctx=ctx, event_queue=event_queue)
+        response = _send_step(machine, case, engine=engine, ctx=ctx)
         if response is None:
             return None
         result = StepOutput(response, case)
@@ -562,9 +532,7 @@ def _run_step(
         outage = detect_outage(exc, case, engine, machine.recorder)
         if isinstance(exc, TRANSPORT_ERRORS):
             machine.recorder.record_network_error(case_id=case.id, error=exc)
-        network_error = _record_network_error(
-            exc, case=case, engine=engine, ctx=ctx, state=state, event_queue=event_queue
-        )
+        network_error = _record_network_error(exc, case=case, engine=engine, ctx=ctx)
         ctx.current_step_status = Status.ERROR
         # Replaying the scenario against an API that stopped responding would only wait out more timeouts.
         if outage or (network_error is not None and network_error.reason is not None):
@@ -587,8 +555,6 @@ def instrument(
     *,
     engine: EngineContext,
     ctx: StatefulContext,
-    state: TestingState,
-    event_queue: queue.Queue,
     suite_recorders: list[ScenarioRecorder],
 ) -> type[APIStateMachine]:
     """Subclass the state machine so its scenarios emit events and feed the engine."""
@@ -619,7 +585,7 @@ def instrument(
             )
             self._started_at = Instant()
             self._scenario_id = scenario_started.id
-            event_queue.put(scenario_started)
+            ctx.event_queue.put(scenario_started)
 
         def _repr_step(self, rule: Rule, data: dict, result: StepOutput) -> str:
             return ""
@@ -632,15 +598,7 @@ def instrument(
             # _current_input is set here and consumed once in validate_response(), then cleared.
             # validate_response() is called at most once per step by the Hypothesis state machine.
             self._current_input = input
-            return _run_step(
-                self,
-                input.case,
-                engine=engine,
-                ctx=ctx,
-                state=state,
-                event_queue=event_queue,
-                unique_inputs=unique_inputs,
-            )
+            return _run_step(self, input.case, engine=engine, ctx=ctx, unique_inputs=unique_inputs)
 
         def validate_response(
             self, response: Response, case: Case, additional_checks: tuple[CheckFunction, ...] = (), **kwargs: Any
@@ -660,7 +618,7 @@ def instrument(
 
         def teardown(self) -> None:
             build_ctx = current_build_context()
-            event_queue.put(
+            ctx.event_queue.put(
                 events.ScenarioFinished(
                     id=self._scenario_id,
                     suite_id=self.suite_id,
@@ -689,7 +647,6 @@ def _run_suite(
     settings: hypothesis.settings,
     engine: EngineContext,
     ctx: StatefulContext,
-    state: TestingState,
 ) -> SuiteOutcome:
     """Run one suite of scenarios and return its status, whether to re-run it, and the events to emit."""
     seeded = hypothesis.seed(seed)(machine)
@@ -699,7 +656,7 @@ def _run_suite(
             filterwarnings("ignore", category=HypothesisWarning, message="Generating overly large repr")
             seeded.run(settings=settings)
     except (Exception, KeyboardInterrupt, FailureGroup, SkipTest) as exc:
-        return _classify_suite_error(exc, ctx=ctx, engine=engine, state=state, settings=settings)
+        return _classify_suite_error(exc, ctx=ctx, engine=engine, settings=settings)
     return Status.SUCCESS, False, []
 
 
@@ -716,15 +673,14 @@ def execute_state_machine_loop(
 
     # Suites converge through failures new to the run, not ones earlier stateful turns reported.
     ctx = StatefulContext(
-        metric_collector=MetricCollector(metrics=generation.maximize), seen_in_run=engine.stateful_failures
+        event_queue=event_queue,
+        metric_collector=MetricCollector(metrics=generation.maximize),
+        seen_in_run=engine.stateful_failures,
     )
-    state = TestingState()
 
     # Recorders of the current suite; the pool stays frozen for shrinking and takes their writes before the next suite.
     suite_recorders: list[ScenarioRecorder] = []
-    instrumented = instrument(
-        state_machine, engine=engine, ctx=ctx, state=state, event_queue=event_queue, suite_recorders=suite_recorders
-    )
+    instrumented = instrument(state_machine, engine=engine, ctx=ctx, suite_recorders=suite_recorders)
 
     suites_started = 0
     try:
@@ -749,12 +705,11 @@ def execute_state_machine_loop(
                     settings=hypothesis_settings,
                     engine=engine,
                     ctx=ctx,
-                    state=state,
                 )
                 for error_event in error_events:
                     event_queue.put(error_event)
             finally:
-                if _report_unbuildable_operations(ctx, state, event_queue):
+                if _report_unbuildable_operations(ctx):
                     suite_status = Status.ERROR
                 _drain_suite_recorders(engine, suite_recorders)
                 event_queue.put(

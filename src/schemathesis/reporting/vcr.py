@@ -5,7 +5,7 @@ import re
 from typing import IO
 
 from schemathesis.config import OutputConfig
-from schemathesis.core.output.sanitization import sanitize_headers, sanitize_url
+from schemathesis.core.output.sanitization import headers_for_output, url_for_output
 from schemathesis.core.timing import format_timestamp
 from schemathesis.core.transport import Headers, Response
 from schemathesis.core.version import SCHEMATHESIS_VERSION
@@ -42,25 +42,12 @@ class VcrWriter(StreamWriter):
         def write_header_values(values: list[str]) -> None:
             stream.writelines(f"      - {json.dumps(v)}\n" for v in values)
 
-        if config.sanitization.enabled:
-            sanitization = config.sanitization
-
-            def write_headers(headers: Headers) -> None:
-                sanitized = dict(headers)
-                sanitize_headers(sanitized, config=sanitization)
-                for name, values in sanitized.items():
-                    stream.write("      ")
-                    write_double_quoted(stream, name)
-                    stream.write(":\n")
-                    write_header_values(values)
-        else:
-
-            def write_headers(headers: Headers) -> None:
-                for name, values in headers.items():
-                    stream.write("      ")
-                    write_double_quoted(stream, name)
-                    stream.write(":\n")
-                    write_header_values(values)
+        def write_headers(headers: Headers) -> None:
+            for name, values in headers_for_output(headers, config=config.sanitization).items():
+                stream.write("      ")
+                write_double_quoted(stream, name)
+                stream.write(":\n")
+                write_header_values(values)
 
         def write_checks(checks: list[CheckNode]) -> None:
             if not checks:
@@ -156,11 +143,7 @@ class VcrWriter(StreamWriter):
             else:
                 stream.write("\n  metadata: null")
 
-            if config.sanitization.enabled:
-                uri = sanitize_url(interaction.request.uri, config=config.sanitization)
-            else:
-                uri = interaction.request.uri
-
+            uri = url_for_output(interaction.request.uri, config=config.sanitization)
             recorded_at = format_timestamp(interaction.timestamp)
 
             stream.write(f"\n  recorded_at: '{recorded_at}'")

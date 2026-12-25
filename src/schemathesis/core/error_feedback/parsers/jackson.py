@@ -5,17 +5,22 @@ from typing import TYPE_CHECKING
 
 from schemathesis.core.error_feedback.field_inference import infer_path_from_request
 from schemathesis.core.error_feedback.parsers import PARSERS
-from schemathesis.core.error_feedback.parsers.extractors import inclusive_range, iter_texts, observe_at
+from schemathesis.core.error_feedback.parsers.extractors import (
+    ClassificationResult,
+    inclusive_range,
+    iter_texts,
+    named_format,
+    observe_at,
+    type_mismatch,
+)
 from schemathesis.core.error_feedback.store import (
     DateTimeShape,
     DateTimeShapePayload,
     EnumPayload,
-    FormatPayload,
     Observation,
     ObservationKind,
     ObservationPayload,
     ParameterPath,
-    TypeMismatchPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
 
@@ -147,14 +152,12 @@ def _date_parse_observation(
             return None
         shape = DateTimeShape.DATE
     location, slot_path = slot
-    return Observation(
-        operation_label=operation_label,
-        location=location,
-        parameter_path=slot_path,
-        kind=ObservationKind.FORMAT if shape is None else ObservationKind.DATE_TIME_SHAPE,
-        raw_message=message,
-        payload=FormatPayload(name="date-time") if shape is None else DateTimeShapePayload(shape=shape),
+    classification: ClassificationResult = (
+        named_format("date-time")
+        if shape is None
+        else (ObservationKind.DATE_TIME_SHAPE, DateTimeShapePayload(shape=shape))
     )
+    return observe_at(operation_label, location, slot_path, classification, message)
 
 
 def _append_numeric_constraints(
@@ -171,7 +174,7 @@ def _constraints(message: str) -> list[tuple[ObservationKind, ObservationPayload
     constraints: list[tuple[ObservationKind, ObservationPayload]] = []
     type_match = _match_type(message)
     if type_match is not None:
-        constraints.append((ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=type_match)))
+        constraints.append(type_mismatch(type_match))
     shape = _match_date_time_shape(message)
     if shape is None and type_match is not None and _JACKSON_YEAR_REFUSED.search(message) is not None:
         shape = _DAY_FIRST_SHAPES.get(type_match)

@@ -144,37 +144,6 @@ def test_dependency_layers_with_links(ctx):
     assert compute_dependency_layers(loaded.analysis.dependency_graph) == [["POST /users"], ["GET /users/{id}"]]
 
 
-def _make_operation(op_id, path, method="get", param="id", links=None, request_body_schema=None):
-    op = {
-        "operationId": op_id,
-        "responses": {
-            "200" if method == "get" else "201": {
-                "description": "OK" if method == "get" else "Created",
-                "content": {
-                    "application/json": {"schema": {"type": "object", "properties": {"id": {"type": "string"}}}}
-                },
-            }
-        },
-    }
-    if "{" in path:
-        op["parameters"] = [{"name": param, "in": "path", "required": True, "schema": {"type": "string"}}]
-    if request_body_schema:
-        op["requestBody"] = {"content": {"application/json": {"schema": request_body_schema}}}
-    if links:
-        op["responses"]["200" if method == "get" else "201"]["links"] = links
-    return {path: {method: op}}
-
-
-def _merge_operations(*ops):
-    result = {}
-    for op in ops:
-        for path, methods in op.items():
-            if path not in result:
-                result[path] = {}
-            result[path].update(methods)
-    return result
-
-
 @pytest.mark.parametrize(
     ["operations", "expected_layers"],
     [

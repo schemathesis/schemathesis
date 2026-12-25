@@ -33,22 +33,9 @@ def extract_outputs(
     state: InferenceState,
     post_collections: frozenset[str],
 ) -> Iterator[OutputSlot]:
-    extracted_resource_names: set[str] = set()
-    for response, extracted in cached_resources_from_responses(operation=operation, state=state):
-        extracted_resource_names.add(extracted.resource.name)
-        yield OutputSlot(
-            resource=extracted.resource,
-            pointer=extracted.pointer,
-            cardinality=extracted.cardinality,
-            status_code=response.status_code,
-            is_primitive_identifier=extracted.is_primitive_identifier,
-            extract_object_keys=extracted.extract_object_keys,
-            response_fields=extracted.response_fields,
-            field_types=extracted.field_types,
-            identifier_pointer=extracted.identifier_pointer,
-            named_after_path=extracted.named_after_path,
-            value_types=extracted.value_types,
-        )
+    from_responses = cached_resources_from_responses(operation=operation, state=state)
+    yield from from_responses
+    extracted_resource_names = {output.resource.name for output in from_responses}
 
     yield from _path_keyed_outputs(
         operation=operation,

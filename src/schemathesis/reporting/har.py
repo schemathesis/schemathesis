@@ -7,9 +7,8 @@ from urllib.parse import parse_qsl
 import harfile
 
 from schemathesis.config import OutputConfig
-from schemathesis.core.output.sanitization import sanitize_headers, sanitize_url
+from schemathesis.core.output.sanitization import headers_for_output, url_for_output
 from schemathesis.core.timing import format_timestamp
-from schemathesis.core.transforms import deepclone
 from schemathesis.core.transport import Headers, Response, response_content_type
 from schemathesis.engine.recorder import Interaction, RecordedScenario
 from schemathesis.reporting._writer import ReportWriter, TextOutput
@@ -53,10 +52,7 @@ class HarWriter(ReportWriter):
 
 
 def add_har_entry(har: harfile.HarFile, interaction: Interaction, config: OutputConfig, preserve_bytes: bool) -> None:
-    if config.sanitization.enabled:
-        uri = sanitize_url(interaction.request.uri, config=config.sanitization)
-    else:
-        uri = interaction.request.uri
+    uri = url_for_output(interaction.request.uri, config=config.sanitization)
     # A sanitized authority such as `[Filtered]@host` is not a valid netloc, so split the query off textually.
     query_params = uri.partition("#")[0].partition("?")[2]
     if interaction.request.body is not None:
@@ -82,11 +78,7 @@ def add_har_entry(har: harfile.HarFile, interaction: Interaction, config: Output
             comment=_truncation_comment(interaction.response),
         )
         http_version = f"HTTP/{interaction.response.http_version}"
-        if config.sanitization.enabled:
-            response_headers = deepclone(interaction.response.headers)
-            sanitize_headers(response_headers, config=config.sanitization)
-        else:
-            response_headers = interaction.response.headers
+        response_headers = headers_for_output(interaction.response.headers, config=config.sanitization)
         response_header_records = _har_headers(response_headers)
         response = harfile.Response(
             status=interaction.response.status_code,
@@ -105,11 +97,7 @@ def add_har_entry(har: harfile.HarFile, interaction: Interaction, config: Output
         time = 0
         http_version = ""
 
-    if config.sanitization.enabled:
-        request_headers = deepclone(interaction.request.headers)
-        sanitize_headers(request_headers, config=config.sanitization)
-    else:
-        request_headers = interaction.request.headers
+    request_headers = headers_for_output(interaction.request.headers, config=config.sanitization)
     request_header_records = _har_headers(request_headers)
     started_datetime = format_timestamp(interaction.timestamp)
     har.add_entry(

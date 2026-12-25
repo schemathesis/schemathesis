@@ -61,10 +61,7 @@ def _body(payload: dict) -> bytes:
     ],
 )
 def test_iter_handle_values(body, field_name, expected):
-    values = [
-        value
-        for _field, value, _pointer in iter_handle_values(body, field_name=field_name, handle_fields=frozenset({"id"}))
-    ]
+    values = [value for value, _pointer in iter_handle_values(body, field_name=field_name, handle_field="id")]
     assert values == expected
 
 
@@ -91,8 +88,6 @@ def test_iter_handle_values(body, field_name, expected):
 def test_iter_handle_values_through_path(body, field_name, path, expected):
     values = [
         (value, pointer)
-        for _field, value, pointer in iter_handle_values(
-            body, field_name=field_name, handle_fields=frozenset({"id"}), path=path
-        )
+        for value, pointer in iter_handle_values(body, field_name=field_name, handle_field="id", path=path)
     ]
     assert values == expected

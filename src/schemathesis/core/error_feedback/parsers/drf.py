@@ -11,17 +11,17 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     location_for_method,
     location_for_name,
     match_message,
+    named_format,
     numeric_bound,
     observe_at,
     size_bound,
+    type_mismatch,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    FormatPayload,
     Observation,
     ObservationKind,
     ParameterPath,
-    TypeMismatchPayload,
 )
 from schemathesis.core.transforms import as_index_or_key
 
@@ -65,36 +65,27 @@ _LITERAL_MESSAGES: dict[str, ClassificationResult] = {
     "This field is required.": (ObservationKind.MUST_NOT_BE_BLANK, None),
     "This field may not be blank.": (ObservationKind.MUST_NOT_BE_BLANK, None),
     "This field may not be null.": (ObservationKind.MUST_NOT_BE_BLANK, None),
-    "Enter a valid email address.": (ObservationKind.FORMAT, FormatPayload(name="email")),
-    "Enter a valid URL.": (ObservationKind.FORMAT, FormatPayload(name="uri")),
-    "Must be a valid UUID.": (ObservationKind.FORMAT, FormatPayload(name="uuid")),
-    "A valid integer is required.": (
-        ObservationKind.TYPE_MISMATCH,
-        TypeMismatchPayload(type_name="integer"),
-    ),
-    "A valid number is required.": (
-        ObservationKind.TYPE_MISMATCH,
-        TypeMismatchPayload(type_name="number"),
-    ),
-    "Must be a valid boolean.": (
-        ObservationKind.TYPE_MISMATCH,
-        TypeMismatchPayload(type_name="boolean"),
-    ),
+    "Enter a valid email address.": named_format("email"),
+    "Enter a valid URL.": named_format("uri"),
+    "Must be a valid UUID.": named_format("uuid"),
+    "A valid integer is required.": type_mismatch("integer"),
+    "A valid number is required.": type_mismatch("number"),
+    "Must be a valid boolean.": type_mismatch("boolean"),
 }
 
 
 # These messages end with a variable suffix (accepted formats, the offending Python type), so match the prefix only.
 _PREFIX_MESSAGES: tuple[tuple[str, ClassificationResult], ...] = (
-    ("Date has wrong format.", (ObservationKind.FORMAT, FormatPayload(name="date"))),
-    ("Datetime has wrong format.", (ObservationKind.FORMAT, FormatPayload(name="date-time"))),
-    ("Time has wrong format.", (ObservationKind.FORMAT, FormatPayload(name="time"))),
+    ("Date has wrong format.", named_format("date")),
+    ("Datetime has wrong format.", named_format("date-time")),
+    ("Time has wrong format.", named_format("time")),
     (
         "Expected a list of items but got type",
-        (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="array")),
+        type_mismatch("array"),
     ),
     (
         "Expected a dictionary of items",
-        (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="object")),
+        type_mismatch("object"),
     ),
 )
 

@@ -164,6 +164,20 @@ def sanitize_url(url: str, *, config: SanitizationConfig) -> str:
     )
 
 
+def url_for_output(url: str, *, config: SanitizationConfig) -> str:
+    """`url` as reports show it: masked unless sanitization is disabled."""
+    return sanitize_url(url, config=config) if config.enabled else url
+
+
+def headers_for_output(headers: dict[str, T], *, config: SanitizationConfig) -> dict[str, T]:
+    """`headers` as reports show them: a masked copy unless sanitization is disabled."""
+    if not config.enabled:
+        return headers
+    output = dict(headers)
+    sanitize_headers(output, config=config)
+    return output
+
+
 # Quotes and angle brackets usually delimit a URL quoted in a message.
 _URL_IN_TEXT = re.compile(r"https?://[^\s'\"<>]+")
 
