@@ -250,7 +250,9 @@ def test_strip_known_unsupported_openapi3_content(ctx, content_types, expected_k
         {
             "/x": {
                 "post": {
-                    "requestBody": {"content": {mt: {"schema": {"type": "string"}} for mt in content_types}},
+                    "requestBody": {
+                        "content": {media_type: {"schema": {"type": "string"}} for media_type in content_types}
+                    },
                 }
             }
         }
@@ -289,7 +291,7 @@ def test_strip_known_unsupported_drops_empty_request_body(ctx):
     ],
     ids=["mixed", "all-supported", "all-denied"],
 )
-def test_strip_known_unsupported_swagger2_per_op_consumes(ctx, consumes, expected_kept, expected_unknown):
+def test_strip_known_unsupported_swagger2_operation_consumes(ctx, consumes, expected_kept, expected_unknown):
     schema = ctx.openapi.build_schema(
         {
             "/x": {

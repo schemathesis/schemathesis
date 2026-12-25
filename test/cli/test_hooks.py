@@ -63,7 +63,7 @@ def test_hook_changes_configured_header(ctx, cli, phase, hook, expected):
     assert {request.headers.get("X-Run") for request in api.requests if request.path == "/api/success"} == {expected}
 
 
-def test_checks_judge_header_set_by_hook_over_configured_one(ctx, cli):
+def test_checks_use_header_set_by_hook_over_configured_one(ctx, cli):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {

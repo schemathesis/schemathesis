@@ -325,7 +325,7 @@ def assert_query_holds_square_of_id(schema):
 
 
 @pytest.mark.hypothesis_nested
-def test_flatmap(ctx):
+def test_flatmap_query_hook(ctx):
     api = ctx.openapi.apps.custom_format()
     schema = schemathesis.openapi.from_wsgi("/openapi.json", api.wsgi_app)
 

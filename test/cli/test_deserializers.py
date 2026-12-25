@@ -5,14 +5,14 @@ import schemathesis
 from schemathesis.openapi.checks import JsonSchemaError
 
 
-def _response(media_type, schema):
+def _operation_with_response(media_type, schema):
     return {"get": {"responses": {"200": {"description": "OK", "content": {media_type: {"schema": schema}}}}}}
 
 
 def test_custom_deserializers(ctx, cli, snapshot_cli):
     raw_schema = ctx.openapi.build_schema(
         {
-            "/ok": _response(
+            "/ok": _operation_with_response(
                 "application/vnd.ok",
                 {
                     "type": "object",
@@ -20,11 +20,11 @@ def test_custom_deserializers(ctx, cli, snapshot_cli):
                     "required": ["key", "value"],
                 },
             ),
-            "/broken": _response(
+            "/broken": _operation_with_response(
                 "application/vnd.broken",
                 {"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"]},
             ),
-            "/mismatch": _response(
+            "/mismatch": _operation_with_response(
                 "application/vnd.lines",
                 {
                     "type": "object",
@@ -32,8 +32,8 @@ def test_custom_deserializers(ctx, cli, snapshot_cli):
                     "required": ["count", "name"],
                 },
             ),
-            "/image": _response("image/png", {"type": "string", "format": "binary"}),
-            "/multi": _response(
+            "/image": _operation_with_response("image/png", {"type": "string", "format": "binary"}),
+            "/multi": _operation_with_response(
                 "application/vnd.multi",
                 {
                     "type": "object",

@@ -4300,7 +4300,7 @@ def test_nested_parameters(ctx):
     ],
     ids=["body-combinator", "body-items", "parameter-unresolvable"],
 )
-def test_references(ctx, operation, components):
+def test_unresolvable_references_do_not_break_generation(ctx, operation, components):
     schema = ctx.openapi.load_schema({"/test": {"post": operation}}, components=components)
     [loaded] = schema.get_all_operations()
     # Unresolvable references surface when the operation is tested; generating coverage cases must not crash.
@@ -7817,13 +7817,13 @@ def test_negative_data_rejection_no_false_positive_for_nullable_binary_multipart
         body = case.body
         if not isinstance(body, dict) or "data" not in body:
             continue
-        data_val = body["data"]
-        if isinstance(data_val, (str, bytes)):
+        data_value = body["data"]
+        if isinstance(data_value, (str, bytes)):
             continue
         # Non-string value for binary field: str(data_val) is a valid binary string in multipart,
         # so the API will accept it — negative_data_rejection must not fire (false positive).
         assert negative_data_rejection(ctx_check, response, case) is None, (
-            f"False positive: body {body!r} with data={data_val!r} ({type(data_val).__name__}) "
+            f"False positive: body {body!r} with data={data_value!r} ({type(data_value).__name__}) "
             f"becomes a valid binary string after multipart serialization"
         )
 
@@ -8522,10 +8522,12 @@ def test_explicit_content_type_header_does_not_collide_with_body_coverage(ctx):
     for case in iter_cases(operation, GenerationMode.POSITIVE) + iter_cases(operation, GenerationMode.NEGATIVE):
         headers = case.headers or {}
         ct = headers.get("Content-Type")
-        param_loc = case.meta.phase.data.parameter_location
+        parameter_location = case.meta.phase.data.parameter_location
         param_name = case.meta.phase.data.parameter
-        is_ct_mutation = param_loc == ParameterLocation.HEADER and (param_name or "").lower() == "content-type"
-        if is_ct_mutation:
+        is_content_type_mutation = (
+            parameter_location == ParameterLocation.HEADER and (param_name or "").lower() == "content-type"
+        )
+        if is_content_type_mutation:
             ct_mutation_bodies.append(case.body)
         elif case.body is not NOT_SET:
             assert ct == "application/json", f"body case got Content-Type={ct!r}, expected 'application/json'"

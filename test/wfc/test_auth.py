@@ -1066,7 +1066,7 @@ def _identities(api, method, prefix):
     }
 
 
-def test_escalation_settles_each_operation_on_its_identity(cli, ctx, tmp_path):
+def test_escalation_finds_the_identity_for_each_operation(cli, ctx, tmp_path):
     api = ctx.openapi.apps.wfc_role_gated()
     auth = _write(tmp_path, ROLE_AUTH)
 
@@ -2032,7 +2032,7 @@ def test_reapplied_credentials_keep_their_user(ctx, tmp_path):
     assert (dict(case.headers), case.auth_identity) == ({"Authorization": "ApiKey alice", "X-Tenant": "alice"}, "alice")
 
 
-def test_success_without_credentials_does_not_settle_the_user(ctx, tmp_path):
+def test_success_without_credentials_does_not_decide_the_identity(ctx, tmp_path):
     schema = _peer_schema(ctx, tmp_path)
     provider = escalating_provider(schema)
 

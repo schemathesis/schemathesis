@@ -95,7 +95,7 @@ CREATED = {
 }
 
 
-def _create(schema):
+def _create_operation(schema):
     return {
         "post": {
             "requestBody": {"required": True, "content": {"application/json": {"schema": schema}}},
@@ -104,7 +104,7 @@ def _create(schema):
     }
 
 
-def _read(name):
+def _read_operation(name):
     return {
         "get": {
             "parameters": [{"name": name, "in": "path", "required": True, "schema": {"type": "integer"}}],
@@ -127,10 +127,12 @@ def test_operation_error_reported_once_across_phases(ctx, cli, tmp_path, snapsho
     html_dir = tmp_path / "report"
     app = ctx.openapi.make_flask_app(
         {
-            "/users": _create({"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}),
-            "/users/{userId}": _read("userId"),
-            "/items": _create(body),
-            "/items/{itemId}": _read("itemId"),
+            "/users": _create_operation(
+                {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
+            ),
+            "/users/{userId}": _read_operation("userId"),
+            "/items": _create_operation(body),
+            "/items/{itemId}": _read_operation("itemId"),
         },
         version=version,
     )

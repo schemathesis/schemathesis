@@ -40,8 +40,8 @@ def test_is_valid_query_strategy():
 )
 def test_valid_query_can_be_sent_by_requests(valid_params):
     assert is_valid_query(valid_params)
-    req = requests.Request("GET", "http://example.com", params=valid_params)
-    prepared = req.prepare()
+    request = requests.Request("GET", "http://example.com", params=valid_params)
+    prepared = request.prepare()
     assert "?" in prepared.url
 
 
@@ -55,9 +55,9 @@ def test_valid_query_can_be_sent_by_requests(valid_params):
 )
 def test_invalid_query_fails_with_requests(invalid_params):
     assert not is_valid_query(invalid_params)
-    req = requests.Request("GET", "http://example.com", params=invalid_params)
+    request = requests.Request("GET", "http://example.com", params=invalid_params)
     with pytest.raises(UnicodeEncodeError):
-        req.prepare()
+        request.prepare()
 
 
 @pytest.mark.parametrize(
@@ -155,8 +155,8 @@ def test_is_valid_urlencoded(value, expected):
 )
 def test_valid_urlencoded_can_be_sent_by_requests(valid_data):
     assert is_valid_urlencoded(valid_data)
-    req = requests.Request("POST", "http://example.com", data=valid_data)
-    prepared = req.prepare()
+    request = requests.Request("POST", "http://example.com", data=valid_data)
+    prepared = request.prepare()
     assert prepared.body is not None
 
 
@@ -171,9 +171,9 @@ def test_valid_urlencoded_can_be_sent_by_requests(valid_data):
 )
 def test_invalid_urlencoded_fails_with_requests(invalid_data):
     assert not is_valid_urlencoded(invalid_data)
-    req = requests.Request("POST", "http://example.com", data=invalid_data)
+    request = requests.Request("POST", "http://example.com", data=invalid_data)
     with pytest.raises((TypeError, ValueError)):
-        req.prepare()
+        request.prepare()
 
 
 @pytest.mark.parametrize(

@@ -2463,7 +2463,7 @@ def _object_schema(**properties):
     }
 
 
-def _querystring(media_type, schema):
+def _operation_with_querystring(media_type, schema):
     return {
         "parameters": [
             {"name": "q", "in": "querystring", "required": True, "content": {media_type: {"schema": schema}}}
@@ -2506,12 +2506,14 @@ FILE_SCHEMA = {"type": "string", "format": "binary", "minLength": 1}
         ("3.0.3", _request_body("application/octet-stream", FILE_SCHEMA), lambda: request.get_data() != b""),
         (
             "3.2.0",
-            _querystring("application/json", _object_schema(page={"type": "integer"})),
+            _operation_with_querystring("application/json", _object_schema(page={"type": "integer"})),
             lambda: unquote(request.query_string.decode()).startswith('{"page":'),
         ),
         (
             "3.2.0",
-            _querystring("application/x-www-form-urlencoded", {"type": "string", "enum": ["page=2&size=1"]}),
+            _operation_with_querystring(
+                "application/x-www-form-urlencoded", {"type": "string", "enum": ["page=2&size=1"]}
+            ),
             lambda: request.args.get("page") == "2",
         ),
     ],

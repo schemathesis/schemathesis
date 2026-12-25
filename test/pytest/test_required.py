@@ -3,7 +3,7 @@ import pytest
 from schemathesis.generation.modes import GenerationMode
 
 
-def as_param(*parameters):
+def schema_with_parameters(*parameters):
     return {"paths": {"/users": {"get": {"parameters": list(parameters), "responses": {"200": {"description": "OK"}}}}}}
 
 
@@ -49,7 +49,7 @@ def test_(request, case):
     assert case.path == "/users"
     assert case.method == "GET"
 """,
-        **as_param({"name": "key", "in": "query", "required": False, "type": "string"}),
+        **schema_with_parameters({"name": "key", "in": "query", "required": False, "type": "string"}),
         generation_modes=[GenerationMode.POSITIVE],
     )
     result = testdir.runpytest("-v", "-s")

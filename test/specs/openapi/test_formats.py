@@ -37,7 +37,7 @@ def _resolve(name):
     return strategy
 
 
-def _asserted():
+def _checked_formats():
     """Every (format, draft) pair where the draft checks the format rather than annotating it."""
     for name in PUBLIC_FORMATS:
         for label, validator_cls in DRAFTS.items():
@@ -46,7 +46,7 @@ def _asserted():
                 yield pytest.param(name, validator, id=f"{name}-{label}")
 
 
-@pytest.mark.parametrize(("name", "validator"), list(_asserted()))
+@pytest.mark.parametrize(("name", "validator"), list(_checked_formats()))
 def test_registered_format_satisfies_its_own_validator(name, validator):
     # A generator whose values its own validator rejects makes every use of that format a false positive.
     @run_given(_resolve(name), max_examples=50)

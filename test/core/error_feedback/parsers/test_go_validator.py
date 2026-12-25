@@ -760,8 +760,8 @@ def test_go_validator_parser_structured_multi_field(ctx, case_factory):
 
 
 def test_go_validator_parser_get_routes_to_query_location(ctx, case_factory):
-    obs = parse_observations(GoValidatorParser(), _GO_STRUCTURED_EMAIL, ctx, case_factory, method="get")
-    assert obs and obs[0].location == ParameterLocation.QUERY
+    observations = parse_observations(GoValidatorParser(), _GO_STRUCTURED_EMAIL, ctx, case_factory, method="get")
+    assert observations and observations[0].location == ParameterLocation.QUERY
 
 
 @pytest.mark.parametrize(

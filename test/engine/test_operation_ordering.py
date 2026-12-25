@@ -15,7 +15,7 @@ def _operations(schema):
     return [operation.ok() for operation in schema.get_all_operations()]
 
 
-def _ops_by_method(operations, method):
+def _operations_by_method(operations, method):
     method = method.upper()
     return [operation for operation in operations if operation.method.upper() == method]
 
@@ -32,9 +32,9 @@ def test_layered_scheduler_single_layer(ctx):
         }
     )
 
-    ops = _operations(loaded)
+    operations = _operations(loaded)
 
-    scheduler = LayeredScheduler([ops])
+    scheduler = LayeredScheduler([operations])
 
     result1 = scheduler.next_operation()
     assert result1 is not None
@@ -59,12 +59,12 @@ def test_layered_scheduler_multiple_layers(ctx):
         }
     )
 
-    ops = _operations(loaded)
+    operations = _operations(loaded)
 
-    post_ops = _ops_by_method(ops, "POST")
-    get_ops = _ops_by_method(ops, "GET")
+    post_operations = _operations_by_method(operations, "POST")
+    get_operations = _operations_by_method(operations, "GET")
 
-    scheduler = LayeredScheduler([post_ops, get_ops])
+    scheduler = LayeredScheduler([post_operations, get_operations])
 
     result = scheduler.next_operation()
     assert result is not None
@@ -91,7 +91,7 @@ def test_layered_scheduler_holds_consumers_until_producers_finish(ctx):
         }
     )
     operations = _operations(loaded)
-    scheduler = LayeredScheduler([_ops_by_method(operations, "POST"), _ops_by_method(operations, "GET")])
+    scheduler = LayeredScheduler([_operations_by_method(operations, "POST"), _operations_by_method(operations, "GET")])
     producer_started = threading.Event()
     allow_producer_to_finish = threading.Event()
     consumer_waiting = threading.Event()
@@ -150,13 +150,13 @@ def test_layered_scheduler_multi_worker_coordination(ctx):
         }
     )
 
-    ops = _operations(loaded)
+    operations = _operations(loaded)
 
-    post_ops = _ops_by_method(ops, "POST")
-    get_ops = _ops_by_method(ops, "GET")
-    delete_ops = _ops_by_method(ops, "DELETE")
+    post_operations = _operations_by_method(operations, "POST")
+    get_operations = _operations_by_method(operations, "GET")
+    delete_operations = _operations_by_method(operations, "DELETE")
 
-    scheduler = LayeredScheduler([post_ops, get_ops, delete_ops])
+    scheduler = LayeredScheduler([post_operations, get_operations, delete_operations])
 
     results_queue = Queue()
 
@@ -165,12 +165,12 @@ def test_layered_scheduler_multi_worker_coordination(ctx):
             result = scheduler.next_operation()
             if result is None:
                 break
-            op = result.ok()
-            results_queue.put((threading.get_ident(), op.method.upper(), op.path))
+            operation = result.ok()
+            results_queue.put((threading.get_ident(), operation.method.upper(), operation.path))
 
     threads = []
-    workers_num = 3
-    for _ in range(workers_num):
+    worker_count = 3
+    for _ in range(worker_count):
         t = threading.Thread(target=worker)
         t.start()
         threads.append(t)
@@ -182,14 +182,16 @@ def test_layered_scheduler_multi_worker_coordination(ctx):
     while not results_queue.empty():
         all_results.append(results_queue.get())
 
-    assert len(all_results) == len(post_ops) + len(get_ops) + len(delete_ops)
+    assert len(all_results) == len(post_operations) + len(get_operations) + len(delete_operations)
 
     methods = [method for _, method, _ in all_results]
     paths = [path for _, _, path in all_results]
 
-    assert sorted(methods) == sorted(["POST"] * len(post_ops) + ["GET"] * len(get_ops) + ["DELETE"] * len(delete_ops))
+    assert sorted(methods) == sorted(
+        ["POST"] * len(post_operations) + ["GET"] * len(get_operations) + ["DELETE"] * len(delete_operations)
+    )
 
-    expected_paths = sorted([op.path for op in post_ops + get_ops + delete_ops])
+    expected_paths = sorted([operation.path for operation in post_operations + get_operations + delete_operations])
     assert sorted(paths) == expected_paths
 
 

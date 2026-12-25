@@ -51,7 +51,7 @@ def auth_provider_class(token):
     return Auth
 
 
-def test_cache(auth_provider_class, token, case_factory):
+def test_token_is_cached_until_refresh_interval(auth_provider_class, token, case_factory):
     current_time = 0.0
 
     def timer():

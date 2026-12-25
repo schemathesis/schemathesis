@@ -19,7 +19,7 @@ def operations(ctx):
 
 
 def test_layers_partition_by_role(operations):
-    assert [[op.label for op in layer] for layer in compute_graphql_layers(operations)] == [
+    assert [[operation.label for operation in layer] for layer in compute_graphql_layers(operations)] == [
         ["Mutation.addAuthor", "Mutation.addBook"],
         ["Query.getAuthors", "Query.getBooks"],
     ]
@@ -30,7 +30,7 @@ def test_query_named_like_a_producer_stays_a_reader(ctx):
         "type Book { id: ID! } type Query { createToken: String } type Mutation { addBook: Book }"
     )
     operations = [schema["Query"]["createToken"], schema["Mutation"]["addBook"]]
-    assert [[op.label for op in layer] for layer in compute_graphql_layers(operations)] == [
+    assert [[operation.label for operation in layer] for layer in compute_graphql_layers(operations)] == [
         ["Mutation.addBook"],
         ["Query.createToken"],
     ]

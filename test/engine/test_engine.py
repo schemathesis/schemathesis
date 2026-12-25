@@ -247,7 +247,7 @@ def test_empty_string_response_interaction(ctx):
         assert interaction.response.encoding == "utf-8"
 
 
-def test_auth(ctx):
+def test_basic_auth_is_sent_with_every_request(ctx):
     api = ctx.openapi.apps.success_and_failure()
     schema = schemathesis.openapi.from_url(api.schema_url)
     EventStream(schema, auth=("test", "test")).execute()
@@ -551,7 +551,7 @@ def test_path_enum_value_with_slash_is_sent_encoded(ctx):
     assert {path for path in raw_paths if path.startswith("/items/")} == {"/items/a%2Fb"}
 
 
-def test_exceptions(ctx, app_runner):
+def test_connection_error_is_reported(ctx, app_runner):
     api = ctx.openapi.apps.slow()
     schema = schemathesis.openapi.from_url(api.schema_url)
     schema.config.update(base_url=f"http://127.0.0.1:{app_runner.run_resetting_server()}/")
@@ -1522,13 +1522,13 @@ def test_run_from_a_background_thread(ctx):
 
 
 @pytest.fixture(params=[1, 2], ids=["single-worker", "multi-worker"])
-def workers_num(request):
+def worker_count(request):
     return request.param
 
 
 @pytest.fixture
-def engine(workers_num, swagger_20):
-    swagger_20.config.update(workers=workers_num)
+def engine(worker_count, swagger_20):
+    swagger_20.config.update(workers=worker_count)
     return from_schema(swagger_20)
 
 
@@ -1570,7 +1570,7 @@ def test_stop_event_stream_after_setup(event_stream):
     assert [event for event in remaining if isinstance(event, events.ScenarioStarted)] == []
 
 
-def test_finish(event_stream):
+def test_finish_stops_the_event_stream(event_stream):
     assert isinstance(next(event_stream), events.EngineStarted)
     event = event_stream.finish()
     assert isinstance(event, events.EngineFinished)
@@ -1596,7 +1596,7 @@ def test_abandoned_event_stream_stops_workers(ctx):
     assert stream.stop_event.is_set()
 
 
-def test_abandoned_event_stream_absorbs_interrupt_during_shutdown(ctx):
+def test_interrupt_during_shutdown_of_abandoned_event_stream_is_ignored(ctx):
     # Ctrl-C arriving while abandoned workers wind down must not resume the closed generator.
     api = ctx.openapi.apps.slow()
     schema = schemathesis.openapi.from_url(api.schema_url)
@@ -2289,7 +2289,7 @@ def test_max_time_stops_generating_once_the_budget_is_gone(ctx):
     assert time.monotonic() - started < 5.0
 
 
-def test_max_time_bounds_coverage_repeats_when_feedback_never_settles(ctx):
+def test_max_time_bounds_coverage_repeats_when_feedback_never_stops(ctx):
     # An API that never stops teaching would otherwise spend the whole budget on coverage.
     schema = ctx.openapi.load_app_schema(error_feedback.endlessly_novel_feedback())
     stream = EventStream(schema, max_time=1, max_examples=100_000, phases=[PhaseName.COVERAGE]).execute()

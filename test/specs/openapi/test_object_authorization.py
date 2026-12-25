@@ -79,7 +79,7 @@ def _draw(source="POST /api/orders", identity="alice", location="path", paramete
     return PoolDraw(location, parameter, "Order", "id", source, 200, source_identity=identity)
 
 
-def _after(parent, parent_response, case):
+def _context_after_parent(parent, parent_response, case):
     recorder = ScenarioRecorder(label="test")
     recorder.record_case(parent_id=None, case=parent, transition=None, is_transition_applied=False)
     recorder.record_response(case_id=parent.id, response=parent_response)
@@ -150,7 +150,7 @@ def test_stateful_reproduction_names_each_sender(cli, ctx, tmp_path):
         pytest.param({"security": "public_root"}, False, False, id="schema-declared-public"),
     ],
 )
-def test_run(cli, ctx, tmp_path, phases, app, reported, probed):
+def test_only_exposed_orders_are_reported(cli, ctx, tmp_path, phases, app, reported, probed):
     api = ctx.openapi.apps.wfc_owned_orders(**{"policy": "vulnerable", **app})
     result = _run(cli, api, tmp_path, phases=phases)
     assert (result.exit_code, bool(_peer_requests(api.requests))) == (int(reported), probed), result.stdout
@@ -402,7 +402,7 @@ def test_linked_step(ctx, tmp_path, orders_by, listing, parent, parent_identity,
     step = schema[path][method].Case(**body, **parent[1])
     step._auth_identity = parent_identity
     case = _alice_case(schema, path_parameters={"order_id": read_id})
-    context = _after(step, step.call(headers={"Authorization": f"ApiKey {parent_identity}"}), case)
+    context = _context_after_parent(step, step.call(headers={"Authorization": f"ApiKey {parent_identity}"}), case)
     assert _verdict(api, context, case) == (reported, probed)
 
 
@@ -412,7 +412,9 @@ def test_linked_step_that_sent_the_id(ctx, tmp_path, response_factory):
     step = schema["/api/orders"]["POST"].Case(body={"id": 1, "item": "book"})
     step._auth_identity = "alice"
     case = _alice_case(schema, path_parameters={"order_id": 1})
-    assert _check(api, _after(step, response_factory.requests(content=b'{"message": "Added"}'), case), case)[0]
+    assert _check(
+        api, _context_after_parent(step, response_factory.requests(content=b'{"message": "Added"}'), case), case
+    )[0]
 
 
 # Bob's order 1 is only referenced by alice's notes, while the order alice puts under id 5 is hers.
@@ -449,7 +451,7 @@ def test_pooled_write_owns_only_what_it_created(ctx, tmp_path, operation, kwargs
 def test_linked_write_owns_only_what_it_created(ctx, tmp_path, operation, kwargs, read_id, reported):
     api, schema, write, response = _alice_write(ctx, tmp_path, operation, kwargs)
     case = _alice_case(schema, path_parameters={"order_id": read_id})
-    assert _verdict(api, _after(write, response, case), case) == (reported, reported)
+    assert _verdict(api, _context_after_parent(write, response, case), case) == (reported, reported)
 
 
 @pytest.mark.parametrize(
@@ -513,7 +515,7 @@ def test_linked_write_owns_only_what_it_created(ctx, tmp_path, operation, kwargs
         ),
     ],
 )
-def test_equivalence(owner, peer, value, schema, expected):
+def test_is_equivalent(owner, peer, value, schema, expected):
     assert is_equivalent(owner, peer, value, schema) is expected
 
 

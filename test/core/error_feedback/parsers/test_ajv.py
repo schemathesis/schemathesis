@@ -750,11 +750,11 @@ def test_ajv_parser_legacy_datapath_segments(ctx, raw_path, expected_path, case_
             }
         ]
     }
-    obs = parse_observations(AjvParser(), body, ctx, case_factory)
+    observations = parse_observations(AjvParser(), body, ctx, case_factory)
     if expected_path:
-        assert obs and obs[0].parameter_path == expected_path
+        assert observations and observations[0].parameter_path == expected_path
     else:
-        assert obs == ()
+        assert observations == ()
 
 
 def test_ajv_parser_fastify_drops_message_without_clauses(ctx, case_factory):
@@ -764,14 +764,18 @@ def test_ajv_parser_fastify_drops_message_without_clauses(ctx, case_factory):
 
 
 def test_ajv_parser_get_routes_to_query_location(ctx, case_factory):
-    obs = parse_observations(AjvParser(), _AJV_FORMAT_EMAIL, ctx, case_factory, method="get")
-    assert obs and obs[0].location == ParameterLocation.QUERY
+    observations = parse_observations(AjvParser(), _AJV_FORMAT_EMAIL, ctx, case_factory, method="get")
+    assert observations and observations[0].location == ParameterLocation.QUERY
 
 
 def test_ajv_parser_fastify_query_prefix_routes_to_query_location(ctx, case_factory):
     body = _fastify_envelope('query/email must match format "email"')
-    obs = parse_observations(AjvParser(), body, ctx, case_factory)
-    assert obs and obs[0].location == ParameterLocation.QUERY and obs[0].parameter_path == ("email",)
+    observations = parse_observations(AjvParser(), body, ctx, case_factory)
+    assert (
+        observations
+        and observations[0].location == ParameterLocation.QUERY
+        and observations[0].parameter_path == ("email",)
+    )
 
 
 @pytest.mark.parametrize(

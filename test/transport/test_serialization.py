@@ -2657,7 +2657,7 @@ TRANSPORT = RequestsTransport()
     "application/yaml",
     "application/xml",
 )
-def foo(ctx, value):
+def serialize_nothing(ctx, value):
     pass
 
 

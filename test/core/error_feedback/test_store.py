@@ -23,7 +23,7 @@ from schemathesis.core.error_feedback.store import MAX_ENTRIES_PER_BUCKET
 from schemathesis.core.parameters import ParameterLocation
 
 
-def _make(
+def _observation(
     *,
     kind: ObservationKind,
     payload: ObservationPayload,
@@ -56,8 +56,8 @@ _PAYLOAD_VARIANT_IDS = ["format", "pattern", "enum", "type_mismatch"]
 @pytest.mark.parametrize(("kind", "left", "right"), _PAYLOAD_VARIANTS, ids=_PAYLOAD_VARIANT_IDS)
 def test_distinct_payload_variants_keep_separate_slots(kind, left, right):
     store = ErrorFeedbackStore()
-    store.record(_make(kind=kind, payload=left))
-    store.record(_make(kind=kind, payload=right))
+    store.record(_observation(kind=kind, payload=left))
+    store.record(_observation(kind=kind, payload=right))
     assert {
         observation.payload
         for observation in store.observations(operation_label="POST /v1/foo", location=ParameterLocation.BODY)
@@ -66,21 +66,21 @@ def test_distinct_payload_variants_keep_separate_slots(kind, left, right):
 
 @pytest.mark.parametrize(("kind", "left", "right"), _PAYLOAD_VARIANTS, ids=_PAYLOAD_VARIANT_IDS)
 def test_distinct_payload_variants_produce_distinct_fingerprints(kind, left, right):
-    assert observation_fingerprint(_make(kind=kind, payload=left)) != observation_fingerprint(
-        _make(kind=kind, payload=right)
+    assert observation_fingerprint(_observation(kind=kind, payload=left)) != observation_fingerprint(
+        _observation(kind=kind, payload=right)
     )
 
 
 def test_numeric_bound_min_and_max_remain_distinct():
     store = ErrorFeedbackStore()
     store.record(
-        _make(
+        _observation(
             kind=ObservationKind.NUMERIC_BOUND,
             payload=NumericBoundPayload(bound=1.0, direction=BoundDirection.MIN, exclusive=False),
         )
     )
     store.record(
-        _make(
+        _observation(
             kind=ObservationKind.NUMERIC_BOUND,
             payload=NumericBoundPayload(bound=10.0, direction=BoundDirection.MAX, exclusive=False),
         )
@@ -103,14 +103,14 @@ def test_size_bound_min_and_max_merge_into_one_canonical(payloads):
     # Parsers emit min and max separately; both edges must collapse into one canonical payload.
     store = ErrorFeedbackStore()
     for payload in payloads:
-        store.record(_make(kind=ObservationKind.SIZE_BOUND, payload=payload))
+        store.record(_observation(kind=ObservationKind.SIZE_BOUND, payload=payload))
     observations = store.observations(operation_label="POST /v1/foo", location=ParameterLocation.BODY)
     assert len(observations) == 1
     assert observations[0].payload == SizeBoundPayload(min=3, max=30)
 
 
 _MIN_AGE = NumericBoundPayload(bound=1, direction=BoundDirection.MIN, exclusive=False)
-_MIN_AGE_OBSERVATION = _make(kind=ObservationKind.NUMERIC_BOUND, payload=_MIN_AGE, path=("age",))
+_MIN_AGE_OBSERVATION = _observation(kind=ObservationKind.NUMERIC_BOUND, payload=_MIN_AGE, path=("age",))
 
 
 @pytest.mark.parametrize(
@@ -129,7 +129,7 @@ def test_fingerprints_distinguish_operation_location_and_bound_direction(other):
 def test_observation_counts_sum_every_location_of_an_operation():
     store = ErrorFeedbackStore()
     for location in (ParameterLocation.BODY, ParameterLocation.QUERY):
-        store.record(_make(kind=ObservationKind.MUST_NOT_BE_BLANK, payload=None, location=location))
+        store.record(_observation(kind=ObservationKind.MUST_NOT_BE_BLANK, payload=None, location=location))
     assert store.observation_counts() == {"POST /v1/foo": 2}
 
 
@@ -137,14 +137,14 @@ def test_observation_counts_keep_growing_past_the_bucket_cap():
     # The cap bounds what is remembered, not how much an operation has taught.
     store = ErrorFeedbackStore()
     for index in range(MAX_ENTRIES_PER_BUCKET * 2):
-        store.record(_make(kind=ObservationKind.MUST_NOT_BE_BLANK, payload=None, path=(f"f{index}",)))
+        store.record(_observation(kind=ObservationKind.MUST_NOT_BE_BLANK, payload=None, path=(f"f{index}",)))
 
     assert store.observation_counts() == {"POST /v1/foo": MAX_ENTRIES_PER_BUCKET * 2}
 
 
-def _obs(field: str, *, op: str = "POST /api/users") -> Observation:
+def _blank_field_observation(field: str, *, operation: str = "POST /api/users") -> Observation:
     return Observation(
-        operation_label=op,
+        operation_label=operation,
         location=ParameterLocation.BODY,
         parameter_path=(field,),
         kind=ObservationKind.MUST_NOT_BE_BLANK,
@@ -155,19 +155,19 @@ def _obs(field: str, *, op: str = "POST /api/users") -> Observation:
 def test_store_dedups_identical_observations_into_one_entry():
     store = ErrorFeedbackStore()
     for _ in range(1553):
-        store.record(_obs("email"))
+        store.record(_blank_field_observation("email"))
     assert len(store.observations(operation_label="POST /api/users", location=ParameterLocation.BODY)) == 1
 
 
 def test_store_evicts_lowest_count_entry_when_bucket_full():
     store = ErrorFeedbackStore()
     for i in range(MAX_ENTRIES_PER_BUCKET):
-        store.record(_obs(f"f{i}"))
-        store.record(_obs(f"f{i}"))
+        store.record(_blank_field_observation(f"f{i}"))
+        store.record(_blank_field_observation(f"f{i}"))
     for _ in range(50):
-        store.record(_obs("f0"))
-    store.record(_obs("new_field"))
-    store.record(_obs("new_field"))
+        store.record(_blank_field_observation("f0"))
+    store.record(_blank_field_observation("new_field"))
+    store.record(_blank_field_observation("new_field"))
 
     paths = {
         o.parameter_path for o in store.observations(operation_label="POST /api/users", location=ParameterLocation.BODY)
@@ -180,7 +180,7 @@ def test_store_evicts_lowest_count_entry_when_bucket_full():
 def test_store_observations_surface_on_first_record():
     # Parsers emit only on a framework-specific match, so one occurrence is conclusive and surfaces at once.
     store = ErrorFeedbackStore()
-    store.record(_obs("email"))
+    store.record(_blank_field_observation("email"))
     out = store.observations(operation_label="POST /api/users", location=ParameterLocation.BODY)
     assert len(out) == 1
     assert out[0].parameter_path == ("email",)
@@ -188,15 +188,15 @@ def test_store_observations_surface_on_first_record():
 
 def test_store_checkpoint_bumps_generation_and_keeps_observations():
     store = ErrorFeedbackStore()
-    store.record(_obs("email"))
-    store.record(_obs("email"))
+    store.record(_blank_field_observation("email"))
+    store.record(_blank_field_observation("email"))
     assert store.generation == 0
 
     store.checkpoint()
     assert store.generation == 1
     assert len(store.observations(operation_label="POST /api/users", location=ParameterLocation.BODY)) == 1
 
-    store.record(_obs("name"))
+    store.record(_blank_field_observation("name"))
     store.checkpoint()
     assert store.generation == 2
 
@@ -204,28 +204,28 @@ def test_store_checkpoint_bumps_generation_and_keeps_observations():
 def test_store_checkpoint_keeps_generation_when_nothing_new_was_learned():
     store = ErrorFeedbackStore()
     store.checkpoint()
-    store.record(_obs("email"))
+    store.record(_blank_field_observation("email"))
     store.checkpoint()
     store.checkpoint()
-    store.record(_obs("email"))
+    store.record(_blank_field_observation("email"))
     store.checkpoint()
     assert store.generation == 1
 
 
 def test_store_checkpoint_bumps_generation_when_a_size_bound_gains_an_edge():
     store = ErrorFeedbackStore()
-    store.record(_make(kind=ObservationKind.SIZE_BOUND, payload=SizeBoundPayload(min=3, max=None)))
+    store.record(_observation(kind=ObservationKind.SIZE_BOUND, payload=SizeBoundPayload(min=3, max=None)))
     store.checkpoint()
-    store.record(_make(kind=ObservationKind.SIZE_BOUND, payload=SizeBoundPayload(min=None, max=30)))
+    store.record(_observation(kind=ObservationKind.SIZE_BOUND, payload=SizeBoundPayload(min=None, max=30)))
     store.checkpoint()
     assert store.generation == 2
 
 
 def test_store_record_does_not_bump_generation():
     store = ErrorFeedbackStore()
-    store.record(_obs("email"))
-    store.record(_obs("email"))
-    store.record(_obs("email"))
+    store.record(_blank_field_observation("email"))
+    store.record(_blank_field_observation("email"))
+    store.record(_blank_field_observation("email"))
     assert store.generation == 0
 
 
@@ -255,7 +255,7 @@ def test_store_concurrent_inserts_are_safe():
     store = ErrorFeedbackStore()
 
     def worker(field_index: int) -> None:
-        ob = _obs(f"f{field_index}")
+        ob = _blank_field_observation(f"f{field_index}")
         for _ in range(100):
             store.record(ob)
 

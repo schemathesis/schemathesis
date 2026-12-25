@@ -154,7 +154,7 @@ def test_wildcard_substitutes_every_array_element(ctx):
 
 
 @pytest.mark.hypothesis_nested
-def test_op_scope_literal_beats_global_dict_binding(ctx):
+def test_operation_scope_literal_beats_global_dict_binding(ctx):
     schema = _load_schema(
         ctx,
         {
@@ -177,7 +177,7 @@ def test_op_scope_literal_beats_global_dict_binding(ctx):
 
 
 @pytest.mark.hypothesis_nested
-def test_op_scope_dict_binding_beats_global_literal(ctx):
+def test_operation_scope_dict_binding_beats_global_literal(ctx):
     schema = _load_schema(
         ctx,
         {

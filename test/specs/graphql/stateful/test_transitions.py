@@ -176,7 +176,11 @@ _NO_PRODUCER = """
 )
 def test_transition_edges(ctx, sdl, expected_edges):
     transitions = ctx.graphql.load_sdl(sdl).analysis.transitions
-    edges = [(label, edge.target.label) for label, ops in transitions.operations.items() for edge in ops.outgoing]
+    edges = [
+        (label, edge.target.label)
+        for label, operation_transitions in transitions.operations.items()
+        for edge in operation_transitions.outgoing
+    ]
     assert sorted(edges) == sorted(expected_edges)
 
 
@@ -189,8 +193,8 @@ def test_transition_count_is_stable_across_reads(ctx):
 def test_outgoing_and_incoming_are_consistent(ctx):
     # For each outgoing edge from operation A, operation B should list it as incoming.
     transitions = ctx.graphql.load_sdl(_PRODUCER_TO_READER).analysis.transitions
-    for source, ops in transitions.operations.items():
-        for edge in ops.outgoing:
+    for source, operation_transitions in transitions.operations.items():
+        for edge in operation_transitions.outgoing:
             target_incoming = transitions.operations[edge.target.label].incoming
             assert any(
                 incoming.source.label == source and incoming.target.label == edge.target.label

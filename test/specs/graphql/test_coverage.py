@@ -49,7 +49,7 @@ RECURSIVE_SCHEMA = (
     "input F { and: [F!], x: Int, req: String! } input B { _not: B, _and: [B!], id: Int } "
     "type Query { f(f: F!, b: B): Int }"
 )
-ORACLE_SCHEMAS = [
+VALIDATED_SCHEMAS = [
     "enum E { A B } input A { zip: String! n: Int f: Float } input F { address: A e: E ids: [ID!] } "
     "input P @oneOf { id: ID, name: String, f: F } "
     'type Query { f(a: Int!, b: Boolean, s: String! = "x", ids: [ID!]!, filter: F, p: P!, e: [E]): Int }',
@@ -61,7 +61,7 @@ ORACLE_SCHEMAS = [
     "type Book { title: String author: Author price(currency: Money!): Int } union Item = Author | Book "
     "type Query { f(id: ID!): Named }",
 ]
-ORACLE_IDS = ["builtin", "custom-scalar", "objects", "recursive", "selection"]
+VALIDATED_SCHEMA_IDS = ["builtin", "custom-scalar", "objects", "recursive", "selection"]
 
 
 def register_scalars():
@@ -162,7 +162,7 @@ def bodies(schema, label, **kwargs):
 def test_default_case(ctx, sdl, label, expected):
     register_scalars()
     schema = ctx.graphql.load_sdl(sdl)
-    assert positive(schema, label, DEFAULT) == [(DEFAULT, None, doc(expected))]
+    assert positive_cases(schema, label, DEFAULT) == [(DEFAULT, None, doc(expected))]
 
 
 def test_no_cases_for_required_input_cycle(ctx):
@@ -258,11 +258,11 @@ def select(schema, label, mode, scenarios):
     ]
 
 
-def negative(schema, label, *scenarios):
+def negative_cases(schema, label, *scenarios):
     return select(schema, label, GenerationMode.NEGATIVE, scenarios)
 
 
-def positive(schema, label, *scenarios):
+def positive_cases(schema, label, *scenarios):
     return select(schema, label, GenerationMode.POSITIVE, scenarios)
 
 
@@ -339,7 +339,7 @@ def positive(schema, label, *scenarios):
 def test_negative_cases(ctx, sdl, scenarios, expected):
     register_scalars()
     schema = ctx.graphql.load_sdl(sdl)
-    assert negative(schema, "Query.f", *scenarios) == [
+    assert negative_cases(schema, "Query.f", *scenarios) == [
         (scenario, parameter, doc(body)) for scenario, parameter, body in expected
     ]
 
@@ -360,9 +360,9 @@ def test_negative_cases(ctx, sdl, scenarios, expected):
 )
 def test_incorrect_type_literals(ctx, argument, expected):
     schema = ctx.graphql.load_sdl(f"enum E {{ A }} input I {{ e: E }} type Query {{ f(x: {argument}): Int }}")
-    assert [body for _, parameter, body in negative(schema, "Query.f", INCORRECT) if parameter in ("x", "x.0")] == [
-        doc(f"{{ f(x: {literal}) }}") for literal in expected
-    ]
+    assert [
+        body for _, parameter, body in negative_cases(schema, "Query.f", INCORRECT) if parameter in ("x", "x.0")
+    ] == [doc(f"{{ f(x: {literal}) }}") for literal in expected]
 
 
 def test_incorrect_type_null(ctx):
@@ -370,7 +370,9 @@ def test_incorrect_type_null(ctx):
         "input A { zip: String! } input F { address: A } input P @oneOf { id: ID, name: String } "
         "type Query { f(a: Int!, ids: [ID!]!, filter: F, p: P!): Int }"
     )
-    assert [(parameter, body) for _, parameter, body in negative(schema, "Query.f", INCORRECT) if "null" in body] == [
+    assert [
+        (parameter, body) for _, parameter, body in negative_cases(schema, "Query.f", INCORRECT) if "null" in body
+    ] == [
         ("a", doc("{ f(a: null, ids: [1], p: {id: 1}) }")),
         ("ids", doc("{ f(a: 0, ids: null, p: {id: 1}) }")),
         ("ids.0", doc("{ f(a: 0, ids: [null], p: {id: 1}) }")),
@@ -383,7 +385,7 @@ def test_incorrect_type_null(ctx):
 
 def test_negative_cases_skip_unknown_scalars_outside_required_arguments(ctx):
     schema = ctx.graphql.load_sdl("scalar FooBar input F { x: FooBar! y: Int! } type Query { f(a: F, n: Int!): Int }")
-    assert [(scenario, parameter) for scenario, parameter, _ in negative(schema, "Query.f")] == [
+    assert [(scenario, parameter) for scenario, parameter, _ in negative_cases(schema, "Query.f")] == [
         (INCORRECT, "a"),
         (MISSING_FIELD, "a.x"),
         (INCORRECT, "a.x"),
@@ -406,7 +408,7 @@ def test_cases_skip_elements_without_a_finite_value(ctx):
         )
     )
     schema = ctx.graphql.load_introspection(raw)
-    assert [(scenario, parameter) for scenario, parameter, _ in negative(schema, "Query.f")] == [
+    assert [(scenario, parameter) for scenario, parameter, _ in negative_cases(schema, "Query.f")] == [
         (INCORRECT, "h"),
         (UNEXPECTED_FIELD, "h"),
         (INCORRECT, "h.g"),
@@ -416,7 +418,7 @@ def test_cases_skip_elements_without_a_finite_value(ctx):
         (INCORRECT, "l.0"),
         (UNKNOWN, "invalid"),
     ]
-    assert positive(schema, "Query.f") == [
+    assert positive_cases(schema, "Query.f") == [
         (DEFAULT, None, doc("{ f }")),
         (NULL, "h", doc("{ f(h: null) }")),
         (ONLY_REQUIRED, "h", doc("{ f(h: {}) }")),
@@ -467,7 +469,7 @@ def test_object_case_metadata(ctx):
 
 def test_one_of_fields_without_a_value_are_skipped(ctx):
     schema = ctx.graphql.load_sdl("scalar FooBar input P @oneOf { m: FooBar, id: ID } type Query { f(p: P!): Int }")
-    assert [bodies(schema, "Query.f"), negative(schema, "Query.f", UNEXPECTED_FIELD)] == [
+    assert [bodies(schema, "Query.f"), negative_cases(schema, "Query.f", UNEXPECTED_FIELD)] == [
         [(DEFAULT, doc("{ f(p: {id: 1}) }"))],
         [(UNEXPECTED_FIELD, "p", doc("{ f(p: {invalid: 0}) }"))],
     ]
@@ -475,7 +477,7 @@ def test_one_of_fields_without_a_value_are_skipped(ctx):
 
 def test_recursive_input_negative_cases(ctx):
     schema = ctx.graphql.load_sdl(RECURSIVE_SCHEMA)
-    cases = negative(schema, "Query.f")
+    cases = negative_cases(schema, "Query.f")
     assert [list(dict.fromkeys(parameter for _, parameter, _ in cases)), [b for _, _, b in cases if "_not" in b]] == [
         ["f", "f.x", "f.req", "b", "b.id", "invalid"],
         [],
@@ -483,7 +485,9 @@ def test_recursive_input_negative_cases(ctx):
 
 
 def walked_parameters(schema):
-    return list(dict.fromkeys(parameter for _, parameter, _ in positive(schema, "Query.f") if parameter is not None))
+    return list(
+        dict.fromkeys(parameter for _, parameter, _ in positive_cases(schema, "Query.f") if parameter is not None)
+    )
 
 
 def test_input_walk_stops_at_depth_three(ctx):
@@ -622,7 +626,7 @@ def test_input_type_fields_are_walked_once_per_argument(ctx):
 def test_positive_cases(ctx, sdl, scenarios, expected):
     register_scalars()
     schema = ctx.graphql.load_sdl(sdl)
-    assert positive(schema, "Query.f", *scenarios) == [
+    assert positive_cases(schema, "Query.f", *scenarios) == [
         (scenario, parameter, doc(body)) for scenario, parameter, body in expected
     ]
 
@@ -798,24 +802,26 @@ def test_cases_shared_by_operations_run_once(ctx, session):
 
 def test_shared_cases_keep_list_and_item_apart(ctx):
     schema = ctx.graphql.load_sdl("input Address { tags: [Int!]! } type Query { f(address: Address): Int }")
-    assert [(parameter, body) for _, parameter, body in negative(schema, "Query.f", INCORRECT) if "null" in body] == [
+    assert [
+        (parameter, body) for _, parameter, body in negative_cases(schema, "Query.f", INCORRECT) if "null" in body
+    ] == [
         ("address.tags", doc("{ f(address: {tags: null}) }")),
         ("address.tags.0", doc("{ f(address: {tags: [null]}) }")),
     ]
 
 
-@pytest.mark.parametrize("sdl", ORACLE_SCHEMAS, ids=ORACLE_IDS)
+@pytest.mark.parametrize("sdl", VALIDATED_SCHEMAS, ids=VALIDATED_SCHEMA_IDS)
 def test_negative_cases_are_invalid(ctx, sdl):
     schemathesis.graphql.scalar("Money", st.just('a"b\\c é').map(nodes.String))
     target = graphql.build_schema(sdl)
-    cases = negative(ctx.graphql.load_sdl(sdl), "Query.f")
+    cases = negative_cases(ctx.graphql.load_sdl(sdl), "Query.f")
     assert cases
     assert [
         (parameter, body) for _, parameter, body in cases if not graphql.validate(target, graphql.parse(body))
     ] == []
 
 
-@pytest.mark.parametrize("sdl", ORACLE_SCHEMAS, ids=ORACLE_IDS)
+@pytest.mark.parametrize("sdl", VALIDATED_SCHEMAS, ids=VALIDATED_SCHEMA_IDS)
 def test_positive_cases_are_valid(ctx, sdl):
     schemathesis.graphql.scalar("Money", st.just('a"b\\c é').map(nodes.String))
     target = graphql.build_schema(sdl)
@@ -854,18 +860,18 @@ def test_conforming_server_has_no_false_positives(ctx, factory):
 
 
 def test_server_rejects_cases_for_arguments_with_unknown_scalars(ctx):
-    negative, positive = GenerationMode.NEGATIVE, GenerationMode.POSITIVE
+    negative_cases, positive_cases = GenerationMode.NEGATIVE, GenerationMode.POSITIVE
     assert run_against(ctx.graphql.apps.use_after_create()) == [
-        (negative, MISSING, "id", None),
-        (negative, INCORRECT, "id", None),
-        (positive, DEFAULT, None, None),
-        (negative, MISSING, "title", None),
-        (negative, INCORRECT, "title", None),
-        (negative, INCORRECT, "title", None),
-        (negative, INCORRECT, "title", None),
-        (negative, UNKNOWN, "invalid", None),
-        (negative, MISSING, "id", None),
-        (negative, INCORRECT, "id", None),
+        (negative_cases, MISSING, "id", None),
+        (negative_cases, INCORRECT, "id", None),
+        (positive_cases, DEFAULT, None, None),
+        (negative_cases, MISSING, "title", None),
+        (negative_cases, INCORRECT, "title", None),
+        (negative_cases, INCORRECT, "title", None),
+        (negative_cases, INCORRECT, "title", None),
+        (negative_cases, UNKNOWN, "invalid", None),
+        (negative_cases, MISSING, "id", None),
+        (negative_cases, INCORRECT, "id", None),
     ]
 
 

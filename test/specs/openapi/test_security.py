@@ -1356,7 +1356,7 @@ def test_no_alternative_credentials_with_requests_auth(ctx, transport, arguments
     [({}, True), ({"X-CSRF-Token": "valid"}, False)],
     ids=["one-credential", "both-credentials"],
 )
-def test_alternative_credentials_kept_unless_session_meets_whole_requirement(ctx, headers, expected):
+def test_alternative_credentials_kept_unless_session_has_whole_requirement(ctx, headers, expected):
     app, authorization_headers = _cookie_or_bearer_app(ctx, security=({"Bearer": []}, {"Session": [], "CsrfToken": []}))
     schema, session = _logged_in_session(ctx, app)
     session.headers.update(headers)

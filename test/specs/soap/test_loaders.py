@@ -806,7 +806,7 @@ def test_missing_extra():
     assert "pip install 'schemathesis[soap]'" in result.stderr
 
 
-def test_address_that_spells_the_same_host_differently():
+def test_address_written_differently_for_the_same_host():
     schema = schemathesis.soap.from_file(orders.orders_wsdl("http://LocalHost:80/soap"))
     schema.location = "http://localhost/service?wsdl"
     assert schema.get_base_url() == "http://localhost"

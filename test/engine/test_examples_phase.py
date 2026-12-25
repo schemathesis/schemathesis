@@ -350,8 +350,8 @@ def test_examples_phase_emits_missing_path_parameters_error(ctx):
     assert any(event.status == Status.ERROR for event in finished), [event.status for event in finished]
 
 
-def test_examples_phase_absorbs_non_regex_validation_error(ctx):
-    # Non-regex validation errors are absorbed here; Coverage surfaces the schema-level signal.
+def test_examples_phase_does_not_report_non_regex_validation_error(ctx):
+    # Non-regex validation errors are not reported here; Coverage surfaces the schema-level signal.
     stream = _hooked_examples_stream(ctx, raise_non_regex_validation_error)
 
     errors = stream.find_all(events.NonFatalError, phase=PhaseName.EXAMPLES)

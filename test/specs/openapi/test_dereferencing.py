@@ -1398,16 +1398,16 @@ def test_bundling_cache_returns_independent_copies(ctx):
         },
     )
 
-    ops = list(schema.get_all_operations())
+    operations = list(schema.get_all_operations())
 
-    op1 = ops[0].ok()
-    op2 = ops[1].ok()
+    first_operation = operations[0].ok()
+    second_operation = operations[1].ok()
 
-    @run_given(case=op1.as_strategy(), max_examples=1)
+    @run_given(case=first_operation.as_strategy(), max_examples=1)
     def test1(case):
         pass
 
-    @run_given(case=op2.as_strategy(), max_examples=1)
+    @run_given(case=second_operation.as_strategy(), max_examples=1)
     def test2(case):
         pass
 

@@ -24,12 +24,12 @@ def test_pipeline_dispatches_to_spring_parser_for_spring_shape(case_factory, res
             status_code=400,
         )
     )
-    obs = FeedbackPipeline.from_registry().parse(
+    observations = FeedbackPipeline.from_registry().parse(
         operation=case.operation,
         case=case,
         response=response,
     )
-    assert [o.parameter_path for o in obs] == [("zipcode",), ("city",)]
+    assert [o.parameter_path for o in observations] == [("zipcode",), ("city",)]
 
 
 def test_pipeline_reads_plain_text_spring_validation_errors(case_factory, response_factory):
@@ -41,8 +41,8 @@ def test_pipeline_reads_plain_text_spring_validation_errors(case_factory, respon
             status_code=400,
         )
     )
-    obs = FeedbackPipeline.from_registry().parse(operation=case.operation, case=case, response=response)
-    assert [o.parameter_path for o in obs] == [("username",), ("email",)]
+    observations = FeedbackPipeline.from_registry().parse(operation=case.operation, case=case, response=response)
+    assert [o.parameter_path for o in observations] == [("username",), ("email",)]
 
 
 @pytest.mark.parametrize(

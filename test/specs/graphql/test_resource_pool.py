@@ -17,7 +17,7 @@ from test.utils import run_given
 
 
 @pytest.fixture
-def gql_schema(ctx):
+def graphql_schema(ctx):
     sdl = """
     scalar BookID
     type Author { id: ID! name: String! }
@@ -39,8 +39,8 @@ def rng():
 
 
 @pytest.fixture
-def pool(gql_schema):
-    return _make_pool(gql_schema)
+def pool(graphql_schema):
+    return _make_pool(graphql_schema)
 
 
 def _parse(query: str) -> graphql.OperationDefinitionNode:
@@ -160,8 +160,8 @@ def test_capture_uses_real_field_name_for_aliased_selections(pool, rng):
 
 
 @pytest.mark.parametrize("tombstoned", [None, "0"], ids=["captures-only", "cap-survives-tombstone"])
-def test_per_key_cap_evicts_oldest(gql_schema, rng, tombstoned):
-    pool = _make_pool(gql_schema, max_per_key=3)
+def test_per_key_cap_evicts_oldest(graphql_schema, rng, tombstoned):
+    pool = _make_pool(graphql_schema, max_per_key=3)
     operation = _parse("query { authors { id } }")
     pool.capture(operation_node=operation, response_data={"authors": [{"id": "0"}]})
     if tombstoned is not None:
@@ -752,11 +752,11 @@ def test_capture_and_draw_non_id_handle(rng):
 
 def test_pool_substitutes_non_id_argument(rng):
     schema, pool = _pool_with_captured_project()
-    op = _parse('mutation { moveIssue(projectPath: "RANDOM", title: "x") }')
-    op = substitute_pool_values(
-        operation_node=op, client_schema=schema, pool=pool, random=rng, schema_index=SchemaIndex(schema)
+    operation = _parse('mutation { moveIssue(projectPath: "RANDOM", title: "x") }')
+    operation = substitute_pool_values(
+        operation_node=operation, client_schema=schema, pool=pool, random=rng, schema_index=SchemaIndex(schema)
     )
-    assert 'projectPath: "acme/web"' in graphql.print_ast(op)
+    assert 'projectPath: "acme/web"' in graphql.print_ast(operation)
 
 
 _POOL_MODE_SDL = (

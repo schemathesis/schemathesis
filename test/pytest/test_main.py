@@ -34,7 +34,7 @@ def test_b(case):
     assert "Reproduce with:" not in result.stdout.str()
 
 
-def test_pytest_collection_regression(testdir):
+def test_module_object_with_custom_getattr_does_not_break_collection(testdir):
     # See #429.
     # A module-level object with a custom `__getattr__`, such as a mock.
     testdir.make_test(
@@ -1275,7 +1275,7 @@ def test(case):
     assert "Skipped test cases with unsupported payload media types: video/mp4" in result.stdout.str()
 
 
-def test_override(ctx, testdir):
+def test_parameter_overrides(ctx, testdir):
     api = ctx.openapi.apps.path_variable_and_custom_format()
     testdir.make_test(
         f"""

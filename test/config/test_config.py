@@ -823,11 +823,11 @@ def test_project_config_path_none_without_parent():
 
 def test_filter_set_with_returns_copy_when_no_operations():
     # See GH-3572: mutating a shared filter set corrupts later runs.
-    ops = OperationsConfig()
+    operations = OperationsConfig()
     original = FilterSet()
     original.exclude(path="/admin")
 
-    assert ops.filter_set_with(include=original) is not original
+    assert operations.filter_set_with(include=original) is not original
 
 
 @pytest.mark.parametrize(

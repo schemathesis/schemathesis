@@ -563,7 +563,7 @@ def create_account(ctx, tmp_path):
     return schema["pkg.Accounts"]["CreateAccount"]
 
 
-def missing(*path):
+def blank_field_observation(*path):
     return Observation(
         operation_label="pkg.Accounts/CreateAccount",
         location=ParameterLocation.BODY,
@@ -576,8 +576,11 @@ def missing(*path):
 @pytest.mark.parametrize(
     ("body", "expected"),
     [
-        ({}, (missing("displayName"), missing("profile", "contactEmail"))),
-        ({"displayName": "", "profile": {}}, (missing("displayName"), missing("profile", "contactEmail"))),
+        ({}, (blank_field_observation("displayName"), blank_field_observation("profile", "contactEmail"))),
+        (
+            {"displayName": "", "profile": {}},
+            (blank_field_observation("displayName"), blank_field_observation("profile", "contactEmail")),
+        ),
         ({"displayName": "admin", "profile": {"contactEmail": "a"}}, ()),
     ],
     ids=["omitted", "empty", "reserved"],

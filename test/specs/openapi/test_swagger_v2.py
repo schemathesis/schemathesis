@@ -204,7 +204,7 @@ def test_oauth2_definition_loads(ctx):
 
     schema = ctx.openapi.load_app_schema(app)
     operations = list(schema.get_all_operations())
-    assert all(not isinstance(op, Err) for op in operations)
+    assert all(not isinstance(result, Err) for result in operations)
     EventStream(schema, max_examples=2).execute()
 
 
@@ -478,7 +478,7 @@ def test_invalid_schema_surfaces_invalid_schema_error(ctx, raw):
     schema = schemathesis.openapi.from_dict(raw)
     operations = list(schema.get_all_operations())
     assert operations
-    assert all(isinstance(op, Err) for op in operations)
+    assert all(isinstance(result, Err) for result in operations)
     assert isinstance(operations[0].err(), InvalidSchema)
 
 

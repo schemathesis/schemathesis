@@ -103,13 +103,13 @@ def operation_with_body(
     parameters=None,
     operation_id=None,
 ):
-    op = response(response_status, response_schema)
-    op["requestBody"] = {"content": {"application/json": {"schema": request_body_schema}}, "required": True}
+    operation = response(response_status, response_schema)
+    operation["requestBody"] = {"content": {"application/json": {"schema": request_body_schema}}, "required": True}
     if parameters:
-        op["parameters"] = parameters
+        operation["parameters"] = parameters
     if operation_id:
-        op["operationId"] = operation_id
-    return {path: {method: op}}
+        operation["operationId"] = operation_id
+    return {path: {method: operation}}
 
 
 def analyze_dependencies(ctx, paths, **kwargs):
@@ -4977,7 +4977,7 @@ def test_parameter_binds_to_named_resource_over_prefix_named_one_with_inherited_
 KEYED_BY_ID = {"type": "object", "properties": {"id": INTEGER}}
 
 
-def served(name: str, collection: str, key: str):
+def get_by_key(name: str, collection: str, key: str):
     # `name` is what `GET /{collection}/{key}` returns
     return operation("get", f"/{collection}/{{{key}}}", "200", component_ref(name), [path_param(key, "integer")])
 
@@ -5002,7 +5002,10 @@ def labels_by(parameter: str):
 
 @pytest.mark.parametrize("group_first", [True, False], ids=["group-first", "group-last"])
 def test_parameter_takes_schema_named_like_it_over_one_served_as_another_resource(ctx, group_first):
-    group, widget = served("widget-group", "widget-groups", "group_id"), served("widget", "widgets", "widget_id")
+    group, widget = (
+        get_by_key("widget-group", "widget-groups", "group_id"),
+        get_by_key("widget", "widgets", "widget_id"),
+    )
     paths = {**(group | widget if group_first else widget | group), **labels_by("widget_id")}
     schemas = {"widget-group": KEYED_BY_ID, "widget": KEYED_BY_ID}
     _, graph = analyze_dependencies(ctx, paths, components={"schemas": schemas})
@@ -5054,7 +5057,7 @@ def test_prefix_named_schema_keys_parameter_unless_served_as_another_resource(
     ctx, schema, fields, collection, expected
 ):
     paths = {
-        **served(schema, collection, "key"),
+        **get_by_key(schema, collection, "key"),
         **operation("delete", "/widgets/{widget_id}", "204", parameters=[path_param("widget_id", "integer")]),
         **labels_by("widget_id"),
     }
@@ -5076,9 +5079,9 @@ def test_prefix_named_schema_keys_parameter_unless_served_as_another_resource(
 def test_parameter_skips_longer_word_served_as_another_resource(ctx, abbreviation_collection, expected):
     # `runner` is not a run when the API keys runs; `Application` may be an app when nothing else is one
     paths = {
-        **served("runner", "runners", "runner_id"),
+        **get_by_key("runner", "runners", "runner_id"),
         **(
-            {"/runs/{run_id}": served("workflow-run", "runs", "run_id")["/runs/{run_id}"]}
+            {"/runs/{run_id}": get_by_key("workflow-run", "runs", "run_id")["/runs/{run_id}"]}
             if abbreviation_collection
             else {}
         ),
@@ -5091,7 +5094,7 @@ def test_parameter_skips_longer_word_served_as_another_resource(ctx, abbreviatio
 
 def test_item_key_takes_schema_its_own_path_returns_among_those_served_as_its_resource(ctx):
     paths = {
-        **served("hook-delivery", "deliveries", "delivery_id"),
+        **get_by_key("hook-delivery", "deliveries", "delivery_id"),
         **operation(
             "get",
             "/orgs/{org}/hooks/{hook_id}",
@@ -5139,7 +5142,7 @@ def test_item_key_takes_schema_listed_by_the_collection_keying_it(ctx):
             "204",
             parameters=[path_param("enterprise"), path_param("org_id", "integer")],
         ),
-        **served("org", "orgs", "key"),
+        **get_by_key("org", "orgs", "key"),
     }
     schemas = {"OrganizationSimple": KEYED_BY_ID, "org": KEYED_BY_ID}
     _, graph = analyze_dependencies(ctx, paths, components={"schemas": schemas})
@@ -5180,10 +5183,10 @@ GROUP_LINK = ["#/paths/~1widget-groups~1{group_id}/get", "200", "$response.body#
 def test_item_key_rebinds_only_to_what_its_path_returns(ctx, item_operations, expected):
     # `Gadget` is what `/widgets/{widget_id}` returns, which no name match finds; a list there holds other items
     paths = {
-        **served("widget-group", "widget-groups", "group_id"),
+        **get_by_key("widget-group", "widget-groups", "group_id"),
         "/widgets/{widget_id}": item_operations,
         **operation("get", "/widgets/{widget_id}/labels", "200", {"type": "object"}, [path_param("widget_id")]),
-        **served("widget", "widgets", "key"),
+        **get_by_key("widget", "widgets", "key"),
     }
     schemas = {"widget-group": KEYED_BY_ID, "widget": KEYED_BY_ID, "Gadget": KEYED_BY_ID, "GadgetUpdate": KEYED_BY_ID}
     _, graph = analyze_dependencies(ctx, paths, components={"schemas": schemas})
@@ -5198,8 +5201,8 @@ def test_item_key_rebinds_only_to_what_its_path_returns(ctx, item_operations, ex
 def test_item_key_collection_shares_no_namespace_with_other_resources(ctx):
     # `actions` names no item, so `runner-group` under `/actions/runner-groups` is not a runner
     paths = {
-        **served("runner-group", "actions/runner-groups", "group_id"),
-        **served("runner", "actions/runners", "runner_id"),
+        **get_by_key("runner-group", "actions/runner-groups", "group_id"),
+        **get_by_key("runner", "actions/runners", "runner_id"),
         **operation(
             "get",
             "/actions/runners/{runner_id}/labels",
@@ -5236,7 +5239,7 @@ def test_item_key_under_a_parent_other_scopes_also_key_keeps_its_binding(ctx):
             "put": {**response("204"), "parameters": runner},
             "delete": {**response("204"), "parameters": runner},
         },
-        **served("runner", "runners", "runner_id"),
+        **get_by_key("runner", "runners", "runner_id"),
     }
     _, graph = analyze_dependencies(
         ctx, paths, components={"schemas": {"runner-group": KEYED_BY_ID, "runner": KEYED_BY_ID}}
@@ -5453,8 +5456,8 @@ def test_nested_fk_inference_independent_of_path_order(ctx):
     }
 
     def _slot_for(graph):
-        for op in graph.operations.values():
-            for slot in op.inputs:
+        for operation in graph.operations.values():
+            for slot in operation.inputs:
                 if slot.parameter_name == "shipping/location_id":
                     return slot.resource.name, slot.resource_field
         return None
@@ -5513,7 +5516,12 @@ def test_nested_fk_inference_array_items_consumer_first(ctx):
     _, graph = analyze_dependencies(ctx, {**consumer_path, **producer_path})
 
     array_slot = next(
-        (slot for op in graph.operations.values() for slot in op.inputs if slot.parameter_name == "rows/0/location_id"),
+        (
+            slot
+            for operation in graph.operations.values()
+            for slot in operation.inputs
+            if slot.parameter_name == "rows/0/location_id"
+        ),
         None,
     )
     assert array_slot is not None
@@ -7572,8 +7580,8 @@ def test_nested_fk_inference_drops_slot_when_target_never_registered(ctx):
     _, graph = analyze_dependencies(ctx, consumer_only)
 
     assert "Phantom" not in graph.resources
-    for op in graph.operations.values():
-        for slot in op.inputs:
+    for operation in graph.operations.values():
+        for slot in operation.inputs:
             assert slot.parameter_name != "shipping/phantom_id"
 
 
@@ -12450,11 +12458,11 @@ def test_scalar_body_field_named_after_object_collection(ctx, item, language, ex
     assert inferred_links(graph) == expected
 
 
-def keyed(**fields):
+def object_with_key(**fields):
     return {"type": "object", "properties": {"pk": {"type": "integer", "readOnly": True}, **fields}}
 
 
-NAMED = keyed(name={"type": "string"})
+NAMED = object_with_key(name={"type": "string"})
 PART_DETAIL = {"allOf": [component_ref("PartBrief")], "readOnly": True}
 
 
@@ -12465,7 +12473,7 @@ PART_DETAIL = {"allOf": [component_ref("PartBrief")], "readOnly": True}
             {"Part": NAMED, "SupplierPart": NAMED},
             "/stock",
             {"part": INTEGER, "quantity": INTEGER},
-            keyed(part=INTEGER, part_detail=PART_DETAIL),
+            object_with_key(part=INTEGER, part_detail=PART_DETAIL),
             [("parts", "part")],
             id="detail-object-picks-collection",
         ),
@@ -12473,7 +12481,7 @@ PART_DETAIL = {"allOf": [component_ref("PartBrief")], "readOnly": True}
             {"LabelTemplate": NAMED, "ParameterTemplate": NAMED},
             "/parameters",
             {"template": INTEGER},
-            keyed(),
+            object_with_key(),
             [("parametertemplates", "template")],
             id="path-picks-collection",
         ),
@@ -12481,16 +12489,18 @@ PART_DETAIL = {"allOf": [component_ref("PartBrief")], "readOnly": True}
             {"LabelTemplate": NAMED, "ParameterTemplate": NAMED},
             "/labels/parameters",
             {"template": INTEGER},
-            keyed(),
+            object_with_key(),
             [],
             id="path-names-several",
         ),
-        pytest.param({"LabelTemplate": NAMED}, "/stock", {"template": INTEGER}, keyed(), [], id="path-names-none"),
+        pytest.param(
+            {"LabelTemplate": NAMED}, "/stock", {"template": INTEGER}, object_with_key(), [], id="path-names-none"
+        ),
         pytest.param(
             {"LabelTemplate": NAMED, "ReportTemplate": NAMED},
             "/labels/print",
             {"template": INTEGER},
-            keyed(template=INTEGER),
+            object_with_key(template=INTEGER),
             [("labeltemplates", "template")],
             id="path-picks-a-field-it-echoes",
         ),
@@ -12498,7 +12508,7 @@ PART_DETAIL = {"allOf": [component_ref("PartBrief")], "readOnly": True}
             {"EventType": NAMED, "OperationType": NAMED},
             "/eventlog",
             {"type": INTEGER},
-            keyed(),
+            object_with_key(),
             [],
             id="path-word-not-substring",
         ),
@@ -12506,7 +12516,7 @@ PART_DETAIL = {"allOf": [component_ref("PartBrief")], "readOnly": True}
             {"Role": NAMED, "DeviceRole": NAMED},
             "/virtual-machines",
             {"role": INTEGER},
-            keyed(role=component_ref("NestedDeviceRole")),
+            object_with_key(role=component_ref("NestedDeviceRole")),
             [("deviceroles", "role")],
             id="response-picks-collection",
         ),
@@ -12514,7 +12524,7 @@ PART_DETAIL = {"allOf": [component_ref("PartBrief")], "readOnly": True}
             {"Role": NAMED, "DeviceRole": NAMED},
             "/virtual-machines",
             {"role": INTEGER},
-            keyed(role=component_ref("DeviceRole")),
+            object_with_key(role=component_ref("DeviceRole")),
             [("deviceroles", "role")],
             id="response-returns-the-collection",
         ),
@@ -12522,7 +12532,7 @@ PART_DETAIL = {"allOf": [component_ref("PartBrief")], "readOnly": True}
             {"Part": NAMED, "SupplierPart": NAMED},
             "/order-lines",
             {"part": {"type": "integer", "title": "Supplier Part"}},
-            keyed(),
+            object_with_key(),
             [("supplierparts", "part")],
             id="title-picks-collection",
         ),
@@ -12530,7 +12540,7 @@ PART_DETAIL = {"allOf": [component_ref("PartBrief")], "readOnly": True}
             {"Part": NAMED, "SupplierPart": NAMED},
             "/price-breaks",
             {"part": INTEGER},
-            keyed(part=INTEGER),
+            object_with_key(part=INTEGER),
             [],
             id="nothing-picks-among-several",
         ),
@@ -12538,7 +12548,7 @@ PART_DETAIL = {"allOf": [component_ref("PartBrief")], "readOnly": True}
             {"Part": NAMED, "SupplierPart": NAMED},
             "/price-breaks",
             {"part": {"type": "integer", "title": "Part"}},
-            keyed(),
+            object_with_key(),
             [],
             id="title-repeats-the-name",
         ),
@@ -12546,12 +12556,12 @@ PART_DETAIL = {"allOf": [component_ref("PartBrief")], "readOnly": True}
             {"Part": NAMED, "SupplierPart": NAMED},
             "/price-breaks",
             {"part": {"type": "integer", "title": "Base Part"}},
-            keyed(),
+            object_with_key(),
             [],
             id="title-names-no-collection",
         ),
         pytest.param(
-            {"Version": NAMED}, "/documents", {"version": INTEGER}, keyed(version=INTEGER), [], id="bare-name"
+            {"Version": NAMED}, "/documents", {"version": INTEGER}, object_with_key(version=INTEGER), [], id="bare-name"
         ),
         pytest.param(
             {"Part": NAMED, "ManufacturerPart": NAMED},
@@ -12565,7 +12575,7 @@ PART_DETAIL = {"allOf": [component_ref("PartBrief")], "readOnly": True}
             {"Part": NAMED},
             "/stock",
             {"part": {"type": "string"}},
-            keyed(part_detail=PART_DETAIL),
+            object_with_key(part_detail=PART_DETAIL),
             [],
             id="string-field",
         ),
@@ -12573,7 +12583,7 @@ PART_DETAIL = {"allOf": [component_ref("PartBrief")], "readOnly": True}
             {"Part": NAMED},
             "/stock",
             {"part": {"type": "integer", "enum": [1, 2]}},
-            keyed(part_detail=PART_DETAIL),
+            object_with_key(part_detail=PART_DETAIL),
             [],
             id="enum-field",
         ),
@@ -12581,11 +12591,11 @@ PART_DETAIL = {"allOf": [component_ref("PartBrief")], "readOnly": True}
             {"Part": {"type": "object", "properties": {"id": {"type": "string"}}}},
             "/stock",
             {"part": INTEGER},
-            keyed(part_detail=PART_DETAIL),
+            object_with_key(part_detail=PART_DETAIL),
             [],
             id="string-key",
         ),
-        pytest.param({"Template": NAMED}, "/stock", {"part": INTEGER}, keyed(), [], id="unlisted-name"),
+        pytest.param({"Template": NAMED}, "/stock", {"part": INTEGER}, object_with_key(), [], id="unlisted-name"),
     ],
 )
 @pytest.mark.parametrize("statuses", [["201"], ["200", "201"]], ids=["one-success", "two-successes"])
@@ -12599,7 +12609,12 @@ def test_integer_body_field_named_after_collection_takes_its_key(
     create = operation_with_body("post", consumer, "201", {"type": "object", "properties": body})
     create[consumer]["post"]["responses"] = {status: ctx.openapi.response(created) for status in statuses}
     paths.update(create)
-    schemas = {**collections, "NestedDeviceRole": keyed(), "PartBrief": NAMED, "ManufacturerPart": keyed(part=INTEGER)}
+    schemas = {
+        **collections,
+        "NestedDeviceRole": object_with_key(),
+        "PartBrief": NAMED,
+        "ManufacturerPart": object_with_key(part=INTEGER),
+    }
 
     _, graph = analyze_dependencies(ctx, paths, components={"schemas": schemas})
 
@@ -12714,7 +12729,11 @@ def test_nullable_integer_body_field_named_after_collection_takes_its_key(ctx, v
     paths = {
         **operation("get", "/parts", "200", {"type": "array", "items": component_ref("Part")}),
         **operation_with_body(
-            "post", "/stock", "201", {"type": "object", "properties": {"part": part}}, keyed(part_detail=PART_DETAIL)
+            "post",
+            "/stock",
+            "201",
+            {"type": "object", "properties": {"part": part}},
+            object_with_key(part_detail=PART_DETAIL),
         ),
     }
 
@@ -12727,7 +12746,7 @@ def test_nullable_integer_body_field_named_after_collection_takes_its_key(ctx, v
     ]
 
 
-LISTED_BUILDS = {"type": "array", "items": keyed(part=INTEGER)}
+LISTED_BUILDS = {"type": "array", "items": object_with_key(part=INTEGER)}
 LINK_FROM_PARTS = [("#/paths/~1parts/get", {"query.part": "$response.body#/*/pk"})]
 
 
@@ -12741,12 +12760,12 @@ LINK_FROM_PARTS = [("#/paths/~1parts/get", {"query.part": "$response.body#/*/pk"
             INTEGER,
             {
                 "200": {"type": "object", "properties": {"count": INTEGER, "results": LISTED_BUILDS}},
-                "202": keyed(state={"type": "string"}),
+                "202": object_with_key(state={"type": "string"}),
             },
             LINK_FROM_PARTS,
         ),
         ("query", {"type": "string"}, {"200": LISTED_BUILDS}, []),
-        ("query", INTEGER, {"200": {"type": "array", "items": keyed(text={"type": "string"})}}, []),
+        ("query", INTEGER, {"200": {"type": "array", "items": object_with_key(text={"type": "string"})}}, []),
         ("header", INTEGER, {"200": LISTED_BUILDS}, []),
     ],
     ids=[
@@ -12801,7 +12820,7 @@ PAGINATION_NAMES = [
 @pytest.mark.parametrize("name", PAGINATION_NAMES)
 def test_pagination_parameter_is_not_bound_to_a_same_named_collection(ctx, name):
     # The listed items may have a field of that name too (`Comment.page`); the parameter still pages.
-    item = keyed(text={"type": "string"}, **{name: INTEGER})
+    item = object_with_key(text={"type": "string"}, **{name: INTEGER})
     paths = {
         **operation("get", f"/{name}s", "200", {"type": "array", "items": component_ref(naming.to_pascal_case(name))}),
         **operation(

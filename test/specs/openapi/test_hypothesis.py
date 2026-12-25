@@ -1641,9 +1641,9 @@ def test_float_format_snapping_property_named_like_keyword(name):
     # Under `properties` the keys are names, not keywords; a property named like a keyword still needs snapping.
     schema = {"type": "object", "properties": {name: {"type": "number", "format": "float", "exclusiveMinimum": 0}}}
     _hypothesis.snap_float32_bounds(schema)
-    prop = schema["properties"][name]
-    assert "exclusiveMinimum" not in prop, prop
-    assert prop["minimum"] > 0
+    property_schema = schema["properties"][name]
+    assert "exclusiveMinimum" not in property_schema, property_schema
+    assert property_schema["minimum"] > 0
 
 
 def test_float_format_snapping_skips_conditional_but_not_branches():
@@ -2472,7 +2472,7 @@ def test_array_with_allof_of_multiple_contains(ctx, version):
 
 
 def test_string_with_allof_of_formats_and_patterns(ctx):
-    # Every generated value has to satisfy both halves of each conjunction at once.
+    # Every generated value has to satisfy both branches of each `allOf` at once.
     operation = ctx.openapi.load_operation(
         "POST /probe",
         {

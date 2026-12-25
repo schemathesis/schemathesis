@@ -42,29 +42,29 @@ RESTLER_VERSIONS = ("v3", "v3-production", "v6")
 _RESTLER_VERSIONS = pytest.mark.parametrize("version", RESTLER_VERSIONS)
 
 
-def _invalid(name: str, detail: str) -> str:
+def _invalid_value_message(name: str, detail: str) -> str:
     return f"Invalid value specified for `{name}`. {detail}"
 
 
 _RESTLER_MESSAGES = [
     pytest.param("`subject` is required.", (("subject",), ObservationKind.MUST_NOT_BE_BLANK, None), id="required"),
     pytest.param(
-        _invalid("priority", "Expecting integer value"),
+        _invalid_value_message("priority", "Expecting integer value"),
         (("priority",), ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="integer")),
         id="integer-type",
     ),
     pytest.param(
-        _invalid("ratio", "Expecting numeric value"),
+        _invalid_value_message("ratio", "Expecting numeric value"),
         (("ratio",), ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="number")),
         id="numeric-type",
     ),
     pytest.param(
-        _invalid("active", "Expecting boolean value"),
+        _invalid_value_message("active", "Expecting boolean value"),
         (("active",), ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="boolean")),
         id="boolean-type",
     ),
     pytest.param(
-        _invalid("name", "Expecting alpha numeric value"),
+        _invalid_value_message("name", "Expecting alpha numeric value"),
         (("name",), ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="string")),
         id="string-type",
     ),
@@ -74,7 +74,7 @@ _RESTLER_MESSAGES = [
         id="array-type",
     ),
     pytest.param(
-        _invalid("priority", "Minimum required value is 1."),
+        _invalid_value_message("priority", "Minimum required value is 1."),
         (
             ("priority",),
             ObservationKind.NUMERIC_BOUND,
@@ -83,7 +83,7 @@ _RESTLER_MESSAGES = [
         id="minimum",
     ),
     pytest.param(
-        _invalid("ratio", "Maximum allowed value is 0.5."),
+        _invalid_value_message("ratio", "Maximum allowed value is 0.5."),
         (
             ("ratio",),
             ObservationKind.NUMERIC_BOUND,
@@ -92,22 +92,22 @@ _RESTLER_MESSAGES = [
         id="maximum",
     ),
     pytest.param(
-        _invalid("name", "Minimum 3 characters required."),
+        _invalid_value_message("name", "Minimum 3 characters required."),
         (("name",), ObservationKind.SIZE_BOUND, SizeBoundPayload(min=3, max=None)),
         id="min-length",
     ),
     pytest.param(
-        _invalid("code", "Maximum 1 character allowed."),
+        _invalid_value_message("code", "Maximum 1 character allowed."),
         (("code",), ObservationKind.SIZE_BOUND, SizeBoundPayload(min=None, max=1)),
         id="max-length-singular",
     ),
     pytest.param(
-        _invalid("tags", "Minimum 2 items required."),
+        _invalid_value_message("tags", "Minimum 2 items required."),
         (("tags",), ObservationKind.SIZE_BOUND, SizeBoundPayload(min=2, max=None)),
         id="min-items",
     ),
     pytest.param(
-        _invalid("tags", "Maximum 5 items allowed."),
+        _invalid_value_message("tags", "Maximum 5 items allowed."),
         (("tags",), ObservationKind.SIZE_BOUND, SizeBoundPayload(min=None, max=5)),
         id="max-items",
     ),
@@ -117,72 +117,72 @@ _RESTLER_MESSAGES = [
         id="min-count-unquoted-name",
     ),
     pytest.param(
-        _invalid("level", "Expected one of (low,high)."),
+        _invalid_value_message("level", "Expected one of (low,high)."),
         (("level",), ObservationKind.ENUM, EnumPayload(values=("low", "high"))),
         id="choice",
     ),
     pytest.param(
-        _invalid("email", "Expecting email in `name@example.com` format"),
+        _invalid_value_message("email", "Expecting email in `name@example.com` format"),
         (("email",), ObservationKind.FORMAT, FormatPayload(name="email")),
         id="email-format",
     ),
     pytest.param(
-        _invalid("token", "Expecting a Universally Unique IDentifier (UUID) string."),
+        _invalid_value_message("token", "Expecting a Universally Unique IDentifier (UUID) string."),
         (("token",), ObservationKind.FORMAT, FormatPayload(name="uuid")),
         id="uuid-format",
     ),
     pytest.param(
-        _invalid("site", "Expecting url in `http://example.com` format"),
+        _invalid_value_message("site", "Expecting url in `http://example.com` format"),
         (("site",), ObservationKind.FORMAT, FormatPayload(name="uri")),
         id="url-format",
     ),
     pytest.param(
-        _invalid("due", "Expecting date in `YYYY-MM-DD` format, such as `2026-09-16`"),
+        _invalid_value_message("due", "Expecting date in `YYYY-MM-DD` format, such as `2026-09-16`"),
         (("due",), ObservationKind.FORMAT, FormatPayload(name="date")),
         id="date-format",
     ),
     pytest.param(
-        _invalid("alpha", "Expecting only alphabetic characters."),
+        _invalid_value_message("alpha", "Expecting only alphabetic characters."),
         (("alpha",), ObservationKind.PATTERN, PatternPayload(regex="^[a-zA-Z]+$")),
         id="alpha",
     ),
     pytest.param(
-        _invalid("alnum", "Expecting only alpha numeric characters."),
+        _invalid_value_message("alnum", "Expecting only alpha numeric characters."),
         (("alnum",), ObservationKind.PATTERN, PatternPayload(regex="^[a-zA-Z0-9]+$")),
         id="alphanumeric",
     ),
     pytest.param(
-        _invalid("digits", "Expecting only numeric characters."),
+        _invalid_value_message("digits", "Expecting only numeric characters."),
         (("digits",), ObservationKind.PATTERN, PatternPayload(regex="^[0-9]+$")),
         id="numeric-characters",
     ),
     pytest.param(
-        _invalid("printable", "Expecting only printable characters."),
+        _invalid_value_message("printable", "Expecting only printable characters."),
         (("printable",), ObservationKind.PATTERN, PatternPayload(regex="^[ -~]+$")),
         id="printable",
     ),
     pytest.param(
-        _invalid("hex", "Expecting only hexadecimal digits."),
+        _invalid_value_message("hex", "Expecting only hexadecimal digits."),
         (("hex",), ObservationKind.PATTERN, PatternPayload(regex="^[0-9a-fA-F]+$")),
         id="hex",
     ),
     pytest.param(
-        _invalid("color", "Expecting color as hexadecimal digits."),
+        _invalid_value_message("color", "Expecting color as hexadecimal digits."),
         (("color",), ObservationKind.PATTERN, PatternPayload(regex="^#[0-9a-fA-F]{6}$")),
         id="color",
     ),
     pytest.param(
-        _invalid("tel", "Expecting phone number, a numeric value with optional `+` prefix"),
+        _invalid_value_message("tel", "Expecting phone number, a numeric value with optional `+` prefix"),
         (("tel",), ObservationKind.PATTERN, PatternPayload(regex=r"^\+?[0-9]+$")),
         id="tel",
     ),
     pytest.param(
-        _invalid("time", "Expecting time in `HH:MM:SS` format, such as `13:17:07`"),
+        _invalid_value_message("time", "Expecting time in `HH:MM:SS` format, such as `13:17:07`"),
         (("time",), ObservationKind.PATTERN, PatternPayload(regex="^([01]?[0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$")),
         id="time",
     ),
     pytest.param(
-        _invalid("time12", "Expecting time in 12 hour format, such as `08:00AM` and `10:05:11`"),
+        _invalid_value_message("time12", "Expecting time in 12 hour format, such as `08:00AM` and `10:05:11`"),
         (
             ("time12",),
             ObservationKind.PATTERN,
@@ -191,7 +191,9 @@ _RESTLER_MESSAGES = [
         id="time12",
     ),
     pytest.param(
-        _invalid("datetime", "Expecting date and time in `YYYY-MM-DD HH:MM:SS` format, such as `2026-09-16 13:17:07`"),
+        _invalid_value_message(
+            "datetime", "Expecting date and time in `YYYY-MM-DD HH:MM:SS` format, such as `2026-09-16 13:17:07`"
+        ),
         (
             ("datetime",),
             ObservationKind.PATTERN,
@@ -202,22 +204,22 @@ _RESTLER_MESSAGES = [
         id="datetime",
     ),
     pytest.param(
-        _invalid("ip", "Expecting IP address in IPV6 or IPV4 format"),
+        _invalid_value_message("ip", "Expecting IP address in IPV6 or IPV4 format"),
         (("ip",), ObservationKind.FORMAT, FormatPayload(name="ipv4")),
         id="ip",
     ),
     pytest.param(
-        _invalid("timestamp", "Expecting unix timestamp, such as 1789564627"),
+        _invalid_value_message("timestamp", "Expecting unix timestamp, such as 1789564627"),
         (("timestamp",), ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="integer")),
         id="timestamp",
     ),
     pytest.param(
-        _invalid("address[email]", "Expecting email in `name@example.com` format"),
+        _invalid_value_message("address[email]", "Expecting email in `name@example.com` format"),
         (("address", "email"), ObservationKind.FORMAT, FormatPayload(name="email")),
         id="nested-object-field",
     ),
     pytest.param(
-        _invalid("tags[1]", "Expecting alpha numeric value"),
+        _invalid_value_message("tags[1]", "Expecting alpha numeric value"),
         (("tags", 1), ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="string")),
         id="array-element",
     ),

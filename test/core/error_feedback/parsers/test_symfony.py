@@ -505,8 +505,8 @@ def test_symfony_parser_api_platform_multi_field(ctx, case_factory):
 
 
 def test_symfony_parser_get_routes_to_query_location(ctx, case_factory):
-    obs = parse_observations(SymfonyParser(), _SYMFONY_DEFAULT_EMAIL, ctx, case_factory, method="get")
-    assert obs and obs[0].location == ParameterLocation.QUERY
+    observations = parse_observations(SymfonyParser(), _SYMFONY_DEFAULT_EMAIL, ctx, case_factory, method="get")
+    assert observations and observations[0].location == ParameterLocation.QUERY
 
 
 @pytest.mark.parametrize(

@@ -801,7 +801,7 @@ def test_expired_token_is_refreshed(ctx):
 
 
 @pytest.mark.parametrize(
-    ("disabled_op", "expected_rules"),
+    ("disabled_operation", "expected_rules"),
     [
         (
             "PATCH /users/{user_id}",
@@ -823,11 +823,11 @@ def test_expired_token_is_refreshed(ctx):
     ],
     ids=["transition-target", "root"],
 )
-def test_stateful_disabled_for_op_skips_rules(ctx, disabled_op, expected_rules):
+def test_stateful_disabled_for_operation_skips_rules(ctx, disabled_operation, expected_rules):
     api = ctx.openapi.apps.users_crud()
     schema = schemathesis.openapi.from_dict(api.spec)
     schema.config.operations.operations.append(
-        OperationConfig.from_dict({"include-name": disabled_op, "phases": {"stateful": {"enabled": False}}})
+        OperationConfig.from_dict({"include-name": disabled_operation, "phases": {"stateful": {"enabled": False}}})
     )
 
     # Rules never run the disabled operation; transitions out of it stay because their targets are enabled.
@@ -1077,7 +1077,7 @@ def test_path_foreign_key_without_required_flag_demotes_root(ctx):
 
 
 def test_self_referential_fk_creator_remains_root(ctx):
-    person_req = {
+    person_request = {
         "type": "object",
         "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
         "required": ["id", "name"],
@@ -1086,13 +1086,13 @@ def test_self_referential_fk_creator_remains_root(ctx):
         {
             "/person": {
                 "post": {
-                    "requestBody": ctx.openapi.request_body(person_req),
+                    "requestBody": ctx.openapi.request_body(person_request),
                     "responses": {"201": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },
             "/persons": {
                 "post": {
-                    "requestBody": ctx.openapi.request_body({"type": "array", "items": person_req}),
+                    "requestBody": ctx.openapi.request_body({"type": "array", "items": person_request}),
                     "responses": {"201": {"content": {"application/json": {"schema": _ID_OBJECT}}}},
                 }
             },

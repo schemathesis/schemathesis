@@ -1127,7 +1127,7 @@ def test_stateful_reaches_every_list_producer_element(cli, snapshot_cli, ctx, pr
 
 
 @pytest.mark.parametrize(
-    ("sub_cardinality", "sub_resource", "consumer_path", "consumer_op", "ids", "make_post"),
+    ("sub_cardinality", "sub_resource", "consumer_path", "consumer_operation", "ids", "make_post"),
     [
         (
             "many",
@@ -1161,7 +1161,7 @@ def test_pool_captures_subresources_from_every_parent(
     sub_cardinality,
     sub_resource,
     consumer_path,
-    consumer_op,
+    consumer_operation,
     ids,
     make_post,
 ):
@@ -1170,15 +1170,15 @@ def test_pool_captures_subresources_from_every_parent(
     sub_schema_ref = f"#/components/schemas/{sub_resource}"
     if sub_cardinality == "many":
         sub_property = {"type": "array", "items": {"$ref": sub_schema_ref}}
-        sub_props = {"id": {"type": "string"}, "text": {"type": "string"}}
+        sub_properties = {"id": {"type": "string"}, "text": {"type": "string"}}
     else:
         sub_property = {"$ref": sub_schema_ref}
-        sub_props = {"id": {"type": "string"}, "name": {"type": "string"}}
+        sub_properties = {"id": {"type": "string"}, "name": {"type": "string"}}
     sub_field = "comments" if sub_cardinality == "many" else "author"
     sub_param = "commentId" if sub_cardinality == "many" else "authorId"
     components = {
         "schemas": {
-            sub_resource: _object_schema(sub_props, required=list(sub_props)),
+            sub_resource: _object_schema(sub_properties, required=list(sub_properties)),
             "Post": _object_schema({"id": {"type": "string"}, sub_field: sub_property}, required=["id", sub_field]),
         }
     }
@@ -1199,7 +1199,7 @@ def test_pool_captures_subresources_from_every_parent(
             },
             consumer_path: {
                 "get": {
-                    "operationId": consumer_op,
+                    "operationId": consumer_operation,
                     "parameters": [_path_param(sub_param)],
                     "responses": {
                         "200": _json_response({"$ref": sub_schema_ref}),
@@ -1356,9 +1356,9 @@ def test_extra_data_sources_overlays_nested_body_foreign_key(cli, snapshot_cli, 
 
     @app.route("/a/locations", methods=["POST"])
     def create_location():
-        loc_id = locations[location_index[0] % len(locations)]
+        location_id = locations[location_index[0] % len(locations)]
         location_index[0] += 1
-        return jsonify({"id": loc_id}), 201
+        return jsonify({"id": location_id}), 201
 
     @app.route("/b/departments", methods=["POST"])
     def create_department():

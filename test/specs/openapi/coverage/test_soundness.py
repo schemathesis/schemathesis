@@ -33,12 +33,12 @@ REF = {"$ref": f"#/{BUNDLE_STORAGE_KEY}/A"}
 HINTS = st.fixed_dictionaries({}, optional={"example": SCALARS, "default": SCALARS})
 
 
-def _hinted(schema: st.SearchStrategy[dict]) -> st.SearchStrategy[dict]:
+def _with_hints(schema: st.SearchStrategy[dict]) -> st.SearchStrategy[dict]:
     return st.builds(lambda base, hints: {**base, **hints}, schema, HINTS)
 
 
 def _string(draft4: bool) -> st.SearchStrategy[dict]:
-    # Draft 4 has no `uuid`, so the oracle cannot check the format negatives coverage emits for it on purpose.
+    # Draft 4 has no `uuid`, so the validator cannot check the format negatives coverage emits for it on purpose.
     formats = [f for f in FORMATS if not (draft4 and f == "uuid")]
     return st.fixed_dictionaries(
         {"type": st.just("string")},
@@ -69,8 +69,8 @@ def _leaf(draft4: bool) -> st.SearchStrategy[dict]:
     leaves = (
         st.just({"type": "null"})
         | st.just({"type": "boolean"})
-        | _hinted(_string(draft4))
-        | _hinted(_number(draft4))
+        | _with_hints(_string(draft4))
+        | _with_hints(_number(draft4))
         | st.fixed_dictionaries({"type": st.just(["string", "null"])}, optional={"minLength": st.integers(1, 3)})
         | st.just(REF)
     )

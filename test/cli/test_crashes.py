@@ -47,7 +47,7 @@ def schema_url():
 
 
 @st.composite
-def delimited(draw):
+def key_value_text(draw):
     key = draw(st.text(min_size=1, alphabet=st.characters(min_codepoint=1, max_codepoint=127))).strip() or "a"
     value = draw(st.text(min_size=1, alphabet=st.characters(min_codepoint=1, max_codepoint=127))).strip() or "b"
     return f"{key}:{value}"
@@ -82,7 +82,7 @@ FLAGS = st.fixed_dictionaries(
     params=st.fixed_dictionaries(
         {},
         optional={
-            "auth": delimited(),
+            "auth": key_value_text(),
             "generation-mode": st.sampled_from([item.name.lower() for item in GenerationMode] + ["all"]),
             "generation-optimize": st.sampled_from(METRICS.get_all_names()),
             "workers": st.integers(min_value=1, max_value=64),
@@ -99,7 +99,7 @@ FLAGS = st.fixed_dictionaries(
         {},
         optional={
             "checks": st.lists(st.sampled_from(CHECKS.get_all_names() + ["all"]), min_size=1),
-            "header": st.lists(delimited(), min_size=1),
+            "header": st.lists(key_value_text(), min_size=1),
             "include-name": st.lists(st.text(min_size=1)),
             "exclude-name": st.lists(st.text(min_size=1)),
             "include-method": st.lists(st.text(min_size=1)),

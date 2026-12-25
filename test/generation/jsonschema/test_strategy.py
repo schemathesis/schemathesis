@@ -1822,7 +1822,7 @@ def test_canonical_one_of_branches_naming_draft_4_definitions():
     find_first(built, lambda value: value > 10, max_examples=1000)
 
 
-def test_canonical_one_of_beside_a_conjunction_generates_the_values():
+def test_canonical_one_of_beside_all_of_generates_the_values():
     # Drawing from the loose half and hoping the value falls inside a branch never succeeds.
     schema = {
         "type": "object",
