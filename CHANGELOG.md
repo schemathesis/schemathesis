@@ -188,6 +188,7 @@
 - Traceback or misleading output for baseline, WFC auth and `st replay` paths in inaccessible directories.
 - `low_valid_rate` warning advising examples or a dictionary, which have no effect on gRPC requests.
 - Repeated logins and unrecovered `401` responses after an auth token expires during a run.
+- `--warnings=on` and project or operation `warnings` ignored when a broader setting limits or disables warnings.
 - Extra `[auth.dynamic.openapi]` logins when workers start together on free-threaded Python.
 - Unreported failures and test cases in `st run` runs stopped with Ctrl-C.
 - `Failed to load configuration file from None` shown for an unreadable `schemathesis.toml` in the current directory.

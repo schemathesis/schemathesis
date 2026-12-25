@@ -28,12 +28,14 @@ class LowValidRateConfig(DiffBase):
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> LowValidRateConfig:
-        return cls(threshold=data.get("threshold", DEFAULT_LOW_VALID_RATE_THRESHOLD))
+        return cls(threshold=data.get("threshold", DEFAULT_LOW_VALID_RATE_THRESHOLD))._mark_source_keys(data)
 
 
 @dataclass(repr=False, slots=True)
 class WarningsConfig(DiffBase):
     """Configuration for warning display and failure behavior."""
+
+    _key_aliases = {"enabled": "display"}
 
     display: list[SchemathesisWarning]
     """Which warnings to display in output."""
@@ -58,13 +60,15 @@ class WarningsConfig(DiffBase):
     @classmethod
     def from_value(cls, value: bool | list[str] | dict[str, Any] | None) -> WarningsConfig:
         """Parse warnings config from bool, list, dict, or None."""
-        if value is None or value is True:
+        if value is None:
             return cls()
+        elif value is True:
+            return cls()._mark_source_keys(("display",))
         elif value is False:
-            return cls(display=[], fail_on=[])
+            return cls(display=[], fail_on=[])._mark_source_keys(("display",))
         elif isinstance(value, list):
             warnings = [SchemathesisWarning.from_str(resolve(w)) for w in value]
-            return cls(display=warnings, fail_on=[])
+            return cls(display=warnings, fail_on=[])._mark_source_keys(("display",))
         assert isinstance(value, dict)
         enabled = value.get("enabled", True)
         display_list = value.get("display")
@@ -72,7 +76,7 @@ class WarningsConfig(DiffBase):
         low_valid_rate = LowValidRateConfig.from_dict(value.get("low_valid_rate") or {})
 
         if not enabled:
-            return cls(display=[], fail_on=[], low_valid_rate=low_valid_rate)
+            return cls(display=[], fail_on=[], low_valid_rate=low_valid_rate)._mark_source_keys(value)
         if display_list is not None:
             display = [SchemathesisWarning.from_str(resolve(w)) for w in display_list]
         else:
@@ -87,7 +91,27 @@ class WarningsConfig(DiffBase):
             # A kind that fails the run is shown, so it never fails it unseen.
             display.extend(warning for warning in fail_on_list if warning not in display)
 
-        return cls(display=display, fail_on=fail_on_list, low_valid_rate=low_valid_rate)
+        return cls(display=display, fail_on=fail_on_list, low_valid_rate=low_valid_rate)._mark_source_keys(value)
+
+    @classmethod
+    def from_hierarchy(cls, configs: list[WarningsConfig]) -> WarningsConfig:  # type: ignore[override]  # reads `fail_on`
+        # Bare `super()` breaks under `@dataclass(slots=True)` on Python < 3.13.
+        output: WarningsConfig = DiffBase.from_hierarchy.__func__(cls, configs)  # type: ignore[attr-defined]
+        # Kinds that fail the run are shown, unless a higher-priority level disables warnings or lists other ones.
+        for config in configs:
+            chooses_display = config._decides("display", DEFAULT_DISPLAYED_WARNINGS)
+            if config._decides("fail_on", []):
+                if config.fail_on and not output.display:
+                    output.display = config.display
+                elif config.fail_on == config.display and not chooses_display:
+                    # `fail-on = true` covers every displayed warning
+                    output.fail_on = output.display
+                else:
+                    output.display = [*output.display, *(kind for kind in config.fail_on if kind not in output.display)]
+                break
+            if chooses_display and config.display != DEFAULT_DISPLAYED_WARNINGS:
+                break
+        return output
 
     def should_display(self, warning: SchemathesisWarning) -> bool:
         return warning in self.display

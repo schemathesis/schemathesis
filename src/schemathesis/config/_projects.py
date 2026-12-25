@@ -484,9 +484,14 @@ class ProjectConfig(DiffBase):
     def warnings_for(self, *, operation: APIOperation | None = None) -> WarningsConfig:
         # Some non-fatal schema parsing errors have no operation
         config = self._operation_config(operation)
-        if config is not None and config.warnings is not None and not self._from_command_line("warnings"):
-            return config.warnings
-        return self.warnings
+        if config is None or config.warnings is None:
+            return self.warnings
+        warnings = WarningsConfig.from_value(True) if config.warnings is True else config.warnings
+        if self._override is not None and self._from_command_line("warnings"):
+            return WarningsConfig.from_hierarchy([self._override.warnings, warnings, self.warnings])
+        if config.warnings is True:
+            return WarningsConfig.from_hierarchy([warnings, self.warnings])
+        return warnings
 
     def phases_for(self, *, operation: APIOperation | None) -> PhasesConfig:
         configs = []

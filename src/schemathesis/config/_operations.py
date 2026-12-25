@@ -265,7 +265,7 @@ class OperationConfig(DiffBase):
     request_cert: str | None
     request_cert_key: str | None
     parameters: dict[str, Any]
-    warnings: WarningsConfig | None
+    warnings: WarningsConfig | Literal[True] | None
     auth: AuthConfig
     servers: ServersConfig
     checks: ChecksConfig
@@ -313,7 +313,7 @@ class OperationConfig(DiffBase):
         request_cert: str | None = None,
         request_cert_key: str | None = None,
         parameters: dict[str, Any] | None = None,
-        warnings: WarningsConfig | None = None,
+        warnings: WarningsConfig | Literal[True] | None = None,
         auth: AuthConfig | None = None,
         servers: ServersConfig | None = None,
         checks: ChecksConfig | None = None,
@@ -376,9 +376,10 @@ class OperationConfig(DiffBase):
             raise ConfigError("Operation filters defined, but no settings are being overridden")
 
         warnings_value = data.get("warnings")
-        # `True` or `None` inherits the project-level warnings; only `False` or a list/dict builds a config
+        # `True` only turns warnings on, the other options come from the project.
+        warnings: WarningsConfig | Literal[True] | None
         if warnings_value is True or warnings_value is None:
-            warnings = None
+            warnings = warnings_value
         else:
             warnings = WarningsConfig.from_value(warnings_value)
 

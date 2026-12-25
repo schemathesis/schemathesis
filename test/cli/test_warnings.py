@@ -51,6 +51,24 @@ def test_final_line_does_not_count_warnings_that_do_not_fail_the_run(ctx, cli):
     assert result.stdout.strip().splitlines()[-1].strip("= ").rsplit(" in ", 1)[0] == "Warnings fail the run"
 
 
+def test_project_fail_on_applies_when_warnings_are_disabled_globally(ctx, cli, snapshot_cli):
+    api = ctx.openapi.apps.basic()
+
+    assert (
+        cli.run(
+            api.schema_url,
+            "--checks=not_a_server_error",
+            "--phases=fuzzing",
+            "--max-examples=1",
+            config={
+                "warnings": False,
+                "project": [{"title": api.spec["info"]["title"], "warnings": {"fail-on": ["missing_auth"]}}],
+            },
+        )
+        == snapshot_cli
+    )
+
+
 @pytest.mark.parametrize("fail_on", [["timeout_units"], True], ids=["specific", "all"])
 def test_timeout_units_warning_with_fail_on(ctx, cli, fail_on):
     api = ctx.openapi.apps.success()
