@@ -705,8 +705,9 @@ def test_negative_test_cases_are_skipped():
         generate_many(strategy, 1)
 
 
-def test_message_that_contains_itself():
-    operation = load_operation(request_with(sequence('<xs:element ref="tns:Request"/>')))
+@pytest.mark.parametrize("headers", [(), ('element="tns:Session"',)], ids=["body", "body-and-header"])
+def test_message_that_contains_itself(headers):
+    operation = load_with_headers(request_with(sequence('<xs:element ref="tns:Request"/>')) + SESSION, *headers)
     with pytest.raises(Unsatisfiable, match="No value satisfies the schema of its request message"):
         generate_many(operation.as_strategy(), 1)
 
@@ -897,6 +898,196 @@ def test_optional_parts_that_are_never_generated_are_reported():
     assert {tuple(sorted(case.body)) for case in generate_many(schema["Probe"]["Call"].as_strategy(), 10)} == {
         ("c", "item")
     }
+
+
+SESSION = f'<xs:element name="Session"><xs:complexType>{sequence(NUMBER)}</xs:complexType></xs:element>'
+LIMIT = '<xs:element name="Limit" type="xs:int"/>'
+INPUT_BODY = '<wsdl:input><soap:body use="literal"/>'
+
+
+def wsdl_with_headers(types, *parts, version="1.1", header='<soap:header message="tns:{message}" part="{part}"/>'):
+    message = "".join(f'<wsdl:part name="part{index}" {part}/>' for index, part in enumerate(parts))
+    headers = "".join(header.format(message="Headers", part=f"part{index}") for index in range(len(parts)))
+    document = wsdl_with(types, version)
+    for old, new in (
+        ('<wsdl:message name="In">', f'<wsdl:message name="Headers">{message}</wsdl:message><wsdl:message name="In">'),
+        (INPUT_BODY, INPUT_BODY.replace("<soap:body", f"{headers}<soap:body")),
+    ):
+        assert old in document
+        document = document.replace(old, new)
+    return document
+
+
+def load_with_headers(types, *parts, **kwargs):
+    return schemathesis.soap.from_file(wsdl_with_headers(types, *parts, **kwargs))["Probe"]["Call"]
+
+
+def sent_headers(case, version="1.1"):
+    envelope = ElementTree.fromstring(case.as_transport_kwargs()["data"])
+    assert [child.tag for child in envelope][-1] == f"{{{ENVELOPES[version]}}}Body"
+    return [child for header in envelope[:-1] for child in header]
+
+
+@pytest.mark.parametrize("version", ["1.1", "1.2"])
+def test_generated_headers_are_valid_for_the_schema(version):
+    types = request_with(sequence(NUMBER)) + SESSION + LIMIT
+    operation = load_with_headers(types, 'element="tns:Session"', 'element="tns:Limit"', version=version)
+    elements = operation.definition.raw.input.parts[0].element.maps.elements
+    seen = set()
+    for case in generate_many(operation.as_strategy(), 30):
+        headers = sent_headers(case, version)
+        assert [error for header in headers for error in elements[header.tag].iter_errors(header)] == []
+        assert {f"{{urn:probe}}{name}" for name in case.body.get("$header", {})} == {header.tag for header in headers}
+        seen.add(tuple(header.tag.removeprefix("{urn:probe}") for header in headers))
+    assert seen == {(), ("Session",), ("Limit",), ("Session", "Limit")}
+
+
+@pytest.mark.parametrize(
+    ("request_type", "body", "is_expected"),
+    [
+        (request_with(sequence(NUMBER)), {"x": 5}, lambda payload: payload[0].text == "5"),
+        ('<xs:element name="Request" type="xs:int"/>', {"$value": 5}, lambda payload: payload.text == "5"),
+        (
+            '<xs:element name="Request" nillable="true"><xs:complexType/></xs:element>',
+            {"$value": None},
+            lambda payload: payload.get(XSI_NIL) == "true",
+        ),
+        (
+            simple_content("Amount", "extension", "xs:int") + '<xs:element name="Request" type="tns:Amount"/>',
+            {"$value": 5},
+            lambda payload: payload.text == "5",
+        ),
+    ],
+    ids=["object", "simple-type", "nil", "simple-content"],
+)
+def test_headers_are_sent_with_any_kind_of_body(request_type, body, is_expected):
+    operation = load_with_headers(request_type + SESSION, 'element="tns:Session"')
+    case = operation.Case(body={"$header": {"Session": {"x": 7}}, **body})
+    ((number,),) = sent_headers(case)
+    assert number.text == "7"
+    assert is_expected(ElementTree.fromstring(case.as_transport_kwargs()["data"])[1][0])
+    # The same body after a hook removes the headers.
+    del case.body["$header"]
+    assert sent_headers(case) == []
+    assert is_expected(sent_payload(case))
+    cases = generate_many(operation.as_strategy(), 30)
+    assert {len(sent_headers(case)) for case in cases} == {0, 1}
+
+
+def test_header_of_an_operation_with_an_empty_body():
+    document = wsdl_with_headers(SESSION, 'element="tns:Session"')
+    document = document.replace('<wsdl:part name="parameters" element="tns:Request"/>', "")
+    operation = schemathesis.soap.from_file(document)["Probe"]["Call"]
+    assert {len(sent_headers(case)) for case in generate_many(operation.as_strategy(), 30)} == {0, 1}
+
+
+def test_header_from_the_message_of_the_body():
+    # The body has only the other part.
+    document = wsdl_with(request_with(sequence(NUMBER)) + SESSION)
+    document = document.replace(
+        'element="tns:Request"/>', 'element="tns:Request"/><wsdl:part name="session" element="tns:Session"/>'
+    ).replace(INPUT_BODY, INPUT_BODY + '<soap:header message="tns:In" part="session"/>')
+    operation = schemathesis.soap.from_file(document)["Probe"]["Call"]
+    assert (
+        operation.Case(body={"$header": {"Session": {"x": 7}}, "x": 5}).as_transport_kwargs()["data"].count(b"<x>") == 2
+    )
+    assert {len(sent_headers(case)) for case in generate_many(operation.as_strategy(), 30)} == {0, 1}
+
+
+def test_header_of_a_binding_in_its_own_document(tmp_path):
+    document = wsdl_with_headers(request_with(sequence(NUMBER)) + SESSION, 'element="tns:Session"')
+    start, end = document.index("<wsdl:binding"), document.index("</wsdl:definitions>")
+    root = document[: document.index("<wsdl:types>")]
+    # Prefixes mean something only in the document that declares them.
+    binding = document[start:end].replace("tns:", "p:")
+    (tmp_path / "types.wsdl").write_text(document[:start] + document[end:])
+    (tmp_path / "service.wsdl").write_text(
+        root.replace("xmlns:tns=", "xmlns:p=")
+        + f'<wsdl:import namespace="urn:probe" location="types.wsdl"/>{binding}</wsdl:definitions>'
+    )
+    operation = schemathesis.soap.from_path(tmp_path / "service.wsdl")["Probe"]["Call"]
+    assert {len(sent_headers(case)) for case in generate_many(operation.as_strategy(), 30)} == {0, 1}
+
+
+def test_headers_with_the_same_name():
+    document = wsdl_with_headers(
+        request_with(sequence(NUMBER)) + SESSION,
+        'element="tns:Session"',
+        'element="tns:Session"',
+        'element="o:Session"',
+    ).replace(
+        "<wsdl:types>",
+        '<wsdl:types><xs:schema targetNamespace="urn:other"><xs:element name="Session" type="xs:int"/></xs:schema>',
+    )
+    document = document.replace("<wsdl:definitions ", '<wsdl:definitions xmlns:o="urn:other" ')
+    operation = schemathesis.soap.from_file(document)["Probe"]["Call"]
+    headers = {tuple(sorted(case.body.get("$header", {}))) for case in generate_many(operation.as_strategy(), 30)}
+    assert headers == {(), ("Session",), ("Session#2",), ("Session", "Session#2")}
+    case = operation.Case(body={"$header": {"Session#2": 1, "Session": {"x": 2}}, "x": 3})
+    assert [header.tag for header in sent_headers(case)] == ["{urn:probe}Session", "{urn:other}Session"]
+
+
+def test_credentials_for_a_declared_header():
+    operation = load_with_headers(request_with(sequence(NUMBER)) + SESSION, 'element="tns:Session"')
+
+    @operation.schema.auth()
+    class Session:
+        def get(self, case, context):
+            return 42
+
+        def set(self, case, data, context):
+            case.body["$header"] = {"Session": {"x": data}}
+
+    for case in generate_many(operation.as_strategy(), 5):
+        ((number,),) = sent_headers(case)
+        assert number.text == "42"
+
+
+def test_undeclared_header_is_an_error():
+    case = load_with_headers(request_with(sequence(NUMBER)) + SESSION, 'element="tns:Session"').Case(
+        body={"$header": {"Token": 1}, "x": 5}
+    )
+    with pytest.raises(SerializationError) as exc:
+        case.as_transport_kwargs()
+    assert str(exc.value) == (
+        "Cannot write the request body of `Probe.Call`: `Token` is not a member of `$header`, which has ['Session']"
+    )
+
+
+@pytest.mark.parametrize(
+    ("part", "header", "name", "reason"),
+    [
+        ('element="tns:Target"', {}, "Target", "abstract type"),
+        ('type="xs:int"', {}, "part0", "header declared with `type`"),
+        ('element="tns:Absent"', {}, "part0", "header with an undeclared element"),
+        (
+            'element="tns:Session"',
+            {"header": '<soap:header message="tns:{message}" part="{part}" use="encoded"/>'},
+            "Session",
+            '`use="encoded"`',
+        ),
+        (
+            'element="tns:Session"',
+            {"header": '<soap:header message="tns:{message}" part="absent"/>'},
+            "absent",
+            "header with an undeclared part",
+        ),
+        (
+            'element="tns:Session"',
+            {"header": '<soap:header message="tns:Absent" part="{part}"/>'},
+            "part0",
+            "header with an undeclared part",
+        ),
+    ],
+    ids=["type", "part-type", "element", "encoded", "part", "message"],
+)
+def test_unsupported_headers_are_left_out_and_reported(part, header, name, reason):
+    types = request_with(sequence(NUMBER), ABSTRACT) + SESSION + '<xs:element name="Target" type="tns:Shape"/>'
+    operation = load_with_headers(types, part, **header)
+    assert [warning.message for warning in operation.schema.iter_schema_warnings()] == [
+        f"`$header.{name}` - {reason} is not supported"
+    ]
+    assert {tuple(case.body) for case in generate_many(operation.as_strategy(), 10)} == {("x",)}
 
 
 def test_shrinks_to_minimal_request():

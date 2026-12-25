@@ -1,4 +1,4 @@
-"""Elements a complex type contains, as members of one JSON object."""
+"""Elements that complex types and SOAP headers contain, as members of JSON objects."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import TypeAlias
 from xmlschema.validators import XsdAnyElement, XsdElement, XsdGroup
 
 from schemathesis.core.jsonschema.types import JsonValue
+from schemathesis.specs.soap.wsdl import Header
 
 # Property of a message schema with the members of a nested group. Names of XML elements never start with `$`.
 GROUP_KEY = "$group"
@@ -42,6 +43,16 @@ class Group:
 Particle: TypeAlias = Member | XsdAnyElement | Group
 
 
+def read_headers(headers: list[Header]) -> list[Particle]:
+    """Members for the SOAP headers a request can have. Each can be left out: a WSDL does not tell which are needed."""
+    used: Counter[str] = Counter()
+    return [
+        Member(key=_key(header.element, used), element=header.element, min_occurs=0, max_occurs=1)
+        for header in headers
+        if header.element is not None and header.unsupported is None
+    ]
+
+
 def read_content(content: XsdGroup) -> list[Particle]:
     return _read(content, Counter(), in_choice=False)
 
@@ -71,6 +82,12 @@ def merge_groups(value: JsonValue) -> JsonValue:
     return merged
 
 
+def _key(element: XsdElement, used: Counter[str]) -> str:
+    name = element.local_name or ""
+    used[name] += 1
+    return name if used[name] == 1 else f"{name}#{used[name]}"
+
+
 def _read(group: XsdGroup, used: Counter[str], *, in_choice: bool) -> list[Particle]:
     if group.max_occurs == 0:
         return []
@@ -90,11 +107,8 @@ def _read(group: XsdGroup, used: Counter[str], *, in_choice: bool) -> list[Parti
         elif isinstance(particle, XsdAnyElement):
             particles.append(particle)
         else:
-            name = particle.local_name or ""
-            used[name] += 1
-            key = name if used[name] == 1 else f"{name}#{used[name]}"
             low, high = (max(group.min_occurs, 1), group.max_occurs) if has_lists else particle.occurs
-            particles.append(Member(key=key, element=particle, min_occurs=low, max_occurs=high))
+            particles.append(Member(key=_key(particle, used), element=particle, min_occurs=low, max_occurs=high))
     if not is_choice and not in_choice and (group.min_occurs == 1 or not particles):
         return particles
     return [

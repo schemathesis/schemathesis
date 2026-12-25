@@ -16,7 +16,7 @@ from xmlschema.validators import (
     XsdSimpleType,
 )
 
-from schemathesis.specs.soap.content import GROUP_KEY, Group, Member, members_of, read_content
+from schemathesis.specs.soap.content import GROUP_KEY, Group, Member, members_of, read_content, read_headers
 from schemathesis.specs.soap.simple_types import simple_type
 from schemathesis.specs.soap.wsdl import XSD, UnsupportedMessage, request_message
 
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
     from schemathesis.core.jsonschema.types import JsonSchemaObject
     from schemathesis.specs.soap.content import Particle
-    from schemathesis.specs.soap.wsdl import Operation
+    from schemathesis.specs.soap.wsdl import Message, Operation
 
 ANY_TYPE = f"{XSD}anyType"
 DEFINITIONS = "#/$defs/"
@@ -35,20 +35,26 @@ DEFINITIONS = "#/$defs/"
 ATTRIBUTE_PREFIX = "@"
 # Property with the text of an element that also has attributes.
 TEXT_KEY = "$value"
+# Property of a request body with the SOAP headers. Bodies that are not objects go next to it as the text content.
+HEADERS_KEY = "$header"
 
 
 @dataclass(slots=True)
 class RequestSchema:
-    # Values the operation accepts as its request body; `None` for an empty SOAP body.
+    # Values of the message in the SOAP body; `None` if the body is empty.
     schema: JsonSchemaObject | None
-    # Why optional parts of the message are never generated, by `Type.member`.
+    # Values of its SOAP headers; `None` if it has none.
+    headers: JsonSchemaObject | None
+    # Why optional parts of the request are never generated, by `Type.member` or `$header.name`.
     omitted: dict[str, str]
 
 
 def request_schema(operation: Operation) -> RequestSchema:
-    """Schema of the request body values of an operation; raises `UnsupportedMessage`."""
+    """Schemas of the message and SOAP header values of an operation; raises `UnsupportedMessage`."""
     message = request_message(operation)
     converter = Converter()
+    headers, omitted = _headers(message, converter)
+    schema: JsonSchemaObject | None
     if operation.style == "rpc":
         properties = {}
         for part in message.parts:
@@ -57,19 +63,35 @@ def request_schema(operation: Operation) -> RequestSchema:
             properties[part.name] = converter.convert(partial(converter.of_type, part.type))
         schema = _object(properties, list(properties))
     else:
-        if not message.parts:
-            return RequestSchema(schema=None, omitted={})
         if len(message.parts) > 1:
             raise UnsupportedMessage("document-style message with several body parts")
-        if message.parts[0].element is None:
+        if not message.parts:
+            schema = None
+        elif message.parts[0].element is None:
             raise UnsupportedMessage("document-style message part declared with `type`")
-        schema = converter.convert(partial(converter.element, message.parts[0].element))
+        else:
+            schema = converter.convert(partial(converter.element, message.parts[0].element))
+    return RequestSchema(
+        schema=_with_definitions(schema, converter, omitted) if schema is not None else None,
+        headers=_with_definitions(headers, converter, omitted) if headers["properties"] else None,
+        omitted=dict(sorted(omitted.items())),
+    )
+
+
+def _headers(message: Message, converter: Converter) -> tuple[JsonSchemaObject, dict[str, str]]:
+    """Schema of the SOAP headers of a message, and why some of them are left out."""
+    omitted = {header.name: header.unsupported for header in message.headers if header.unsupported is not None}
+    schema = converter.convert(partial(converter.particles, read_headers(message.headers), omitted))
+    return schema, {f"{HEADERS_KEY}.{name}": reason for name, reason in omitted.items()}
+
+
+def _with_definitions(schema: JsonSchemaObject, converter: Converter, omitted: dict[str, str]) -> JsonSchemaObject:
+    """Schema with the definitions it uses; records what they leave out."""
     # Types that only unsupported parts of the message refer to are not needed.
-    referenced = _referenced_names(schema, converter.definitions)
-    omitted = {f"{name}.{member}": reason for name in referenced for member, reason in converter.omitted[name].items()}
-    if referenced:
-        schema = {**schema, "$defs": {name: converter.definitions[name] for name in sorted(referenced)}}
-    return RequestSchema(schema=schema, omitted=dict(sorted(omitted.items())))
+    referenced = sorted(_referenced_names(schema, converter.definitions))
+    for name in referenced:
+        omitted.update({f"{name}.{member}": reason for member, reason in converter.omitted[name].items()})
+    return {**schema, "$defs": {name: converter.definitions[name] for name in referenced}} if referenced else schema
 
 
 def _object(properties: dict[str, JsonSchemaObject], required: list[str]) -> JsonSchemaObject:
@@ -207,11 +229,11 @@ class Converter:
                     required.append(key)
         content = type_.content
         if isinstance(content, XsdGroup):
-            particles = self._particles(read_content(content), omitted)
+            particles = self.particles(read_content(content), omitted)
             return _object({**properties, **particles["properties"]}, [*required, *particles["required"]])
         return _object({**properties, TEXT_KEY: simple_type(content)}, [*required, TEXT_KEY])
 
-    def _particles(self, particles: list[Particle], omitted: dict[str, str]) -> JsonSchemaObject:
+    def particles(self, particles: list[Particle], omitted: dict[str, str]) -> JsonSchemaObject:
         """Object with the elements and groups that come together; records why optional ones are left out."""
         properties: dict[str, JsonSchemaObject] = {}
         required: list[str] = []
@@ -237,14 +259,14 @@ class Converter:
             raise UnsupportedMessage(f"`xs:{particle.model}` group that occurs at least {particle.min_occurs} times")
         if particle.model == "choice":
             return self._choice(particle, omitted)
-        return self._particles(particle.particles, omitted)
+        return self.particles(particle.particles, omitted)
 
     def _choice(self, group: Group, omitted: dict[str, str]) -> JsonSchemaObject:
         reason = UnsupportedMessage("`xs:choice` without elements")
         branches = []
         for particle in group.particles:
             try:
-                branches.append(self._particles([particle], omitted))
+                branches.append(self.particles([particle], omitted))
             except UnsupportedMessage as exc:
                 reason = exc
                 _omit(particle, exc, omitted)

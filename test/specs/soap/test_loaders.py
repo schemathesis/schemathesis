@@ -774,17 +774,12 @@ def multipart(*parts):
         (REQUEST_BODY, REQUEST_BODY.replace("literal", "encoded"), '`use="encoded"` messages'),
         (
             REQUEST_BODY,
-            '<soap:header message="tns:AddIn" part="scale" use="literal"/>' + REQUEST_BODY,
-            "request with SOAP header parts",
-        ),
-        (
-            REQUEST_BODY,
             multipart('<soap:body parts="pair" use="literal"/>', '<mime:content part="scale" type="image/png"/>'),
             "request with attachments",
         ),
         (REQUEST_BODY, multipart('<soap:body use="encoded"/>'), '`use="encoded"` messages'),
     ],
-    ids=["output-only", "overloaded", "encoded", "header", "attachment", "encoded-multipart"],
+    ids=["output-only", "overloaded", "encoded", "attachment", "encoded-multipart"],
 )
 def test_unsupported_request_is_an_operation_error(old, new, reason):
     document = orders.calculator_wsdl(ADDRESS)

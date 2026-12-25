@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 
 from xmlschema.validators import XsdAtomic, XsdAttribute, XsdComplexType, XsdGroup, XsdSimpleType
 
-from schemathesis.specs.soap.content import Member, members_of, read_content
-from schemathesis.specs.soap.converter import ANY_TYPE, ATTRIBUTE_PREFIX, TEXT_KEY
+from schemathesis.specs.soap.content import Member, members_of, read_content, read_headers
+from schemathesis.specs.soap.converter import ANY_TYPE, ATTRIBUTE_PREFIX, HEADERS_KEY, TEXT_KEY
 from schemathesis.specs.soap.simple_types import item_type
 from schemathesis.specs.soap.wsdl import local_name, namespace_of
 from schemathesis.transport.serialization import XML_SCHEMA_INSTANCE_NAMESPACE, escape_xml, escape_xml_attribute
@@ -19,7 +19,8 @@ if TYPE_CHECKING:
 
     from xmlschema.validators import XsdElement, XsdType
 
-    from schemathesis.specs.soap.wsdl import Operation
+    from schemathesis.core.jsonschema.types import JsonValue
+    from schemathesis.specs.soap.wsdl import Message, Operation
 
 ENVELOPE_NAMESPACES = {
     "1.1": "http://schemas.xmlsoap.org/soap/envelope/",
@@ -36,6 +37,7 @@ def write_envelope(operation: Operation, body: object) -> bytes:
     """Envelope for a request of `operation` with `body` as the value of its message."""
     message = operation.input
     assert message is not None
+    headers, body = _split_headers(body, message)
     if operation.style == "rpc":
         types = {part.name: part.type for part in message.parts if part.type is not None}
         values = _members_of(body, types, operation.name)
@@ -50,8 +52,34 @@ def write_envelope(operation: Operation, body: object) -> bytes:
     namespace = ENVELOPE_NAMESPACES[operation.soap_version]
     return (
         f'<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="{namespace}">'
-        f"<soap:Body>{payload}</soap:Body></soap:Envelope>"
+        f"{_headers(headers, message)}<soap:Body>{payload}</soap:Body></soap:Envelope>"
     ).encode()
+
+
+def add_headers(body: JsonValue, headers: JsonValue) -> JsonValue:
+    """Request body with the values of its SOAP headers."""
+    if not headers:
+        return body
+    return {HEADERS_KEY: headers, **(body if isinstance(body, dict) else {TEXT_KEY: body})}
+
+
+def _split_headers(body: object, message: Message) -> tuple[object, object]:
+    """Values of the SOAP headers and of the message in a request body."""
+    if not isinstance(body, Mapping):
+        return {}, body
+    rest = {key: value for key, value in body.items() if key != HEADERS_KEY}
+    if rest.keys() == {TEXT_KEY}:
+        value = rest[TEXT_KEY]
+        if value is None or any(part.element is not None and part.element.type.is_simple() for part in message.parts):
+            return body.get(HEADERS_KEY, {}), value
+    return body.get(HEADERS_KEY, {}), rest
+
+
+def _headers(value: object, message: Message) -> str:
+    members = {member.key: member for member in members_of(read_headers(message.headers))}
+    values = _members_of(value, members, HEADERS_KEY)
+    content = "".join(_member(member, values[key], "") for key, member in members.items() if key in values)
+    return f"<soap:Header>{content}</soap:Header>" if content else ""
 
 
 def _members_of(value: object, known: Collection[str], name: str) -> Mapping[str, object]:

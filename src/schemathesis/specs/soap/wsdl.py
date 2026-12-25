@@ -81,12 +81,21 @@ class Part:
 
 
 @dataclass(slots=True)
+class Header:
+    # Local name of its element, or the name of its part when there is no element.
+    name: str
+    element: XsdElement | None
+    # Why requests cannot have it.
+    unsupported: str | None = None
+
+
+@dataclass(slots=True)
 class Message:
     parts: list[Part]
     use: str
     # Namespace of the wrapper element in rpc style.
     namespace: str
-    has_headers: bool
+    headers: list[Header]
     has_attachments: bool
 
 
@@ -267,6 +276,8 @@ class _Binding:
 
     name: str
     node: Element
+    # The document that declares it.
+    document: xmlschema.XMLResource
     # Namespace of its SOAP elements, in braces.
     soap: str
     style: str
@@ -398,21 +409,50 @@ class _Reader:
         """Message of a port type's input or output, as the same element of the binding writes it."""
         if declared is None:
             return None
-        parts = self._parts(self._qname(binding.port_document, declared, "message"))
+        message = self._qname(binding.port_document, declared, "message")
+        parts = self._parts(message)
+        nodes = list(bound.iter(f"{binding.soap}header")) if bound is not None else []
         # A message with attachments nests its SOAP elements in the parts of a multipart one.
         body = next(bound.iter(f"{binding.soap}body"), None) if bound is not None else None
         selected = body.get("parts") if body is not None else None
         if selected is not None:
             names = selected.split()
             parts = [part for part in parts if part.name in names]
+        else:
+            in_headers = {
+                node.get("part") for node in nodes if self._qname(binding.document, node, "message") == message
+            }
+            parts = [part for part in parts if part.name not in in_headers]
         return Message(
             parts=parts,
             use=body.get("use", "literal") if body is not None else "literal",
             namespace=body.get("namespace", "") if body is not None else "",
-            has_headers=bound is not None and next(bound.iter(f"{binding.soap}header"), None) is not None,
+            headers=self._headers(binding, nodes),
             has_attachments=bound is not None
             and any(part.find(f"{binding.soap}body") is None for part in bound.iter(f"{MIME}part")),
         )
+
+    def _headers(self, binding: _Binding, nodes: list[Element]) -> list[Header]:
+        headers: dict[str, Header] = {}
+        for node in nodes:
+            name = node.get("part", "")
+            parts = self._parts(self._qname(binding.document, node, "message"))
+            part = next((part for part in parts if part.name == name), None)
+            if part is None:
+                header = Header(name=name, element=None, unsupported="header with an undeclared part")
+            elif part.element is None:
+                reason = "header declared with `type`" if part.type is not None else "header with an undeclared element"
+                header = Header(name=name, element=None, unsupported=reason)
+            else:
+                use = node.get("use", "literal")
+                header = Header(
+                    name=part.element.local_name or "",
+                    element=part.element,
+                    unsupported=None if use == "literal" else f'`use="{use}"`',
+                )
+            # Some documents declare the same header twice.
+            headers.setdefault(part.element.name if part is not None and part.element is not None else name, header)
+        return list(headers.values())
 
     def definitions(self) -> Definitions:
         root = self.documents[0].root
@@ -449,6 +489,7 @@ class _Reader:
                     yield _Binding(
                         name=name,
                         node=node,
+                        document=document,
                         soap=soap,
                         style=protocol.get("style") or "document",
                         port_type_name=port_type_name,
@@ -519,7 +560,7 @@ def _undeclared_message(binding: _Binding) -> Message:
     reason = "is not declared" if binding.port_type is None else "does not declare it"
     missing = f"port type `{local_name(binding.port_type_name)}` {reason}"
     part = Part(name="", element=None, type=None, missing=missing)
-    return Message(parts=[part], use="literal", namespace="", has_headers=False, has_attachments=False)
+    return Message(parts=[part], use="literal", namespace="", headers=[], has_attachments=False)
 
 
 def request_message(operation: Operation) -> Message:
@@ -531,8 +572,6 @@ def request_message(operation: Operation) -> Message:
         raise UnsupportedMessage("operation without an input message")
     if message.use != "literal":
         raise UnsupportedMessage(f'`use="{message.use}"` messages')
-    if message.has_headers:
-        raise UnsupportedMessage("request with SOAP header parts")
     if message.has_attachments:
         raise UnsupportedMessage("request with attachments")
     for part in message.parts:
