@@ -1420,6 +1420,31 @@ def test_form_data_passed_to_call_replaces_the_body(ctx, transport, media_type, 
 
 
 @pytest.mark.parametrize("transport", ["wsgi", "http"])
+@pytest.mark.parametrize(
+    ("media_type", "expected"),
+    [
+        ("application/x-www-form-urlencoded", "application/json"),
+        ("multipart/form-data", "application/json"),
+        ("text/plain", "application/json"),
+        ("application/vnd.api+json", "application/vnd.api+json"),
+        ("application/yaml", "application/yaml"),
+        ("application/x-ndjson", "application/x-ndjson"),
+    ],
+    ids=["urlencoded", "multipart", "text", "vendor-json", "yaml", "json-lines"],
+)
+def test_json_passed_to_call_replaces_the_body(ctx, transport, media_type, expected):
+    app = _multipart_upload_app(ctx, {"note": {"type": "string"}}, media_type)
+    case = _load_schema(ctx, app, transport)["/upload"]["POST"].Case(body={"note": "generated"}, media_type=media_type)
+    response = case.call(json={"note": "passed"})
+    received = response.json()
+    assert (received["content_type"], received["raw"]) == (expected, '{"note": "passed"}')
+    assert (response.request.headers["Content-Type"], response.request.body.decode()) == (
+        received["content_type"],
+        received["raw"],
+    )
+
+
+@pytest.mark.parametrize("transport", ["wsgi", "http"])
 def test_empty_files_passed_to_call_drop_the_body(ctx, transport):
     app = _multipart_upload_app(ctx, {"note": {"type": "string"}}, "multipart/form-data")
     case = _load_schema(ctx, app, transport)["/upload"]["POST"].Case(
@@ -1430,7 +1455,11 @@ def test_empty_files_passed_to_call_drop_the_body(ctx, transport):
 
 
 @pytest.mark.parametrize("transport", ["wsgi", "http"])
-@pytest.mark.parametrize("arguments", [{"files": {"a": b"1"}}, {"data": {"note": "a"}}], ids=["files", "data"])
+@pytest.mark.parametrize(
+    "arguments",
+    [{"files": {"a": b"1"}}, {"data": {"note": "a"}}, {"json": {"note": "a"}}],
+    ids=["files", "data", "json"],
+)
 def test_body_passed_to_call_keeps_explicit_content_type(ctx, transport, arguments):
     app = _multipart_upload_app(ctx, {"note": {"type": "string"}}, "multipart/form-data")
     case = _load_schema(ctx, app, transport)["/upload"]["POST"].Case()

@@ -56,6 +56,7 @@
 - Runtime error on `files` passed to `case.call` for WSGI apps.
 - Booleans sent as `True` and missing `null` values in undeclared `application/x-www-form-urlencoded` bodies.
 - Runtime error on `Decimal` values in JSON bodies set via `Case(body=...)` or hooks.
+- Wrong `Content-Type` for `json` in `case.call` on operations with form, text or XML bodies.
 - Swagger 2.0 `formData` arrays sent as repeated keys regardless of `collectionFormat`.
 
 #### Checks and response validation

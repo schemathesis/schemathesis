@@ -41,7 +41,7 @@ from schemathesis.transport.prepare import (
     get_exclude_headers,
     get_removed_cookies,
     get_session_headers,
-    is_form_data,
+    is_sent_as,
     prepare_cookies,
     prepare_headers,
     prepare_url,
@@ -231,13 +231,11 @@ class RequestsTransport(BaseTransport["requests.Session"]):
                 del final_headers["Content-Type"]
 
         # Set content type header if needed. Multipart headers come from the encoder, which picks the boundary.
-        # A form the caller passes has its own media type, whatever the schema declares for the generated body.
         if (
             media_type
             and not media_types.is_multipart(media_type)
             and not isinstance(case.body, NotSet)
-            and not kwargs.get("files")
-            and not is_form_data(kwargs.get("data"))
+            and is_sent_as(media_type, kwargs)
             and "content-type" not in final_headers
         ):
             final_headers["Content-Type"] = media_type

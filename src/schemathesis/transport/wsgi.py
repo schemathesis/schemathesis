@@ -25,6 +25,7 @@ from schemathesis.transport.prepare import (
     get_removed_cookies,
     get_session_headers,
     is_form_data,
+    is_sent_as,
     normalize_base_url,
     prepare_cookies,
     prepare_headers,
@@ -116,7 +117,12 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         extra = serialize_body(case, serializer, kwargs)
 
         # A raw multipart payload has no boundary, so declaring it multipart would make it unparsable.
-        if media_type and not isinstance(case.body, NotSet) and not _is_raw_multipart(media_type, extra.get("data")):
+        if (
+            media_type
+            and not isinstance(case.body, NotSet)
+            and is_sent_as(media_type, kwargs)
+            and not _is_raw_multipart(media_type, extra.get("data"))
+        ):
             final_headers.setdefault("Content-Type", media_type)
 
         url = urlsplit(prepare_url(case, base_url))

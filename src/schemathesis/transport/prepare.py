@@ -71,6 +71,18 @@ def is_form_data(data: object) -> bool:
     return bool(data) and isinstance(data, (Mapping, list, tuple))
 
 
+def is_sent_as(media_type: str, kwargs: Mapping[str, Any]) -> bool:
+    """Whether the body has the declared `media_type`, unlike a form or JSON the caller passes in its place."""
+    if kwargs.get("files") or is_form_data(kwargs.get("data")):
+        return False
+    if kwargs.get("json") is None:
+        return True
+    # A JSON document is also valid YAML and a valid line of JSON Lines.
+    return (
+        media_types.is_json(media_type) or media_types.is_yaml(media_type) or media_types.is_json_sequence(media_type)
+    )
+
+
 def serialize_body(case: Case, serializer: Serializer | None, kwargs: Mapping[str, Any]) -> dict[str, Any]:
     """Transport arguments for the generated body.
 
