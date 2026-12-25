@@ -85,7 +85,8 @@ def total_duration(data: ReportData) -> float:
     """Length of the charted run; zero when there is nothing to chart."""
     if not data.phase_spans:
         return 0.0
-    return max(0.0, data.running_time or 0.0, *(span.end for span in data.phase_spans))
+    # A run can end before the system clock ticks; its phases still need a track to be drawn on.
+    return max(0.001, data.running_time or 0.0, *(span.end for span in data.phase_spans))
 
 
 def collect_markers(data: ReportData, anchors: dict[str, str]) -> list[Marker]:
