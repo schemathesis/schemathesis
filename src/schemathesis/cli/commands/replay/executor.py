@@ -6,13 +6,13 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, quote_plus, urljoin, urlsplit
+from urllib.parse import parse_qs, unquote_plus, urljoin, urlsplit
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.curl import get_excluded_headers
 from schemathesis.core.failures import Failure, LabeledResponse, labeled_command
 from schemathesis.core.media_types import is_json
-from schemathesis.core.parameters import RAW_QUERY_STRING_KEY, ParameterLocation
+from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE, iter_decoded_pointer_segments
 from schemathesis.core.transport import Response, find_header, status_label
@@ -697,8 +697,14 @@ def _is_masked(value: object, replacement: str) -> bool:
     return value == replacement or value == [replacement]
 
 
+def _has_mask(value: object, replacement: str) -> bool:
+    """Whether any part of `value` was masked; masks inside JSON cookies and query strings are percent-encoded."""
+    text = str(value)
+    return replacement in text or replacement in unquote_plus(text)
+
+
 def _masked_parameters(step: CrashStep, replacement: str) -> list[tuple[ParameterLocation, str]]:
-    """Sent parameters whose whole value was masked; the current credentials may replace them."""
+    """Sent parameters with masked values that the current credentials may replace."""
     # The recorded `Cookie` header masks each sensitive cookie on its own, including ones sent via `-H`
     recorded_cookie = find_header(step.request_headers.items(), "Cookie") or ""
     cookies = {**_cookie_values(recorded_cookie), **step.cookies}
@@ -709,7 +715,7 @@ def _masked_parameters(step: CrashStep, replacement: str) -> list[tuple[Paramete
             if _is_masked(value, replacement)
         ),
         *((ParameterLocation.QUERY, name) for name, value in step.query.items() if _is_masked(value, replacement)),
-        *((ParameterLocation.COOKIE, name) for name, value in cookies.items() if _is_masked(value, replacement)),
+        *((ParameterLocation.COOKIE, name) for name, value in cookies.items() if _has_mask(value, replacement)),
     ]
 
 
@@ -775,12 +781,11 @@ def has_unrestorable_masked_values(crash: CrashFile, replacement: str) -> bool:
             key: value for key, value in step.request_headers.items() if key.lower() not in _STALE_HEADERS
         }
         for container in (resent_headers, step.case_headers, step.query, step.cookies):
-            if any(replacement in str(value) and not _is_masked(value, replacement) for value in container.values()):
+            if any(
+                _has_mask(value, replacement) and not _is_masked(value, replacement) for value in container.values()
+            ):
                 return True
         if any(replacement in str(value) for value in step.path_parameters.values()):
-            return True
-        # Masks inside a whole query string are percent-encoded
-        if quote_plus(replacement) in str(step.query.get(RAW_QUERY_STRING_KEY)):
             return True
         if replacement in str(step.case_body):
             return True

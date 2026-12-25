@@ -13,11 +13,11 @@ from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.mutations import OperatorKind
 from schemathesis.core.output.sanitization import (
     is_sensitive_name,
+    sanitize_cookies,
     sanitize_headers,
     sanitize_pairs,
     sanitize_query,
     sanitize_url,
-    sanitize_value,
     sanitized_copy,
 )
 from schemathesis.core.parameters import DelimitedValue, ParameterLocation
@@ -308,8 +308,7 @@ def prepare_request(
         kwargs["headers"] = dict(kwargs["headers"])
         sanitize_headers(kwargs["headers"], config=config)
         if kwargs["cookies"]:
-            kwargs["cookies"] = dict(kwargs["cookies"])
-            sanitize_value(kwargs["cookies"], config=config)
+            kwargs["cookies"] = sanitize_cookies(dict(kwargs["cookies"]), config=config)
         if kwargs["params"]:
             kwargs["params"] = sanitize_query(kwargs["params"], config=config)
         # A JSON body can be rooted at a dict or a list; both may contain sensitive values.

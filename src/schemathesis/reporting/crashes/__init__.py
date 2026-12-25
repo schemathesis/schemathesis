@@ -18,6 +18,7 @@ from schemathesis.core.failures import Failure, is_reproducible_failure
 from schemathesis.core.fs import file_exists
 from schemathesis.core.output.sanitization import (
     headers_for_output,
+    sanitize_cookies,
     sanitize_headers,
     sanitize_query,
     sanitize_raw_query,
@@ -422,10 +423,6 @@ def build_crashes_from_recorder(
     # Crash files live in the cache; sanitization follows the `output.sanitization` rules.
     enabled = sanitization.enabled
 
-    def sanitize_mapping(value: dict[str, Any]) -> None:
-        if enabled:
-            sanitize_value(value, config=sanitization)
-
     base_sequence: list[CrashStep] = []
     for index, node in enumerate(chain):
         case = node.value
@@ -477,6 +474,8 @@ def build_crashes_from_recorder(
             for location, container in raw_containers.items():
                 if location == ParameterLocation.HEADER.name and isinstance(container, dict):
                     sanitize_headers(container, config=sanitization)
+                elif location == ParameterLocation.COOKIE.name and isinstance(container, dict):
+                    raw_containers[location] = sanitize_cookies(container, config=sanitization)
                 elif location == ParameterLocation.QUERY.name:
                     raw_containers[location] = sanitize_raw_query(container, config=sanitization)
                 else:
@@ -484,14 +483,14 @@ def build_crashes_from_recorder(
             meta_dict["raw_containers"] = raw_containers
 
         case_path_parameters = dict(case.path_parameters)
-        sanitize_mapping(case_path_parameters)
         case_query = _query_to_dict(case.query, request.uri)
+        case_cookies = dict(case.cookies)
         if enabled:
+            sanitize_value(case_path_parameters, config=sanitization)
+            case_cookies = sanitize_cookies(case_cookies, config=sanitization)
             case_query = cast("dict[str, Any]", sanitize_query(case_query, config=sanitization))
         case_headers = dict(case.headers)
         case_headers = headers_for_output(case_headers, config=sanitization)
-        case_cookies = dict(case.cookies)
-        sanitize_mapping(case_cookies)
         case_body = case.body
         # A JSON body can be rooted at a dict or a list; both may contain sensitive values.
         if isinstance(case_body, (dict, list)):

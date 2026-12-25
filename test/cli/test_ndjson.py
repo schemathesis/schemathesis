@@ -400,8 +400,73 @@ def test_form_data_string_body(cli, ctx, ndjson_path):
             {"query": {RAW_QUERY_STRING_KEY: "api_key=%5BFiltered%5D&page=1"}},
             {"query": {"filter": "api_key=%5BFiltered%5D&page=1"}},
         ),
+        (
+            [
+                {
+                    "name": "filter",
+                    "in": "query",
+                    "required": True,
+                    "content": {"application/json": {"schema": {"enum": [{"api_key": SECRET, "page": 1}]}}},
+                }
+            ],
+            [],
+            {},
+            {"query": {"filter": '{"api_key":"[Filtered]","page":1}'}},
+            {"query": {"filter": {"api_key": "[Filtered]", "page": 1}}},
+        ),
+        (
+            [
+                {
+                    "name": "filter",
+                    "in": "query",
+                    "required": True,
+                    "schema": {"type": "string", "enum": [f'{{"api_key":"{SECRET}"}}']},
+                }
+            ],
+            [],
+            {},
+            {"query": {"filter": '{"api_key":"[Filtered]"}'}},
+            {"query": {"filter": '{"api_key":"[Filtered]"}'}},
+        ),
+        (
+            [
+                {
+                    "name": "X-Filter",
+                    "in": "header",
+                    "required": True,
+                    "content": {"application/json": {"schema": {"enum": [{"api_key": SECRET, "page": 1}]}}},
+                }
+            ],
+            [],
+            {},
+            {"headers": {"X-Filter": '{"api_key":"[Filtered]","page":1}'}},
+            {"header": {"X-Filter": {"api_key": "[Filtered]", "page": 1}}},
+        ),
+        (
+            [
+                {
+                    "name": "X-Filter",
+                    "in": "cookie",
+                    "required": True,
+                    "content": {"application/json": {"schema": {"enum": [{"api_key": SECRET, "page": 1}]}}},
+                }
+            ],
+            [],
+            {},
+            {"cookies": {"X-Filter": '{"api_key":"[Filtered]","page":1}'}},
+            {"cookie": {"X-Filter": {"api_key": "[Filtered]", "page": 1}}},
+        ),
     ],
-    ids=["header", "query", "cookie", "querystring"],
+    ids=[
+        "header",
+        "query",
+        "cookie",
+        "querystring",
+        "json-query-parameter",
+        "json-text-query-parameter",
+        "json-header",
+        "json-cookie",
+    ],
 )
 def test_recorded_cases_sanitized(cli, ctx, ndjson_path, parameters, args, config, expected, raw_containers):
     app = ctx.openapi.make_flask_app({"/foo": {"get": {"parameters": parameters}}}, version="3.2.0")

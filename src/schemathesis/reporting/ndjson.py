@@ -11,11 +11,11 @@ from typing import IO, TYPE_CHECKING, Any
 from schemathesis.core import NOT_SET
 from schemathesis.core.failures import Failure
 from schemathesis.core.output.sanitization import (
+    sanitize_cookies,
     sanitize_headers,
     sanitize_query,
     sanitize_raw_query,
     sanitize_url,
-    sanitize_value,
 )
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.result import Err, Ok
@@ -188,7 +188,8 @@ def serialize(obj: Any, *, sanitization: SanitizationConfig | None = None) -> An
 def _sanitize_parameters(containers: dict[str, Any], *, headers: str, cookies: str, config: SanitizationConfig) -> None:
     if isinstance(containers.get(headers), dict):
         sanitize_headers(containers[headers], config=config)
-    sanitize_value(containers.get(cookies), config=config)
+    if isinstance(containers.get(cookies), dict):
+        containers[cookies] = sanitize_cookies(containers[cookies], config=config)
 
 
 def _write_line(stream: IO[str], data: dict[str, Any]) -> None:

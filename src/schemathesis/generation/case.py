@@ -32,7 +32,7 @@ from schemathesis.core.failures import (
     labeled_command,
 )
 from schemathesis.core.jsonschema import make_validator
-from schemathesis.core.output.sanitization import sanitize_headers, sanitize_query, sanitized_copy
+from schemathesis.core.output.sanitization import sanitize_cookies, sanitize_headers, sanitize_query, sanitized_copy
 from schemathesis.core.parameters import CONTAINER_TO_LOCATION, ParameterLocation, plain_str_values
 from schemathesis.core.transport import HttpMethod, Response, prepare_urlencoded
 from schemathesis.core.validation import has_invalid_characters, is_latin_1_encodable
@@ -250,6 +250,8 @@ class Case(Generic[OperationT]):
                     value = dict(value) if isinstance(value, Mapping) else value
                     if isinstance(value, dict) and name == "headers":
                         sanitize_headers(value, config=sanitization)
+                    elif isinstance(value, dict) and name == "cookies":
+                        value = sanitize_cookies(value, config=sanitization)
                     else:
                         value = sanitized_copy(value, config=sanitization)
                 if first:

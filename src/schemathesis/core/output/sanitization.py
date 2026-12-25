@@ -1,16 +1,20 @@
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from functools import lru_cache
+from http.cookies import SimpleCookie
 from typing import TYPE_CHECKING, Any, TypeVar
-from urllib.parse import quote_plus, unquote_plus, urlsplit, urlunsplit
+from urllib.parse import quote, quote_plus, unquote, unquote_plus, urlsplit, urlunsplit
 
 from schemathesis.core.parameters import RAW_QUERY_STRING_KEY
 from schemathesis.core.transforms import deepclone
 
 if TYPE_CHECKING:
     from schemathesis.config import SanitizationConfig
+
+JSON_CONTAINER_START = ("{", "[")
 
 # `MutableMapping` covers `CaseInsensitiveDict` without importing `requests`, which deadlocks on writer threads.
 MAPPING_TYPES = (dict, MutableMapping)
@@ -35,20 +39,38 @@ def is_sensitive_name(name: object, *, config: SanitizationConfig) -> bool:
 
 def sanitize_value(item: object, *, config: SanitizationConfig) -> None:
     """Replace sensitive values within `item` with `config.replacement`; recurses into nested dicts/lists."""
+    _mask_value(
+        item,
+        replacement=config.replacement,
+        keys_to_sanitize=config.keys_to_sanitize,
+        sensitive_markers=config.sensitive_markers,
+    )
+
+
+def _mask_value(
+    item: object, *, replacement: str, keys_to_sanitize: Sequence[str], sensitive_markers: Sequence[str]
+) -> bool:
+    """Mask sensitive values within `item` in place; return whether there were any."""
+    masked = False
     if isinstance(item, MAPPING_TYPES):
         for key in item:
-            if is_sensitive_key(key, config.keys_to_sanitize, config.sensitive_markers):
-                if isinstance(item[key], list):
-                    item[key] = [config.replacement]
-                else:
-                    item[key] = config.replacement
-        for value in item.values():
-            if isinstance(value, (dict, list)):
-                sanitize_value(value, config=config)
+            if is_sensitive_key(key, keys_to_sanitize, sensitive_markers):
+                item[key] = [replacement] if isinstance(item[key], list) else replacement
+                masked = True
+        nested = list(item.values())
     elif isinstance(item, list):
-        for value in item:
-            if isinstance(value, (dict, list)):
-                sanitize_value(value, config=config)
+        nested = item
+    else:
+        return False
+    for value in nested:
+        if isinstance(value, (dict, list)):
+            masked |= _mask_value(
+                value,
+                replacement=replacement,
+                keys_to_sanitize=keys_to_sanitize,
+                sensitive_markers=sensitive_markers,
+            )
+    return masked
 
 
 def sanitize_query(query: object, *, config: SanitizationConfig) -> object:
@@ -61,11 +83,33 @@ def sanitize_query(query: object, *, config: SanitizationConfig) -> object:
             sensitive_markers=config.sensitive_markers,
         )
     if isinstance(query, (list, tuple)):
-        return sanitize_pairs(query, config=config)
+        return _sanitize_json_values(sanitize_pairs(query, config=config), config=config)
     output = sanitized_copy(dict(query) if isinstance(query, Mapping) else query, config=config)
-    if isinstance(output, dict) and RAW_QUERY_STRING_KEY in output:
-        output[RAW_QUERY_STRING_KEY] = sanitize_query(output[RAW_QUERY_STRING_KEY], config=config)
+    if isinstance(output, dict):
+        for name, value in output.items():
+            output[name] = (
+                sanitize_query(value, config=config)
+                if name == RAW_QUERY_STRING_KEY
+                else _sanitize_json_values(value, config=config)
+            )
     return output
+
+
+def _sanitize_json_values(value: object, *, config: SanitizationConfig) -> object:
+    """Copy of `value` with sensitive data masked in every JSON text it holds at any depth."""
+    if isinstance(value, dict):
+        return {name: _sanitize_json_values(item, config=config) for name, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        items = [_sanitize_json_values(item, config=config) for item in value]
+        return tuple(items) if isinstance(value, tuple) else items
+    if isinstance(value, str):
+        return _sanitize_json_text(
+            value,
+            replacement=config.replacement,
+            keys_to_sanitize=config.keys_to_sanitize,
+            sensitive_markers=config.sensitive_markers,
+        )
+    return value
 
 
 def sanitize_raw_query(query: object, *, config: SanitizationConfig) -> object:
@@ -73,7 +117,10 @@ def sanitize_raw_query(query: object, *, config: SanitizationConfig) -> object:
     output = sanitize_query(query, config=config)
     if isinstance(output, dict):
         return {
-            name: sanitize_query(value, config=config) if isinstance(value, str) else value
+            # `sanitize_query` masks JSON text itself
+            name: sanitize_query(value, config=config)
+            if isinstance(value, str) and not value.startswith(JSON_CONTAINER_START)
+            else value
             for name, value in output.items()
         }
     return output
@@ -102,26 +149,55 @@ def sanitized_copy(value: T, *, config: SanitizationConfig) -> T:
 
 
 def sanitize_headers(headers: MutableMapping[str, Any], *, config: SanitizationConfig) -> None:
-    """Replace sensitive header values with `config.replacement`; cookie headers keep their non-sensitive cookies."""
+    """Mask sensitive data in header values in place; cookie headers keep their non-sensitive cookies."""
     for name, value in headers.items():
-        sanitize_cookies = _COOKIE_SANITIZERS.get(name.lower())
-        if sanitize_cookies is not None:
+        sanitize_cookie_header = _COOKIE_SANITIZERS.get(name.lower())
+        if sanitize_cookie_header is not None:
             if isinstance(value, list):
-                headers[name] = [sanitize_cookies(item, config) for item in value]
+                headers[name] = [sanitize_cookie_header(item, config) for item in value]
             else:
-                headers[name] = sanitize_cookies(value, config)
+                headers[name] = sanitize_cookie_header(value, config)
         elif is_sensitive_name(name, config=config):
             headers[name] = [config.replacement] if isinstance(value, list) else config.replacement
+        else:
+            # Before serialization, a value may be an object or an array
+            headers[name] = _sanitize_json_values(sanitized_copy(value, config=config), config=config)
 
 
 def sanitize_header(name: str, value: str, *, config: SanitizationConfig) -> str:
     """`value` of the `name` header with sensitive data replaced by `config.replacement`."""
-    sanitize_cookies = _COOKIE_SANITIZERS.get(name.lower())
-    if sanitize_cookies is not None:
-        return sanitize_cookies(value, config)
+    sanitize_cookie_header = _COOKIE_SANITIZERS.get(name.lower())
+    if sanitize_cookie_header is not None:
+        return sanitize_cookie_header(value, config)
     if is_sensitive_name(name, config=config):
         return config.replacement
-    return value
+    return _sanitize_json_text(
+        value,
+        replacement=config.replacement,
+        keys_to_sanitize=config.keys_to_sanitize,
+        sensitive_markers=config.sensitive_markers,
+    )
+
+
+def sanitize_cookies(cookies: dict[str, Any], *, config: SanitizationConfig) -> dict[str, Any]:
+    """Copy of `cookies` with sensitive data masked."""
+    return {
+        name: _sanitize_cookie_value(value, config=config)
+        if isinstance(value, str)
+        else _sanitize_json_values(value, config=config)
+        for name, value in sanitized_copy(cookies, config=config).items()
+    }
+
+
+def _sanitize_cookie_value(value: str, *, config: SanitizationConfig) -> str:
+    """Mask sensitive data in a cookie that is JSON text: as is, percent-encoded or in a quoted string."""
+    replacement, keys, markers = config.replacement, config.keys_to_sanitize, config.sensitive_markers
+    masked = _sanitize_json_text(value, replacement=replacement, keys_to_sanitize=keys, sensitive_markers=markers)
+    if masked != value:
+        return masked
+    text = unquote(SimpleCookie().value_decode(value)[0])
+    masked = _sanitize_json_text(text, replacement=replacement, keys_to_sanitize=keys, sensitive_markers=markers)
+    return value if masked == text else quote(masked, safe="", errors="surrogatepass")
 
 
 def _sanitize_cookie_header(value: object, config: SanitizationConfig) -> str:
@@ -130,13 +206,15 @@ def _sanitize_cookie_header(value: object, config: SanitizationConfig) -> str:
         return config.replacement
     pairs = value.split(";")
     for index, pair in enumerate(pairs):
-        name, separator, _ = pair.partition("=")
+        name, separator, cookie_value = pair.partition("=")
         if not separator:
             # Empty segments, e.g. after a trailing `;`, hold no value
             if pair.strip():
                 return config.replacement
         elif is_sensitive_name(name.strip(), config=config):
             pairs[index] = f"{name}={config.replacement}"
+        else:
+            pairs[index] = f"{name}={_sanitize_cookie_value(cookie_value, config=config)}"
     return ";".join(pairs)
 
 
@@ -150,12 +228,14 @@ def _sanitize_set_cookie_header(value: object, config: SanitizationConfig) -> st
     if not isinstance(value, str) or "," in _EXPIRES_WEEKDAY.sub("", value):
         return config.replacement
     cookie, attributes_separator, attributes = value.partition(";")
-    name, separator, _ = cookie.partition("=")
+    name, separator, cookie_value = cookie.partition("=")
     if not separator:
         return config.replacement
     if is_sensitive_name(name.strip(), config=config):
-        return f"{name}={config.replacement}{attributes_separator}{attributes}"
-    return value
+        cookie_value = config.replacement
+    else:
+        cookie_value = _sanitize_cookie_value(cookie_value, config=config)
+    return f"{name}={cookie_value}{attributes_separator}{attributes}"
 
 
 # Headers containing cookies are masked per cookie name, whatever the configured keys say about the header name
@@ -234,10 +314,36 @@ def sanitize_query_string(
     """Mask values of sensitive query keys; every other pair stays byte-for-byte as sent."""
     pairs = query.split("&")
     for index, pair in enumerate(pairs):
-        key, separator, _ = pair.partition("=")
-        # A bare key has no value to mask
+        key, separator, value = pair.partition("=")
         if separator and is_sensitive_key(
             unquote_plus(key), keys_to_sanitize=keys_to_sanitize, sensitive_markers=sensitive_markers
         ):
             pairs[index] = f"{key}={quote_plus(replacement)}"
+            continue
+        # JSON is sent as a parameter value or as the whole query
+        text = unquote_plus(value if separator else key)
+        masked = _sanitize_json_text(
+            text, replacement=replacement, keys_to_sanitize=keys_to_sanitize, sensitive_markers=sensitive_markers
+        )
+        if masked != text:
+            # Lone surrogates are valid in JSON
+            encoded = quote(masked, safe="", errors="surrogatepass")
+            pairs[index] = f"{key}={encoded}" if separator else encoded
     return "&".join(pairs)
+
+
+def _sanitize_json_text(
+    text: str, *, replacement: str, keys_to_sanitize: Sequence[str], sensitive_markers: Sequence[str]
+) -> str:
+    """Mask sensitive values in a JSON object or array; anything else is returned as is."""
+    if not text.startswith(JSON_CONTAINER_START):
+        return text
+    try:
+        value = json.loads(text)
+        if _mask_value(
+            value, replacement=replacement, keys_to_sanitize=keys_to_sanitize, sensitive_markers=sensitive_markers
+        ):
+            return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    except (ValueError, RecursionError):
+        pass
+    return text

@@ -135,6 +135,7 @@ def test_make_case_missing_media_type(ctx):
         ({"query": (("page", 1), ("api_key", "a"))}, "Case(query=(('page', 1), ('api_key', '[Filtered]')))"),
         ({"query": [1, ("page",), {"token": "a"}]}, "Case(query=[1, ('page',), {'token': '[Filtered]'}])"),
         ({"query": "page=1&&to%6Ben=a&flag"}, "Case(query='page=1&&to%6Ben=%5BFiltered%5D&flag')"),
+        ({"query": b"page=1"}, "Case(query=b'page=1')"),
         (
             {"query": {RAW_QUERY_STRING_KEY: RawQueryString("page=1&api_key=a")}},
             "Case(query={'x-schemathesis-raw-query-string': 'page=1&api_key=%5BFiltered%5D'})",
@@ -159,6 +160,7 @@ def test_make_case_missing_media_type(ctx):
         "tuple-query-pairs",
         "malformed-query-pairs",
         "raw-query",
+        "bytes-query",
         "raw-query-in-mapping",
         "nested-object-body",
         "array-body",
