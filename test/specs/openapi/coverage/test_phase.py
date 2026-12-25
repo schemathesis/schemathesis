@@ -6768,6 +6768,53 @@ def test_map_case_hook_applied_in_coverage_phase(ctx):
     )
 
 
+@pytest.mark.parametrize(
+    "select",
+    [
+        lambda case: case.path_parameters,
+        lambda case: case.query,
+        lambda case: case.query.get("tags"),
+        lambda case: case.body,
+        lambda case: case.body.get("tags") if isinstance(case.body, dict) else None,
+    ],
+    ids=["path-parameters", "query", "query-list", "body", "body-list"],
+)
+@pytest.mark.parametrize("hook_name", ["map_case", "before_call"])
+def test_hook_edits_stay_in_their_case(ctx, app_runner, select, hook_name):
+    tags = {"type": "array", "items": {"type": "string"}, "minItems": 1}
+    operation = build_operation(
+        ctx,
+        parameters=[
+            ctx.openapi.parameter("path", "id", {"type": "integer"}),
+            ctx.openapi.parameter("query", "tags", tags),
+        ],
+        body={"type": "object", "properties": {"tags": tags, "name": {"type": "string"}}, "required": ["tags"]},
+        path="/items/{id}",
+    )
+
+    def edit(case):
+        target = select(case)
+        if isinstance(target, dict):
+            target["edits"] = target.get("edits", 0) + 1
+        elif isinstance(target, list):
+            target.append("edit")
+        return case
+
+    if hook_name == "map_case":
+        schemathesis.hook(hook_name)(lambda context, case: edit(case))
+    else:
+        schemathesis.hook(hook_name)(lambda context, case, kwargs: edit(case))
+    cases = generate_hooked_cases(operation, GenerationMode.NEGATIVE)
+    if hook_name == "before_call":
+        base_url = app_runner.openapi_url(Flask(__name__), path="")
+        for case in cases:
+            case.call(base_url=base_url)
+    targets = [select(case) for case in cases]
+    edits = [target["edits"] for target in targets if isinstance(target, dict)]
+    edits += [target.count("edit") for target in targets if isinstance(target, list)]
+    assert set(edits) == {1}
+
+
 @pytest.mark.parametrize(("mutate", "expected"), [(False, GenerationMode.POSITIVE), (True, GenerationMode.NEGATIVE)])
 def test_map_case_hook_body_mutation_revalidates_coverage_metadata(ctx, mutate, expected):
     loaded = schemathesis.openapi.from_dict(

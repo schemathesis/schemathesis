@@ -21,6 +21,7 @@ from schemathesis.core.errors import (
     is_regex_validation_error,
 )
 from schemathesis.core.parameters import ParameterLocation
+from schemathesis.core.transforms import deepclone
 from schemathesis.generation import GenerationMode
 from schemathesis.generation._hooks import case_hook_dispatchers
 from schemathesis.generation.case import adjust_urlencoded_payload, find_invalid_headers
@@ -75,6 +76,13 @@ def _apply_filter_and_map_hooks(
         for hook in dispatcher.applicable("map_case", hook_context, case):
             case = hook(hook_context, case)
     return case
+
+
+def _detach_containers(case: Case) -> None:
+    for name in ("path_parameters", "query", "cookies", "body"):
+        value = getattr(case, name)
+        if isinstance(value, (dict, list)):
+            setattr(case, name, deepclone(value))
 
 
 def without_unserializable_payload(case: Case, transport: BaseTransport, unserializable: set[str]) -> Case | None:
@@ -170,6 +178,10 @@ class CoverageGenerator:
             hook_context = HookContext(operation=operation)
             # Per-test hooks are a pytest-plugin feature; the engine has none.
             dispatchers = case_hook_dispatchers(operation, self._hooks)
+            # Cases share values to save memory, so each one needs its own copy when hooks may edit it.
+            edited_by_hooks = any(
+                dispatcher.defines("map_case") or dispatcher.defines("before_call") for dispatcher in dispatchers
+            )
 
             unserializable = self._controller.unserializable_media_types
             # Matching a media type against every registered serializer is costly and the result never changes here.
@@ -187,6 +199,8 @@ class CoverageGenerator:
                         continue
                     if case.media_type:
                         serializable.add(case.media_type)
+                if edited_by_hooks:
+                    _detach_containers(case)
                 adjust_urlencoded_payload(case)
                 auths.set_on_generated_case(case, auth_context, self._auth_storage)
                 self._override.apply_to(case)
