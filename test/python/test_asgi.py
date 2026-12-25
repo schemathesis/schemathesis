@@ -224,6 +224,40 @@ def test_startup_failure_traceback_does_not_grow():
     assert lengths[1] == lengths[3], lengths
 
 
+def test_reproduction_command_only_for_errors_of_a_started_application():
+    settings = {}
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        settings["database"]
+        yield
+
+    async def users():
+        return settings["table"]
+
+    app, never_started = FastAPI(lifespan=lifespan), FastAPI(lifespan=lifespan)
+    app.get("/users")(users)
+    case = schemathesis.openapi.from_dict(app.openapi())["/users"]["GET"].Case()
+
+    def call(target):
+        with pytest.raises(KeyError) as caught:
+            case.call(app=target)
+        return caught.value.args, getattr(caught.value, "__notes__", [])
+
+    errors = [call(app), call(app)]
+    shutdown_lifespans()
+    errors.append(call(never_started))
+    settings["database"] = "sqlite"
+    errors.append(call(app))
+    shutdown_lifespans()
+    assert errors == [
+        (("database",), []),
+        (("database",), []),
+        (("database",), []),
+        (("table",), ["\nReproduce with:\n\n    curl -X GET http://localhost/users"]),
+    ]
+
+
 @requires_posix_signals
 def test_application_starts_again_after_interrupted_startup():
     startups = []

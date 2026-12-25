@@ -43,6 +43,10 @@ class ASGITransport(RequestsTransport):
                 client.cookies.update(session.cookies)
             return super().send(case, session=client, **kwargs)
 
+    @override
+    def _is_startup_error(self, error: Exception) -> bool:
+        return asgi._is_startup_error(error)
+
 
 ASGI_TRANSPORT = ASGITransport()
 ASGI_TRANSPORT._copy_serializers_from(REQUESTS_TRANSPORT)
