@@ -256,6 +256,24 @@ def test_auth_cache_with_scopes(ctx):
     assert counts["create"] == 1
 
 
+def test_generated_credentials_stay_when_provider_returns_none(ctx):
+    operation = ctx.openapi.load_operation(
+        "GET /items",
+        {"security": [{"key": []}], "responses": {"200": {"description": "OK"}}},
+        components={"securitySchemes": {"key": {"type": "apiKey", "in": "header", "name": "X-API-Key"}}},
+    )
+
+    @operation.schema.auth()
+    class NoCredentials:
+        def get(self, case, context):
+            return None
+
+        def set(self, case, data, context):
+            raise NotImplementedError
+
+    assert all("X-API-Key" in case.headers for case in generate_many(operation.as_strategy(), 3))
+
+
 def test_dynamic_auth_malformed_payload_content_type(auth_operation):
     provider = DynamicTokenAuthProvider(
         path="/api/body-auth",

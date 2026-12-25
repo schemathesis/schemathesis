@@ -630,8 +630,12 @@ def set_on_generated_case(
     context: AuthContext,
     auth_storage: AuthStorage | None,
     provided: frozenset[tuple[ParameterLocation, str]] = frozenset(),
+    *,
+    has_hooks: Callable[[ParameterLocation], bool] | None = None,
 ) -> None:
     """Set authentication data on a generated case, dropping credentials generated for unused security requirements."""
+    from schemathesis.wfc.escalation import escalating_provider
+
     __tracebackhide__ = True
     schema = case.operation.schema
     generated = _generated_values(case, schema.alternative_credentials(case.operation), provided)
@@ -643,7 +647,14 @@ def set_on_generated_case(
     case._generated_credentials = generated
     if schema.auth.is_defined:
         declared = schema.alternative_credentials(case.operation, include_required=True)
-        case._replaceable_credentials = _generated_values(case, declared, provided)
+        credentials = _generated_values(case, declared, provided)
+        # Several configured users, but none applied: the operation refused them and is tried without credentials.
+        if escalating_provider(schema) is not None and not schema.is_security_param_negated(case):
+            left_out = [entry for entry in credentials if has_hooks is None or not has_hooks(entry[0])]
+            _drop_generated_credentials(case, left_out)
+            # A later change of user still has to notice values that hooks set in their place.
+            credentials = [(location, name, None) for location, name, _ in left_out]
+        case._replaceable_credentials = credentials
 
 
 def _generated_values(
@@ -678,7 +689,7 @@ def _drop_generated_credentials(case: Case, generated: list[tuple[ParameterLocat
     for location, name, value in generated:
         container = case.get_container(location)
         if isinstance(container, MutableMapping) and container.get(name) is value:
-            del container[name]
+            container.pop(name, None)
 
 
 def set_on_case(case: Case, context: AuthContext, auth_storage: AuthStorage | None) -> None:

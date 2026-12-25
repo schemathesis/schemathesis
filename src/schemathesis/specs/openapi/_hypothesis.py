@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Collection, Container, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 import jsonschema_rs
@@ -41,6 +42,7 @@ from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import deepclone, jsonify_python_specific_types
 from schemathesis.core.transport import prepare_urlencoded
 from schemathesis.generation import GenerationMode
+from schemathesis.generation._hooks import case_hook_dispatchers
 from schemathesis.generation.dictionaries import (
     PairedDictionaries,
     PairedEntries,
@@ -295,7 +297,8 @@ def openapi_cases(
     log = feedback.auth_header_log if generation_mode.is_positive and operation.headers else None
     declared = [parameter.name for parameter in operation.headers] if log is not None else []
     before = {name: instance.headers.get(name) for name in declared}
-    auths.set_on_generated_case(instance, auth_context, auth_storage, provided)
+    has_hooks = partial(_has_container_hooks, operation, hooks)
+    auths.set_on_generated_case(instance, auth_context, auth_storage, provided, has_hooks=has_hooks)
     if log is not None:
         # Auth may replace the container with a plain dict, so look names up case-insensitively.
         after = CaseInsensitiveDict(instance.headers)
@@ -514,6 +517,16 @@ def _component_modes(
         ]
         if value.mode is not None
     }
+
+
+def _has_container_hooks(operation: APIOperation, hooks: HookDispatcher | None, location: ParameterLocation) -> bool:
+    # Hooked values are indistinguishable from generated ones, so any of them may be the user's.
+    container = location.container_name
+    return any(
+        dispatcher.defines(name)
+        for dispatcher in case_hook_dispatchers(operation, hooks)
+        for name in (f"before_generate_{container}", f"map_{container}", f"flatmap_{container}")
+    )
 
 
 def _provided_parameters(
