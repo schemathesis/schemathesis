@@ -1,0 +1,623 @@
+import json
+from xml.etree import ElementTree
+
+import pytest
+from flask import Flask, Response, request
+from hypothesis import Phase
+from hypothesis.errors import Unsatisfiable
+
+import schemathesis
+import schemathesis.soap
+from schemathesis.core.control import SkipTest
+from schemathesis.core.errors import IncorrectUsage, InvalidSchema, SerializationError
+from schemathesis.generation import GenerationMode
+from schemathesis.generation.hypothesis.examples import generate_many
+from test.apps.catalog.soap.orders import BINDINGS, ENVELOPES, calculator, calculator_wsdl
+from test.utils import run_given
+
+ADDRESS = "http://127.0.0.1:1/soap"
+XSI_NIL = "{http://www.w3.org/2001/XMLSchema-instance}nil"
+
+
+def wsdl_with(types, version="1.1"):
+    return f"""<wsdl:definitions name="Probe" targetNamespace="urn:probe" xmlns:tns="urn:probe"
+    xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="{BINDINGS[version]}">
+  <wsdl:types><xs:schema targetNamespace="urn:probe" elementFormDefault="qualified">{types}</xs:schema></wsdl:types>
+  <wsdl:message name="In"><wsdl:part name="parameters" element="tns:Request"/></wsdl:message>
+  <wsdl:portType name="ProbePort"><wsdl:operation name="Call"><wsdl:input message="tns:In"/></wsdl:operation></wsdl:portType>
+  <wsdl:binding name="ProbeBinding" type="tns:ProbePort">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="Call"><soap:operation soapAction="urn:probe/Call"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input></wsdl:operation>
+  </wsdl:binding>
+  <wsdl:service name="Probe">
+    <wsdl:port name="ProbePort" binding="tns:ProbeBinding"><soap:address location="{ADDRESS}"/></wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>"""
+
+
+def request_with(content, types=""):
+    return f'{types}<xs:element name="Request"><xs:complexType>{content}</xs:complexType></xs:element>'
+
+
+def sequence(*elements):
+    return f"<xs:sequence>{''.join(elements)}</xs:sequence>"
+
+
+def simple_content(name, derivation, base, content=""):
+    return (
+        f'<xs:complexType name="{name}"><xs:simpleContent><xs:{derivation} base="{base}">{content}</xs:{derivation}>'
+        "</xs:simpleContent></xs:complexType>"
+    )
+
+
+def load_operation(types, version="1.1"):
+    return schemathesis.soap.from_file(wsdl_with(types, version))["Probe"]["Call"]
+
+
+def sent_payload(case, version="1.1"):
+    envelope = ElementTree.fromstring(case.as_transport_kwargs()["data"])
+    assert envelope.tag == f"{{{ENVELOPES[version]}}}Envelope"
+    (body,) = envelope
+    assert body.tag == f"{{{ENVELOPES[version]}}}Body"
+    (payload,) = body
+    return payload
+
+
+def valid_payloads(operation, count=10):
+    declaration = operation.definition.raw.input.parts[0].element
+    payloads = [sent_payload(case) for case in generate_many(operation.as_strategy(), count)]
+    assert payloads
+    for payload in payloads:
+        errors = [str(error.reason) for error in declaration.iter_errors(payload)]
+        assert errors == [], ElementTree.tostring(payload)
+    return payloads
+
+
+def assert_answers(operation):
+    for case in generate_many(operation.as_strategy(), 10):
+        response = case.call()
+        assert response.status_code == 200, response.text
+        pair = case.body["pair"]
+        expected = (pair["left"] + pair["right"]) * case.body["scale"]
+        assert f"<result>{expected}</result>" in response.text
+
+
+@pytest.mark.parametrize("version", ["1.1", "1.2"])
+def test_generated_requests_are_accepted_by_a_service(ctx, version):
+    server = ctx.soap.serve(calculator(version))
+    assert_answers(schemathesis.soap.from_url(server.wsdl_url)["Calculator"]["Add"])
+
+
+@pytest.mark.parametrize("version", ["1.1", "1.2"])
+def test_generated_requests_are_accepted_by_an_application(version):
+    schema = schemathesis.soap.from_wsgi("/soap?wsdl", calculator(version).server)
+    assert_answers(schema["Calculator"]["Add"])
+
+
+def test_application_at_an_address_without_a_path():
+    app = Flask("root")
+    received = []
+
+    @app.route("/", methods=["GET", "POST"])
+    def service():
+        received.append(request.method)
+        return Response(calculator_wsdl("http://localhost"), content_type="text/xml")
+
+    operation = schemathesis.soap.from_wsgi("/?wsdl", app)["Calculator"]["Add"]
+    assert operation.Case(body={"scale": 1}).call().status_code == 200
+    assert received == ["GET", "POST"]
+
+
+@pytest.mark.parametrize(
+    ("version", "action", "expected"),
+    [
+        ("1.1", "urn:probe/Call", {"SOAPAction": '"urn:probe/Call"', "Content-Type": "text/xml; charset=utf-8"}),
+        ("1.1", "", {"SOAPAction": '""', "Content-Type": "text/xml; charset=utf-8"}),
+        ("1.1", "urn:\xe9t\xe9", {"SOAPAction": '"urn:\xe9t\xe9"', "Content-Type": "text/xml; charset=utf-8"}),
+        (
+            "1.1",
+            "urn:\u8ba1?a=%20",
+            {"SOAPAction": '"urn:%E8%AE%A1?a=%20"', "Content-Type": "text/xml; charset=utf-8"},
+        ),
+        ("1.2", "", {"Content-Type": "application/soap+xml; charset=utf-8"}),
+        ("1.2", "urn:\u8ba1", {"Content-Type": 'application/soap+xml; charset=utf-8; action="urn:%E8%AE%A1"'}),
+    ],
+    ids=["plain", "empty", "latin-1", "non-latin-1", "empty-in-soap-1.2", "non-latin-1-in-soap-1.2"],
+)
+def test_action_is_sent_in_the_header_of_the_soap_version(version, action, expected):
+    document = wsdl_with('<xs:element name="Request" type="xs:int"/>', version).replace("urn:probe/Call", action)
+    case = schemathesis.soap.from_file(document)["Probe"]["Call"].Case(body=1)
+    assert sent_payload(case, version).text == "1"
+    headers = case.as_transport_kwargs()["headers"]
+    assert {name: value for name, value in headers.items() if name in ("SOAPAction", "Content-Type")} == expected
+
+
+BUILTIN_TYPES = [
+    *("string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "QName", "ID", "anyURI"),
+    *("boolean", "decimal", "float", "double", "integer", "long", "int", "short", "byte", "unsignedLong"),
+    *("unsignedInt", "unsignedShort", "unsignedByte", "nonNegativeInteger", "positiveInteger", "nonPositiveInteger"),
+    *("negativeInteger", "dateTime", "date", "time", "duration", "gYear", "gYearMonth", "gMonth", "gMonthDay", "gDay"),
+    *("base64Binary", "hexBinary", "anySimpleType", "anyType"),
+    *("dateTimeStamp", "dayTimeDuration", "yearMonthDuration", "anyAtomicType"),
+]
+
+
+def test_schema_without_a_namespace():
+    document = wsdl_with(request_with(sequence(NUMBER)))
+    document = document.replace('<xs:schema targetNamespace="urn:probe"', "<xs:schema")
+    document = document.replace('element="tns:Request"', 'element="Request"')
+    payloads = valid_payloads(schemathesis.soap.from_file(document)["Probe"]["Call"])
+    assert {payload.tag for payload in payloads} == {"Request"}
+
+
+@pytest.mark.parametrize("name", BUILTIN_TYPES)
+def test_generated_values_are_valid_for_a_built_in_type(name):
+    valid_payloads(load_operation(request_with(sequence(f'<xs:element name="value" type="xs:{name}"/>'))))
+
+
+def complex_type(name, *elements):
+    return f'<xs:complexType name="{name}">{sequence(*elements)}</xs:complexType>'
+
+
+NUMBER = '<xs:element name="x" type="xs:int"/>'
+ABSTRACT = '<xs:complexType name="Shape" abstract="true"/>'
+OPTIONAL_NUMBER = '<xs:element name="x" type="xs:int" minOccurs="0"/>'
+DATE = '<xs:element name="y" type="xs:date"/>'
+# Both types have an anonymous one inside, declared by elements of the same name.
+NAMESAKES = "".join(
+    complex_type(name, f'<xs:element name="value"><xs:complexType>{sequence(inner)}</xs:complexType></xs:element>')
+    for name, inner in (("Left", NUMBER), ("Right", DATE))
+)
+
+
+@pytest.mark.parametrize(
+    "types",
+    [
+        request_with(
+            sequence('<xs:element name="value" type="tns:Price"/>'),
+            simple_content("Money", "extension", "xs:decimal", '<xs:attribute name="currency"/>')
+            + simple_content("Price", "restriction", "tns:Money"),
+        ),
+        request_with(
+            sequence(
+                '<xs:element name="value" fixed="x"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">'
+                '<xs:attribute name="unit"/></xs:extension></xs:simpleContent></xs:complexType></xs:element>'
+            )
+        ),
+        request_with(sequence('<xs:element name="value" type="xs:int" fixed="007"/>')),
+        request_with(
+            sequence(
+                '<xs:element name="value" nillable="true"><xs:complexType><xs:sequence/>'
+                '<xs:attribute name="unit" type="xs:int" use="required"/></xs:complexType></xs:element>'
+            )
+        ),
+        request_with(
+            '<xs:attribute ref="xml:base" use="required"/><xs:attribute ref="tns:unit" use="required"/>'
+            '<xs:attribute name="kind" fixed="a" use="required"/><xs:attribute name="old" use="prohibited"/>'
+            "<xs:anyAttribute/>",
+            '<xs:import namespace="http://www.w3.org/XML/1998/namespace"/><xs:attribute name="unit" type="xs:string"/>',
+        ),
+        request_with(
+            f'<xs:complexContent><xs:extension base="tns:Base">{sequence(DATE)}</xs:extension></xs:complexContent>',
+            complex_type("Base", NUMBER),
+        ),
+        request_with(f"<xs:all>{NUMBER}{DATE}</xs:all>"),
+        request_with(
+            sequence('<xs:element name="value" type="tns:Point" form="unqualified"/>'), complex_type("Point", NUMBER)
+        ),
+        request_with(sequence(NUMBER, DATE, NUMBER)),
+        request_with(
+            sequence('<xs:element name="left" type="tns:Left"/><xs:element name="right" type="tns:Right"/>'),
+            NAMESAKES,
+        ),
+        request_with(
+            sequence('<xs:element name="value" type="tns:Gr\u00f6\u00dfe"/>'),
+            complex_type("Gr\u00f6\u00dfe", NUMBER.replace('"x"', '"h\u00f6he"')),
+        ),
+        request_with(
+            sequence('<xs:element name="value" type="tns:Alias"/>'),
+            '<xs:simpleType name="Alias"><xs:restriction base="xs:string"><xs:whiteSpace value="collapse"/>'
+            "</xs:restriction></xs:simpleType>",
+        ),
+        # `Item` refers to `Group`, which cannot be generated itself.
+        request_with(
+            sequence(
+                '<xs:element name="group" type="tns:Group" minOccurs="0"/><xs:element name="item" type="tns:Item"/>'
+            ),
+            ABSTRACT
+            + complex_type(
+                "Group", '<xs:element name="item" type="tns:Item"/><xs:element name="shape" type="tns:Shape"/>'
+            )
+            + complex_type("Item", '<xs:element name="group" type="tns:Group" minOccurs="0"/>', NUMBER),
+        ),
+        request_with(
+            sequence('<xs:element name="value" type="tns:Node"/>'),
+            complex_type("Node", NUMBER, '<xs:element name="child" type="tns:Node" minOccurs="0" maxOccurs="2"/>'),
+        ),
+        request_with(
+            f'<xs:sequence>{NUMBER}<xs:sequence>{DATE}</xs:sequence><xs:sequence minOccurs="0"/></xs:sequence>'
+        ),
+        request_with(f'<xs:sequence>{NUMBER}<xs:any minOccurs="0" processContents="lax"/></xs:sequence>'),
+        request_with(sequence(NUMBER, '<xs:element name="old" type="xs:int" minOccurs="0" maxOccurs="0"/>')),
+    ],
+    ids=[
+        "restricted-simple-content",
+        "fixed-with-attribute",
+        "fixed",
+        "nil-with-attribute",
+        "attributes",
+        "extension",
+        "all",
+        "unqualified",
+        "repeated-name",
+        "anonymous-types-of-one-name",
+        "non-ascii-names",
+        "white-space",
+        "mutual-types",
+        "recursive-type",
+        "nested-sequences",
+        "optional-wildcard",
+        "removed-element",
+    ],
+)
+def test_generated_requests_are_valid_for_the_schema(types):
+    valid_payloads(load_operation(types))
+
+
+def test_nil_empty_and_omitted_elements_are_generated():
+    note = '<xs:element name="note" type="xs:string" minOccurs="0" nillable="true"/>'
+    seen = set()
+    # Four outcomes, two of them rare.
+    for payload in valid_payloads(load_operation(request_with(sequence(NUMBER, note))), 100):
+        element = payload.find("{urn:probe}note")
+        if element is None:
+            seen.add("omitted")
+        elif element.get(XSI_NIL) == "true":
+            seen.add("nil")
+        else:
+            seen.add("text" if element.text else "empty")
+    assert seen == {"omitted", "nil", "empty", "text"}
+
+
+def test_unbounded_element_is_repeated():
+    operation = load_operation(request_with(sequence('<xs:element name="tag" type="xs:int" maxOccurs="unbounded"/>')))
+    # Long lists are rare.
+    lengths = {len(payload) for payload in valid_payloads(operation, 50)}
+    assert min(lengths) == 1
+    assert max(lengths) > 2
+
+
+def test_operation_with_an_empty_body():
+    document = wsdl_with("").replace('<wsdl:part name="parameters" element="tns:Request"/>', "")
+    (case,) = generate_many(schemathesis.soap.from_file(document)["Probe"]["Call"].as_strategy(), 1)
+    assert b"<soap:Body></soap:Body>" in case.as_transport_kwargs()["data"]
+
+
+def test_rpc_request_without_a_namespace():
+    schema = schemathesis.soap.from_file(calculator_wsdl(ADDRESS).replace(' namespace="urn:calculator"/>', "/>"))
+    payload = sent_payload(schema["Calculator"]["Add"].Case(body={"scale": 2}))
+    assert payload.tag == "Add"
+    assert [child.tag for child in payload] == ["scale"]
+
+
+TEXT = " a\t\r\n<&>\"'\u8ba1 "
+
+
+def test_characters_xml_cannot_carry_are_removed():
+    operation = load_operation('<xs:element name="Request" type="xs:string"/>')
+    assert sent_payload(operation.Case(body="a\x00\x0bb")).text == "ab"
+
+
+def test_configured_encoding_limits_every_string_type():
+    types = request_with(
+        sequence(*(f'<xs:element name="{name}" type="xs:{name}"/>' for name in ("string", "token", "anySimpleType")))
+    )
+    config = schemathesis.Config.from_dict({"generation": {"codec": "ascii"}})
+    operation = schemathesis.soap.from_file(wsdl_with(types), config=config)["Probe"]["Call"]
+    assert all(value.isascii() for case in generate_many(operation.as_strategy(), 10) for value in case.body.values())
+
+
+def test_text_is_received_as_given():
+    content = sequence('<xs:element name="value" type="xs:string"/>') + '<xs:attribute name="unit" type="xs:string"/>'
+    payload = sent_payload(load_operation(request_with(content)).Case(body={"value": TEXT, "@unit": TEXT}))
+    assert (payload[0].text, payload.get("unit")) == (TEXT, TEXT)
+
+
+@pytest.mark.parametrize(
+    ("type_", "value", "expected"),
+    [
+        ("decimal", 1e-07, "0.0000001"),
+        ("decimal", 10, "10"),
+        ("double", 1e-07, "1e-07"),
+        ("boolean", True, "true"),
+        ("boolean", False, "false"),
+    ],
+    ids=["small-decimal", "whole-decimal", "small-double", "true", "false"],
+)
+def test_values_are_written_as_their_type_requires(type_, value, expected):
+    operation = load_operation(f'<xs:element name="Request" type="xs:{type_}"/>')
+    assert sent_payload(operation.Case(body=value)).text == expected
+
+
+def test_request_body_given_by_the_user():
+    operation = load_operation(request_with(sequence(NUMBER)))
+    assert operation.Case(body=b"<raw/>").as_transport_kwargs()["data"] == b"<raw/>"
+    assert "data" not in operation.Case().as_transport_kwargs()
+    (case,) = generate_many(operation.as_strategy(body={"x": 7}), 1)
+    assert sent_payload(case)[0].text == "7"
+    with pytest.raises(IncorrectUsage, match="`query` is not supported for SOAP operations"):
+        operation.as_strategy(query={"a": "1"})
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ([], "`Request` takes an object, not []"),
+        ({"z": 1}, "`z` is not a member of `Request`, which has ['@unit', 'tag']"),
+        ({"tag": 1}, "`tag` takes a list, not 1"),
+    ],
+    ids=["not-an-object", "unknown-member", "not-a-list"],
+)
+def test_request_body_that_does_not_fit_the_message(body, message):
+    content = sequence('<xs:element name="tag" type="xs:int" maxOccurs="2"/>') + '<xs:attribute name="unit"/>'
+    case = load_operation(request_with(content)).Case(body=body)
+    with pytest.raises(SerializationError) as exc:
+        case.as_transport_kwargs()
+    assert str(exc.value) == f"Cannot write the request body of `Probe.Call`: {message}"
+
+
+@pytest.mark.parametrize(
+    ("config", "kwargs", "expected"),
+    [
+        ({}, {"base_url": "http://127.0.0.1:1"}, "http://127.0.0.1:1/soap?v=1"),
+        ({}, {"base_url": "http://127.0.0.1:2"}, "http://127.0.0.1:2/soap?v=1"),
+        ({}, {"base_url": "http://127.0.0.1:2/other"}, "http://127.0.0.1:2/other"),
+        ({"base-url": "http://127.0.0.1:2/other/?w=2"}, {}, "http://127.0.0.1:2/other/?w=2"),
+        (
+            {"base-url": "http://127.0.0.1:2/other?w=2"},
+            {"base_url": "http://127.0.0.1:3"},
+            "http://127.0.0.1:3/other?w=2",
+        ),
+    ],
+    ids=[
+        "declared",
+        "origin-of-one-request",
+        "address-of-one-request",
+        "configured",
+        "configured-with-origin-of-one-request",
+    ],
+)
+def test_request_url(config, kwargs, expected):
+    schema = schemathesis.soap.from_file(
+        calculator_wsdl("http://127.0.0.1:1/soap?v=1"), config=schemathesis.Config.from_dict(config)
+    )
+    case = schema["Calculator"]["Add"].Case(body={})
+    assert case.as_transport_kwargs(**kwargs)["url"] == expected
+
+
+def test_hooks_for_request_parameters():
+    config = schemathesis.Config.from_dict({"base-url": ADDRESS})
+    schema = schemathesis.soap.from_file(calculator_wsdl(ADDRESS), config=config)
+
+    @schema.hook
+    def map_query(ctx, query):
+        return {"tenant": "a"}
+
+    @schema.hook
+    def map_cookies(ctx, cookies):
+        return {"session": "b"}
+
+    @schema.hook
+    def map_headers(ctx, headers):
+        return {**(headers or {}), "X-Tenant": "a"}
+
+    for case in generate_many(schema["Calculator"]["Add"].as_strategy(), 3):
+        kwargs = case.as_transport_kwargs()
+        assert (kwargs["url"], kwargs["params"], kwargs["cookies"]) == (ADDRESS, {"tenant": "a"}, {"session": "b"})
+        assert kwargs["headers"]["X-Tenant"] == "a"
+
+
+@pytest.fixture
+def wfc_config(tmp_path):
+    def write(content):
+        path = tmp_path / "auth.json"
+        path.write_text(json.dumps(content))
+        return schemathesis.Config.from_dict({"auth": {"wfc": {"path": str(path)}}})
+
+    return write
+
+
+def test_web_fuzzing_commons_auth(wfc_config):
+    config = wfc_config({"auth": [{"name": "user", "fixedHeaders": [{"name": "X-Token", "value": "secret"}]}]})
+    schema = schemathesis.soap.from_file(calculator_wsdl(ADDRESS), config=config)
+    for case in generate_many(schema["Calculator"]["Add"].as_strategy(), 3):
+        assert case.headers["X-Token"] == "secret"
+
+
+def test_invalid_web_fuzzing_commons_auth(wfc_config):
+    with pytest.raises(schemathesis.errors.LoaderError, match="Failed to load Web Fuzzing Commons authentication"):
+        schemathesis.soap.from_file(calculator_wsdl(ADDRESS), config=wfc_config({}))
+
+
+def test_negative_test_cases_are_skipped():
+    config = schemathesis.Config.from_dict({"generation": {"mode": "negative"}})
+    schema = schemathesis.soap.from_file(calculator_wsdl(ADDRESS), config=config)
+    strategy = schema["Calculator"]["Add"].as_strategy(generation_mode=GenerationMode.NEGATIVE)
+    with pytest.raises(SkipTest, match="Negative test cases are not available for SOAP operations"):
+        generate_many(strategy, 1)
+
+
+def test_message_that_contains_itself():
+    operation = load_operation(request_with(sequence('<xs:element ref="tns:Request"/>')))
+    with pytest.raises(Unsatisfiable, match="No value satisfies the schema of its request message"):
+        generate_many(operation.as_strategy(), 1)
+
+
+VALUE = '<xs:element name="value"><xs:simpleType>{}</xs:simpleType></xs:element>'
+CHOICE = f"<xs:choice>{NUMBER}{DATE}</xs:choice>"
+
+
+@pytest.mark.parametrize(
+    ("types", "reason"),
+    [
+        (request_with("<xs:choice/>"), "`xs:choice` group"),
+        (request_with(CHOICE), "`xs:choice` group"),
+        (request_with(sequence(NUMBER, CHOICE)), "`xs:choice` group"),
+        (request_with(f'<xs:sequence maxOccurs="2">{NUMBER}</xs:sequence>'), "`xs:sequence` group"),
+        (request_with(sequence("<xs:any/>")), "required `xs:any`"),
+        (ABSTRACT + '<xs:element name="Request" type="tns:Shape"/>', "abstract type"),
+        ('<xs:element name="Request" type="xs:string" abstract="true"/>', "abstract element"),
+        (request_with('<xs:sequence/><xs:assert test="true()"/>'), "type with assertions"),
+        (request_with('<xs:attribute name="value" type="xs:IDREF" use="required"/>'), "`xs:IDREF`"),
+        (request_with(sequence('<xs:element name="value" type="xs:NMTOKENS"/>')), "list type"),
+        (request_with(sequence(VALUE.format('<xs:union memberTypes="xs:int xs:date"/>'))), "union type"),
+        (
+            request_with(
+                sequence(VALUE.format('<xs:restriction base="xs:string"><xs:enumeration value="a"/></xs:restriction>'))
+            ),
+            "`enumeration` on `xs:string`",
+        ),
+        (
+            request_with(
+                sequence('<xs:element name="value" type="tns:Alias"/>'),
+                '<xs:simpleType name="Small"><xs:restriction base="xs:int"><xs:maxInclusive value="9"/>'
+                '</xs:restriction></xs:simpleType><xs:simpleType name="Alias"><xs:restriction base="tns:Small"/>'
+                "</xs:simpleType>",
+            ),
+            "`maxInclusive` on `xs:int`",
+        ),
+        (
+            request_with(sequence('<xs:element name="tag" type="xs:int" maxOccurs="9"/>')).replace(
+                "</xs:element>",
+                '<xs:unique name="tags"><xs:selector xpath="tns:tag"/><xs:field xpath="."/></xs:unique></xs:element>',
+            ),
+            "identity constraint",
+        ),
+        (
+            request_with(
+                sequence(
+                    '<xs:element name="value" type="tns:Base"><xs:alternative test="@kind" type="tns:Base"/></xs:element>'
+                ),
+                '<xs:complexType name="Base"><xs:attribute name="kind"/></xs:complexType>',
+            ),
+            "type alternatives",
+        ),
+        (
+            request_with(
+                sequence(
+                    f'<xs:element name="value" fixed="a"><xs:complexType mixed="true">{sequence(OPTIONAL_NUMBER)}'
+                    "</xs:complexType></xs:element>"
+                )
+            ),
+            "fixed value of mixed content",
+        ),
+        # `Outer` needs `Inner`, which refers back to it and needs a type that cannot be generated.
+        (
+            request_with(
+                sequence('<xs:element name="value" type="tns:Outer"/>'),
+                ABSTRACT
+                + complex_type("Outer", '<xs:element name="inner" type="tns:Inner"/>')
+                + complex_type(
+                    "Inner",
+                    '<xs:element name="outer" type="tns:Outer" minOccurs="0"/><xs:element name="shape" type="tns:Shape"/>',
+                ),
+            ),
+            "abstract type",
+        ),
+    ],
+    ids=[
+        "empty-choice",
+        "choice",
+        "nested-choice",
+        "repeated-sequence",
+        "wildcard",
+        "abstract-type",
+        "abstract-element",
+        "assertions",
+        "reference",
+        "list",
+        "union",
+        "restriction",
+        "inherited-restriction",
+        "identity-constraint",
+        "type-alternatives",
+        "fixed-mixed-content",
+        "behind-linked-types",
+    ],
+)
+def test_unsupported_message_is_an_operation_error(types, reason):
+    schema = schemathesis.soap.from_file(wsdl_with(types))
+    (result,) = schema.get_all_operations()
+    message = f"Schemathesis cannot generate requests for `Probe.Call`: unsupported {reason}"
+    assert (result.err().label, result.err().message) == ("Probe.Call", message)
+    assert schema.iter_schema_warnings() == []
+    operation = schema["Probe"]["Call"]
+    for use in (operation.as_strategy, operation.Case(body={}).as_transport_kwargs):
+        with pytest.raises(InvalidSchema) as exc:
+            use()
+        assert exc.value.message == message
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "reason"),
+    [
+        ('style="document"', 'style="rpc"', "rpc message part `parameters` declared with `element`"),
+        (
+            'element="tns:Request"/>',
+            'element="tns:Request"/><wsdl:part name="second" element="tns:Request"/>',
+            "document-style message with several body parts",
+        ),
+        ('element="tns:Request"', 'type="xs:int"', "document-style message part declared with `type`"),
+    ],
+    ids=["rpc-element", "several-parts", "document-type"],
+)
+def test_unsupported_message_parts_are_an_operation_error(old, new, reason):
+    document = wsdl_with('<xs:element name="Request" type="xs:int"/>')
+    assert old in document
+    (result,) = schemathesis.soap.from_file(document.replace(old, new)).get_all_operations()
+    assert result.err().message == f"Schemathesis cannot generate requests for `Probe.Call`: unsupported {reason}"
+
+
+def test_optional_parts_that_are_never_generated_are_reported():
+    types = request_with(
+        sequence(
+            '<xs:element name="item" type="tns:Item" maxOccurs="2"/>',
+            '<xs:element name="broken" type="tns:Broken" minOccurs="0"/>',
+            '<xs:choice minOccurs="0"><xs:element name="a" type="xs:int"/><xs:any namespace="##other"/></xs:choice>',
+            # The first element is in every message, so only the second one is reported.
+            '<xs:sequence minOccurs="0" maxOccurs="2"><xs:element name="item" type="tns:Item"/>'
+            '<xs:element name="b" type="xs:int"/></xs:sequence>',
+        ),
+        ABSTRACT
+        + '<xs:complexType name="Item"><xs:attribute name="target" type="xs:IDREF"/></xs:complexType>'
+        + complex_type(
+            "Broken",
+            '<xs:element name="hint" type="tns:Shape" minOccurs="0"/><xs:element name="shape" type="tns:Shape"/>',
+        ),
+    )
+    schema = schemathesis.soap.from_file(wsdl_with(types))
+    assert [(warning.operation_label, warning.message) for warning in schema.iter_schema_warnings()] == [
+        ("Probe.Call", "`Item.@target` - `xs:IDREF` is not supported"),
+        ("Probe.Call", "`Request.a` - `xs:choice` group is not supported"),
+        ("Probe.Call", "`Request.b` - `xs:sequence` group is not supported"),
+        ("Probe.Call", "`Request.broken` - abstract type is not supported"),
+    ]
+    assert {tuple(case.body) for case in generate_many(schema["Probe"]["Call"].as_strategy(), 10)} == {("item",)}
+
+
+def test_shrinks_to_minimal_request():
+    operation = load_operation(request_with(sequence('<xs:element name="tag" type="xs:int" maxOccurs="9"/>', DATE)))
+    found = []
+
+    # Shrinking needs a failing example first.
+    with pytest.raises(AssertionError):
+
+        @run_given(operation.as_strategy(), max_examples=50, derandomize=True, phases=[Phase.generate, Phase.shrink])
+        def check(case):
+            if len(case.body["tag"]) > 1:
+                found.append(case.body)
+                raise AssertionError
+
+    assert found[-1] == {"tag": [0, 0], "y": "2000-01-01"}

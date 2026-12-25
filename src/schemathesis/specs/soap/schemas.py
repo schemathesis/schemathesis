@@ -1,28 +1,40 @@
 from __future__ import annotations
 
+import string
 from collections import Counter
 from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NoReturn, Self
-from urllib.parse import SplitResult, urlsplit, urlunsplit
+from urllib.parse import SplitResult, quote, urlsplit, urlunsplit
 
+from hypothesis import strategies as st
 from typing_extensions import override
 
 from schemathesis.core import NOT_SET, Body, NotSet, Specification
-from schemathesis.core.errors import IncorrectUsage, InvalidSchema, OperationNotFound, not_found_message
+from schemathesis.core.errors import (
+    IncorrectUsage,
+    InvalidSchema,
+    OperationNotFound,
+    SerializationError,
+    not_found_message,
+)
 from schemathesis.core.result import Err, Ok, Result
+from schemathesis.core.schema_analysis import SchemaWarning, UnsupportedFieldWarning
 from schemathesis.core.statistic import ApiStatistic
 from schemathesis.filters import FilterUsage, OperationContext
 from schemathesis.generation import GenerationMode
+from schemathesis.generation.body_cases import body_cases
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.meta import TestPhase
 from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, OperationDefinition, UndeclaredResponses
+from schemathesis.specs.soap.converter import RequestSchema, request_schema
+from schemathesis.specs.soap.envelope import InvalidValue, write_envelope
+from schemathesis.specs.soap.formats import alphabet, message_values
 from schemathesis.specs.soap.wsdl import (
     Definitions,
     Operation,
     UndeclaredMessage,
     UnsupportedMessage,
-    request_message,
     tested_operations,
 )
 
@@ -40,10 +52,14 @@ if TYPE_CHECKING:
     from schemathesis.hooks import HookDispatcher
     from schemathesis.resources import ResourcePool
 
+MEDIA_TYPES = {"1.1": "text/xml; charset=utf-8", "1.2": "application/soap+xml; charset=utf-8"}
+
 
 @dataclass(eq=False, repr=False)
 class SoapSchema(BaseSchema):
     definitions: Definitions = field(default_factory=lambda: Definitions(name="", operations=[]))
+    # Request schemas by operation label, or why there is none.
+    _request_schemas: dict[str, RequestSchema | UnsupportedMessage] = field(default_factory=dict)
 
     def __repr__(self) -> str:
         return f"<{self.__class__.__name__}>"
@@ -68,6 +84,7 @@ class SoapSchema(BaseSchema):
         # The description never changes, so clones share it.
         cloned.definitions = self.definitions
         cloned.operations = self.operations
+        cloned._request_schemas = self._request_schemas
         return cloned
 
     @property
@@ -105,7 +122,11 @@ class SoapSchema(BaseSchema):
 
     @override
     def apply_auth(self, case: Case, context: AuthContext) -> bool:
-        raise NotImplementedError
+        return False
+
+    @override
+    def get_full_path(self, path: str) -> str:
+        return path
 
     @override
     def declared_base_path(self) -> str:
@@ -160,8 +181,19 @@ class SoapSchema(BaseSchema):
 
     def _path_of(self, operation: Operation) -> str:
         if self.config.base_url and self._is_endpoint_configured():
-            return urlsplit(self.config.base_url).path
-        return urlsplit(operation.address or "").path
+            address = self.config.base_url
+        else:
+            address = operation.address or ""
+        return urlsplit(address).path or "/"
+
+    @override
+    def build_request_url(self, case: Case, base_url: str) -> str:
+        parts = urlsplit(base_url)
+        if base_url != case.operation.base_url and parts.path.strip("/"):
+            # Given for this request only, as its whole address.
+            return base_url
+        address = self.config.base_url if self._is_endpoint_configured() else case.operation.definition.raw.address
+        return urlunsplit((parts.scheme, parts.netloc, case.path, urlsplit(address or "").query, ""))
 
     @override
     def get_tags(self, operation: APIOperation) -> list[str] | None:
@@ -202,12 +234,39 @@ class SoapSchema(BaseSchema):
                     )
                 )
                 continue
-            try:
-                request_message(operation)
-            except UnsupportedMessage as exc:
-                yield Err(_unsupported(label, exc))
+            schema = self._request_schema(label)
+            if isinstance(schema, UnsupportedMessage):
+                yield Err(_unsupported(label, schema))
             else:
                 yield Ok(api_operation)
+
+    @override
+    def iter_schema_warnings(self) -> list[SchemaWarning]:
+        warnings: list[SchemaWarning] = []
+        for result in self.get_all_operations():
+            if isinstance(result, Ok):
+                label = result.ok().label
+                warnings.extend(
+                    UnsupportedFieldWarning(operation_label=label, field=member, reason=f"{reason} is not supported")
+                    for member, reason in self._supported_schema(label).omitted.items()
+                )
+        return warnings
+
+    def _request_schema(self, label: str) -> RequestSchema | UnsupportedMessage:
+        """Schema of the request body values of an operation, or why there is none."""
+        if label not in self._request_schemas:
+            try:
+                self._request_schemas[label] = request_schema(self.operations[label])
+            except UnsupportedMessage as exc:
+                # The traceback would keep everything the conversion created.
+                self._request_schemas[label] = exc.with_traceback(None)
+        return self._request_schemas[label]
+
+    def _supported_schema(self, label: str) -> RequestSchema:
+        schema = self._request_schema(label)
+        if isinstance(schema, UnsupportedMessage):
+            raise _unsupported(label, schema)
+        return schema
 
     def _build_operation(self, label: str, operation: Operation) -> APIOperation:
         return APIOperation(
@@ -224,7 +283,31 @@ class SoapSchema(BaseSchema):
 
     @override
     def _case_media_type(self, operation: APIOperation, body: Body, media_type: str | None) -> str | None:
-        raise NotImplementedError
+        raw: Operation = operation.definition.raw
+        declared = MEDIA_TYPES[raw.soap_version]
+        if raw.soap_version == "1.2" and raw.action:
+            return f'{declared}; action="{_header_value(raw.action)}"'
+        return declared
+
+    @override
+    def make_case(self, *, operation: APIOperation, **kwargs: Any) -> Case:
+        case = super().make_case(operation=operation, **kwargs)
+        raw: Operation = operation.definition.raw
+        if raw.soap_version == "1.1":
+            # Also what tells apart the requests of two operations that take the same message.
+            case.headers.setdefault("SOAPAction", f'"{_header_value(raw.action)}"')
+        return case
+
+    @override
+    def prepare_request_body(self, case: Case) -> Body:
+        if isinstance(case.body, (NotSet, bytes)):
+            return case.body
+        label = case.operation.label
+        self._supported_schema(label)
+        try:
+            return write_envelope(self.operations[label], case.body)
+        except InvalidValue as exc:
+            raise SerializationError(f"Cannot write the request body of `{label}`: {exc}") from None
 
     @override
     def get_case_strategy(
@@ -243,7 +326,31 @@ class SoapSchema(BaseSchema):
         media_type: str | None = None,
         phase: TestPhase = TestPhase.FUZZING,
     ) -> SearchStrategy[Case]:
-        raise NotImplementedError
+        for name, value in (("query", query), ("cookies", cookies), ("path_parameters", path_parameters)):
+            if value:
+                raise IncorrectUsage(f"`{name}` is not supported for SOAP operations")
+        generation = self.config.generation_for(operation=operation, phase=phase.value)
+        bodies: SearchStrategy[Body]
+        if isinstance(body, NotSet):
+            schema = self._supported_schema(operation.label).schema
+            if schema is None:
+                # An empty value makes the transport send the envelope.
+                bodies = st.just({})
+            else:
+                bodies = message_values(schema, alphabet(allow_x00=generation.allow_x00, codec=generation.codec))
+        else:
+            bodies = st.just(body)
+        return body_cases(
+            operation=operation,
+            bodies=bodies,
+            # A WSDL declares neither cookies nor a query, so only hooks set them.
+            parameters={"headers": headers, "cookies": None, "query": None},
+            hooks=hooks,
+            auth_storage=auth_storage,
+            phase=phase,
+            skip=generation_mode.is_negative and generation.modes == [GenerationMode.NEGATIVE],
+            unsatisfiable_reason="No value satisfies the schema of its request message",
+        )
 
     @override
     def iter_coverage_cases(
@@ -271,6 +378,15 @@ def _host(address: SplitResult) -> tuple[str | None, int | None] | None:
     except ValueError:
         return None
     return address.hostname, None if port == default else port
+
+
+def _header_value(action: str) -> str:
+    """The action as a header can carry it: headers have no characters outside Latin-1, and URIs escape them."""
+    try:
+        action.encode("latin-1")
+    except UnicodeEncodeError:
+        return quote(action, safe=string.punctuation)
+    return action
 
 
 def _unsupported(label: str, exc: UnsupportedMessage) -> InvalidSchema:

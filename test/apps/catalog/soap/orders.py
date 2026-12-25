@@ -1,9 +1,19 @@
-"""WSDL documents of SOAP services for integration tests."""
+"""SOAP services for integration tests and their WSDL documents."""
 
 from __future__ import annotations
 
 import re
+from xml.etree import ElementTree
 
+from flask import Flask, Response, request
+
+from test.apps.runtime import SoapApp
+
+ENVELOPES = {
+    "1.1": "http://schemas.xmlsoap.org/soap/envelope/",
+    "1.2": "http://www.w3.org/2003/05/soap-envelope",
+}
+CONTENT_TYPES = {"1.1": "text/xml", "1.2": "application/soap+xml"}
 BINDINGS = {
     "1.1": "http://schemas.xmlsoap.org/wsdl/soap/",
     "1.2": "http://schemas.xmlsoap.org/wsdl/soap12/",
@@ -113,12 +123,12 @@ def orders_wsdl(address: str, version: str = "1.1") -> str:
 </wsdl:definitions>"""
 
 
-def calculator_wsdl(address: str) -> str:
-    """WSDL of an rpc/literal SOAP 1.1 service."""
+def calculator_wsdl(address: str, version: str = "1.1") -> str:
+    """WSDL of an rpc/literal service, bound to one SOAP version."""
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <wsdl:definitions name="Calculator" targetNamespace="urn:calculator" xmlns:tns="urn:calculator"
     xmlns:xs="http://www.w3.org/2001/XMLSchema"
-    xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/">
+    xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="{BINDINGS[version]}">
   <wsdl:types><xs:schema targetNamespace="urn:calculator">
     <xs:complexType name="Pair"><xs:sequence>
       <xs:element name="left" type="xs:int"/><xs:element name="right" type="xs:int"/>
@@ -151,3 +161,29 @@ def two_port_calculator_wsdl(first: str, second: str) -> str:
         copy = match.group().replace("CalculatorPort", "SecondPort").replace("CalculatorBinding", "SecondBinding")
         document = document.replace(match.group(), match.group() + copy.replace(first, second))
     return document
+
+
+def calculator(version: str = "1.1") -> SoapApp:
+    """Service that answers with `(left + right) * scale`, and with status 400 to requests it does not expect."""
+    app = Flask("calculator")
+
+    @app.route("/soap", methods=["GET", "POST"])
+    def soap() -> Response:
+        if request.method == "GET":
+            return Response(calculator_wsdl(request.base_url, version), content_type="text/xml")
+        declared = "SOAPAction" in request.headers if version == "1.1" else 'action="' in request.content_type
+        if request.mimetype != CONTENT_TYPES[version] or not declared:
+            return Response("Unexpected headers", status=400)
+        ((payload,),) = ElementTree.fromstring(request.get_data())
+        pair, scale = payload
+        if [element.tag for element in (payload, pair, scale)] != ["{urn:calculator}Add", "pair", "scale"]:
+            return Response("Unexpected body", status=400)
+        result = (int(pair.findtext("left", "")) + int(pair.findtext("right", ""))) * int(scale.text or "")
+        return Response(
+            f'<soap:Envelope xmlns:soap="{ENVELOPES[version]}"><soap:Body>'
+            f'<tns:AddResponse xmlns:tns="urn:calculator"><result>{result}</result></tns:AddResponse>'
+            "</soap:Body></soap:Envelope>",
+            content_type=CONTENT_TYPES[version],
+        )
+
+    return SoapApp(server=app)

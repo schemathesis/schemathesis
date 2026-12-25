@@ -1,0 +1,131 @@
+"""SOAP envelopes for generated request values."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from decimal import Decimal
+from typing import TYPE_CHECKING
+
+from xmlschema.validators import XsdAtomic, XsdAttribute, XsdComplexType, XsdGroup
+
+from schemathesis.specs.soap.converter import ANY_TYPE, ATTRIBUTE_PREFIX, TEXT_KEY, element_keys, repeats
+from schemathesis.specs.soap.wsdl import XSD, local_name, namespace_of
+from schemathesis.transport.serialization import XML_SCHEMA_INSTANCE_NAMESPACE, escape_xml, escape_xml_attribute
+
+if TYPE_CHECKING:
+    from collections.abc import Collection
+
+    from xmlschema.validators import XsdElement, XsdType
+
+    from schemathesis.specs.soap.wsdl import Operation
+
+ENVELOPE_NAMESPACES = {
+    "1.1": "http://schemas.xmlsoap.org/soap/envelope/",
+    "1.2": "http://www.w3.org/2003/05/soap-envelope",
+}
+XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace"
+
+
+class InvalidValue(Exception):
+    """A value that the message it is given for has no place for."""
+
+
+def write_envelope(operation: Operation, body: object) -> bytes:
+    """Envelope for a request of `operation` with `body` as the value of its message."""
+    message = operation.input
+    assert message is not None
+    if operation.style == "rpc":
+        types = {part.name: part.type for part in message.parts if part.type is not None}
+        values = _members_of(body, types, operation.name)
+        parts = "".join(_write(name, "", type_, values[name], "") for name, type_ in types.items() if name in values)
+        # Parts have no namespace, so the wrapper's one is bound to a prefix.
+        prefix, declaration = "", ""
+        if message.namespace:
+            prefix, declaration = "rpc:", f' xmlns:rpc="{escape_xml_attribute(message.namespace)}"'
+        payload = f"<{prefix}{operation.name}{declaration}>{parts}</{prefix}{operation.name}>"
+    else:
+        payload = "".join(_element(part.element, body, "") for part in message.parts if part.element is not None)
+    namespace = ENVELOPE_NAMESPACES[operation.soap_version]
+    return (
+        f'<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="{namespace}">'
+        f"<soap:Body>{payload}</soap:Body></soap:Envelope>"
+    ).encode()
+
+
+def _members_of(value: object, known: Collection[str], name: str) -> Mapping[str, object]:
+    if not isinstance(value, Mapping):
+        raise InvalidValue(f"`{name}` takes an object, not {value!r}")
+    for key in value:
+        if key not in known:
+            raise InvalidValue(f"`{key}` is not a member of `{name}`, which has {sorted(known)}")
+    return value
+
+
+def _element(element: XsdElement, value: object, scope: str) -> str:
+    """XML of `element` with `value`; `scope` is the default namespace where it is written."""
+    is_local = element.ref is None and element.parent is not None
+    namespace = "" if is_local and not element.qualified else namespace_of(element.name)
+    return _write(local_name(element.name), namespace, element.type, value, scope)
+
+
+def _write(name: str, namespace: str, type_: XsdType, value: object, scope: str) -> str:
+    opening = f"<{name}" if namespace == scope else f'<{name} xmlns="{escape_xml_attribute(namespace)}"'
+    if value is None:
+        return f'{opening} xmlns:xsi="{XML_SCHEMA_INSTANCE_NAMESPACE}" xsi:nil="true"/>'
+    if type_.name == ANY_TYPE:
+        return f"{opening}/>"
+    if not isinstance(type_, XsdComplexType):
+        return f"{opening}>{escape_xml(_lexical(type_, value))}</{name}>"
+    attributes, content = _complex(name, type_, value, namespace)
+    return f"{opening}{attributes}>{content}</{name}>"
+
+
+def _complex(name: str, type_: XsdComplexType, value: object, scope: str) -> tuple[str, str]:
+    """Attributes and content of an element with a complex type."""
+    declared = {
+        f"{ATTRIBUTE_PREFIX}{key}": attribute
+        for key, attribute in type_.attributes.items()
+        if isinstance(attribute, XsdAttribute)
+    }
+    content = type_.content
+    elements = dict(element_keys(content)) if isinstance(content, XsdGroup) else {}
+    values = _members_of(
+        value, {*declared, *elements} if isinstance(content, XsdGroup) else {*declared, TEXT_KEY}, name
+    )
+    attributes = []
+    for key, attribute in declared.items():
+        if key not in values:
+            continue
+        text = escape_xml_attribute(_lexical(attribute.type, values[key]))
+        qualified = key.removeprefix(ATTRIBUTE_PREFIX)
+        namespace, local = namespace_of(qualified), local_name(qualified)
+        if not namespace:
+            attributes.append(f' {local}="{text}"')
+        elif namespace == XML_NAMESPACE:
+            attributes.append(f' xml:{local}="{text}"')
+        else:
+            prefix = f"a{len(attributes)}"
+            attributes.append(f' xmlns:{prefix}="{escape_xml_attribute(namespace)}" {prefix}:{local}="{text}"')
+    if not isinstance(content, XsdGroup):
+        body = escape_xml(_lexical(content, values[TEXT_KEY])) if TEXT_KEY in values else ""
+    else:
+        body = "".join(_occurrences(element, values[key], scope) for key, element in elements.items() if key in values)
+    return "".join(attributes), body
+
+
+def _occurrences(element: XsdElement, value: object, scope: str) -> str:
+    if not repeats(element):
+        return _element(element, value, scope)
+    if not isinstance(value, list):
+        raise InvalidValue(f"`{element.local_name}` takes a list, not {value!r}")
+    return "".join(_element(element, item, scope) for item in value)
+
+
+def _lexical(type_: XsdType | None, value: object) -> str:
+    """Text of a value as its simple type writes it."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and isinstance(type_, XsdAtomic) and type_.primitive_type.name == f"{XSD}decimal":
+        # `xs:decimal` has no exponent form.
+        return format(Decimal(repr(value)), "f")
+    return str(value)

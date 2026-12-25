@@ -1,0 +1,85 @@
+"""Generators for XML Schema built-in types that JSON Schema has no keyword for."""
+
+from __future__ import annotations
+
+from base64 import b64encode
+from functools import cache
+from typing import TYPE_CHECKING
+
+import jsonschema_rs
+
+from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS
+from schemathesis.generation.jsonschema.builder import build
+from schemathesis.generation.jsonschema.context import Alphabet
+
+if TYPE_CHECKING:
+    from hypothesis.strategies import SearchStrategy
+
+    from schemathesis.core.jsonschema.types import JsonSchema, JsonValue
+
+PREFIX = "xsd-"
+_NAME_START = "A-Za-z_"
+_NAME_REST = r"A-Za-z0-9._\-"
+
+
+def name_for(builtin: str) -> str | None:
+    """Format name for a built-in type, if there is a generator for it."""
+    name = f"{PREFIX}{builtin}"
+    return name if name in _generators("utf-8") else None
+
+
+def alphabet(*, allow_x00: bool = True, codec: str | None = "utf-8") -> Alphabet:
+    return Alphabet(allow_x00=allow_x00, codec=codec or "utf-8", exclude_characters=XML_FORBIDDEN_CHARACTERS)
+
+
+def message_values(schema: JsonSchema, characters: Alphabet) -> SearchStrategy[JsonValue]:
+    """Values a message schema allows, with strings XML can carry."""
+    return build(schema, draft=jsonschema_rs.Draft202012, formats=_generators(characters.codec), alphabet=characters)
+
+
+@cache
+def _generators(codec: str | None) -> dict[str, SearchStrategy[str]]:
+    from hypothesis import strategies as st
+
+    characters = st.characters(codec=codec, min_codepoint=33, max_codepoint=0x24F, exclude_categories=["Cc", "Z"])
+    word = st.text(characters, min_size=1)
+    # A receiver removes other whitespace from values of these types.
+    token = st.lists(word, max_size=3).map(" ".join)
+    unqualified_name = st.from_regex(f"[{_NAME_START}][{_NAME_REST}]*", fullmatch=True)
+    required_zone = st.sampled_from(["Z", "+02:00", "-05:30"])
+    zone = st.just("") | required_zone
+    moments = st.datetimes().map(lambda moment: moment.isoformat())
+    duration = st.builds("P{}DT{}H{}S".format, st.integers(0, 10**4), st.integers(0, 10**4), st.integers(0, 10**6))
+    years = st.integers(1, 9999)
+    months = st.integers(1, 12)
+    # Days every month has.
+    days = st.integers(1, 28)
+    generators = {
+        "normalizedString": token,
+        "token": token,
+        "anySimpleType": token,
+        "anyAtomicType": token,
+        "language": st.sampled_from(["en", "en-US", "de-AT", "fr"]),
+        "NMTOKEN": st.from_regex(f"[{_NAME_REST}:]+", fullmatch=True),
+        "Name": st.from_regex(f"[{_NAME_START}:][{_NAME_REST}:]*", fullmatch=True),
+        "NCName": unqualified_name,
+        "QName": unqualified_name,
+        # Unique within a message.
+        "ID": st.uuids().map(lambda value: f"id-{value.hex}"),
+        "anyURI": st.from_regex(r"https://[a-z]{1,10}\.example/[a-z0-9]{0,10}", fullmatch=True),
+        "dateTime": st.builds("{}{}".format, moments, zone),
+        "dateTimeStamp": st.builds("{}{}".format, moments, required_zone),
+        "date": st.builds("{}{}".format, st.dates().map(lambda day: day.isoformat()), zone),
+        "time": st.builds("{}{}".format, st.times().map(lambda moment: moment.isoformat()), zone),
+        "duration": duration,
+        "dayTimeDuration": duration,
+        "yearMonthDuration": st.builds("P{}Y{}M".format, st.integers(0, 10**4), st.integers(0, 10**4)),
+        "gYear": years.map("{:04d}".format),
+        "gYearMonth": st.builds("{:04d}-{:02d}".format, years, months),
+        "gMonth": months.map("--{:02d}".format),
+        "gMonthDay": st.builds("--{:02d}-{:02d}".format, months, days),
+        "gDay": days.map("---{:02d}".format),
+        "base64Binary": st.binary(max_size=48).map(lambda value: b64encode(value).decode()),
+        "hexBinary": st.binary(max_size=48).map(lambda value: value.hex().upper()),
+    }
+    return {f"{PREFIX}{name}": strategy for name, strategy in generators.items()}
