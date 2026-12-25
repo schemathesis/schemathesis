@@ -4,6 +4,7 @@ from unittest.mock import ANY
 
 import graphql
 import pytest
+import requests
 from fastapi import FastAPI
 from flask import jsonify, request
 from hypothesis import HealthCheck, Phase, given, settings
@@ -768,6 +769,85 @@ def test_app_wrapped_in_after_load_schema_sees_test_case_ids(loader, make_app, t
     case = next(schema.get_all_operations()).ok().Case()
     case.call()
     assert seen == [case.id]
+
+
+@pytest.mark.parametrize(
+    "hook_params", [{"a": "2", "c": "3"}, [("a", "2"), ("c", "3")], "a=2&c=3"], ids=["mapping", "pairs", "string"]
+)
+def test_before_call_adds_to_arguments_of_call(ctx, hook_params):
+    api = ctx.openapi.apps.success()
+    session = requests.Session()
+    session.headers["X-Session"] = "hook"
+
+    @schemathesis.hook
+    def before_call(context, case, kwargs):
+        kwargs.update(
+            base_url=api.base_url,
+            session=session,
+            headers={"X-Hook": "1", "x-both": "hook"},
+            params=hook_params,
+            cookies={"b": "hook"},
+        )
+
+    case = schemathesis.openapi.from_url(api.schema_url)["/api/success"]["GET"].Case()
+    arguments = {
+        "headers": {"X-Caller": "1", "X-Both": "caller"},
+        "params": {"a": "1", "b": "1"},
+        "cookies": {"a": "caller"},
+    }
+    api.requests.clear()
+    case.call(base_url="http://127.0.0.1:1", **arguments)
+
+    [sent] = api.requests
+    names = ("X-Caller", "X-Hook", "X-Both", "X-Session", "Cookie")
+    assert ({name: sent.headers.get(name) for name in names}, sent.query) == (
+        {"X-Caller": "1", "X-Hook": "1", "X-Both": "hook", "X-Session": "hook", "Cookie": "b=hook; a=caller"},
+        {"a": "2", "b": "1", "c": "3"},
+    )
+    assert arguments == {
+        "headers": {"X-Caller": "1", "X-Both": "caller"},
+        "params": {"a": "1", "b": "1"},
+        "cookies": {"a": "caller"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("location", "option", "sent"),
+    [
+        ("query", "params", "?size=5"),
+        ("header", "headers", "-H 'size: 5'"),
+        ("cookie", "cookies", "-H 'Cookie: size=5'"),
+    ],
+    ids=["query", "header", "cookie"],
+)
+def test_before_call_request_options_belong_to_the_case(ctx, cli, location, option, sent):
+    operation = {
+        "get": {
+            "parameters": [ctx.openapi.parameter(location, "size", {"type": "integer"})],
+            "responses": {"200": {"description": "OK"}},
+        }
+    }
+    app = ctx.openapi.make_flask_app({"/items": operation, "/broken": operation})
+
+    @app.route("/items")
+    def items():
+        return jsonify({})
+
+    @app.route("/broken")
+    def broken():
+        return jsonify({}), 500
+
+    module = ctx.write_pymodule(
+        f"""
+@schemathesis.hook
+def before_call(context, case, kwargs):
+    kwargs[{option!r}] = {{"size": "5"}}
+"""
+    )
+    result = cli.run_openapi_app(app, "--phases=coverage", "--checks=all", "--continue-on-failure", hooks=module)
+    commands = [line for line in result.stdout.splitlines() if "curl" in line]
+    assert "Schema-violating request accepted" not in result.stdout, result.stdout
+    assert commands and all(sent in line for line in commands if "/broken" in line), result.stdout
 
 
 def register_hook():

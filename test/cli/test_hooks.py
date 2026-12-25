@@ -11,18 +11,38 @@ from flask import jsonify, request
 from test.apps.catalog.openapi import basic, users
 
 
-def test_before_call_no_kwargs_unpacking(ctx, cli):
+@pytest.mark.parametrize(
+    ("option", "value", "expected"),
+    [
+        ("auth", ("hook", "called"), ("Basic aG9vazpjYWxsZWQ=", None, "", "configured")),
+        ("headers", {"Authorization": "Bearer hook"}, ("Bearer hook", None, "", "configured")),
+        ("headers", {"x-run": "hook"}, (None, None, "", "hook")),
+        ("cookies", {"session": "hook"}, (None, "session=hook", "", "configured")),
+        ("params", {"mode": "hook"}, (None, None, "mode=hook", "configured")),
+    ],
+    ids=["auth", "headers", "headers-replace-configured", "cookies", "params"],
+)
+def test_before_call_sets_request_options(ctx, cli, option, value, expected):
     api = ctx.openapi.apps.success()
     module = ctx.write_pymodule(
-        """
+        f"""
 @schemathesis.hook
 def before_call(context, case, kwargs):
-    kwargs["auth"] = ("hook", "called")
+    kwargs[{option!r}] = {value!r}
         """
     )
-    result = cli.run(api.schema_url, hooks=module)
+    result = cli.run(api.schema_url, "--phases=fuzzing", "--max-examples=1", "-H", "X-Run: configured", hooks=module)
     assert result.exit_code == ExitCode.OK, result.stdout
-    assert {request.headers.get("Authorization") for request in api.requests} == {"Basic aG9vazpjYWxsZWQ="}
+    assert {
+        (
+            request.headers.get("Authorization"),
+            request.headers.get("Cookie"),
+            request.raw_query,
+            request.headers.get("X-Run"),
+        )
+        for request in api.requests
+        if request.path == "/api/success"
+    } == {expected}
 
 
 @pytest.mark.parametrize("phase", ["fuzzing", "stateful"])

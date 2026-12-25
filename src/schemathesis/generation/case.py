@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Generic, TypeVar, assert_never
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import jsonschema_rs
 from jsonschema_rs import Validator
@@ -498,6 +498,32 @@ class Case(Generic[OperationT]):
     def as_transport_kwargs(self, base_url: str | None = None, headers: dict[str, str] | None = None) -> dict[str, Any]:
         return self.operation.schema.as_transport_kwargs(self, base_url=base_url, headers=headers)
 
+    def _take_hook_options(
+        self,
+        kwargs: dict[str, Any],
+        headers: dict[str, Any] | None,
+        params: Mapping[str, Any] | str | None,
+        cookies: dict[str, Any] | None,
+    ) -> tuple[dict[str, Any] | None, Mapping[str, Any] | str | None, dict[str, Any] | None]:
+        """Move `headers`, `params` and `cookies` a hook left in `kwargs` to this case, over the same ones in `call`."""
+        if added := kwargs.pop("headers", None):
+            self.headers.update(added)
+            headers = {**(headers or {}), **added}
+        if added := kwargs.pop("cookies", None):
+            self.cookies.update(added)
+            cookies = {**(cookies or {}), **added}
+        if added := normalize_params(kwargs.pop("params", None)):
+            from schemathesis.transport.requests import merge_params_override
+
+            if isinstance(added, str):
+                added = parse_qs(added, keep_blank_values=True)
+            query: dict[str, Any] = {"query": normalize_params(self.query)}
+            merge_params_override(query, "query", added)
+            self.query = query["query"]
+            if isinstance(params, Mapping):
+                params = {name: value for name, value in params.items() if name not in added}
+        return headers, params, cookies
+
     def call(
         self,
         base_url: str | None = None,
@@ -535,6 +561,10 @@ class Case(Generic[OperationT]):
         self._sync_validated_hashes()
         dispatch_before_call(GLOBAL_HOOK_DISPATCHER, context=hook_context, case=self, kwargs=kwargs)
 
+        session = kwargs.pop("session", session)
+        base_url = kwargs.pop("base_url", base_url)
+        headers, params, cookies = self._take_hook_options(kwargs, headers, normalize_params(params), cookies)
+
         self.settle_metadata()
         object.__setattr__(self, "_base_url", base_url)
 
@@ -547,7 +577,7 @@ class Case(Generic[OperationT]):
                 session=session,
                 base_url=base_url,
                 headers=headers,
-                params=normalize_params(params),
+                params=params,
                 cookies=cookies,
                 **kwargs,
             )
