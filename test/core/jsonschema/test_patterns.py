@@ -528,8 +528,10 @@ def test_pin_pattern_length_rewrite(pattern, min_length, max_length, expected):
         (r"^(?=.*a)[a-z]+\Z", CharacterRules(required=("a",), forbidden=(), body="[a-z]", min_size=1, max_size=None)),
         # A lookahead that needs a character before the class is not an anywhere-in-the-value rule.
         (r"^(?=.+?[a-c])[a-z]{3,8}\Z", None),
+        # A repeated group is more than one character class.
+        (r"^(?=.*[0-9])(?:ab|c1)+\Z", None),
     ],
-    ids=["required-and-forbidden", "literal", "non-empty-prefix"],
+    ids=["required-and-forbidden", "literal", "non-empty-prefix", "repeated-group"],
 )
 def test_character_rules(pattern, expected):
     assert character_rules(pattern) == expected
