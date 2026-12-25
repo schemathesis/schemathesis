@@ -172,6 +172,7 @@
 - Sporadic runtime error on 401 responses when using `cache_by_key` auth with multiple workers.
 - Credentials of two WFC users in one request repeated after a `401` response.
 - `st replay` marking GraphQL failures as fixed when a 200 response reports rejected credentials.
+- `st replay` marking failures as fixed for multipart, binary and Open API 3.2 `in: querystring` requests.
 - Expired tokens never refreshed when GraphQL servers report `UNAUTHENTICATED` in a 200 response.
 - Random credentials for alternative security schemes sent next to `auth` or a session login.
 - Hang at exit after Ctrl-C while an in-process ASGI application starts.

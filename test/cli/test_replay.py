@@ -8,12 +8,13 @@ import platform
 import re
 from dataclasses import replace
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, unquote
 
 import pytest
 import strawberry
 from flask import Flask, Response, jsonify, redirect, request
 from rich.console import Console
+from werkzeug.http import parse_options_header
 
 import schemathesis
 from schemathesis.cli.commands.replay.executor import (
@@ -27,7 +28,7 @@ from schemathesis.cli.commands.replay.executor import (
 from schemathesis.cli.commands.replay.output import _format_linked_values, render_replay
 from schemathesis.cli.output import make_console
 from schemathesis.config import OutputConfig
-from schemathesis.core import NOT_SET
+from schemathesis.core import NOT_SET, SCHEMATHESIS_TEST_CASE_HEADER
 from schemathesis.core.failures import ServerError
 from schemathesis.core.parameters import RAW_QUERY_STRING_KEY
 from schemathesis.core.transforms import UNRESOLVABLE
@@ -2401,6 +2402,120 @@ def before_call(context, case, kwargs):
     cli.main("replay")
 
     assert [parse_qs(request.raw_query, keep_blank_values=True) for request in api.requests] == [sent]
+
+
+def _received_payload(captured) -> tuple[str, str, bytes]:
+    # Every request gets its own multipart boundary.
+    content_type = captured.headers.get("Content-Type", "")
+    boundary = parse_options_header(content_type)[1].get("boundary", "")
+    return (
+        captured.raw_query,
+        content_type.replace(boundary, ""),
+        captured.body.replace(boundary.encode(), b""),
+    )
+
+
+def _request_body(media_type, schema):
+    return {"requestBody": {"required": True, "content": {media_type: {"schema": schema}}}}
+
+
+def _object_schema(**properties):
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+
+
+def _querystring(media_type, schema):
+    return {
+        "parameters": [
+            {"name": "q", "in": "querystring", "required": True, "content": {media_type: {"schema": schema}}}
+        ]
+    }
+
+
+FILE_SCHEMA = {"type": "string", "format": "binary", "minLength": 1}
+
+
+@pytest.mark.parametrize(
+    ("version", "definition", "is_broken"),
+    [
+        (
+            "3.0.3",
+            _request_body("multipart/form-data", _object_schema(name={"type": "string", "enum": ["report"]})),
+            lambda: request.form.get("name") == "report",
+        ),
+        (
+            "3.0.3",
+            _request_body(
+                "multipart/form-data",
+                _object_schema(file=FILE_SCHEMA, pages={"type": "array", "items": FILE_SCHEMA, "minItems": 2}),
+            ),
+            lambda: (
+                len(request.files.getlist("file")) == 1
+                and len(request.files.getlist("pages")) >= 2
+                and all(file.read() for _, file in request.files.items(multi=True))
+            ),
+        ),
+        ("3.0.3", _request_body("application/octet-stream", FILE_SCHEMA), lambda: request.get_data() != b""),
+        (
+            "3.2.0",
+            _querystring("application/json", _object_schema(page={"type": "integer"})),
+            lambda: unquote(request.query_string.decode()).startswith('{"page":'),
+        ),
+        (
+            "3.2.0",
+            _querystring("application/x-www-form-urlencoded", {"type": "string", "enum": ["page=2&size=1"]}),
+            lambda: request.args.get("page") == "2",
+        ),
+    ],
+    ids=["multipart-text", "multipart-files", "binary", "querystring-json", "querystring-form"],
+)
+def test_replay_sends_recorded_payload(cli, ctx, tmp_path, version, definition, is_broken):
+    app = ctx.openapi.make_flask_app(
+        {"/reports": {"post": {**definition, "responses": {"200": {"description": "OK"}}}}}, version=version
+    )
+
+    @app.route("/reports", methods=["POST"])
+    def reports():
+        return ("", 500) if is_broken() else jsonify({})
+
+    api = ctx.openapi.serve(app)
+    cli.run(api.schema_url, "--phases=fuzzing", "--mode=positive", "--max-examples=1", "-c", "not_a_server_error")
+    [crash_file] = _list_crash_files(crash_cache_dir(tmp_path))
+    case_id = json.loads(crash_file.read_text())["case_id"]
+    [recorded] = [
+        captured for captured in api.requests if captured.headers.get(SCHEMATHESIS_TEST_CASE_HEADER.title()) == case_id
+    ]
+    api.requests.clear()
+
+    result = cli.main("replay")
+
+    assert result.exit_code == 1, result.output
+    assert "1 failed" in result.output
+    assert _list_crash_files(crash_cache_dir(tmp_path)) == [crash_file]
+    assert [_received_payload(captured) for captured in api.requests] == [_received_payload(recorded)]
+
+
+def test_replay_keeps_custom_content_type_of_multipart_request(cli, ctx):
+    app = ctx.openapi.make_flask_app(
+        {"/reports": {"post": _request_body("multipart/form-data", _object_schema(name={"type": "string"}))}}
+    )
+
+    @app.route("/reports", methods=["POST"])
+    def reports():
+        return "", 500
+
+    api = ctx.openapi.serve(app)
+    header = "Content-Type: text/plain"
+    cli.run(api.schema_url, "--phases=fuzzing", "--max-examples=1", "-c", "not_a_server_error", "-H", header)
+    api.requests.clear()
+
+    cli.main("replay")
+
+    assert [captured.headers["Content-Type"] for captured in api.requests] == ["text/plain"]
 
 
 @pytest.mark.parametrize("container", ["path_parameters", "query", "headers", "cookies"])

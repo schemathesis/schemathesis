@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, unquote_plus, urljoin, urlsplit
 from schemathesis.core import NOT_SET
 from schemathesis.core.curl import get_excluded_headers
 from schemathesis.core.failures import Failure, LabeledResponse, labeled_command
-from schemathesis.core.media_types import is_json
+from schemathesis.core.media_types import is_json, is_multipart
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE, iter_decoded_pointer_segments
@@ -671,11 +671,12 @@ def _build_case(operation: APIOperation, step: CrashStep) -> Case:
 
     # Wire headers include user-provided ones such as `-H`; the transport regenerates the rest.
     excluded = get_excluded_headers()
-    case_header_names = {key.lower() for key in step.case_headers}
+    skipped = {*_STALE_HEADERS, *(key.lower() for key in step.case_headers)}
+    # Encoding parts picks a new boundary, so the recorded one no longer matches the body.
+    if is_multipart(step.media_type):
+        skipped.add("content-type")
     headers = {
-        key: value
-        for key, value in step.request_headers.items()
-        if key.lower() not in _STALE_HEADERS and key not in excluded and key.lower() not in case_header_names
+        key: value for key, value in step.request_headers.items() if key.lower() not in skipped and key not in excluded
     }
     headers.update(step.case_headers)
     case = operation.Case(
