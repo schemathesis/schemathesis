@@ -64,6 +64,7 @@
 - Internal error on Open API 3.1 response schemas with a `type` list under `anyOf` or `oneOf`.
 - False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
 - Missed `negative_data_rejection` failures for arrays and objects in query parameters.
+- False positive `negative_data_rejection` for omitted required headers that the session still sends.
 - False positive `negative_data_rejection` and `positive_data_acceptance` for array cookies.
 - False positive `positive_data_acceptance` for array cookies that servers read as a single item.
 - False positive `ignored_auth` for credentials kept in a session or test client.

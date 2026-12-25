@@ -5,8 +5,9 @@ import sys
 import threading
 
 import pytest
+import requests
 import yaml
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 from jsonschema_rs import Draft4Validator
 
 import schemathesis
@@ -2006,6 +2007,66 @@ def test_negative_data_rejection_ignores_repeated_query_value_with_unreadable_sc
         query={"key": [7, 8]},
     )
     assert negative_data_rejection(check_context(), response_factory.requests(), case) is None
+
+
+TRANSPORTS = pytest.mark.parametrize("transport", ["network", "wsgi"])
+
+
+def _token_operation(ctx, app_runner, transport):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "parameters": [
+                        ctx.openapi.parameter("header", "X-Token", {"type": "string"}),
+                        ctx.openapi.parameter("query", "page", {"type": "integer"}),
+                    ],
+                    "responses": {"200": {"description": "OK"}, "400": {"description": "Bad Request"}},
+                }
+            }
+        }
+    )
+
+    @app.route("/items")
+    def items():
+        is_valid = "X-Token" in request.headers and request.args.get("page", type=int) is not None
+        return jsonify(request.headers.get("X-Token")), 200 if is_valid else 400
+
+    if transport == "network":
+        schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    else:
+        schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+    return schema["/items"]["GET"]
+
+
+def _is_negated_in_several_locations(case):
+    return case.meta.phase.data.parameter_location is None
+
+
+@TRANSPORTS
+@pytest.mark.hypothesis_nested
+def test_negative_data_rejection_with_left_out_header_kept_in_session(ctx, app_runner, transport):
+    operation = _token_operation(ctx, app_runner, transport)
+    session = requests.Session()
+    session.headers["X-Token"] = "valid"
+    strategy = operation.as_strategy(generation_mode=GenerationMode.NEGATIVE)
+
+    @run_given(case=strategy.filter(_is_negated_in_several_locations), max_examples=50, derandomize=True)
+    def test(case):
+        response = case.call_and_validate(session=session, checks=[negative_data_rejection])
+        assert (response.json() is None) == ("X-Token" not in case.headers)
+
+
+@TRANSPORTS
+@pytest.mark.hypothesis_nested
+def test_left_out_header_set_on_case_is_sent(ctx, app_runner, transport):
+    operation = _token_operation(ctx, app_runner, transport)
+    strategy = operation.as_strategy(generation_mode=GenerationMode.NEGATIVE)
+
+    @run_given(case=strategy.filter(_is_negated_in_several_locations), max_examples=10, derandomize=True)
+    def test(case):
+        case.headers["X-Token"] = "chosen"
+        assert case.call().json() == "chosen"
 
 
 def test_negative_data_rejection_names_no_parameters_when_several_locations_are_negated(
