@@ -58,7 +58,13 @@ def _sign_up_and_log_in(
     login = ctx.schema.find_operation_by_label(spec.login_operation)
     # The flow names operations from this schema, so both exist.
     assert register is not None and login is not None
-    sign_up = flow.sign_up_body(register)
+    try:
+        sign_up = flow.sign_up_body(register)
+    except (Exception, SystemExit) as exc:
+        # Custom formats run user code
+        return AuthBootstrapPayload(
+            spec=spec, status=Status.ERROR, failure_stage="sign-up", message=f"{type(exc).__name__}: {exc}"
+        )
     if sign_up is None:
         return _failure(spec, "sign-up")
     body, media_type = sign_up

@@ -21,6 +21,25 @@ def test_auth_bootstrap_output(ctx, cli, snapshot_cli, behavior, args):
     assert cli.run(api.schema_url, "--phases=examples", *args) == snapshot_cli
 
 
+@pytest.mark.parametrize(
+    "statement", ['raise ValueError("No names left")', 'sys.exit("No names left")'], ids=["error", "exit"]
+)
+def test_auth_bootstrap_output_when_custom_format_fails(ctx, cli, snapshot_cli, statement):
+    api = ctx.openapi.apps.sign_up_and_login("custom-format")
+    hooks = ctx.write_pymodule(
+        f"""
+import sys
+from hypothesis import strategies as st
+
+def fail(value):
+    {statement}
+
+schemathesis.openapi.format("custom", st.just("").map(fail))
+"""
+    )
+    assert cli.run(api.schema_url, "--phases=examples", hooks=hooks) == snapshot_cli
+
+
 def test_auth_bootstrap_output_on_narrow_terminal(ctx, cli, snapshot_cli):
     api = ctx.openapi.apps.sign_up_and_login("ok")
     # Dropping PYTEST_VERSION lifts the fixed console width; drop FORCE_COLOR too, or CI renders live progress
