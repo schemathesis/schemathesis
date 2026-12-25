@@ -320,6 +320,15 @@ class Case(Generic[OperationT]):
 
         return CaseInsensitiveDict(self.headers).get(name)
 
+    @property
+    def _left_out_header(self) -> str | None:
+        """Name of the required header this case is sent without; one set by a hook is sent, even if it is invalid."""
+        name = self._meta.left_out_header if self._meta is not None else None
+        if self._meta is None or name is None:
+            return None
+        value = self._get_header(name)
+        return name if value is None or value == self._meta._left_out_value else None
+
     def _record_starting_state(self) -> None:
         """Take the containers as they are now as the case's starting state, not as edits to the generated values.
 
