@@ -168,10 +168,14 @@ def test_malformed_responses_node(ctx, version, responses):
 
 
 @pytest.mark.parametrize("version", ["2.0", "3.0.2"], ids=["v2", "v3"])
-@pytest.mark.parametrize("definition", [None, "not-an-object"], ids=["none", "string"])
-def test_operation_lookup_survives_malformed_sibling(ctx, version, definition):
+@pytest.mark.parametrize(
+    "path_item",
+    [{"post": None}, {"post": "not-an-object"}, {"$ref": "#/x-missing"}, {"$ref": "missing.yaml"}],
+    ids=["none", "string", "missing-pointer", "missing-file"],
+)
+def test_operation_lookup_survives_malformed_sibling(ctx, version, path_item):
     schema = ctx.openapi.load_schema(
-        {"/things": {"post": definition}, "/ok": {"get": {"operationId": "ok", **_OK_RESPONSES}}},
+        {"/things": path_item, "/ok": {"get": {"operationId": "ok", **_OK_RESPONSES}}},
         version=version,
     )
     assert schema.find_operation_by_id("ok").label == "GET /ok"

@@ -5,9 +5,10 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, cast
 
-from schemathesis.core.errors import InvalidSchema, OperationNotFound, RefResolutionError
+from schemathesis.core.errors import OperationNotFound, RefResolutionError
 from schemathesis.core.jsonschema.resolver import Resolver, resolve_reference
 from schemathesis.specs.openapi.operations import (
+    SCHEMA_PARSING_ERRORS,
     is_parsable_operation,
     iter_path_item_operations,
     operation_reference,
@@ -63,7 +64,8 @@ class OperationLookup:
                 continue
             try:
                 resolved_resolver, resolved_path_item = resolve_path_item(root_resolver, path_item)
-            except InvalidSchema:
+            except SCHEMA_PARSING_ERRORS:
+                # The path itself is reported as a schema error; links between other operations still work
                 continue
             if not isinstance(resolved_path_item, dict):
                 continue
