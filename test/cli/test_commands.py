@@ -1382,9 +1382,17 @@ def leaving(ctx, value):
 
 
 # An exit that ends only the worker thread leaves the rest of its operations untested, and the run passes.
-@pytest.mark.parametrize("workers", [1, 3])
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("run", "--phases=fuzzing", "--max-examples=3", "--workers=1"),
+        ("run", "--phases=fuzzing", "--max-examples=3", "--workers=3"),
+        ("fuzz", "--max-time=30", "--max-failures=5", "--continue-on-failure"),
+    ],
+    ids=["run", "run-workers", "fuzz"],
+)
 @pytest.mark.parametrize("hooks", [EXIT_IN_CHECK, EXIT_IN_FORMAT], ids=["check", "format"])
-def test_exit_in_user_code_is_an_error_of_the_operation(ctx, cli, hooks, workers):
+def test_exit_in_user_code_is_an_error_of_the_operation(ctx, cli, app_runner, hooks, command):
     app = ctx.openapi.make_flask_app(
         {
             "/api/success": {
@@ -1395,13 +1403,12 @@ def test_exit_in_user_code_is_an_error_of_the_operation(ctx, cli, hooks, workers
     )
     app.add_url_rule("/api/success", "success", lambda: {})
     app.add_url_rule("/api/failure", "failure", lambda: ({}, 500))
-    result = cli.run_openapi_app(
-        app,
-        "--phases=fuzzing",
-        "--max-examples=3",
+    result = cli.main(
+        command[0],
+        app_runner.openapi_url(app),
+        *command[1:],
         "--checks=all",
         "--mode=positive",
-        f"--workers={workers}",
         hooks=ctx.write_pymodule(hooks),
     )
     assert (
