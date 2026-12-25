@@ -30,7 +30,6 @@ class _HasMimeType(Protocol):
 
 
 _STATUS_PRIORITY = {"skipped": 0, "passed": 1, "failed": 2, "broken": 3}
-_SEVERITY_PRIORITY = {"minor": 0, "normal": 1, "critical": 2, "blocker": 3}
 _SEVERITY_MAP = {
     "CRITICAL": "blocker",
     "HIGH": "critical",
@@ -135,8 +134,6 @@ class AllureWriter:
         result.stop = result.start + int(self._elapsed[label] * 1000)
         result.status = _merge_status(result.status, _to_allure_status(status))
 
-        worst_severity: str | None = None
-
         for group in failures:
             seen = self._seen_curls.setdefault(label, set())
             # Run-level failures have no curl to dedup on; keep each.
@@ -146,19 +143,8 @@ class AllureWriter:
                 seen.add(group.code_sample)
             self._failures.setdefault(label, []).append(group)
 
-            for failure in group.failures:
-                allure_sev = _SEVERITY_MAP.get(failure.severity.name, "normal")
-                if worst_severity is None or _SEVERITY_PRIORITY.get(allure_sev, 0) > _SEVERITY_PRIORITY.get(
-                    worst_severity, 0
-                ):
-                    worst_severity = allure_sev
-
         if skip_reason is not None and label not in self._skip_reasons:
             self._skip_reasons[label] = skip_reason
-
-        if worst_severity is not None:
-            result.labels = [lbl for lbl in result.labels if lbl.name != "severity"]
-            result.labels.append(Label(name="severity", value=worst_severity))
 
     def write(
         self,
@@ -219,6 +205,8 @@ class AllureWriter:
         for label, result in sorted(self._results.items()):
             groups = self._failures.get(label)
             if groups:
+                severity = min(failure.severity for group in groups for failure in group.failures)
+                result.labels.append(Label(name="severity", value=_SEVERITY_MAP[severity.name]))
                 for group in groups:
                     step = TestStepResult(
                         name=f"Test Case: {group.case_id}" if group.case_id is not None else "Run check",

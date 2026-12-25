@@ -4,7 +4,7 @@ from xml.etree import ElementTree
 
 import pytest
 from _pytest.main import ExitCode
-from flask import jsonify
+from flask import jsonify, request
 
 from test.utils import allure_results
 
@@ -198,24 +198,37 @@ def test_allure_path_displayed(ctx, cli, tmp_path, snapshot_cli):
     )
 
 
-def test_allure_labels_include_api_title_and_severity(ctx, cli, tmp_path):
-    api = ctx.openapi.apps.failure()
-    allure_dir = tmp_path / "allure-results"
-    cli.run_and_assert(
-        api.schema_url,
-        f"--report-allure-path={allure_dir}",
-        "--checks=not_a_server_error",
-        "--phases=fuzzing",
-        "--max-examples=1",
-        exit_code=ExitCode.TESTS_FAILED,
+# The example value causes a server error; the coverage phase adds a milder failure.
+def test_allure_labels_include_api_title_and_highest_severity(ctx, cli, tmp_path):
+    parameter = ctx.openapi.parameter("query", "id", {"type": "integer", "example": 1}, required=False)
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"parameters": [parameter], "responses": {"200": {"description": "OK"}}}}}
     )
-    results = allure_results(allure_dir)
-    assert [{(lbl["name"], lbl["value"]) for lbl in result["labels"]} for result in results] == [
-        {
-            ("story", "GET /api/failure"),
-            ("framework", "schemathesis"),
-            ("layer", "API"),
-            ("epic", api.spec["info"]["title"]),
-            ("severity", "blocker"),
-        }
+
+    @app.route("/items")
+    def items():
+        if request.args.get("id") == "1":
+            return jsonify({}), 500
+        return jsonify([])
+
+    allure_dir = tmp_path / "allure-results"
+    result = cli.run_openapi_app(
+        app,
+        f"--report-allure-path={allure_dir}",
+        "--checks=not_a_server_error,negative_data_rejection",
+        "--phases=examples,coverage",
+        "--continue-on-failure",
+    )
+    assert result.exit_code == ExitCode.TESTS_FAILED, result.stdout
+    (data,) = allure_results(allure_dir)
+    assert [step["statusDetails"]["message"].splitlines()[0] for step in data["steps"]] == [
+        "- ST101 Server error",
+        "- ST201 Schema-violating request accepted",
     ]
+    assert {(lbl["name"], lbl["value"]) for lbl in data["labels"]} == {
+        ("story", "GET /items"),
+        ("framework", "schemathesis"),
+        ("layer", "API"),
+        ("epic", "Test"),
+        ("severity", "blocker"),
+    }
