@@ -37,6 +37,7 @@ from schemathesis.generation.overrides import Override
 from schemathesis.transport import BaseTransport, SerializationContext, retry_on_transport_errors
 from schemathesis.transport.prepare import (
     get_exclude_headers,
+    get_removed_cookies,
     get_session_headers,
     prepare_cookies,
     prepare_headers,
@@ -126,6 +127,10 @@ def request_schema(method: str, url: str, **kwargs: Any) -> requests.Response:
 
 class ManagedCookiesSession(SameHostRedirectsSession):
     """`requests.Session` whose response cookies are dropped between generated requests."""
+
+
+# Reserved top-level domain that no server has, so cookies that belong to it are not sent.
+_NO_HOST = "invalid"
 
 
 def _normalize_query_component(params: Any) -> str:
@@ -320,12 +325,17 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         if max_redirects:
             session.max_redirects = max_redirects
         session.headers = {}
-        # The session's own cookies go out unless the case sets the same ones. A generated login does not count.
+        # The session's own cookies go out unless the case sets or leaves out the same ones, except for a generated login.
         case_cookies = data.get("cookies") or {}
         for name in replaceable_login_cookies(case):
             if name in session.cookies and name not in (kwargs.get("cookies") or {}):
                 case_cookies.pop(name, None)
-        session_cookies = {cookie.name: cookie.value for cookie in session.cookies if cookie.name not in case_cookies}
+        own_cookies = {*case_cookies, *get_removed_cookies(case)}
+        session_cookies = {cookie.name: cookie.value for cookie in session.cookies if cookie.name not in own_cookies}
+        hidden_cookies = [(cookie, cookie.domain) for cookie in session.cookies if cookie.name in own_cookies]
+        for cookie, _ in hidden_cookies:
+            # Kept in the session, so a response can still replace or delete it.
+            cookie.domain = _NO_HOST
 
         verify = data.get("verify", True)
 
@@ -359,6 +369,8 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             session.headers = current_session_headers
             if current_session_auth is not None:
                 session.auth = current_session_auth
+            for cookie, domain in hidden_cookies:
+                cookie.domain = domain
             if close_session:
                 session.close()
             elif isinstance(session, ManagedCookiesSession):

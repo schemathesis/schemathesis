@@ -161,7 +161,13 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         if isinstance(session, requests.Session):
             # A network session still configures the call, but the application is reached in-process.
             headers = {**get_session_headers(case, session), **(headers or {})}
-            cookies = {**session.cookies.get_dict(), **(cookies or {})}
+            # The session's own cookies go out unless the case sets or leaves out the same ones.
+            own_cookies = {*(serialize_cookies(case) or {}), *get_removed_cookies(case)}
+            own_cookies.difference_update(replaceable_login_cookies(case))
+            session_cookies = {
+                name: value for name, value in session.cookies.get_dict().items() if name not in own_cookies
+            }
+            cookies = {**session_cookies, **(cookies or {})}
             auth = session.auth
             session = None
             # Socket-level settings have no in-process equivalent.
