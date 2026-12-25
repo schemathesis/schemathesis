@@ -48,6 +48,7 @@
 - Runtime error on query parameters passed to `case.call` as pairs or bytes.
 - Query string of the base URL missing from requests to WSGI apps in GraphQL tests.
 - XML names, attributes and text nodes declared under `prefixItems` ignored in request bodies.
+- Unreadable or empty `files` and form `data` in `case.call` for operations declaring other media types.
 - Runtime error on `Decimal` examples, defaults and enum values in JSON bodies of `from_dict` schemas.
 - Runtime error on `files` passed to `case.call` for WSGI apps.
 - Booleans sent as `True` and missing `null` values in undeclared `application/x-www-form-urlencoded` bodies.
