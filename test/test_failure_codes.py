@@ -23,9 +23,10 @@ def test_every_built_in_failure_class_is_listed():
     while pending:
         cls = pending.pop()
         pending.extend(cls.__subclasses__())
-        # Skip test-defined classes and xdist rebuilds; a rebuild can outlive its module once `pytester` unloads it.
+        # Skip private bases, test-defined classes and xdist rebuilds, which can outlive modules unloaded by `pytester`.
         if (
             cls.__module__.startswith("schemathesis.")
+            and not cls.__name__.startswith("_")
             and getattr(sys.modules.get(cls.__module__), cls.__qualname__, None) is cls
         ):
             found.add(cls)
