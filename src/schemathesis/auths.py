@@ -638,6 +638,11 @@ def set_on_generated_case(
 
     __tracebackhide__ = True
     schema = case.operation.schema
+    if case.cookies and (has_hooks is None or not has_hooks(ParameterLocation.COOKIE)):
+        login_cookies = [(ParameterLocation.COOKIE, name) for name in schema.login_cookies(case.operation)]
+        case._generated_login_cookies = {
+            name: value for _, name, value in _generated_values(case, login_cookies, provided)
+        }
     generated = _generated_values(case, schema.alternative_credentials(case.operation), provided)
     set_on_case(case, context, auth_storage)
     # Configured auth satisfies one security requirement; random credentials for the others can only get it rejected.
@@ -690,6 +695,16 @@ def _drop_generated_credentials(case: Case, generated: list[tuple[ParameterLocat
         container = case.get_container(location)
         if isinstance(container, MutableMapping) and container.get(name) is value:
             container.pop(name, None)
+
+
+def replaceable_login_cookies(case: Case) -> list[str]:
+    """Login cookies of `case` that a login kept in the session replaces: generated, unedited and not negated."""
+    return [
+        name
+        for name, value in case._generated_login_cookies.items()
+        if (case.cookies or {}).get(name) is value
+        and not _should_skip_auth_for_negative_testing(case, name, ParameterLocation.COOKIE)
+    ]
 
 
 def set_on_case(case: Case, context: AuthContext, auth_storage: AuthStorage | None) -> None:

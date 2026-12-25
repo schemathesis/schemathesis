@@ -8,6 +8,7 @@ from fastapi import FastAPI, Header, HTTPException, Security, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from flask import jsonify, redirect, request
 from hypothesis import Phase, given, settings
+from hypothesis import strategies as st
 
 import schemathesis
 from schemathesis.auths import AuthStorage
@@ -18,6 +19,8 @@ from schemathesis.core.transport import Response
 from schemathesis.engine import Status
 from schemathesis.engine.events import ScenarioFinished
 from schemathesis.engine.run import PhaseName
+from schemathesis.generation import GenerationMode
+from schemathesis.generation.meta import negated_parameters
 from schemathesis.generation.overrides import Override
 from schemathesis.python.asgi import ASGIClient
 from schemathesis.schemas import BaseSchema
@@ -27,6 +30,7 @@ from schemathesis.specs.openapi.checks import AuthKind, _contains_auth, ignored_
 from schemathesis.wfc.escalation import restore_identity_assignments
 from schemathesis.wfc.integration import register_wfc_auth
 from test.apps.catalog.openapi import basic
+from test.specs.openapi.coverage.helpers import collect_cases
 from test.utils import EventStream, check_context, run_given
 
 
@@ -1052,11 +1056,12 @@ def _validate_call_with_session_auth(case, auth):
     case.validate_response(case.call(session=_session_with_auth(auth)), checks=[ignored_auth])
 
 
-def _cookie_login_app(ctx, sent, *, enforces_auth):
+def _cookie_login_app(ctx, sent, *, enforces_auth, parameters=()):
     app = ctx.openapi.make_flask_app(
         {
             "/me": {
                 "get": {
+                    "parameters": list(parameters),
                     "security": [{"login": []}],
                     "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
                 }
@@ -1187,18 +1192,154 @@ def test_credentials_passed_to_wsgi_call(ctx, location, argument):
     case.validate_response(response, checks=[ignored_auth])
 
 
+LOGGED_IN_CLIENTS = pytest.mark.parametrize(
+    "connect", [_network_session, _flask_client], ids=["network-session", "flask-client"]
+)
+
+
 @pytest.mark.hypothesis_nested
-def test_generated_cookie_sent_over_login_cookie(ctx):
-    schema, session = _network_session(ctx, _cookie_login_app(ctx, [], enforces_auth=False))
-    _login(session)
+@LOGGED_IN_CLIENTS
+def test_login_cookie_kept_in_client_sent_over_generated_one(ctx, connect):
+    sent = []
+    schema, client = connect(ctx, _cookie_login_app(ctx, sent, enforces_auth=True))
+    _login(client)
+
+    @run_given(case=schema["/me"]["GET"].as_strategy(), max_examples=3)
+    def test(case):
+        assert "sid" in case.cookies
+        assert case.call_and_validate(session=client, checks=[ignored_auth]).status_code == 200
+
+    # The check repeats each request without credentials and with invalid ones.
+    assert set(sent) == {"valid", None, "SCHEMATHESIS-INVALID-VALUE"}
+
+
+@pytest.mark.hypothesis_nested
+@LOGGED_IN_CLIENTS
+def test_generated_cookie_sent_without_login_cookie_in_client(ctx, connect):
+    sent = []
+    schema, client = connect(ctx, _cookie_login_app(ctx, sent, enforces_auth=False))
+
+    @run_given(case=schema["/me"]["GET"].as_strategy(), max_examples=3)
+    def test(case):
+        case.call(session=client)
+
+    assert sent
+    assert None not in sent
+
+
+@pytest.mark.hypothesis_nested
+def test_login_cookie_sent_after_case_cookies_are_removed(ctx):
+    sent = []
+    schema, client = _flask_client(ctx, _cookie_login_app(ctx, sent, enforces_auth=False))
+    _login(client)
 
     @run_given(case=schema["/me"]["GET"].as_strategy(), max_examples=1)
     def test(case):
-        with pytest.raises(FailureGroup) as exc:
-            case.call_and_validate(session=session, checks=[ignored_auth])
-        assert [str(failure).splitlines()[0] for failure in exc.value.exceptions] == [
-            "API accepts invalid authentication"
-        ]
+        case.cookies = None
+        case.call(session=client)
+
+    assert set(sent) == {"valid"}
+
+
+@pytest.mark.hypothesis_nested
+@LOGGED_IN_CLIENTS
+@pytest.mark.parametrize(
+    ("generation", "edit", "arguments"),
+    [
+        ({}, {}, {"cookies": {"sid": "chosen"}}),
+        ({}, {"sid": "chosen"}, {}),
+        ({"cookies": {"sid": "chosen"}}, {}, {}),
+    ],
+    ids=["call-argument", "set-on-case", "strategy-argument"],
+)
+def test_chosen_cookie_sent_over_login_cookie(ctx, connect, generation, edit, arguments):
+    sent = []
+    schema, client = connect(ctx, _cookie_login_app(ctx, sent, enforces_auth=False))
+    _login(client)
+
+    @run_given(case=schema["/me"]["GET"].as_strategy(**generation), max_examples=1)
+    def test(case):
+        case.cookies.update(edit)
+        case.call(session=client, **arguments)
+
+    assert set(sent) == {"chosen"}
+
+
+def _choose_in_strategy(context, strategy):
+    return strategy.map(lambda cookies: {**cookies, "sid": "chosen"})
+
+
+def _choose_in_cookies(context, cookies):
+    return {**cookies, "sid": "chosen"}
+
+
+def _choose_in_new_strategy(context, cookies):
+    return st.just({**cookies, "sid": "chosen"})
+
+
+def _choose_in_case(context, case):
+    case.cookies["sid"] = "chosen"
+    return case
+
+
+def _choose_before_call(context, case, kwargs):
+    case.cookies["sid"] = "chosen"
+
+
+@pytest.mark.hypothesis_nested
+@LOGGED_IN_CLIENTS
+@pytest.mark.parametrize(
+    ("name", "hook"),
+    [
+        ("before_generate_cookies", _choose_in_strategy),
+        ("map_cookies", _choose_in_cookies),
+        ("flatmap_cookies", _choose_in_new_strategy),
+        ("map_case", _choose_in_case),
+        ("before_call", _choose_before_call),
+    ],
+    ids=["before-generate-cookies", "map-cookies", "flatmap-cookies", "map-case", "before-call"],
+)
+def test_cookie_set_by_hook_sent_over_login_cookie(ctx, connect, name, hook):
+    sent = []
+    schema, client = connect(ctx, _cookie_login_app(ctx, sent, enforces_auth=False))
+    _login(client)
+    schemathesis.hook(name)(hook)
+
+    @run_given(case=schema["/me"]["GET"].as_strategy(), max_examples=1)
+    def test(case):
+        case.call(session=client)
+
+    assert set(sent) == {"chosen"}
+
+
+@pytest.mark.hypothesis_nested
+@LOGGED_IN_CLIENTS
+def test_cookie_set_by_hook_sent_over_login_cookie_in_coverage(ctx, connect):
+    sent = []
+    schema, client = connect(ctx, _cookie_login_app(ctx, sent, enforces_auth=False))
+    schemathesis.hook("map_case")(_choose_in_case)
+
+    for case in collect_cases(schema["/me"]["GET"], GenerationMode.NEGATIVE):
+        _login(client)
+        case.call(session=client)
+
+    assert set(sent) == {"chosen"}
+
+
+@pytest.mark.hypothesis_nested
+@LOGGED_IN_CLIENTS
+def test_invalid_cookie_sent_over_login_cookie(ctx, connect):
+    sent = []
+    parameter = ctx.openapi.parameter("cookie", "sid", {"type": "string", "enum": ["valid"]})
+    schema, client = connect(ctx, _cookie_login_app(ctx, sent, enforces_auth=False, parameters=[parameter]))
+
+    for case in collect_cases(schema["/me"]["GET"], GenerationMode.NEGATIVE):
+        if ("sid", ParameterLocation.COOKIE) in negated_parameters(case.meta) and "sid" in case.cookies:
+            _login(client)
+            case.call(session=client)
+
+    assert sent
+    assert "valid" not in sent
 
 
 SEND_WITH_AUTH = pytest.mark.parametrize(
