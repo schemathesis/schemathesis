@@ -21,7 +21,7 @@ from schemathesis.core.jsonschema import FANCY_REGEX_OPTIONS
 from schemathesis.generation._cache import schema_cache_key
 from schemathesis.generation.hypothesis import canonical_form_cache, canonical_strategy_cache
 from schemathesis.generation.jsonschema.context import Alphabet, FormatLengths, StrategyContext
-from schemathesis.generation.jsonschema.strategy import _displayed, from_schema
+from schemathesis.generation.jsonschema.strategy import _schema_text, from_schema
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -98,7 +98,7 @@ def _build(
     if canonical_key is not None and (cached_form := canonical_form_cache.get(canonical_key)) is not MISSING:
         canonical_schema = cached_form
     else:
-        with _reported():
+        with _convert_canonicalization_errors():
             try:
                 canonical_schema = jsonschema_rs.canonicalize(
                     schema,
@@ -117,7 +117,7 @@ def _build(
         if canonical_key is not None:
             canonical_form_cache[canonical_key] = canonical_schema
     if canonical_schema.kind is canonical.CanonicalKind.RAW:
-        raise UnsupportedSchema.from_reason(f"this schema:\n\n{_displayed(canonical_schema)}")
+        raise UnsupportedSchema.from_reason(f"this schema:\n\n{_schema_text(canonical_schema)}")
     # Return the empty strategy so the caller reports an unsatisfiable schema; no other engine tries.
     if canonical_schema.satisfiability() is canonical.Satisfiability.NO:
         return EMPTY_STRATEGY
@@ -131,7 +131,7 @@ def _build(
     )
     # Merging an `allOf` canonicalizes again, so schema errors and unsupported-schema errors can come from this block
     # too.
-    with _reported():
+    with _convert_canonicalization_errors():
         strategy = from_schema(canonical_schema, context)
         if not context.cyclic:
             return strategy
@@ -144,7 +144,7 @@ def _build(
 
 
 @contextmanager
-def _reported() -> Generator[None]:
+def _convert_canonicalization_errors() -> Generator[None]:
     """Convert canonicalization failures into errors reported for the operation."""
     try:
         yield
