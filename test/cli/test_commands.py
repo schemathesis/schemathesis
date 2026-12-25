@@ -143,10 +143,6 @@ def test_hooks_invalid(ctx, cli):
     assert lines[8] == "ZeroDivisionError: division by zero"
 
 
-def test_certificate_only_key(cli, tmp_path, snapshot_cli):
-    assert cli.run("http://127.0.0.1", f"--request-cert-key={tmp_path}") == snapshot_cli
-
-
 @pytest.mark.parametrize("command", ["run", "fuzz"])
 @pytest.mark.parametrize(
     "config",

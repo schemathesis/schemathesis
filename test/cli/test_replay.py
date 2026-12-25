@@ -1408,13 +1408,6 @@ def test_linked_value_leads_with_the_sent_value(value, expected):
     assert _format_linked_values([value], source=2) == expected
 
 
-def test_linked_value_without_a_source_step_names_no_step():
-    assert (
-        _format_linked_values([LinkedValue(location="path", name="item_id", recorded=7, fresh=100)], source=None)
-        == "item_id = 100 (was 7)"
-    )
-
-
 @pytest.mark.parametrize(
     ("recorded", "actual", "masked_pointers", "expected"),
     [

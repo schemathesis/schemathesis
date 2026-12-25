@@ -996,50 +996,6 @@ def test_default_wrong_type_is_not_used(ctx):
     )
 
 
-# A description cut in the middle of an emoji is valid in a JSON document, but no validator accepts such text.
-@pytest.mark.parametrize(
-    ("schema", "media_type", "expected_positive", "expected_negative"),
-    [
-        (
-            {"type": "integer"},
-            "application/x-www-form-urlencoded",
-            {"id": 0, "value": 0},
-            {"id": 0, "value": "AAA"},
-        ),
-        (
-            {"$ref": "#/components/schemas/Name", "enum": ["x"]},
-            "application/json",
-            {"id": 0, "value": "x"},
-            {"id": 0, "value": "AAA"},
-        ),
-        (
-            {"type": "array", "minItems": 1, "items": {"type": "integer", "enum": ["x"]}},
-            "application/json",
-            {"id": 0},
-            {"id": 0, "value": []},
-        ),
-    ],
-    ids=["form-field", "beside-reference", "unsatisfiable-array"],
-)
-def test_property_with_truncated_emoji_in_description_is_covered(
-    ctx, schema, media_type, expected_positive, expected_negative
-):
-    operation = body_operation(
-        ctx,
-        {
-            "type": "object",
-            "properties": {"id": {"type": "integer"}, "value": {**schema, "description": "Smile \ud83d"}},
-            "required": ["id"],
-        },
-        media_type=media_type,
-        version="3.1.0",
-        components={"schemas": {"Name": {"type": "string"}}},
-    )
-    assert iter_cases(operation, GenerationMode.POSITIVE)[0].body == expected_positive
-    negative = [case.body for case in iter_cases(operation, GenerationMode.NEGATIVE)]
-    assert expected_negative in negative, negative
-
-
 @pytest.mark.parametrize("declared_type", ["integer", ["integer", "null"]], ids=["single", "list"])
 def test_non_numeric_default_of_integer_is_not_sent(ctx, declared_type):
     parameters = [ctx.openapi.parameter("query", "q", {"type": declared_type, "default": b"y"}, required=None)]

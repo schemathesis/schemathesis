@@ -300,8 +300,9 @@ def _print_step_chain(
             row.append("  ")
             row.append(GLYPH_CHANGED, style=delta)
         parent = _parent(sequence, index - 1)
-        source = parent + 1 if parent is not None else None
-        rows.append((row, _format_linked_values(actual.links, source=source)))
+        # Only a step with a parent has linked values.
+        links = _format_linked_values(actual.links, source=parent + 1) if parent is not None else ""
+        rows.append((row, links))
 
     # Line up the linked values in their own column, padding only rows that have one.
     status_column = max(len(row) for row, _ in rows)
@@ -313,7 +314,7 @@ def _print_step_chain(
         console.print(row)
 
 
-def _format_linked_values(links: list[LinkedValue], *, source: int | None) -> str:
+def _format_linked_values(links: list[LinkedValue], *, source: int) -> str:
     """Each linked value as sent, with the recorded one when it differs and the step it was extracted from."""
     shown = links[:LINKED_VALUES_MAX]
     parts = [_format_linked_value(value, source=source) for value in shown]
@@ -322,7 +323,7 @@ def _format_linked_values(links: list[LinkedValue], *, source: int | None) -> st
     return ", ".join(parts)
 
 
-def _format_linked_value(value: LinkedValue, *, source: int | None) -> str:
+def _format_linked_value(value: LinkedValue, *, source: int) -> str:
     if value.fresh is UNRESOLVABLE:
         if value.recorded is NOT_SET:
             return f"{value.name} unset (not re-extracted)"
@@ -330,10 +331,8 @@ def _format_linked_value(value: LinkedValue, *, source: int | None) -> str:
     details = []
     if value.recorded is not NOT_SET and value.fresh != value.recorded:
         details.append(f"was {_format_value(value.recorded)}")
-    if source is not None:
-        details.append(f"from step {source}")
-    suffix = f" ({', '.join(details)})" if details else ""
-    return f"{value.name} = {_format_value(value.fresh)}{suffix}"
+    details.append(f"from step {source}")
+    return f"{value.name} = {_format_value(value.fresh)} ({', '.join(details)})"
 
 
 def _format_value(value: object) -> str:

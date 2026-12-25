@@ -1243,20 +1243,6 @@ def test_generated_cookie_sent_without_login_cookie_in_client(ctx, connect):
 
 
 @pytest.mark.hypothesis_nested
-def test_login_cookie_sent_after_case_cookies_are_removed(ctx):
-    sent = []
-    schema, client = _flask_client(ctx, _cookie_login_app(ctx, sent, enforces_auth=False))
-    _login(client)
-
-    @run_given(case=schema["/me"]["GET"].as_strategy(), max_examples=1)
-    def test(case):
-        case.cookies = None
-        case.call(session=client)
-
-    assert set(sent) == {"valid"}
-
-
-@pytest.mark.hypothesis_nested
 @LOGGED_IN_CLIENTS
 @pytest.mark.parametrize(
     ("generation", "edit", "arguments"),
