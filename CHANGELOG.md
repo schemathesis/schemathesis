@@ -146,6 +146,7 @@
 - `st replay` marking GraphQL failures as fixed when a 200 response reports rejected credentials.
 - Expired tokens never refreshed when GraphQL servers report `UNAUTHENTICATED` in a 200 response.
 - Hang at exit after Ctrl-C while an in-process ASGI application starts.
+- Runs of ASGI applications sometimes hanging at exit after pressing Ctrl-C twice.
 - `teardown` hooks running before the last request finishes when Ctrl-C interrupts a starting phase.
 - Sporadic `KeyError` runtime errors with multiple workers on free-threaded Python.
 - Operations stuck on a refused user when the WFC auth document lists several users.

@@ -7,7 +7,7 @@ import math
 import threading
 import types
 from collections.abc import Awaitable, Callable
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import unquote, urljoin, urlsplit
 
@@ -94,6 +94,10 @@ def _shutdown() -> None:
         pass
     finally:
         with _LOCK:
+            assert _PORTAL is not None
+            # A worker abandoned by Ctrl-C may have started an application again; waiting for it would never end.
+            with suppress(RuntimeError):
+                _PORTAL.call(_PORTAL.stop, True)
             _STACK.close()
             _PORTAL = None
 
