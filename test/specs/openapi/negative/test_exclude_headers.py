@@ -1,6 +1,6 @@
 import pytest
 import requests
-from flask import jsonify, request
+from flask import jsonify, redirect, request
 
 import schemathesis
 from schemathesis.core.mutations import OperatorKind
@@ -163,6 +163,33 @@ def _missing_in_coverage(location, parameter):
     )
 
 
+def _logged_in_session(domain=""):
+    session = requests.Session()
+    session.cookies.set("login", "valid", domain=domain)
+    return session
+
+
+def _connect_over_network(app, app_runner):
+    return schemathesis.openapi.from_url(app_runner.openapi_url(app)), _logged_in_session()
+
+
+def _connect_to_wsgi_app(app, app_runner):
+    return schemathesis.openapi.from_wsgi("/openapi.json", app), _logged_in_session()
+
+
+def _connect_with_flask_client(app, app_runner):
+    client = app.test_client()
+    client.set_cookie("login", "valid")
+    return schemathesis.openapi.from_wsgi("/openapi.json", app), client
+
+
+CLIENTS = pytest.mark.parametrize(
+    "connect",
+    [_connect_over_network, _connect_to_wsgi_app, _connect_with_flask_client],
+    ids=["network-session", "wsgi-session", "flask-client"],
+)
+
+
 @pytest.mark.parametrize(
     ("phase_data", "login"),
     [
@@ -182,7 +209,8 @@ def _missing_in_coverage(location, parameter):
     ],
     ids=["cookie", "cookie-and-query", "several-cookies", "coverage", "query-in-coverage", "nested-property", "query"],
 )
-def test_wsgi_client_does_not_send_its_login_in_place_of_removed_cookie(ctx, phase_data, login):
+@CLIENTS
+def test_client_does_not_send_its_login_in_place_of_removed_cookie(ctx, app_runner, connect, phase_data, login):
     app = ctx.openapi.make_flask_app({"/me": {"get": {"responses": {"200": {"description": "OK"}}}}})
     sent = []
 
@@ -191,14 +219,13 @@ def test_wsgi_client_does_not_send_its_login_in_place_of_removed_cookie(ctx, pha
         sent.append(request.cookies.to_dict())
         return jsonify({})
 
-    client = app.test_client()
-    client.set_cookie("login", "valid")
-    operation = schemathesis.openapi.from_wsgi("/openapi.json", app)["/me"]["GET"]
+    schema, client = connect(app, app_runner)
+    operation = schema["/me"]["GET"]
     case = operation.Case(cookies={"theme": "dark"}, _meta=_build_meta(phase_data, location=ParameterLocation.COOKIE))
 
     case.call(session=client)
     case.call(session=client, cookies={"login": "passed"})
-    client.get("/me")
+    operation.Case().call(session=client)
 
     assert sent == [{"theme": "dark", **login}, {"theme": "dark", "login": "passed"}, {"login": "valid"}]
 
@@ -301,3 +328,100 @@ def test_session_header_replaces_only_valid_values(ctx, app_runner, transport, p
 
     assert sent == [token, "passed"]
     assert session.headers["x-token"] == "session"
+
+
+@TRANSPORTS
+def test_client_keeps_login_received_in_place_of_removed_cookie(ctx, app_runner, transport):
+    app = ctx.openapi.make_flask_app({"/me": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    sent = []
+
+    @app.route("/me")
+    def me():
+        sent.append(request.cookies.to_dict())
+        response = jsonify({})
+        if "login" not in request.cookies:
+            response.set_cookie("login", f"login-{len(sent)}")
+        return response
+
+    client = requests.Session() if transport == "network" else app.test_client()
+    operation = _load(app, app_runner, transport)["/me"]["GET"]
+    meta = _build_meta(_missing_in_coverage(ParameterLocation.COOKIE, "login"), location=ParameterLocation.COOKIE)
+
+    operation.Case().call(session=client)
+    operation.Case(cookies={"theme": "dark"}, _meta=meta).call(session=client)
+    operation.Case().call(session=client)
+
+    assert sent == [{}, {"theme": "dark"}, {"login": "login-2"}]
+
+
+def _load_recording_cookies(ctx, respond):
+    paths = ["/me", "/redirect"]
+    app = ctx.openapi.make_flask_app({path: {"get": {"responses": {"200": {"description": "OK"}}}} for path in paths})
+    sent = []
+
+    @app.route("/me")
+    def me():
+        sent.append(request.headers.get("Cookie"))
+        return respond(jsonify({}))
+
+    @app.route("/redirect")
+    def redirect_to_me():
+        sent.append(request.headers.get("Cookie"))
+        return respond(redirect("/me"))
+
+    return ctx.openapi.load_app_schema(app), sent
+
+
+LOGIN_REPLACED_FOR_ONE_CALL = pytest.mark.parametrize(
+    ("case_arguments", "call_arguments", "expected"),
+    [
+        ({"cookies": {"login": "own"}}, {}, "login=own"),
+        ({}, {"cookies": {"login": "passed"}}, "login=passed"),
+        (
+            {
+                "_meta": _build_meta(
+                    _missing_in_coverage(ParameterLocation.COOKIE, "login"), location=ParameterLocation.COOKIE
+                )
+            },
+            {},
+            None,
+        ),
+    ],
+    ids=["set-on-case", "call-argument", "removed"],
+)
+
+
+@pytest.mark.parametrize(
+    ("response_cookie", "kept"),
+    [({}, "login=valid"), ({"value": "renewed"}, "login=renewed"), ({"max_age": 0}, None)],
+    ids=["same-login", "new-login", "logout"],
+)
+@LOGIN_REPLACED_FOR_ONE_CALL
+def test_login_set_by_server_is_replaced_for_one_call(
+    ctx, case_arguments, call_arguments, expected, response_cookie, kept
+):
+    def respond(response):
+        if response_cookie:
+            response.set_cookie("login", **response_cookie)
+        return response
+
+    schema, sent = _load_recording_cookies(ctx, respond)
+    session = _logged_in_session("127.0.0.1")
+    operation = schema["/me"]["GET"]
+
+    operation.Case(**case_arguments).call(session=session, **call_arguments)
+    operation.Case().call(session=session)
+
+    assert sent == [expected, kept]
+
+
+@pytest.mark.parametrize("domain", ["127.0.0.1", ""], ids=["server-host", "any-host"])
+@LOGIN_REPLACED_FOR_ONE_CALL
+def test_login_in_session_stays_replaced_after_redirect(ctx, case_arguments, call_arguments, expected, domain):
+    schema, sent = _load_recording_cookies(ctx, lambda response: response)
+    session = _logged_in_session(domain)
+
+    schema["/redirect"]["GET"].Case(**case_arguments).call(session=session, **call_arguments)
+    schema["/me"]["GET"].Case().call(session=session)
+
+    assert sent == [expected, expected, "login=valid"]

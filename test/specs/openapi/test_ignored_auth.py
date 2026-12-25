@@ -1092,7 +1092,8 @@ def _flask_client(ctx, app):
 
 def _login(client):
     if isinstance(client, requests.Session):
-        client.cookies.set("sid", "valid")
+        # Like a login set by the server, it belongs to the server's host.
+        client.cookies.set("sid", "valid", domain="127.0.0.1")
     else:
         client.set_cookie("sid", "valid")
 
@@ -1193,7 +1194,7 @@ def test_credentials_passed_to_wsgi_call(ctx, location, argument):
 
 
 LOGGED_IN_CLIENTS = pytest.mark.parametrize(
-    "connect", [_network_session, _flask_client], ids=["network-session", "flask-client"]
+    "connect", [_network_session, _wsgi_session, _flask_client], ids=["network-session", "wsgi-session", "flask-client"]
 )
 
 
