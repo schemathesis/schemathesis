@@ -12588,12 +12588,17 @@ PART_DETAIL = {"allOf": [component_ref("PartBrief")], "readOnly": True}
         pytest.param({"Template": NAMED}, "/stock", {"part": INTEGER}, keyed(), [], id="unlisted-name"),
     ],
 )
-def test_integer_body_field_named_after_collection_takes_its_key(ctx, collections, consumer, body, created, expected):
+@pytest.mark.parametrize("statuses", [["201"], ["200", "201"]], ids=["one-success", "two-successes"])
+def test_integer_body_field_named_after_collection_takes_its_key(
+    ctx, statuses, collections, consumer, body, created, expected
+):
     # Django REST Framework writes a reference as the bare `pk` of the object, under the name of its model.
     paths = {}
     for name in collections:
         paths.update(operation("get", f"/{name.lower()}s", "200", {"type": "array", "items": component_ref(name)}))
-    paths.update(operation_with_body("post", consumer, "201", {"type": "object", "properties": body}, created))
+    create = operation_with_body("post", consumer, "201", {"type": "object", "properties": body})
+    create[consumer]["post"]["responses"] = {status: ctx.openapi.response(created) for status in statuses}
+    paths.update(create)
     schemas = {**collections, "NestedDeviceRole": keyed(), "PartBrief": NAMED, "ManufacturerPart": keyed(part=INTEGER)}
 
     _, graph = analyze_dependencies(ctx, paths, components={"schemas": schemas})
@@ -12722,26 +12727,46 @@ def test_nullable_integer_body_field_named_after_collection_takes_its_key(ctx, v
     ]
 
 
+LISTED_BUILDS = {"type": "array", "items": keyed(part=INTEGER)}
+LINK_FROM_PARTS = [("#/paths/~1parts/get", {"query.part": "$response.body#/*/pk"})]
+
+
 @pytest.mark.parametrize(
-    ["location", "parameter", "items", "expected"],
+    ["location", "parameter", "responses", "expected"],
     [
-        ("query", INTEGER, keyed(part=INTEGER), [("#/paths/~1parts/get", {"query.part": "$response.body#/*/pk"})]),
-        ("query", {"type": "string"}, keyed(part=INTEGER), []),
-        ("query", INTEGER, keyed(text={"type": "string"}), []),
-        ("header", INTEGER, keyed(part=INTEGER), []),
+        ("query", INTEGER, {"200": LISTED_BUILDS}, LINK_FROM_PARTS),
+        ("query", INTEGER, {"200": LISTED_BUILDS, "206": LISTED_BUILDS}, LINK_FROM_PARTS),
+        (
+            "query",
+            INTEGER,
+            {
+                "200": {"type": "object", "properties": {"count": INTEGER, "results": LISTED_BUILDS}},
+                "202": keyed(state={"type": "string"}),
+            },
+            LINK_FROM_PARTS,
+        ),
+        ("query", {"type": "string"}, {"200": LISTED_BUILDS}, []),
+        ("query", INTEGER, {"200": {"type": "array", "items": keyed(text={"type": "string"})}}, []),
+        ("header", INTEGER, {"200": LISTED_BUILDS}, []),
     ],
-    ids=["query", "string-query", "filters-no-field-of-the-items", "header"],
+    ids=[
+        "query",
+        "list-and-partial-list",
+        "wrapped-list-and-background-job",
+        "string-query",
+        "filters-no-field-of-the-items",
+        "header",
+    ],
 )
-def test_integer_query_parameter_named_after_collection_takes_its_key(ctx, location, parameter, items, expected):
+def test_integer_query_parameter_named_after_collection_takes_its_key(ctx, location, parameter, responses, expected):
     paths = {
         **operation("get", "/parts", "200", {"type": "array", "items": component_ref("Part")}),
-        **operation(
-            "get",
-            "/builds",
-            "200",
-            {"type": "array", "items": items},
-            parameters=[ctx.openapi.parameter(location, "part", parameter, required=None)],
-        ),
+        "/builds": {
+            "get": {
+                "parameters": [ctx.openapi.parameter(location, "part", parameter, required=None)],
+                "responses": {status: ctx.openapi.response(schema) for status, schema in responses.items()},
+            }
+        },
     }
 
     _, graph = analyze_dependencies(ctx, paths, components={"schemas": {"Part": NAMED}})

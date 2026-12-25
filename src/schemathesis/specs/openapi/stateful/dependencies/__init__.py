@@ -301,12 +301,15 @@ def _listed_collections(operations: OperationMap) -> dict[str, set[str]]:
 
 
 def _main_outputs(node: OperationNode) -> list[OutputSlot]:
-    # The objects the operation returns, not the ones nested inside them.
+    # The objects the operation returns, not the ones nested inside them in the same response.
     return [
         output
         for output in node.outputs
         if not any(
-            other is not output and output.pointer.startswith(other.pointer.rstrip("/") + "/") for other in node.outputs
+            other is not output
+            and other.status_code == output.status_code
+            and output.pointer.startswith(other.pointer.rstrip("/") + "/")
+            for other in node.outputs
         )
     ]
 

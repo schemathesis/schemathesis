@@ -92,6 +92,7 @@
 #### Links and stateful testing
 
 - Links never followed when `#regex:` extracts from a non-string request parameter.
+- Missing or wrong inferred links for operations that declare several successful responses with bodies.
 - Runtime error in stateful tests on Open API links with lone surrogates in `parameters`.
 - Stateful-only runs using only the first user when the WFC auth document lists several.
 - No Open API links followed in stateful tests when any path has an unresolvable `$ref`.
