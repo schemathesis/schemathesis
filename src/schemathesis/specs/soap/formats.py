@@ -10,7 +10,7 @@ import jsonschema_rs
 
 from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS
 from schemathesis.generation.jsonschema.builder import build
-from schemathesis.generation.jsonschema.context import Alphabet
+from schemathesis.generation.jsonschema.context import Alphabet, FormatLengths
 
 if TYPE_CHECKING:
     from hypothesis.strategies import SearchStrategy
@@ -18,8 +18,18 @@ if TYPE_CHECKING:
     from schemathesis.core.jsonschema.types import JsonSchema, JsonValue
 
 PREFIX = "xsd-"
+TOKEN = f"{PREFIX}token"
 _NAME_START = "A-Za-z_"
 _NAME_REST = r"A-Za-z0-9._\-"
+# What values of the types are, for schemas that restrict them further.
+_NCNAME = f"^[{_NAME_START}][{_NAME_REST}]*$"
+LEXICAL_PATTERNS = {
+    "language": "^[a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*$",
+    "NMTOKEN": f"^[{_NAME_REST}:]+$",
+    "Name": f"^[{_NAME_START}:][{_NAME_REST}:]*$",
+    "NCName": _NCNAME,
+    "QName": _NCNAME,
+}
 
 
 def name_for(builtin: str) -> str | None:
@@ -34,7 +44,13 @@ def alphabet(*, allow_x00: bool = True, codec: str | None = "utf-8") -> Alphabet
 
 def message_values(schema: JsonSchema, characters: Alphabet) -> SearchStrategy[JsonValue]:
     """Values a message schema allows, with strings XML can carry."""
-    return build(schema, draft=jsonschema_rs.Draft202012, formats=_generators(characters.codec), alphabet=characters)
+    return build(
+        schema,
+        draft=jsonschema_rs.Draft202012,
+        formats=_generators(characters.codec),
+        format_lengths=_lengths(),
+        alphabet=characters,
+    )
 
 
 @cache
@@ -55,7 +71,6 @@ def _generators(codec: str | None) -> dict[str, SearchStrategy[str]]:
     # Days every month has.
     days = st.integers(1, 28)
     generators = {
-        "normalizedString": token,
         "token": token,
         "anySimpleType": token,
         "anyAtomicType": token,
@@ -83,3 +98,18 @@ def _generators(codec: str | None) -> dict[str, SearchStrategy[str]]:
         "hexBinary": st.binary(max_size=48).map(lambda value: value.hex().upper()),
     }
     return {f"{PREFIX}{name}": strategy for name, strategy in generators.items()}
+
+
+@cache
+def _lengths() -> dict[str, FormatLengths]:
+    """Lengths of the generators for types that take length limits."""
+    from hypothesis import strategies as st
+
+    def text_of(first: str, rest: str, shortest: int) -> FormatLengths:
+        def within(low: int, high: float) -> SearchStrategy[str]:
+            most = "" if high == float("inf") else int(high) - 1
+            return st.from_regex(f"[{first}][{rest}]{{{max(low - 1, 0)},{most}}}", fullmatch=True)
+
+        return FormatLengths(shortest=shortest, longest=10**9, within=within)
+
+    return {TOKEN: text_of("!-~", "!-~", 0), f"{PREFIX}anyURI": text_of("a-z", "a-z0-9/", 1)}

@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 from xml.etree import ElementTree
 
 import pytest
@@ -50,6 +51,19 @@ def simple_content(name, derivation, base, content=""):
         f'<xs:complexType name="{name}"><xs:simpleContent><xs:{derivation} base="{base}">{content}</xs:{derivation}>'
         "</xs:simpleContent></xs:complexType>"
     )
+
+
+def restriction(base, *facets):
+    content = "".join(f'<xs:{name} value="{value}"/>' for name, value in facets)
+    return f'<xs:restriction base="{base}">{content}</xs:restriction>'
+
+
+def simple_type(name, content):
+    return f'<xs:simpleType name="{name}">{content}</xs:simpleType>'
+
+
+def request_with_value(content, types=""):
+    return request_with(sequence(VALUE.format(content)), types)
 
 
 def load_operation(types, version="1.1"):
@@ -162,7 +176,9 @@ def complex_type(name, *elements):
 
 
 NUMBER = '<xs:element name="x" type="xs:int"/>'
+VALUE = '<xs:element name="value"><xs:simpleType>{}</xs:simpleType></xs:element>'
 ABSTRACT = '<xs:complexType name="Shape" abstract="true"/>'
+EITHER = simple_type("Either", '<xs:union memberTypes="xs:int xs:boolean"/>')
 OPTIONAL_NUMBER = '<xs:element name="x" type="xs:int" minOccurs="0"/>'
 DATE = '<xs:element name="y" type="xs:date"/>'
 # Both types have an anonymous one inside, declared by elements of the same name.
@@ -264,6 +280,161 @@ NAMESAKES = "".join(
 )
 def test_generated_requests_are_valid_for_the_schema(types):
     valid_payloads(load_operation(types))
+
+
+RESTRICTED_TYPES = {
+    "enumeration": (restriction("xs:string", ("enumeration", "a b"), ("enumeration", "&lt;")), ""),
+    "enumeration-with-limits": (
+        restriction("xs:string", ("enumeration", "long"), ("enumeration", "s"), ("maxLength", 1)),
+        "",
+    ),
+    "limits-on-an-enumerated-type": (
+        restriction("tns:Code", ("maxLength", 2)),
+        simple_type("Code", restriction("xs:string", ("enumeration", "long"), ("enumeration", "bc"))),
+    ),
+    "list-enumeration": (restriction("xs:NMTOKENS", ("enumeration", "a b")), ""),
+    "union-enumeration": (restriction("tns:Either", ("enumeration", "7")), EITHER),
+    "string-length": (restriction("xs:string", ("length", 3)), ""),
+    "token-length": (restriction("xs:token", ("minLength", 3), ("maxLength", 6)), ""),
+    "empty-token": (restriction("xs:token", ("maxLength", 0)), ""),
+    "collapsed-string-length": (restriction("xs:string", ("whiteSpace", "collapse"), ("minLength", 3)), ""),
+    "name-length": (restriction("xs:NCName", ("minLength", 2), ("maxLength", 4)), ""),
+    "language-length": (restriction("xs:language", ("minLength", 7)), ""),
+    "address-length": (restriction("xs:anyURI", ("maxLength", 12)), ""),
+    "inherited-length": (
+        restriction("tns:Code", ("minLength", 2)),
+        simple_type("Code", restriction("xs:string", ("maxLength", 3))),
+    ),
+    "binary-length": (restriction("xs:hexBinary", ("length", 2)), ""),
+    "integer-range": (restriction("xs:int", ("minExclusive", 1), ("maxInclusive", 3)), ""),
+    "integer-digits": (restriction("xs:integer", ("totalDigits", 2)), ""),
+    # Neither limit has an exact float.
+    "decimal-range": (restriction("xs:decimal", ("minInclusive", "0.3"), ("maxInclusive", "0.8")), ""),
+    # The nearest float is outside each limit.
+    "decimal-range-of-many-digits": (
+        restriction("xs:decimal", ("minInclusive", "9999999999999999.1"), ("maxInclusive", "99999999999999999.99")),
+        "",
+    ),
+    "decimal-digits": (restriction("xs:decimal", ("totalDigits", 2)), ""),
+    "infinite-range": (restriction("xs:double", ("minInclusive", "-INF"), ("maxInclusive", "INF")), ""),
+    "float-range": (restriction("xs:float", ("minInclusive", 0), ("maxExclusive", 1)), ""),
+    "list-of-strings": ('<xs:list itemType="xs:string"/>', ""),
+    "list-of-decimals": ('<xs:list itemType="xs:decimal"/>', ""),
+    "list-of-binary": ('<xs:list itemType="xs:base64Binary"/>', ""),
+    "list-of-enumerated-values": (
+        '<xs:list itemType="tns:Code"/>',
+        simple_type("Code", restriction("xs:string", ("enumeration", "a b"), ("enumeration", "c"))),
+    ),
+    "list-of-patterns": (
+        '<xs:list itemType="tns:Code"/>',
+        simple_type("Code", restriction("xs:string", ("pattern", "[a-c ]{1,3}"))),
+    ),
+    "list-of-a-union": (
+        restriction("tns:Values", ("length", 2)),
+        simple_type("Either", '<xs:union memberTypes="xs:int xs:string"/>')
+        + simple_type("Values", '<xs:list itemType="tns:Either"/>'),
+    ),
+    "list-length": (
+        restriction("tns:Codes", ("length", 2)),
+        simple_type("Codes", '<xs:list itemType="xs:token"/>'),
+    ),
+    "name-tokens": (restriction("xs:NMTOKENS", ("maxLength", 2)), ""),
+    "union": ('<xs:union memberTypes="xs:decimal xs:date"/>', ""),
+    "union-with-unsupported-member": ('<xs:union memberTypes="xs:IDREF xs:boolean"/>', ""),
+    **{
+        f"pattern-on-{base}": (restriction(f"xs:{base}", ("pattern", ".{2,5}")), "")
+        for base in ("token", "NCName", "Name", "NMTOKEN", "QName", "language", "anyURI")
+    },
+    "patterns-of-two-steps": (
+        restriction("tns:Code", ("pattern", "a.*"), ("pattern", "b.*")),
+        simple_type("Code", restriction("xs:string", ("pattern", "[a-c]{2,4}"))),
+    ),
+    # The receiver removes a tab at the start or the end.
+    "pattern-with-a-tab": (restriction("xs:token", ("pattern", "[&#9;a]{3}")), ""),
+    "pattern-with-a-next-line-character": (restriction("xs:token", ("pattern", "[&#x85;a]{3}")), ""),
+    "list-of-long-strings": (
+        '<xs:list itemType="tns:Code"/>',
+        simple_type("Code", restriction("xs:string", ("minLength", 20))),
+    ),
+    "pattern-with-length": (restriction("xs:string", ("pattern", r"\w+"), ("maxLength", 3)), ""),
+}
+
+
+@pytest.mark.parametrize(("content", "types"), RESTRICTED_TYPES.values(), ids=RESTRICTED_TYPES)
+def test_generated_values_are_valid_for_a_restricted_type(content, types):
+    # Values at the limits are rare.
+    valid_payloads(load_operation(request_with_value(content, types)), 50)
+
+
+@pytest.mark.parametrize(
+    "types",
+    [
+        simple_content("Money", "extension", "xs:decimal", '<xs:attribute name="currency"/>')
+        + simple_content("Price", "restriction", "tns:Money", '<xs:maxInclusive value="10"/>')
+        + simple_content("Value", "restriction", "tns:Price", '<xs:minInclusive value="1"/>'),
+        simple_type("Numbers", '<xs:list itemType="xs:int"/>')
+        + simple_content("Values", "extension", "tns:Numbers")
+        + simple_content("Value", "restriction", "tns:Values", '<xs:length value="2"/>'),
+        EITHER
+        + simple_content("Values", "extension", "tns:Either")
+        + simple_content("Value", "restriction", "tns:Values", '<xs:enumeration value="7"/>'),
+        f"""<xs:complexType name="Value"><xs:attribute name="kind" use="required">
+          <xs:simpleType>{restriction("xs:string", ("enumeration", "a b"))}</xs:simpleType></xs:attribute></xs:complexType>""",
+    ],
+    ids=["number", "list", "union", "attribute"],
+)
+def test_generated_values_are_valid_for_restricted_text(types):
+    valid_payloads(load_operation(request_with(sequence('<xs:element name="value" type="tns:Value"/>'), types)))
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        r"\p{Lu}\P{L}{1,2}",
+        r"[^\d\s]{2}",
+        r"\p{IsBasicLatin}{2}",
+        r"[a-z-[aeiou]]+",
+        r"\S\D\W?\s?\w",
+        r"\i\c*",
+        r"[\w\-]+@\w+\.\w{2,3}",
+        r"[\d\s-\(\)]{7,20}",
+        "[&amp;&amp;~~a]{2}",
+        "^a$",
+        "a|bc|",
+    ],
+)
+def test_generated_values_match_the_declared_pattern(pattern):
+    # Characters that regular expression engines treat differently are rare.
+    valid_payloads(load_operation(request_with_value(restriction("xs:string", ("pattern", pattern)))), 30)
+
+
+@pytest.mark.parametrize(
+    ("facets", "is_expected"),
+    [
+        ([("totalDigits", 4), ("fractionDigits", 4), ("minExclusive", 0)], lambda value: 0 < value < 1),
+        ([("totalDigits", 4), ("fractionDigits", 2)], lambda value: abs(value) > 100),
+        ([("totalDigits", 4), ("fractionDigits", 2)], lambda value: value % 1),
+        ([("totalDigits", 3), ("minInclusive", "0.5"), ("maxInclusive", "0.9")], lambda value: value % 1),
+        ([("fractionDigits", 0), ("minInclusive", 10**12)], lambda value: value >= 10**12),
+        ([("fractionDigits", 2), ("minInclusive", 10**15)], lambda value: value >= 10**15),
+        ([("totalDigits", 38), ("fractionDigits", 18)], lambda value: value % 1),
+        ([("fractionDigits", 9), ("minExclusive", 0), ("maxExclusive", "0.00000001")], lambda value: value > 0),
+    ],
+    ids=[
+        "positive-fraction",
+        "whole-with-all-digits",
+        "fraction-next-to-whole",
+        "limits-between-whole-numbers",
+        "large-whole",
+        "large-with-fraction",
+        "many-digits",
+        "tiny",
+    ],
+)
+def test_generated_decimals_use_the_declared_digits(facets, is_expected):
+    # The expected values are a part of what is generated.
+    operation = load_operation(request_with_value(restriction("xs:decimal", *facets)))
+    assert any(is_expected(Decimal(payload[0].text)) for payload in valid_payloads(operation, 30))
 
 
 def test_nil_empty_and_omitted_elements_are_generated():
@@ -455,7 +626,7 @@ def test_message_that_contains_itself():
         generate_many(operation.as_strategy(), 1)
 
 
-VALUE = '<xs:element name="value"><xs:simpleType>{}</xs:simpleType></xs:element>'
+WORDS = simple_type("Words", restriction("xs:string", ("enumeration", "one")))
 CHOICE = f"<xs:choice>{NUMBER}{DATE}</xs:choice>"
 
 
@@ -471,22 +642,38 @@ CHOICE = f"<xs:choice>{NUMBER}{DATE}</xs:choice>"
         ('<xs:element name="Request" type="xs:string" abstract="true"/>', "abstract element"),
         (request_with('<xs:sequence/><xs:assert test="true()"/>'), "type with assertions"),
         (request_with('<xs:attribute name="value" type="xs:IDREF" use="required"/>'), "`xs:IDREF`"),
-        (request_with(sequence('<xs:element name="value" type="xs:NMTOKENS"/>')), "list type"),
-        (request_with(sequence(VALUE.format('<xs:union memberTypes="xs:int xs:date"/>'))), "union type"),
-        (
-            request_with(
-                sequence(VALUE.format('<xs:restriction base="xs:string"><xs:enumeration value="a"/></xs:restriction>'))
-            ),
-            "`enumeration` on `xs:string`",
-        ),
+        (request_with(sequence('<xs:element name="value" type="xs:IDREFS"/>')), "`xs:IDREF`"),
+        (request_with_value(restriction("xs:IDREF", ("enumeration", "a"))), "`enumeration` on `xs:IDREF`"),
+        (request_with_value(restriction("xs:IDREF", ("pattern", "a+"))), "`pattern` on `xs:IDREF`"),
+        (request_with_value(restriction("xs:ID", ("enumeration", "a"))), "`enumeration` on `xs:ID`"),
+        (request_with_value(restriction("xs:QName", ("enumeration", "xs:int"))), "`enumeration` on `xs:QName`"),
+        (request_with_value(restriction("xs:date", ("minInclusive", "2020-01-01"))), "`minInclusive` on `xs:date`"),
+        (request_with_value(restriction("xs:ID", ("maxLength", "20"))), "`maxLength` on `xs:ID`"),
         (
             request_with(
                 sequence('<xs:element name="value" type="tns:Alias"/>'),
-                '<xs:simpleType name="Small"><xs:restriction base="xs:int"><xs:maxInclusive value="9"/>'
-                '</xs:restriction></xs:simpleType><xs:simpleType name="Alias"><xs:restriction base="tns:Small"/>'
-                "</xs:simpleType>",
+                simple_type("Late", restriction("xs:date", ("minInclusive", "2020-01-01")))
+                + simple_type("Alias", restriction("tns:Late")),
             ),
-            "`maxInclusive` on `xs:int`",
+            "`minInclusive` on `xs:date`",
+        ),
+        (request_with_value(restriction("xs:NMTOKENS", ("pattern", "a b"))), "`pattern` on a list type"),
+        (request_with_value(restriction("tns:Either", ("pattern", "[0-9]")), EITHER), "`pattern` on a union type"),
+        (request_with_value('<xs:union memberTypes="xs:IDREF xs:ENTITY"/>'), "`xs:ENTITY`"),
+        (
+            request_with_value(restriction("xs:string", ("enumeration", "long"), ("maxLength", 1))),
+            "enumeration without a valid value",
+        ),
+        (
+            request_with_value('<xs:list itemType="tns:Words"/>', WORDS.replace('"one"', '"one two"')),
+            "list of values with whitespace",
+        ),
+        (request_with_value(restriction("xs:NCName", ("maxLength", 0))), "length limits without a valid value"),
+        (
+            request_with_value(
+                restriction("xs:decimal", ("fractionDigits", 1), ("minExclusive", "0.1"), ("maxExclusive", "0.2"))
+            ),
+            "number limits without a valid value",
         ),
         (
             request_with(sequence('<xs:element name="tag" type="xs:int" maxOccurs="9"/>')).replace(
@@ -537,10 +724,21 @@ CHOICE = f"<xs:choice>{NUMBER}{DATE}</xs:choice>"
         "abstract-element",
         "assertions",
         "reference",
-        "list",
-        "union",
-        "restriction",
+        "references",
+        "reference-enumeration",
+        "reference-pattern",
+        "identifier-enumeration",
+        "qualified-name-enumeration",
+        "date-range",
+        "identifier-length",
         "inherited-restriction",
+        "list-pattern",
+        "union-pattern",
+        "union-of-unsupported",
+        "contradicting-enumeration",
+        "words-in-a-list",
+        "contradicting-length",
+        "contradicting-decimal-limits",
         "identity-constraint",
         "type-alternatives",
         "fixed-mixed-content",
