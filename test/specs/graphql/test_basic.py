@@ -8,6 +8,7 @@ import hypothesis_graphql
 import pytest
 import requests
 import strawberry
+from flask import Flask, Response
 from graphql import GraphQLError
 from hypothesis import HealthCheck, Phase, given, settings
 from strawberry.extensions import MaxAliasesLimiter, MaxTokensLimiter, QueryDepthLimiter
@@ -19,6 +20,8 @@ from schemathesis.core.errors import LoaderError
 from schemathesis.core.failures import AcceptedNegativeData, Failure, FailureGroup, MalformedJson
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transport import USER_AGENT, CallOutcome
+from schemathesis.engine.events import NonFatalError
+from schemathesis.engine.run import PhaseName
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.case import Case
 from schemathesis.generation.meta import (
@@ -49,7 +52,7 @@ from schemathesis.specs.openapi.checks import (
 from schemathesis.transport.prepare import get_default_headers
 from schemathesis.transport.wsgi import WSGI_TRANSPORT
 from test.apps.catalog.graphql import bookstore
-from test.utils import assert_requests_call, check_context, find_first, run_given
+from test.utils import DEEPLY_NESTED_ARRAY, EventStream, assert_requests_call, check_context, find_first, run_given
 
 
 def _books_schema(ctx):
@@ -1124,6 +1127,20 @@ def test_validate_graphql_response_failure(ctx, payload, failure, message):
 def test_validate_graphql_response_accepts_empty_errors(ctx):
     case = _books_schema(ctx)["Mutation"]["addBook"].Case()
     assert validate_graphql_response(case, {"data": {"addBook": None}, "errors": []}) is None
+
+
+def test_response_nested_too_deeply(ctx, app_runner):
+    app = Flask(__name__)
+
+    @app.route("/graphql", methods=["GET", "POST"])
+    def endpoint():
+        return Response(f'{{"data": {DEEPLY_NESTED_ARRAY}}}', content_type="application/json")
+
+    schema = ctx.graphql.load_sdl("type Query { user(id: ID!): User } type User { id: ID! }")
+    schema.config.update(base_url=app_runner.openapi_url(app, path="/graphql"))
+    stream = EventStream(schema, phases=[PhaseName.FUZZING], max_examples=1).execute()
+
+    assert [str(event.value) for event in stream.find_all(NonFatalError)] == ["JSON is nested too deeply to parse"]
 
 
 # A 5xx is reported by its status, so its body is not checked as GraphQL.

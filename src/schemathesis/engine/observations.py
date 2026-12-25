@@ -1,11 +1,10 @@
-import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from schemathesis.core import media_types
 from schemathesis.core.transforms import encode_pointer
-from schemathesis.core.transport import Response, response_content_type
+from schemathesis.core.transport import Response, load_json, response_content_type
 from schemathesis.engine.recorder import RecordedScenario
 from schemathesis.schemas import APIOperation
 
@@ -86,7 +85,7 @@ class Observations:
             return
         try:
             # Not `response.json()`: its cache was cleared after checks and would pin the parsed body in memory again
-            document = json.loads(response.text)
+            document = load_json(response.text)
         except (ValueError, LookupError):
             return
         origin = urlsplit(response.request.url or "")[:2]

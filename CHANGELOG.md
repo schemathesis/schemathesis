@@ -64,6 +64,7 @@
 - False positive `negative_data_rejection` for header and cookie parameters without `type` in the coverage phase.
 - Internal error ending the whole run on malformed response headers or schemas, like `headers: null`.
 - Internal error on Open API 3.1 response schemas with a `type` list under `anyOf` or `oneOf`.
+- Stopped runs and tracebacks on JSON responses or schemas nested too deeply for Python.
 - False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
 - False positive `negative_data_rejection` for omitted or invalid cookies when the session has valid ones.
 - Missed `negative_data_rejection` failures for arrays and objects in query parameters.

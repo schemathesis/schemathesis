@@ -46,7 +46,15 @@ from test.apps.catalog.openapi import users as openapi_users
 from test.apps.fragments import handlers
 from test.apps.fragments.schemas import PAYLOAD_SCHEMA, linked_users
 from test.fixtures.app_runner import accept_connections, wait_for_port
-from test.utils import HERE, crash_cache_dir, get_schema_path, internal_error_dir, raise_on_event, refusing_url
+from test.utils import (
+    DEEPLY_NESTED_ARRAY,
+    HERE,
+    crash_cache_dir,
+    get_schema_path,
+    internal_error_dir,
+    raise_on_event,
+    refusing_url,
+)
 
 SIMPLE_PATH = get_schema_path("simple_swagger.yaml")
 
@@ -6030,6 +6038,70 @@ def test_link_extraction_from_invalid_json_response(ctx, cli, snapshot_cli, payl
         )
         == snapshot_cli
     )
+
+
+# Only the operation that needs the body for its check is reported, and the run goes on.
+def test_response_nested_too_deeply(ctx, cli, snapshot_cli):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/documented": {
+                "get": {
+                    "responses": {
+                        "200": {
+                            "description": "OK",
+                            "content": {"application/json": {"schema": {"type": "array"}}},
+                        }
+                    }
+                }
+            },
+            "/items": {
+                "post": {
+                    "responses": {
+                        "201": {
+                            "description": "Created",
+                            "links": {
+                                "GetItem": {"operationId": "getItem", "parameters": {"id": "$response.body#/id"}}
+                            },
+                        }
+                    }
+                }
+            },
+            "/items/{id}": {
+                "get": {
+                    "operationId": "getItem",
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+        }
+    )
+
+    @app.route("/documented", methods=["GET"])
+    def documented():
+        return Response(DEEPLY_NESTED_ARRAY, content_type="application/json")
+
+    @app.route("/items", methods=["POST"])
+    def create_item():
+        return Response(DEEPLY_NESTED_ARRAY, status=201, content_type="application/json")
+
+    @app.route("/items/<item_id>", methods=["GET"])
+    def get_item(item_id):
+        return jsonify({})
+
+    assert (
+        cli.run_openapi_app(app, "--max-examples=1", "--checks=response_schema_conformance", "--mode=positive")
+        == snapshot_cli
+    )
+
+
+def test_schema_nested_too_deeply(cli, app_runner, snapshot_cli):
+    app = Flask(__name__)
+
+    @app.route("/openapi.json")
+    def schema():
+        return Response(f'{{"openapi": "3.0.2", "x-data": {DEEPLY_NESTED_ARRAY}}}', content_type="application/json")
+
+    assert cli.run(app_runner.openapi_url(app)) == snapshot_cli
 
 
 def test_network_error_reported_when_suite_ends_with_failure(ctx, cli, snapshot_cli):

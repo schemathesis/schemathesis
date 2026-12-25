@@ -365,6 +365,10 @@ class MalformedMediaType(ValueError):
     """Raised on parsing of incorrect media type."""
 
 
+class TooDeeplyNested(ValueError):
+    """Raised on JSON with more nesting levels than Python can parse."""
+
+
 class RejectedSchemaDefinition(InvalidSchema):
     """Raised when a definition does not hold up as a JSON Schema under its own draft."""
 

@@ -22,7 +22,7 @@ from schemathesis.engine.run import PhaseName
 from schemathesis.generation import GenerationMode
 from schemathesis.openapi.checks import JsonSchemaError
 from schemathesis.specs.openapi import adapter
-from test.utils import EventStream, make_schema, run_given
+from test.utils import DEEPLY_NESTED_ARRAY, EventStream, make_schema, run_given
 
 
 @pytest.mark.parametrize("base_path", ["/v1", "/v1/"])
@@ -785,6 +785,11 @@ def test_openapi_wsgi_loader_plain_application(ctx):
 def test_unsupported_openapi_version(version, expected):
     with pytest.raises(LoaderError, match=expected):
         schemathesis.openapi.from_file(f"openapi: {version}")
+
+
+def test_file_nested_too_deeply():
+    with pytest.raises(LoaderError, match="API schema does not appear syntactically valid"):
+        schemathesis.openapi.from_file(f'{{"openapi": "3.0.2", "x-data": {DEEPLY_NESTED_ARRAY}}}')
 
 
 def test_unquoted_swagger_version():
