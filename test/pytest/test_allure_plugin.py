@@ -108,6 +108,87 @@ def test_api(case, attempt):
 
 
 @pytest.mark.parametrize(
+    ("first", "second", "expected", "xdist"),
+    [
+        (
+            "not_a_server_error",
+            "first_check",
+            [["- ST101 Server error"], ["- ST901 Custom check failed: `first_check`"]],
+            False,
+        ),
+        (
+            "not_a_server_error",
+            "not_a_server_error, first_check",
+            [["- ST101 Server error"], ["- ST901 Custom check failed: `first_check`"]],
+            False,
+        ),
+        (
+            "first_check",
+            "second_check",
+            [["- ST901 Custom check failed: `first_check`"], ["- ST901 Custom check failed: `second_check`"]],
+            False,
+        ),
+        (
+            "first_check",
+            "second_check",
+            [["- ST901 Custom check failed: `first_check`"], ["- ST901 Custom check failed: `second_check`"]],
+            True,
+        ),
+        ("changing_message", "changing_message", [["- ST901 Custom check failed: `changing_message`"]], False),
+    ],
+    ids=["different-checks", "one-check-repeated", "custom-checks", "custom-checks-xdist", "changing-message"],
+)
+def test_allure_report_shows_different_failures_of_the_same_request(
+    testdir, tmp_path, ctx, first, second, expected, xdist
+):
+    api = ctx.openapi.apps.failure()
+    allure_dir = tmp_path / "allure-results"
+    testdir.make_test(
+        f"""
+from schemathesis.checks import not_a_server_error
+
+schema.config.update(base_url="{api.base_url}/api")
+schema.config.reports.update(allure_path=r"{allure_dir}")
+
+@schemathesis.check
+def first_check(ctx, response, case):
+    raise AssertionError("First")
+
+@schemathesis.check
+def second_check(ctx, response, case):
+    raise AssertionError("Second")
+
+@schemathesis.check
+def changing_message(ctx, response, case):
+    raise AssertionError(case.id)
+
+@schema.parametrize()
+@settings(max_examples=1, phases=[Phase.generate])
+def test_first(case):
+    case.call_and_validate(checks=[{first}])
+
+@schema.parametrize()
+@settings(max_examples=1, phases=[Phase.generate])
+def test_second(case):
+    case.call_and_validate(checks=[{second}])
+""",
+        schema=ctx.openapi.build_schema({"/failure": {"get": {}}}),
+    )
+    args = ("-n", "2") if xdist else ()
+
+    testdir.runpytest(*args).assert_outcomes(failed=2)
+
+    (result,) = allure_results(allure_dir)
+    assert (
+        sorted(
+            [line for line in step["statusDetails"]["message"].splitlines() if line.startswith("- ")]
+            for step in result["steps"]
+        )
+        == expected
+    )
+
+
+@pytest.mark.parametrize(
     ("outcome", "expected", "xdist"),
     [
         ("check_failure", ("failed", "failure"), False),

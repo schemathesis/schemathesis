@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterable, Sequence
+from dataclasses import replace
 from hashlib import md5
 from operator import methodcaller
 from pathlib import Path
@@ -18,6 +19,7 @@ from schemathesis.reporting.recorders import grouped_failures_from_recorder
 
 if TYPE_CHECKING:
     from schemathesis.config import OutputConfig
+    from schemathesis.core.failures import Failure
     from schemathesis.engine.recorder import RecordedScenario
     from schemathesis.engine.statistic import GroupedFailures
 
@@ -64,7 +66,7 @@ class AllureWriter:
         "_logger",
         "_output_dir",
         "_results",
-        "_seen_curls",
+        "_seen_failures",
         "_skip_reasons",
         "_status_messages",
         "api_title",
@@ -79,7 +81,7 @@ class AllureWriter:
         self._results: dict[str, TestResult] = {}
         self._elapsed: dict[str, float] = {}
         self._failures: dict[str, list[GroupedFailures]] = {}
-        self._seen_curls: dict[str, set[str]] = {}
+        self._seen_failures: dict[str, set[tuple[str, str, Failure]]] = {}
         self._skip_reasons: dict[str, str] = {}
         self._status_messages: dict[str, str] = {}
         self._attachment_bodies: dict[str, bytes] = {}
@@ -135,12 +137,15 @@ class AllureWriter:
         result.status = _merge_status(result.status, _to_allure_status(status))
 
         for group in failures:
-            seen = self._seen_curls.setdefault(label, set())
             # Run-level failures have no curl to dedup on; keep each.
             if group.code_sample is not None:
-                if group.code_sample in seen:
+                seen = self._seen_failures.setdefault(label, set())
+                # Different custom checks can compare equal when their failures come from another process; titles differ.
+                new = [failure for failure in group.failures if (group.code_sample, failure.title, failure) not in seen]
+                if not new:
                     continue
-                seen.add(group.code_sample)
+                seen.update((group.code_sample, failure.title, failure) for failure in new)
+                group = replace(group, failures=new)
             self._failures.setdefault(label, []).append(group)
 
         if skip_reason is not None and label not in self._skip_reasons:
