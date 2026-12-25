@@ -125,6 +125,10 @@ def local_name(qualified: str) -> str:
     return qualified.rpartition("}")[2]
 
 
+def namespace_of(qualified: str) -> str:
+    return qualified[1:].partition("}")[0] if qualified.startswith("{") else ""
+
+
 def to_utf8(content: bytes) -> bytes:
     """The document in UTF-8 if its declaration names another encoding, as the parser reads only some of them."""
     match = _ENCODING_DECLARATION.match(content)
@@ -348,7 +352,11 @@ class _Reader:
         if schema is None:
             # Built-in types only, for messages that use nothing else.
             return cls(EMPTY_SCHEMA)
-        schema.maps.build()
+        try:
+            schema.maps.build()
+        except AttributeError as exc:
+            # The library fails this way on valid types, such as a simple type derived from mixed content with elements.
+            raise InvalidWsdl(f"The `xmlschema` library cannot read the schemas: {exc}") from exc
         return schema
 
     def _index(self, tag: str) -> dict[str, tuple[xmlschema.XMLResource, Element]]:
@@ -375,8 +383,9 @@ class _Reader:
         for part in node.iterfind(f"{WSDL}part"):
             element_name = self._qname(document, part, "element")
             type_name = self._qname(document, part, "type")
-            element = self.schema.maps.elements.get(element_name) if element_name else None
-            type_ = self.schema.maps.types.get(type_name) if type_name else None
+            # Schema components without a namespace are stored under their bare names.
+            element = self.schema.maps.elements.get(element_name.removeprefix("{}")) if element_name else None
+            type_ = self.schema.maps.types.get(type_name.removeprefix("{}")) if type_name else None
             missing = None
             if element is None and type_ is None:
                 missing = f"`{local_name(element_name or type_name or '')}` is not declared in the loaded schemas"

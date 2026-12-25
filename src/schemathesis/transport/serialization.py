@@ -267,6 +267,9 @@ XML_SCHEMA_INSTANCE_NAMESPACE = "http://www.w3.org/2001/XMLSchema-instance"
 
 
 def serialize_xml(case: Case, value: Body) -> dict[str, Any]:
+    # An encoded body is sent as is, whatever kind of schema the operation belongs to.
+    if isinstance(value, bytes):
+        return {"data": value}
     media_type = case.media_type
 
     assert media_type is not None
@@ -498,7 +501,7 @@ def _write_object(
 
             # An attribute cannot hold a null, so it is left out
             if value is not None and attr_name not in attributes:  # Only keep first occurrence
-                attributes[attr_name] = f'{attr_name}="{_escape_xml_attribute(value)}"'
+                attributes[attr_name] = f'{attr_name}="{escape_xml_attribute(value)}"'
             continue
 
         elements.append((child_name, value, property_schema, child_options, child_resolver))
@@ -516,7 +519,7 @@ def _write_object(
 
     # Write namespace declarations for attributes and `nodeType: none` objects
     for prefix, namespace in namespaces.items():
-        buffer.write(f' xmlns:{prefix}="{_escape_xml(namespace)}"')
+        buffer.write(f' xmlns:{prefix}="{escape_xml(namespace)}"')
 
     if attributes:
         buffer.write(f" {' '.join(attributes.values())}")
@@ -637,7 +640,7 @@ def _write_text_node(buffer: StringIO, value: JsonValue, options: dict[str, Any]
         return False
     # Text cannot hold a null, so it is left out
     if value is not None:
-        buffer.write(_escape_xml(value) if node_type == "text" else _cdata_section(value))
+        buffer.write(escape_xml(value) if node_type == "text" else _cdata_section(value))
     return True
 
 
@@ -655,7 +658,7 @@ def _write_primitive(
         prefix = "nil" if xml_options.get("prefix") == "xsi" else "xsi"
         buffer.write(f' xmlns:{prefix}="{XML_SCHEMA_INSTANCE_NAMESPACE}" {prefix}:nil="true"></{tag}>')
     else:
-        buffer.write(f">{_escape_xml(obj)}</{tag}>")
+        buffer.write(f">{escape_xml(obj)}</{tag}>")
 
 
 def is_wrapped_xml_array(options: dict[str, Any]) -> bool:
@@ -671,7 +674,7 @@ def _write_namespace(buffer: StringIO, options: dict[str, Any]) -> None:
     buffer.write(" xmlns")
     if options.get("prefix"):
         buffer.write(f":{options['prefix']}")
-    buffer.write(f'="{_escape_xml(options["namespace"])}"')
+    buffer.write(f'="{escape_xml(options["namespace"])}"')
 
 
 def _drop_invalid_xml_characters(text: str) -> str:
@@ -684,7 +687,7 @@ def _cdata_section(value: JsonValue) -> str:
     return f"<![CDATA[{text}]]>"
 
 
-def _escape_xml(value: JsonValue) -> str:
+def escape_xml(value: JsonValue) -> str:
     """Escape special characters in XML content."""
     if isinstance(value, (int, float, bool)):
         return to_wire_string(value)
@@ -703,9 +706,9 @@ def _escape_xml(value: JsonValue) -> str:
     return "".join(replacements.get(c, c) for c in cleaned)
 
 
-def _escape_xml_attribute(value: JsonValue) -> str:
+def escape_xml_attribute(value: JsonValue) -> str:
     # Parsers read raw whitespace characters in an attribute value as spaces
-    return _escape_xml(value).replace("\t", "&#9;").replace("\n", "&#10;")
+    return escape_xml(value).replace("\t", "&#9;").replace("\n", "&#10;")
 
 
 def _sanitize_xml_name(name: str) -> str:

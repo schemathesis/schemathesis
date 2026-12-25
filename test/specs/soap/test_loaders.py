@@ -11,7 +11,6 @@ from flask import Flask, Response, request
 import schemathesis
 import schemathesis.soap
 from schemathesis.core.errors import IncorrectUsage, OperationNotFound
-from schemathesis.core.result import Err, Ok
 from schemathesis.errors import LoaderError
 from test.apps.catalog.soap import orders
 
@@ -54,14 +53,11 @@ def labels(schema):
     return [result.ok().label for result in schema.get_all_operations()]
 
 
-ORDERS_LABELS = ["Orders.CreateOrder", "Orders.GetOrder", "Orders.GetCustomer", "Orders.CancelOrder"]
-
-
 def test_from_path(tmp_path):
     path = tmp_path / "orders.wsdl"
     path.write_text(orders.orders_wsdl(ADDRESS))
     schema = schemathesis.soap.from_path(path)
-    assert labels(schema) == ORDERS_LABELS
+    assert tuple(schema["Orders"]) == orders.ORDERS_OPERATIONS
     assert schema.declared_base_url == ADDRESS
 
 
@@ -80,7 +76,7 @@ def test_from_path_with_a_missing_import(tmp_path):
 
 def test_from_file():
     schema = schemathesis.soap.from_file(io.StringIO(orders.orders_wsdl(ADDRESS)))
-    assert labels(schema) == ORDERS_LABELS
+    assert tuple(schema["Orders"]) == orders.ORDERS_OPERATIONS
 
 
 CHINESE_WSDL = orders.calculator_wsdl(ADDRESS).replace("Calculator", "\u8ba1\u7b97").encode("gb2312")
@@ -117,6 +113,18 @@ def test_from_file_with_a_declared_encoding(encoding, content_type):
 def test_invalid_document(document):
     with pytest.raises(LoaderError, match="WSDL"):
         schemathesis.soap.from_file(document)
+
+
+def test_schema_types_that_cannot_be_read():
+    # Such types are valid, but the schema library fails on them.
+    types = """<xs:complexType name="Mixed" mixed="true"><xs:sequence>
+      <xs:element name="note" type="xs:string" minOccurs="0"/></xs:sequence></xs:complexType>
+    <xs:complexType name="Text"><xs:simpleContent><xs:restriction base="tns:Mixed">
+      <xs:simpleType><xs:restriction base="xs:string"/></xs:simpleType></xs:restriction></xs:simpleContent></xs:complexType>"""
+    document = orders.calculator_wsdl(ADDRESS).replace("</xs:schema>", f"{types}</xs:schema>")
+    with pytest.raises(LoaderError) as exc:
+        schemathesis.soap.from_file(document)
+    assert "The `xmlschema` library cannot read the schemas" in "".join(exc.value.extras)
 
 
 HTTP_TRANSPORT = 'transport="http://schemas.xmlsoap.org/soap/http"'
@@ -174,7 +182,7 @@ def test_wsdl_import_without_a_location():
     document = orders.orders_wsdl(ADDRESS).replace(
         "<wsdl:types>", '<wsdl:import namespace="urn:policies"/><wsdl:types>'
     )
-    assert labels(schemathesis.soap.from_file(document)) == ORDERS_LABELS
+    assert tuple(schemathesis.soap.from_file(document)["Orders"]) == orders.ORDERS_OPERATIONS
 
 
 def test_local_wsdl_reads_the_local_files_it_names(tmp_path):
@@ -235,7 +243,7 @@ def test_from_url(service_documents):
     base_url, _ = service_documents(documents)
     documents["/service?wsdl"] = orders.orders_wsdl(f"{base_url}/soap")
     schema = schemathesis.soap.from_url(f"{base_url}/service?wsdl")
-    assert labels(schema) == ORDERS_LABELS
+    assert tuple(schema["Orders"]) == orders.ORDERS_OPERATIONS
     assert schema.get_base_url() == base_url
     assert schema["Orders"]["GetOrder"].path == "/soap"
 
@@ -255,7 +263,7 @@ def test_wsdl_is_requested_by_the_given_url(app_runner):
     schema = schemathesis.soap.from_url(
         f"http://127.0.0.1:{port}/my service?wsdl&tenant=north+west", wait_for_schema=10
     )
-    assert labels(schema) == ORDERS_LABELS
+    assert tuple(schema["Orders"]) == orders.ORDERS_OPERATIONS
     assert queries == [b"wsdl&tenant=north+west"] * 2
 
 
@@ -652,9 +660,8 @@ def test_one_port_per_port_type_is_tested():
         "</wsdl:port></wsdl:service>",
     )
     schema = schemathesis.soap.from_file(document)
-    operations = [result.ok() for result in schema.get_all_operations() if isinstance(result, Ok)]
-    assert [operation.label for operation in operations] == ORDERS_LABELS
-    assert {operation.path for operation in operations} == {"/soap"}
+    paths = {name: operation.path for name, operation in schema["Orders"].items()}
+    assert paths == dict.fromkeys(orders.ORDERS_OPERATIONS, "/soap")
 
 
 def test_first_port_is_tested_when_bindings_are_declared_in_another_order():
@@ -743,9 +750,9 @@ def test_bound_operation_without_a_declaration_is_an_operation_error(declaration
 def test_undeclared_request_is_an_operation_error(old, new, reason):
     document = orders.orders_wsdl(ADDRESS)
     assert old in document
-    schema = schemathesis.soap.from_file(document.replace(old, new))
-    (error,) = [result.err() for result in schema.get_all_operations() if isinstance(result, Err)]
-    assert error.message == f"The WSDL does not describe the request of `Orders.GetOrder`: {reason}"
+    schema = schemathesis.soap.from_file(document.replace(old, new)).include(name="Orders.GetOrder")
+    (result,) = schema.get_all_operations()
+    assert result.err().message == f"The WSDL does not describe the request of `Orders.GetOrder`: {reason}"
 
 
 INPUT = '<wsdl:input message="tns:AddIn"/>'
@@ -792,10 +799,10 @@ def test_multipart_request_with_only_a_body_is_supported():
 
 
 def test_filters():
-    schema = schemathesis.soap.from_file(orders.orders_wsdl(ADDRESS))
-    selected = schema.include(tag="Orders", name="Orders.GetOrder").exclude(deprecated=True)
-    assert labels(selected) == ["Orders.GetOrder"]
-    assert (selected.statistic.operations.selected, selected.statistic.operations.total) == (1, 4)
+    schema = schemathesis.soap.from_file(orders.two_port_calculator_wsdl(ADDRESS, ADDRESS))
+    selected = schema.include(tag="Calculator", name="Calculator.SecondPort.Add").exclude(deprecated=True)
+    assert labels(selected) == ["Calculator.SecondPort.Add"]
+    assert (selected.statistic.operations.selected, selected.statistic.operations.total) == (1, 2)
 
 
 def test_missing_extra():

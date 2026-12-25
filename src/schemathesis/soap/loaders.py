@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
 from urllib.parse import urljoin
 
+from schemathesis import wfc
 from schemathesis.config import SchemathesisConfig
 from schemathesis.core.app_output import inside_application
 from schemathesis.core.errors import LoaderError, LoaderErrorKind
@@ -255,6 +256,8 @@ def _load(
     raw_schema = {"info": {"title": definitions.name}, "services": services}
 
     def build(project_config: ProjectConfig) -> SoapSchema:
-        return SoapSchema(raw_schema, config=project_config, app=app, location=location, definitions=definitions)
+        schema = SoapSchema(raw_schema, config=project_config, app=app, location=location, definitions=definitions)
+        wfc.setup_auth(schema, project_config, LoaderErrorKind.WSDL_INVALID_DOCUMENT)
+        return schema
 
     return load_with_hooks(raw_schema, config, build)
