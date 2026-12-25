@@ -12,7 +12,7 @@ from schemathesis.core import NotSet
 from schemathesis.core.control import SkipTest
 from schemathesis.core.timing import Instant
 from schemathesis.generation import GenerationMode
-from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema
+from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema, unsatisfiable_cause
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
 from schemathesis.generation.meta import PhaseInfo, TestPhase, build_phase_data, uniform_metadata
 from schemathesis.hooks import HookContext, apply_to_all_dispatchers
@@ -89,8 +89,6 @@ def body_cases(
     phase: TestPhase,
     # Only negative test cases are requested.
     skip: bool,
-    # Shown when no body is valid.
-    unsatisfiable_reason: str,
 ) -> Case:
     """Positive test cases with a body from `bodies`."""
     if skip:
@@ -102,7 +100,7 @@ def body_cases(
     )
     if bodies is EMPTY_STRATEGY:
         # Drawing from it only rejects the input, which stateful testing reads as nothing to test.
-        raise UnsatisfiableSchema(f"Cannot generate test data for `{operation.label}`\n\n{unsatisfiable_reason}")
+        raise UnsatisfiableSchema(unsatisfiable_cause(operation))
     return draw_case(
         draw,
         operation=operation,

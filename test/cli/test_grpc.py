@@ -9,6 +9,7 @@ import pytest
 from test.apps.catalog.grpc.descriptors import (
     accounts_descriptor_set,
     all_types_descriptor_set,
+    contradictory_descriptor_set,
     library_descriptor_set,
     side_effects_descriptor_set,
     users_descriptor_set,
@@ -510,6 +511,30 @@ def test_stateful_leaves_out_method_without_generatable_data(ctx, cli, snapshot_
     write_descriptor_set(tmp_path, library_descriptor_set(string_rules=string_rules))
     assert (
         cli.run("api.binpb", f"--url={server.target}", "--phases=stateful", "--max-examples=10", "--seed=1")
+        == snapshot_cli
+    )
+
+
+def test_contradictory_validation_rules_are_located(ctx, cli, snapshot_cli, tmp_path):
+    server = ctx.grpc.apps.library()
+    path = write_descriptor_set(tmp_path, contradictory_descriptor_set())
+    # `CreateReceipt` has no contradictory rules, so its error does not blame them for what the hook rejects.
+    module = ctx.write_pymodule(
+        """
+@schemathesis.hook
+def filter_body(context, body):
+    return False
+"""
+    )
+    assert (
+        cli.run(
+            str(path),
+            f"--url={server.target}",
+            "--phases=fuzzing",
+            "--max-examples=1",
+            "--suppress-health-check=filter_too_much",
+            hooks=module,
+        )
         == snapshot_cli
     )
 

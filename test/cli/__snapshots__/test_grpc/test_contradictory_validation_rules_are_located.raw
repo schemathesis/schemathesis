@@ -1,0 +1,94 @@
+Exit code: 1
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ✅  Loaded specification from /tmp/api.binpb (in 0.00s)
+
+     Base URL:         grpc://127.0.0.1
+     Specification:    gRPC
+     Operations:       6 selected / 6 total
+
+ 🚫  Fuzzing (in 0.00s)
+
+     🚫 6 errors
+
+==================================== ERRORS ====================================
+___________________________ shop.v1.Shop/CreateCart ____________________________
+Schema Error
+
+Cannot generate test data for `shop.v1.Shop/CreateCart`
+
+No value satisfies the validation rules of field `sku_code` in message `shop.v1.LineItem`
+
+Tip: Review all parameters and request body schemas for conflicting constraints.
+_________________________ shop.v1.Shop/CreateCategory __________________________
+Schema Error
+
+Cannot generate test data for `shop.v1.Shop/CreateCategory`
+
+No `shop.v1.Category` message satisfies its required fields and validation rules
+
+Tip: Review all parameters and request body schemas for conflicting constraints.
+___________________________ shop.v1.Shop/CreateOrder ___________________________
+Schema Error
+
+Cannot generate test data for `shop.v1.Shop/CreateOrder`
+
+No value satisfies the validation rules of field `sku_code` in message `shop.v1.LineItem`
+
+Tip: Review all parameters and request body schemas for conflicting constraints.
+__________________________ shop.v1.Shop/CreateReceipt __________________________
+Schema Error
+
+Cannot generate test data for this operation
+
+Unable to identify the specific parameter. Common causes:
+  - Type mismatch (e.g., enum with strings but type: integer)
+  - Contradictory constraints (e.g., minimum > maximum)
+  - Regex that's too complex to generate values for
+
+Tip: Review all parameters and request body schemas for conflicting constraints.
+__________________________ shop.v1.Shop/CreateRefund ___________________________
+Schema Error
+
+Cannot generate test data for `shop.v1.Shop/CreateRefund`
+
+No value satisfies the validation rules of field `refund_note` in message `shop.v1.Refund`
+
+Tip: Review all parameters and request body schemas for conflicting constraints.
+________________________ shop.v1.Shop/CreateStockIndex _________________________
+Schema Error
+
+Cannot generate test data for `shop.v1.Shop/CreateStockIndex`
+
+No value satisfies the validation rules of field `sku_code` in message `shop.v1.LineItem`
+
+Tip: Review all parameters and request body schemas for conflicting constraints.
+
+Need more help?
+    Join our Discord server: https://discord.gg/R9ASRAmHnA
+
+=================================== SUMMARY ====================================
+
+API Operations:
+  Selected: 6/6
+  Tested: 0
+  Errored: 6
+
+Test Phases:
+  ⏭  Examples (not supported)
+  ⏭  Coverage (disabled)
+  🚫 Fuzzing
+  ⏭  Stateful (disabled)
+
+Errors:
+  🚫 Schema Error: 6
+
+Test cases:
+  No test cases were generated
+
+Seed: 42
+
+============================== 6 errors in 1.00s ===============================

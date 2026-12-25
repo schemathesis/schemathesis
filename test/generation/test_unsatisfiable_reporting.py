@@ -127,8 +127,14 @@ def test_message_escapes_the_property_name_in_the_pointer(ctx, name, expected):
             "3.0.2",
             "Nothing satisfies `minimum: 10` and `maximum: 5` at /components/schemas/Empty",
         ),
+        (
+            {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/components/schemas/Empty"}},
+            {"Empty": DEAD_INTEGER},
+            "3.0.2",
+            "Nothing satisfies `minimum: 10` and `maximum: 5` at /components/schemas/Empty",
+        ),
     ],
-    ids=["an element behind contains", "a required property behind a reference"],
+    ids=["an element behind contains", "a required property behind a reference", "a value of a non-empty map"],
 )
 def test_message_follows_the_keywords_that_pass_the_emptiness_on(ctx, schema, components, version, expected):
     assert body_detail(ctx, schema, components, version) == expected

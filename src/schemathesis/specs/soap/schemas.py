@@ -25,6 +25,7 @@ from schemathesis.filters import FilterUsage, OperationContext
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.body_cases import body_cases
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
+from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
 from schemathesis.generation.meta import TestPhase
 from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, OperationDefinition, UndeclaredResponses
 from schemathesis.specs.soap.converter import RequestSchema, request_schema
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
     from schemathesis.auths import AuthContext, AuthStorage
     from schemathesis.config import GenerationConfig
     from schemathesis.core.error_feedback import ErrorFeedbackStore
+    from schemathesis.core.jsonschema.types import JsonSchema, JsonValue
     from schemathesis.core.spec import ApiSchema
     from schemathesis.filters import FilterSet
     from schemathesis.generation.case import Case
@@ -337,7 +339,7 @@ class SoapSchema(BaseSchema):
                 # An empty value makes the transport send the envelope.
                 bodies = st.just({})
             else:
-                bodies = message_values(schema, alphabet(allow_x00=generation.allow_x00, codec=generation.codec))
+                bodies = _message_values(schema, generation)
         else:
             bodies = st.just(body)
         return body_cases(
@@ -349,8 +351,15 @@ class SoapSchema(BaseSchema):
             auth_storage=auth_storage,
             phase=phase,
             skip=generation_mode.is_negative and generation.modes == [GenerationMode.NEGATIVE],
-            unsatisfiable_reason="No value satisfies the schema of its request message",
         )
+
+    @override
+    def describe_unsatisfiable_operation(self, operation: APIOperation) -> str | None:
+        schema = self._supported_schema(operation.label).schema
+        generation = self.config.generation_for(operation=operation)
+        is_unsatisfiable = schema is not None and _message_values(schema, generation) is EMPTY_STRATEGY
+        reason = "No value satisfies the schema of its request message"
+        return f"Cannot generate test data for `{operation.label}`\n\n{reason}" if is_unsatisfiable else None
 
     @override
     def iter_coverage_cases(
@@ -368,6 +377,10 @@ class SoapSchema(BaseSchema):
     @override
     def as_state_machine(self) -> type[APIStateMachine]:
         raise NotImplementedError
+
+
+def _message_values(schema: JsonSchema, generation: GenerationConfig) -> SearchStrategy[JsonValue]:
+    return message_values(schema, alphabet(allow_x00=generation.allow_x00, codec=generation.codec))
 
 
 def _host(address: SplitResult) -> tuple[str | None, int | None] | None:

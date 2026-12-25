@@ -87,7 +87,7 @@ if TYPE_CHECKING:
     from schemathesis.engine.link_calibration import LinkCalibrationState
     from schemathesis.engine.observations import Observations
     from schemathesis.engine.recorder import ScenarioRecorder
-    from schemathesis.generation.hypothesis.reporting import FilterCaseTracker, SlowParameter, UnsatisfiableParameter
+    from schemathesis.generation.hypothesis.reporting import FilterCaseTracker, SlowParameter
     from schemathesis.generation.stateful.state_machine import APIStateMachine, StepInput, StepOutput
     from schemathesis.python._constants.pool import ConstantsPool
     from schemathesis.resources import ExtraDataSource, ResourcePool
@@ -773,8 +773,8 @@ class BaseSchema(Mapping):
         """Return spec-level static-analysis warnings collected from the schema."""
         return []
 
-    def find_unsatisfiable_parameter(self, operation: APIOperation) -> UnsatisfiableParameter | None:
-        """Return the first parameter of `operation` that accepts no value, if the spec can tell."""
+    def describe_unsatisfiable_operation(self, operation: APIOperation) -> str | None:
+        """Return the error message naming the part of `operation` that accepts no value, if the spec can tell."""
         return None
 
     def find_slow_parameter(self, operation: APIOperation, reason: HealthCheck) -> SlowParameter | None:

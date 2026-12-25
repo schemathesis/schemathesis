@@ -113,7 +113,7 @@ if TYPE_CHECKING:
     from schemathesis.filters import FilterSet
     from schemathesis.generation.coverage import GenerationSession
     from schemathesis.generation.dictionaries import PairedDictionaries
-    from schemathesis.generation.hypothesis.reporting import SlowParameter, UnsatisfiableParameter
+    from schemathesis.generation.hypothesis.reporting import SlowParameter
     from schemathesis.generation.stateful import APIStateMachine
     from schemathesis.generation.stateful.state_machine import StepInput, StepOutput
     from schemathesis.specs.openapi.adapter import OpenApiResponses
@@ -221,10 +221,11 @@ class OpenApiSchema(BaseSchema):
         return OpenApiSecurity(raw_schema=self.raw_schema, adapter=self.adapter, resolver=self.root_resolver)
 
     @override
-    def find_unsatisfiable_parameter(self, operation: APIOperation) -> UnsatisfiableParameter | None:
+    def describe_unsatisfiable_operation(self, operation: APIOperation) -> str | None:
         from schemathesis.specs.openapi.diagnostics import find_unsatisfiable_parameter
 
-        return find_unsatisfiable_parameter(operation)
+        unsatisfiable = find_unsatisfiable_parameter(operation)
+        return None if unsatisfiable is None else unsatisfiable.get_error_message(self.config.output)
 
     @override
     def find_slow_parameter(self, operation: APIOperation, reason: HealthCheck) -> SlowParameter | None:
