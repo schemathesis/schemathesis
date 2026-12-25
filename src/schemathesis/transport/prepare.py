@@ -178,6 +178,23 @@ def get_exclude_headers(case: Case) -> list[str]:
     return []
 
 
+def get_removed_cookies(case: Case) -> list[str]:
+    """Names of required cookies that a negative case leaves out."""
+    data = case.meta.phase.data if case.meta is not None else None
+    required: list[Any] = []
+    if isinstance(data, CoveragePhaseData):
+        if data.scenario == CoverageScenario.MISSING_PARAMETER and data.parameter_location == ParameterLocation.COOKIE:
+            required.append(data.parameter)
+    elif isinstance(data, (FuzzingPhaseData, StatefulPhaseData)):
+        # `data` names no location when several are mutated, but each mutation names its own.
+        for mutation in data.mutations:
+            is_cookies = mutation.parameter_location == ParameterLocation.COOKIE and not mutation.path
+            # The list holds all required cookies, including those the case still has.
+            if is_cookies and isinstance(mutation.original_value, list):
+                required.extend(mutation.original_value)
+    return [name for name in required if name not in (case.cookies or {})]
+
+
 def prepare_url(case: Case, base_url: str | None) -> str:
     base_url = base_url or case.operation.base_url
     assert base_url is not None

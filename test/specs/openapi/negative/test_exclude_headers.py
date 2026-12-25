@@ -1,5 +1,7 @@
 import pytest
+from flask import jsonify, request
 
+import schemathesis
 from schemathesis.core.mutations import OperatorKind
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.generation import GenerationMode
@@ -14,7 +16,7 @@ from schemathesis.generation.meta import (
     TestPhase,
 )
 from schemathesis.specs.openapi.negative.mutations import Mutation, MutationChannel
-from schemathesis.transport.prepare import get_exclude_headers
+from schemathesis.transport.prepare import get_exclude_headers, get_removed_cookies
 
 
 def _build_meta(phase_data, *, location=ParameterLocation.HEADER, mode=GenerationMode.NEGATIVE):
@@ -130,3 +132,74 @@ def test_remove_required_property_excludes_named_header(case_factory):
     )
     meta = _build_meta(_fuzzing_data(parameter="X-Token", location="/properties/X-Token", mutations=(mutation,)))
     assert get_exclude_headers(case_factory(headers={}, _meta=meta)) == ["X-Token"]
+
+
+def _required_negated(location, *names, path=()):
+    return _mutation(
+        path=path,
+        parameter_location=location,
+        operator=OperatorKind.NEGATE_CONSTRAINTS,
+        parameter=names[0] if len(names) == 1 else None,
+        original_value=list(names),
+    )
+
+
+COOKIE_NEGATED = _required_negated(ParameterLocation.COOKIE, "login")
+SEVERAL_COOKIES_NEGATED = _required_negated(ParameterLocation.COOKIE, "login", "theme")
+NESTED_PROPERTY_NEGATED = _required_negated(ParameterLocation.COOKIE, "login", path=("theme",))
+QUERY_NEGATED = _required_negated(ParameterLocation.QUERY, "login")
+
+
+def _missing_in_coverage(location, parameter):
+    return CoveragePhaseData(
+        scenario=CoverageScenario.MISSING_PARAMETER,
+        description="missing",
+        location="",
+        parameter=parameter,
+        parameter_location=location,
+    )
+
+
+@pytest.mark.parametrize(
+    ("phase_data", "login"),
+    [
+        (_fuzzing_data(parameter_location=ParameterLocation.COOKIE, mutations=(COOKIE_NEGATED,)), {}),
+        (_fuzzing_data(parameter_location=None, mutations=(QUERY_NEGATED, COOKIE_NEGATED)), {}),
+        (_fuzzing_data(parameter_location=ParameterLocation.COOKIE, mutations=(SEVERAL_COOKIES_NEGATED,)), {}),
+        (_missing_in_coverage(ParameterLocation.COOKIE, "login"), {}),
+        (_missing_in_coverage(ParameterLocation.QUERY, "login"), {"login": "valid"}),
+        (
+            _fuzzing_data(parameter_location=ParameterLocation.COOKIE, mutations=(NESTED_PROPERTY_NEGATED,)),
+            {"login": "valid"},
+        ),
+        (
+            _fuzzing_data(parameter_location=ParameterLocation.QUERY, mutations=(QUERY_NEGATED,)),
+            {"login": "valid"},
+        ),
+    ],
+    ids=["cookie", "cookie-and-query", "several-cookies", "coverage", "query-in-coverage", "nested-property", "query"],
+)
+def test_wsgi_client_does_not_send_its_login_in_place_of_removed_cookie(ctx, phase_data, login):
+    app = ctx.openapi.make_flask_app({"/me": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    sent = []
+
+    @app.route("/me")
+    def me():
+        sent.append(request.cookies.to_dict())
+        return jsonify({})
+
+    client = app.test_client()
+    client.set_cookie("login", "valid")
+    operation = schemathesis.openapi.from_wsgi("/openapi.json", app)["/me"]["GET"]
+    case = operation.Case(cookies={"theme": "dark"}, _meta=_build_meta(phase_data, location=ParameterLocation.COOKIE))
+
+    case.call(session=client)
+    case.call(session=client, cookies={"login": "passed"})
+    client.get("/me")
+
+    assert sent == [{"theme": "dark", **login}, {"theme": "dark", "login": "passed"}, {"login": "valid"}]
+
+
+def test_present_cookie_is_not_removed(case_factory):
+    meta = _build_meta(_fuzzing_data(mutations=(SEVERAL_COOKIES_NEGATED,)), location=ParameterLocation.COOKIE)
+    assert get_removed_cookies(case_factory(cookies={"theme": "dark"}, _meta=meta)) == ["login"]

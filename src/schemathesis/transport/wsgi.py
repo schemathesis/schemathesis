@@ -21,6 +21,7 @@ from schemathesis.transport import BaseTransport, SerializationContext
 from schemathesis.transport.prepare import (
     BODY_KWARGS,
     get_exclude_headers,
+    get_removed_cookies,
     normalize_base_url,
     prepare_cookies,
     prepare_headers,
@@ -187,7 +188,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
 
         with (
             _capture_server_exception(application) as captured,
-            cookie_handler(client, cookies),
+            cookie_handler(client, cookies, get_removed_cookies(case)),
             ratelimit(rate_limit, config.base_url),
         ):
             data["environ_overrides"] = {**(data.get("environ_overrides") or {}), _CAPTURED_EXCEPTION_KEY: captured}
@@ -307,17 +308,38 @@ def _capture_server_exception(application: object) -> Generator[_CapturedServerE
 
 
 @contextmanager
-def cookie_handler(client: werkzeug.Client, cookies: dict[str, Any] | None) -> Generator[None, None, None]:
-    """Set `cookies` on the client for one call, deleting them afterwards."""
-    if not cookies:
+def cookie_handler(client: werkzeug.Client, cookies: dict[str, Any], removed: list[str]) -> Generator[None, None, None]:
+    """Send `cookies` and none of the `removed` ones with one call, then bring back the ones the client had."""
+    replaced = []
+    try:
+        for key in {**dict.fromkeys(removed), **cookies}:
+            original = client.get_cookie(key)
+            if key in cookies:
+                # A `None` cookie goes with an empty value, as other transports send it.
+                client.set_cookie(key=key, value="" if cookies[key] is None else cookies[key], domain="localhost")
+            else:
+                client.delete_cookie(key=key, domain="localhost")
+            replaced.append((key, original, client.get_cookie(key)))
         yield
-    else:
-        for key, value in cookies.items():
-            # A `None` cookie goes with an empty value, as other transports send it.
-            client.set_cookie(key=key, value="" if value is None else value, domain="localhost")
-        yield
-        for key in cookies:
-            client.delete_cookie(key=key, domain="localhost")
+    finally:
+        for key, original, sent in replaced:
+            # The application set or deleted this cookie in its response.
+            if client.get_cookie(key) is not sent:
+                continue
+            if original is None:
+                client.delete_cookie(key=key, domain="localhost")
+            else:
+                client.set_cookie(
+                    key=key,
+                    value=original.decoded_value,
+                    domain="localhost",
+                    origin_only=original.origin_only,
+                    expires=original.expires,
+                    max_age=original.max_age,
+                    secure=original.secure,
+                    httponly=original.http_only,
+                    samesite=original.same_site,
+                )
 
 
 WSGI_TRANSPORT = WSGITransport()

@@ -104,6 +104,7 @@
 - Unmasked auth headers and internal details shown for errors that do not repeat, like a single timeout.
 - Crash files deleted by later runs that did not repeat the failed check.
 - Outdated wording like `422 Unprocessable Entity` in `ignored_auth` and schema loading errors before Python 3.13.
+- Flask or Werkzeug clients passed as `session` logged out by generated cookies.
 - HTML report showing `Stopped by user` when a custom event handler fails mid-run.
 - Hidden test failures under `pytest -n` when Allure reports are enabled without the `allure` extra.
 - `No issues found` or `Warnings fail the run` shown for runs failed by an extension. [#6564](https://github.com/schemathesis/schemathesis/issues/6564)

@@ -4,6 +4,7 @@ import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from unittest.mock import ANY
 
 import pytest
@@ -227,6 +228,63 @@ def test_wsgi_client_keeps_cookies_between_calls(ctx, make_client, method):
     client = make_client(app)
 
     assert [getattr(operation.Case(), method)(session=client).json() for _ in range(2)] == [1, 2]
+
+
+def _login_app(ctx, respond):
+    app = ctx.openapi.make_flask_app({"/me": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    app.add_url_rule("/me", view_func=respond)
+    # Errors reach the client instead of becoming a 500 response.
+    app.testing = True
+    client = app.test_client()
+    # 2100-01-01
+    expiry = {"max_age": 60, "expires": 4102444800}
+    client.set_cookie("login", "valid", origin_only=False, secure=True, httponly=True, samesite="Lax", **expiry)
+    return client, schemathesis.openapi.from_wsgi("/openapi.json", app)["/me"]["GET"].Case()
+
+
+def _respond_with_cookie(**kwargs):
+    response = jsonify({})
+    response.set_cookie("login", **kwargs)
+    return response
+
+
+@pytest.mark.parametrize("crashes", [False, True], ids=["success", "crash"])
+def test_wsgi_client_stays_logged_in_after_call_with_other_cookies(ctx, crashes):
+    sent = []
+
+    def respond():
+        sent.append(request.cookies.to_dict())
+        if crashes:
+            raise ValueError("something broke")
+        return jsonify({})
+
+    client, case = _login_app(ctx, respond)
+    login = client.get_cookie("login")
+    cookies = {"login": "other", "theme": "dark"}
+
+    with pytest.raises(ValueError, match="something broke") if crashes else nullcontext():
+        case.call(session=client, cookies=cookies)
+
+    assert (sent, client.get_cookie("login"), client.get_cookie("theme")) == ([cookies], login, None)
+
+
+@pytest.mark.parametrize(
+    ("response_cookie", "expected"),
+    [({"value": "renewed"}, {"login": "renewed"}), ({"value": "other"}, {"login": "other"}), ({"max_age": 0}, {})],
+    ids=["new-login", "same-value", "logout"],
+)
+def test_wsgi_client_keeps_login_changes_made_by_app(ctx, response_cookie, expected):
+    sent = []
+
+    def respond():
+        sent.append(request.cookies.to_dict())
+        return _respond_with_cookie(**response_cookie)
+
+    client, case = _login_app(ctx, respond)
+    case.call(session=client, cookies={"login": "other"})
+    case.call(session=client)
+
+    assert sent == [{"login": "other"}, expected]
 
 
 def sign_request(request):
