@@ -216,10 +216,10 @@ def _build(schema: jsonschema_rs.CanonicalSchema, ctx: StrategyContext) -> Searc
         return _all_of(view, ctx)
     if isinstance(view, canonical.OneOfView):
         return _one_of(schema, view, ctx)
-    raise UnsupportedSchema.from_reason(f"this schema:\n\n{_displayed(schema)}")
+    raise UnsupportedSchema.from_reason(f"this schema:\n\n{_schema_text(schema)}")
 
 
-def _displayed(schema: jsonschema_rs.CanonicalSchema) -> str:
+def _schema_text(schema: jsonschema_rs.CanonicalSchema) -> str:
     """The schema as the user wrote it, shortened for an error message."""
     raw = schema.to_json_schema()
     if isinstance(raw, dict):
@@ -297,26 +297,26 @@ def _not(
     excluded_view = excluded.view()
     if isinstance(excluded_view, canonical.ReferenceView):
         excluded = _resolved_ref(excluded, excluded_view.uri, ctx)
-    opposite = _opposite(excluded)
-    if opposite is None:
+    negated = _negated_schema(excluded)
+    if negated is None:
         # No schema describes the rejected values, so values are filtered against the whole schema instead. This works
         # only at the document root: deeper down, a `$ref` to `#` means something else.
         if schema != ctx.root:
             raise UnsupportedSchema.from_reason(
-                f"`not` of this schema inside a property or array item:\n\n{_displayed(excluded)}"
+                f"`not` of this schema inside a property or array item:\n\n{_schema_text(excluded)}"
             )
         return _anything(ctx).filter(_validator(schema))
-    opposite_json = opposite.to_json_schema()
-    if _has_outside_ref(opposite_json):
+    negated_json = negated.to_json_schema()
+    if _has_outside_ref(negated_json):
         # A `$ref` to a bundled definition still resolves inside the negated schema. A `$ref` to `#` should mean the
         # original document, but here it would mean the negated schema.
-        if _refers_to_root(opposite_json):
+        if _refers_to_root(negated_json):
             raise UnsupportedSchema.from_reason('`not` of a schema containing `"$ref": "#"`')
         # A `not` that reaches itself again through its negated schema needs an infinitely deep value.
         if excluded in ctx.negating:
             raise UnsupportedSchema.from_reason("`not` of a recursive schema that refers back to itself")
         nested = StrategyContext(
-            root=opposite,
+            root=negated,
             alphabet=ctx.alphabet,
             formats=ctx.formats,
             format_lengths=ctx.format_lengths,
@@ -325,17 +325,17 @@ def _not(
         )
         ctx.negating.add(excluded)
         try:
-            strategy = from_schema(opposite, nested)
+            strategy = from_schema(negated, nested)
         finally:
             ctx.negating.discard(excluded)
         ctx.cyclic = ctx.cyclic or nested.cyclic
         return strategy
-    return from_schema(opposite, ctx)
+    return from_schema(negated, ctx)
 
 
-def _negation_failed(opposite: jsonschema_rs.CanonicalSchema, excluded: jsonschema_rs.CanonicalSchema) -> bool:
+def _negation_failed(negated: jsonschema_rs.CanonicalSchema, excluded: jsonschema_rs.CanonicalSchema) -> bool:
     """Whether negation failed and returned `not` over the same schema."""
-    view = opposite.view()
+    view = negated.view()
     return isinstance(view, canonical.NotView) and view.schema == excluded
 
 
@@ -652,21 +652,21 @@ def _layout_for(
         for index, entry in enumerate(entries):
             if covered[index]:
                 # Every value this position accepts matches the rule, so it counts as one match.
-                entries[index] = _restricted(entry, rule.schema) or entry
+                entries[index] = _restricted_schema(entry, rule.schema) or entry
                 placement.in_prefix += 1
                 continue
             # Later positions match the rule anyway; restricting this one too may force a repeat in a unique array.
             ahead = sum(covered[index + 1 :])
             if placement.in_prefix + ahead < rule.minimum and (prefer_prefix or not appendable):
                 # Required when nothing can be appended; otherwise it gives the shortest array.
-                narrowed = _restricted(entry, rule.schema)
+                narrowed = _restricted_schema(entry, rule.schema)
                 if narrowed is not None:
                     entries[index] = narrowed
                     placement.in_prefix += 1
                     continue
             if rule.maximum is not None:
                 # A position that matches by chance could exceed `maxContains`.
-                avoiding = _restricted(entry, rule.schema, exclude=True)
+                avoiding = _restricted_schema(entry, rule.schema, exclude=True)
                 if avoiding is None:
                     exact_counts = False
                 else:
@@ -739,12 +739,12 @@ def _arrays_for_layout(
     )
     if tail is None:
         # No tail part: `st.lists` rejects a positive `max_size` when the item strategy is empty.
-        return _concatenated(parts, unique=all_distinct, checked=layout.exact_counts, schema=schema)
+        return _array_from_parts(parts, unique=all_distinct, exact_counts=layout.exact_counts, schema=schema)
     min_size = max(0, minimum - fixed)
     kwargs: _SizeBounds = {"min_size": min_size}
     if max_items is not None:
         kwargs["max_size"] = max_items - fixed
-    # `unique_by` keeps tail items distinct; the filter in `_concatenated` catches duplicates across parts.
+    # `unique_by` keeps tail items distinct; the filter in `_array_from_parts` catches duplicates across parts.
     unique_by = json_identity if all_distinct else None
     drawn = st.lists(tail, unique_by=unique_by, **kwargs)
     if nests and min_size != kwargs.get("max_size"):
@@ -753,7 +753,7 @@ def _arrays_for_layout(
     if max_items is not None and ctx.building_cycle:
         drawn = _ListsOrEmpty(tail, drawn)
     parts.append(drawn)
-    return _concatenated(parts, unique=all_distinct, checked=layout.exact_counts, schema=schema)
+    return _array_from_parts(parts, unique=all_distinct, exact_counts=layout.exact_counts, schema=schema)
 
 
 def _fixed_length(layout: _Layout) -> int:
@@ -766,19 +766,19 @@ def _prefix_counts(layout: _Layout) -> list[int]:
     return [placement.in_prefix for placement in layout.placements]
 
 
-def _concatenated(
+def _array_from_parts(
     parts: list[SearchStrategy[Sequence[JsonValue]]],
     *,
     unique: bool,
-    checked: bool,
+    exact_counts: bool,
     schema: jsonschema_rs.CanonicalSchema,
 ) -> SearchStrategy[JsonValue]:
     """One array made by joining the parts."""
     drawn: SearchStrategy = st.tuples(*parts)
     if unique:
         drawn = drawn.filter(_parts_unique)
-    strategy: SearchStrategy[JsonValue] = drawn.map(_concat)
-    if not checked:
+    strategy: SearchStrategy[JsonValue] = drawn.map(_join_parts)
+    if not exact_counts:
         # Some position could not be restricted away from a rule with `maxContains`, so the full schema checks the final
         # match count. Generated arrays are built to pass, so this rarely rejects.
         strategy = strategy.filter(_validator(schema))
@@ -792,9 +792,9 @@ def _merged_rules(rules: list[_ContainsRule], items: jsonschema_rs.CanonicalSche
         for position, other in enumerate(merged):
             # `maxContains` counts matches of the original rule, which a merged rule would no longer track.
             if rule.minimum == other.minimum == 1 and rule.maximum is None and other.maximum is None:
-                combined = _restricted(other.schema, rule.schema)
+                combined = _restricted_schema(other.schema, rule.schema)
                 # The merged rule can be satisfiable alone and still share no value with `items`.
-                if combined is not None and (items is None or _restricted(items, combined) is not None):
+                if combined is not None and (items is None or _restricted_schema(items, combined) is not None):
                     merged[position] = replace(other, schema=combined)
                     break
             # A wider rule without `maxContains` and with no larger `minContains` is satisfied by the stricter rule's
@@ -900,7 +900,7 @@ def _matching_values(
         return None, True
     outside_avoid: jsonschema_rs.CanonicalSchema | None = schema
     for other in avoid:
-        outside_avoid = None if outside_avoid is None else _restricted(outside_avoid, other, exclude=True)
+        outside_avoid = None if outside_avoid is None else _restricted_schema(outside_avoid, other, exclude=True)
     declined: UnsupportedRegexPattern | None = None
     if outside_avoid is not None:
         try:
@@ -933,7 +933,7 @@ def _tail_values(
     # Tail values that cannot match keep `maxContains` exact without a filter.
     remaining = view.items
     for rule in bounded:
-        subtracted = _without(remaining, rule)
+        subtracted = _schema_without(remaining, rule)
         if subtracted is None:
             break
         remaining = subtracted
@@ -963,12 +963,12 @@ def _accepts_all(rule: jsonschema_rs.CanonicalSchema, items: jsonschema_rs.Canon
 
 
 @lru_cache(maxsize=512)
-def _restricted(
+def _restricted_schema(
     left: jsonschema_rs.CanonicalSchema, right: jsonschema_rs.CanonicalSchema, *, exclude: bool = False
 ) -> jsonschema_rs.CanonicalSchema | None:
     """`left` limited to values `right` accepts, or to values it rejects with `exclude`; `None` when no value is left."""
     try:
-        schema = _without(left, right) if exclude else _overlap_with(left, right)
+        schema = _schema_without(left, right) if exclude else _overlap_with(left, right)
     except canonical.UnsupportedResult:
         # No schema can express the result, so the caller keeps `left` unchanged.
         return None
@@ -1070,7 +1070,7 @@ def _overlap_with(
     return right if left is None else left.intersect(right)
 
 
-def _opposite(schema: jsonschema_rs.CanonicalSchema) -> jsonschema_rs.CanonicalSchema | None:
+def _negated_schema(schema: jsonschema_rs.CanonicalSchema) -> jsonschema_rs.CanonicalSchema | None:
     """A schema for every value `schema` rejects, or `None` when no schema can express that."""
     try:
         negated = schema.negate()
@@ -1081,11 +1081,11 @@ def _opposite(schema: jsonschema_rs.CanonicalSchema) -> jsonschema_rs.CanonicalS
     return negated
 
 
-def _without(
+def _schema_without(
     left: jsonschema_rs.CanonicalSchema | None, right: jsonschema_rs.CanonicalSchema
 ) -> jsonschema_rs.CanonicalSchema | None:
     """`left` without the values `right` accepts, or `None` when no schema describes that."""
-    negated = _opposite(right)
+    negated = _negated_schema(right)
     if negated is None:
         return None
     try:
@@ -1094,7 +1094,7 @@ def _without(
         return None
 
 
-def _concat(parts: tuple[Sequence[JsonValue], ...]) -> JsonValue:
+def _join_parts(parts: tuple[Sequence[JsonValue], ...]) -> JsonValue:
     return [value for part in parts for value in part]
 
 
@@ -1309,16 +1309,16 @@ def _violation_entry(
 ) -> SearchStrategy[tuple[str, JsonValue]]:
     """One entry from `ObjectView.violations`, as a key/value pair added to the object last."""
     if isinstance(violation, canonical.NameFailsView):
-        opposite = _opposite(violation.schema)
-        if opposite is not None:
-            key_schema = opposite.intersect(_string_schema(ctx.root.draft))
+        negated = _negated_schema(violation.schema)
+        if negated is not None:
+            key_schema = negated.intersect(_string_schema(ctx.root.draft))
             # The key is still in this object, so it must also match `propertyNames`.
             if view.property_names is not None:
                 key_schema = key_schema.intersect(view.property_names)
             key = from_schema(key_schema, ctx).map(_key)
         else:
             allowed_key = _text(ctx) if view.property_names is None else from_schema(view.property_names, ctx).map(_key)
-            key = _failing(allowed_key, violation.schema)
+            key = _rejected_values(allowed_key, violation.schema)
         # A declared property name would also need that property's schema. A new key avoids this, but the added key
         # never reuses a declared name.
         key = key.filter(lambda candidate: candidate not in known)
@@ -1333,7 +1333,7 @@ def _violation_entry(
         key = from_schema(key_schema, ctx).map(_key).filter(lambda candidate: candidate not in known)
         # Other schemas for this key still apply, so take the value from them and filter out values the pattern schema
         # accepts.
-        return key.flatmap(lambda name: st.tuples(st.just(name), _failing(value_for(name), violation.schema)))
+        return key.flatmap(lambda name: st.tuples(st.just(name), _rejected_values(value_for(name), violation.schema)))
     names = frozenset(violation.names)
     # The validator decides which patterns match, so Python `re` and the validator cannot disagree here.
     matches = [_keyword_check("pattern", pattern) for pattern in (*violation.patterns, *view.pattern_properties)]
@@ -1344,16 +1344,16 @@ def _violation_entry(
             candidate not in names and candidate not in known and not any(match(candidate) for match in matches)
         )
     )
-    opposite = _opposite(violation.additional)
-    if opposite is None:
+    negated = _negated_schema(violation.additional)
+    if negated is None:
         allowed = _anything(ctx) if view.additional_properties is None else from_schema(view.additional_properties, ctx)
-        return st.tuples(key, _failing(allowed, violation.additional))
+        return st.tuples(key, _rejected_values(allowed, violation.additional))
     if view.additional_properties is not None:
-        opposite = opposite.intersect(view.additional_properties)
-    return st.tuples(key, st.deferred(lambda: from_schema(opposite, ctx)))
+        negated = negated.intersect(view.additional_properties)
+    return st.tuples(key, st.deferred(lambda: from_schema(negated, ctx)))
 
 
-def _failing(allowed: SearchStrategy[JsonT], schema: jsonschema_rs.CanonicalSchema) -> SearchStrategy[JsonT]:
+def _rejected_values(allowed: SearchStrategy[JsonT], schema: jsonschema_rs.CanonicalSchema) -> SearchStrategy[JsonT]:
     """Values from `allowed` that `schema` rejects, by filtering, when no schema describes the rejected values."""
     # `to_json_schema` keeps the draft, so keywords that only some drafts validate, like `contentEncoding`, are checked
     # the same way here.
@@ -1861,11 +1861,13 @@ def _unfiltered_strings(view: jsonschema_rs.canonical.StringView, ctx: StrategyC
             return _format_or_pattern(
                 st.one_of(sources),
                 _string_check(known, view),
-                st.one_of([_pattern_formatted(pattern, known, view, ctx) for pattern in usable_patterns]),
+                st.one_of([_filtered_pattern_values(pattern, known, view, ctx) for pattern in usable_patterns]),
             )
         # One format generates and the others filter. Which pair works depends on the value, so each format gets a
         # branch, and branches that never pass reject their values.
-        return st.one_of([_formatted(name, [other for other in known if other != name], view, ctx) for name in known])
+        return st.one_of(
+            [_filtered_format_values(name, [other for other in known if other != name], view, ctx) for name in known]
+        )
     if not view.patterns:
         # No pattern limits the characters, so a long value can be padded.
         max_length = _size_bound(view.max_length)
@@ -1903,14 +1905,14 @@ def _unfiltered_strings(view: jsonschema_rs.canonical.StringView, ctx: StrategyC
 _PADDED_TEXT_THRESHOLD = 256
 _PADDED_TEXT_HEAD = 16
 # How many characters a padded value may have above `minLength`; `minLength` itself is the interesting length.
-_PADDED_TEXT_SLACK = 8
+_PADDED_TEXT_EXTRA_LENGTH = 8
 
 
 def _padded_text(
     ctx: StrategyContext, min_length: int, max_length: int | None, characters: SearchStrategy[str]
 ) -> SearchStrategy[str]:
     """A short random start followed by one repeated character, cut to the generated length."""
-    maximum = min_length + _PADDED_TEXT_SLACK
+    maximum = min_length + _PADDED_TEXT_EXTRA_LENGTH
     if max_length is not None:
         maximum = min(maximum, max_length)
     strategy = st.tuples(
@@ -2051,7 +2053,7 @@ def _string_check(formats: list[str], view: jsonschema_rs.canonical.StringView) 
     return lambda value: all(check(value) for check in checks)
 
 
-def _pattern_formatted(
+def _filtered_pattern_values(
     pattern: str, formats: list[str], view: jsonschema_rs.canonical.StringView, ctx: StrategyContext
 ) -> SearchStrategy[JsonValue]:
     """Values generated from one pattern and filtered by the other patterns and every format."""
@@ -2061,7 +2063,7 @@ def _pattern_formatted(
     return strategy
 
 
-def _formatted(
+def _filtered_format_values(
     name: str, others: list[str], view: jsonschema_rs.canonical.StringView, ctx: StrategyContext
 ) -> SearchStrategy[JsonValue]:
     """Values from the generator for format `name`, filtered by the other string keywords."""

@@ -39,7 +39,7 @@ class Alphabet:
             return _characters(
                 self.allow_x00, self.codec, self.max_codepoint, self.exclude_characters + self.exclude_name_characters
             )
-        return _sampled(self.name_characters)
+        return _sampled_characters(self.name_characters)
 
     def allows_name(self, name: str) -> bool:
         return len(name) >= self.min_name_length and not any(
@@ -48,7 +48,7 @@ class Alphabet:
 
 
 @lru_cache
-def _sampled(characters: str) -> SearchStrategy[str]:
+def _sampled_characters(characters: str) -> SearchStrategy[str]:
     from hypothesis import strategies as st
 
     return st.sampled_from(characters)
