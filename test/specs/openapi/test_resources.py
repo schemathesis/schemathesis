@@ -1844,12 +1844,14 @@ def test_object_level_augmentation_preserves_relationships(ctx):
     )
     data_source = schema.create_extra_data_source()
 
-    data_source.repository.record_response(
-        operation="POST /users/{userId}/posts",
-        status_code=201,
-        payload={"id": "post-123", "userId": "user-456"},
-        context={"userId": "user-456"},
-    )
+    # The same post twice, the second time with a field that is not a parameter.
+    for extra in ({}, {"title": "Hello"}):
+        data_source.repository.record_response(
+            operation="POST /users/{userId}/posts",
+            status_code=201,
+            payload={"id": "post-123", "userId": "user-456", **extra},
+            context={"userId": "user-456"},
+        )
 
     get_operation = schema["/users/{userId}/posts/{postId}"]["GET"]
     path_schema = get_operation.path_parameters.schema
@@ -1863,6 +1865,10 @@ def test_object_level_augmentation_preserves_relationships(ctx):
     variant = variants[0].overlay
     assert variant["userId"] == "user-456"
     assert variant["postId"] == "post-123"
+    assert {(draw.parameter_name, draw.resource_name, draw.source_operation) for draw in variants[0].draws} == {
+        ("userId", "User", "POST /users/{userId}/posts"),
+        ("postId", "Post", "POST /users/{userId}/posts"),
+    }
 
 
 def test_context_aware_eviction_maintains_diversity(ctx):
