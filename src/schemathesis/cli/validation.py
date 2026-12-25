@@ -47,6 +47,11 @@ def validate_baseline_flags(baseline: str | None, *, update: bool, prune: bool) 
         )
 
 
+def validate_url_overlap(base_url: str | None, origin: str | None) -> None:
+    if base_url is not None and origin is not None:
+        raise click.UsageError(CONFLICTING_URL_MESSAGE)
+
+
 def validate_wfc_user(config: SchemathesisConfig, path: str | None, user: str | None) -> None:
     if user is None or path is not None:
         return

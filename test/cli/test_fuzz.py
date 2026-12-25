@@ -172,6 +172,21 @@ class NoServerErrors:
     assert cli.main("fuzz", url, "-c", "NoServerErrors", "--max-time=30", hooks=module) == snapshot_cli
 
 
+def test_fuzz_origin_keeps_schema_base_path(ctx, cli, app_runner, snapshot_cli):
+    app = ctx.openapi.make_flask_app(USERS_OK_PATHS)
+
+    @app.route("/api/users")
+    def users():
+        return jsonify({}), 500
+
+    schema_path = ctx.openapi.write_schema(USERS_OK_PATHS, servers=[{"url": "/api"}])
+    origin = app_runner.openapi_url(app, path="")
+    assert (
+        cli.main("fuzz", str(schema_path), f"--origin={origin}", "--max-time=30", "--checks=not_a_server_error")
+        == snapshot_cli
+    )
+
+
 def test_fuzz_final_line_with_failure(cli, app_runner, ctx, tmp_path, snapshot_cli):
     url = _make_fuzz_failure_app(ctx, app_runner)
     xml_path = tmp_path / "junit.xml"

@@ -5919,10 +5919,11 @@ def test_origin_with_path_is_rejected(ctx, cli, app_runner, snapshot_cli):
     assert cli.run(f"{base_url}/openapi.json", f"--origin={base_url}/api") == snapshot_cli
 
 
-def test_origin_conflicts_with_url(ctx, cli, app_runner, snapshot_cli):
+@pytest.mark.parametrize("command", ["run", "fuzz"])
+def test_origin_conflicts_with_url(ctx, cli, app_runner, snapshot_cli, command):
     app = ctx.openapi.make_flask_app({"/success": {"get": {}}})
     base_url = app_runner.openapi_url(app, path="")
-    assert cli.run(f"{base_url}/openapi.json", f"--origin={base_url}", f"--url={base_url}") == snapshot_cli
+    assert cli.main(command, f"{base_url}/openapi.json", f"--origin={base_url}", f"--url={base_url}") == snapshot_cli
 
 
 def test_ctrl_c_in_custom_handler_after_probing(ctx, cli, snapshot_cli):
