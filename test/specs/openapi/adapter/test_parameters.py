@@ -355,7 +355,7 @@ def test_parameter_set_get(ctx, make_openapi_3_schema):
     assert "foo" not in headers
 
 
-def generated(operation, attribute):
+def generated_values(operation, attribute):
     values = [getattr(case, attribute) for case in generate_many(operation.as_strategy(), 10)]
     return values
 
@@ -487,7 +487,7 @@ def test_swagger_array_enum_constrains_items(ctx, enum, items, expected):
         version="2.0",
     )
 
-    assert {str(query["tags"]) for query in generated(operation, "query")} == expected
+    assert {str(query["tags"]) for query in generated_values(operation, "query")} == expected
 
 
 @pytest.mark.parametrize(

@@ -34,22 +34,22 @@ def test_restful_heuristic_ordering(ctx):
         }
     )
 
-    ops = _operations(loaded)
+    operations = _operations(loaded)
 
-    layers = compute_operation_layers(loaded, ops)
+    layers = compute_operation_layers(loaded, operations)
 
     # Expected layers: POST creates, GET/PATCH read and update, DELETE cleans up.
     assert len(layers) >= 2
 
-    layer_0_methods = {op.method.upper() for op in layers[0]}
+    layer_0_methods = {operation.method.upper() for operation in layers[0]}
     assert "POST" in layer_0_methods
 
     if len(layers) > 1:
-        layer_1_methods = {op.method.upper() for op in layers[1]}
+        layer_1_methods = {operation.method.upper() for operation in layers[1]}
         assert "GET" in layer_1_methods or "PATCH" in layer_1_methods
 
     if len(layers) > 2:
-        layer_2_methods = {op.method.upper() for op in layers[2]}
+        layer_2_methods = {operation.method.upper() for operation in layers[2]}
         assert "DELETE" in layer_2_methods
 
 

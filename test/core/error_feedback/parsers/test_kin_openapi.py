@@ -19,12 +19,12 @@ from test.core.error_feedback.parsers.helpers import observation_signatures, par
 _SCHEMA_ERROR = "request body has an error: doesn't match schema #/components/schemas/User: "
 
 
-def _text(message: str) -> str:
+def _net_http_body(message: str) -> str:
     # Captured from a running kin-openapi 0.154.0 app behind oapi-codegen's net/http middleware 1.3.1.
     return f"{_SCHEMA_ERROR}{message}\n"
 
 
-def _echo(message: str) -> dict[str, str]:
+def _echo_body(message: str) -> dict[str, str]:
     # Captured from a running kin-openapi 0.152.0 app behind oapi-codegen's Echo middleware 1.2.1.
     return {"message": f"{_SCHEMA_ERROR}{message}"}
 
@@ -198,8 +198,8 @@ _MULTI_ERROR = (
 )
 
 _KIN_OPENAPI_ACCEPTED_BODIES = [
-    *(pytest.param(_text(cell.values[0]), id=f"text-{cell.id}") for cell in _CELLS + _EXTRA_CELLS),
-    *(pytest.param(_echo(cell.values[0]), id=f"echo-{cell.id}") for cell in _CELLS),
+    *(pytest.param(_net_http_body(cell.values[0]), id=f"text-{cell.id}") for cell in _CELLS + _EXTRA_CELLS),
+    *(pytest.param(_echo_body(cell.values[0]), id=f"echo-{cell.id}") for cell in _CELLS),
     pytest.param(_QUERY_OUT_OF_RANGE, id="query-out-of-range"),
     pytest.param(_QUERY_WRONG_TYPE, id="query-wrong-type"),
     pytest.param(_MULTI_ERROR, id="multi-error"),
@@ -218,7 +218,7 @@ def test_kin_openapi_parser_can_parse_recognises_body(body):
         "",
         "Bad Request",
         {"message": "Bad Request"},
-        {"error": _text(_OUT_OF_RANGE)},
+        {"error": _net_http_body(_OUT_OF_RANGE)},
         ["request body has an error"],
         "Validation failed for argument [0]: Field error in object 'user' on field 'age'",
     ],
@@ -230,12 +230,18 @@ def test_kin_openapi_parser_can_parse_rejects_other_bodies(body):
 
 @pytest.mark.parametrize(("message", "expected"), _CELLS + _EXTRA_CELLS)
 def test_kin_openapi_parser_reads_text_body(ctx, case_factory, message, expected):
-    assert observation_signatures(parse_observations(KinOpenApiParser(), _text(message), ctx, case_factory)) == expected
+    assert (
+        observation_signatures(parse_observations(KinOpenApiParser(), _net_http_body(message), ctx, case_factory))
+        == expected
+    )
 
 
 @pytest.mark.parametrize(("message", "expected"), _CELLS)
 def test_kin_openapi_parser_reads_echo_envelope(ctx, case_factory, message, expected):
-    assert observation_signatures(parse_observations(KinOpenApiParser(), _echo(message), ctx, case_factory)) == expected
+    assert (
+        observation_signatures(parse_observations(KinOpenApiParser(), _echo_body(message), ctx, case_factory))
+        == expected
+    )
 
 
 def test_kin_openapi_parser_reads_every_error_of_a_multi_error_body(ctx, case_factory):
@@ -282,4 +288,4 @@ def test_kin_openapi_parser_reads_query_parameter_error(ctx, case_factory, body,
     ids=["unknown-message", "non-string-enum", "non-numeric-size", "malformed-enum", "mixed-enum", "whole-body"],
 )
 def test_kin_openapi_parser_skips_messages_without_constraint(ctx, case_factory, message):
-    assert parse_observations(KinOpenApiParser(), _text(message), ctx, case_factory) == ()
+    assert parse_observations(KinOpenApiParser(), _net_http_body(message), ctx, case_factory) == ()

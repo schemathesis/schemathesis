@@ -163,8 +163,12 @@ def assert_operation_counts_match(html):
 def assert_top_failures_match(html):
     shown = len(re.findall(r'<span class="tf-n">\d+</span>', html))
     more = count_of(r'<a class="tf-more"[^>]*>\+(\d+) more</a>', html)
-    ops = re.search(r'<section class="ops[^"]*"[^>]*>.*?</table></section>', html, flags=re.DOTALL)
-    cards = re.findall(r'<article class="case"[^>]*>.*?</article>', ops.group(0) if ops else "", flags=re.DOTALL)
+    operations_section = re.search(r'<section class="ops[^"]*"[^>]*>.*?</table></section>', html, flags=re.DOTALL)
+    cards = re.findall(
+        r'<article class="case"[^>]*>.*?</article>',
+        operations_section.group(0) if operations_section else "",
+        flags=re.DOTALL,
+    )
     kinds = {title for card in cards for title in re.findall(r'<h4 class="finding-title">([^<]+)', card)}
     assert shown + more == len(kinds), (shown, more, sorted(kinds))
 

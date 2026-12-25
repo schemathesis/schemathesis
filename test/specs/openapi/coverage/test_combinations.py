@@ -129,8 +129,8 @@ def assert_covers_negative(ctx: CoverageContext, schema: dict, expected: list):
         ({"not": {"type": "null"}}, [0, 0.5, "true", "AAA"]),
     ],
 )
-def test_positive_primitive_schemas(pctx, schema, expected):
-    assert_covers(pctx, schema, expected)
+def test_positive_primitive_schemas(positive_ctx, schema, expected):
+    assert_covers(positive_ctx, schema, expected)
 
 
 class AnyString:
@@ -175,8 +175,8 @@ class AnyString:
         ({"not": {"type": "null"}}, []),
     ],
 )
-def test_negative_primitive_schemas(nctx, schema, expected):
-    covered = cover_schema(nctx, schema)
+def test_negative_primitive_schemas(negative_ctx, schema, expected):
+    covered = cover_schema(negative_ctx, schema)
     if callable(expected):
         assert len(covered) == 1
         assert expected(covered[0])
@@ -267,8 +267,10 @@ def test_negative_properties_for_text_bodies(ctx_factory, media_type, expected):
 
 def test_negative_const(ctx_factory):
     # `const` arrived in Draft 6; only dialects whose validator enforces it get the negation.
-    nctx = ctx_factory(generation_modes=[GenerationMode.NEGATIVE], validator_cls=jsonschema_rs.Draft202012Validator)
-    assert_covers_negative(nctx, {"const": 42}, ["AAA", 0.5, "true", "null", ["null", "null"]])
+    negative_ctx = ctx_factory(
+        generation_modes=[GenerationMode.NEGATIVE], validator_cls=jsonschema_rs.Draft202012Validator
+    )
+    assert_covers_negative(negative_ctx, {"const": 42}, ["AAA", 0.5, "true", "null", ["null", "null"]])
 
 
 # Draft 6 and later read whole floats like `1.0` as integers; Draft 4 does not.
@@ -285,10 +287,10 @@ def test_negative_const(ctx_factory):
 def test_negative_enum_entries_of_the_declared_type_are_not_type_mismatches(
     ctx_factory, schema, validator_cls, expected
 ):
-    nctx = ctx_factory(generation_modes=[GenerationMode.NEGATIVE], validator_cls=validator_cls)
+    negative_ctx = ctx_factory(generation_modes=[GenerationMode.NEGATIVE], validator_cls=validator_cls)
     assert [
         value.value
-        for value in cover_schema_iter(nctx, schema)
+        for value in cover_schema_iter(negative_ctx, schema)
         if value.description == "Enum value with type mismatching the declared 'type'"
     ] == expected
 
@@ -301,14 +303,14 @@ def test_negative_enum_entries_of_the_declared_type_are_not_type_mismatches(
         {"type": ["integer", "null"], "example": None},
     ],
 )
-def test_positive_null_default_or_example_round_trips(pctx, schema):
-    covered = cover_schema(pctx, schema)
+def test_positive_null_default_or_example_round_trips(positive_ctx, schema):
+    covered = cover_schema(positive_ctx, schema)
     assert None in covered, f"`null` default/example was dropped: {covered!r}"
 
 
-def test_unbounded_array_positive_baseline_is_non_empty(pctx):
+def test_unbounded_array_positive_baseline_is_non_empty(positive_ctx):
     # An empty list never exercises items-level keywords on the wire; coverage must emit a populated baseline first.
-    covered = cover_schema(pctx, {"type": "array", "items": {"type": "integer", "format": "int32"}})
+    covered = cover_schema(positive_ctx, {"type": "array", "items": {"type": "integer", "format": "int32"}})
     assert covered
     assert covered[0], covered
 
@@ -438,21 +440,23 @@ def test_positive_xml_string_is_never_empty(ctx_factory):
         ),
     ],
 )
-def test_negative_string(nctx, schema, expected):
-    assert_covers_negative(nctx, schema, expected)
+def test_negative_string(negative_ctx, schema, expected):
+    assert_covers_negative(negative_ctx, schema, expected)
 
 
-def test_negative_string_with_pattern(nctx):
+def test_negative_string_with_pattern(negative_ctx):
     schema = {
         "type": "string",
         "minLength": 5,
         "maxLength": 8,
         "pattern": r"^[\da-z]+$",
     }
-    assert_covers_negative(nctx, schema, [0, 0.5, "true", "null", ["null", "null"], "0000", "000000000", AnyString()])
+    assert_covers_negative(
+        negative_ctx, schema, [0, 0.5, "true", "null", ["null", "null"], "0000", "000000000", AnyString()]
+    )
 
 
-def test_negative_maxitems_when_unique_items_exhaust_enum(nctx):
+def test_negative_maxitems_when_unique_items_exhaust_enum(negative_ctx):
     # No longer unique array exists, yet servers may check length first, so the maxItems negative repeats enum values.
     schema = {
         "type": "array",
@@ -461,7 +465,7 @@ def test_negative_maxitems_when_unique_items_exhaust_enum(nctx):
         "maxItems": 11,
         "items": {"type": "string", "enum": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"]},
     }
-    above_max = scenario_values(nctx, schema, CoverageScenario.ARRAY_ABOVE_MAX_ITEMS)
+    above_max = scenario_values(negative_ctx, schema, CoverageScenario.ARRAY_ABOVE_MAX_ITEMS)
     assert above_max, "Expected an above-maxItems negative case"
     assert all(len(v) == 12 for v in above_max)
     assert all(item in schema["items"]["enum"] for v in above_max for item in v)
@@ -545,10 +549,10 @@ def test_negative_pattern_for_header_with_permissive_pattern(ctx_factory):
         assert not compiled.fullmatch(value), f"Value {value!r} matches the pattern"
 
 
-def test_negative_maxlength_emitted_with_unsatisfiable_pattern(nctx):
+def test_negative_maxlength_emitted_with_unsatisfiable_pattern(negative_ctx):
     # An unsatisfiable `pattern` must not block the maxLength violation, even if the string also breaks the pattern.
     schema = {"type": "string", "maxLength": 90, "minLength": 1, "pattern": r" ^[-\w\._\(\)]+[^\.]$"}
-    above_max = scenario_values(nctx, schema, CoverageScenario.STRING_ABOVE_MAX_LENGTH)
+    above_max = scenario_values(negative_ctx, schema, CoverageScenario.STRING_ABOVE_MAX_LENGTH)
     assert above_max, "Expected an above-maxLength negative case"
     assert all(len(s) == 91 for s in above_max)
 
@@ -784,33 +788,33 @@ def test_not_negatives_avoid_text_read_as_valid(ctx_factory, location, schema, e
     ],
     ids=["email", "uuid"],
 )
-def test_negative_minlength_emitted_with_constraining_format(nctx, schema):
+def test_negative_minlength_emitted_with_constraining_format(negative_ctx, schema):
     # No valid email of length 5; the minLength violation must still be emitted.
-    below_min = scenario_values(nctx, schema, CoverageScenario.STRING_BELOW_MIN_LENGTH)
+    below_min = scenario_values(negative_ctx, schema, CoverageScenario.STRING_BELOW_MIN_LENGTH)
     assert below_min, "Expected a below-minLength negative case"
     assert all(isinstance(s, str) and len(s) == schema["minLength"] - 1 for s in below_min)
 
 
-def test_negative_maxlength_emitted_with_constraining_format(nctx):
+def test_negative_maxlength_emitted_with_constraining_format(negative_ctx):
     # uuid is fixed at 36 chars; the 11-char maxLength violation must still be emitted.
     schema = {"type": "string", "format": "uuid", "maxLength": 10}
-    above_max = scenario_values(nctx, schema, CoverageScenario.STRING_ABOVE_MAX_LENGTH)
+    above_max = scenario_values(negative_ctx, schema, CoverageScenario.STRING_ABOVE_MAX_LENGTH)
     assert above_max, "Expected an above-maxLength negative case"
     assert all(isinstance(s, str) and len(s) == 11 for s in above_max)
 
 
-def test_negative_maxlength_emitted_with_constraining_format_large_limit(nctx):
+def test_negative_maxlength_emitted_with_constraining_format_large_limit(negative_ctx):
     # unknown format can't produce a 2001-char string; the violation must still be emitted.
     schema = {"type": "string", "format": "duration", "maxLength": 2000, "minLength": 1}
-    above_max = scenario_values(nctx, schema, CoverageScenario.STRING_ABOVE_MAX_LENGTH)
+    above_max = scenario_values(negative_ctx, schema, CoverageScenario.STRING_ABOVE_MAX_LENGTH)
     assert above_max, "Expected an above-maxLength negative case"
     assert all(isinstance(s, str) and len(s) == 2001 for s in above_max)
 
 
 @pytest.mark.parametrize("max_length", [65536, 350000])
-def test_negative_maxlength_above_buffer(nctx, max_length):
+def test_negative_maxlength_above_buffer(negative_ctx, max_length):
     schema = {"type": "string", "maxLength": max_length}
-    above_max = scenario_values(nctx, schema, CoverageScenario.STRING_ABOVE_MAX_LENGTH)
+    above_max = scenario_values(negative_ctx, schema, CoverageScenario.STRING_ABOVE_MAX_LENGTH)
     assert len(above_max) == 1
     assert len(above_max[0]) == max_length + 1
 
@@ -1499,8 +1503,8 @@ def test_positive_number(ctx_factory, schema, multiple_of, values, with_multiple
         ),
     ],
 )
-def test_positive_other(pctx, schema, expected):
-    assert_covers(pctx, schema, expected)
+def test_positive_other(positive_ctx, schema, expected):
+    assert_covers(positive_ctx, schema, expected)
 
 
 @pytest.mark.parametrize(
@@ -1702,8 +1706,8 @@ def test_positive_other(pctx, schema, expected):
         ),
     ],
 )
-def test_negative_objects(nctx, schema, expected):
-    assert_covers_negative(nctx, schema, expected)
+def test_negative_objects(negative_ctx, schema, expected):
+    assert_covers_negative(negative_ctx, schema, expected)
 
 
 SCHEMA_WITH_PATTERN = {"minLength": 2, "pattern": "^A{2}$"}
@@ -1758,8 +1762,8 @@ NOT_AA = "\u00d7\U0010655c\x9b"
         ({"allOf": [SCHEMA_WITH_PATTERN, {"minLength": 5}]}, ["AA", "AAAAA"]),
     ],
 )
-def test_negative_pattern(nctx, schema, expected):
-    covered = cover_schema(nctx, schema)
+def test_negative_pattern(negative_ctx, schema, expected):
+    covered = cover_schema(negative_ctx, schema)
     assert covered == expected
     assert_unique(covered)
 
@@ -1776,8 +1780,8 @@ def test_negative_pattern(nctx, schema, expected):
     ],
     ids=["root", "property"],
 )
-def test_negative_forbidden_schema_description(nctx, schema, expected):
-    descriptions = {value.description for value in cover_schema_iter(nctx, schema)}
+def test_negative_forbidden_schema_description(negative_ctx, schema, expected):
+    descriptions = {value.description for value in cover_schema_iter(negative_ctx, schema)}
     assert expected in descriptions, descriptions
 
 
@@ -1792,8 +1796,8 @@ def test_negative_forbidden_schema_description(nctx, schema, expected):
     ],
     ids=["root", "additional-property"],
 )
-def test_positive_null_description(pctx, schema, expected):
-    assert [value.description for value in cover_schema_iter(pctx, schema)] == expected
+def test_positive_null_description(positive_ctx, schema, expected):
+    assert [value.description for value in cover_schema_iter(positive_ctx, schema)] == expected
 
 
 @pytest.mark.parametrize(
@@ -1838,9 +1842,9 @@ def test_negative_not_metadata(ctx_factory, schema, expected):
     ids=["root", "property"],
 )
 def test_positive_not_metadata(ctx_factory, schema, expected):
-    pctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.POSITIVE])
+    positive_ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.POSITIVE])
     assert {
-        (value.scenario, value.description, value.location) for value in cover_schema_iter(pctx, schema)
+        (value.scenario, value.description, value.location) for value in cover_schema_iter(positive_ctx, schema)
     } == expected
 
 
@@ -1863,8 +1867,10 @@ def test_positive_not_metadata(ctx_factory, schema, expected):
 )
 def test_negative_property_names(ctx_factory, schema, expected):
     # `propertyNames` arrived in Draft 6; only dialects whose validator enforces it get the negation.
-    nctx = ctx_factory(generation_modes=[GenerationMode.NEGATIVE], validator_cls=jsonschema_rs.Draft202012Validator)
-    assert_covers_negative(nctx, schema, expected)
+    negative_ctx = ctx_factory(
+        generation_modes=[GenerationMode.NEGATIVE], validator_cls=jsonschema_rs.Draft202012Validator
+    )
+    assert_covers_negative(negative_ctx, schema, expected)
 
 
 @pytest.mark.parametrize(
@@ -1904,21 +1910,21 @@ def test_positive_object_covers_properties_beside_ignored_property_names(ctx_fac
     assert {"a": None} in cover_schema(ctx, schema)
 
 
-def test_positive_pattern(pctx):
+def test_positive_pattern(positive_ctx):
     schema = {"pattern": r"^[a-zA-Z0-9]{2,4}-\d{4,15}$", "minLength": 7, "maxLength": 20, "type": "string"}
-    assert_covers(pctx, schema, ["00-0000", "00-00000", "0000-000000000000000", "000-000000000000000"])
+    assert_covers(positive_ctx, schema, ["00-0000", "00-00000", "0000-000000000000000", "000-000000000000000"])
 
 
-def test_positive_pattern_with_wildcard_prefix_and_digit_limit(pctx):
+def test_positive_pattern_with_wildcard_prefix_and_digit_limit(positive_ctx):
     # GH-3154: Python's `$` matches before a trailing newline and JSON Schema's does not, so values must fullmatch.
     schema = {"type": "string", "pattern": r"^.*Id,([0-9]{1,10})$"}
-    assert cover_schema(pctx, schema) == ["Id,0"]
+    assert cover_schema(positive_ctx, schema) == ["Id,0"]
 
 
-def test_positive_pattern_with_char_class_and_min_length(pctx):
+def test_positive_pattern_with_char_class_and_min_length(positive_ctx):
     # Patterns with bare character classes cannot encode `minLength`; generated strings must still respect it.
     schema = {"pattern": r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$", "minLength": 3, "type": "string"}
-    assert cover_schema(pctx, schema) == ["a-0", "a00", "a000"]
+    assert cover_schema(positive_ctx, schema) == ["a-0", "a00", "a000"]
 
 
 def test_property_names_equal_to_string_keywords(ctx_factory):
@@ -1941,12 +1947,14 @@ def test_property_names_equal_to_string_keywords(ctx_factory):
     assert_conform([ctx.generate_from_schema(schema)], schema)
 
 
-def test_negative_pattern_reuse_stamps_current_location(nctx):
+def test_negative_pattern_reuse_stamps_current_location(negative_ctx):
     # Two properties share a regex, so the second reuses the first's search result - with its own pointer.
     inner = {"type": "string", "pattern": "^[QZ]{4}-memo-probe$"}
     assert [
         (value.value, value.location)
-        for value in cover_schema_iter(nctx, {"type": "object", "properties": {"alpha": inner, "beta": dict(inner)}})
+        for value in cover_schema_iter(
+            negative_ctx, {"type": "object", "properties": {"alpha": inner, "beta": dict(inner)}}
+        )
         if value.scenario is CoverageScenario.INVALID_PATTERN
     ] == [
         ({"alpha": "", "beta": "QQQQ-memo-probe"}, "/properties/alpha/pattern"),
@@ -1954,12 +1962,14 @@ def test_negative_pattern_reuse_stamps_current_location(nctx):
     ]
 
 
-def test_negative_type_reuse_stamps_current_location(nctx):
+def test_negative_type_reuse_stamps_current_location(negative_ctx):
     # The same property schema recurs at two pointers; the reused type violation must have its own.
     inner = {"type": "string", "minLength": 3}
     assert [
         (value.value, value.location)
-        for value in cover_schema_iter(nctx, {"type": "object", "properties": {"alpha": inner, "beta": dict(inner)}})
+        for value in cover_schema_iter(
+            negative_ctx, {"type": "object", "properties": {"alpha": inner, "beta": dict(inner)}}
+        )
         if value.scenario is CoverageScenario.INCORRECT_TYPE and isinstance(value.value, dict)
     ] == [
         ({"alpha": 0, "beta": "000"}, "/properties/alpha/type"),
@@ -1977,9 +1987,11 @@ def test_negative_type_reuse_stamps_current_location(nctx):
     ],
     ids=["matched-by-everything", "matched-by-every-non-empty-string", "unreadable-by-the-validator", "violable"],
 )
-def test_pattern_violations_only_where_a_value_can_break_the_pattern(nctx, pattern, expected):
+def test_pattern_violations_only_where_a_value_can_break_the_pattern(negative_ctx, pattern, expected):
     assert (
-        scenario_values(nctx, {"type": "string", "minLength": 1, "pattern": pattern}, CoverageScenario.INVALID_PATTERN)
+        scenario_values(
+            negative_ctx, {"type": "string", "minLength": 1, "pattern": pattern}, CoverageScenario.INVALID_PATTERN
+        )
         == expected
     )
 
@@ -2026,17 +2038,17 @@ def test_positive_string_reaches_lengths_far_from_what_the_pattern_emits_natural
         (r"^(?=(a))\1[a-z]*$", 8),
     ],
 )
-def test_positive_string_conforms_for_a_pattern_the_length_walk_cannot_pin(pctx, pattern, length):
+def test_positive_string_conforms_for_a_pattern_the_length_walk_cannot_pin(positive_ctx, pattern, length):
     # These patterns resist the length rewrite, so lengths are drawn, each above what the pattern emits on its own.
     schema = {"type": "string", "pattern": pattern, "minLength": length, "maxLength": length}
-    assert_covered_values_conform(pctx, schema)
+    assert_covered_values_conform(positive_ctx, schema)
 
 
-def test_positive_string_absent_where_a_length_bound_and_a_pattern_shape_neither_path_handles(pctx):
+def test_positive_string_absent_where_a_length_bound_and_a_pattern_shape_neither_path_handles(positive_ctx):
     # The pattern generates alone; a length the rewrite cannot express leaves only draw-and-discard, which never lands.
     pattern = r"^(?>[a-z]+)[0-9]$"
-    assert cover_schema(pctx, {"type": "string", "pattern": pattern}) != []
-    assert cover_schema(pctx, {"type": "string", "pattern": pattern, "minLength": 8, "maxLength": 8}) == []
+    assert cover_schema(positive_ctx, {"type": "string", "pattern": pattern}) != []
+    assert cover_schema(positive_ctx, {"type": "string", "pattern": pattern, "minLength": 8, "maxLength": 8}) == []
 
 
 @pytest.mark.parametrize(
@@ -2053,21 +2065,24 @@ def test_positive_string_absent_where_a_length_bound_and_a_pattern_shape_neither
         (r"^(?=.*\S)", 1, None),
     ],
 )
-def test_positive_string_extends_past_an_unanchored_pattern_match(pctx, pattern, min_length, max_length):
+def test_positive_string_extends_past_an_unanchored_pattern_match(positive_ctx, pattern, min_length, max_length):
     # `pattern` is a search, so a match shorter than `minLength` still fits inside a longer string.
     schema = {"type": "string", "pattern": pattern, "minLength": min_length}
     if max_length is not None:
         schema["maxLength"] = max_length
-    assert_covered_values_conform(pctx, schema)
+    assert_covered_values_conform(positive_ctx, schema)
 
 
-def test_positive_string_skips_a_window_no_length_can_satisfy(pctx):
+def test_positive_string_skips_a_window_no_length_can_satisfy(positive_ctx):
     # `minLength` above `maxLength` leaves nothing to aim at, and searching for it never ends.
-    assert cover_schema(pctx, {"type": "string", "pattern": r"^[a-z]+$", "minLength": 40, "maxLength": 8}) == []
+    assert cover_schema(positive_ctx, {"type": "string", "pattern": r"^[a-z]+$", "minLength": 40, "maxLength": 8}) == []
 
 
-def test_positive_string_skips_a_length_the_pattern_cannot_produce(pctx):
-    assert cover_schema(pctx, {"type": "string", "pattern": SPLIT_UUID_PATTERN, "minLength": 46, "maxLength": 46}) == []
+def test_positive_string_skips_a_length_the_pattern_cannot_produce(positive_ctx):
+    assert (
+        cover_schema(positive_ctx, {"type": "string", "pattern": SPLIT_UUID_PATTERN, "minLength": 46, "maxLength": 46})
+        == []
+    )
 
 
 @pytest.mark.parametrize(
@@ -2079,9 +2094,9 @@ def test_positive_string_skips_a_length_the_pattern_cannot_produce(pctx):
     ],
     ids=["bare-string", "huge-max-length", "annotations-only"],
 )
-def test_no_type_violation_when_the_schema_accepts_every_stringified_value(nctx, schema):
+def test_no_type_violation_when_the_schema_accepts_every_stringified_value(negative_ctx, schema):
     # A query value reaches the server as text, so a schema accepting every string has no type violation.
-    assert scenario_values(nctx, schema, CoverageScenario.INCORRECT_TYPE) == []
+    assert scenario_values(negative_ctx, schema, CoverageScenario.INCORRECT_TYPE) == []
 
 
 def _wire_values(location, value):
@@ -2101,8 +2116,8 @@ def _wire_values(location, value):
     ],
     ids=["min-length", "max-length", "enum", "non-string"],
 )
-def test_type_violations_break_the_schema_once_stringified(nctx, schema):
-    values = scenario_values(nctx, schema, CoverageScenario.INCORRECT_TYPE)
+def test_type_violations_break_the_schema_once_stringified(negative_ctx, schema):
+    values = scenario_values(negative_ctx, schema, CoverageScenario.INCORRECT_TYPE)
     validator = jsonschema_rs.Draft4Validator(schema)
     assert values and not any(
         validator.is_valid(item) for value in values for item in _wire_values(ParameterLocation.QUERY, value)
@@ -2146,24 +2161,24 @@ def test_type_violations_cover_every_wrong_type_the_schema_turns_down(ctx_factor
     assert not any(validator.is_valid(item) for value in values for item in _wire_values(location, value))
 
 
-def test_negative_pattern_with_incompatible_length(nctx):
+def test_negative_pattern_with_incompatible_length(negative_ctx):
     schema = {
         "minLength": 6,
         "maxLength": 20,
         "pattern": "^[a-zA-Z]{4}-\\d{4,15}$",
     }
-    assert_covers_negative(nctx, schema, ["AAAA-", "a" * 21, "AAAAAA"])
+    assert_covers_negative(negative_ctx, schema, ["AAAA-", "a" * 21, "AAAAAA"])
 
 
-def test_negative_multiple_types(nctx):
+def test_negative_multiple_types(negative_ctx):
     schema = {"type": ["integer", "number", "string"]}
-    assert not cover_schema(nctx, schema)
+    assert not cover_schema(negative_ctx, schema)
 
 
-def test_positive_multiple_types(pctx):
+def test_positive_multiple_types(positive_ctx):
     # Nullable date-time: string branch must honour `format` (null branch yields `None`).
     schema = {"type": ["string", "null"], "format": "date-time"}
-    covered = cover_schema(pctx, schema)
+    covered = cover_schema(positive_ctx, schema)
     assert covered == [AnyString(), None]
     assert_conform(covered, schema)
 
@@ -2235,8 +2250,8 @@ def test_positive_multiple_types(pctx):
         ),
     ],
 )
-def test_negative_combinators(nctx, schema, expected):
-    covered = cover_schema(nctx, schema)
+def test_negative_combinators(negative_ctx, schema, expected):
+    covered = cover_schema(negative_ctx, schema)
     for exp in expected if isinstance(expected, tuple) else (expected,):
         if covered == exp:
             assert_unique(covered)
@@ -2290,13 +2305,13 @@ def test_negative_combinators(nctx, schema, expected):
 )
 def test_negative_one_of(ctx_factory, schema, expected):
     # See GH-2975
-    nctx = ctx_factory(
+    negative_ctx = ctx_factory(
         root_schema=schema,
         location=ParameterLocation.BODY,
         generation_modes=[GenerationMode.NEGATIVE],
         validator_cls=jsonschema_rs.Draft202012Validator,
     )
-    covered = cover_schema(nctx, schema)
+    covered = cover_schema(negative_ctx, schema)
     assert_not_conform(covered, schema)
     assert covered == expected
 
@@ -2309,9 +2324,9 @@ def test_negative_one_of(ctx_factory, schema, expected):
     ],
 )
 @pytest.mark.filterwarnings("ignore::UserWarning")
-def test_unsupported_patterns(nctx, pattern):
-    assert cover_schema(nctx, {"type": "string", "pattern": pattern}) == []
-    assert not cover_schema(nctx, {"patternProperties": {pattern: {"type": "string"}}})
+def test_unsupported_patterns(negative_ctx, pattern):
+    assert cover_schema(negative_ctx, {"type": "string", "pattern": pattern}) == []
+    assert not cover_schema(negative_ctx, {"patternProperties": {pattern: {"type": "string"}}})
 
 
 @pytest.mark.parametrize(
@@ -2321,8 +2336,8 @@ def test_unsupported_patterns(nctx, pattern):
         ({"type": "string", "format": "unknown"}, [""]),
     ],
 )
-def test_ignoring_unknown_formats(pctx, schema, expected):
-    assert cover_schema(pctx, schema) == expected
+def test_ignoring_unknown_formats(positive_ctx, schema, expected):
+    assert cover_schema(positive_ctx, schema) == expected
 
 
 @pytest.mark.parametrize(
@@ -2379,14 +2394,16 @@ def test_ignoring_unknown_formats(pctx, schema, expected):
         ),
     ],
 )
-def test_negative_value_locations(nctx, schema, expected):
-    assert {v.location for v in cover_schema_iter(nctx, schema)} == expected
+def test_negative_value_locations(negative_ctx, schema, expected):
+    assert {v.location for v in cover_schema_iter(negative_ctx, schema)} == expected
 
 
 def test_negative_prefix_items_locations(ctx_factory):
-    nctx = ctx_factory(generation_modes=[GenerationMode.NEGATIVE], validator_cls=jsonschema_rs.Draft202012Validator)
+    negative_ctx = ctx_factory(
+        generation_modes=[GenerationMode.NEGATIVE], validator_cls=jsonschema_rs.Draft202012Validator
+    )
     schema = {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "string", "minLength": 2}]}
-    assert {v.location for v in cover_schema_iter(nctx, schema)} == {
+    assert {v.location for v in cover_schema_iter(negative_ctx, schema)} == {
         "/prefixItems/0/type",
         "/prefixItems/1/type",
         "/prefixItems/1/minLength",
@@ -2781,7 +2798,7 @@ def test_positive_null_scenario(ctx_factory):
     "ctx, expected",
     (
         (
-            "pctx",
+            "positive_ctx",
             [
                 {"name": "0"},
                 {"name": "00"},
@@ -2790,7 +2807,7 @@ def test_positive_null_scenario(ctx_factory):
             ],
         ),
         (
-            "nctx",
+            "negative_ctx",
             [
                 {"name": "0" * 4001},
                 {
@@ -2822,7 +2839,7 @@ def test_generate_large_string(request, ctx, expected):
     assert cover_schema(ctx, schema) == expected
 
 
-def test_generate_very_large_string(nctx):
+def test_generate_very_large_string(negative_ctx):
     schema = {
         "properties": {
             "name": {"maxLength": 10000, "minLength": 1, "pattern": "^[\\w\\W]*$", "type": "string"},
@@ -2833,30 +2850,30 @@ def test_generate_very_large_string(nctx):
 
     assert 10001 in {
         len(item["name"])
-        for item in cover_schema(nctx, schema)
+        for item in cover_schema(negative_ctx, schema)
         if isinstance(item, dict) and isinstance(item.get("name"), str)
     }
 
 
-def test_oversized_string_still_matches_an_ambiguous_pattern(nctx):
+def test_oversized_string_still_matches_an_ambiguous_pattern(negative_ctx):
     # A group spanning two lengths has no quantifier range to pin, so the rewrite works the length into the pattern.
     pattern = "^([a-z]{2}|[a-z]{3})+$"
     schema = {"type": "string", "pattern": pattern, "maxLength": 10}
-    values = scenario_values(nctx, schema, CoverageScenario.STRING_ABOVE_MAX_LENGTH)
+    values = scenario_values(negative_ctx, schema, CoverageScenario.STRING_ABOVE_MAX_LENGTH)
     assert values
     for value in values:
         assert len(value) == 11, value
         assert re.search(pattern, value), value
 
 
-def test_large_string_with_complex_pattern(nctx):
+def test_large_string_with_complex_pattern(negative_ctx):
     schema = {
         "maxLength": 4000,
         "minLength": 1,
         "pattern": "^question\\.custom\\.[^,]+(?:,question\\.custom\\.[^,]+)*$",
         "type": "string",
     }
-    assert cover_schema(nctx, schema) == [
+    assert cover_schema(negative_ctx, schema) == [
         "0" * 4001,
         "",
         "0",
@@ -2871,7 +2888,7 @@ def test_large_string_with_complex_pattern(nctx):
     ]
 
 
-def test_deeply_nested_values(pctx):
+def test_deeply_nested_values(positive_ctx):
     schema = {
         "properties": {
             "customer": {
@@ -2914,7 +2931,7 @@ def test_deeply_nested_values(pctx):
         },
         "type": "object",
     }
-    assert cover_schema(pctx, schema) == [
+    assert cover_schema(positive_ctx, schema) == [
         {
             "customer": {
                 "contacts": {
@@ -3071,7 +3088,7 @@ def test_deeply_nested_values(pctx):
     ]
 
 
-def test_large_arrays(nctx):
+def test_large_arrays(negative_ctx):
     schema = {
         "properties": {
             "questions": {
@@ -3093,12 +3110,12 @@ def test_large_arrays(nctx):
 
     assert 501 in {
         len(item["questions"])
-        for item in cover_schema(nctx, schema)
+        for item in cover_schema(negative_ctx, schema)
         if isinstance(item, dict) and isinstance(item["questions"], list)
     }
 
 
-def test_large_arrays_nested(nctx):
+def test_large_arrays_nested(negative_ctx):
     schema = {
         "properties": {
             "questions": {
@@ -3127,7 +3144,7 @@ def test_large_arrays_nested(nctx):
 
     assert 501 in {
         len(item["questions"])
-        for item in cover_schema(nctx, schema)
+        for item in cover_schema(negative_ctx, schema)
         if isinstance(item, dict) and isinstance(item.get("questions"), list)
     }
 
@@ -3201,9 +3218,9 @@ def test_large_arrays_nested(nctx):
     ],
     ids=["basic", "properties", "array", "nested", "combinators", "bool"],
 )
-def test_positive_bundled_schema_refs(pctx, schema, expected):
-    pctx.root_schema = schema
-    assert_covers(pctx, schema, expected)
+def test_positive_bundled_schema_refs(positive_ctx, schema, expected):
+    positive_ctx.root_schema = schema
+    assert_covers(positive_ctx, schema, expected)
 
 
 @pytest.mark.parametrize(
@@ -3273,9 +3290,9 @@ def test_positive_bundled_schema_refs(pctx, schema, expected):
     ],
     ids=["basic", "properties", "nested"],
 )
-def test_negative_bundled_schema_refs(nctx, schema, expected):
-    nctx.root_schema = schema
-    assert_covers_negative(nctx, schema, expected)
+def test_negative_bundled_schema_refs(negative_ctx, schema, expected):
+    negative_ctx.root_schema = schema
+    assert_covers_negative(negative_ctx, schema, expected)
 
 
 @pytest.mark.parametrize(
@@ -3293,8 +3310,8 @@ def test_negative_bundled_schema_refs(nctx, schema, expected):
 def test_not_schema_generation_modes_consistency(
     ctx_factory, schema, min_expected_negative_count, should_have_positive
 ):
-    nctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.NEGATIVE])
-    negative_mode_values = list(cover_schema_iter(nctx, schema))
+    negative_ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.NEGATIVE])
+    negative_mode_values = list(cover_schema_iter(negative_ctx, schema))
 
     negative_only_negative = [v for v in negative_mode_values if v.generation_mode == GenerationMode.NEGATIVE]
     negative_only_positive = [v for v in negative_mode_values if v.generation_mode == GenerationMode.POSITIVE]
@@ -3388,18 +3405,20 @@ def test_generate_from_schema_reflects_bundle_mutations(ctx_factory):
     assert isinstance(make_context().generate_from_schema(schema), str)
 
 
-def test_generate_from_schema_caches_unsatisfiable_verdict(pctx):
+def test_generate_from_schema_caches_unsatisfiable_verdict(positive_ctx):
     # A JS-style `/.../` pattern never matches; the second call raises Unsatisfiable from the cached sentinel.
     schema = {"type": "string", "pattern": "/^x$/", "format": "date-time"}
     with pytest.raises(Unsatisfiable):
-        pctx.generate_from_schema(schema)
+        positive_ctx.generate_from_schema(schema)
     with pytest.raises(Unsatisfiable):
-        pctx.generate_from_schema(schema)
+        positive_ctx.generate_from_schema(schema)
 
 
-def test_generate_from_schema_serves_cached_value(pctx):
+def test_generate_from_schema_serves_cached_value(positive_ctx):
     # The second identical call comes from the cache.
-    assert pctx.generate_from_schema({"type": "string"}) == pctx.generate_from_schema({"type": "string"})
+    assert positive_ctx.generate_from_schema({"type": "string"}) == positive_ctx.generate_from_schema(
+        {"type": "string"}
+    )
 
 
 @pytest.mark.parametrize(
@@ -3418,10 +3437,10 @@ def test_generate_from_schema_serves_cached_value(pctx):
         {"type": "string", "pattern": "^AC[0-9a-fA-F]{32}$", "maxLength": 10},
     ],
 )
-def test_generate_from_schema_pattern_length_incompatible(pctx, schema):
+def test_generate_from_schema_pattern_length_incompatible(positive_ctx, schema):
     # Pattern bounds make the length constraint structurally impossible.
     with pytest.raises(Unsatisfiable):
-        pctx.generate_from_schema(schema)
+        positive_ctx.generate_from_schema(schema)
 
 
 @pytest.mark.parametrize("update_pattern", [None, update_quantifier])
@@ -3453,18 +3472,18 @@ def test_bounded_format_pattern_keeps_exact_length(ctx_factory, update_pattern, 
         ({"type": "string", "format": "binary", "pattern": "^ab+$", "maxLength": 5}, "ab"),
     ],
 )
-def test_bounded_format_candidate_rejected_by_pattern_uses_regex(pctx, schema, expected):
+def test_bounded_format_candidate_rejected_by_pattern_uses_regex(positive_ctx, schema, expected):
     # With a one-character email local part, the literal pattern must still produce its only valid value.
-    assert pctx.generate_from_schema(schema) == expected
+    assert positive_ctx.generate_from_schema(schema) == expected
 
 
-def test_bounded_pattern_does_not_use_builtin_for_custom_format(pctx):
-    pctx.custom_formats = {**pctx.custom_formats, "email": st.just("custom@example.com")}
+def test_bounded_pattern_does_not_use_builtin_for_custom_format(positive_ctx):
+    positive_ctx.custom_formats = {**positive_ctx.custom_formats, "email": st.just("custom@example.com")}
     schema = {"type": "string", "format": "email", "pattern": r"^[^@]+@[^@]+\.[^@]+$", "maxLength": 254}
-    assert pctx.generate_from_schema(schema) == "0@0.0"
+    assert positive_ctx.generate_from_schema(schema) == "0@0.0"
 
 
-def test_positive_string_skips_infeasible_boundary_lengths(pctx):
+def test_positive_string_skips_infeasible_boundary_lengths(positive_ctx):
     # The pattern's shortest match is ~30 chars, so the length-1 boundary must be skipped without a Hypothesis timeout.
     schema = {
         "type": "string",
@@ -3472,7 +3491,7 @@ def test_positive_string_skips_infeasible_boundary_lengths(pctx):
         "minLength": 1,
         "maxLength": 1024,
     }
-    covered = list(_positive_string(pctx, schema))
+    covered = list(_positive_string(positive_ctx, schema))
     assert [len(value.value) for value in covered] == [30, 1024, 1023]
     assert_conform(covered, schema)
 
@@ -3486,8 +3505,8 @@ def test_positive_string_skips_infeasible_boundary_lengths(pctx):
         {"type": "string", "pattern": "[a-z][0-9]+", "minLength": 4, "maxLength": 12},
     ],
 )
-def test_unanchored_pattern_boundary_lengths_conform(pctx, schema):
-    covered = list(_positive_string(pctx, schema))
+def test_unanchored_pattern_boundary_lengths_conform(positive_ctx, schema):
+    covered = list(_positive_string(positive_ctx, schema))
     assert covered
     assert_conform(covered, schema)
 
@@ -3541,12 +3560,12 @@ def test_items_false_with_prefix_items(ctx_factory):
     assert_covers(ctx, schema, [[]])
 
 
-def test_negative_prefix_items(nctx):
+def test_negative_prefix_items(negative_ctx):
     schema = {
         "type": "array",
         "items": [{"type": "integer"}, {"type": "boolean"}],
     }
-    covered = cover_schema(nctx, schema)
+    covered = cover_schema(negative_ctx, schema)
     assert_unique(covered)
     assert_not_conform(covered, schema)
     arrays = [v for v in covered if isinstance(v, list)]
@@ -3557,7 +3576,7 @@ def test_negative_prefix_items(nctx):
 
 
 @pytest.mark.parametrize("keyword", ["anyOf", "oneOf"])
-def test_anyof_oneof_with_items_as_list(nctx, keyword):
+def test_anyof_oneof_with_items_as_list(negative_ctx, keyword):
     schema = {
         "type": "object",
         "properties": {
@@ -3569,7 +3588,7 @@ def test_anyof_oneof_with_items_as_list(nctx, keyword):
             }
         },
     }
-    covered = cover_schema(nctx, schema)
+    covered = cover_schema(negative_ctx, schema)
     assert covered
     assert_unique(covered)
     assert_not_conform(covered, schema)
@@ -3611,7 +3630,7 @@ def test_negative_oneof_with_binary_format_items(ctx_factory):
     assert_unique(covered)
 
 
-def test_anyof_with_required_constraints(pctx):
+def test_anyof_with_required_constraints(positive_ctx):
     # See GH-3520
     schema = {
         "type": "object",
@@ -3625,7 +3644,7 @@ def test_anyof_with_required_constraints(pctx):
             "name": {"type": "string"},
         },
     }
-    covered = cover_schema(pctx, schema)
+    covered = cover_schema(positive_ctx, schema)
     assert covered == [
         {"type": "", "id": "", "name": ""},
         {"id": "", "name": ""},
@@ -3639,7 +3658,7 @@ def test_anyof_with_required_constraints(pctx):
     assert_conform(covered, schema)
 
 
-def test_merge_with_parent_context_bool_subschema(pctx):
+def test_merge_with_parent_context_bool_subschema(positive_ctx):
     schema = {
         "type": "object",
         "anyOf": [
@@ -3650,13 +3669,13 @@ def test_merge_with_parent_context_bool_subschema(pctx):
             "name": {"type": "string"},
         },
     }
-    covered = cover_schema(pctx, schema)
+    covered = cover_schema(positive_ctx, schema)
     object_values = [v for v in covered if isinstance(v, dict)]
     assert len(object_values) > 0
     assert_conform(object_values, schema)
 
 
-def test_merge_with_parent_context_merges_required_lists(pctx):
+def test_merge_with_parent_context_merges_required_lists(positive_ctx):
     # Parent and sub `required` lists merge.
     schema = {
         "type": "object",
@@ -3669,12 +3688,12 @@ def test_merge_with_parent_context_merges_required_lists(pctx):
             "name": {"type": "string"},
         },
     }
-    covered = cover_schema(pctx, schema)
+    covered = cover_schema(positive_ctx, schema)
     assert_conform(covered, schema)
     assert all("type" in v and "name" in v for v in covered if isinstance(v, dict))
 
 
-def test_inline_sub_with_own_properties_is_merged_with_parent(pctx):
+def test_inline_sub_with_own_properties_is_merged_with_parent(positive_ctx):
     # A branch with its own `properties` is still checked against the parent's; both sets appear together.
     schema = {
         "type": "object",
@@ -3687,7 +3706,7 @@ def test_inline_sub_with_own_properties_is_merged_with_parent(pctx):
             },
         ],
     }
-    covered = cover_schema(pctx, schema)
+    covered = cover_schema(positive_ctx, schema)
     assert_conform(covered, schema)
     assert covered == [
         {"parent_field": "", "id": 0},
@@ -3698,7 +3717,7 @@ def test_inline_sub_with_own_properties_is_merged_with_parent(pctx):
     ]
 
 
-def test_with_effective_required_break_when_no_extra_fields(pctx):
+def test_with_effective_required_break_when_no_extra_fields(positive_ctx):
     # Iteration stops at the first sub-schema whose `required` adds nothing beyond the parent's.
     schema = {
         "type": "object",
@@ -3712,7 +3731,7 @@ def test_with_effective_required_break_when_no_extra_fields(pctx):
             "id": {"type": "string"},
         },
     }
-    covered = cover_schema(pctx, schema)
+    covered = cover_schema(positive_ctx, schema)
     assert_conform(covered, schema)
     assert all("name" in v for v in covered if isinstance(v, dict))
 
@@ -3821,15 +3840,15 @@ def test_ref_to_additive_schema_inherits_parent_properties(ctx_factory):
     ]
 
 
-def test_negative_unique_items_on_scalar_param_emits_both_polarities(nctx):
+def test_negative_unique_items_on_scalar_param_emits_both_polarities(negative_ctx):
     # Scalar params with `uniqueItems` need both duplicate and unique pairs to cover both polarities.
     schema = {"type": "integer", "uniqueItems": True}
-    covered = [v for v in cover_schema(nctx, schema) if isinstance(v, list)]
+    covered = [v for v in cover_schema(negative_ctx, schema) if isinstance(v, list)]
     assert any(len(array) == 2 and array[0] == array[1] for array in covered), covered
     assert any(len(array) == 2 and array[0] != array[1] for array in covered), covered
 
 
-def test_array_with_unique_items_enum_not_violated(pctx):
+def test_array_with_unique_items_enum_not_violated(positive_ctx):
     schema = {
         "type": "array",
         "items": {"enum": ["A", "B", "C"]},
@@ -3837,7 +3856,7 @@ def test_array_with_unique_items_enum_not_violated(pctx):
         "minItems": 3,
         "maxItems": 3,
     }
-    covered = cover_schema(pctx, schema)
+    covered = cover_schema(positive_ctx, schema)
     assert_conform(covered, schema)
     # Every enum variant leads at least one array.
     first_elements = {arr[0] for arr in covered if arr}
@@ -3845,7 +3864,7 @@ def test_array_with_unique_items_enum_not_violated(pctx):
 
 
 def test_oneof_branch_honors_sibling_items(ctx_factory):
-    pctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.POSITIVE])
+    positive_ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.POSITIVE])
     schema = {
         "type": "object",
         "required": ["entrypoint"],
@@ -3856,7 +3875,7 @@ def test_oneof_branch_honors_sibling_items(ctx_factory):
             }
         },
     }
-    covered = cover_schema(pctx, schema)
+    covered = cover_schema(positive_ctx, schema)
     assert_conform(covered, schema)
     assert covered == [
         {"entrypoint": ""},
@@ -3879,10 +3898,10 @@ IF_THEN_ELSE_SCHEMA = {
 
 def test_positive_if_then_else_emits_only_conforming_cases(ctx_factory):
     # Body context applies the parent-validator gate; query context skips it.
-    pctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.POSITIVE])
+    positive_ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.POSITIVE])
     rewritten = transform(IF_THEN_ELSE_SCHEMA, to_json_schema, nullable_keyword="x-nullable")
     validator = jsonschema_rs.Draft202012Validator(IF_THEN_ELSE_SCHEMA)
-    cases = cover_schema(pctx, rewritten)
+    cases = cover_schema(positive_ctx, rewritten)
     invalid = [c for c in cases if not validator.is_valid(c)]
     assert not invalid, f"positive cases violate if/then/else: {invalid}"
     assert any(isinstance(c, dict) and c.get("kind") == "number" for c in cases), "then-branch case missing"
@@ -3890,15 +3909,15 @@ def test_positive_if_then_else_emits_only_conforming_cases(ctx_factory):
 
 
 def test_negative_if_then_else_violates_branches(ctx_factory):
-    nctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.NEGATIVE])
+    negative_ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.NEGATIVE])
     rewritten = transform(IF_THEN_ELSE_SCHEMA, to_json_schema, nullable_keyword="x-nullable")
     validator = jsonschema_rs.Draft202012Validator(IF_THEN_ELSE_SCHEMA)
-    cases = cover_schema(nctx, rewritten)
+    cases = cover_schema(negative_ctx, rewritten)
     invalid = [c for c in cases if isinstance(c, dict) and not validator.is_valid(c)]
     assert invalid, "no negative cases violate the conditional"
 
 
-def test_negative_allof_with_unmergeable_branches_terminates(nctx):
+def test_negative_allof_with_unmergeable_branches_terminates(negative_ctx):
     # `contains` with conflicting item types prevents canonicalish from merging the `allOf`.
     schema = {
         "allOf": [
@@ -3906,12 +3925,12 @@ def test_negative_allof_with_unmergeable_branches_terminates(nctx):
             {"type": "object", "properties": {"arr": {"type": "array", "contains": {"type": "integer"}}}},
         ],
     }
-    list(cover_schema_iter(nctx, schema))
+    list(cover_schema_iter(negative_ctx, schema))
 
 
-def test_minitems_one_yields_empty_array_negative_with_unresolvable_items(nctx):
+def test_minitems_one_yields_empty_array_negative_with_unresolvable_items(negative_ctx):
     schema = {"type": "array", "minItems": 1, "items": {"$ref": "#/components/schemas/Missing"}}
-    assert scenario_values(nctx, schema, CoverageScenario.ARRAY_BELOW_MIN_ITEMS) == [[]]
+    assert scenario_values(negative_ctx, schema, CoverageScenario.ARRAY_BELOW_MIN_ITEMS) == [[]]
 
 
 @pytest.mark.parametrize(
@@ -3960,7 +3979,7 @@ def test_minitems_one_yields_empty_array_negative_with_unresolvable_items(nctx):
 )
 def test_negative_properties_baseline_emission(ctx_factory, schema, expects_baseline):
     # Without object in the outer `type`, a bare template joins per-leaf negatives; with it, the positive path has one.
-    nctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.NEGATIVE])
+    negative_ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.NEGATIVE])
     inner_validator = jsonschema_rs.Draft7Validator(
         {
             "type": "object",
@@ -3968,7 +3987,7 @@ def test_negative_properties_baseline_emission(ctx_factory, schema, expects_base
             "required": schema["required"],
         }
     )
-    cases = cover_schema(nctx, schema)
+    cases = cover_schema(negative_ctx, schema)
     baselines = [c for c in cases if isinstance(c, dict) and inner_validator.is_valid(c)]
     if expects_baseline:
         assert baselines, f"no baseline emitted: {cases}"
@@ -3988,16 +4007,16 @@ def test_negative_properties_baseline_emission(ctx_factory, schema, expects_base
 )
 def test_negative_object_keyword_baseline_emission(ctx_factory, schema):
     # The type negative and the baseline each emit `{}` for `type: array`; counting both guards the baseline.
-    nctx = ctx_factory(
+    negative_ctx = ctx_factory(
         location=ParameterLocation.BODY,
         generation_modes=[GenerationMode.NEGATIVE],
         validator_cls=jsonschema_rs.Draft202012Validator,
     )
-    cases = cover_schema(nctx, schema)
+    cases = cover_schema(negative_ctx, schema)
     assert cases.count({}) >= 2, f"baseline `{{}}` emission missing: {cases}"
 
 
-def test_get_properties_resolves_ref_to_implied_object(pctx):
+def test_get_properties_resolves_ref_to_implied_object(positive_ctx):
     # Without ref resolution, the nested value would be generated as any JSON value -- often `null`.
     schema = {
         "$defs": {
@@ -4012,13 +4031,13 @@ def test_get_properties_resolves_ref_to_implied_object(pctx):
         "required": ["nested"],
         "properties": {"nested": {"$ref": "#/$defs/Inner"}},
     }
-    pctx.root_schema = schema
-    cases = cover_schema(pctx, schema)
+    positive_ctx.root_schema = schema
+    cases = cover_schema(positive_ctx, schema)
     populated = [c for c in cases if isinstance(c, dict) and isinstance(c.get("nested"), dict) and c["nested"]]
     assert populated, f"nested ref-to-object never materialized: {cases}"
 
 
-def test_get_properties_preserves_required_outside_properties(pctx):
+def test_get_properties_preserves_required_outside_properties(positive_ctx):
     # Required keys not declared in `properties` must still reach the generated template.
     schema = {
         "$defs": {
@@ -4031,8 +4050,8 @@ def test_get_properties_preserves_required_outside_properties(pctx):
         "required": ["nested"],
         "properties": {"nested": {"$ref": "#/$defs/Inner"}},
     }
-    pctx.root_schema = schema
-    cases = cover_schema(pctx, schema)
+    positive_ctx.root_schema = schema
+    cases = cover_schema(positive_ctx, schema)
     nested_objects = [c["nested"] for c in cases if isinstance(c, dict) and isinstance(c.get("nested"), dict)]
     assert nested_objects, f"no nested object emitted: {cases}"
     assert all("name" in n for n in nested_objects), f"required key dropped: {nested_objects}"
@@ -4072,9 +4091,9 @@ def test_large_number_for_unbounded_numbers(ctx_factory, schema, expected):
     assert scenario_values(ctx, schema, CoverageScenario.LARGE_NUMBER) == expected
 
 
-def test_positive_number_boundary_respects_sibling_not(pctx):
+def test_positive_number_boundary_respects_sibling_not(positive_ctx):
     schema = {"type": "integer", "minimum": 1, "maximum": 65535, "not": {"minimum": 65534, "maximum": 65534}}
-    covered = cover_schema(pctx, schema)
+    covered = cover_schema(positive_ctx, schema)
     assert_conform(covered, schema)
     assert 65535 in covered
 
@@ -4100,8 +4119,8 @@ def test_positive_number_boundary_respects_sibling_not(pctx):
     ],
     ids=["number", "boolean", "multi-type", "array", "object-required", "object-min-properties"],
 )
-def test_positive_values_respect_sibling_not(pctx, schema):
-    assert_covered_values_conform(pctx, schema)
+def test_positive_values_respect_sibling_not(positive_ctx, schema):
+    assert_covered_values_conform(positive_ctx, schema)
 
 
 @pytest.mark.parametrize(
@@ -4116,13 +4135,13 @@ def test_positive_values_respect_sibling_not(pctx, schema):
     ],
     ids=["string", "number", "array", "boolean", "one-of-string", "one-of-array"],
 )
-def test_positive_values_respect_sibling_combinators(pctx, schema):
-    assert_covered_values_conform(pctx, schema)
+def test_positive_values_respect_sibling_combinators(positive_ctx, schema):
+    assert_covered_values_conform(positive_ctx, schema)
 
 
-def test_negative_pattern_with_min_length_above_max_length_skips_pattern_violation(nctx):
+def test_negative_pattern_with_min_length_above_max_length_skips_pattern_violation(negative_ctx):
     schema = {"type": "string", "minLength": 1, "maxLength": 0, "pattern": "^[a-z]+$"}
-    values = cover_schema(nctx, schema)
+    values = cover_schema(negative_ctx, schema)
     assert values
     assert_not_conform(values, schema)
 
@@ -4137,8 +4156,8 @@ def test_negative_pattern_with_min_length_above_max_length_skips_pattern_violati
     ],
     ids=["untyped-minimum", "number-maximum", "integer-float-written-maximum"],
 )
-def test_negative_numeric_boundary_steps_past_large_float_bounds(nctx, schema):
-    values = cover_schema(nctx, schema)
+def test_negative_numeric_boundary_steps_past_large_float_bounds(negative_ctx, schema):
+    values = cover_schema(negative_ctx, schema)
     assert values
     assert_not_conform(values, schema)
 
@@ -4213,8 +4232,8 @@ def test_positive_values_follow_each_schema_own_reference_target(ctx_factory):
     [{"type": "integer", "multipleOf": 0.5}, {"type": "integer", "multipleOf": 0.3, "minimum": 1, "maximum": 7}],
     ids=["unbounded", "bounded"],
 )
-def test_positive_integer_with_fractional_multiple_of_stays_on_the_integer_grid(pctx, schema):
-    values = cover_schema(pctx, schema)
+def test_positive_integer_with_fractional_multiple_of_stays_on_the_integer_grid(positive_ctx, schema):
+    values = cover_schema(positive_ctx, schema)
     assert values and all(isinstance(value, int) for value in values), values
     assert_conform(values, schema)
 
@@ -4246,8 +4265,8 @@ def test_positive_integer_with_fractional_multiple_of_stays_on_the_integer_grid(
     ],
     ids=["additional-properties", "pattern-properties", "all-of", "contains"],
 )
-def test_positive_required_name_outside_properties_takes_its_governing_schema(pctx, schema):
-    assert_covered_values_conform(pctx, schema)
+def test_positive_required_name_outside_properties_takes_its_governing_schema(positive_ctx, schema):
+    assert_covered_values_conform(positive_ctx, schema)
 
 
 @pytest.mark.parametrize(
@@ -4258,8 +4277,8 @@ def test_positive_required_name_outside_properties_takes_its_governing_schema(pc
     ],
     ids=["no-room-at-all", "required-fills-the-window"],
 )
-def test_positive_object_keeps_property_sweep_within_max_properties(pctx, schema):
-    assert_covered_values_conform(pctx, schema)
+def test_positive_object_keeps_property_sweep_within_max_properties(positive_ctx, schema):
+    assert_covered_values_conform(positive_ctx, schema)
 
 
 # Both forms of a bound apply; the resolved window is the tighter one, here empty.
@@ -4277,7 +4296,7 @@ def test_positive_number_with_both_bound_forms_keeps_the_tighter_one(ctx_factory
 
 
 # The template may inflate `required`, never relax it: an unsatisfiable optional object must stay absent.
-def test_positive_object_omits_optional_property_whose_schema_requires_an_undeclared_name(pctx):
+def test_positive_object_omits_optional_property_whose_schema_requires_an_undeclared_name(positive_ctx):
     schema = {
         "type": "object",
         "properties": {
@@ -4289,15 +4308,15 @@ def test_positive_object_omits_optional_property_whose_schema_requires_an_undecl
             }
         },
     }
-    assert cover_schema(pctx, schema) == [{}]
+    assert cover_schema(positive_ctx, schema) == [{}]
 
 
-def test_positive_object_omits_optional_property_whose_schema_requires_a_forbidden_name(pctx):
+def test_positive_object_omits_optional_property_whose_schema_requires_a_forbidden_name(positive_ctx):
     schema = {
         "type": "object",
         "properties": {"a": {"type": "object", "properties": {"a": {"not": {}}}, "required": ["a"]}},
     }
-    assert cover_schema(pctx, schema) == [{}]
+    assert cover_schema(positive_ctx, schema) == [{}]
 
 
 # A float32-parsing server narrows the value; the boundary negative must still fall outside after narrowing.
@@ -4306,10 +4325,10 @@ def test_positive_object_omits_optional_property_whose_schema_requires_a_forbidd
     [("maximum", 1e10), ("minimum", -1e10), ("maximum", 10000000000), ("maximum", 20000000.0)],
     ids=["maximum", "minimum", "integer-written-maximum", "float32-spacing-two"],
 )
-def test_negative_float_boundary_survives_float32_narrowing(nctx, keyword, bound):
+def test_negative_float_boundary_survives_float32_narrowing(negative_ctx, keyword, bound):
     schema = {"type": "number", "format": "float", keyword: bound}
     scenario = CoverageScenario.VALUE_ABOVE_MAXIMUM if keyword == "maximum" else CoverageScenario.VALUE_BELOW_MINIMUM
-    values = scenario_values(nctx, schema, scenario)
+    values = scenario_values(negative_ctx, schema, scenario)
     assert values
     for value in values:
         narrowed = to_float32(float(value))
@@ -4337,16 +4356,16 @@ def test_negative_numeric_bound_values(ctx_factory, schema, above, below):
 
 # `minProperties` only constrains objects; a negative built without pinning the type may be a valid non-object.
 @pytest.mark.parametrize("schema", [{"minProperties": 2}, {"minProperties": 2, "properties": {"a": {"type": "null"}}}])
-def test_negative_min_properties_without_type_stays_an_object(nctx, schema):
-    values = scenario_values(nctx, schema, CoverageScenario.OBJECT_BELOW_MIN_PROPERTIES)
+def test_negative_min_properties_without_type_stays_an_object(negative_ctx, schema):
+    values = scenario_values(negative_ctx, schema, CoverageScenario.OBJECT_BELOW_MIN_PROPERTIES)
     assert values
     assert_not_conform(values, schema)
 
 
 # Past the generation buffer there is no object worth building, let alone one key per unit of `maxProperties`.
-def test_negative_max_properties_past_the_buffer_is_skipped(nctx):
+def test_negative_max_properties_past_the_buffer_is_skipped(negative_ctx):
     schema = {"type": "object", "maxProperties": 40_000}
-    scenarios = {generated.scenario for generated in cover_schema_iter(nctx, schema)}
+    scenarios = {generated.scenario for generated in cover_schema_iter(negative_ctx, schema)}
     assert CoverageScenario.OBJECT_ABOVE_MAX_PROPERTIES not in scenarios
 
 
@@ -4356,8 +4375,8 @@ def test_negative_max_properties_past_the_buffer_is_skipped(nctx):
     [{"type": "integer", "minimum": -5.151020255852562e16}, {"type": "integer", "maximum": 7.0}],
     ids=["float-written-minimum", "float-written-maximum"],
 )
-def test_positive_integer_boundaries_are_integers(pctx, schema):
-    values = cover_schema(pctx, schema)
+def test_positive_integer_boundaries_are_integers(positive_ctx, schema):
+    values = cover_schema(positive_ctx, schema)
     assert values and all(isinstance(value, int) for value in values), values
 
 
@@ -4387,8 +4406,8 @@ def test_positive_integer_boundaries_are_integers(pctx, schema):
     ],
     ids=["items", "properties", "length", "typed-array", "built-whole"],
 )
-def test_positive_minimum_size_past_the_buffer_beside_a_combinator(pctx, schema, expected_types):
-    values = cover_schema(pctx, schema)
+def test_positive_minimum_size_past_the_buffer_beside_a_combinator(positive_ctx, schema, expected_types):
+    values = cover_schema(positive_ctx, schema)
     assert {type(value) for value in values} == expected_types, values
     assert_conform(values, schema)
 
@@ -4405,18 +4424,18 @@ def test_positive_minimum_size_past_the_buffer_beside_a_combinator(pctx, schema,
     ],
     ids=["untyped-items", "typed-items", "untyped-properties", "typed-properties", "untyped-properties-only"],
 )
-def test_positive_large_minimum_size_respects_the_maximum_size(pctx, schema):
-    assert_conform(cover_schema(pctx, schema), schema)
+def test_positive_large_minimum_size_respects_the_maximum_size(positive_ctx, schema):
+    assert_conform(cover_schema(positive_ctx, schema), schema)
 
 
 # The filler starts from an object even where the schema allows other types too.
-def test_positive_large_min_properties_under_a_type_list_still_fills_an_object(pctx):
+def test_positive_large_min_properties_under_a_type_list_still_fills_an_object(positive_ctx):
     schema = {
         "type": "object",
         "properties": {"p": {"type": ["null", "object"], "minProperties": 65}},
         "required": ["p"],
     }
-    values = cover_schema(pctx, schema)
+    values = cover_schema(positive_ctx, schema)
     assert any(isinstance(value["p"], dict) and len(value["p"]) >= 65 for value in values), values
     assert_conform(values, schema)
 
@@ -4432,16 +4451,16 @@ def test_positive_large_min_properties_under_a_type_list_still_fills_an_object(p
     ],
     ids=["undeclared-items", "untyped", "untyped-past-the-buffer", "declared-items-past-the-buffer"],
 )
-def test_positive_array_min_items_is_filled_within_the_buffer(pctx, schema, lengths):
-    arrays = [value for value in cover_schema(pctx, schema) if isinstance(value, list)]
+def test_positive_array_min_items_is_filled_within_the_buffer(positive_ctx, schema, lengths):
+    arrays = [value for value in cover_schema(positive_ctx, schema) if isinstance(value, list)]
     assert {len(value) for value in arrays} == lengths
     assert_conform(arrays, schema)
 
 
 # A value the operation's draft rejects must not slip through because a newer draft cannot read the schema at all.
-def test_positive_enum_values_are_checked_by_the_operation_draft(pctx):
+def test_positive_enum_values_are_checked_by_the_operation_draft(positive_ctx):
     schema = {"enum": [[]], "minItems": 1, "minimum": 0, "exclusiveMinimum": True}
-    assert cover_schema(pctx, schema) == []
+    assert cover_schema(positive_ctx, schema) == []
 
 
 # Past the generation buffer there is no object worth building, in either direction.
@@ -4467,17 +4486,17 @@ def test_min_properties_past_the_buffer_is_skipped(ctx_factory, mode):
     ],
     ids=["free", "typed-additional", "declared-names"],
 )
-def test_positive_object_min_properties_is_filled_within_the_buffer(pctx, schema):
-    objects = [value for value in cover_schema(pctx, schema) if isinstance(value, dict)]
+def test_positive_object_min_properties_is_filled_within_the_buffer(positive_ctx, schema):
+    objects = [value for value in cover_schema(positive_ctx, schema) if isinstance(value, dict)]
     assert objects and all(len(value) >= 1000 for value in objects), [len(value) for value in objects]
     assert_conform(objects, schema)
 
 
 # A positive flipped out of `not` is still checked against the outer keywords, as the operation's draft reads them.
-def test_positive_flipped_from_not_is_checked_by_the_operation_draft(pctx):
+def test_positive_flipped_from_not_is_checked_by_the_operation_draft(positive_ctx):
     schema = {"type": "string", "maxLength": 2, "minimum": 0, "exclusiveMinimum": True, "not": {"enum": ["ab"]}}
     validator = jsonschema_rs.Draft4Validator(schema)
-    for value in cover_schema(pctx, schema):
+    for value in cover_schema(positive_ctx, schema):
         validator.validate(value)
 
 
@@ -4567,10 +4586,10 @@ def test_positive_number_multiple_within_pinned_float_bounds(ctx_factory, schema
 
 
 # A property's bound is read the same way whether the template or the boundary sweep builds the value.
-def test_positive_object_template_steps_float_bounds_like_the_validator(pctx):
+def test_positive_object_template_steps_float_bounds_like_the_validator(positive_ctx):
     schema = {"type": "object", "properties": {"a": {"type": "integer", "maximum": -5.151020255852562e16}}}
     validator = jsonschema_rs.Draft4Validator(schema)
-    for value in cover_schema(pctx, schema):
+    for value in cover_schema(positive_ctx, schema):
         validator.validate(value)
 
 
@@ -4585,16 +4604,16 @@ def test_positive_branch_values_respect_parent_type_in_the_operation_draft(ctx_f
 
 
 # A non-integer float only violates `integer` when `number` is not also allowed.
-def test_negative_type_for_number_and_integer_union_emits_no_number(nctx):
+def test_negative_type_for_number_and_integer_union_emits_no_number(negative_ctx):
     schema = {"type": ["number", "integer"], "minimum": 0.0, "maximum": 1.0}
-    values = scenario_values(nctx, schema, CoverageScenario.INCORRECT_TYPE)
+    values = scenario_values(negative_ctx, schema, CoverageScenario.INCORRECT_TYPE)
     assert values
     assert not any(isinstance(value, (int, float)) and not isinstance(value, bool) for value in values), values
 
 
-def test_negative_pattern_with_min_length_past_the_buffer_is_skipped(nctx):
+def test_negative_pattern_with_min_length_past_the_buffer_is_skipped(negative_ctx):
     schema = {"type": "string", "minLength": 57341, "pattern": "^a"}
-    values = cover_schema(nctx, schema)
+    values = cover_schema(negative_ctx, schema)
     assert values
     assert_not_conform(values, schema)
 
@@ -4612,21 +4631,21 @@ QUANTIFIERS_PAST_THE_BUFFER = pytest.mark.parametrize(
 
 
 @QUANTIFIERS_PAST_THE_BUFFER
-def test_positive_pattern_with_quantifier_past_the_buffer(pctx, schema):
-    assert_conform(cover_schema(pctx, schema), schema)
+def test_positive_pattern_with_quantifier_past_the_buffer(positive_ctx, schema):
+    assert_conform(cover_schema(positive_ctx, schema), schema)
 
 
 @QUANTIFIERS_PAST_THE_BUFFER
-def test_negative_pattern_with_quantifier_past_the_buffer(nctx, schema):
-    values = cover_schema(nctx, schema)
+def test_negative_pattern_with_quantifier_past_the_buffer(negative_ctx, schema):
+    values = cover_schema(negative_ctx, schema)
     assert values
     assert_not_conform(values, schema)
 
 
 # Past 2**53 the next multiple may have no exact float; as an integer it is exact.
-def test_positive_number_multiples_past_float_precision_are_exact(pctx):
+def test_positive_number_multiples_past_float_precision_are_exact(positive_ctx):
     schema = {"type": "number", "multipleOf": 3, "minimum": 9996036847180748.0}
-    assert cover_schema(pctx, schema) == [9996036847180749, 9996036847180752, 2**63 + 1]
+    assert cover_schema(positive_ctx, schema) == [9996036847180749, 9996036847180752, 2**63 + 1]
 
 
 @pytest.mark.parametrize(
@@ -4637,30 +4656,30 @@ def test_positive_number_multiples_past_float_precision_are_exact(pctx):
     ],
     ids=["max-items", "multiple-of"],
 )
-def test_negative_shared_by_any_of_branches_is_emitted_once(nctx, branch, scenario):
-    assert len(scenario_values(nctx, {"anyOf": [branch, branch]}, scenario)) == 1
+def test_negative_shared_by_any_of_branches_is_emitted_once(negative_ctx, branch, scenario):
+    assert len(scenario_values(negative_ctx, {"anyOf": [branch, branch]}, scenario)) == 1
 
 
-def test_negative_boundary_past_the_largest_float_is_skipped(nctx):
+def test_negative_boundary_past_the_largest_float_is_skipped(negative_ctx):
     schema = {"maximum": 1.7976931348623157e308}
-    assert inf not in cover_schema(nctx, schema)
+    assert inf not in cover_schema(negative_ctx, schema)
 
 
-def test_positive_string_with_min_length_above_max_length_emits_nothing(pctx):
-    assert cover_schema(pctx, {"type": "string", "minLength": 1, "maxLength": 0}) == []
+def test_positive_string_with_min_length_above_max_length_emits_nothing(positive_ctx):
+    assert cover_schema(positive_ctx, {"type": "string", "minLength": 1, "maxLength": 0}) == []
 
 
-def test_positive_object_drops_optional_string_with_an_empty_length_window(pctx):
+def test_positive_object_drops_optional_string_with_an_empty_length_window(positive_ctx):
     schema = {"type": "object", "properties": {"a": {"type": "string", "minLength": 1, "maxLength": 0}}}
-    assert cover_schema(pctx, schema) == [{}]
+    assert cover_schema(positive_ctx, schema) == [{}]
 
 
 @pytest.mark.parametrize("location", [ParameterLocation.QUERY, ParameterLocation.PATH])
 def test_negative_boolean_not_coercible_wire_value(ctx_factory, location):
     # Lenient parsers read 0/1/true/false as booleans, so those wire values are no type violations.
-    nctx = ctx_factory(location=location, generation_modes=[GenerationMode.NEGATIVE])
+    negative_ctx = ctx_factory(location=location, generation_modes=[GenerationMode.NEGATIVE])
     schema = {"type": "boolean", "default": False}
-    values = scenario_values(nctx, schema, CoverageScenario.INCORRECT_TYPE)
+    values = scenario_values(negative_ctx, schema, CoverageScenario.INCORRECT_TYPE)
 
     coercible = {"0", "1", "true", "false"}
     rendered = {str(value).lower() for value in values}
@@ -4688,19 +4707,22 @@ def test_hostname_negative_format_respects_validator_draft(ctx_factory, validato
             next(generator)
 
 
-def test_negative_format_serves_cached_value(nctx):
+def test_negative_format_serves_cached_value(negative_ctx):
     # Random strings rarely look like IPv4, so the filter accepts at once; the second call returns the cached value.
     schema = {"type": "string", "format": "ipv4"}
-    assert next(_negative_format(nctx, schema, "ipv4")).value == next(_negative_format(nctx, schema, "ipv4")).value
+    assert (
+        next(_negative_format(negative_ctx, schema, "ipv4")).value
+        == next(_negative_format(negative_ctx, schema, "ipv4")).value
+    )
 
 
-def test_negative_format_serves_cached_unsatisfiable(nctx):
+def test_negative_format_serves_cached_unsatisfiable(negative_ctx):
     # Lowercase strings are valid hostnames, so the filter rejects every draw; the second call raises from the cache.
     schema = {"type": "string", "format": "hostname", "pattern": "^[a-z]+$"}
     with pytest.raises(Unsatisfiable):
-        next(_negative_format(nctx, schema, "hostname"))
+        next(_negative_format(negative_ctx, schema, "hostname"))
     with pytest.raises(Unsatisfiable):
-        next(_negative_format(nctx, schema, "hostname"))
+        next(_negative_format(negative_ctx, schema, "hostname"))
 
 
 @pytest.mark.parametrize(
@@ -4804,10 +4826,10 @@ def test_cover_schema_iter_does_not_mutate_root_schema(ctx_factory):
     ],
     ids=["min-zero", "min-representable", "max-representable", "min-rounds-up", "max-rounds-down"],
 )
-def test_float_format_boundary_strictly_satisfies_bound(pctx, keyword, bound):
+def test_float_format_boundary_strictly_satisfies_bound(positive_ctx, keyword, bound):
     # The emitted boundary value must still satisfy the exclusive bound after a server narrows it to float32.
     schema = {"type": "number", "format": "float", keyword: bound}
-    values = cover_schema(pctx, schema)
+    values = cover_schema(positive_ctx, schema)
     assert values, schema
     for value in values:
         narrowed = to_float32(float(value))
@@ -4818,29 +4840,29 @@ def test_float_format_boundary_strictly_satisfies_bound(pctx, keyword, bound):
 
 
 @pytest.mark.parametrize("bound", [1e39, 10**1000], ids=["float", "integer"])
-def test_float_format_bound_outside_single_precision_range_does_not_crash(pctx, bound):
+def test_float_format_bound_outside_single_precision_range_does_not_crash(positive_ctx, bound):
     schema = {"type": "number", "format": "float", "exclusiveMaximum": bound}
-    assert cover_schema(pctx, schema) == [3.4028234663852886e38]
+    assert cover_schema(positive_ctx, schema) == [3.4028234663852886e38]
 
 
-def test_float_format_unsatisfiable_bound_emits_nothing(pctx):
+def test_float_format_unsatisfiable_bound_emits_nothing(positive_ctx):
     # No finite float32 exceeds 10**1000, so there is no representable positive value to emit.
     schema = {"type": "number", "format": "float", "exclusiveMinimum": 10**1000}
-    assert cover_schema(pctx, schema) == []
+    assert cover_schema(positive_ctx, schema) == []
 
 
 @pytest.mark.parametrize("key", ["example", "examples", "default"])
-def test_float_format_collapsing_example_not_emitted(pctx, key):
+def test_float_format_collapsing_example_not_emitted(positive_ctx, key):
     # A user value valid as float64 but collapsing to 0 in float32 must not be emitted as positive.
     value = [5e-324] if key == "examples" else 5e-324
     schema = {"type": "number", "format": "float", "exclusiveMinimum": 0, key: value}
-    values = cover_schema(pctx, schema)
+    values = cover_schema(positive_ctx, schema)
     assert values and all(to_float32(float(v)) > 0 for v in values), values
 
 
-def test_float_format_representable_example_still_emitted(pctx):
+def test_float_format_representable_example_still_emitted(positive_ctx):
     schema = {"type": "number", "format": "float", "exclusiveMinimum": 0, "example": 1000}
-    assert 1000 in cover_schema(pctx, schema)
+    assert 1000 in cover_schema(positive_ctx, schema)
 
 
 @pytest.mark.parametrize(
@@ -4857,9 +4879,9 @@ def test_float_format_representable_example_still_emitted(pctx):
     ],
     ids=["two-patterns", "three-patterns", "outer-properties"],
 )
-def test_satisfiable_allof_without_a_flat_form_still_emits_positive_values(pctx, schema):
+def test_satisfiable_allof_without_a_flat_form_still_emits_positive_values(positive_ctx, schema):
     # Two `pattern`s have no single combined form, yet the schema must stay in coverage.
-    values = cover_schema(pctx, schema)
+    values = cover_schema(positive_ctx, schema)
     assert values, schema
     validator = make_validator_for(schema)
     for value in values:
@@ -4919,9 +4941,9 @@ def test_property_hint_pinned_under_draft4(ctx_factory, hint):
     assert values and all(validator.is_valid(value) for value in values), values
 
 
-def test_all_of_keeps_the_tightest_upper_bound(pctx):
+def test_all_of_keeps_the_tightest_upper_bound(positive_ctx):
     schema = {"allOf": [{"type": "string", "maxLength": 5}, {"maxLength": 3}]}
-    values = cover_schema(pctx, schema)
+    values = cover_schema(positive_ctx, schema)
     assert values and all(len(value) <= 3 for value in values), values
 
 
@@ -4933,17 +4955,17 @@ def test_all_of_keeps_the_tightest_upper_bound(pctx):
     ],
     ids=["sole-branch", "beside-a-sibling"],
 )
-def test_nested_all_of_without_a_flat_form_emits_a_conforming_value(pctx, schema):
-    values = cover_schema(pctx, schema)
+def test_nested_all_of_without_a_flat_form_emits_a_conforming_value(positive_ctx, schema):
+    values = cover_schema(positive_ctx, schema)
     assert values and all(value.startswith("a") and value.endswith("b") for value in values), values
 
 
-def test_all_of_patterns_no_string_matches_at_once_emits_nothing(pctx):
-    assert cover_schema(pctx, {"allOf": [{"type": "string", "pattern": "^a"}, {"pattern": "^b"}]}) == []
+def test_all_of_patterns_no_string_matches_at_once_emits_nothing(positive_ctx):
+    assert cover_schema(positive_ctx, {"allOf": [{"type": "string", "pattern": "^a"}, {"pattern": "^b"}]}) == []
 
 
-def test_all_of_with_a_boolean_branch_emits_a_conforming_value(pctx):
-    values = cover_schema(pctx, {"allOf": [{"type": "string"}, True]})
+def test_all_of_with_a_boolean_branch_emits_a_conforming_value(positive_ctx):
+    values = cover_schema(positive_ctx, {"allOf": [{"type": "string"}, True]})
     assert values and all(isinstance(value, str) for value in values), values
 
 
@@ -4957,12 +4979,12 @@ def test_all_of_with_a_boolean_branch_emits_a_conforming_value(pctx):
     ],
     ids=["integer-number", "number-integer", "integer-number-union"],
 )
-def test_all_of_narrows_number_to_integer(pctx, nctx, branches):
+def test_all_of_narrows_number_to_integer(positive_ctx, negative_ctx, branches):
     schema = {"allOf": branches}
-    positive = cover_schema(pctx, schema)
+    positive = cover_schema(positive_ctx, schema)
     assert positive
     assert_conform(positive, schema)
-    negative = cover_schema(nctx, schema)
+    negative = cover_schema(negative_ctx, schema)
     assert negative
     assert_not_conform(negative, schema)
 
@@ -5006,9 +5028,9 @@ def test_positive_one_of_ref_branch_sibling_keywords_checked_by_the_operation_dr
     ],
     ids=["all-of-not-a-list", "all-of-a-single-key-dict", "all-of-a-string", "enum-not-a-list"],
 )
-def test_malformed_all_of_covers_only_what_parses(pctx, schema, expected):
+def test_malformed_all_of_covers_only_what_parses(positive_ctx, schema, expected):
     # Real documents contain these shapes; the walk keeps going instead of taking the run down.
-    assert cover_schema(pctx, schema) == expected
+    assert cover_schema(positive_ctx, schema) == expected
 
 
 @pytest.mark.parametrize(
@@ -5029,10 +5051,10 @@ def test_negative_format_without_a_buildable_base(ctx_factory, extra):
     [{"example": {"id": "X"}}, {"examples": [{"id": "X"}]}, {"default": {"id": "X"}}],
     ids=["example", "examples", "default"],
 )
-def test_array_items_spec_hint_seeds_generated_array(pctx, items_hint):
+def test_array_items_spec_hint_seeds_generated_array(positive_ctx, items_hint):
     # Array elements draw from `items`-level spec hints.
     items = {"type": "object", "properties": {"id": {"type": "string"}}, **items_hint}
-    assert pctx.generate_from_schema({"type": "array", "items": items, "minItems": 1}) == [{"id": "X"}]
+    assert positive_ctx.generate_from_schema({"type": "array", "items": items, "minItems": 1}) == [{"id": "X"}]
 
 
 @pytest.mark.parametrize(
@@ -5044,19 +5066,19 @@ def test_array_items_spec_hint_seeds_generated_array(pctx, items_hint):
     ],
     ids=["example", "examples", "default"],
 )
-def test_spec_hint_recovers_after_dropping_readonly_stripped_keys(pctx, hint_extra):
+def test_spec_hint_recovers_after_dropping_readonly_stripped_keys(positive_ctx, hint_extra):
     # Examples containing `readOnly` keys (forbidden in request schemas) must still seed generation after dropping them.
     schema = {
         "type": "object",
         "properties": {"id": {"type": "string"}, "ro": {"not": {}}},
         **hint_extra,
     }
-    assert pctx.generate_from_schema(schema) == {"id": "X"}
+    assert positive_ctx.generate_from_schema(schema) == {"id": "X"}
 
 
-def test_closing_generator_after_module_globals_are_cleared(pctx, monkeypatch):
+def test_closing_generator_after_module_globals_are_cleared(positive_ctx, monkeypatch):
     # Interpreter finalization nulls module globals before suspended generators are closed.
-    generator = cover_schema_iter(pctx, {"type": "string"})
+    generator = cover_schema_iter(positive_ctx, {"type": "string"})
     next(generator)
     monkeypatch.setattr(_schema, "jsonschema_rs", None)
 
@@ -5096,40 +5118,40 @@ def test_suspended_walk_leaves_other_walks_unchanged(ctx_factory, schema):
     assert cover_schema(ctx, schema) == expected
 
 
-def test_boundary_length_string_at_the_drawable_limit(pctx):
+def test_boundary_length_string_at_the_drawable_limit(positive_ctx):
     # An off-by-one in the guard drops the maximum-length case for the whole band.
     schema = {"type": "string", "pattern": "^[a-z]+$", "maxLength": MAX_GENERATED_PATTERN_LENGTH}
 
-    assert MAX_GENERATED_PATTERN_LENGTH in {len(value.value) for value in cover_schema_iter(pctx, schema)}
+    assert MAX_GENERATED_PATTERN_LENGTH in {len(value.value) for value in cover_schema_iter(positive_ctx, schema)}
 
 
-def test_maximum_items_array_of_costly_elements(pctx):
+def test_maximum_items_array_of_costly_elements(positive_ctx):
     # Drawing every element as a pattern match outruns the budget and comes back empty.
     size = MAX_DRAWN_ARRAY_ITEMS * 4
     schema = {"type": "array", "items": {"type": "string", "pattern": UUID_PATTERN}, "maxItems": size}
 
-    assert size in {len(value.value) for value in cover_schema_iter(pctx, schema)}
+    assert size in {len(value.value) for value in cover_schema_iter(positive_ctx, schema)}
 
 
-def test_maximum_items_array_of_costly_elements_stays_valid(pctx):
+def test_maximum_items_array_of_costly_elements_stays_valid(positive_ctx):
     size = MAX_DRAWN_ARRAY_ITEMS * 4
     schema = {"type": "array", "items": {"type": "string", "pattern": UUID_PATTERN}, "maxItems": size}
     validator = make_validator_for(schema)
-    values = list(cover_schema_iter(pctx, schema))
+    values = list(cover_schema_iter(positive_ctx, schema))
 
     assert values
     for value in values:
         assert validator.is_valid(value.value), value.value[:3]
 
 
-def test_maximum_items_array_at_the_drawn_limit(pctx):
+def test_maximum_items_array_at_the_drawn_limit(positive_ctx):
     # An off-by-one in the threshold drops the maximum-items case for arrays right at it.
     schema = {"type": "array", "items": {"type": "integer"}, "maxItems": MAX_DRAWN_ARRAY_ITEMS}
 
-    assert MAX_DRAWN_ARRAY_ITEMS in {len(value.value) for value in cover_schema_iter(pctx, schema)}
+    assert MAX_DRAWN_ARRAY_ITEMS in {len(value.value) for value in cover_schema_iter(positive_ctx, schema)}
 
 
-def test_repeated_object_elements_are_independent(pctx):
+def test_repeated_object_elements_are_independent(positive_ctx):
     # Each index has to hold its own object, or editing one request field edits every other.
     size = MAX_DRAWN_ARRAY_ITEMS * 4
     schema = {
@@ -5138,7 +5160,7 @@ def test_repeated_object_elements_are_independent(pctx):
         "maxItems": size,
     }
 
-    arrays = [value.value for value in cover_schema_iter(pctx, schema) if len(value.value) >= 2]
+    arrays = [value.value for value in cover_schema_iter(positive_ctx, schema) if len(value.value) >= 2]
 
     assert arrays
     for array in arrays:
@@ -5280,12 +5302,12 @@ def test_positive_object_template_from_property_hints(ctx_factory, property_sche
     assert next(cover_schema_iter(ctx, schema)).value == {"a": expected}
 
 
-def test_unique_items_array_is_not_filled_by_repetition(pctx):
+def test_unique_items_array_is_not_filled_by_repetition(positive_ctx):
     # Repeating one element would duplicate it, which `uniqueItems` forbids.
     size = MAX_DRAWN_ARRAY_ITEMS * 4
     schema = {"type": "array", "items": {"type": "integer"}, "maxItems": size, "uniqueItems": True}
 
-    values = [value.value for value in cover_schema_iter(pctx, schema)]
+    values = [value.value for value in cover_schema_iter(positive_ctx, schema)]
 
     assert size in {len(value) for value in values}
     for value in values:
@@ -5304,9 +5326,9 @@ def test_unique_items_array_is_not_filled_by_repetition(pctx):
     ],
     ids=["example", "default", "enum", "nested-example", "array-example"],
 )
-def test_positive_spec_values_are_checked_by_the_operation_draft(pctx, schema):
+def test_positive_spec_values_are_checked_by_the_operation_draft(positive_ctx, schema):
     validator = jsonschema_rs.Draft4Validator(schema)
-    values = cover_schema(pctx, schema)
+    values = cover_schema(positive_ctx, schema)
     assert values
     for value in values:
         validator.validate(value)
@@ -5349,15 +5371,15 @@ def test_positive_object_keeps_properties_named_like_keywords(ctx_factory, name)
         "nested-pattern-beside-anyOf",
     ],
 )
-def test_positive_branch_values_satisfy_their_siblings(pctx, schema, merged):
-    assert cover_schema(pctx, schema) == cover_schema(pctx, merged)
+def test_positive_branch_values_satisfy_their_siblings(positive_ctx, schema, merged):
+    assert cover_schema(positive_ctx, schema) == cover_schema(positive_ctx, merged)
 
 
 # Draft 4 reads 0.0 as a non-integer, so a `not integer` branch matches it too; exclusivity holds in every draft.
-def test_positive_one_of_exclusivity_checked_by_the_operation_draft(pctx):
+def test_positive_one_of_exclusivity_checked_by_the_operation_draft(positive_ctx):
     schema = {"oneOf": [{"not": {"type": "integer"}}, {"type": "number", "example": None, "default": None}]}
     validator = jsonschema_rs.Draft4Validator(schema)
-    values = cover_schema(pctx, schema)
+    values = cover_schema(positive_ctx, schema)
     assert values
     for value in values:
         assert validator.is_valid(value), value
@@ -5400,20 +5422,20 @@ def test_ref_sibling_properties_and_required_merge_into_the_target(ctx_factory, 
     ],
     ids=["bool-vs-number", "enum-overlap", "int-vs-float"],
 )
-def test_positive_allowed_values_intersect_as_json(pctx, schema, expected):
-    assert cover_schema(pctx, schema) == expected
+def test_positive_allowed_values_intersect_as_json(positive_ctx, schema, expected):
+    assert cover_schema(positive_ctx, schema) == expected
 
 
 # A `multipleOf` violation is a number; a `pattern` beside an open type must not turn it into a string.
 def test_negative_multiple_of_stays_numeric_beside_pattern(ctx_factory):
-    nctx = ctx_factory(
+    negative_ctx = ctx_factory(
         location=ParameterLocation.BODY,
         generation_modes=[GenerationMode.NEGATIVE],
         validator_cls=jsonschema_rs.Draft202012Validator,
     )
     schema = {"type": ["number", "string"], "multipleOf": 1.0, "pattern": ""}
     validator = jsonschema_rs.Draft202012Validator(schema)
-    values = scenario_values(nctx, schema, CoverageScenario.NOT_MULTIPLE_OF)
+    values = scenario_values(negative_ctx, schema, CoverageScenario.NOT_MULTIPLE_OF)
     assert values
     for value in values:
         assert not validator.is_valid(value), value
@@ -5531,18 +5553,18 @@ def test_positive_one_of_branch_fully_included_in_sibling_covers_its_property_as
     assert not validator.is_valid(mac_string.value)
 
 
-def test_invalid_enum_values_cover_every_position(nctx):
+def test_invalid_enum_values_cover_every_position(negative_ctx):
     schema = {"type": "object", "properties": {f"key{idx}": {"enum": ["a", "b"]} for idx in range(40)}}
     values = [
         value.value
-        for value in cover_schema_iter(nctx, schema)
+        for value in cover_schema_iter(negative_ctx, schema)
         if value.scenario == CoverageScenario.INVALID_ENUM_VALUE
     ]
     invalid_keys = [key for value in values for key, item in value.items() if item not in ("a", "b")]
     assert sorted(invalid_keys) == sorted(schema["properties"])
 
 
-def test_array_above_max_items_holds_separate_equal_items(nctx):
+def test_array_above_max_items_holds_separate_equal_items(negative_ctx):
     schema = {
         "type": "array",
         "maxItems": 3,
@@ -5550,7 +5572,7 @@ def test_array_above_max_items_holds_separate_equal_items(nctx):
     }
     oversized = [
         value.value
-        for value in cover_schema_iter(nctx, schema)
+        for value in cover_schema_iter(negative_ctx, schema)
         if value.scenario == CoverageScenario.ARRAY_ABOVE_MAX_ITEMS
     ]
 
@@ -5623,9 +5645,9 @@ def test_body_binary_negative_reaching_a_validator_is_kept(ctx_factory):
 
 
 # A value beyond a negated large `maxItems` needs more elements than one draw holds.
-def test_positive_array_beyond_a_negated_large_max_items(pctx):
+def test_positive_array_beyond_a_negated_large_max_items(positive_ctx):
     schema = {"type": "array", "not": {"maxItems": 8000}}
-    values = cover_schema(pctx, schema)
+    values = cover_schema(positive_ctx, schema)
     assert values, schema
     assert_conform(values, schema)
 
@@ -5745,14 +5767,14 @@ def test_unique_array_min_items_past_its_item_domain_is_unsatisfiable(ctx_factor
 
 
 # A closed branch forbids the name another branch requires, so no object satisfies the `allOf`.
-def test_all_of_closed_branch_conflicting_with_required_emits_nothing(pctx):
+def test_all_of_closed_branch_conflicting_with_required_emits_nothing(positive_ctx):
     schema = {
         "allOf": [
             {"type": "object", "properties": {"b": {"type": "null"}}, "additionalProperties": False},
             {"type": "object", "properties": {"a": {"type": "null"}}, "required": ["a"]},
         ]
     }
-    assert cover_schema(pctx, schema) == []
+    assert cover_schema(positive_ctx, schema) == []
 
 
 # Branches pin the same property to incompatible schemas; values must leave that property out.

@@ -64,7 +64,7 @@ def test_raw_schema(ctx):
     assert schema.specification.name == "GraphQL"
 
 
-def test_tags(ctx):
+def test_operations_have_no_tags(ctx):
     schema = _books_schema(ctx)
     assert schema["Query"]["getBooks"].tags is None
 
@@ -784,7 +784,7 @@ def test_type_as_strategy(ctx, type_name):
     for operation in operations.values():
         find_first(
             strategy,
-            lambda x, op=operation: op.definition.field_name in x.body,
+            lambda x, operation=operation: operation.definition.field_name in x.body,
             max_examples=100,
         )
 
@@ -796,7 +796,7 @@ def test_schema_as_strategy(ctx):
         for operation in operations.values():
             find_first(
                 strategy,
-                lambda x, op=operation: op.definition.field_name in x.body,
+                lambda x, operation=operation: operation.definition.field_name in x.body,
                 max_examples=100,
             )
 

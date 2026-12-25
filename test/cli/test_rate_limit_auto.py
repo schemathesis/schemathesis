@@ -13,9 +13,9 @@ def _users_app(ctx, handler):
 
 
 def _rate_limited(retry_after="0"):
-    resp = make_response("", 429)
-    resp.headers["Retry-After"] = retry_after
-    return resp
+    response = make_response("", 429)
+    response.headers["Retry-After"] = retry_after
+    return response
 
 
 _FUZZING_ARGS = ("--rate-limit=auto", "--phases=fuzzing", "--max-examples=1", "--checks=not_a_server_error")

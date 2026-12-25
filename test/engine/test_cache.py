@@ -389,8 +389,10 @@ def test_auth_required_confirmed_with_valid_credentials(ctx, tmp_path):
 
     assert report.replayed == 1
     assert any(
-        obs.kind is ObservationKind.REQUIRES_AUTHENTICATION
-        for obs in engine.error_feedback.observations(operation_label="GET /protected", location=ParameterLocation.PATH)
+        observation.kind is ObservationKind.REQUIRES_AUTHENTICATION
+        for observation in engine.error_feedback.observations(
+            operation_label="GET /protected", location=ParameterLocation.PATH
+        )
     )
     assert "GET /protected" in schema._inferred_security
 

@@ -50,7 +50,7 @@ from schemathesis.specs.openapi.error_feedback import (
     apply_adjustments,
 )
 from test.core.error_feedback.helpers import meta_for, record_400
-from test.core.error_feedback.parsers.helpers import DRF_DETAIL_WRAPPED_BODY, drf_obs
+from test.core.error_feedback.parsers.helpers import DRF_DETAIL_WRAPPED_BODY, drf_observation
 
 # Schema Object meta-validators per spec version. Adjusted schemas must pass them, or meta-schema draws fail,
 # e.g. `required: []` violates `minItems: 1` in Swagger 2.0 and Open API 3.0.
@@ -119,9 +119,9 @@ def test_spring_parser_locates_declared_query_parameters(ctx, case_factory):
         },
     )
     body = {"errors": [{"field": "month", "defaultMessage": "must be between 1 and 12"}]}
-    obs = SpringParser().parse(operation=operation, body=body, case=case_factory(operation=operation))
-    assert obs
-    assert {o.location for o in obs} == {ParameterLocation.QUERY}
+    observations = SpringParser().parse(operation=operation, body=body, case=case_factory(operation=operation))
+    assert observations
+    assert {o.location for o in observations} == {ParameterLocation.QUERY}
 
 
 def _adjust_after_error(operation, case_factory, response_factory, body):
@@ -163,8 +163,8 @@ def test_drf_parser_unwraps_detail_envelope_around_query_errors(ctx, case_factor
     assert DRFParser().parse(
         operation=operation, body=DRF_DETAIL_WRAPPED_BODY, case=case_factory(operation=operation)
     ) == (
-        drf_obs(
-            op="GET /api/audio",
+        drf_observation(
+            operation="GET /api/audio",
             location=ParameterLocation.QUERY,
             path=expected_path,
             kind=ObservationKind.MUST_NOT_BE_BLANK,
@@ -917,7 +917,7 @@ def test_required_field_adjustment_applies_correctly(input_schema, paths, expect
 def test_required_field_adjustment_idempotent(case_factory):
     # `apply` mutates in place, so a second pass over the same dict must not drift.
     schema = {"type": "object", "properties": {}}
-    obs = _build_observations(("email",))
+    observations = _build_observations(("email",))
     operation = case_factory().operation
 
     original = {**schema}
@@ -925,7 +925,7 @@ def test_required_field_adjustment_idempotent(case_factory):
         operation=operation,
         location=ParameterLocation.BODY,
         schema=schema,
-        observations=obs,
+        observations=observations,
     )
     _assert_valid_schema_object(original, schema)
     snapshot = {**schema, "properties": {**schema["properties"]}, "required": [*schema["required"]]}
@@ -933,7 +933,7 @@ def test_required_field_adjustment_idempotent(case_factory):
         operation=operation,
         location=ParameterLocation.BODY,
         schema=schema,
-        observations=obs,
+        observations=observations,
     )
     _assert_valid_schema_object(snapshot, schema)
     assert schema == snapshot
@@ -3056,7 +3056,7 @@ def test_envelope_wrapped_field_errors_reach_declared_properties(ctx, response_f
     assert adjusted == expected
 
 
-def _named(kind):
+def _object_of_kind(kind):
     return {
         "type": "object",
         "properties": {"kind": {"type": "string", "enum": [kind]}, "name": {"type": "string"}},
@@ -3083,8 +3083,8 @@ def _adjust_after_short_data_name(ctx, case_factory, response_factory, data, sch
     "data",
     [
         {"allOf": [{"$ref": "#/components/schemas/A"}, {"type": "object", "properties": {"name": {"type": "string"}}}]},
-        {"oneOf": [_named("a"), _named("b")]},
-        {"anyOf": [_named("a"), _named("b")]},
+        {"oneOf": [_object_of_kind("a"), _object_of_kind("b")]},
+        {"anyOf": [_object_of_kind("a"), _object_of_kind("b")]},
         {"oneOf": [{"$ref": "#/components/schemas/A"}, {"$ref": "#/components/schemas/B"}]},
         {"oneOf": [{"allOf": [{"$ref": "#/components/schemas/A"}]}, {"anyOf": [{"$ref": "#/components/schemas/B"}]}]},
     ],
@@ -3092,7 +3092,7 @@ def _adjust_after_short_data_name(ctx, case_factory, response_factory, data, sch
 )
 def test_framework_field_paths_reach_every_composition_branch(ctx, case_factory, response_factory, data):
     adjusted = _adjust_after_short_data_name(
-        ctx, case_factory, response_factory, data, {"A": _named("a"), "B": _named("b")}
+        ctx, case_factory, response_factory, data, {"A": _object_of_kind("a"), "B": _object_of_kind("b")}
     )
     validator = make_validator(adjusted, jsonschema_rs.Draft4Validator)
     kinds = ["a"] if "allOf" in data else ["a", "b"]
@@ -3101,7 +3101,7 @@ def test_framework_field_paths_reach_every_composition_branch(ctx, case_factory,
 
 
 def test_framework_field_paths_through_self_referencing_composition(ctx, case_factory, response_factory):
-    node = {"anyOf": [_named("a"), {"$ref": "#/components/schemas/Node"}, _named("b")]}
+    node = {"anyOf": [_object_of_kind("a"), {"$ref": "#/components/schemas/Node"}, _object_of_kind("b")]}
     adjusted = _adjust_after_short_data_name(
         ctx, case_factory, response_factory, {"$ref": "#/components/schemas/Node"}, {"Node": node}
     )

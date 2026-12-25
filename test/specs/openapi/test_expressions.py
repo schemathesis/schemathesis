@@ -158,7 +158,7 @@ def test_regex_does_not_extract_from_array_or_object_request_parameter(operation
         ),
     ],
 )
-def test_dynamic_body(output, expr, expected):
+def test_expressions_nested_in_body_are_evaluated(output, expr, expected):
     assert expressions.evaluate(expr, output, evaluate_nested=True) == expected
 
 

@@ -173,16 +173,16 @@ SCHEMA_KEYWORDS = ("additionalProperties", "items", "not", "propertyNames", "con
 SCHEMA_MAP_KEYWORDS = ("properties", "patternProperties", "$defs", "definitions", "dependentSchemas")
 SCHEMA_LIST_KEYWORDS = ("allOf", "anyOf", "oneOf", "prefixItems")
 # How far past its required keys a drawn object may run, and how big arrays and free strings get.
-KEY_SLACK = 3
+EXTRA_KEYS = 3
 MAX_ITEMS = 2
 MAX_LENGTH = 12
 # The document also has `paths`, `webhooks` and its definition container.
-ROOT_KEY_SLACK = 8
+EXTRA_ROOT_KEYS = 8
 MAX_PATH_ITEMS = 2
 MAX_WEBHOOKS = 1
 
 
-def _bounded(node: JsonSchema, *, root: bool = False) -> JsonSchema:
+def _capped_schema(node: JsonSchema, *, root: bool = False) -> JsonSchema:
     """The meta-schema with every object, array and free string capped."""
     # One filter rejection anywhere kills the whole example, so smaller documents mean more of them.
     if not isinstance(node, dict):
@@ -190,17 +190,17 @@ def _bounded(node: JsonSchema, *, root: bool = False) -> JsonSchema:
     result = dict(node)
     for keyword in SCHEMA_KEYWORDS:
         if isinstance(result.get(keyword), dict):
-            result[keyword] = _bounded(result[keyword])
+            result[keyword] = _capped_schema(result[keyword])
     for keyword in SCHEMA_MAP_KEYWORDS:
         if isinstance(result.get(keyword), dict):
-            result[keyword] = {name: _bounded(entry) for name, entry in result[keyword].items()}
+            result[keyword] = {name: _capped_schema(entry) for name, entry in result[keyword].items()}
     for keyword in SCHEMA_LIST_KEYWORDS:
         if isinstance(result.get(keyword), list):
-            result[keyword] = [_bounded(entry, root=root) for entry in result[keyword]]
+            result[keyword] = [_capped_schema(entry, root=root) for entry in result[keyword]]
     types = result.get("type")
     types = {types} if isinstance(types, str) else set(types or ())
     if ("object" in types or {"properties", "patternProperties"} & result.keys()) and not root:
-        result.setdefault("maxProperties", len(result.get("required", ())) + KEY_SLACK)
+        result.setdefault("maxProperties", len(result.get("required", ())) + EXTRA_KEYS)
     if "array" in types or "items" in result:
         result.setdefault("maxItems", MAX_ITEMS)
     if types == {"string"} and not {"pattern", "format", "enum", "const"} & result.keys():
@@ -210,7 +210,7 @@ def _bounded(node: JsonSchema, *, root: bool = False) -> JsonSchema:
 
 @lru_cache
 def _metaschema(spec: Spec) -> JsonSchemaObject:
-    bounded = _bounded(spec.schema)
+    bounded = _capped_schema(spec.schema)
     assert isinstance(bounded, dict)
     return bounded
 
@@ -220,7 +220,7 @@ def _formats() -> dict[str, SearchStrategy]:
     return {**get_default_format_strategies(), "regex": REGEX_FORMAT}
 
 
-def _built(spec: Spec, schema: JsonSchema) -> SearchStrategy[JsonValue]:
+def _schema_strategy(spec: Spec, schema: JsonSchema) -> SearchStrategy[JsonValue]:
     return build(schema, draft=spec.draft, formats=_formats())
 
 
@@ -241,7 +241,7 @@ def _definition(spec: Spec, name: str, location: str | None = None) -> SearchStr
         "allOf": [{"$ref": f"#/{spec.container}/{name}"}, pinned],
         spec.container: _metaschema(spec)[spec.container],
     }
-    return _built(spec, body).map(_as_object)
+    return _schema_strategy(spec, body).map(_as_object)
 
 
 @lru_cache
@@ -250,9 +250,9 @@ def _skeleton(spec: Spec) -> SearchStrategy[dict[str, Any]]:
     pinned = {"paths": EMPTY, "webhooks": EMPTY, spec.container: EMPTY, "components": EMPTY}
     overlay = {
         "properties": {key: value for key, value in pinned.items() if key in spec.schema["properties"]},
-        "maxProperties": len(spec.schema.get("required", ())) + ROOT_KEY_SLACK,
+        "maxProperties": len(spec.schema.get("required", ())) + EXTRA_ROOT_KEYS,
     }
-    return _built(spec, {"allOf": [_bounded(spec.schema, root=True), overlay]}).map(_as_object)
+    return _schema_strategy(spec, {"allOf": [_capped_schema(spec.schema, root=True), overlay]}).map(_as_object)
 
 
 @lru_cache
@@ -290,7 +290,7 @@ def _operation(
 ) -> dict[str, Any]:
     # The meta-schema leaves all three optional, so they are almost never drawn together.
     result = dict(operation)
-    named = [_named(parameter, f"p{index}") for index, parameter in enumerate(parameters)]
+    named = [_parameter_with_name(parameter, f"p{index}") for index, parameter in enumerate(parameters)]
     if spec.body_as_parameter:
         # Swagger 2.0 writes a body as a parameter, and `formData` takes the same slot.
         if not any(parameter.get("in") == "formData" for parameter in named):
@@ -302,7 +302,7 @@ def _operation(
     return result
 
 
-def _named(parameter: dict[str, Any], name: str) -> dict[str, Any]:
+def _parameter_with_name(parameter: dict[str, Any], name: str) -> dict[str, Any]:
     # A drawn name is arbitrary text, which no path template can hold and no header may be empty.
     result = {**parameter, "name": name}
     if result.get("in") == "path":
@@ -319,7 +319,7 @@ def _assemble(
     result.update(spec.seed_document())
     for key in spec.media_type_keys:
         result[key] = list(media_types)
-    return _rewritten(result, media_types, spec)
+    return _document_with_resolved_references(result, media_types, spec)
 
 
 def _items(entries: list[Entry]) -> dict[str, dict[str, Any]]:
@@ -332,7 +332,7 @@ def _items(entries: list[Entry]) -> dict[str, dict[str, Any]]:
             item = {
                 **item,
                 "parameters": [
-                    parameter if "$ref" in parameter else _named(parameter, f"i{position}")
+                    parameter if "$ref" in parameter else _parameter_with_name(parameter, f"i{position}")
                     for position, parameter in enumerate(shared)
                     if isinstance(parameter, dict)
                 ],
@@ -367,7 +367,7 @@ NAMED_MAPS = frozenset(
 )
 
 
-def _rewritten(document: dict[str, Any], media_types: list[str], spec: Spec) -> dict[str, Any]:
+def _document_with_resolved_references(document: dict[str, Any], media_types: list[str], spec: Spec) -> dict[str, Any]:
     """Every reference resolves, and every body is written in a media type that can be encoded."""
     pointer = spec.seed_pointer
 

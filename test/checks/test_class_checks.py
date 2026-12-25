@@ -41,7 +41,7 @@ def _register(name, methods):
     ],
     ids=["both", "response-only", "run-only"],
 )
-def test_classification(methods, as_response, as_run):
+def test_check_methods_decide_when_the_check_runs(methods, as_response, as_run):
     _register("Check", methods)
     run_checks = RunChecks.from_registry(_EMPTY_CONFIG)
     assert [name for name, *_ in run_checks.for_responses()] == (["Check"] if as_response else [])

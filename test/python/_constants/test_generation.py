@@ -58,7 +58,7 @@ def _app_constants(source, *, name="provider"):
     return extract_all(registry=registry)
 
 
-def _collected(source, type_):
+def _collected_values(source, type_):
     return [entry.value for entry in _app_constants(source).entries_for(type_)]
 
 
@@ -82,7 +82,7 @@ def _has_code_draw(case):
 
 def test_constant_from_wsgi_app_unlocks_bug():
     # The unlock code exists only in the app source, so only collecting constants can reach it.
-    assert buggy_app.UNLOCK_CODE in _collected(buggy_app.app, "string")
+    assert buggy_app.UNLOCK_CODE in _collected_values(buggy_app.app, "string")
     operation = schemathesis.openapi.from_dict(buggy_app.SCHEMA)["/unlock"]["POST"]
     case = _find_case(
         operation,
@@ -93,7 +93,7 @@ def test_constant_from_wsgi_app_unlocks_bug():
 
 
 def test_constant_from_fastapi_app_unlocks_bug():
-    assert buggy_asgi_app.UNLOCK_CODE in _collected(buggy_asgi_app.app, "string")
+    assert buggy_asgi_app.UNLOCK_CODE in _collected_values(buggy_asgi_app.app, "string")
     operation = schemathesis.openapi.from_asgi("/openapi.json", app=buggy_asgi_app.app)["/unlock"]["POST"]
     case = _find_case(
         operation,
@@ -496,7 +496,7 @@ def _graphql_operations():
 
 
 def test_constant_applied_to_graphql_argument():
-    assert graphql_app.SECRET_CODE in _collected(graphql_app, "string")
+    assert graphql_app.SECRET_CODE in _collected_values(graphql_app, "string")
     operation = _graphql_operations()["Query.lookup"]
     case = _find_case(
         operation,
@@ -1459,12 +1459,12 @@ def test_constant_substituted_into_nested_body_property(ctx, outer):
     )
     find_first(
         operation.as_strategy(feedback=FeedbackSources(constants_value_source=_source("string", "TOKEN_XYZ"))),
-        lambda case: isinstance(case.body, dict) and _leaf(case.body) == "TOKEN_XYZ",
+        lambda case: isinstance(case.body, dict) and _nested_name(case.body) == "TOKEN_XYZ",
         max_examples=_MAX_EXAMPLES,
     )
 
 
-def _leaf(body):
+def _nested_name(body):
     outer = body.get("outer")
     return outer.get("name") if isinstance(outer, dict) else None
 

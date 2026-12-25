@@ -561,7 +561,7 @@ def test_rpc_request_without_a_namespace():
 TEXT = " a\t\r\n<&>\"'\u8ba1 "
 
 
-def test_characters_xml_cannot_carry_are_removed():
+def test_characters_not_allowed_in_xml_are_removed():
     operation = load_operation('<xs:element name="Request" type="xs:string"/>')
     assert sent_payload(operation.Case(body="a\x00\x0bb")).text == "ab"
 

@@ -8,7 +8,7 @@ from schemathesis.core.parameters import ParameterLocation
 from test.core.error_feedback.helpers import record_400
 
 
-def _nested(value: object, depth: int, *, as_list: bool = False) -> object:
+def _nested_value(value: object, depth: int, *, as_list: bool = False) -> object:
     for _ in range(depth):
         value = [value] if as_list else {"next": value}
     return value
@@ -35,8 +35,8 @@ def test_blocklisted_values_skip(case_factory, value):
         # `str(False)` is "False" but the wire form is "false", so the comparison goes through `json.dumps`.
         ({"body": {"flag": False, "name": "ALPHA-BRAVO-2026"}}, "False"),
         ({"body": {"name": "alice", "score": 42}}, "2024-01-15"),
-        ({"body": _nested("DEEPLY-NESTED-VALUE", 33)}, "DEEPLY-NESTED-VALUE"),
-        ({"body": _nested("DEEPLY-NESTED-VALUE", 33, as_list=True)}, "DEEPLY-NESTED-VALUE"),
+        ({"body": _nested_value("DEEPLY-NESTED-VALUE", 33)}, "DEEPLY-NESTED-VALUE"),
+        ({"body": _nested_value("DEEPLY-NESTED-VALUE", 33, as_list=True)}, "DEEPLY-NESTED-VALUE"),
         ({"body": {"file": b"binary-payload-bytes", "name": "alice"}}, "DOES-NOT-MATCH"),
         # Schemas name properties with strings, so a numeric key set by a hook leads to none of them.
         ({"body": {2026: "NUMERIC-KEY-VALUE"}}, "NUMERIC-KEY-VALUE"),
@@ -84,14 +84,14 @@ def test_no_attribution(case_factory, case_kwargs, rejected_value):
         ({"path_parameters": {"id": "PATH-VALUE-2026"}}, "PATH-VALUE-2026", (ParameterLocation.PATH, ("id",))),
         ({"body": {"code": "ABCD"}}, "ABCD", (ParameterLocation.BODY, ("code",))),
         ({"body": {"count": 20260115}}, "20260115", (ParameterLocation.BODY, ("count",))),
-        ({"body": _nested("BOUNDARY-VALUE", 32)}, "BOUNDARY-VALUE", (ParameterLocation.BODY, ("next",) * 32)),
+        ({"body": _nested_value("BOUNDARY-VALUE", 32)}, "BOUNDARY-VALUE", (ParameterLocation.BODY, ("next",) * 32)),
         (
-            {"body": _nested("BOUNDARY-VALUE", 32, as_list=True)},
+            {"body": _nested_value("BOUNDARY-VALUE", 32, as_list=True)},
             "BOUNDARY-VALUE",
             (ParameterLocation.BODY, (0,) * 32),
         ),
         (
-            {"body": {"name": "SHALLOW-VALUE", "deep": _nested("x", 40)}},
+            {"body": {"name": "SHALLOW-VALUE", "deep": _nested_value("x", 40)}},
             "SHALLOW-VALUE",
             (ParameterLocation.BODY, ("name",)),
         ),

@@ -302,14 +302,14 @@ def test_flask_rest_parser_rs_enum_with_single_value(ctx, case_factory):
 
 
 def test_flask_rest_parser_get_routes_to_query_location(ctx, case_factory):
-    obs = parse_observations(
+    observations = parse_observations(
         FlaskRestParser(),
         _restx({"page": "'a' is not of type 'integer'"}),
         ctx,
         case_factory,
         method="get",
     )
-    assert obs and obs[0].location == ParameterLocation.QUERY
+    assert observations and observations[0].location == ParameterLocation.QUERY
 
 
 def test_flask_rest_parser_multi_field(ctx, case_factory):

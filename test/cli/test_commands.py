@@ -856,7 +856,7 @@ def test_default_request_timeout(ctx, cli):
     assert "Read timed out after 10 seconds" in result.stdout, result.stdout
 
 
-def test_stateful_timeout_absorbed_by_health_monitor(ctx, cli, snapshot_cli):
+def test_stateful_timeout_skips_the_step(ctx, cli, snapshot_cli):
     app = ctx.openapi.make_flask_app(linked_users())
     release = threading.Event()
     calls = count()
@@ -1112,7 +1112,7 @@ def test_read_content_timeout(cli, raw_http_server, snapshot_cli):
 
 
 @pytest.mark.parametrize("workers", [1, 2])
-def test_unsatisfiable(ctx, cli, workers, snapshot_cli):
+def test_unsatisfiable_parameters(ctx, cli, workers, snapshot_cli):
     # Contradictory parameter definitions get a clearer error than Hypothesis's own.
     api = ctx.openapi.apps.unsatisfiable()
     assert cli.run(api.schema_url, "--mode=positive", f"--workers={workers}") == snapshot_cli
@@ -1609,10 +1609,10 @@ def test_hooks_valid(ctx, cli, digits_format):
         hooks=digits_format,
     )
     assert result.exit_code == ExitCode.OK, result.stdout
-    test_cases = [req for req in api.requests if req.path == "/api/custom_format" and "id" in req.query]
+    test_cases = [request for request in api.requests if request.path == "/api/custom_format" and "id" in request.query]
     assert test_cases
     # The custom string format produces digits.
-    assert all(req.query["id"].isdigit() for req in test_cases)
+    assert all(request.query["id"].isdigit() for request in test_cases)
 
 
 @pytest.fixture
@@ -2623,7 +2623,7 @@ def test_urlencoded_example_with_dangling_exclusive_bound(ctx, cli, snapshot_cli
 
 
 @pytest.mark.parametrize("workers", [1, 2])
-def test_targeted(ctx, cli, workers):
+def test_maximize_response_time(ctx, cli, workers):
     api = ctx.openapi.apps.success()
     observations = []
     with with_observability_callback(lambda observation, _: observations.append(observation), all_threads=True):

@@ -747,9 +747,9 @@ def _patterns_with_properties(draw: st.DrawFn) -> str:
             parts.append(draw(st.text(alphabet=string.ascii_lowercase, min_size=1, max_size=3)))
         elif choice == "in_class":
             extras = draw(_INSIDE_CLASS_EXTRAS)
-            prop = draw(_PROPERTY_FRAGMENTS)
+            property_fragment = draw(_PROPERTY_FRAGMENTS)
             negate = "^" if draw(st.booleans()) else ""
-            parts.append(f"[{negate}{extras}{prop}]")
+            parts.append(f"[{negate}{extras}{property_fragment}]")
         else:
             parts.append(draw(_PROPERTY_FRAGMENTS))
         parts.append(draw(st.sampled_from(["", "+", "*", "?"])))

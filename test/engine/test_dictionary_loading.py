@@ -46,10 +46,10 @@ def _load(api, source, **dictionaries):
 
 # The schema has no examples, so only setup sends requests.
 def _run_setup(schema):
-    return _setup(EventStream(schema, phases=[PhaseName.EXAMPLES]).execute())
+    return _setup_phase_finished(EventStream(schema, phases=[PhaseName.EXAMPLES]).execute())
 
 
-def _setup(stream):
+def _setup_phase_finished(stream):
     return stream.find(events.PhaseFinished, phase=lambda phase: phase.name is PhaseName.SETUP)
 
 
@@ -80,7 +80,7 @@ def test_source_operation_outside_filters_still_loads(ctx):
     api = ctx.openapi.serve(nested.parents_with_children())
     schema = _load(api, PARENTS).include(path_regex="children$")
     stream = EventStream(schema, phases=[PhaseName.FUZZING], max_examples=1).execute()
-    assert _setup(stream).payload.dictionaries == [
+    assert _setup_phase_finished(stream).payload.dictionaries == [
         DictionaryLoad(dictionary="parents", operation="GET /api/parents", requests=1, entries=3)
     ]
 
@@ -139,7 +139,7 @@ def test_failed_load_is_reported(ctx, source, error, sent):
     api = ctx.openapi.serve(nested.parents_with_children())
     schema = _load(api, source)
     stream = EventStream(schema, phases=[PhaseName.FUZZING], max_examples=1).execute()
-    finished = _setup(stream)
+    finished = _setup_phase_finished(stream)
     [load] = finished.payload.dictionaries
     reported = stream.find(events.NonFatalError, label="Dictionary `parents`")
     assert (
@@ -171,7 +171,7 @@ def test_source_operation_that_does_not_load_is_reported(ctx, path_item, referen
     schema = schemathesis.openapi.from_dict(spec, config=_config(PARENTS, children=children))
     schema.config.update(base_url=api.base_url)
     stream = EventStream(schema, phases=[PhaseName.EXAMPLES]).execute()
-    finished = _setup(stream)
+    finished = _setup_phase_finished(stream)
     failed, loaded = finished.payload.dictionaries
     assert (finished.status, failed.dictionary, failed.operation, failed.requests, failed.entries) == (
         Status.ERROR,
@@ -204,7 +204,7 @@ def test_source_operation_under_non_object_path_item_is_reported(ctx, path_item)
     schema = schemathesis.openapi.from_dict(spec, config=_config(PARENTS))
     schema.config.update(base_url=api.base_url)
     stream = EventStream(schema, phases=[PhaseName.EXAMPLES]).execute()
-    assert _setup(stream).payload.dictionaries == [
+    assert _setup_phase_finished(stream).payload.dictionaries == [
         DictionaryLoad(
             dictionary="parents",
             operation="GET /api/parents",
@@ -220,7 +220,7 @@ def test_dropped_connection_is_reported(app_runner):
     schema = schemathesis.openapi.from_dict(nested.parents_with_children().spec, config=_config(PARENTS))
     schema.config.update(base_url=f"http://127.0.0.1:{app_runner.run_resetting_server()}")
     stream = EventStream(schema, phases=[PhaseName.FUZZING], max_examples=1).execute()
-    [load] = _setup(stream).payload.dictionaries
+    [load] = _setup_phase_finished(stream).payload.dictionaries
     assert (load.error.startswith("`GET /api/parents` request failed: "), load.requests) == (True, 1)
 
 
@@ -240,7 +240,7 @@ def test_non_json_response_is_reported(ctx, status, error):
     schema = schemathesis.openapi.from_dict(api.spec, config=_config(PARENTS))
     schema.config.update(base_url=ctx.openapi.serve(api).base_url)
     stream = EventStream(schema, phases=[PhaseName.FUZZING], max_examples=1).execute()
-    [load] = _setup(stream).payload.dictionaries
+    [load] = _setup_phase_finished(stream).payload.dictionaries
     assert (load.error, load.requests) == (error, 1)
 
 

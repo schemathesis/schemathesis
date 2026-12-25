@@ -198,7 +198,7 @@ def test_config_base_url_short_circuits(ctx):
     assert schema["/admin"]["GET"].base_url == "https://override.example.com/api"
 
 
-def _per_op_schema_dict(ctx):
+def _schema_with_operation_server(ctx):
     return ctx.openapi.build_schema(
         {
             "/admin": {
@@ -211,20 +211,20 @@ def _per_op_schema_dict(ctx):
     )
 
 
-def test_get_all_operations_returns_per_op_base_url(ctx):
-    schema = ctx.openapi.from_full_schema(_per_op_schema_dict(ctx))
+def test_get_all_operations_returns_operation_base_url(ctx):
+    schema = ctx.openapi.from_full_schema(_schema_with_operation_server(ctx))
     operations = [result.ok() for result in schema.get_all_operations() if isinstance(result, Ok)]
-    assert [op.base_url for op in operations] == ["https://op.example.com/o"]
+    assert [operation.base_url for operation in operations] == ["https://op.example.com/o"]
 
 
-def test_find_operation_by_id_returns_per_op_base_url(ctx):
-    schema = ctx.openapi.from_full_schema(_per_op_schema_dict(ctx))
+def test_find_operation_by_id_returns_operation_base_url(ctx):
+    schema = ctx.openapi.from_full_schema(_schema_with_operation_server(ctx))
     assert schema.find_operation_by_id("adminGet").base_url == "https://op.example.com/o"
 
 
-def test_find_operation_by_reference_returns_per_op_base_url(ctx):
+def test_find_operation_by_reference_returns_operation_base_url(ctx):
     # No prior iteration, so the lookup tables are still empty.
-    schema = ctx.openapi.from_full_schema(_per_op_schema_dict(ctx))
+    schema = ctx.openapi.from_full_schema(_schema_with_operation_server(ctx))
     operation = schema.find_operation_by_reference("#/paths/~1admin/get")
     assert operation.base_url == "https://op.example.com/o"
 

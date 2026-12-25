@@ -39,9 +39,9 @@ SPRING_MESSAGES = (
 )
 
 
-def drf_obs(
+def drf_observation(
     *,
-    op: str,
+    operation: str,
     location: ParameterLocation,
     path: tuple[str | int, ...],
     kind: ObservationKind,
@@ -49,7 +49,7 @@ def drf_obs(
     payload: ObservationPayload = None,
 ) -> Observation:
     return Observation(
-        operation_label=op,
+        operation_label=operation,
         location=location,
         parameter_path=path,
         kind=kind,

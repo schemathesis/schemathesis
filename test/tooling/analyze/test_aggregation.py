@@ -366,7 +366,7 @@ def test_analyze_stateful_404_with_matching_method_not_route_rejected(tmp_path):
     assert run.stateful.buckets.total == 1
 
 
-def test_analyze_stateful_scenario_dual_bumps_per_op_and_phase_aggregate(tmp_path):
+def test_analyze_stateful_scenario_counts_in_operation_and_phase_aggregates(tmp_path):
     # Stateful cases with a real method and path count in both `run.operations[<op>]` and the `run.stateful` aggregate.
     payload = scenario(
         "Stateful tests",

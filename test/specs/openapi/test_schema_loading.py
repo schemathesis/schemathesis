@@ -101,7 +101,7 @@ def test_resolving_multiple_files(ctx):
 def test_resolving_relative_files():
     schema = schemathesis.openapi.from_path("test/data/relative_files/main.yaml")
     operations = list(schema.get_all_operations())
-    errors = [op.err() for op in operations if isinstance(op, Err)]
+    errors = [result.err() for result in operations if isinstance(result, Err)]
     assert not errors
 
 
@@ -140,11 +140,11 @@ def test_schema_parsing_error(ctx, simple_schema):
     schema = ctx.openapi.from_full_schema(simple_schema)
     operations = list(schema.get_all_operations())
     assert len(operations) == 2
-    errors = [op.err() for op in operations if isinstance(op, Err)]
+    errors = [result.err() for result in operations if isinstance(result, Err)]
     assert len(errors) == 1
     assert errors[0].path == "/users"
     assert errors[0].method == "get"
-    oks = [op.ok() for op in operations if isinstance(op, Ok)]
+    oks = [result.ok() for result in operations if isinstance(result, Ok)]
     assert len(oks) == 1
     assert oks[0].path == "/foo"
     assert oks[0].method == "post"
@@ -204,7 +204,7 @@ def test_operation_lookup_without_paths_on_openapi_3_1(ctx):
         schema["/users"]
 
 
-def test_openapi_3_2(ctx):
+def test_openapi_3_2_adapter_is_selected(ctx):
     schema = ctx.openapi.load_schema({}, version="3.2.0")
     assert schema.adapter is adapter.v3_2
     assert schema.specification.name == "Open API 3.2.0"
@@ -458,11 +458,11 @@ def test_schema_error_on_path(ctx, simple_schema):
     schema = ctx.openapi.from_full_schema(simple_schema)
     operations = list(schema.get_all_operations())
     assert len(operations) == 2
-    errors = [op for op in operations if isinstance(op, Err)]
+    errors = [result for result in operations if isinstance(result, Err)]
     assert len(errors) == 1
     assert errors[0].err().path == "null"
     assert errors[0].err().method is None
-    oks = [op for op in operations if isinstance(op, Ok)]
+    oks = [result for result in operations if isinstance(result, Ok)]
     assert len(oks) == 1
     assert oks[0].ok().path == "/foo"
     assert oks[0].ok().method == "post"

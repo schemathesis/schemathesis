@@ -32,8 +32,8 @@ def test_jackson_parser_extracts_type_mismatch_for_object_or_array_source(source
             f'(through reference chain: AirportRequest["cityName"])'
         ),
     }
-    obs = parse_observations(JacksonParser(), body, ctx, case_factory)
-    assert [(o.parameter_path, o.location, o.kind, o.payload) for o in obs] == [
+    observations = parse_observations(JacksonParser(), body, ctx, case_factory)
+    assert [(o.parameter_path, o.location, o.kind, o.payload) for o in observations] == [
         (
             ("cityName",),
             ParameterLocation.BODY,
@@ -43,7 +43,7 @@ def test_jackson_parser_extracts_type_mismatch_for_object_or_array_source(source
     ]
 
 
-_DATE_TIME_FORMAT_OBS = [
+_DATE_TIME_FORMAT_OBSERVATIONS = [
     (("departureTime",), ParameterLocation.BODY, ObservationKind.FORMAT, FormatPayload(name="date-time")),
 ]
 
@@ -60,7 +60,7 @@ def _shape_observation(shape):
             "tomorrow",
             " at index 0",
             {"departureTime": "tomorrow"},
-            _DATE_TIME_FORMAT_OBS,
+            _DATE_TIME_FORMAT_OBSERVATIONS,
             id="not-a-date",
         ),
         pytest.param(
@@ -119,8 +119,8 @@ def test_jackson_parser_extracts_date_parse_shape(rejected_value, reason, body, 
     response_body = {"message": f"JSON parse error: Text '{rejected_value}' could not be parsed{reason}"}
     operation = ctx.openapi.load_operation("POST /api/v1/flights/search")
     case = case_factory(operation=operation, body=body)
-    obs = JacksonParser().parse(operation=operation, body=response_body, case=case)
-    assert [(o.parameter_path, o.location, o.kind, o.payload) for o in obs] == expected
+    observations = JacksonParser().parse(operation=operation, body=response_body, case=case)
+    assert [(o.parameter_path, o.location, o.kind, o.payload) for o in observations] == expected
 
 
 @pytest.mark.parametrize(
@@ -183,10 +183,10 @@ def test_pipeline_falls_through_to_jackson_for_empty_field_errors_envelope(ctx, 
     }
     operation = ctx.openapi.load_operation("POST /api/users")
     case = case_factory()
-    spring_obs = SpringParser().parse(operation=operation, body=body, case=case)
-    jackson_obs = JacksonParser().parse(operation=operation, body=body, case=case)
-    assert spring_obs == ()
-    assert [(o.parameter_path, o.kind, o.payload) for o in jackson_obs] == [
+    spring_observations = SpringParser().parse(operation=operation, body=body, case=case)
+    jackson_observations = JacksonParser().parse(operation=operation, body=body, case=case)
+    assert spring_observations == ()
+    assert [(o.parameter_path, o.kind, o.payload) for o in jackson_observations] == [
         (("ccNumber",), ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="java.lang.String")),
     ]
 
@@ -305,29 +305,29 @@ _JACKSON_ENUM_BARE = (
 )
 def test_jackson_parser_extracts_observations(carrier_key, message, expected_path, expected_type, ctx, case_factory):
     body = {carrier_key: message}
-    obs = parse_observations(JacksonParser(), body, ctx, case_factory)
-    assert [(o.parameter_path, o.kind, o.payload) for o in obs] == [
+    observations = parse_observations(JacksonParser(), body, ctx, case_factory)
+    assert [(o.parameter_path, o.kind, o.payload) for o in observations] == [
         (expected_path, ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=expected_type)),
     ]
 
 
 def test_jackson_parser_emits_both_type_and_enum_for_enum_message(ctx, case_factory):
     body = {"msg": _JACKSON_ENUM_USERTYPE}
-    obs = parse_observations(JacksonParser(), body, ctx, case_factory)
-    assert [(o.kind, o.payload) for o in obs] == [
+    observations = parse_observations(JacksonParser(), body, ctx, case_factory)
+    assert [(o.kind, o.payload) for o in observations] == [
         (
             ObservationKind.TYPE_MISMATCH,
             TypeMismatchPayload(type_name="com.example.demo.auth.model.enums.UserType"),
         ),
         (ObservationKind.ENUM, EnumPayload(values=("USER", "ADMIN"))),
     ]
-    assert all(o.parameter_path == ("userType",) for o in obs)
+    assert all(o.parameter_path == ("userType",) for o in observations)
 
 
 def test_jackson_parser_emits_enum_only_when_type_clause_is_absent(ctx, case_factory):
     body = {"msg": _JACKSON_ENUM_BARE}
-    obs = parse_observations(JacksonParser(), body, ctx, case_factory)
-    assert [(o.parameter_path, o.kind, o.payload) for o in obs] == [
+    observations = parse_observations(JacksonParser(), body, ctx, case_factory)
+    assert [(o.parameter_path, o.kind, o.payload) for o in observations] == [
         (
             ("status",),
             ObservationKind.ENUM,
@@ -353,8 +353,8 @@ def test_jackson_parser_enum_value_list_variants(values_blob, expected, ctx, cas
         f"not one of the values accepted for Enum class: [{values_blob}] "
         f'through reference chain: Order["status"]'
     )
-    obs = parse_observations(JacksonParser(), {"msg": message}, ctx, case_factory)
-    enum_payloads = [o.payload for o in obs if o.kind is ObservationKind.ENUM]
+    observations = parse_observations(JacksonParser(), {"msg": message}, ctx, case_factory)
+    enum_payloads = [o.payload for o in observations if o.kind is ObservationKind.ENUM]
     assert enum_payloads == [EnumPayload(values=expected)]
 
 
@@ -436,14 +436,14 @@ def test_jackson_parser_parse_returns_empty_for_unparsable_bodies(body, ctx, cas
 def test_jackson_parser_walks_into_array_shape_envelopes(array_key, item_key, ctx, case_factory):
     # Custom `@ControllerAdvice` handlers may put Jackson errors and Bean-validation results in one `errors[]`.
     body = {array_key: [{item_key: _JACKSON_LOCAL_DATE}]}
-    obs = parse_observations(JacksonParser(), body, ctx, case_factory)
-    assert [o.payload for o in obs] == [TypeMismatchPayload(type_name="java.time.LocalDate")]
+    observations = parse_observations(JacksonParser(), body, ctx, case_factory)
+    assert [o.payload for o in observations] == [TypeMismatchPayload(type_name="java.time.LocalDate")]
 
 
 def test_jackson_parser_skips_non_dict_array_items(ctx, case_factory):
     body = {"errors": ["string-item", 123, None, {"message": _JACKSON_LOCAL_DATE}]}
-    obs = parse_observations(JacksonParser(), body, ctx, case_factory)
-    assert [o.payload for o in obs] == [TypeMismatchPayload(type_name="java.time.LocalDate")]
+    observations = parse_observations(JacksonParser(), body, ctx, case_factory)
+    assert [o.payload for o in observations] == [TypeMismatchPayload(type_name="java.time.LocalDate")]
 
 
 def test_jackson_parser_extracts_one_observation_per_message_key(ctx, case_factory):
@@ -452,8 +452,8 @@ def test_jackson_parser_extracts_one_observation_per_message_key(ctx, case_facto
         "msg": _JACKSON_LOCAL_DATE,
         "detail": _JACKSON_UUID,
     }
-    obs = parse_observations(JacksonParser(), body, ctx, case_factory)
-    assert [(o.parameter_path, o.payload) for o in obs] == [
+    observations = parse_observations(JacksonParser(), body, ctx, case_factory)
+    assert [(o.parameter_path, o.payload) for o in observations] == [
         (("hire_date",), TypeMismatchPayload(type_name="java.time.LocalDate")),
         (("id",), TypeMismatchPayload(type_name="java.util.UUID")),
     ]
@@ -469,8 +469,8 @@ _JACKSON_OVERFLOW_INT = (
 
 
 def test_jackson_numeric_overflow_int(ctx, case_factory):
-    obs = parse_observations(JacksonParser(), {"msg": _JACKSON_OVERFLOW_INT}, ctx, case_factory)
-    assert [(o.parameter_path, o.kind, o.payload) for o in obs] == [
+    observations = parse_observations(JacksonParser(), {"msg": _JACKSON_OVERFLOW_INT}, ctx, case_factory)
+    assert [(o.parameter_path, o.kind, o.payload) for o in observations] == [
         (
             ("availableBeds",),
             ObservationKind.NUMERIC_BOUND,
@@ -489,8 +489,8 @@ def test_jackson_numeric_overflow_long(ctx, case_factory):
         "JSON parse error: Numeric value (99999999999999999999) out of range of long "
         'through reference chain: Order["quantity"]'
     )
-    obs = parse_observations(JacksonParser(), {"msg": message}, ctx, case_factory)
-    assert [(o.parameter_path, o.kind, o.payload) for o in obs] == [
+    observations = parse_observations(JacksonParser(), {"msg": message}, ctx, case_factory)
+    assert [(o.parameter_path, o.kind, o.payload) for o in observations] == [
         (
             ("quantity",),
             ObservationKind.NUMERIC_BOUND,

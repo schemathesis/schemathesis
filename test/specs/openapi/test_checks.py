@@ -9398,12 +9398,12 @@ def test_use_after_free_no_false_positive_on_idempotent_delete(ctx, response_fac
             },
         }
     )
-    post_op = schema["/users"]["POST"]
-    delete_op = schema["/users/{userId}"]["DELETE"]
+    post_operation = schema["/users"]["POST"]
+    delete_operation = schema["/users/{userId}"]["DELETE"]
 
-    parent = post_op.Case(method="POST", body={}, media_type="application/json")
-    first_delete = delete_op.Case(method="DELETE", path_parameters={"userId": 1})
-    second_delete = delete_op.Case(method="DELETE", path_parameters={"userId": 1})
+    parent = post_operation.Case(method="POST", body={}, media_type="application/json")
+    first_delete = delete_operation.Case(method="DELETE", path_parameters={"userId": 1})
+    second_delete = delete_operation.Case(method="DELETE", path_parameters={"userId": 1})
 
     check_ctx, second_response = _record_steps(
         response_factory, (parent, None, 201), (first_delete, parent, 204), (second_delete, parent, 200)
@@ -9433,13 +9433,13 @@ def test_use_after_free_failure_references_prior_delete(ctx, response_factory):
             },
         }
     )
-    post_op = schema["/users"]["POST"]
-    get_op = schema["/users/{userId}"]["GET"]
-    delete_op = schema["/users/{userId}"]["DELETE"]
+    post_operation = schema["/users"]["POST"]
+    get_operation = schema["/users/{userId}"]["GET"]
+    delete_operation = schema["/users/{userId}"]["DELETE"]
 
-    parent = post_op.Case(method="POST", body={}, media_type="application/json")
-    sibling_delete = delete_op.Case(method="DELETE", path_parameters={"userId": 1})
-    current_get = get_op.Case(method="GET", path_parameters={"userId": 1})
+    parent = post_operation.Case(method="POST", body={}, media_type="application/json")
+    sibling_delete = delete_operation.Case(method="DELETE", path_parameters={"userId": 1})
+    current_get = get_operation.Case(method="GET", path_parameters={"userId": 1})
 
     check_ctx, get_response = _record_steps(
         response_factory, (parent, None, 201), (sibling_delete, parent, 204), (current_get, parent, 200)
@@ -9465,13 +9465,13 @@ def test_use_after_free_no_false_positive_on_collection_delete(ctx, response_fac
             },
         }
     )
-    post_op = schema["/locations"]["POST"]
-    get_op = schema["/locations"]["GET"]
-    delete_op = schema["/locations"]["DELETE"]
+    post_operation = schema["/locations"]["POST"]
+    get_operation = schema["/locations"]["GET"]
+    delete_operation = schema["/locations"]["DELETE"]
 
-    parent = post_op.Case(method="POST", body={}, media_type="application/json")
-    collection_delete = delete_op.Case(method="DELETE")
-    current_get = get_op.Case(method="GET")
+    parent = post_operation.Case(method="POST", body={}, media_type="application/json")
+    collection_delete = delete_operation.Case(method="DELETE")
+    current_get = get_operation.Case(method="GET")
 
     check_ctx, get_response = _record_steps(
         response_factory, (parent, None, 201), (collection_delete, parent, 204), (current_get, parent, 200)

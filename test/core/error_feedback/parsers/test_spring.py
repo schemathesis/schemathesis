@@ -73,10 +73,10 @@ SPRING_FIELDERRORS_SHALL_NOT_BE_EMPTY = (
     ],
 )
 def test_spring_parser_extracts_observations(body, expected_paths, ctx, case_factory):
-    obs = parse_observations(SpringParser(), json.loads(body), ctx, case_factory)
-    assert [o.parameter_path for o in obs] == expected_paths
-    assert all(o.kind is ObservationKind.MUST_NOT_BE_BLANK for o in obs)
-    assert all(o.location is ParameterLocation.BODY for o in obs)
+    observations = parse_observations(SpringParser(), json.loads(body), ctx, case_factory)
+    assert [o.parameter_path for o in observations] == expected_paths
+    assert all(o.kind is ObservationKind.MUST_NOT_BE_BLANK for o in observations)
+    assert all(o.location is ParameterLocation.BODY for o in observations)
 
 
 @pytest.mark.parametrize(
@@ -184,8 +184,8 @@ def test_spring_parser_can_parse_rejects_non_spring_bodies(body):
 )
 def test_spring_parser_recognizes_non_blank_message_variants(message, ctx, case_factory):
     body = {"subErrors": [{"field": "x", "message": message}]}
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    assert [(o.parameter_path, o.kind) for o in obs] == [(("x",), ObservationKind.MUST_NOT_BE_BLANK)]
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    assert [(o.parameter_path, o.kind) for o in observations] == [(("x",), ObservationKind.MUST_NOT_BE_BLANK)]
 
 
 @pytest.mark.parametrize(
@@ -215,8 +215,8 @@ def test_spring_parser_skips_unrecognized_messages(message, ctx, case_factory):
 )
 def test_spring_parser_recognizes_size_bound_message_variants(message, expected_min, expected_max, ctx, case_factory):
     body = {"subErrors": [{"field": "username", "message": message}]}
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    assert [(o.parameter_path, o.kind, o.payload) for o in obs] == [
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    assert [(o.parameter_path, o.kind, o.payload) for o in observations] == [
         (("username",), ObservationKind.SIZE_BOUND, SizeBoundPayload(min=expected_min, max=expected_max)),
     ]
 
@@ -232,8 +232,8 @@ def test_spring_parser_recognizes_hibernate_range_message(ctx, case_factory):
             }
         ]
     }
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    assert [(o.parameter_path, o.kind, o.payload) for o in obs] == [
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    assert [(o.parameter_path, o.kind, o.payload) for o in observations] == [
         (
             ("month",),
             ObservationKind.NUMERIC_BOUND,
@@ -278,8 +278,8 @@ def test_spring_parser_recognizes_hibernate_range_message(ctx, case_factory):
 )
 def test_spring_parser_recognizes_format_message_variants(message, expected_name, ctx, case_factory):
     body = {"subErrors": [{"field": "contact", "message": message}]}
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    assert [(o.parameter_path, o.kind, o.payload) for o in obs] == [
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    assert [(o.parameter_path, o.kind, o.payload) for o in observations] == [
         (("contact",), ObservationKind.FORMAT, FormatPayload(name=expected_name)),
     ]
 
@@ -287,8 +287,8 @@ def test_spring_parser_recognizes_format_message_variants(message, expected_name
 def test_spring_parser_uuid_takes_precedence_over_uri_when_both_match(ctx, case_factory):
     # A message matching both the URI and UUID patterns classifies as the more specific UUID.
     body = {"subErrors": [{"field": "x", "message": "must be a valid UUID"}]}
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    assert obs[0].payload == FormatPayload(name="uuid")
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    assert observations[0].payload == FormatPayload(name="uuid")
 
 
 SPRING_UNHANDLED_VALIDATION_TEXT = (
@@ -315,8 +315,8 @@ SPRING_UNHANDLED_VALIDATION_TEXT = (
 def test_spring_parser_reads_constraint_message_after_argument_messages(body, ctx, case_factory):
     parser = SpringParser()
     assert parser.can_parse(body=body) is True
-    obs = parse_observations(parser, body, ctx, case_factory)
-    assert [(o.parameter_path, o.kind, o.payload) for o in obs] == [
+    observations = parse_observations(parser, body, ctx, case_factory)
+    assert [(o.parameter_path, o.kind, o.payload) for o in observations] == [
         (("username",), ObservationKind.MUST_NOT_BE_BLANK, None),
         (("email",), ObservationKind.FORMAT, FormatPayload(name="email")),
     ]
@@ -371,8 +371,8 @@ def test_spring_parser_recognizes_numeric_bound_message_variants(
     message, expected_bound, expected_direction, expected_exclusive, ctx, case_factory
 ):
     body = {"subErrors": [{"field": "score", "message": message}]}
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    assert [(o.parameter_path, o.kind, o.payload) for o in obs] == [
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    assert [(o.parameter_path, o.kind, o.payload) for o in observations] == [
         (
             ("score",),
             ObservationKind.NUMERIC_BOUND,
@@ -464,10 +464,10 @@ def test_spring_parser_ignores_non_string_field_names(ctx, case_factory, body):
     ],
 )
 def test_spring_parser_extracts_unrecognized_field(body, expected, ctx, case_factory):
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    actual = [(o.parameter_path, o.location) for o in obs if o.kind == ObservationKind.UNEXPECTED_PROPERTY]
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    actual = [(o.parameter_path, o.location) for o in observations if o.kind == ObservationKind.UNEXPECTED_PROPERTY]
     assert actual == expected
-    for observation in obs:
+    for observation in observations:
         if observation.kind == ObservationKind.UNEXPECTED_PROPERTY:
             assert observation.payload is None
 
@@ -493,8 +493,10 @@ def test_spring_parser_extracts_unrecognized_field(body, expected, ctx, case_fac
     ],
 )
 def test_spring_parser_extracts_unexpected_query_parameter(body, expected_name, ctx, case_factory):
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    actual = [(o.parameter_path, o.location, o.kind) for o in obs if o.kind == ObservationKind.UNEXPECTED_PROPERTY]
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    actual = [
+        (o.parameter_path, o.location, o.kind) for o in observations if o.kind == ObservationKind.UNEXPECTED_PROPERTY
+    ]
     assert actual == [((expected_name,), ParameterLocation.QUERY, ObservationKind.UNEXPECTED_PROPERTY)]
 
 
@@ -522,13 +524,15 @@ def test_spring_parser_extracts_unexpected_query_parameter(body, expected_name, 
     ],
 )
 def test_spring_parser_extracts_missing_request_body(body, ctx, case_factory):
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    blank_body_obs = [
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    blank_body_observations = [
         (o.operation_label, o.parameter_path, o.location, o.kind)
-        for o in obs
+        for o in observations
         if o.kind == ObservationKind.MUST_NOT_BE_BLANK and o.location == ParameterLocation.BODY
     ]
-    assert blank_body_obs == [("POST /api/users", (), ParameterLocation.BODY, ObservationKind.MUST_NOT_BE_BLANK)]
+    assert blank_body_observations == [
+        ("POST /api/users", (), ParameterLocation.BODY, ObservationKind.MUST_NOT_BE_BLANK)
+    ]
 
 
 @pytest.mark.parametrize(
@@ -545,8 +549,8 @@ def test_spring_parser_extracts_pagination_type_hint(type_name, expected_bound, 
         "messages": [f"Parameter 'page' must be '{type_name}'", "name - must not be blank"],
         "timestamp": "2026-05-02T21:47:10.769780Z",
     }
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    assert [(o.operation_label, o.parameter_path, o.location, o.kind, o.payload) for o in obs] == [
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    assert [(o.operation_label, o.parameter_path, o.location, o.kind, o.payload) for o in observations] == [
         (
             "POST /api/users",
             ("page",),
@@ -564,8 +568,8 @@ def test_spring_parser_emits_path_location_when_field_is_a_path_parameter(ctx, c
         "subErrors": [{"field": "id", "message": "must be a valid UUID", "value": "0", "type": "String"}],
     }
     operation = ctx.openapi.load_operation("GET /airports/{id}")
-    obs = SpringParser().parse(operation=operation, body=body, case=case_factory())
-    assert [(o.parameter_path, o.location, o.kind, o.payload) for o in obs] == [
+    observations = SpringParser().parse(operation=operation, body=body, case=case_factory())
+    assert [(o.parameter_path, o.location, o.kind, o.payload) for o in observations] == [
         (("id",), ParameterLocation.PATH, ObservationKind.FORMAT, FormatPayload(name="uuid")),
     ]
 
@@ -578,8 +582,8 @@ def test_spring_parser_scans_msg_key_for_existing_patterns(ctx, case_factory):
         "status": "BAD_REQUEST",
     }
     operation = ctx.openapi.load_operation("GET /items")
-    obs = SpringParser().parse(operation=operation, body=body, case=case_factory())
-    assert [(o.parameter_path, o.location, o.kind) for o in obs] == [
+    observations = SpringParser().parse(operation=operation, body=body, case=case_factory())
+    assert [(o.parameter_path, o.location, o.kind) for o in observations] == [
         (("page",), ParameterLocation.QUERY, ObservationKind.MUST_NOT_BE_BLANK),
     ]
 
@@ -595,8 +599,8 @@ def test_spring_parser_extracts_positive_gate_from_market_cart_body(ctx, case_fa
             {"field": "productId", "message": "Value shall be a positive number"},
         ],
     }
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    assert [(o.parameter_path, o.kind, o.payload) for o in obs] == [
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    assert [(o.parameter_path, o.kind, o.payload) for o in observations] == [
         (
             ("quantity",),
             ObservationKind.NUMERIC_BOUND,
@@ -622,8 +626,8 @@ def test_spring_parser_extracts_positive_gate_from_market_cart_body(ctx, case_fa
 )
 def test_spring_parser_recognizes_pattern_message_variants(message, expected_regex, ctx, case_factory):
     body = {"subErrors": [{"field": "code", "message": message}]}
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    assert [(o.parameter_path, o.kind, o.payload) for o in obs] == [
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    assert [(o.parameter_path, o.kind, o.payload) for o in observations] == [
         (("code",), ObservationKind.PATTERN, PatternPayload(regex=expected_regex)),
     ]
 
@@ -651,12 +655,12 @@ _SPRING_TYPE_COERCION_PROBLEM_DETAIL = {
 
 
 def test_spring_parser_recognizes_missing_request_parameter(ctx, case_factory):
-    obs = SpringParser().parse(
+    observations = SpringParser().parse(
         operation=ctx.openapi.load_operation("GET /v1/locations/nearest"),
         body=_SPRING_MISSING_PARAMETER_BODY,
         case=case_factory(),
     )
-    assert [(o.operation_label, o.parameter_path, o.kind, o.location) for o in obs] == [
+    assert [(o.operation_label, o.parameter_path, o.kind, o.location) for o in observations] == [
         ("GET /v1/locations/nearest", ("lat",), ObservationKind.MUST_NOT_BE_BLANK, ParameterLocation.QUERY),
     ]
 
@@ -667,12 +671,12 @@ def test_spring_parser_can_parse_recognizes_missing_parameter_envelope():
 
 def test_spring_parser_recognizes_method_argument_type_mismatch(ctx, case_factory):
     # `Method parameter 'ownerId':` names the field but not its location, so PATH and QUERY both get it.
-    obs = SpringParser().parse(
+    observations = SpringParser().parse(
         operation=ctx.openapi.load_operation("GET /api/owners/{ownerId}/pets"),
         body=_SPRING_TYPE_COERCION_PROBLEM_DETAIL,
         case=case_factory(),
     )
-    assert [(o.parameter_path, o.kind, o.location, o.payload) for o in obs] == [
+    assert [(o.parameter_path, o.kind, o.location, o.payload) for o in observations] == [
         (
             ("ownerId",),
             ObservationKind.TYPE_MISMATCH,
@@ -809,8 +813,8 @@ SPRING_FIELDERRORS_MULTI = (
     ids=["messages", "subErrors", "problemDetail", "errors", "fieldErrors"],
 )
 def test_spring_parser_extracts_multiple_entries_per_shape(body, expected_paths, ctx, case_factory):
-    obs = parse_observations(SpringParser(), json.loads(body), ctx, case_factory)
-    assert [o.parameter_path for o in obs] == expected_paths
+    observations = parse_observations(SpringParser(), json.loads(body), ctx, case_factory)
+    assert [o.parameter_path for o in observations] == expected_paths
 
 
 @pytest.mark.parametrize(
@@ -836,8 +840,8 @@ def test_spring_parser_extracts_multiple_entries_per_shape(body, expected_paths,
     ids=["subErrors-2-deep", "messages-3-deep", "errors-2-deep", "fieldErrors-3-deep"],
 )
 def test_spring_parser_splits_dotted_paths_into_tuples(body, expected_path, ctx, case_factory):
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    assert [o.parameter_path for o in obs] == [expected_path]
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    assert [o.parameter_path for o in observations] == [expected_path]
 
 
 @pytest.mark.parametrize(
@@ -874,8 +878,8 @@ def test_spring_parser_splits_dotted_paths_into_tuples(body, expected_path, ctx,
 )
 def test_spring_parser_errors_field_and_message_priority(entry, expected, ctx, case_factory):
     body = {"errors": [entry]}
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    assert [o.parameter_path for o in obs] == expected
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    assert [o.parameter_path for o in observations] == expected
 
 
 @pytest.mark.parametrize(
@@ -917,8 +921,8 @@ def test_spring_parser_errors_field_and_message_priority(entry, expected, ctx, c
 )
 def test_spring_parser_field_errors_locator_and_message_priority(entry, expected, ctx, case_factory):
     body = {"fieldErrors": [entry]}
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    assert [o.parameter_path for o in obs] == expected
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    assert [o.parameter_path for o in observations] == expected
 
 
 @pytest.mark.parametrize(
@@ -995,8 +999,8 @@ def test_spring_parser_mixes_valid_and_invalid_messages(ctx, case_factory):
             "x - just some prose",
         ]
     }
-    obs = parse_observations(SpringParser(), body, ctx, case_factory)
-    assert [o.parameter_path for o in obs] == [("valid",), ("another",)]
+    observations = parse_observations(SpringParser(), body, ctx, case_factory)
+    assert [o.parameter_path for o in observations] == [("valid",), ("another",)]
 
 
 @pytest.mark.parametrize(

@@ -91,7 +91,7 @@ def test_headers_for_none_when_unset(operation):
     ],
 )
 def test_hypothesis_database_and_reuse_phase(operation, db_value, expected_type, reuse_removed):
-    cfg = SchemathesisConfig.from_dict(
+    config = SchemathesisConfig.from_dict(
         {
             "generation": {
                 "max-examples": 250,
@@ -100,7 +100,7 @@ def test_hypothesis_database_and_reuse_phase(operation, db_value, expected_type,
             },
         }
     )
-    project = cfg.projects.get_default()
+    project = config.projects.get_default()
 
     settings = project.get_hypothesis_settings()
     if expected_type is type(None):
@@ -111,14 +111,14 @@ def test_hypothesis_database_and_reuse_phase(operation, db_value, expected_type,
     assert hypothesis.Phase.explain not in settings.phases
     assert hypothesis.Phase.shrink in settings.phases
 
-    op_settings = project.get_hypothesis_settings(operation=operation)
+    operation_settings = project.get_hypothesis_settings(operation=operation)
     # Older Hypothesis databases lack `__eq__`.
-    assert str(op_settings.database) == str(settings.database)
-    assert op_settings.phases == settings.phases
+    assert str(operation_settings.database) == str(settings.database)
+    assert operation_settings.phases == settings.phases
 
 
 def test_hypothesis_max_examples_and_no_shrink_override(operation):
-    cfg = SchemathesisConfig.from_dict(
+    config = SchemathesisConfig.from_dict(
         {
             "generation": {
                 "max-examples": 330,
@@ -135,19 +135,19 @@ def test_hypothesis_max_examples_and_no_shrink_override(operation):
             ],
         }
     )
-    project = cfg.projects.get_default()
+    project = config.projects.get_default()
 
     global_settings = project.get_hypothesis_settings()
     assert global_settings.max_examples == 330
     assert hypothesis.Phase.shrink in global_settings.phases
     assert hypothesis.Phase.reuse in global_settings.phases
 
-    op_settings = project.get_hypothesis_settings(operation=operation)
-    assert op_settings.max_examples == 42
-    assert hypothesis.Phase.shrink not in op_settings.phases
-    assert hypothesis.Phase.reuse in op_settings.phases
+    operation_settings = project.get_hypothesis_settings(operation=operation)
+    assert operation_settings.max_examples == 42
+    assert hypothesis.Phase.shrink not in operation_settings.phases
+    assert hypothesis.Phase.reuse in operation_settings.phases
 
-    assert op_settings.derandomize is False
+    assert operation_settings.derandomize is False
 
 
 @pytest.mark.parametrize("matcher", [LABEL, "Unknown"], ids=["operation-override", "project-fallback"])

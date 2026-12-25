@@ -403,8 +403,8 @@ def test_marshmallow_parser_query_location_routes_to_query(ctx, case_factory):
 
 
 def test_marshmallow_parser_get_routes_plain_body_to_query(ctx, case_factory):
-    obs = parse_observations(MarshmallowParser(), _PLAIN_EMAIL, ctx, case_factory, method="get")
-    assert obs and obs[0].location == ParameterLocation.QUERY
+    observations = parse_observations(MarshmallowParser(), _PLAIN_EMAIL, ctx, case_factory, method="get")
+    assert observations and observations[0].location == ParameterLocation.QUERY
 
 
 def test_marshmallow_parser_drops_unknown_message(ctx, case_factory):

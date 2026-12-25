@@ -14,7 +14,7 @@ def _run(schema, **kwargs):
     return EventStream(schema, phases=[PhaseName.FUZZING], max_examples=5, **kwargs).execute()
 
 
-def _bootstrap(stream):
+def _auth_payload(stream):
     return stream.find(events.PhaseFinished, phase=lambda phase: phase.name is PhaseName.SETUP).payload.auth
 
 
@@ -37,7 +37,7 @@ def test_sign_up_and_login_authenticate_protected_operations(ctx, transport):
     stream = _run(schema)
     sign_up = next(request.json() for request in api.requests if request.path == "/auth/register")
     assert {
-        "bootstrap": (_bootstrap(stream).status, _bootstrap(stream).failure_stage),
+        "bootstrap": (_auth_payload(stream).status, _auth_payload(stream).failure_stage),
         "scenarios": [
             (
                 event.label,
@@ -191,7 +191,7 @@ def test_sign_up_reads_credentials_from_every_schema_form(ctx, app_runner, versi
         return jsonify([]), 200 if authenticated else 401
 
     stream = _run(schemathesis.openapi.from_url(app_runner.openapi_url(app)), modes=[GenerationMode.POSITIVE])
-    assert (_bootstrap(stream).status, set(_statuses(stream, "GET /orders"))) == (Status.SUCCESS, {200})
+    assert (_auth_payload(stream).status, set(_statuses(stream, "GET /orders"))) == (Status.SUCCESS, {200})
 
 
 def _configure_scheme(schema):
@@ -220,7 +220,7 @@ def test_bootstrap_skipped_when_auth_is_provided(ctx, provide):
     api = ctx.openapi.apps.sign_up_and_login()
     schema = schemathesis.openapi.from_url(api.schema_url)
     stream = _run(schema, **provide(schema))
-    assert (_bootstrap(stream).status, stream.find_all(events.ScenarioStarted, phase=PhaseName.SETUP)) == (
+    assert (_auth_payload(stream).status, stream.find_all(events.ScenarioStarted, phase=PhaseName.SETUP)) == (
         Status.SKIP,
         [],
     )
@@ -228,7 +228,7 @@ def test_bootstrap_skipped_when_auth_is_provided(ctx, provide):
 
 def test_no_flow_is_a_silent_success(ctx):
     api = ctx.openapi.apps.success()
-    payload = _bootstrap(_run(schemathesis.openapi.from_url(api.schema_url)))
+    payload = _auth_payload(_run(schemathesis.openapi.from_url(api.schema_url)))
     assert (payload.status, payload.spec) == (Status.SUCCESS, None)
 
 
@@ -236,7 +236,7 @@ def test_unreachable_sign_up_is_a_register_failure(ctx, app_runner):
     api = ctx.openapi.apps.sign_up_and_login()
     schema = schemathesis.openapi.from_url(api.schema_url)
     schema.config.update(base_url=f"http://127.0.0.1:{app_runner.run_resetting_server()}")
-    payload = _bootstrap(_run(schema))
+    payload = _auth_payload(_run(schema))
     assert (payload.status, payload.failure_stage, payload.status_code) == (Status.ERROR, "register", None)
 
 

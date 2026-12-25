@@ -57,12 +57,12 @@ def metric_function():
     return new_metric
 
 
-def _observed_targets(fn):
+def _observed_targets(run_target):
     observed = []
 
     @run_given(st.integers(), max_examples=1, phases=[Phase.generate])
     def run(_):
-        fn()
+        run_target()
         observed.append(dict(current_build_context().data.target_observations))
 
     return observed[0]

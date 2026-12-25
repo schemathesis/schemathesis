@@ -227,7 +227,7 @@ def test_operations_that_keep_hanging_are_dropped_while_others_respond(ctx, cli)
 
 
 # Nothing responds, so the phase aborts once the API stays silent for a whole window, shrunk to keep the test short.
-def test_phase_aborts_when_all_ops_fail_transport(ctx, cli, monkeypatch):
+def test_phase_aborts_when_all_operations_fail_transport(ctx, cli, monkeypatch):
     monkeypatch.setattr("schemathesis.engine.health.PHASE_FATAL_WINDOW_SECONDS", 3.0)
     timeout = 0.5
     api = ctx.openapi.apps.stateful_users(Slowdown(seconds=2.0))

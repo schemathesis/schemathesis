@@ -39,10 +39,10 @@ def ctx_factory():
 
 
 @pytest.fixture
-def pctx(ctx_factory):
+def positive_ctx(ctx_factory):
     return ctx_factory(generation_modes=[GenerationMode.POSITIVE])
 
 
 @pytest.fixture
-def nctx(ctx_factory):
+def negative_ctx(ctx_factory):
     return ctx_factory(generation_modes=[GenerationMode.NEGATIVE])

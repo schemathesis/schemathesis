@@ -812,17 +812,17 @@ def test_captured_variants_filter_values_invalid_for_destination(ctx):
     data_source.repository.record_response(operation="POST /items", status_code=201, payload={"id": 0})
     data_source.repository.record_response(operation="POST /items", status_code=201, payload={"id": 5})
 
-    sync_op = schema["/items/{itemId}/sync"]["POST"]
+    sync_operation = schema["/items/{itemId}/sync"]["POST"]
     # A schema for the same location can change between cases, e.g. once the API reports a constraint.
     variants = data_source.get_captured_variants(
-        operation=sync_op,
+        operation=sync_operation,
         location=ParameterLocation.PATH,
         schema={"type": "object", "properties": {"itemId": {"type": "integer"}}},
     )
     assert [v.overlay for v in variants] == [{"itemId": 0}, {"itemId": 5}]
 
     variants = data_source.get_captured_variants(
-        operation=sync_op, location=ParameterLocation.PATH, schema=sync_op.path_parameters.schema
+        operation=sync_operation, location=ParameterLocation.PATH, schema=sync_operation.path_parameters.schema
     )
 
     assert [v.overlay for v in variants] == [{"itemId": 5}]
@@ -2965,7 +2965,7 @@ def _pool_share(ctx, paths, producer, consumer, get_strategy):
     return sum(isinstance(r, GeneratedValue) and bool(r.pool_draws) for r in results) / len(results)
 
 
-def _creates(link_name, operation_id, parameter):
+def _create_operation_with_link(link_name, operation_id, parameter):
     return {
         "post": {
             "responses": {
@@ -2985,7 +2985,7 @@ def _creates(link_name, operation_id, parameter):
 # Other inputs of the case are still generated, so reusing the only known resource does not repeat the case.
 def test_single_captured_value_reused_alongside_generated_body_fields(ctx):
     paths = {
-        "/projects": _creates("CreateTask", "createTask", "project_id"),
+        "/projects": _create_operation_with_link("CreateTask", "createTask", "project_id"),
         "/tasks": {
             "post": {
                 "operationId": "createTask",
@@ -3017,7 +3017,7 @@ def test_single_captured_value_reused_alongside_generated_body_fields(ctx):
 
 def test_single_captured_value_reused_alongside_generated_path_parameters(ctx):
     paths = {
-        "/sessions": _creates("GetSession", "getSession", "id"),
+        "/sessions": _create_operation_with_link("GetSession", "getSession", "id"),
         "/sessions/{source}/{id}": {
             "get": {
                 "operationId": "getSession",

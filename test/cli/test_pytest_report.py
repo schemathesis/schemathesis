@@ -177,7 +177,7 @@ def _malformed_json(fixed):
     return Response('{"id": 1}' if fixed else "{", content_type="application/json")
 
 
-def _slow(fixed):
+def _slow_response(fixed):
     if not fixed:
         time.sleep(1.5)
     return jsonify({"id": 1})
@@ -209,7 +209,7 @@ def _slow(fixed):
             "    with pytest.raises(ValueError):\n        response.json()\n",
         ),
         (
-            _slow,
+            _slow_response,
             ("--checks=not_a_server_error", "--max-response-time=1.0"),
             "    assert response.elapsed.total_seconds() > 1.0\n",
         ),

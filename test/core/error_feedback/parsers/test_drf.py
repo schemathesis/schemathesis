@@ -13,7 +13,7 @@ from schemathesis.core.error_feedback import (
 from schemathesis.core.error_feedback.parsers.drf import DRFParser, _classify, _walk
 from schemathesis.core.error_feedback.parsers.extractors import location_for_method
 from schemathesis.core.parameters import ParameterLocation
-from test.core.error_feedback.parsers.helpers import DRF_DETAIL_WRAPPED_BODY, drf_obs, parse_observations
+from test.core.error_feedback.parsers.helpers import DRF_DETAIL_WRAPPED_BODY, drf_observation, parse_observations
 
 
 @pytest.mark.parametrize(
@@ -312,8 +312,8 @@ def test_drf_parser_classifier_numeric_bound(message, bound, direction, exclusiv
 def test_drf_parser_parse_flat_field(ctx, case_factory):
     body = {"name": ["This field is required."]}
     assert parse_observations(DRFParser(), body, ctx, case_factory) == (
-        drf_obs(
-            op="POST /api/users",
+        drf_observation(
+            operation="POST /api/users",
             location=ParameterLocation.BODY,
             path=("name",),
             kind=ObservationKind.MUST_NOT_BE_BLANK,
@@ -325,8 +325,8 @@ def test_drf_parser_parse_flat_field(ctx, case_factory):
 def test_drf_parser_parse_nested_with_size_bound(ctx, case_factory):
     body = {"address": {"zipcode": ["Ensure this field has at least 5 characters."]}}
     assert parse_observations(DRFParser(), body, ctx, case_factory) == (
-        drf_obs(
-            op="POST /api/users",
+        drf_observation(
+            operation="POST /api/users",
             location=ParameterLocation.BODY,
             path=("address", "zipcode"),
             kind=ObservationKind.SIZE_BOUND,
@@ -341,8 +341,8 @@ def test_drf_parser_parse_get_request_yields_query_location(ctx, case_factory):
     assert DRFParser().parse(
         operation=ctx.openapi.load_operation("GET /api/users"), body=body, case=case_factory()
     ) == (
-        drf_obs(
-            op="GET /api/users",
+        drf_observation(
+            operation="GET /api/users",
             location=ParameterLocation.QUERY,
             path=("limit",),
             kind=ObservationKind.TYPE_MISMATCH,
@@ -354,8 +354,8 @@ def test_drf_parser_parse_get_request_yields_query_location(ctx, case_factory):
 
 def test_drf_parser_keeps_nested_detail_body_field(ctx, case_factory):
     assert parse_observations(DRFParser(), DRF_DETAIL_WRAPPED_BODY, ctx, case_factory) == (
-        drf_obs(
-            op="POST /api/users",
+        drf_observation(
+            operation="POST /api/users",
             location=ParameterLocation.BODY,
             path=("detail", "tags"),
             kind=ObservationKind.MUST_NOT_BE_BLANK,
@@ -377,8 +377,8 @@ def test_drf_parser_parse_non_field_errors_only_yields_empty(ctx, case_factory):
 def test_drf_parser_parse_list_with_failing_index(ctx, case_factory):
     body = {"emails": [{}, {}, {"value": ["Enter a valid email address."]}]}
     assert parse_observations(DRFParser(), body, ctx, case_factory) == (
-        drf_obs(
-            op="POST /api/users",
+        drf_observation(
+            operation="POST /api/users",
             location=ParameterLocation.BODY,
             path=("emails", 2, "value"),
             kind=ObservationKind.FORMAT,
@@ -409,17 +409,17 @@ _DRF_INTEGER_BODY = {"age": ["Ensure this value is greater than or equal to 0."]
 
 
 def test_drf_parser_end_to_end_multi_error_per_field(ctx, case_factory):
-    obs = parse_observations(DRFParser(), _DRF_MULTI_ERROR_BODY, ctx, case_factory)
-    assert obs == (
-        drf_obs(
-            op="POST /api/users",
+    observations = parse_observations(DRFParser(), _DRF_MULTI_ERROR_BODY, ctx, case_factory)
+    assert observations == (
+        drf_observation(
+            operation="POST /api/users",
             location=ParameterLocation.BODY,
             path=("username",),
             kind=ObservationKind.MUST_NOT_BE_BLANK,
             raw_message="This field may not be blank.",
         ),
-        drf_obs(
-            op="POST /api/users",
+        drf_observation(
+            operation="POST /api/users",
             location=ParameterLocation.BODY,
             path=("username",),
             kind=ObservationKind.SIZE_BOUND,
@@ -430,10 +430,10 @@ def test_drf_parser_end_to_end_multi_error_per_field(ctx, case_factory):
 
 
 def test_drf_parser_end_to_end_django_bridge_max_length(ctx, case_factory):
-    obs = parse_observations(DRFParser(), _DRF_DJANGO_BRIDGE_BODY, ctx, case_factory)
-    assert obs == (
-        drf_obs(
-            op="POST /api/users",
+    observations = parse_observations(DRFParser(), _DRF_DJANGO_BRIDGE_BODY, ctx, case_factory)
+    assert observations == (
+        drf_observation(
+            operation="POST /api/users",
             location=ParameterLocation.BODY,
             path=("email",),
             kind=ObservationKind.SIZE_BOUND,
@@ -444,10 +444,10 @@ def test_drf_parser_end_to_end_django_bridge_max_length(ctx, case_factory):
 
 
 def test_drf_parser_end_to_end_list_index_attribution(ctx, case_factory):
-    obs = parse_observations(DRFParser(), _DRF_LIST_INDEX_BODY, ctx, case_factory)
-    assert obs == (
-        drf_obs(
-            op="POST /api/users",
+    observations = parse_observations(DRFParser(), _DRF_LIST_INDEX_BODY, ctx, case_factory)
+    assert observations == (
+        drf_observation(
+            operation="POST /api/users",
             location=ParameterLocation.BODY,
             path=("emails", 2, "value"),
             kind=ObservationKind.FORMAT,
@@ -458,11 +458,11 @@ def test_drf_parser_end_to_end_list_index_attribution(ctx, case_factory):
 
 
 def test_drf_parser_end_to_end_nested_serializer(ctx, case_factory):
-    obs = parse_observations(DRFParser(), _DRF_NESTED_BODY, ctx, case_factory)
+    observations = parse_observations(DRFParser(), _DRF_NESTED_BODY, ctx, case_factory)
     # Only "This field is required." is recognised; "Enter a valid value." is unmapped.
-    assert obs == (
-        drf_obs(
-            op="POST /api/users",
+    assert observations == (
+        drf_observation(
+            operation="POST /api/users",
             location=ParameterLocation.BODY,
             path=("address", "zipcode"),
             kind=ObservationKind.MUST_NOT_BE_BLANK,
@@ -472,10 +472,10 @@ def test_drf_parser_end_to_end_nested_serializer(ctx, case_factory):
 
 
 def test_drf_parser_end_to_end_integer_min_value(ctx, case_factory):
-    obs = parse_observations(DRFParser(), _DRF_INTEGER_BODY, ctx, case_factory)
-    assert obs == (
-        drf_obs(
-            op="POST /api/users",
+    observations = parse_observations(DRFParser(), _DRF_INTEGER_BODY, ctx, case_factory)
+    assert observations == (
+        drf_observation(
+            operation="POST /api/users",
             location=ParameterLocation.BODY,
             path=("age",),
             kind=ObservationKind.NUMERIC_BOUND,

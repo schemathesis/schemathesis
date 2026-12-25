@@ -528,7 +528,7 @@ def test_fuzz_operation_weights_producer_higher_than_consumer(ctx):
             },
         }
     )
-    operations = [op.ok() for op in schema.get_all_operations() if isinstance(op, Ok)]
+    operations = [result.ok() for result in schema.get_all_operations() if isinstance(result, Ok)]
     weights = schema.compute_fuzz_operation_weights(operations)
 
     # The producer (layer 0, with outputs) outweighs its consumer at a deeper layer.
@@ -1105,18 +1105,18 @@ def _build_schema_with_link(ctx):
 )
 def test_collect_link_candidates(ctx, active, exclude_get, body, expected_overrides, case_factory, response_factory):
     schema = _build_schema_with_link(ctx)
-    post_op = schema["/products"]["POST"]
-    get_op = schema["/products/{productId}"]["GET"]
-    by_alias = {"post": post_op, "get": get_op}
+    post_operation = schema["/products"]["POST"]
+    get_operation = schema["/products/{productId}"]["GET"]
+    by_alias = {"post": post_operation, "get": get_operation}
     operations_by_label = {by_alias[a].label: by_alias[a] for a in active}
-    excluded_labels = {get_op.label} if exclude_get else set()
-    case = case_factory(operation=post_op)
+    excluded_labels = {get_operation.label} if exclude_get else set()
+    case = case_factory(operation=post_operation)
     response = Response.from_requests(
         response_factory.requests(status_code=201, content=json.dumps(body).encode()),
         verify=True,
     )
     candidates = collect_link_candidates(
-        operation=post_op,
+        operation=post_operation,
         case=case,
         response=response,
         operations_by_label=operations_by_label,
@@ -1127,7 +1127,7 @@ def test_collect_link_candidates(ctx, active, exclude_get, body, expected_overri
     else:
         assert len(candidates) == 1
         target, overrides = candidates[0]
-        assert target.label == get_op.label
+        assert target.label == get_operation.label
         assert overrides == expected_overrides
 
 
@@ -1228,15 +1228,15 @@ def test_iter_link_candidates_edge_links(ctx, case_factory, response_factory, li
             },
         }
     )
-    post_op = schema["/products"]["POST"]
-    operations = [post_op, schema["/products/{productId}"]["GET"], schema["/items"]["POST"]]
+    post_operation = schema["/products"]["POST"]
+    operations = [post_operation, schema["/products/{productId}"]["GET"], schema["/items"]["POST"]]
     response = Response.from_requests(
         response_factory.requests(status_code=201, content=json.dumps({"productId": "abc"}).encode()),
         verify=True,
     )
     candidates = schema.iter_link_candidates(
-        operation=post_op,
-        case=case_factory(operation=post_op),
+        operation=post_operation,
+        case=case_factory(operation=post_operation),
         response=response,
         operations_by_label={operation.label: operation for operation in operations},
         excluded_labels=set(),

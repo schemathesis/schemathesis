@@ -655,7 +655,7 @@ def test_(case):
     result.assert_outcomes(passed=1)
 
 
-def test_override(ctx, testdir):
+def test_parameter_overrides(ctx, testdir):
     api = ctx.openapi.apps.path_variable_and_custom_format()
     testdir.make_test(
         f"""

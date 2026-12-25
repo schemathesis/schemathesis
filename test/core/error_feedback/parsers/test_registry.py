@@ -111,7 +111,7 @@ def test_accepted_body_is_matched_by_its_owner_first(owner, body, lower_matching
     ],
     ids=["aspnet-drf", "laravel-drf", "marshmallow-drf", "rails-drf", "zod-spring", "zod-drf", "ajv-zod"],
 )
-def test_priority_settles_a_body_two_parsers_match(owner, other, body):
+def test_priority_decides_between_two_matching_parsers(owner, other, body):
     assert owner().can_parse(body=body) is True
     assert other().can_parse(body=body) is True
     assert owner.priority > other.priority

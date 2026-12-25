@@ -350,9 +350,9 @@ def test_form_data_string_body(cli, ctx, ndjson_path):
         data = get_event_data(event)
         interactions = data["recorder"].get("interactions", {})
         for interaction in interactions.values():
-            req = interaction.get("request", {})
-            if req.get("body"):
-                body = req["body"]
+            recorded_request = interaction.get("request", {})
+            if recorded_request.get("body"):
+                body = recorded_request["body"]
                 assert isinstance(body, dict) and "$base64" in body
                 found_form_request = True
     assert found_form_request

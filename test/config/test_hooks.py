@@ -6,12 +6,12 @@ from schemathesis.config import SchemathesisConfig
 from schemathesis.core.errors import HookError
 
 
-def test_error():
+def test_hooks_module_failing_on_import_is_reported():
     with pytest.raises(HookError):
         SchemathesisConfig.from_str("hooks = 'test.config.hooks.error'")
 
 
-def test_empty(capsys):
+def test_hooks_module_is_imported(capsys):
     SchemathesisConfig.from_str("hooks = 'test.config.hooks.hello'")
     captured = capsys.readouterr()
     assert "HELLO" in captured.out

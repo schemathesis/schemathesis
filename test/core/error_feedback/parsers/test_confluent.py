@@ -256,9 +256,9 @@ def test_confluent_parser_p4_drops_without_a_single_empty_named_field(ctx, case_
 
 
 def test_confluent_parser_get_routes_to_query_location(ctx, case_factory):
-    obs = ConfluentParser().parse(
+    observations = ConfluentParser().parse(
         operation=ctx.openapi.load_operation("GET /api/topics"),
         body=_CONFLUENT_P7_TOPIC_NAME_OLD,
         case=case_factory(query={"topic_name": "foo!bar"}),
     )
-    assert obs and obs[0].location == ParameterLocation.QUERY
+    assert observations and observations[0].location == ParameterLocation.QUERY

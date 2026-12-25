@@ -900,12 +900,12 @@ def test_restgym_user_management_email_login_chain(ctx, case_factory, response_f
         case_factory=case_factory,
         response_factory=response_factory,
     )
-    [email_desc] = iter_consumer_leaves(
+    [email_descriptor] = iter_consumer_leaves(
         {"type": "object", "properties": {"email": {"type": "string", "format": "email"}}}
     )
-    assert "user@example.com" in _lookup_by_descriptor(extra_data_source.semantic_index, email_desc)
-    [country_desc] = iter_consumer_leaves({"type": "object", "properties": {"country": {"type": "string"}}})
-    assert "DE" in _lookup_by_descriptor(extra_data_source.semantic_index, country_desc)
+    assert "user@example.com" in _lookup_by_descriptor(extra_data_source.semantic_index, email_descriptor)
+    [country_descriptor] = iter_consumer_leaves({"type": "object", "properties": {"country": {"type": "string"}}})
+    assert "DE" in _lookup_by_descriptor(extra_data_source.semantic_index, country_descriptor)
 
 
 # Each consumer crashes only on the exact value its producer returns, so only the matching pool can reach it.
@@ -1221,7 +1221,9 @@ def _raise_on_call(_response, _context):
     raise RuntimeError("deserializer must not run for non-2xx semantic-only responses")
 
 
-def test_record_response_skips_deserialization_for_non_2xx_on_semantic_only_op(ctx, case_factory, response_factory):
+def test_record_response_skips_deserialization_for_non_2xx_on_semantic_only_operation(
+    ctx, case_factory, response_factory
+):
     # Non-2xx responses on semantic-only operations must not run the body deserializer.
     media_type = "application/x-pool-probe"
     register_deserializer(_raise_on_call, media_type)

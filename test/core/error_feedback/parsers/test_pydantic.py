@@ -423,15 +423,15 @@ _PYDANTIC_V1_FIXTURES: tuple[tuple[dict, Observation], ...] = (
     ids=[entry["type"] for entry, _ in _PYDANTIC_FIXTURES + _PYDANTIC_V1_FIXTURES],
 )
 def test_pydantic_parser_extracts_observation(entry, expected, ctx, case_factory):
-    obs = parse_observations(PydanticParser(), {"detail": [entry]}, ctx, case_factory)
-    assert obs == (expected,)
+    observations = parse_observations(PydanticParser(), {"detail": [entry]}, ctx, case_factory)
+    assert observations == (expected,)
 
 
 @pytest.mark.parametrize("type_code", ["missing", "value_error.missing"], ids=["v2", "v1"])
 def test_pydantic_parser_emits_body_required_for_root_missing(type_code, ctx, case_factory):
     entry = {"type": type_code, "loc": ["body"], "msg": "Field required"}
-    obs = parse_observations(PydanticParser(), {"detail": [entry]}, ctx, case_factory)
-    assert obs == (
+    observations = parse_observations(PydanticParser(), {"detail": [entry]}, ctx, case_factory)
+    assert observations == (
         Observation(
             operation_label="POST /api/users",
             location=ParameterLocation.BODY,
@@ -454,8 +454,8 @@ def test_pydantic_parser_coerces_decimal_numeric_bounds(ctx, case_factory):
             }
         ]
     }
-    obs = parse_observations(PydanticParser(), body, ctx, case_factory)
-    assert obs == (
+    observations = parse_observations(PydanticParser(), body, ctx, case_factory)
+    assert observations == (
         Observation(
             operation_label="POST /api/users",
             location=ParameterLocation.BODY,
@@ -487,8 +487,8 @@ def test_pydantic_parser_reads_exception_detail_envelope(ctx, case_factory):
 )
 def test_pydantic_parser_extracts_extra_forbidden(loc, expected_path, ctx, case_factory):
     body = {"detail": [{"type": "extra_forbidden", "loc": loc, "msg": "Extra inputs are not permitted"}]}
-    obs = parse_observations(PydanticParser(), body, ctx, case_factory)
-    assert obs == (
+    observations = parse_observations(PydanticParser(), body, ctx, case_factory)
+    assert observations == (
         Observation(
             operation_label="POST /api/users",
             location=ParameterLocation.BODY,
@@ -592,25 +592,25 @@ def test_pydantic_fixture_matches_runtime(type_code, model, invalid_kwargs, cont
 )
 def test_pydantic_parser_maps_loc_prefix_to_location(loc_prefix, expected_location, ctx, case_factory):
     body = {"detail": [{"type": "missing", "loc": [loc_prefix, "x"], "msg": "Field required"}]}
-    obs = parse_observations(PydanticParser(), body, ctx, case_factory)
-    assert len(obs) == 1
-    assert obs[0].location == expected_location
-    assert obs[0].parameter_path == ("x",)
+    observations = parse_observations(PydanticParser(), body, ctx, case_factory)
+    assert len(observations) == 1
+    assert observations[0].location == expected_location
+    assert observations[0].parameter_path == ("x",)
 
 
 def test_pydantic_parser_defaults_to_body_when_loc_prefix_unrecognized(ctx, case_factory):
     body = {"detail": [{"type": "missing", "loc": ["unknown", "x"], "msg": "Field required"}]}
-    obs = parse_observations(PydanticParser(), body, ctx, case_factory)
-    assert obs[0].location == ParameterLocation.BODY
-    assert obs[0].parameter_path == ("unknown", "x")
+    observations = parse_observations(PydanticParser(), body, ctx, case_factory)
+    assert observations[0].location == ParameterLocation.BODY
+    assert observations[0].parameter_path == ("unknown", "x")
 
 
 def test_pydantic_parser_handles_int_path_segments(ctx, case_factory):
     # FastAPI emits int segments for list-element validation failures.
     body = {"detail": [{"type": "missing", "loc": ["body", "items", 0, "qty"], "msg": "Field required"}]}
-    obs = parse_observations(PydanticParser(), body, ctx, case_factory)
-    assert obs[0].parameter_path == ("items", 0, "qty")
-    assert obs[0].location == ParameterLocation.BODY
+    observations = parse_observations(PydanticParser(), body, ctx, case_factory)
+    assert observations[0].parameter_path == ("items", 0, "qty")
+    assert observations[0].location == ParameterLocation.BODY
 
 
 @pytest.mark.parametrize(
@@ -715,9 +715,9 @@ def test_pydantic_parser_skips_handler_with_invalid_context(type_code, context, 
 
 def test_pydantic_parser_skips_non_dict_detail_entry(ctx, case_factory):
     body = {"detail": [42, {"type": "missing", "loc": ["body", "x"], "msg": "Field required"}]}
-    obs = parse_observations(PydanticParser(), body, ctx, case_factory)
-    assert obs[0].parameter_path == ("x",)
-    assert len(obs) == 1
+    observations = parse_observations(PydanticParser(), body, ctx, case_factory)
+    assert observations[0].parameter_path == ("x",)
+    assert len(observations) == 1
 
 
 def _body_observation(path, kind, raw_message, payload=None):
@@ -762,8 +762,8 @@ def test_pydantic_parser_emits_one_observation_per_detail_entry(ctx, case_factor
             {"type": "string_too_short", "loc": ["body", "code"], "msg": "...", "ctx": {"min_length": 3}},
         ]
     }
-    obs = parse_observations(PydanticParser(), body, ctx, case_factory)
-    assert [(o.parameter_path, o.kind) for o in obs] == [
+    observations = parse_observations(PydanticParser(), body, ctx, case_factory)
+    assert [(o.parameter_path, o.kind) for o in observations] == [
         (("name",), ObservationKind.MUST_NOT_BE_BLANK),
         (("code",), ObservationKind.SIZE_BOUND),
     ]

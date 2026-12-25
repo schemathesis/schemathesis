@@ -149,7 +149,7 @@ KNOWN_LEAKS = {
 
 
 def options_with_secret():
-    # Every text option and argument of every command, in each spelling the command line accepts
+    # Every text option and argument of every command, in each form the command line accepts
     for command in cli.commands.values():
         for parameter in command.get_params(click.Context(command)):
             if not isinstance(parameter.type, (click.types.StringParamType, click.Path)):

@@ -123,7 +123,7 @@ def test_stop_in_check(engine_factory, func, stop_event):
     result = collect_result(engine)
     assert result.events[-1].status == Status.INTERRUPTED
     if func is keyboard_interrupt:
-        scenario_finished = [ev for ev in result.events if isinstance(ev, events.ScenarioFinished)]
+        scenario_finished = [event for event in result.events if isinstance(event, events.ScenarioFinished)]
         assert len(scenario_finished) > 0
         assert scenario_finished[0].recorder.cases
 
@@ -467,11 +467,11 @@ def _body(schema, media_type="application/json"):
     return {"requestBody": {"required": True, "content": {media_type: {"schema": schema}}}}
 
 
-def _by_id(name):
+def _id_parameters(name):
     return [{"name": name, "in": "path", "required": True, "schema": {"type": "integer"}}]
 
 
-def _created(links):
+def _created_response(links):
     return {
         "201": {
             "description": "Created",
@@ -544,20 +544,20 @@ def test_operation_without_generatable_data_is_reported_by_name(ctx, stop_event,
     }
     app = ctx.openapi.make_flask_app(
         {
-            "/users": {"post": {**_body(NAMED), "responses": _created(user_links)}},
+            "/users": {"post": {**_body(NAMED), "responses": _created_response(user_links)}},
             "/users/{userId}": {
                 "get": {
                     "operationId": "getUser",
-                    "parameters": _by_id("userId"),
+                    "parameters": _id_parameters("userId"),
                 },
                 "put": {
                     "operationId": "updateUser",
-                    "parameters": _by_id("userId"),
+                    "parameters": _id_parameters("userId"),
                     **update_user,
                 },
             },
-            "/items": {"post": {**create_item, "responses": _created({})}},
-            "/items/{itemId}": {"get": {"parameters": _by_id("itemId")}},
+            "/items": {"post": {**create_item, "responses": _created_response({})}},
+            "/items/{itemId}": {"get": {"parameters": _id_parameters("itemId")}},
         }
     )
 
@@ -615,8 +615,8 @@ def test_scenario_continues_when_a_link_status_code_is_never_returned(ctx, stop_
                 }
             },
             "/users/{userId}": {
-                "get": {"operationId": "getUser", "parameters": _by_id("userId")},
-                "put": {"operationId": "updateUser", "parameters": _by_id("userId")},
+                "get": {"operationId": "getUser", "parameters": _id_parameters("userId")},
+                "put": {"operationId": "updateUser", "parameters": _id_parameters("userId")},
             },
         }
     )
@@ -1409,9 +1409,9 @@ def test_no_false_positive_ensure_resource_availability_cross_subtree(ctx, respo
         }
     )
 
-    post_op = schema["/users"]["POST"]
-    get_op = schema["/users/{userId}"]["GET"]
-    delete_op = schema["/users/{userId}"]["DELETE"]
+    post_operation = schema["/users"]["POST"]
+    get_operation = schema["/users/{userId}"]["GET"]
+    delete_operation = schema["/users/{userId}"]["DELETE"]
 
     def make_http_response(method, url, status_code):
         return response_factory.core(
@@ -1420,21 +1420,21 @@ def test_no_false_positive_ensure_resource_availability_cross_subtree(ctx, respo
 
     recorder = ScenarioRecorder(label="test")
 
-    root_a = Case(post_op, "POST", "/users")
+    root_a = Case(post_operation, "POST", "/users")
     recorder.record_case(parent_id=None, case=root_a, transition=None, is_transition_applied=False)
     recorder.record_response(case_id=root_a.id, response=make_http_response("POST", "http://localhost/users", 201))
 
-    delete_a = Case(delete_op, "DELETE", "/users/{userId}", path_parameters={"userId": 1})
+    delete_a = Case(delete_operation, "DELETE", "/users/{userId}", path_parameters={"userId": 1})
     recorder.record_case(parent_id=root_a.id, case=delete_a, transition=None, is_transition_applied=False)
     recorder.record_response(
         case_id=delete_a.id, response=make_http_response("DELETE", "http://localhost/users/1", 204)
     )
 
-    root_b = Case(post_op, "POST", "/users")
+    root_b = Case(post_operation, "POST", "/users")
     recorder.record_case(parent_id=None, case=root_b, transition=None, is_transition_applied=False)
     recorder.record_response(case_id=root_b.id, response=make_http_response("POST", "http://localhost/users", 201))
 
-    get_b = Case(get_op, "GET", "/users/{userId}", path_parameters={"userId": 1})
+    get_b = Case(get_operation, "GET", "/users/{userId}", path_parameters={"userId": 1})
     recorder.record_case(parent_id=root_b.id, case=get_b, transition=None, is_transition_applied=False)
     response_404 = make_http_response("GET", "http://localhost/users/1", 404)
     recorder.record_response(case_id=get_b.id, response=response_404)

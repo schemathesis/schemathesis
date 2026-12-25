@@ -43,7 +43,7 @@ def _passing_recorder(case_factory, response_factory, *, label: str = "GET /user
     return recorder
 
 
-def _drive(queue: Queue, directory: Path) -> None:
+def _run_crash_writer(queue: Queue, directory: Path) -> None:
     _run(
         directory=directory,
         schema_location="http://x/schema",
@@ -71,7 +71,7 @@ def test_passing_scenario_does_not_delete_failing_crash(case_factory, response_f
     queue.put(_Process(recorder=_passing_recorder(case_factory, response_factory, label="GET /users"), success=True))
     queue.put(None)
 
-    _drive(queue, crashes_dir)
+    _run_crash_writer(queue, crashes_dir)
 
     assert len(_crash_files(crashes_dir)) == 1
 
@@ -82,7 +82,7 @@ def test_fuzz_crash_records_real_operation_not_phase_label(case_factory, respons
     queue.put(_Process(recorder=_failing_recorder(case_factory, response_factory, label="Fuzz tests"), success=False))
     queue.put(None)
 
-    _drive(queue, crashes_dir)
+    _run_crash_writer(queue, crashes_dir)
 
     (crash_file,) = _crash_files(crashes_dir)
     crash = json.loads(crash_file.read_text())
@@ -97,7 +97,7 @@ def test_passing_operation_removes_only_stale_crash(case_factory, response_facto
         _Process(recorder=_failing_recorder(case_factory, response_factory, label="GET /users"), success=False)
     )
     writer_queue.put(None)
-    _drive(writer_queue, crashes_dir)
+    _run_crash_writer(writer_queue, crashes_dir)
     assert _crash_files(crashes_dir)
 
     heal_queue: Queue = Queue()
@@ -105,7 +105,7 @@ def test_passing_operation_removes_only_stale_crash(case_factory, response_facto
         _Process(recorder=_passing_recorder(case_factory, response_factory, label="GET /users"), success=True)
     )
     heal_queue.put(None)
-    _drive(heal_queue, crashes_dir)
+    _run_crash_writer(heal_queue, crashes_dir)
 
     assert not _crash_files(crashes_dir)
 

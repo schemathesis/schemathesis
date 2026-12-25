@@ -38,7 +38,7 @@ def full_state_machine(ctx) -> type[GraphQLStateMachine]:
 
 
 def test_non_id_cleanup_does_not_require_deleted_bundle(ctx):
-    # A delete op keyed on a non-id handle has no deleted bundle; building the machine must not require one.
+    # A delete operation keyed on a non-id handle has no deleted bundle; building the machine must not require one.
     machine = create_state_machine(
         ctx.graphql.load_sdl("""
             type Project { fullPath: String! }

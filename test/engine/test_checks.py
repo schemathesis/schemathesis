@@ -57,18 +57,18 @@ def test_iter_chain_cases_includes_earlier_sibling(ctx, reference):
             },
         }
     )
-    post_op = schema["/users"]["POST"]
-    get_op = schema["/users/{userId}"]["GET"]
-    delete_op = schema["/users/{userId}"]["DELETE"]
+    post_operation = schema["/users"]["POST"]
+    get_operation = schema["/users/{userId}"]["GET"]
+    delete_operation = schema["/users/{userId}"]["DELETE"]
 
-    parent = post_op.Case(method="POST", body={}, media_type="application/json")
-    other_root = post_op.Case(method="POST", body={}, media_type="application/json")
-    sibling_delete = delete_op.Case(method="DELETE", path_parameters={"userId": 1})
-    unlinked_delete = delete_op.Case(method="DELETE", path_parameters={"userId": 2})
-    probe = post_op.Case(method="POST", body={}, media_type="application/json")
-    sibling_get = get_op.Case(method="GET", path_parameters={"userId": 1})
-    current_get = get_op.Case(method="GET", path_parameters={"userId": 1})
-    later_delete = delete_op.Case(method="DELETE", path_parameters={"userId": 1})
+    parent = post_operation.Case(method="POST", body={}, media_type="application/json")
+    other_root = post_operation.Case(method="POST", body={}, media_type="application/json")
+    sibling_delete = delete_operation.Case(method="DELETE", path_parameters={"userId": 1})
+    unlinked_delete = delete_operation.Case(method="DELETE", path_parameters={"userId": 2})
+    probe = post_operation.Case(method="POST", body={}, media_type="application/json")
+    sibling_get = get_operation.Case(method="GET", path_parameters={"userId": 1})
+    current_get = get_operation.Case(method="GET", path_parameters={"userId": 1})
+    later_delete = delete_operation.Case(method="DELETE", path_parameters={"userId": 1})
 
     recorder = ScenarioRecorder(label="chain-helper-test")
     recorder.record_case(case=parent)
@@ -80,6 +80,8 @@ def test_iter_chain_cases_includes_earlier_sibling(ctx, reference):
     recorder.record_case(parent_id=parent.id, case=current_get, is_transition_applied=True)
     recorder.record_case(parent_id=parent.id, case=later_delete, is_transition_applied=True)
 
-    related_case_ids = {"sibling": (sibling_delete.id,), "other-scenario": (post_op.Case().id,), None: ()}[reference]
+    related_case_ids = {"sibling": (sibling_delete.id,), "other-scenario": (post_operation.Case().id,), None: ()}[
+        reference
+    ]
     chain = list(recorder.iter_chain_cases(case_id=current_get.id, related_case_ids=related_case_ids))
     assert [c.id for c in chain] == [parent.id, sibling_delete.id, current_get.id]

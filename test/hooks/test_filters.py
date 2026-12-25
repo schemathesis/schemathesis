@@ -174,8 +174,8 @@ def test_filter_body_works_in_negative_mode(ctx):
 
 
 def _build_operation(ctx, operation_id, path):
-    op = {"operationId": operation_id, "responses": {"200": {"description": "OK"}}}
-    schema = ctx.openapi.load_schema({path: {"post": op}})
+    operation = {"operationId": operation_id, "responses": {"200": {"description": "OK"}}}
+    schema = ctx.openapi.load_schema({path: {"post": operation}})
     return schema[path]["POST"]
 
 
