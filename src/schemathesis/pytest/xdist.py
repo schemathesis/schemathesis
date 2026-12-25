@@ -242,7 +242,7 @@ def deserialize_recorder(data: dict) -> tuple[ScenarioRecorder, float]:
                 encoding=resp_data["encoding"],
                 verify=resp_data["verify"],
                 status_line=resp_data["status_line"],
-                render_content=_rendered(resp_data["rendered"]),
+                render_content=_renderer_for(resp_data["rendered"]),
             )
         else:
             response = None
@@ -567,7 +567,7 @@ def _replay_allure_call(writer: AllureWriter, call: dict) -> None:
         writer.accumulate_description(label, call["description"])
 
 
-def _rendered(text: str | None) -> Callable[[bytes], str | None] | None:
+def _renderer_for(text: str | None) -> Callable[[bytes], str | None] | None:
     if text is None:
         return None
     return lambda _: text

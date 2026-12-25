@@ -175,7 +175,7 @@ class ExecutionPlan:
                 yield from self._finish(engine)
                 return
 
-            self._settle_stateful(engine)
+            self._enable_stateful_if_links_inferred(engine)
             # Examples and coverage enumerate the schema once; repeating them re-sends the same cases.
             # Fuzzing and stateful keep drawing new ones, so only they are worth another turn.
             self.elastic = [phase for phase in self.phases if phase.name in ELASTIC_PHASES]
@@ -351,7 +351,7 @@ class ExecutionPlan:
             self.unfinished = None
             yield events.PhaseFinished(phase=phase, status=Status.SKIP, payload=None)
 
-    def _settle_stateful(self, engine: EngineContext) -> None:
+    def _enable_stateful_if_links_inferred(self, engine: EngineContext) -> None:
         """Decide whether stateful testing will run, before any phase spends budget.
 
         Links may exist only through inference, which otherwise runs when the phase starts - too late

@@ -62,11 +62,13 @@ def run_test(
         )
     except BudgetExpired:
         # Only this operation's share ran out; keep what it produced, errors included.
-        status, skip_reason, stored = _settle_stopped(scenario, skip_reason=StopReason.MAX_TIME.skip_explanation)
+        status, skip_reason, stored = _stopped_scenario_result(
+            scenario, skip_reason=StopReason.MAX_TIME.skip_explanation
+        )
         if stored is not None:
             yield stored
     except ServerWentAway:
-        status, skip_reason, stored = _settle_stopped(
+        status, skip_reason, stored = _stopped_scenario_result(
             scenario, skip_reason=StopReason.SERVER_UNAVAILABLE.skip_explanation
         )
         if stored is not None:
@@ -92,7 +94,7 @@ def run_test(
     yield finish_scenario(scenario, ctx, status, skip_reason)
 
 
-def _settle_stopped(
+def _stopped_scenario_result(
     scenario: Scenario, *, skip_reason: str | None
 ) -> tuple[Status, str | None, events.NonFatalError | None]:
     """Status of a scenario the run stopped early, plus the error event of a request that failed before the stop."""

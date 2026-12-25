@@ -169,7 +169,7 @@ def _scalar_node(
         return None
     if context.random.random() >= probability:
         return None
-    eligible: list[tuple[int, EntryValue | EntrySchema]] = [*_fitting(dictionary.entries, scalar_name)]
+    eligible: list[tuple[int, EntryValue | EntrySchema]] = [*_fitting_entries(dictionary.entries, scalar_name)]
     if context.draw is not None:
         eligible.extend(
             (entry.index, entry.value) for entry in dictionary.entries if isinstance(entry.value, EntrySchema)
@@ -200,8 +200,8 @@ def _schema_value(draw: DrawSchemaValue, schema: EntrySchema, scalar_name: str) 
     value = draw(strategy)
     if not is_entry_value(value):
         return None
-    fitting = _fitting((DictionaryEntry(value=value, index=0),), scalar_name)
-    return fitting[0][1] if fitting else None
+    fitting_entries = _fitting_entries((DictionaryEntry(value=value, index=0),), scalar_name)
+    return fitting_entries[0][1] if fitting_entries else None
 
 
 def _draw_pairs(field: SelectedField, context: _Context) -> dict[str, graphql.ValueNode]:
@@ -228,7 +228,7 @@ def _draw_pairs(field: SelectedField, context: _Context) -> dict[str, graphql.Va
     eligible: dict[str, dict[int, EntryValue]] = {}
     for name in argument_for.values():
         binding, scalar_name = bound[name]
-        eligible[name] = dict(_fitting(binding.dictionary.entries, scalar_name))
+        eligible[name] = dict(_fitting_entries(binding.dictionary.entries, scalar_name))
     pairs = pair_dictionaries(
         {
             dictionary_name: (bound[name][0].dictionary, bound[name][0].probability, eligible[name])
@@ -283,7 +283,7 @@ def _find_argument_binding(
     return None
 
 
-def _fitting(entries: tuple[DictionaryEntry, ...], scalar_name: str) -> list[tuple[int, EntryValue]]:
+def _fitting_entries(entries: tuple[DictionaryEntry, ...], scalar_name: str) -> list[tuple[int, EntryValue]]:
     coerced = coerce_entries_for_type(entries, _SCALAR_TYPE_KEYS[scalar_name])
     if scalar_name == "Int":
         return [entry for entry in coerced if fits_graphql_int(entry[1])]

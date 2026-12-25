@@ -127,7 +127,7 @@ _SURROGATES = (0xD800, 0xDFFF)
 _Interval: TypeAlias = tuple[int, int]
 
 
-def _merged(intervals: list[_Interval]) -> list[_Interval]:
+def _merged_intervals(intervals: list[_Interval]) -> list[_Interval]:
     out: list[_Interval] = []
     for low, high in sorted(intervals):
         if out and low <= out[-1][1] + 1:
@@ -142,7 +142,7 @@ def _negated_intervals(intervals: list[_Interval]) -> list[_Interval]:
     # and Hypothesis rejects them as literals.
     out: list[_Interval] = []
     cursor = 0
-    for low, high in _merged([*intervals, _SURROGATES]):
+    for low, high in _merged_intervals([*intervals, _SURROGATES]):
         if low > cursor:
             out.append((cursor, low - 1))
         cursor = max(cursor, high + 1)
@@ -152,7 +152,7 @@ def _negated_intervals(intervals: list[_Interval]) -> list[_Interval]:
 
 
 def _serialize_intervals(intervals: list[_Interval]) -> str:
-    return "".join(_serialize_range(low, high) for low, high in _merged(intervals))
+    return "".join(_serialize_range(low, high) for low, high in _merged_intervals(intervals))
 
 
 def _negated_class(raw: str) -> str:
@@ -1107,13 +1107,13 @@ def _cover_needed_counts(
         low = slot.min_repeat
         # What the other parts cannot reach on their own, this slot has to make up.
         if min_length is not None and longest_part is not None and unbounded_parts == 0:
-            shortfall = min_length - (longest_finite - longest_part)
-            if shortfall > 0:
-                low = max(low, -(-shortfall // slot.longest))
+            missing_length = min_length - (longest_finite - longest_part)
+            if missing_length > 0:
+                low = max(low, -(-missing_length // slot.longest))
         elif min_length is not None and longest_part is None and unbounded_parts == 1:
-            shortfall = min_length - longest_finite
-            if shortfall > 0:
-                low = max(low, 1 if slot.longest == MAXREPEAT else -(-shortfall // slot.longest))
+            missing_length = min_length - longest_finite
+            if missing_length > 0:
+                low = max(low, 1 if slot.longest == MAXREPEAT else -(-missing_length // slot.longest))
         high = slot.max_repeat
         if max_length is not None and slot.shortest > 0:
             high = min(high, (max_length - shortest + slot.min_repeat * slot.shortest) // slot.shortest)

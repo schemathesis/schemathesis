@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 # How long the check for a server that speaks TLS waits to connect and finish the handshake.
 TLS_CHECK_TIMEOUT = 0.5
 # Coarse platform timers can fire a deadline this long before it is due on the client's clock.
-DEADLINE_CLOCK_SLACK = 0.05
+DEADLINE_CLOCK_TOLERANCE = 0.05
 CHANNEL_OPTIONS = (
     # Servers attach error details as metadata; the default 8 KB limit turns large ones into a client-side failure.
     ("grpc.max_metadata_size", 1024 * 1024),
@@ -200,7 +200,7 @@ class GrpcTransport(BaseTransport["requests.Session"]):
             code = outcome.code()
             # Errors are wrapped the way `requests` wraps its own, so error reports read the inner one.
             # Servers send DEADLINE_EXCEEDED with any text too; only one arriving at the timeout is a read timeout.
-            if code == grpc.StatusCode.DEADLINE_EXCEEDED and started_at.elapsed >= timeout - DEADLINE_CLOCK_SLACK:
+            if code == grpc.StatusCode.DEADLINE_EXCEEDED and started_at.elapsed >= timeout - DEADLINE_CLOCK_TOLERANCE:
                 raise read_timeout_error(base_url, timeout, request) from error
             if code == grpc.StatusCode.UNAVAILABLE and (
                 unreachable or not _is_reachable(address, tls, verify, cert, timeout)

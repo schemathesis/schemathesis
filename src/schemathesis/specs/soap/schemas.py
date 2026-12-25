@@ -238,7 +238,7 @@ class SoapSchema(BaseSchema):
                 continue
             schema = self._request_schema(label)
             if isinstance(schema, UnsupportedMessage):
-                yield Err(_unsupported(label, schema))
+                yield Err(_unsupported_message_error(label, schema))
             else:
                 yield Ok(api_operation)
 
@@ -267,7 +267,7 @@ class SoapSchema(BaseSchema):
     def _supported_schema(self, label: str) -> RequestSchema:
         schema = self._request_schema(label)
         if isinstance(schema, UnsupportedMessage):
-            raise _unsupported(label, schema)
+            raise _unsupported_message_error(label, schema)
         return schema
 
     def _build_operation(self, label: str, operation: Operation) -> APIOperation:
@@ -402,7 +402,7 @@ def _header_value(action: str) -> str:
     return action
 
 
-def _unsupported(label: str, exc: UnsupportedMessage) -> InvalidSchema:
+def _unsupported_message_error(label: str, exc: UnsupportedMessage) -> InvalidSchema:
     if isinstance(exc, UndeclaredMessage):
         return InvalidSchema(f"The WSDL does not describe the request of `{label}`: {exc.reason}", path=label)
     return InvalidSchema(f"Schemathesis cannot generate requests for `{label}`: unsupported {exc.reason}", path=label)

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 def _is_accepted(status_code: int) -> bool:
     """Whether the response proves the request got past authorization; only a served response does.
 
-    A rejected payload or a missing resource is decided before the role check and must not settle the assignment.
+    A rejected payload or a missing resource is decided before the role check and must not decide the assignment.
     """
     return 200 <= status_code < 400
 
@@ -42,7 +42,7 @@ class EscalatingAuthProvider:
         "providers",
         "names",
         "_assigned",
-        "_settled",
+        "_decided_labels",
         "_accounts_proven",
         "_refused_early",
         "_checks_credentials",
@@ -66,7 +66,7 @@ class EscalatingAuthProvider:
         self.names = [names[0], ANONYMOUS, *names[1:]]
         self._assigned: dict[str, int] = {}
         # Operations that have accepted an identity keep their identity for the rest of the run.
-        self._settled: set[str] = set()
+        self._decided_labels: set[str] = set()
         # An API may create its accounts mid-run, so a 401 before any credentials are known to work is not final.
         self._accounts_proven = False
         # Earliest identity each operation refused with a 401 before then.
@@ -140,14 +140,14 @@ class EscalatingAuthProvider:
             ):
                 self._accounts_proven = True
                 self._retry_refused_early()
-            if label in self._settled:
+            if label in self._decided_labels:
                 return
             current = self._assigned.get(label, 0)
             if _is_accepted(status_code):
                 # A case may leave its credentials out on purpose, so its success does not make the operation anonymous.
                 if identity is not None or sent == current:
                     self._assigned[label] = sent
-                    self._settled.add(label)
+                    self._decided_labels.add(label)
                 return
             # Both say the identity cannot do this operation; a 401 here already survived a token refresh and replay.
             if status_code not in AUTH_REJECTION_STATUSES:
@@ -164,17 +164,17 @@ class EscalatingAuthProvider:
     def _retry_refused_early(self) -> None:
         for label, index in self._refused_early.items():
             self._assigned[label] = index
-            self._settled.discard(label)
+            self._decided_labels.discard(label)
         self._refused_early.clear()
 
     def snapshot(self) -> dict[str, str]:
         """Identity per operation, including the ones that never had to escalate."""
         with self._lock:
-            labels = set(self._assigned) | self._settled
+            labels = set(self._assigned) | self._decided_labels
             return {label: self.names[self._assigned.get(label, 0)] for label in labels}
 
     def restore(self, assignments: dict[str, str]) -> None:
-        """Start from where a previous run settled; escalation still corrects it if the API changed."""
+        """Start from what a previous run decided; escalation still corrects it if the API changed."""
         if self._pinned is not None:
             return
         index_by_name = {name: index for index, name in enumerate(self.names)}
@@ -191,7 +191,7 @@ def escalating_provider(schema: SchemaMetadata) -> EscalatingAuthProvider | None
 
 
 def identity_assignments(schema: SchemaMetadata) -> dict[str, str]:
-    """Per-operation identities settled on so far, for persistence."""
+    """Per-operation identities decided so far, for persistence."""
     provider = escalating_provider(schema)
     return provider.snapshot() if provider is not None else {}
 

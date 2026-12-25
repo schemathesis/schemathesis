@@ -77,16 +77,16 @@ def _compute_layers_with_cycles(graph: DependencyGraph, dependencies: dict[str, 
     """Layer strongly connected components as single units, so cycles do not block layering."""
     sccs = _find_sccs(graph, dependencies)
 
-    op_to_scc: dict[str, int] = {}
+    scc_by_label: dict[str, int] = {}
     for scc_idx, scc_ops in enumerate(sccs):
         for op_label in scc_ops:
-            op_to_scc[op_label] = scc_idx
+            scc_by_label[op_label] = scc_idx
 
     scc_dependencies: dict[int, set[int]] = defaultdict(set)
     for op_label, op_deps in dependencies.items():
-        scc_idx = op_to_scc[op_label]
+        scc_idx = scc_by_label[op_label]
         for dep_label in op_deps:
-            dep_scc_idx = op_to_scc[dep_label]
+            dep_scc_idx = scc_by_label[dep_label]
             if scc_idx != dep_scc_idx:
                 scc_dependencies[scc_idx].add(dep_scc_idx)
 

@@ -7,7 +7,7 @@ from queue import Queue
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
 
-from schemathesis.checks import judges_request
+from schemathesis.checks import check_applies_to
 from schemathesis.cli.commands.run.handlers.base import BackgroundWriterHandler
 from schemathesis.cli.events import LoadingFinished
 from schemathesis.core.cache.io import effective_directory
@@ -87,7 +87,7 @@ def _run(
         )
 
         failed: set[str] = set()
-        # Names of the checks that had something to judge and passed, by operation label
+        # Names of the checks that apply to a sent request and passed, by operation label
         passed: dict[str, set[str]] = {}
         while True:
             item = queue.get()
@@ -115,13 +115,13 @@ def _run(
                     operation = case.operation
                     names = passed.setdefault(operation.label, set())
                     response = item.recorder.find_response(case_id=case_id)
-                    # A check with nothing to judge passes, which does not show that the failure is fixed
+                    # A check passes on a request it does not apply to, which does not show that the failure is fixed
                     names.update(
                         check.name
                         for check in checks
                         if check.status == Status.SUCCESS
                         and check.name not in names
-                        and judges_request(check.name, case)
+                        and check_applies_to(check.name, case)
                         and response is not None
                         and operation.schema.documents_checked_part(check.name, operation, response)
                     )

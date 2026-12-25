@@ -167,7 +167,7 @@ class SchemathesisCase(PyCollector):
     def _get_test_name(self, operation: APIOperation) -> str:
         return f"{self.name}[{operation.label}]"
 
-    def _gen_items(
+    def _generate_items(
         self, result: Result[APIOperation, InvalidSchema], feedback: FeedbackSources
     ) -> Generator[SchemathesisFunction, None, None]:
         """Generate all tests for the API operation; `pytest.mark.parametrize` or `pytest_generate_tests` may add more.
@@ -286,7 +286,9 @@ class SchemathesisCase(PyCollector):
             emit_schema_warnings(self.schema)
             feedback = FeedbackSources(constants_value_source=make_constants_value_source(self.schema))
             items: list[Function] = [
-                item for operation in self.schema.get_all_operations() for item in self._gen_items(operation, feedback)
+                item
+                for operation in self.schema.get_all_operations()
+                for item in self._generate_items(operation, feedback)
             ]
             if not items:
                 fail_on_no_matches(self.nodeid)
