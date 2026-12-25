@@ -143,6 +143,7 @@
 - `teardown` hooks running before the last request finishes when Ctrl-C interrupts a starting phase.
 - Sporadic `KeyError` runtime errors with multiple workers on free-threaded Python.
 - Operations stuck on a refused user when the WFC auth document lists several users.
+- Random credentials in requests meant to have none after a WFC user is refused.
 - Coverage phase staying on a refused user when the WFC auth document lists several.
 - Traceback or misleading output for baseline, WFC auth and `st replay` paths in inaccessible directories.
 - `low_valid_rate` warning advising examples or a dictionary, which have no effect on gRPC requests.

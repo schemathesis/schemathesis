@@ -1055,6 +1055,9 @@ ROLE_AUTH = {
 }
 
 
+CREDENTIAL_SCHEMES = {"key": {"type": "apiKey", "in": "header", "name": "Authorization"}}
+
+
 def _identities(api, method, prefix):
     return {
         (r.headers.get("Authorization") or "").removeprefix("ApiKey ")
@@ -1653,6 +1656,101 @@ def test_stateful_moves_on_from_refused_users(cli, ctx, tmp_path):
     created_by = [user for method, user in sent if method == "POST"]
     assert list(dict.fromkeys(created_by)) == ["viewer", "", "editor"]
     assert ("GET", "editor") in sent
+
+
+@pytest.mark.parametrize(
+    ("command", "args"),
+    [
+        ("run", ["--phases=fuzzing", "--max-examples=5"]),
+        ("run", ["--phases=stateful", "--max-examples=5"]),
+        ("fuzz", ["--max-time=2", "--workers=1"]),
+    ],
+    ids=["fuzzing", "stateful", "fuzz-command"],
+)
+def test_no_generated_credentials_after_refused_user(cli, ctx, tmp_path, app_runner, command, args):
+    app = ctx.openapi.make_flask_app(
+        linked_users(), components={"securitySchemes": CREDENTIAL_SCHEMES}, security=[{"key": []}]
+    )
+    sent = {"POST": [], "GET": []}
+
+    @app.route("/users", methods=["POST"])
+    @app.route("/users/<user_id>")
+    def users(user_id=None):
+        credentials = request.headers.get("Authorization")
+        sent[request.method].append(credentials)
+        if credentials is not None:
+            return jsonify({}), 401
+        return jsonify({"id": 1}), 201 if request.method == "POST" else 200
+
+    module = ctx.write_pymodule(
+        """
+        @schemathesis.hook
+        def map_case(context, case):
+            case.headers["X-Trace"] = "1"
+            return case
+        """
+    )
+    auth = _write(tmp_path, ROLE_AUTH)
+    result = cli.main(
+        command,
+        app_runner.openapi_url(app),
+        f"--auth-wfc={auth}",
+        "--mode=positive",
+        "--checks=negative_data_rejection",
+        *args,
+        hooks=module,
+    )
+
+    for credentials in sent.values():
+        assert (credentials[0], set(credentials[1:])) == ("ApiKey viewer", {None})
+    assert result.exit_code == 0, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("config", "hook"),
+    [
+        ({"parameters": {"header.X-Application": "app"}}, None),
+        (
+            None,
+            """
+            @schemathesis.hook
+            def map_headers(context, headers):
+                headers["X-Application"] = "app"
+                return headers
+            """,
+        ),
+    ],
+    ids=["config", "hook"],
+)
+@pytest.mark.parametrize("phase", ["fuzzing", "stateful"])
+def test_provided_credentials_stay_after_refused_user(cli, ctx, tmp_path, app_runner, config, hook, phase):
+    schemes = {**CREDENTIAL_SCHEMES, "application": {"type": "apiKey", "in": "header", "name": "X-Application"}}
+    app = ctx.openapi.make_flask_app(
+        linked_users(), components={"securitySchemes": schemes}, security=[{"key": [], "application": []}]
+    )
+    sent = []
+
+    @app.route("/users", methods=["POST"])
+    @app.route("/users/<user_id>")
+    def users(user_id=None):
+        sent.append((request.headers.get("Authorization"), request.headers.get("X-Application")))
+        return jsonify({}), 401
+
+    auth = _write(tmp_path, ROLE_AUTH)
+    cli.run(
+        app_runner.openapi_url(app),
+        f"--auth-wfc={auth}",
+        f"--phases={phase}",
+        "--mode=positive",
+        "--checks=not_a_server_error",
+        "--max-examples=5",
+        config=config,
+        hooks=ctx.write_pymodule(hook) if hook is not None else None,
+    )
+
+    users_sent, applications = zip(*sent, strict=True)
+    assert set(users_sent) > {"ApiKey viewer", "ApiKey editor", "ApiKey admin"}
+    assert set(applications) == {"app"}
 
 
 def test_failure_names_the_identity(cli, ctx, tmp_path, snapshot_cli):
