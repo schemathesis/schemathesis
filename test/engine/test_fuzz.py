@@ -464,6 +464,16 @@ def test_fuzz_max_failures_stop_reason(ctx):
     assert collected[-1].stop_reason == StopReason.FAILURE_LIMIT
 
 
+def test_fuzz_stopped_as_testing_starts_sends_nothing(ctx):
+    api = ctx.openapi.apps.success()
+    stream = from_schema(schemathesis.openapi.from_url(api.schema_url)).fuzz(FuzzConfig(max_time=30))
+    for event in stream:
+        if isinstance(event, events.PhaseStarted) and event.phase.name is PhaseName.CONTINUOUS_FUZZING:
+            stream.stop()
+    assert event.stop_reason == StopReason.INTERRUPTED
+    assert [request for request in api.requests if request.path == "/api/success"] == []
+
+
 def test_failure_limit_wins_over_deadline_crossed_while_winding_down():
     # Workers stopping after a failure can outlive the deadline; the failure is still what stopped the run.
     control = ExecutionControl(
