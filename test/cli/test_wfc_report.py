@@ -37,18 +37,17 @@ def load_report(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def test_server_error_report(ctx, cli, tmp_path):
+@pytest.mark.parametrize(
+    "args",
+    [["run", "--max-examples=1", "--phases=fuzzing"], ["fuzz", "--max-time=30"]],
+    ids=["run", "fuzz"],
+)
+def test_server_error_report(ctx, cli, tmp_path, args):
     api = ctx.openapi.apps.failure()
     path = tmp_path / "report.json"
 
-    cli.run_and_assert(
-        api.schema_url,
-        f"--report-wfc-path={path}",
-        "--max-examples=1",
-        "--phases=fuzzing",
-        "--checks=not_a_server_error",
-        exit_code=ExitCode.TESTS_FAILED,
-    )
+    result = cli.main(*args, api.schema_url, f"--report-wfc-path={path}", "--checks=not_a_server_error")
+    assert result.exit_code == ExitCode.TESTS_FAILED, result.stdout
 
     report = load_report(path)
     jsonschema_rs.validate(WFC_REPORT_SCHEMA, report)

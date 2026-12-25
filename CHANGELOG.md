@@ -142,6 +142,7 @@
 - Unreported failures and test cases in `st fuzz` runs stopped with Ctrl-C.
 - `st fuzz` ending without a report when a custom format calls `sys.exit()`.
 - `st fuzz` using only the first user when the WFC auth document lists several.
+- Internal error and missing WFC report in `st fuzz` runs with failures.
 - `max-time` under `[project.fuzz]` ignored by `st fuzz`.
 - `setup` hooks skipped in `st fuzz` when API probing uses up `--max-time`.
 - Sporadic runtime error in `st fuzz` with multiple workers when hooks call `context.suggest`.
