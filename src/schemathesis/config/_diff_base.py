@@ -33,6 +33,11 @@ class DiffBase:
             setattr(self, name, values[name])
         self._mark_source_keys(provided)
 
+    def _decides(self, option: str, default: object) -> bool:
+        # A config decides an option when its source named it. Configs built in Python
+        # have no source, so any non-default value counts as a decision.
+        return option in self._source_keys if self._source_keys else getattr(self, option) != default
+
     def __repr__(self) -> str:
         """Show only the fields that differ from the default."""
         default = self.__class__()
@@ -97,13 +102,8 @@ class DiffBase:
                 setattr(output, option, merged)
             else:
                 for config in configs:
-                    current = getattr(config, option)
-                    source_keys = config._source_keys
-                    # A config decides an option when its source named it. Configs built in Python
-                    # have no source, so any non-default value counts as a decision.
-                    decides = option in source_keys if source_keys else current != default
-                    if decides:
-                        setattr(output, option, current)
+                    if config._decides(option, default):
+                        setattr(output, option, getattr(config, option))
                         # Keep the decision visible to later merges and to readers of explicit options
                         output._mark_source_keys((option,))
                         # Configs go from the highest priority to the lowest, so the first decision wins
