@@ -181,6 +181,7 @@
 - Up to 25% faster fuzzing of APIs whose operations reuse values from earlier responses.
 - Up to 2.5x faster coverage phase on operations with hundreds of parameters.
 - Up to 1.7x faster processing of responses where many list items break the schema.
+- Up to 2% faster fuzzing of GraphQL APIs.
 - Up to 8% faster fuzzing of APIs where many responses fail checks.
 
 ## [4.36.5](https://github.com/schemathesis/schemathesis/compare/v4.36.4...v4.36.5) - 2026-12-22

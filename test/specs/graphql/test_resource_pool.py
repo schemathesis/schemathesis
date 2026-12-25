@@ -120,6 +120,18 @@ def test_record_response_ignores_unusable_payloads(ctx, response_factory, rng, q
     assert pool.draw(handle=Handle("Book", "id"), random=rng) is None
 
 
+def test_record_response_captures_ids_next_to_null_fields(ctx, response_factory, rng):
+    schema = ctx.graphql.load_sdl(_RECORD_SDL)
+    operation = schema["Mutation"]["addBook"]
+    pool = _make_pool(schema)
+    pool.record_response(
+        operation=operation,
+        response=response_factory.core(content=b'{"data": {"first": null, "second": {"id": "b-1"}}}'),
+        case=operation.Case(body='mutation { first: addBook(title: "x") { id } second: addBook(title: "y") { id } }'),
+    )
+    assert pool.draw(handle=Handle("Book", "id"), random=rng) == "b-1"
+
+
 def test_record_response_skips_typename_selection(ctx, response_factory, rng):
     schema = ctx.graphql.load_sdl(_RECORD_SDL)
     operation = schema["Mutation"]["addBook"]
