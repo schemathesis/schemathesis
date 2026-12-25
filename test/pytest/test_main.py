@@ -274,7 +274,7 @@ def test_dangling_example_reference_fails_only_its_operation(testdir, test_sourc
         [
             r".+test\[GET /users\] FAILED",
             r".+test\[GET /health\] PASSED",
-            r"schemathesis.core.errors.RefResolutionError: Pointer '/components/examples/Nope' does not exist",
+            r"E +schemathesis.core.errors.UnresolvableReference: Reference `#/components/examples/Nope` cannot be resolved",
         ]
     )
 

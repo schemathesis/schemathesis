@@ -42,7 +42,7 @@ class Resolver:
     walk results.
     """
 
-    __slots__ = ("base_uri", "inner", "schema", "fragment_cache", "_ids", "document")
+    __slots__ = ("base_uri", "inner", "schema", "fragment_cache", "_ids", "document", "is_remote")
 
     def __init__(
         self,
@@ -51,6 +51,7 @@ class Resolver:
         *,
         base_uri: str | None = None,
         document: Resolver | None = None,
+        is_remote: bool = False,
     ) -> None:
         self.inner = inner
         self.schema = schema
@@ -60,6 +61,8 @@ class Resolver:
         self._ids: dict[str, JsonSchema] | None = None
         # The document around `schema` when `schema` declares its own URI; it resolves what `schema` does not hold.
         self.document = document
+        # Whether the document came over HTTP. A document can set its base URI to anything via `$self` or `$id`.
+        self.is_remote = is_remote
 
     def enter(self, schema: JsonSchemaObject) -> Resolver:
         """The resolver for references inside `schema`, whose fragments point into it once it declares its own URI."""
@@ -69,7 +72,9 @@ class Resolver:
                 if schema is self.schema:
                     return self
                 base_uri = urldefrag(resolve_reference_uri(self.base_uri, value))[0]
-                return Resolver(self.inner, schema, base_uri=base_uri, document=self.document or self)
+                return Resolver(
+                    self.inner, schema, base_uri=base_uri, document=self.document or self, is_remote=self.is_remote
+                )
         return self
 
     @property
@@ -216,6 +221,10 @@ def _load_remote_uri(uri: str) -> Any:
     return document
 
 
+def is_remote_uri(uri: str) -> bool:
+    return uri.lower().startswith(("http://", "https://"))
+
+
 def retrieve(uri: str) -> Any:
     failure = _REMOTE_FAILURES.get(uri)
     if failure is not None:
@@ -224,7 +233,7 @@ def retrieve(uri: str) -> Any:
     try:
         if uri.startswith("file://"):
             return load_file_uri(uri)
-        if uri.startswith(("http://", "https://")):
+        if is_remote_uri(uri):
             return _load_remote_uri(uri)
         return load_file(uri)
     except OSError:
@@ -235,15 +244,24 @@ def retrieve(uri: str) -> Any:
         raise
 
 
+def retrieve_for_remote(uri: str) -> Any:
+    """Load a document on behalf of one that came over HTTP, whose author must not choose local files to read."""
+    if not is_remote_uri(uri):
+        raise RemoteDocumentError("Schemas loaded over HTTP can not reference local files")
+    return retrieve(uri)
+
+
 def build_registry(
     root_schema: dict[str, Any],
     *,
     location: str | None = None,
     draft: int | None = None,
+    is_remote: bool = False,
 ) -> jsonschema_rs.Registry:
+    retriever = retrieve_for_remote if is_remote else retrieve
     base_uri = _normalize_location(location) if location else IN_MEMORY_BASE_URI
     try:
-        return jsonschema_rs.Registry([(base_uri, root_schema)], draft=draft, retriever=retrieve)
+        return jsonschema_rs.Registry([(base_uri, root_schema)], draft=draft, retriever=retriever)
     except ValueError:
         # Schema content can fail registry construction in ways we want to defer:
         # YAML can parse bare `on:`/`off:` as bool keys, and a single broken external
@@ -251,7 +269,7 @@ def build_registry(
         # resolution. Registering an empty schema lets loading succeed; local fragment
         # lookups go through the resolver's bound schema, and unresolvable refs surface
         # per-operation.
-        return jsonschema_rs.Registry([(base_uri, {})], draft=draft, retriever=retrieve)
+        return jsonschema_rs.Registry([(base_uri, {})], draft=draft, retriever=retriever)
 
 
 def _names_schema(keyword: str, value: str) -> bool:
@@ -298,10 +316,11 @@ def make_root_resolver(
     *,
     location: str | None = None,
     draft: int | None = None,
+    is_remote: bool = False,
 ) -> Resolver:
-    registry = build_registry(root_schema, location=location, draft=draft)
+    registry = build_registry(root_schema, location=location, draft=draft, is_remote=is_remote)
     base_uri = _normalize_location(location) if location else IN_MEMORY_BASE_URI
-    return Resolver(registry.resolver(base_uri), root_schema)
+    return Resolver(registry.resolver(base_uri), root_schema, is_remote=is_remote)
 
 
 @lru_cache(maxsize=4096)
@@ -386,12 +405,16 @@ def resolve_reference_with_uri(resolver: Resolver, reference: object) -> tuple[s
             # a copy that may not exist, or may differ from the loaded one.
             named = resolver.ids.get(_name_key(document_uri))
             if named is not None:
-                named_resolver = Resolver(resolver.inner, named, base_uri=document_uri, document=resolver)
+                named_resolver = Resolver(
+                    resolver.inner, named, base_uri=document_uri, document=resolver, is_remote=resolver.is_remote
+                )
                 if fragment:
                     return _resolve_document_fragment(named_resolver, fragment, resolved_uri)
                 return resolved_uri, named_resolver, named
-            document = retrieve(document_uri)
-            external_resolver = make_root_resolver(document, location=document_uri)
+            document = retrieve_for_remote(document_uri) if resolver.is_remote else retrieve(document_uri)
+            external_resolver = make_root_resolver(
+                document, location=document_uri, is_remote=resolver.is_remote or is_remote_uri(document_uri)
+            )
             if fragment:
                 return _resolve_document_fragment(external_resolver, fragment, resolved_uri)
             return resolved_uri, external_resolver, document
@@ -409,7 +432,8 @@ def resolve_reference_with_uri(resolver: Resolver, reference: object) -> tuple[s
         raise error from exc
     # Bind `resolved.contents` so subsequent local-fragment walks resolve in the right document.
     # A reference may point at any JSON value, not only a schema.
-    return resolved_uri, Resolver(resolved.resolver, cast(JsonSchema, resolved.contents)), resolved.contents
+    target_resolver = Resolver(resolved.resolver, cast(JsonSchema, resolved.contents), is_remote=resolver.is_remote)
+    return resolved_uri, target_resolver, resolved.contents
 
 
 NOT_IN_CYCLE = sys.maxsize

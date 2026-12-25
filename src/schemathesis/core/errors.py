@@ -543,11 +543,13 @@ def unresolvable_reference(error: RefResolutionError) -> str:
 class UnresolvableReference(SchemathesisError):
     """A reference cannot be resolved."""
 
-    def __init__(self, reference: str) -> None:
+    def __init__(self, reference: str, reason: str | None = None) -> None:
         self.reference = reference
+        self.reason = reason
 
     def __str__(self) -> str:
-        return f"Reference `{self.reference}` cannot be resolved"
+        message = f"Reference `{self.reference}` cannot be resolved"
+        return f"{message}\n\n{self.reason}" if self.reason is not None else message
 
 
 def _normalize_cycle_item(item: str) -> str:

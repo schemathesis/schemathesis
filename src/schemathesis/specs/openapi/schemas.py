@@ -31,6 +31,7 @@ from schemathesis.core.jsonschema.bundler import BundleCache
 from schemathesis.core.jsonschema.resolver import (
     IN_MEMORY_BASE_URI,
     Resolver,
+    is_remote_uri,
     make_root_resolver,
     resolve_reference_uri,
 )
@@ -690,11 +691,12 @@ class OpenApiSchema(BaseSchema):
     @cached_property
     def root_resolver(self) -> Resolver:
         location = self.location
+        is_remote = location is not None and is_remote_uri(location)
         document_uri = self.raw_schema.get("$self")
         # Open API 3.2 `$self` is the document's own URI: references to it stay here, relative ones resolve against it
         if isinstance(document_uri, str) and parse_spec_version(self._spec_version) >= _V3_2:
             location = resolve_reference_uri(location or IN_MEMORY_BASE_URI, document_uri)
-        return make_root_resolver(self.raw_schema, location=location)
+        return make_root_resolver(self.raw_schema, location=location, is_remote=is_remote)
 
     def get_content_types(self, operation: APIOperation, response: Response) -> list[str]:
         """Content types available for this API operation."""

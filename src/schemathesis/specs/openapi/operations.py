@@ -158,6 +158,7 @@ def _named_after_placeholder(parameters: list[OperationParameter], path: str) ->
         definition={**target.definition, "name": next(iter(unmatched))},
         name_to_uri=target.name_to_uri,
         adapter=target.adapter,
+        resolver=target.resolver,
     )
     return [recovered if parameter is target else parameter for parameter in parameters]
 

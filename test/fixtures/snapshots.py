@@ -134,7 +134,11 @@ class CliSnapshotConfig:
 
     def _mask_tmp_dir_uri(self, data: str) -> str:
         with keep_cwd():
-            return data.replace(Path(self.testdir.tmpdir).as_uri(), "file:///tmp")
+            tmpdir = Path(self.testdir.tmpdir)
+            data = data.replace(tmpdir.as_uri(), "file:///tmp")
+            data = data.replace(tmpdir.parent.as_uri(), "file:///tmp")
+        # URIs use `/` on every platform, so sibling per-test directories are dropped here.
+        return re.sub(r"file:///tmp/[A-Za-z0-9_.\-]+\d+/", "file:///tmp/", data)
 
     def _mask_tmp_dir(self, data: str) -> str:
         with keep_cwd():

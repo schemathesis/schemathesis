@@ -1222,6 +1222,7 @@ class OpenApiComponent(ABC):
         "_validator",
         "_examples",
         "_mutation_targets",
+        "resolver",
     )
 
     def __post_init__(self) -> None:
@@ -1233,6 +1234,8 @@ class OpenApiComponent(ABC):
         self._validator: jsonschema_rs.Validator | NotSet = NOT_SET
         self._examples: list | NotSet = NOT_SET
         self._mutation_targets: tuple | NotSet = NOT_SET
+        # Resolves references left in the definition against the document holding it; the schema's root if not set.
+        self.resolver: Resolver | None = None
 
     @property
     def optimized_schema(self) -> JsonSchema:
@@ -1386,7 +1389,7 @@ class OpenApiComponent(ABC):
 
         container = self.definition.get(self.adapter.examples_container_keyword)
         if container is not None:
-            examples.extend(extract_inner_examples(container, operation.schema.root_resolver))
+            examples.extend(extract_inner_examples(container, self.resolver or operation.schema.root_resolver))
         examples.extend(self._iter_single_and_schema_examples())
         return examples
 
@@ -1422,10 +1425,17 @@ def _allows_raising_minimum(schema: JsonSchemaObject, minimum_keyword: str, maxi
 class OpenApiParameter(OpenApiComponent):
     @classmethod
     def from_definition(
-        cls, *, definition: JsonSchemaObject, name_to_uri: dict[str, str], adapter: ParameterAdapter
+        cls,
+        *,
+        definition: JsonSchemaObject,
+        name_to_uri: dict[str, str],
+        adapter: ParameterAdapter,
+        resolver: Resolver | None = None,
     ) -> OpenApiParameter:
         is_required = definition.get("required", False)
-        return cls(definition=definition, is_required=is_required, name_to_uri=name_to_uri, adapter=adapter)
+        parameter = cls(definition=definition, is_required=is_required, name_to_uri=name_to_uri, adapter=adapter)
+        parameter.resolver = resolver
+        return parameter
 
     @property
     def media_type(self) -> None:
@@ -2096,7 +2106,7 @@ def _bundle_parameter(
     bundler: Bundler,
     bundle_cache: BundleCache,
     skipped: list[SkippedParameter],
-) -> tuple[dict[str, Any], dict[str, str]] | None:
+) -> tuple[dict[str, Any], dict[str, str], Resolver] | None:
     """Bundle a parameter definition to make it self-contained.
 
     `None` for an optional parameter whose reference does not resolve; the request leaves it out.
@@ -2104,8 +2114,8 @@ def _bundle_parameter(
     param_id = id(parameter)
     cached = bundle_cache.get(param_id)
     if cached is not None:
-        _, cached_definition, cached_name_to_uri = cached
-        return deepclone(cached_definition), dict(cached_name_to_uri)
+        _, cached_definition, cached_name_to_uri, cached_resolver = cached
+        return deepclone(cached_definition), dict(cached_name_to_uri), cached_resolver
 
     parameter_resolver, definition = maybe_resolve_with_resolver(parameter, resolver)
     definition = resolve_example_references(definition, parameter_resolver)
@@ -2166,9 +2176,9 @@ def _bundle_parameter(
         return None
 
     definition_ = cast(dict, definition)
-    result = definition_, name_to_uri
+    result = definition_, name_to_uri, parameter_resolver
     # A live `parameter` keeps its `id`, so no later parameter can reuse it and hit this entry
-    bundle_cache[param_id] = (parameter, deepclone(definition_), dict(name_to_uri))
+    bundle_cache[param_id] = (parameter, deepclone(definition_), dict(name_to_uri), parameter_resolver)
     return result
 
 
@@ -2241,19 +2251,19 @@ def _iter_bundled_parameters(
     bundler: Bundler,
     bundle_cache: BundleCache,
     skipped: list[SkippedParameter],
-) -> Iterator[tuple[dict[str, Any], dict[str, str], str]]:
+) -> Iterator[tuple[dict[str, Any], dict[str, str], str, Resolver]]:
     """Parameters that name their location, with their references bundled."""
     for parameter in parameters:
         bundled_parameter = _bundle_parameter(parameter, resolver, bundler, bundle_cache, skipped)
         if bundled_parameter is None:
             continue
-        definition, name_to_uri = bundled_parameter
+        definition, name_to_uri, parameter_resolver = bundled_parameter
         location = definition.get("in")
         if not isinstance(location, str):
             continue
         if location in HEADER_LOCATIONS:
             check_header_name(name_as_written(definition["name"]))
-        yield definition, name_to_uri, location
+        yield definition, name_to_uri, location, parameter_resolver
 
 
 def iter_parameters_v2(
@@ -2272,7 +2282,7 @@ def iter_parameters_v2(
 
     form_parameters = []
     form_name_to_uri = {}
-    for parameter, name_to_uri, location in _iter_bundled_parameters(
+    for parameter, name_to_uri, location, parameter_resolver in _iter_bundled_parameters(
         chain(operation_parameters, shared_parameters), resolver, bundler, bundle_cache, skipped
     ):
         if location == "formData":
@@ -2294,7 +2304,7 @@ def iter_parameters_v2(
             for media_type in _consumed_media_types(definition, default_media_types) or (
                 OPENAPI_20_DEFAULT_BODY_MEDIA_TYPE,
             ):
-                yield OpenApiBody(
+                body = OpenApiBody(
                     definition=parameter,
                     is_required=parameter.get("required", False),
                     media_type=media_type,
@@ -2302,8 +2312,12 @@ def iter_parameters_v2(
                     resource_name=resource_name,
                     adapter=adapter,
                 )
+                body.resolver = parameter_resolver
+                yield body
         else:
-            yield OpenApiParameter.from_definition(definition=parameter, name_to_uri=name_to_uri, adapter=adapter)
+            yield OpenApiParameter.from_definition(
+                definition=parameter, name_to_uri=name_to_uri, adapter=adapter, resolver=parameter_resolver
+            )
 
     if form_parameters:
         form_data = form_data_to_json_schema(form_parameters)
@@ -2348,7 +2362,7 @@ def iter_parameters_v3(
     operation_parameters = _validated_parameters(definition.get("parameters", []), "'parameters'")
     shared_parameters = _validated_parameters(shared_parameters, "Path item 'parameters'")
 
-    for parameter, name_to_uri, location in _iter_bundled_parameters(
+    for parameter, name_to_uri, location, parameter_resolver in _iter_bundled_parameters(
         chain(operation_parameters, shared_parameters), resolver, bundler, bundle_cache, skipped
     ):
         if location == "querystring":
@@ -2362,7 +2376,9 @@ def iter_parameters_v3(
                 raise InvalidSchema("OpenAPI 3.2 does not allow `query` and `querystring` parameters together")
             seen_query = True
 
-        yield OpenApiParameter.from_definition(definition=parameter, name_to_uri=name_to_uri, adapter=adapter)
+        yield OpenApiParameter.from_definition(
+            definition=parameter, name_to_uri=name_to_uri, adapter=adapter, resolver=parameter_resolver
+        )
 
     request_body_or_ref = operation.get("requestBody")
     if request_body_or_ref is not None:
@@ -2410,7 +2426,7 @@ def iter_parameters_v3(
                 except RefResolutionError as exc:
                     skipped.append(_skipped_body(exc, required=required))
                     continue
-            yield OpenApiBody(
+            body = OpenApiBody(
                 definition=content,
                 is_required=required,
                 media_type=media_type,
@@ -2418,6 +2434,8 @@ def iter_parameters_v3(
                 name_to_uri=name_to_uri,
                 adapter=adapter,
             )
+            body.resolver = content_resolver
+            yield body
 
 
 # Keywords ending a pointer to a schema without a name of its own: `.../orders/items`.
@@ -2519,6 +2537,7 @@ class OpenApiParameterSet(ParameterSet):
                         definition={**existing.definition, "required": True},
                         name_to_uri=existing.name_to_uri,
                         adapter=existing.adapter,
+                        resolver=existing.resolver,
                     )
                 return
         elif parameter.name in self:

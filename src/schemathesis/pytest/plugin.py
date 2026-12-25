@@ -21,6 +21,7 @@ from schemathesis.core.errors import (
     InvalidHeadersExample,
     InvalidSchema,
     SchemathesisError,
+    UnresolvableReference,
     format_exception,
 )
 from schemathesis.core.failures import (
@@ -490,7 +491,7 @@ def _raise_post_run_errors(pyfuncitem: pytest.Function) -> None:
     examples = ExamplesControllerMark.get(pyfuncitem.obj)
     if examples is not None:
         for error in examples.deferred_errors:
-            if isinstance(error, InvalidHeadersExample):
+            if isinstance(error, (InvalidHeadersExample, UnresolvableReference)):
                 raise error from None
 
     missing_path_parameters = MissingPathParameters.get(pyfuncitem.obj)
