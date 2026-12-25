@@ -16,7 +16,9 @@ from schemathesis.core import NOT_SET, NotSet, media_types
 from schemathesis.core.errors import (
     InvalidSchema,
     RefResolutionError,
+    RemoteDocumentError,
     UnresolvableReference,
+    unresolvable_reference,
 )
 from schemathesis.core.jsonschema import (
     example_is_valid,
@@ -48,7 +50,7 @@ from schemathesis.specs.openapi.adapter.parameters import (
     OpenApiParameterSet,
     _deep_merge_overlay,
 )
-from schemathesis.specs.openapi.adapter.references import example_object_value, resolve_example
+from schemathesis.specs.openapi.adapter.references import example_object_value, follow_example_references
 from schemathesis.specs.openapi.extra_data_source import OpenApiExtraDataSource
 
 if TYPE_CHECKING:
@@ -364,7 +366,7 @@ def extract_top_level(
         for container_keyword in container_keywords:
             if container_keyword in parameter.definition:
                 for example_name, value in extract_named_inner_examples(
-                    parameter.definition[container_keyword], operation.schema.root_resolver
+                    parameter.definition[container_keyword], parameter.resolver or operation.schema.root_resolver
                 ):
                     if example_is_valid(value, param_validator):
                         yield ParameterExample(
@@ -414,7 +416,7 @@ def extract_top_level(
         if body.adapter.examples_container_keyword in body.definition:
             for value in extract_inner_examples(
                 body.definition[body.adapter.examples_container_keyword],
-                operation.schema.root_resolver,
+                body.resolver or operation.schema.root_resolver,
                 media_type=body.media_type,
             ):
                 is_valid = example_is_valid(value, body_validator)
@@ -579,16 +581,18 @@ def _unpack_example_object(
     example: dict[str, Any], resolver: Resolver, *, media_type: str | None
 ) -> Generator[Any, None, None]:
     """Extract the value from a single OAS3 Example Object."""
-    target = resolve_example(example, resolver)
-    if isinstance(target, dict):
-        example = target
-    if "$ref" in example:
-        _, referenced = resolve_reference(resolver, example["$ref"])
-        # A chain that ends on a bare value names that value as the example
-        if not isinstance(referenced, dict):
-            yield referenced
-            return
-        example = referenced
+    try:
+        target = follow_example_references(example, resolver)
+    except RefResolutionError as exc:
+        reason = str(exc) if isinstance(exc.__cause__, RemoteDocumentError) else None
+        raise UnresolvableReference(unresolvable_reference(exc), reason) from exc
+    if isinstance(target, NotSet):
+        return
+    # A chain that ends on a bare value names that value as the example
+    if not isinstance(target, dict):
+        yield target
+        return
+    example = target
     value = example_object_value(example)
     if not isinstance(value, NotSet):
         yield value
@@ -613,8 +617,7 @@ def _unpack_example_object(
         except json.JSONDecodeError:
             return
         yield data
-    # A looping reference holds no data
-    elif example and "$ref" not in example:
+    elif example:
         yield example
 
 

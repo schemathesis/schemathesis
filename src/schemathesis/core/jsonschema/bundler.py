@@ -16,8 +16,9 @@ from schemathesis.core.transforms import decode_pointer, encode_pointer
 
 BUNDLE_STORAGE_KEY = "x-bundled"
 REFERENCE_TO_BUNDLE_PREFIX = f"#/{BUNDLE_STORAGE_KEY}"
-# Parameter id -> (parameter, bundled definition, name_to_uri); holding the parameter keeps its id from being reused.
-BundleCache = dict[int, tuple[Mapping[str, Any], dict[str, Any], dict[str, str]]]
+# Parameter id -> (parameter, bundled definition, name_to_uri, resolver of the document holding the definition).
+# Holding the parameter keeps its id from being reused.
+BundleCache = dict[int, tuple[Mapping[str, Any], dict[str, Any], dict[str, str], Resolver]]
 
 
 IDENTITY_KEYWORDS = ("$id", "id")

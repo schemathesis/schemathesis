@@ -12,7 +12,7 @@ from jsonschema_rs import Draft4Validator, Draft202012Validator
 from werkzeug.exceptions import InternalServerError
 
 import schemathesis
-from schemathesis.core.errors import InvalidSchema
+from schemathesis.core.errors import InvalidSchema, UnresolvableReference
 from schemathesis.core.jsonschema import Bundler
 from schemathesis.core.jsonschema.resolver import load_file_uri, make_root_resolver, resolve_reference
 from schemathesis.core.result import Ok
@@ -1249,6 +1249,97 @@ def test_remote_ref_missing_fragment_reports_document_url(ctx, cli, app_runner, 
         )
         == snapshot_cli
     )
+
+
+def _query_parameter(**kwargs):
+    return {"name": "q", "in": "query", "schema": {"type": "string"}, **kwargs}
+
+
+@pytest.fixture
+def local_file(tmp_path):
+    path = tmp_path / "secret.txt"
+    path.write_text("local-secret")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("get_reference", "extra"),
+    [
+        (lambda path: path.as_uri(), {}),
+        (str, {"$self": "urn:example:api"}),
+        (str, {"$self": "file:///openapi.json"}),
+        (lambda _: "/external.json#/example", {}),
+    ],
+    ids=["file-uri", "path-with-urn-self", "path-with-file-self", "through-another-document"],
+)
+def test_served_schema_can_not_reference_local_files(ctx, local_file, get_reference, extra):
+    examples = {"a": {"$ref": get_reference(local_file)}}
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"parameters": [_query_parameter(examples=examples)]}}}, version="3.2.0", **extra
+    )
+
+    @app.route("/external.json")
+    def external():
+        return jsonify({"example": {"$ref": local_file.as_uri()}})
+
+    operation = schemathesis.openapi.from_url(ctx.openapi.serve(app).schema_url)["/items"]["GET"]
+
+    with pytest.raises(UnresolvableReference, match="Schemas loaded over HTTP can not reference local files"):
+        operation.get_strategies_from_examples()
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        {"get": {"parameters": [_query_parameter(examples={"a": {"$ref": "{base}#/example"}})]}},
+        {"get": {"parameters": [{"$ref": "{base}#/parameter"}]}},
+        {"post": {"requestBody": {"$ref": "{base}#/body"}}},
+        {"post": {"requestBody": {"content": {"text/plain": {"$ref": "{base}#/mediaType"}}}}},
+        {"$ref": "{base}#/pathItem"},
+    ],
+    ids=["example", "parameter", "body", "media-type", "path-item"],
+)
+def test_served_document_can_not_reference_local_files(ctx, app_runner, local_file, definition):
+    examples = {"a": {"$ref": local_file.as_uri()}}
+    media_type = {"schema": {"type": "string"}, "examples": examples}
+    parameter = _query_parameter(examples=examples)
+    app = Flask(__name__)
+
+    @app.route("/external.json")
+    def external():
+        return jsonify(
+            {
+                "example": examples["a"],
+                "parameter": parameter,
+                "mediaType": media_type,
+                "body": {"content": {"text/plain": media_type}},
+                "pathItem": {"get": {"parameters": [parameter], "responses": {"200": {"description": "OK"}}}},
+            }
+        )
+
+    base = app_runner.openapi_url(app, path="/external.json")
+    paths = json.loads(json.dumps({"/items": definition}).replace("{base}", base))
+    [operation] = [result.ok() for result in ctx.openapi.load_schema(paths, version="3.2.0").get_all_operations()]
+
+    with pytest.raises(UnresolvableReference, match="Schemas loaded over HTTP can not reference local files"):
+        operation.get_strategies_from_examples()
+
+
+def test_local_files_are_not_sent_to_the_server_of_the_schema(ctx, cli, local_file, snapshot_cli):
+    reference = {"$ref": local_file.as_uri()}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/example": {"get": {"parameters": [_query_parameter(examples={"a": reference})]}},
+            "/schema": {"get": {"parameters": [_query_parameter(schema=reference, required=True)]}},
+        }
+    )
+    app.add_url_rule("/example", "example", lambda: jsonify({}))
+    api = ctx.openapi.serve(app)
+
+    result = cli.run(api.schema_url, "--phases=examples,fuzzing", "--max-examples=1", "--mode=positive")
+
+    assert [request.path for request in api.requests if "local-secret" in str(request.query)] == []
+    assert result == snapshot_cli
 
 
 @pytest.mark.hypothesis_nested

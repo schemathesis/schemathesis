@@ -68,20 +68,26 @@ def resolve_example_references(definition: Mapping[str, Any], resolver: Resolver
     return updated
 
 
-def resolve_example(example: object, resolver: Resolver) -> object:
+def follow_example_references(example: object, resolver: Resolver) -> object:
+    """The node an Example Object's reference chain ends at, or `NOT_SET` when it loops back."""
     seen: set[str] = set()
-    while isinstance(example, dict) and isinstance(reference := example.get("$ref"), str):
-        try:
-            uri, resolver, target = resolve_reference_with_uri(resolver, reference)
-        except RefResolutionError:
-            # Kept as is, so the examples phase reports the broken reference.
-            return example
-        # A chain that loops back or ends on a non-object stays a reference, which holds no data
-        if uri in seen or not isinstance(target, dict):
-            return example
+    while isinstance(example, dict) and "$ref" in example:
+        # Every reference resolves against the document that holds it
+        uri, resolver, example = resolve_reference_with_uri(resolver, example["$ref"])
+        if uri in seen:
+            return NOT_SET
         seen.add(uri)
-        example = target
     return example
+
+
+def resolve_example(example: object, resolver: Resolver) -> object:
+    try:
+        target = follow_example_references(example, resolver)
+    except RefResolutionError:
+        # Kept as is, so the examples phase reports the broken reference.
+        return example
+    # A chain that loops back or ends on a non-object stays a reference, which holds no data
+    return target if isinstance(target, dict) else example
 
 
 def resolve_media_type_object(item: Mapping[str, Any], resolver: Resolver) -> tuple[Resolver, Mapping[str, Any]]:
