@@ -2683,15 +2683,22 @@ def test_response_examples_skip_non_container_examples(ctx):
     ]
 
 
-@pytest.mark.parametrize("version", ["2.0", "3.0.2"])
-def test_lone_surrogates_in_response_examples_are_replaced(ctx, version):
+@pytest.mark.parametrize(
+    ("version", "make_response", "name"),
+    [
+        ("2.0", lambda example: {"examples": {"application/json": example}}, "application/json"),
+        ("3.0.2", lambda example: {"content": {"application/json": {"example": example}}}, "200/application/json"),
+        (
+            "3.0.2",
+            lambda example: {"content": {"application/json": {"examples": {"broken": {"value": example}}}}},
+            "200/application/json",
+        ),
+    ],
+    ids=["swagger-examples", "example", "examples"],
+)
+def test_lone_surrogates_in_response_examples_are_replaced(ctx, version, make_response, name):
     example = {"id": "\ud800x", "tags": ["\ud800", "a"], "\ud800": 1}
-    if version == "2.0":
-        response = {"description": "OK", "examples": {"application/json": example}}
-        name = "application/json"
-    else:
-        response = {"description": "OK", "content": {"application/json": {"example": example}}}
-        name = "200/application/json"
+    response = {"description": "OK", **make_response(example)}
     operation = ctx.openapi.load_operation("GET /items", {"responses": {"200": response}}, version=version)
     assert list(operation.responses.iter_examples()) == [
         (name, {"id": "\ufffdx", "tags": ["\ufffd", "a"], "\ufffd": 1})

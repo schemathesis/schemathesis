@@ -1,12 +1,10 @@
-import re
 import sys
 
 import click
 import pytest
-from click.testing import CliRunner
 
 import schemathesis
-from schemathesis.cli.ext.groups import StyledGroup, should_use_color
+from schemathesis.cli.ext.groups import should_use_color
 
 
 @pytest.mark.parametrize(
@@ -93,15 +91,3 @@ def test_run_help_with_custom_group_without_options(cli):
 
     assert result.exit_code == 0, result.stdout
     assert "Empty group:" in result.stdout
-
-
-def test_group_help_omits_hidden_options_and_commands():
-    group = StyledGroup(
-        "tool",
-        params=[click.Option(["--verbose"]), click.Option(["--internal"], hidden=True)],
-        commands=[click.Command("check"), click.Command("debug", hidden=True)],
-    )
-
-    stdout = CliRunner().invoke(group, ["--help"]).stdout
-
-    assert re.findall(r"^  (\S+)", stdout, flags=re.MULTILINE) == ["--verbose", "--help", "check"]

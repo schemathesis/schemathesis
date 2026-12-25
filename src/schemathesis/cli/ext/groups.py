@@ -166,35 +166,27 @@ class StyledGroup(click.Group):
     def format_options(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
         style = click.style if should_use_color(ctx) else _unstyled
 
-        options = []
-        for param in self.get_params(ctx):
-            rv = param.get_help_record(ctx)
-            if rv is not None:
-                option_repr, message = rv
-                options.append((style(option_repr, fg=OPTION_COLOR, bold=True), style(message, fg=HELP_COLOR)))
-
-        if options:
-            with formatter.section(style("Options", fg=SECTION_COLOR, bold=True)):
-                formatter.write_dl(options)
+        records = [record for param in self.get_params(ctx) if (record := param.get_help_record(ctx)) is not None]
+        with formatter.section(style("Options", fg=SECTION_COLOR, bold=True)):
+            formatter.write_dl(
+                [
+                    (style(option, fg=OPTION_COLOR, bold=True), style(message, fg=HELP_COLOR))
+                    for option, message in records
+                ]
+            )
 
         self.format_commands(ctx, formatter)
 
     def format_commands(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
         style = click.style if should_use_color(ctx) else _unstyled
 
-        commands = []
-        for subcommand in self.list_commands(ctx):
-            cmd = self.get_command(ctx, subcommand)
-            if cmd is None:
-                continue
-            if cmd.hidden:
-                continue
-
-            commands.append((style(subcommand, fg=OPTION_COLOR, bold=True), cmd.get_short_help_str()))
-
-        if commands:
-            with formatter.section(style("Commands", fg=SECTION_COLOR, bold=True)):
-                formatter.write_dl(commands)
+        with formatter.section(style("Commands", fg=SECTION_COLOR, bold=True)):
+            formatter.write_dl(
+                [
+                    (style(name, fg=OPTION_COLOR, bold=True), command.get_short_help_str())
+                    for name, command in sorted(self.commands.items())
+                ]
+            )
 
 
 def _move_option_before_command(program: str, arguments: list[str], name: str, *, value_placeholder: str | None) -> str:

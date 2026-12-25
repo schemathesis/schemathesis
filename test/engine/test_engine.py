@@ -713,34 +713,6 @@ def test_explicit_examples_from_response(ctx):
     ]
 
 
-@pytest.mark.parametrize("keyword", ["example", "examples"])
-def test_response_example_with_lone_surrogate(ctx, app_runner, keyword):
-    example = {"id": "\ud800x"}
-    item = {"type": "object", "properties": {"id": {"type": "string"}}}
-    media_type = {"schema": item, keyword: example if keyword == "example" else {"broken": {"value": example}}}
-    app = ctx.openapi.make_flask_app(
-        {
-            "/items/{id}": {
-                "get": {
-                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
-                    "responses": {"200": {"description": "OK", "content": {"application/json": media_type}}},
-                },
-            },
-        }
-    )
-    received = []
-
-    @app.route("/items/<item_id>")
-    def get_item(item_id):
-        received.append(item_id)
-        return {"id": item_id}
-
-    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
-    stream = EventStream(schema, max_examples=1, phases=[PhaseName.EXAMPLES]).execute()
-    assert stream.find_all(events.NonFatalError) == []
-    assert received == ["\ufffdx"]
-
-
 def test_explicit_example_disable(ctx):
     api = ctx.openapi.apps.payload()
     schema = schemathesis.openapi.from_url(api.schema_url)
