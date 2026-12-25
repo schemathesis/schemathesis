@@ -491,11 +491,10 @@ class ProjectConfig(DiffBase):
         if config is None or config.warnings is None:
             return self.warnings
         warnings = WarningsConfig.from_value(True) if config.warnings is True else config.warnings
-        if self._override is not None and self._from_command_line("warnings"):
-            return WarningsConfig.from_hierarchy([self._override.warnings, warnings, self.warnings])
-        if config.warnings is True:
-            return WarningsConfig.from_hierarchy([warnings, self.warnings])
-        return warnings
+        configs = [warnings, self.warnings]
+        if self._override is not None:
+            configs.insert(0, self._override.warnings)
+        return WarningsConfig.from_hierarchy(configs)
 
     def phases_for(self, *, operation: APIOperation | None) -> PhasesConfig:
         configs = []

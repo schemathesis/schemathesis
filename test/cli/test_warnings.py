@@ -69,6 +69,38 @@ def test_project_fail_on_applies_when_warnings_are_disabled_globally(ctx, cli, s
     )
 
 
+@pytest.mark.parametrize(
+    ("project_warnings", "operation_warnings", "expected"),
+    [
+        (
+            {"fail-on": ["missing_auth"]},
+            {"display": ["missing_auth"]},
+            (ExitCode.TESTS_FAILED, "Warnings fail the run"),
+        ),
+        ({"fail-on": True}, ["missing_auth"], (ExitCode.TESTS_FAILED, "Warnings fail the run")),
+        ({"fail-on": True}, {"fail-on": False}, (ExitCode.OK, "1 warning")),
+        ({"fail-on": True}, False, (ExitCode.OK, "No issues found")),
+    ],
+    ids=["display-table", "list", "fail-on-disabled", "warnings-disabled"],
+)
+def test_operation_warnings_inherit_project_fail_on(ctx, cli, project_warnings, operation_warnings, expected):
+    api = ctx.openapi.apps.basic()
+
+    result = cli.run(
+        api.schema_url,
+        "--checks=not_a_server_error",
+        "--phases=fuzzing",
+        "--max-examples=1",
+        config={
+            "warnings": project_warnings,
+            "operations": [{"include-name": "GET /api/basic", "warnings": operation_warnings}],
+        },
+    )
+
+    final_line = result.stdout.strip().splitlines()[-1].strip("= ").rsplit(" in ", 1)[0]
+    assert (result.exit_code, final_line) == expected
+
+
 @pytest.mark.parametrize("fail_on", [["timeout_units"], True], ids=["specific", "all"])
 def test_timeout_units_warning_with_fail_on(ctx, cli, fail_on):
     api = ctx.openapi.apps.success()

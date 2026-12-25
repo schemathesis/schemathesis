@@ -179,6 +179,7 @@
 - Ctrl-C sometimes ignored while `st run` or `st fuzz` prepares to send requests.
 - `--include-by` and `--exclude-by` misreading `!=` expressions whose value contains `==`.
 - `key values mismatch` errors when `request-cert` overrides a certificate configured with a separate key.
+- Project `warnings` settings like `fail-on` lost for operations with their own `warnings` list or table.
 - Configured credentials replacing invalid `Authorization` or differently spelled API key headers in negative tests.
 - Sporadic runtime error on 401 responses when using `cache_by_key` auth with multiple workers.
 - Credentials of two WFC users in one request repeated after a `401` response.

@@ -211,6 +211,9 @@ def test_project_warnings_win_over_top_level(top_level, project, display, fail_o
         (True, {"fail-on": ["missing_auth"]}, True, DEFAULT_DISPLAYED_WARNINGS, [MISSING_AUTH]),
         (True, {"fail-on": ["missing_auth"]}, ["missing_auth"], [MISSING_AUTH], [MISSING_AUTH]),
         ({"fail-on": True}, {"fail-on": False}, True, DEFAULT_DISPLAYED_WARNINGS, []),
+        ({"fail-on": ["missing_auth"]}, {"display": ["missing_auth"]}, None, [MISSING_AUTH], [MISSING_AUTH]),
+        (["rate_limited"], {"fail-on": ["missing_auth"]}, None, [RATE_LIMITED, MISSING_AUTH], [MISSING_AUTH]),
+        ({"display": ["missing_auth"], "fail-on": True}, {"fail-on": False}, None, [MISSING_AUTH], []),
     ],
     ids=[
         "true-over-false",
@@ -219,6 +222,9 @@ def test_project_warnings_win_over_top_level(top_level, project, display, fail_o
         "command-line-keeps-fail-on",
         "command-line-list-keeps-fail-on",
         "command-line-keeps-disabled-fail-on",
+        "display-keeps-fail-on",
+        "fail-on-list-adds-to-list",
+        "fail-on-false-keeps-display",
     ],
 )
 def test_operation_warnings_win_over_top_level(ctx, top_level, operation_value, command_line, display, fail_on):
@@ -229,9 +235,8 @@ def test_operation_warnings_win_over_top_level(ctx, top_level, operation_value, 
     if command_line is not None:
         config.projects.override.update(warnings=WarningsConfig.from_value(command_line))
 
-    assert config.projects.get_default().warnings_for(operation=operation) == WarningsConfig(
-        display=display, fail_on=fail_on
-    )
+    project = config.projects.get(operation.schema.raw_schema)
+    assert project.warnings_for(operation=operation) == WarningsConfig(display=display, fail_on=fail_on)
 
 
 def test_first_matching_operation_block_wins(ctx):
