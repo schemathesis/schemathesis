@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 
 from xmlschema.validators import XsdAtomic, XsdAttribute, XsdComplexType, XsdGroup, XsdSimpleType
 
-from schemathesis.specs.soap.converter import ANY_TYPE, ATTRIBUTE_PREFIX, TEXT_KEY, element_keys, repeats
+from schemathesis.specs.soap.content import Member, members_of, read_content
+from schemathesis.specs.soap.converter import ANY_TYPE, ATTRIBUTE_PREFIX, TEXT_KEY
 from schemathesis.specs.soap.simple_types import item_type
 from schemathesis.specs.soap.wsdl import local_name, namespace_of
 from schemathesis.transport.serialization import XML_SCHEMA_INSTANCE_NAMESPACE, escape_xml, escape_xml_attribute
@@ -89,10 +90,10 @@ def _complex(name: str, type_: XsdComplexType, value: object, scope: str) -> tup
         if isinstance(attribute, XsdAttribute)
     }
     content = type_.content
-    elements = dict(element_keys(content)) if isinstance(content, XsdGroup) else {}
-    values = _members_of(
-        value, {*declared, *elements} if isinstance(content, XsdGroup) else {*declared, TEXT_KEY}, name
+    members = (
+        {member.key: member for member in members_of(read_content(content))} if isinstance(content, XsdGroup) else {}
     )
+    values = _members_of(value, {*declared, *members} if isinstance(content, XsdGroup) else {*declared, TEXT_KEY}, name)
     attributes = []
     for key, attribute in declared.items():
         if key not in values:
@@ -110,16 +111,16 @@ def _complex(name: str, type_: XsdComplexType, value: object, scope: str) -> tup
     if not isinstance(content, XsdGroup):
         body = escape_xml(_lexical(content, values[TEXT_KEY])) if TEXT_KEY in values else ""
     else:
-        body = "".join(_occurrences(element, values[key], scope) for key, element in elements.items() if key in values)
+        body = "".join(_member(member, values[key], scope) for key, member in members.items() if key in values)
     return "".join(attributes), body
 
 
-def _occurrences(element: XsdElement, value: object, scope: str) -> str:
-    if not repeats(element):
-        return _element(element, value, scope)
+def _member(member: Member, value: object, scope: str) -> str:
+    if not member.is_list:
+        return _element(member.element, value, scope)
     if not isinstance(value, list):
-        raise InvalidValue(f"`{element.local_name}` takes a list, not {value!r}")
-    return "".join(_element(element, item, scope) for item in value)
+        raise InvalidValue(f"`{member.key}` takes a list, not {value!r}")
+    return "".join(_element(member.element, item, scope) for item in value)
 
 
 def _lexical(type_: XsdType | None, value: object) -> str:

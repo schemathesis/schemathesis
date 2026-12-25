@@ -11,6 +11,7 @@ import jsonschema_rs
 from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS
 from schemathesis.generation.jsonschema.builder import build
 from schemathesis.generation.jsonschema.context import Alphabet, FormatLengths
+from schemathesis.specs.soap.content import merge_groups
 
 if TYPE_CHECKING:
     from hypothesis.strategies import SearchStrategy
@@ -50,7 +51,7 @@ def message_values(schema: JsonSchema, characters: Alphabet) -> SearchStrategy[J
         formats=_generators(characters.codec),
         format_lengths=_lengths(),
         alphabet=characters,
-    )
+    ).map(merge_groups)
 
 
 @cache

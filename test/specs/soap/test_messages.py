@@ -177,8 +177,20 @@ def complex_type(name, *elements):
 
 NUMBER = '<xs:element name="x" type="xs:int"/>'
 VALUE = '<xs:element name="value"><xs:simpleType>{}</xs:simpleType></xs:element>'
+
+
+def choice(*particles, **occurs):
+    attributes = "".join(f' {name}="{value}"' for name, value in occurs.items())
+    return f"<xs:choice{attributes}>{''.join(particles)}</xs:choice>"
+
+
+def numbers(*names):
+    return "".join(f'<xs:element name="{name}" type="xs:int"/>' for name in names)
+
+
 ABSTRACT = '<xs:complexType name="Shape" abstract="true"/>'
 EITHER = simple_type("Either", '<xs:union memberTypes="xs:int xs:boolean"/>')
+ELEMENT_OF_AN_ABSTRACT_TYPE = '<xs:element name="shape" type="tns:Shape"/>'
 OPTIONAL_NUMBER = '<xs:element name="x" type="xs:int" minOccurs="0"/>'
 DATE = '<xs:element name="y" type="xs:date"/>'
 # Both types have an anonymous one inside, declared by elements of the same name.
@@ -437,6 +449,79 @@ def test_generated_decimals_use_the_declared_digits(facets, is_expected):
     assert any(is_expected(Decimal(payload[0].text)) for payload in valid_payloads(operation, 30))
 
 
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (choice(numbers("a", "b")), {("a",), ("b",)}),
+        (choice(numbers("a", "b"), minOccurs=0), {(), ("a",), ("b",)}),
+        (sequence(numbers("a"), choice(numbers("b", "c")), numbers("d")), {("a", "b", "d"), ("a", "c", "d")}),
+        (
+            sequence(choice(numbers("a", "b")), choice(numbers("c", "d"))),
+            {("a", "c"), ("a", "d"), ("b", "c"), ("b", "d")},
+        ),
+        (choice(sequence(numbers("a"), choice(numbers("b", "c"))), numbers("d")), {("a", "b"), ("a", "c"), ("d",)}),
+        (
+            choice(sequence(numbers("a", "b")), sequence(numbers("c"), OPTIONAL_NUMBER)),
+            {("a", "b"), ("c",), ("c", "x")},
+        ),
+        (choice(OPTIONAL_NUMBER, numbers("a")), {(), ("x",), ("a",)}),
+        (choice('<xs:any minOccurs="0"/>', numbers("a")), {(), ("a",)}),
+        (choice(numbers("a"), sequence(numbers("b", "a"))), {("a",), ("a#2", "b")}),
+        (choice(numbers("a", "b"), maxOccurs="unbounded"), {("a",), ("b",), ("a", "b")}),
+        (choice(numbers("a", "b"), minOccurs=0, maxOccurs=2), {(), ("a",), ("b",)}),
+        (choice(sequence(numbers("a", "b")), numbers("c"), maxOccurs="unbounded"), {("a", "b"), ("c",)}),
+        (f'<xs:sequence minOccurs="0">{numbers("a", "b")}</xs:sequence>', {(), ("a", "b")}),
+        (f'<xs:sequence maxOccurs="2">{numbers("a", "b")}</xs:sequence>', {("a", "b")}),
+        (f'<xs:sequence minOccurs="0" maxOccurs="0">{numbers("a")}</xs:sequence>', {()}),
+        (f'<xs:all minOccurs="0">{numbers("a")}{OPTIONAL_NUMBER}</xs:all>', {(), ("a",), ("a", "x")}),
+        (choice(ELEMENT_OF_AN_ABSTRACT_TYPE, numbers("a")), {("a",)}),
+        (choice(sequence(numbers("a"), ELEMENT_OF_AN_ABSTRACT_TYPE), numbers("b")), {("b",)}),
+    ],
+    ids=[
+        "choice",
+        "optional-choice",
+        "choice-in-a-sequence",
+        "two-choices",
+        "nested-choice",
+        "choice-of-sequences",
+        "choice-with-an-optional-element",
+        "choice-with-a-wildcard",
+        "repeated-name",
+        "unbounded-choice",
+        "limited-choice",
+        "repeated-choice-of-groups",
+        "optional-sequence",
+        "repeated-sequence",
+        "disallowed-sequence",
+        "optional-all",
+        "unsupported-element",
+        "unsupported-sequence",
+    ],
+)
+def test_groups_decide_which_elements_are_sent_together(content, expected):
+    operation = load_operation(request_with(content, ABSTRACT))
+    # Every combination is expected, and the rarest ones take the most requests.
+    assert {tuple(sorted(case.body)) for case in generate_many(operation.as_strategy(), 60)} == expected
+    valid_payloads(operation)
+
+
+def test_type_with_many_choices():
+    choices = [choice(numbers(f"a{index}", f"b{index}"), minOccurs=index % 2) for index in range(40)]
+    operation = load_operation(request_with(sequence(*choices)))
+    assert all(20 <= len(payload) <= 40 for payload in valid_payloads(operation))
+
+
+def test_elements_of_a_repeated_choice_are_lists():
+    operation = load_operation(request_with(choice(numbers("a", "b"), minOccurs=2, maxOccurs="unbounded")))
+    assert max(len(payload) for payload in valid_payloads(operation)) > 2
+    payload = sent_payload(operation.Case(body={"b": [3], "a": [1, 2]}))
+    assert [(child.tag, child.text) for child in payload] == [
+        ("{urn:probe}a", "1"),
+        ("{urn:probe}a", "2"),
+        ("{urn:probe}b", "3"),
+    ]
+
+
 def test_nil_empty_and_omitted_elements_are_generated():
     note = '<xs:element name="note" type="xs:string" minOccurs="0" nillable="true"/>'
     seen = set()
@@ -627,16 +712,23 @@ def test_message_that_contains_itself():
 
 
 WORDS = simple_type("Words", restriction("xs:string", ("enumeration", "one")))
-CHOICE = f"<xs:choice>{NUMBER}{DATE}</xs:choice>"
 
 
 @pytest.mark.parametrize(
     ("types", "reason"),
     [
-        (request_with("<xs:choice/>"), "`xs:choice` group"),
-        (request_with(CHOICE), "`xs:choice` group"),
-        (request_with(sequence(NUMBER, CHOICE)), "`xs:choice` group"),
-        (request_with(f'<xs:sequence maxOccurs="2">{NUMBER}</xs:sequence>'), "`xs:sequence` group"),
+        (request_with("<xs:choice/>"), "`xs:choice` without elements"),
+        (request_with(choice('<xs:any namespace="##other"/>')), "required `xs:any`"),
+        (request_with(choice('<xs:element name="value" type="xs:ENTITY"/>')), "`xs:ENTITY`"),
+        (request_with(choice('<xs:element name="value" type="xs:ENTITY"/>', maxOccurs="unbounded")), "`xs:ENTITY`"),
+        (
+            request_with(f'<xs:sequence minOccurs="2" maxOccurs="3">{numbers("a", "b")}</xs:sequence>'),
+            "`xs:sequence` group that occurs at least 2 times",
+        ),
+        (
+            request_with(choice(sequence(numbers("a", "b")), numbers("c"), minOccurs=2, maxOccurs=2)),
+            "`xs:choice` group that occurs at least 2 times",
+        ),
         (request_with(sequence("<xs:any/>")), "required `xs:any`"),
         (ABSTRACT + '<xs:element name="Request" type="tns:Shape"/>', "abstract type"),
         ('<xs:element name="Request" type="xs:string" abstract="true"/>', "abstract element"),
@@ -716,9 +808,11 @@ CHOICE = f"<xs:choice>{NUMBER}{DATE}</xs:choice>"
     ],
     ids=[
         "empty-choice",
-        "choice",
-        "nested-choice",
+        "choice-of-wildcards",
+        "choice-of-unsupported",
+        "repeated-choice-of-unsupported",
         "repeated-sequence",
+        "repeated-choice-of-sequences",
         "wildcard",
         "abstract-type",
         "abstract-element",
@@ -783,10 +877,8 @@ def test_optional_parts_that_are_never_generated_are_reported():
         sequence(
             '<xs:element name="item" type="tns:Item" maxOccurs="2"/>',
             '<xs:element name="broken" type="tns:Broken" minOccurs="0"/>',
-            '<xs:choice minOccurs="0"><xs:element name="a" type="xs:int"/><xs:any namespace="##other"/></xs:choice>',
-            # The first element is in every message, so only the second one is reported.
-            '<xs:sequence minOccurs="0" maxOccurs="2"><xs:element name="item" type="tns:Item"/>'
-            '<xs:element name="b" type="xs:int"/></xs:sequence>',
+            f'<xs:sequence minOccurs="0">{numbers("b")}<xs:any/></xs:sequence>',
+            choice(ELEMENT_OF_AN_ABSTRACT_TYPE, numbers("c")),
         ),
         ABSTRACT
         + '<xs:complexType name="Item"><xs:attribute name="target" type="xs:IDREF"/></xs:complexType>'
@@ -798,11 +890,13 @@ def test_optional_parts_that_are_never_generated_are_reported():
     schema = schemathesis.soap.from_file(wsdl_with(types))
     assert [(warning.operation_label, warning.message) for warning in schema.iter_schema_warnings()] == [
         ("Probe.Call", "`Item.@target` - `xs:IDREF` is not supported"),
-        ("Probe.Call", "`Request.a` - `xs:choice` group is not supported"),
-        ("Probe.Call", "`Request.b` - `xs:sequence` group is not supported"),
+        ("Probe.Call", "`Request.b` - required `xs:any` is not supported"),
         ("Probe.Call", "`Request.broken` - abstract type is not supported"),
+        ("Probe.Call", "`Request.shape` - abstract type is not supported"),
     ]
-    assert {tuple(case.body) for case in generate_many(schema["Probe"]["Call"].as_strategy(), 10)} == {("item",)}
+    assert {tuple(sorted(case.body)) for case in generate_many(schema["Probe"]["Call"].as_strategy(), 10)} == {
+        ("c", "item")
+    }
 
 
 def test_shrinks_to_minimal_request():
