@@ -48,7 +48,12 @@ def format_server_url(
             raise InvalidSchema(f"'{scope_label}.url' references undefined variable: {name!r}")
         return str(defaults[name])
 
-    return SERVER_VARIABLE.sub(substitute, url)
+    formatted = SERVER_VARIABLE.sub(substitute, url)
+    try:
+        urlsplit(formatted)
+    except ValueError as exc:
+        raise InvalidSchema(f"'{scope_label}.url' is not a valid URL: {exc}") from exc
+    return formatted
 
 
 def resolve_operation_base_url(
