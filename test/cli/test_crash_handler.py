@@ -13,6 +13,7 @@ from schemathesis.cli.commands.run.handlers.crashes import (
 )
 from schemathesis.config import SanitizationConfig
 from schemathesis.core.failures import Failure
+from schemathesis.core.parameters import RAW_QUERY_STRING_KEY
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.reporting.crashes import MANIFEST_FILENAME
 from test.apps.catalog.openapi import sign_up
@@ -466,6 +467,29 @@ def test_crash_file_sanitizes_url_headers_and_typed_values(cli, ctx, tmp_path):
     assert "%5BFiltered%5D" in step["url"] or "[Filtered]" in step["url"], step["url"]
     assert step["response"]["headers"].get("authorization") == "[Filtered]"
     assert step["meta"]["raw_containers"] == {"QUERY": {"api_key": "[Filtered]"}}
+
+
+def test_crash_file_sanitizes_whole_query_string(cli, ctx, tmp_path):
+    query = {"schema": {"type": "string", "enum": ["api_key=SECRETVALUE&page=1"]}}
+    parameter = {
+        "name": "filter",
+        "in": "querystring",
+        "required": True,
+        "content": {"application/x-www-form-urlencoded": query},
+    }
+    app = ctx.openapi.make_flask_app({"/leak": {"get": {"parameters": [parameter]}}}, version="3.2.0")
+
+    @app.route("/leak")
+    def leak():
+        return jsonify({"error": "boom"}), 500
+
+    cli.run_openapi_app(app, "--max-examples=1", "--phases=coverage", "--mode=positive")
+
+    crash = json.loads(_crash_files(crash_cache_dir(tmp_path))[0].read_text())
+    step = crash["sequence"][0]
+    assert "SECRETVALUE" not in json.dumps(crash)
+    assert step["query"] == {RAW_QUERY_STRING_KEY: "api_key=%5BFiltered%5D&page=1"}
+    assert step["meta"]["raw_containers"] == {"QUERY": {"filter": "api_key=%5BFiltered%5D&page=1"}}
 
 
 def test_crash_file_respects_disabled_sanitization(cli, ctx, tmp_path):

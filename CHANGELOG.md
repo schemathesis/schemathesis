@@ -117,6 +117,7 @@
 - `Errored` in the HTML report of runs stopped with Ctrl-C while the schema loads.
 - Generated login cookies sent despite a login kept in the session or test client.
 - Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.
+- Unmasked secrets in crash files and NDJSON reports for Open API 3.2 `in: querystring` parameters.
 - Traceback on report paths in directories without access on Python 3.13 and older.
 - `success` scan status in GitLab reports of runs cut short by an error or Ctrl-C.
 - Exceptions of other requests reported for in-process Flask apps tested with multiple workers.

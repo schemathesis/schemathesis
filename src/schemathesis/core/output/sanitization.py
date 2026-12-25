@@ -68,6 +68,17 @@ def sanitize_query(query: object, *, config: SanitizationConfig) -> object:
     return output
 
 
+def sanitize_raw_query(query: object, *, config: SanitizationConfig) -> object:
+    """`sanitize_query` for parameters before serialization, where one string can be the whole query."""
+    output = sanitize_query(query, config=config)
+    if isinstance(output, dict):
+        return {
+            name: sanitize_query(value, config=config) if isinstance(value, str) else value
+            for name, value in output.items()
+        }
+    return output
+
+
 def sanitize_pairs(pairs: Sequence[object], *, config: SanitizationConfig) -> Sequence[object]:
     """Copy of name-value `pairs` with the values of sensitive names replaced; order and repeated names are kept."""
     output = [_sanitize_pair(pair, config=config) for pair in pairs]

@@ -14,6 +14,7 @@ from _pytest.main import ExitCode
 from flask import Response, jsonify, request
 
 from schemathesis.cli.commands.run.handlers.base import WriterWorker
+from schemathesis.core.parameters import RAW_QUERY_STRING_KEY
 from test.utils import load_ndjson
 
 
@@ -381,11 +382,29 @@ def test_form_data_string_body(cli, ctx, ndjson_path):
             {"cookies": {"session": "[Filtered]"}},
             {"cookie": {"session": "[Filtered]"}},
         ),
+        (
+            [
+                {
+                    "name": "filter",
+                    "in": "querystring",
+                    "required": True,
+                    "content": {
+                        "application/x-www-form-urlencoded": {
+                            "schema": {"type": "string", "enum": [f"api_key={SECRET}&page=1"]}
+                        }
+                    },
+                }
+            ],
+            [],
+            {},
+            {"query": {RAW_QUERY_STRING_KEY: "api_key=%5BFiltered%5D&page=1"}},
+            {"query": {"filter": "api_key=%5BFiltered%5D&page=1"}},
+        ),
     ],
-    ids=["header", "query", "cookie"],
+    ids=["header", "query", "cookie", "querystring"],
 )
 def test_recorded_cases_sanitized(cli, ctx, ndjson_path, parameters, args, config, expected, raw_containers):
-    app = ctx.openapi.make_flask_app({"/foo": {"get": {"parameters": parameters}}})
+    app = ctx.openapi.make_flask_app({"/foo": {"get": {"parameters": parameters}}}, version="3.2.0")
 
     @app.route("/foo")
     def foo():
