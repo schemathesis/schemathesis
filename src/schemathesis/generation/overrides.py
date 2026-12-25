@@ -8,6 +8,7 @@ from schemathesis.config import ProjectConfig
 from schemathesis.config._dictionaries import ParameterDictionaryBinding, lookup_parameter
 from schemathesis.core.parameters import PARAMETER_LOCATIONS, ParameterLocation
 from schemathesis.core.transforms import diff
+from schemathesis.transport.prepare import params_by_name
 
 if TYPE_CHECKING:
     from schemathesis.generation.case import Case
@@ -26,7 +27,7 @@ class Override:
     def from_send_kwargs(cls, kwargs: Mapping[str, Any]) -> Override:
         """The query, headers and cookies a request was sent with, as passed to the transport."""
         return cls(
-            query=kwargs.get("params") or {},
+            query=dict(params_by_name(kwargs.get("params"))),
             headers=kwargs.get("headers") or {},
             cookies=kwargs.get("cookies") or {},
             path_parameters={},
