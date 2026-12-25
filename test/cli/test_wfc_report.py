@@ -274,9 +274,9 @@ def test_endpoint_ids_list_open_api_3_2_methods(ctx, cli, tmp_path, operation, m
 
 
 def test_one_case_can_have_several_faults(ctx, cli, tmp_path):
-    app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
+    app = ctx.openapi.make_flask_app({"/items\ntouch pwned": {"get": {}}})
 
-    @app.route("/items")
+    @app.route("/items\ntouch pwned")
     def items():
         return "line\n$(touch pwned)\n", 500
 
@@ -296,7 +296,7 @@ def test_one_case_can_have_several_faults(ctx, cli, tmp_path):
     [test_case] = report["testCases"]
     lines = (tmp_path / "report.sh").read_text(encoding="utf-8").splitlines()
     block = lines[test_case["startLine"] : test_case["endLine"] + 1]
-    # A multiline response body must stay inside the shell comment.
+    # A multiline path or response body must stay inside the shell comment.
     assert [line for line in block if not line.startswith("#")] == [block[-1]]
     assert block[-1].startswith("curl ")
 

@@ -110,6 +110,7 @@
 - Unmasked secrets in output and reports when query strings, headers or cookies contain JSON.
 - Unmasked auth headers and internal details shown for errors that do not repeat, like a single timeout.
 - Crash files deleted by later runs that did not repeat the failed check.
+- Shell injection in reproduce commands and WFC scripts via crafted methods or paths in schemas.
 - Outdated wording like `422 Unprocessable Entity` in `ignored_auth` and schema loading errors before Python 3.13.
 - Useless reproduce commands flooding the output when an ASGI application fails to start.
 - Flask or Werkzeug clients passed as `session` logged out by generated cookies.
