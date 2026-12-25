@@ -39,6 +39,7 @@ from schemathesis.cli.options import (
     MAX_REDIRECTS,
     MAX_RESPONSE_TIME,
     NO_COLOR,
+    ORIGIN,
     OUTPUT_SANITIZE,
     OUTPUT_TRUNCATE,
     PROXY,
@@ -66,7 +67,12 @@ from schemathesis.cli.options import (
     WARNINGS,
     WORKERS,
 )
-from schemathesis.cli.validation import validate_auth_overlap, validate_request_cert_key, validate_wfc_user
+from schemathesis.cli.validation import (
+    validate_auth_overlap,
+    validate_request_cert_key,
+    validate_url_overlap,
+    validate_wfc_user,
+)
 from schemathesis.config import (
     HealthCheck,
     SchemathesisConfig,
@@ -82,6 +88,7 @@ load_all_checks()
 @click.argument(*LOCATION.args, **LOCATION.kwargs)
 @group("Options")
 @grouped_option(*BASE_URL.args, **BASE_URL.kwargs)
+@grouped_option(*ORIGIN.args, **ORIGIN.kwargs)
 @grouped_option(*WORKERS.args, **WORKERS.kwargs)
 @grouped_option(
     "--max-time",
@@ -175,6 +182,7 @@ def fuzz(
     continue_on_failure: bool | None = None,
     workers: int | None = None,
     base_url: str | None,
+    origin: str | None,
     wait_for_schema: float | None = None,
     app: str | None = None,
     suppress_health_check: list[HealthCheck] | None,
@@ -226,6 +234,7 @@ def fuzz(
     validate_auth_overlap(auth, headers)
     validate_wfc_user(config, auth_wfc, auth_wfc_user)
     validate_request_cert_key(config, request_cert, request_cert_key)
+    validate_url_overlap(base_url, origin)
 
     config.update(
         color=color,
@@ -240,7 +249,7 @@ def fuzz(
     config.output.sanitization.update(enabled=output_sanitize)
     config.output.truncation.update(enabled=output_truncate)
     apply_report_options(config.reports, ctx.params)
-    apply_project_options(config.projects.override, ctx.params)
+    apply_project_options(config.projects.override, ctx.params, origin=origin)
     filter_set = build_filter_set(ctx.params)
     config.projects.override.checks.update(
         included_check_names=included_check_names,

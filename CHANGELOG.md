@@ -145,6 +145,7 @@
 - Internal error and missing WFC report in `st fuzz` runs with failures.
 - `max-time` under `[project.fuzz]` ignored by `st fuzz`.
 - `setup` hooks skipped in `st fuzz` when API probing uses up `--max-time`.
+- `--origin` rejected by `st fuzz`.
 - Sporadic runtime error in `st fuzz` with multiple workers when hooks call `context.suggest`.
 - `warnings` under `[[project]]` ignored by `st fuzz`.
 
