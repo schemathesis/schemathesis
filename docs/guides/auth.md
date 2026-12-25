@@ -507,6 +507,20 @@ Headers from a matching `[[operations]]` block are merged with the global `heade
 !!! note
     `auth.openapi.*` schemes are only supported at the global level, not inside `[[operations]]`. Use `headers` for per-operation credential overrides.
 
+Without `--url`, Schemathesis sends configured credentials only to the host it loaded the schema from. For an operation whose `servers` entry names another host, set them in a [`before_call`](extending.md) hook:
+
+```python
+import os
+
+import schemathesis
+
+
+@schemathesis.hook
+def before_call(ctx, case, kwargs):
+    if case.operation.path == "/files":
+        case.headers["Authorization"] = f"Bearer {os.environ['FILES_TOKEN']}"
+```
+
 ## Third-Party Authentication
 
 For protocols such as NTLM, reuse an existing `requests.auth` implementation. Install its package in the same environment as Schemathesis (`uvx --with requests-ntlm schemathesis ...`) and load this module through `SCHEMATHESIS_HOOKS` as shown [above](#custom-login-flows):

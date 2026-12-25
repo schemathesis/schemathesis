@@ -79,6 +79,24 @@ def resolve_operation_base_url(
     return urlunsplit((location_parts.scheme, location_parts.netloc, parts.path or "/", "", ""))
 
 
+def is_another_host(url: str, location: str | None) -> bool:
+    """Whether `url` is on another host than the HTTP `location` of the schema; ports are not compared."""
+    if urlsplit(location or "").scheme not in ("http", "https"):
+        return False
+    assert location is not None
+    try:
+        return _hosts_in(url) != _hosts_in(location)
+    except ValueError:
+        return True
+
+
+def _hosts_in(url: str) -> tuple[str | None, str | None]:
+    # Parsers disagree on malformed URLs like `http://a\@b/`, and `requests` connects to the host `urllib3` finds.
+    from urllib3.util import parse_url
+
+    return urlsplit(url).hostname, parse_url(url).host
+
+
 def _select_server(
     operation: Mapping[str, Any], path_item: Mapping[str, Any] | None
 ) -> tuple[object, str] | tuple[None, str]:

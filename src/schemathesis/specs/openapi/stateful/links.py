@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
+from schemathesis.auths import without_configured_values
 from schemathesis.core import NOT_SET, NotSet
 from schemathesis.core.errors import (
     InvalidSchema,
@@ -251,9 +252,12 @@ class OpenApiLink:
 
     def _extract_impl(self, wrapper: StepOutputWrapper) -> Transition:
         output = wrapper.output
+        parent_id = output.case.id
+        if self.target.is_on_another_host:
+            output = StepOutput(output.response, without_configured_values(output.case))
         return Transition(
             id=self.full_name,
-            parent_id=output.case.id,
+            parent_id=parent_id,
             is_inferred=self.is_inferred,
             parameters=self.extract_parameters(output),
             request_body=self.extract_body(output),

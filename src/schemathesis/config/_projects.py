@@ -368,6 +368,8 @@ class ProjectConfig(DiffBase):
 
     def auth_for(self, *, operation: APIOperation | None = None) -> tuple[str, str] | None:
         """Get auth credentials, prioritizing operation-specific configs."""
+        if operation is not None and operation.is_on_another_host:
+            return None
         config = self._operation_config(operation)
         if (
             config is not None
@@ -379,6 +381,8 @@ class ProjectConfig(DiffBase):
 
     def headers_for(self, *, operation: APIOperation | None = None) -> dict[str, str]:
         """Get explicitly configured headers."""
+        if operation is not None and operation.is_on_another_host:
+            return {}
         headers = self.headers.copy() if self.headers else {}
         config = self._operation_config(operation)
         if config is not None and config.headers is not None and not self._from_command_line("headers"):
@@ -428,9 +432,9 @@ class ProjectConfig(DiffBase):
         return self.tls_verify
 
     def request_cert_for(self, *, operation: APIOperation | None = None) -> str | tuple[str, str] | None:
-        return self._request_cert(self._operation_config(operation))
-
-    def _request_cert(self, config: OperationConfig | None) -> str | tuple[str, str] | None:
+        if operation is not None and operation.is_on_another_host:
+            return None
+        config = self._operation_config(operation)
         if config is not None and config.request_cert is not None and not self._from_command_line("request_cert"):
             if config.request_cert_key:
                 return config.request_cert, config.request_cert_key
@@ -446,7 +450,7 @@ class ProjectConfig(DiffBase):
         return RequestSettings(
             timeout=self._request_timeout(config),
             verify=self._tls_verify(config),
-            cert=self._request_cert(config),
+            cert=self.request_cert_for(operation=operation),
             proxy=self._proxy(config),
         )
 
