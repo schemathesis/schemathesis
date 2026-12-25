@@ -4,12 +4,12 @@ from collections import Counter
 from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NoReturn, Self
-from urllib.parse import SplitResult, urlsplit
+from urllib.parse import SplitResult, urlsplit, urlunsplit
 
 from typing_extensions import override
 
 from schemathesis.core import NOT_SET, Body, NotSet, Specification
-from schemathesis.core.errors import InvalidSchema, OperationNotFound, not_found_message
+from schemathesis.core.errors import IncorrectUsage, InvalidSchema, OperationNotFound, not_found_message
 from schemathesis.core.result import Err, Ok, Result
 from schemathesis.core.statistic import ApiStatistic
 from schemathesis.filters import FilterUsage, OperationContext
@@ -119,6 +119,34 @@ class SoapSchema(BaseSchema):
     def declared_base_url(self) -> str | None:
         addresses = self._declared_addresses()
         return addresses[0] if len(addresses) == 1 and _host(urlsplit(addresses[0])) is not None else None
+
+    @override
+    def _build_base_url(self) -> str:
+        if self.app is not None:
+            return ""
+        location = urlsplit(self.location or "")
+        base_url = location
+        if location.scheme in ("http", "https"):
+            # A description can list hosts other than the one that served it, such as production next to test.
+            addresses = self._declared_addresses()
+            for address in addresses:
+                parts = urlsplit(address)
+                host = _host(parts)
+                if host is None:
+                    raise IncorrectUsage(
+                        f"The WSDL declares the address {address}, which is not a valid URL. "
+                        "Pass the address of the service with `--url`"
+                    )
+                if host != _host(location):
+                    option = f"--url {address}" if len(addresses) == 1 else f"--origin {parts.scheme}://{parts.netloc}"
+                    raise IncorrectUsage(
+                        f"The WSDL declares the address {address}, which is not on the host it was loaded "
+                        f"from. Pass `{option}` if that is your target."
+                    )
+            # A proxy in front of the service can add TLS that the declared address does not mention.
+            if addresses and urlsplit(addresses[0]).scheme == "https":
+                base_url = urlsplit(addresses[0])
+        return urlunsplit((base_url.scheme, base_url.netloc, "", "", ""))
 
     def _is_endpoint_configured(self) -> bool:
         """Whether the base URL stands for the whole address of every operation.

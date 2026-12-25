@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import email.message
+import functools
 import io
 import re
 import warnings
@@ -28,6 +29,8 @@ if TYPE_CHECKING:
 WSDL_NAMESPACE = "http://schemas.xmlsoap.org/wsdl/"
 XSD_NAMESPACE = "http://www.w3.org/2001/XMLSchema"
 WSDL = f"{{{WSDL_NAMESPACE}}}"
+# Stands for the URL of the first document, which the parser gets as content.
+TOP_DOCUMENT = ""
 EMPTY_SCHEMA = f'<xs:schema xmlns:xs="{XSD_NAMESPACE}"/>'
 XSD = f"{{{XSD_NAMESPACE}}}"
 MIME = "{http://schemas.xmlsoap.org/wsdl/mime/}"
@@ -141,7 +144,8 @@ class _Documents(OpenerDirector):
 
     def __init__(self, fetch: Callable[[str], RemoteDocument]) -> None:
         super().__init__()
-        self.fetch = fetch
+        # Schemas can be built twice, which reads every document again.
+        self.fetch = functools.cache(fetch)
         # The library escapes URLs, which can change their meaning. Keys are its URLs, values are the ones to request.
         self.requested: dict[str, str] = {}
         # Where each downloaded document was found, which can differ from its URL after a redirect.
@@ -169,7 +173,7 @@ class _Documents(OpenerDirector):
     def resolve(self, location: str, document_url: str | None) -> str:
         """Full URL of `location` in the document at `document_url`. Only local files can refer to local files."""
         location = location.strip()
-        address = self.addresses.get(document_url or "")
+        address = self.addresses.get(document_url or TOP_DOCUMENT)
         try:
             if address is not None:
                 url = urljoin(address, location)
@@ -204,7 +208,7 @@ class _Documents(OpenerDirector):
                 else:
                     schema.remove(node)
             else:
-                if document_url in self.addresses:
+                if (document_url or TOP_DOCUMENT) in self.addresses:
                     node.set("schemaLocation", url)
 
 
@@ -230,12 +234,17 @@ class _SchemaLoader(xmlschema.SchemaLoader):
         super().load_declared_schemas(schema, other_sources)
 
 
-def read(source: io.StringIO | io.BytesIO | Path, *, fetch: Callable[[str], RemoteDocument]) -> Definitions:
-    """Read a WSDL document, given as its content or its path, with everything it imports.
+def read(
+    source: io.StringIO | io.BytesIO | Path | RemoteDocument, *, fetch: Callable[[str], RemoteDocument]
+) -> Definitions:
+    """Read a WSDL document, given as its content, its path or a downloaded document, with everything it imports.
 
     `fetch` downloads the HTTP documents it refers to. Local files are read only for documents that are local files.
     """
     documents = _Documents(fetch)
+    if isinstance(source, RemoteDocument):
+        documents.addresses[TOP_DOCUMENT] = source.url
+        source = io.BytesIO(source.content)
     if isinstance(source, io.BytesIO):
         source = io.BytesIO(to_utf8(source.getvalue()))
     try:
@@ -291,7 +300,7 @@ class _Reader:
 
     def _load(self, document: xmlschema.XMLResource, seen: set[str | None]) -> None:
         # Documents can refer to each other, also through redirects.
-        address = self.sources.addresses.get(document.url or "", document.url)
+        address = self.sources.addresses.get(document.url or TOP_DOCUMENT, document.url)
         if address in seen:
             return
         seen.add(address)
