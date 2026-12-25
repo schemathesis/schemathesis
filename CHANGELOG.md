@@ -120,6 +120,7 @@
 - Traceback on report paths in directories without access on Python 3.13 and older.
 - `success` scan status in GitLab reports of runs cut short by an error or Ctrl-C.
 - Exceptions of other requests reported for in-process Flask apps tested with multiple workers.
+- Cookies missing from requests to WSGI apps when `base_url` or `Host` names another host.
 - Missing report files for pytest sessions cut short before the first test result.
 - Error tracebacks growing with every request after a failed ASGI application startup.
 - Internal error or incomplete crash files when hooks set `case.query` to a string or pairs.
