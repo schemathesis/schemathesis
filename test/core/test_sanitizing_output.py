@@ -1,5 +1,5 @@
 import json
-from urllib.parse import urlencode
+from urllib.parse import quote, quote_plus, urlencode
 
 import pytest
 from hypothesis import Phase
@@ -124,6 +124,26 @@ URLENCODED_REPLACEMENT = urlencode({"": DEFAULT_REPLACEMENT})[1:]  # skip the `=
             "http://127.0.0.1/path",
             "http://127.0.0.1/path",
         ),
+        (
+            "http://127.0.0.1/path?" + quote('{"api_key":"secret","page":1,"user":{"password":"secret"}}'),
+            "http://127.0.0.1/path?" + quote('{"api_key":"[Filtered]","page":1,"user":{"password":"[Filtered]"}}'),
+        ),
+        (
+            "http://127.0.0.1/path?" + quote('[{"token":"secret"},2]') + "&page=1",
+            "http://127.0.0.1/path?" + quote('[{"token":"[Filtered]"},2]') + "&page=1",
+        ),
+        (
+            "http://127.0.0.1/path?page=1&filter=" + quote_plus('{"q": "a b", "token": "secret"}'),
+            "http://127.0.0.1/path?page=1&filter=" + quote('{"q":"a b","token":"[Filtered]"}'),
+        ),
+        (
+            "http://127.0.0.1/path?" + quote_plus('{"q": "a b", "token": "secret"}'),
+            "http://127.0.0.1/path?" + quote('{"q":"a b","token":"[Filtered]"}'),
+        ),
+        (
+            "http://127.0.0.1/path?" + quote(r'{"q":"\ud800","token":"secret"}'),
+            "http://127.0.0.1/path?%7B%22q%22%3A%22%ED%A0%80%22%2C%22token%22%3A%22%5BFiltered%5D%22%7D",
+        ),
     ],
 )
 def test_sanitize_url(input_url, expected_url):
@@ -142,6 +162,9 @@ def test_sanitize_url(input_url, expected_url):
             f"http://127.0.0.1/path?a=1&token={URLENCODED_REPLACEMENT}&b=%FF&flag&a=3",
         ),
         ("http://127.0.0.1/path?a=1&token", "http://127.0.0.1/path?a=1&token"),
+        ("http://127.0.0.1/path?%7B%22q%22:+%22a%20b%22%7D", "http://127.0.0.1/path?%7B%22q%22:+%22a%20b%22%7D"),
+        ("http://127.0.0.1/path?%7B%22token%22", "http://127.0.0.1/path?%7B%22token%22"),
+        ("http://127.0.0.1/path?f=%7B%22q%22:+1%7D&b=[1", "http://127.0.0.1/path?f=%7B%22q%22:+1%7D&b=[1"),
     ],
     ids=[
         "repeated-keys",
@@ -150,6 +173,9 @@ def test_sanitize_url(input_url, expected_url):
         "mixed-space-encoding",
         "sensitive-among-others",
         "bare-sensitive-key",
+        "json-without-sensitive-keys",
+        "malformed-json",
+        "json-values-without-sensitive-keys",
     ],
 )
 def test_sanitize_url_preserves_query(input_url, expected_url):
@@ -179,6 +205,26 @@ def test_sanitize_url_preserves_query(input_url, expected_url):
             {"Authorization": ["Bearer a", "Bearer b"], "X-Trace": "1"},
             {"Authorization": ["[Filtered]"], "X-Trace": "1"},
         ),
+        (
+            {"X-Filter": '{"api_key": "abc", "page": 1}', "X-List": ['[{"token": "abc"}]', "1"]},
+            {"X-Filter": '{"api_key":"[Filtered]","page":1}', "X-List": ['[{"token":"[Filtered]"}]', "1"]},
+        ),
+        (
+            {"X-Filter": {"api_key": "abc", "items": [{"token": "abc"}]}},
+            {"X-Filter": {"api_key": "[Filtered]", "items": [{"token": "[Filtered]"}]}},
+        ),
+        (
+            {"Cookie": 'lang=en; a={"token": "abc"}; b=%7B%22token%22:%20%22a+b%22%7D'},
+            {"Cookie": 'lang=en; a={"token":"[Filtered]"}; b=%7B%22token%22%3A%22%5BFiltered%5D%22%7D'},
+        ),
+        (
+            {"Set-Cookie": r'filter="{\"token\": \"abc\"\054 \"page\": 1}"; Path=/'},
+            {"Set-Cookie": "filter=%7B%22token%22%3A%22%5BFiltered%5D%22%2C%22page%22%3A1%7D; Path=/"},
+        ),
+        (
+            {"X-Filter": '{"page": 1}', "Cookie": "a=%7B%22page%22:%201%7D; b=100%", "Set-Cookie": 'c={"page": 1}'},
+            {"X-Filter": '{"page": 1}', "Cookie": "a=%7B%22page%22:%201%7D; b=100%", "Set-Cookie": 'c={"page": 1}'},
+        ),
     ],
     ids=[
         "equals-in-value",
@@ -192,6 +238,11 @@ def test_sanitize_url_preserves_query(input_url, expected_url):
         "set-cookie-joined",
         "set-cookie-without-value",
         "other-headers",
+        "json",
+        "typed-object",
+        "json-in-cookies",
+        "json-in-quoted-set-cookie",
+        "json-without-sensitive-keys",
     ],
 )
 def test_sanitize_headers(headers, expected):
@@ -224,10 +275,17 @@ PARAMETER_FORMS = {
     "query-list-of-pairs": {"query": [("page", "1"), ("api_key", SECRET)]},
     "query-tuple-of-pairs": {"query": (("page", "1"), ("api_key", [SECRET]))},
     "query-text": {"query": f"page=1&api%5Fkey={SECRET}"},
+    "query-json": {"query": {"filter": json.dumps({"page": 1, "api_key": SECRET})}},
+    "query-list-of-json": {"query": {"filter": [json.dumps({"api_key": SECRET}), "1"]}},
+    "query-pairs-with-json": {"query": [("page", "1"), ("filter", json.dumps([{"api_key": SECRET}]))]},
     "query-raw": {"query": {RAW_QUERY_STRING_KEY: RawQueryString(f"page=1&api%5Fkey={SECRET}")}},
     "headers": {"headers": {"X-API-Key": SECRET}},
+    "headers-json": {"headers": {"X-Filter": json.dumps({"api_key": SECRET})}},
+    "headers-nested": {"headers": {"X-Filter": {"user": {"api_key": SECRET}}}},
     "cookie-header": {"headers": {"Cookie": f"lang=en; session={SECRET}"}},
     "cookies": {"cookies": {"session": SECRET}},
+    "cookies-json": {"cookies": {"filter": json.dumps([{"api_key": SECRET}])}},
+    "cookies-nested": {"cookies": {"filter": {"user": {"api_key": SECRET}}}},
 }
 BODY_FORMS = {
     **{f"{media_type}-object": (media_type, {"password": SECRET}) for media_type in BODY_MEDIA_TYPES},
@@ -268,7 +326,7 @@ def assert_masked(case, renderer):
         pytest.param(kwargs, renderer, id=f"{name}-{renderer}")
         for name, kwargs in PARAMETER_FORMS.items()
         for renderer in RENDERERS
-        if (name, renderer) != ("query-nested", "curl")
+        if (name, renderer) not in (("query-nested", "curl"), ("headers-nested", "curl"))
     ],
 )
 def test_sensitive_parameter_is_masked_in_every_form(ctx, kwargs, renderer):

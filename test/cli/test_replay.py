@@ -2463,7 +2463,10 @@ def test_replay_names_every_masked_value_not_provided(cli, app_runner, ctx, cras
         app_runner,
         crash_factory,
         tmp_path,
-        request_headers={"Authorization": "[Filtered]", "Cookie": "sid=[Filtered]; theme=dark"},
+        request_headers={
+            "Authorization": "[Filtered]",
+            "Cookie": "sid=[Filtered]; theme=dark; filter=%7B%22token%22%3A%22%5BFiltered%5D%22%7D",
+        },
         query={"api_key": "[Filtered]"},
         cookies={"session": "[Filtered]"},
     )
@@ -2524,19 +2527,43 @@ def test_replay_masked_body_is_errored(cli, app_runner, ctx, crash_factory, tmp_
 
 
 @pytest.mark.parametrize(
-    ("url_path", "step_fields"),
+    ("url_path", "step_fields", "replacement"),
     [
-        ("/users/[Filtered]", {"path_parameters": {"id": "[Filtered]"}}),
-        ("/users/1", {"path_parameters": {"id": "1"}, "request_headers": {"X-Trace": "abc [Filtered] def"}}),
+        ("/users/[Filtered]", {"path_parameters": {"id": "[Filtered]"}}, "[Filtered]"),
+        (
+            "/users/1",
+            {"path_parameters": {"id": "1"}, "request_headers": {"X-Trace": "abc [Filtered] def"}},
+            "[Filtered]",
+        ),
         (
             "/users/1?api_key=%5BFiltered%5D&page=1",
             {"path_parameters": {"id": "1"}, "query": {RAW_QUERY_STRING_KEY: "api_key=%5BFiltered%5D&page=1"}},
+            "[Filtered]",
+        ),
+        (
+            "/users/1?%7B%22api_key%22%3A%22hidden%20value%22%7D",
+            {
+                "path_parameters": {"id": "1"},
+                "query": {RAW_QUERY_STRING_KEY: "%7B%22api_key%22%3A%22hidden%20value%22%7D"},
+            },
+            "hidden value",
+        ),
+        (
+            "/users/1",
+            {"path_parameters": {"id": "1"}, "cookies": {"filter": "%7B%22token%22%3A%22%5BFiltered%5D%22%7D"}},
+            "[Filtered]",
         ),
     ],
-    ids=["masked-path-parameter", "partially-masked-header", "masked-query-string"],
+    ids=[
+        "masked-path-parameter",
+        "partially-masked-header",
+        "masked-query-string",
+        "masked-json-query-string",
+        "masked-json-cookie",
+    ],
 )
 def test_replay_unrestorable_masked_value_is_errored(
-    cli, app_runner, ctx, crash_factory, tmp_path, url_path, step_fields, snapshot_cli
+    cli, app_runner, ctx, crash_factory, tmp_path, url_path, step_fields, replacement, snapshot_cli
 ):
     app = ctx.openapi.make_flask_app(
         {
@@ -2566,7 +2593,8 @@ def test_replay_unrestorable_masked_value_is_errored(
         **fields,
     )
 
-    assert cli.main("replay", str(crash_file)) == snapshot_cli
+    config = {"output": {"sanitization": {"replacement": replacement}}}
+    assert cli.main("replay", str(crash_file), config=config) == snapshot_cli
     assert crash_file.exists()
 
 

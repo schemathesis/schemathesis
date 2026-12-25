@@ -469,13 +469,30 @@ def test_crash_file_sanitizes_url_headers_and_typed_values(cli, ctx, tmp_path):
     assert step["meta"]["raw_containers"] == {"QUERY": {"api_key": "[Filtered]"}}
 
 
-def test_crash_file_sanitizes_whole_query_string(cli, ctx, tmp_path):
-    query = {"schema": {"type": "string", "enum": ["api_key=SECRETVALUE&page=1"]}}
+@pytest.mark.parametrize(
+    ("media_type", "value", "masked", "masked_query"),
+    [
+        (
+            "application/x-www-form-urlencoded",
+            "api_key=SECRETVALUE&page=1",
+            "api_key=%5BFiltered%5D&page=1",
+            "api_key=%5BFiltered%5D&page=1",
+        ),
+        (
+            "application/json",
+            {"api_key": "SECRETVALUE", "page": 1},
+            {"api_key": "[Filtered]", "page": 1},
+            "%7B%22api_key%22%3A%22%5BFiltered%5D%22%2C%22page%22%3A1%7D",
+        ),
+    ],
+    ids=["form", "json"],
+)
+def test_crash_file_sanitizes_whole_query_string(cli, ctx, tmp_path, media_type, value, masked, masked_query):
     parameter = {
         "name": "filter",
         "in": "querystring",
         "required": True,
-        "content": {"application/x-www-form-urlencoded": query},
+        "content": {media_type: {"schema": {"enum": [value]}}},
     }
     app = ctx.openapi.make_flask_app({"/leak": {"get": {"parameters": [parameter]}}}, version="3.2.0")
 
@@ -483,13 +500,37 @@ def test_crash_file_sanitizes_whole_query_string(cli, ctx, tmp_path):
     def leak():
         return jsonify({"error": "boom"}), 500
 
-    cli.run_openapi_app(app, "--max-examples=1", "--phases=coverage", "--mode=positive")
+    result = cli.run_openapi_app(app, "--max-examples=1", "--phases=coverage", "--mode=positive")
 
     crash = json.loads(_crash_files(crash_cache_dir(tmp_path))[0].read_text())
     step = crash["sequence"][0]
-    assert "SECRETVALUE" not in json.dumps(crash)
-    assert step["query"] == {RAW_QUERY_STRING_KEY: "api_key=%5BFiltered%5D&page=1"}
-    assert step["meta"]["raw_containers"] == {"QUERY": {"filter": "api_key=%5BFiltered%5D&page=1"}}
+    assert f"/leak?{masked_query}" in result.stdout
+    assert "SECRETVALUE" not in result.stdout + json.dumps(crash)
+    assert step["query"] == {RAW_QUERY_STRING_KEY: masked_query}
+    assert step["meta"]["raw_containers"] == {"QUERY": {"filter": masked}}
+
+
+@pytest.mark.parametrize(("location", "field"), [("header", "case_headers"), ("cookie", "cookies")])
+def test_crash_file_sanitizes_json_parameters(cli, ctx, tmp_path, location, field):
+    parameter = {
+        "name": "X-Filter",
+        "in": location,
+        "required": True,
+        "content": {"application/json": {"schema": {"enum": [{"api_key": "SECRETVALUE", "page": 1}]}}},
+    }
+    app = ctx.openapi.make_flask_app({"/leak": {"get": {"parameters": [parameter]}}})
+
+    @app.route("/leak")
+    def leak():
+        return jsonify({"error": "boom"}), 500
+
+    result = cli.run_openapi_app(app, "--max-examples=1", "--phases=coverage", "--mode=positive")
+
+    crash = json.loads(_crash_files(crash_cache_dir(tmp_path))[0].read_text())
+    step = crash["sequence"][0]
+    assert "SECRETVALUE" not in result.stdout + json.dumps(crash)
+    assert step[field] == {"X-Filter": '{"api_key":"[Filtered]","page":1}'}
+    assert step["meta"]["raw_containers"] == {location.upper(): {"X-Filter": {"api_key": "[Filtered]", "page": 1}}}
 
 
 def test_crash_file_respects_disabled_sanitization(cli, ctx, tmp_path):
