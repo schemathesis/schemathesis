@@ -229,20 +229,21 @@ def test_operations_that_keep_hanging_are_dropped_while_others_respond(ctx, cli)
 # Nothing responds, so the phase aborts once the API stays silent for a whole window, shrunk to keep the test short.
 def test_phase_aborts_when_all_ops_fail_transport(ctx, cli, monkeypatch):
     monkeypatch.setattr("schemathesis.engine.health.PHASE_FATAL_WINDOW_SECONDS", 3.0)
+    timeout = 0.5
     api = ctx.openapi.apps.stateful_users(Slowdown(seconds=2.0))
     result = cli.run(
         api.schema_url,
         "--phases=stateful",
         "--max-examples=20",
-        "--request-timeout=0.5",
+        f"--request-timeout={timeout}",
         "-c",
         "not_a_server_error",
     )
     assert "/users (" in result.stdout
     assert result.exit_code != 0
-    failed = int(re.search(r"API stopped responding: .*, (\d+) requests failed", result.stdout).group(1))
-    # Only the earliest timeouts age out of the window; no request follows the abort.
-    assert len(api.requests) - failed <= 2, (len(api.requests), failed)
+    silence = float(re.search(r"API stopped responding: no responses for ([\d.]+)s", result.stdout).group(1))
+    # Every request waits out its timeout, so the silence before the abort limits how many were sent; none follow it.
+    assert (len(api.requests) - 1) * timeout <= silence + 0.1, (len(api.requests), silence)
 
 
 def test_stateful_only_without_links(ctx, cli, snapshot_cli):
