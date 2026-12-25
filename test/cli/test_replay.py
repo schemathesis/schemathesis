@@ -2301,6 +2301,50 @@ def test_replay_restores_masked_credentials_from_config(cli, ctx, tmp_path, conf
     assert _list_crash_files(crash_cache_dir(tmp_path)) == crash_files
 
 
+@pytest.mark.parametrize(
+    ("phase", "sanitize"),
+    [("fuzzing", True), ("coverage", True), ("fuzzing", False)],
+    ids=["fuzzing", "coverage", "raw"],
+)
+def test_replay_sends_configured_header_over_invalid_one(cli, ctx, tmp_path, phase, sanitize):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/me": {
+                "get": {
+                    "parameters": [
+                        {"name": "X-Token", "in": "header", "schema": {"type": "string", "pattern": "^good$"}}
+                    ],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        }
+    )
+    sent = []
+
+    @app.route("/me")
+    def me():
+        sent.append(request.headers.get("X-Token"))
+        return "", 500
+
+    cli.run_openapi_app(
+        app,
+        f"--phases={phase}",
+        "--mode=negative",
+        "--max-examples=5",
+        "-c",
+        "not_a_server_error",
+        f"--output-sanitize={sanitize}",
+    )
+    assert _list_crash_files(crash_cache_dir(tmp_path))
+    assert any(sent)
+    sent.clear()
+
+    result = cli.main("replay", "-H", "X-Token: good")
+
+    assert result.exit_code == 1, result.output
+    assert set(sent) == {"good"}
+
+
 LOGIN_AUTH_MODULE = """
 import requests
 import schemathesis

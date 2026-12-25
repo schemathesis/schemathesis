@@ -22,6 +22,7 @@ from schemathesis.transport.prepare import (
     BODY_KWARGS,
     get_exclude_headers,
     get_removed_cookies,
+    get_session_headers,
     normalize_base_url,
     prepare_cookies,
     prepare_headers,
@@ -158,7 +159,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         auth = None
         if isinstance(session, requests.Session):
             # A network session still configures the call, but the application is reached in-process.
-            headers = {**session.headers, **(headers or {})}
+            headers = {**get_session_headers(case, session), **(headers or {})}
             cookies = {**session.cookies.get_dict(), **(cookies or {})}
             auth = session.auth
             session = None

@@ -28,6 +28,7 @@ from schemathesis.transport import SerializationContext, Serializer
 from schemathesis.transport.serialization import COOKIE_SAFE_CHARACTERS, encode_cookie_text
 
 if TYPE_CHECKING:
+    import requests
     from requests import PreparedRequest
     from requests.structures import CaseInsensitiveDict
 
@@ -179,6 +180,26 @@ def get_exclude_headers(case: Case) -> list[str]:
         return [name for name in excluded if name not in case_headers]
 
     return []
+
+
+def get_session_headers(case: Case, session: requests.Session) -> Mapping[str, Any]:
+    """Headers of `session` to send with `case`, without the ones a negative case sends with an invalid value."""
+    meta = case.meta
+    if meta is None or not meta.generation.mode.is_negative:
+        return session.headers
+    data = meta.phase.data
+    invalid: set[str] = set()
+    if isinstance(data, CoveragePhaseData):
+        if data.parameter_location == ParameterLocation.HEADER and data.parameter is not None:
+            invalid.add(data.parameter.lower())
+    elif isinstance(data, (FuzzingPhaseData, StatefulPhaseData)):
+        for mutation in data.mutations:
+            if mutation.parameter_location == ParameterLocation.HEADER and mutation.path:
+                # `parameter` may name a property inside the header; the path starts with the header itself.
+                invalid.add(str(mutation.path[0]).lower())
+    # Headers the case leaves out have no value of their own to send.
+    invalid.intersection_update(name.lower() for name in case.headers or {})
+    return {name: value for name, value in session.headers.items() if name.lower() not in invalid}
 
 
 def get_removed_cookies(case: Case) -> list[str]:

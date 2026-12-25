@@ -36,6 +36,7 @@ from schemathesis.generation.overrides import Override
 from schemathesis.transport import BaseTransport, SerializationContext, retry_on_transport_errors
 from schemathesis.transport.prepare import (
     get_exclude_headers,
+    get_session_headers,
     prepare_cookies,
     prepare_headers,
     prepare_url,
@@ -288,7 +289,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             # These headers are explicitly provided via config or CLI args.
             # They have lower priority than ones provided via `kwargs`
             headers = kwargs.setdefault("headers", {}) or {}
-            for name, value in session.headers.items():
+            for name, value in get_session_headers(case, session).items():
                 headers.setdefault(name, value)
             kwargs["headers"] = headers
 
