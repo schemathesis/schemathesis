@@ -67,6 +67,11 @@ def list_filter(files):
     _string_field(message(files.file[0], "ListBooksRequest"), "filter", 3)
 
 
+def create_also_pages_and_list_filter(files):
+    create_also_pages(files)
+    list_filter(files)
+
+
 def make_proto2(files):
     files.file[0].syntax = "proto2"
 
@@ -242,8 +247,9 @@ def test_linked_name_replaces_other_oneof_members(ctx, tmp_path):
     assert all(set(body) == {"name"} for body in names)
 
 
-def test_next_page_repeats_the_request(ctx, tmp_path):
-    schema = load(tmp_path, mutate_files=list_filter, server=ctx.grpc.apps.library())
+# `CreateBook` declares page tokens too, but the server never returns one, so no page follows it.
+def test_next_page_repeats_the_request_that_returned_a_token(ctx, tmp_path):
+    schema = load(tmp_path, mutate_files=create_also_pages_and_list_filter, server=ctx.grpc.apps.library())
     schema.config.checks.update(excluded_check_names=["not_a_server_error"])
     issued = {}
     follow_ups = []
