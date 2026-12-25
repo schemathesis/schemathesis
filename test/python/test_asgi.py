@@ -321,6 +321,62 @@ print("done")
     assert "shutdown exploded" not in result.stderr
 
 
+def test_interpreter_exit_after_an_interrupt_in_the_application_adds_no_errors():
+    source = """
+from schemathesis.python.asgi import ASGIClient
+
+async def app(scope, receive, send):
+    if scope["type"] == "http":
+        raise KeyboardInterrupt
+
+try:
+    ASGIClient(app).get("/ping")
+except KeyboardInterrupt:
+    print("done")
+"""
+    result = subprocess.run([sys.executable, "-c", source], capture_output=True, text=True, timeout=30)
+    assert (result.returncode, result.stdout.strip()) == (0, "done"), result.stderr
+    assert "RuntimeError" not in result.stderr
+
+
+# A worker abandoned by a second Ctrl-C keeps sending requests while the exit shuts the application down.
+def test_application_started_during_interpreter_exit_does_not_block_it():
+    source = """
+import threading
+from contextlib import asynccontextmanager
+import anyio
+from fastapi import FastAPI
+from schemathesis.python.asgi import ASGIClient
+
+is_stopping = threading.Event()
+is_started_again = threading.Event()
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    if is_stopping.is_set():
+        is_started_again.set()
+        yield
+    else:
+        yield
+        is_stopping.set()
+        await anyio.to_thread.run_sync(is_started_again.wait)
+
+app = FastAPI(lifespan=lifespan)
+
+def send_after_shutdown_began():
+    is_stopping.wait()
+    with ASGIClient(app):
+        pass
+
+with ASGIClient(app):
+    pass
+threading.Thread(target=send_after_shutdown_began, daemon=True).start()
+print("done")
+"""
+    result = subprocess.run([sys.executable, "-c", source], capture_output=True, text=True, timeout=30)
+    assert (result.returncode, result.stdout.strip()) == (0, "done"), result.stderr
+
+
 def test_truncated_body_reports_a_transport_error():
     async def app(scope, receive, send):
         headers = [(b"content-type", b"text/plain"), (b"content-length", b"100")]
