@@ -62,6 +62,7 @@
 - False positive `positive_data_acceptance` and `negative_data_rejection` for XML strings with control characters or line breaks.
 - False positive `negative_data_rejection` and `positive_data_acceptance` for nulls sent as `null` text in XML bodies.
 - False positive `negative_data_rejection` for path parameters that accept both integers and booleans.
+- False positive `missing_required_header` when a `before_call` hook sets the header.
 - In-place hook edits of `case.body`, `case.query` or `case.path_parameters` leaking into later coverage cases.
 - False positive `negative_data_rejection` for header and cookie parameters without `type` in the coverage phase.
 - Internal error ending the whole run on malformed response headers or schemas, like `headers: null`.
