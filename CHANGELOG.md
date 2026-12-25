@@ -40,6 +40,7 @@
 #### Negative testing
 
 - Operations with failures reported as skipped in negative mode when a hook drops generated values.
+- Header changes in `before_call` and `map_case` hooks ignored for headers set via `--header` or config.
 - Operations skipped in negative mode when a hook drops one of several parameter locations.
 - Required headers set by hooks missing from a coverage-phase request when their value is invalid.
 

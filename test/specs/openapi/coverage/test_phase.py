@@ -6679,7 +6679,8 @@ def test_missing_required_header_case_respects_before_call_hook_restoring_header
     assert kwargs["headers"].get("X-Required-Header") == "restored"
 
 
-def test_filter_case_hook_applied_in_coverage_phase(ctx):
+@pytest.mark.parametrize(("name", "result"), [("filter_case", False), ("map_case", None)])
+def test_hook_drops_cases_in_coverage_phase(ctx, name, result):
     loaded = schemathesis.openapi.from_dict(
         build_schema(
             ctx,
@@ -6691,13 +6692,11 @@ def test_filter_case_hook_applied_in_coverage_phase(ctx):
 
     assert generate_hooked_cases(operation, GenerationMode.POSITIVE), "Expected coverage cases before filtering"
 
-    @loaded.hook
-    def filter_case(context, case):
-        return False  # reject everything
+    @loaded.hook(name)
+    def drop(context, case):
+        return result
 
-    assert generate_hooked_cases(operation, GenerationMode.POSITIVE) == [], (
-        "filter_case hook should suppress all coverage cases"
-    )
+    assert generate_hooked_cases(operation, GenerationMode.POSITIVE) == []
 
 
 def test_map_case_hook_applied_in_coverage_phase(ctx):

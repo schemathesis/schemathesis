@@ -811,6 +811,26 @@ def test_before_call_adds_to_arguments_of_call(ctx, hook_params):
     }
 
 
+def test_before_call_changes_header_of_session_and_call(ctx):
+    api = ctx.openapi.apps.success()
+    session = requests.Session()
+    session.headers["X-Session"] = "session"
+
+    @schemathesis.hook
+    def before_call(context, case, kwargs):
+        case.headers.update({"x-session": "hook", "x-call": "hook"})
+
+    case = schemathesis.openapi.from_url(api.schema_url)["/api/success"]["GET"].Case()
+    api.requests.clear()
+    # The second call sends the same case again, as a replay after a token refresh does.
+    for _ in range(2):
+        case.call(session=session, headers={"X-Call": "call", "X-Kept": "call"})
+
+    assert [
+        (request.headers["X-Session"], request.headers["X-Call"], request.headers["X-Kept"]) for request in api.requests
+    ] == [("hook", "hook", "call")] * 2
+
+
 @pytest.mark.parametrize(
     ("location", "option", "sent"),
     [
