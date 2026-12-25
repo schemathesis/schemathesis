@@ -504,12 +504,7 @@ def _readable_from(
 def _response_slots(schema: OpenApiSchema) -> Iterator[tuple[dict[str, Any], str, str, str, OpenApiResponse]]:
     """Each response with the raw responses holding it, its key there, and its operation's path and document."""
     # Raw definitions, as building every operation costs far more than resolving its responses
-    try:
-        entries = schema._operation_lookup.entries()
-    except RefResolutionError:
-        # An unresolvable path item is reported as a schema error for its operations
-        return
-    for entry in entries:
+    for entry in schema._operation_lookup.entries():
         raw_responses = entry.definition.get("responses", {})
         try:
             responses = OpenApiResponses.from_definition(
