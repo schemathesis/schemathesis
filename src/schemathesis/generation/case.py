@@ -47,7 +47,13 @@ from schemathesis.hooks import (
     dispatch_after_network_error,
     dispatch_before_call,
 )
-from schemathesis.transport.prepare import base_url_from_request_url, get_session_headers, prepare_path
+from schemathesis.transport.prepare import (
+    QueryParameters,
+    base_url_from_request_url,
+    get_session_headers,
+    normalize_params,
+    prepare_path,
+)
 from schemathesis.transport.serialization import contains_binary
 
 if TYPE_CHECKING:
@@ -497,7 +503,7 @@ class Case(Generic[OperationT]):
         base_url: str | None = None,
         session: requests.Session | werkzeug.Client | None = None,
         headers: dict[str, Any] | None = None,
-        params: dict[str, Any] | None = None,
+        params: QueryParameters | None = None,
         cookies: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> Response:
@@ -511,7 +517,7 @@ class Case(Generic[OperationT]):
                 TLS verification follows the `tls-verify` option, not `session.verify`; use
                 `schema.config.update(tls_verify=False)` to disable it.
             headers: Additional headers.
-            params: Additional query parameters.
+            params: Additional query parameters, in any form `requests` accepts.
             cookies: Additional cookies.
             **kwargs: Additional transport-level arguments.
 
@@ -541,7 +547,7 @@ class Case(Generic[OperationT]):
                 session=session,
                 base_url=base_url,
                 headers=headers,
-                params=params,
+                params=normalize_params(params),
                 cookies=cookies,
                 **kwargs,
             )
@@ -726,6 +732,9 @@ class Case(Generic[OperationT]):
 
         """
         __tracebackhide__ = True
+        if "params" in kwargs:
+            # Checks look for explicitly passed credentials here too.
+            kwargs["params"] = normalize_params(kwargs["params"])
         call_kwargs = dict(kwargs)
         response = self.call(base_url, session, headers, **call_kwargs)
         # Replay before validation so checks see the recovered response, not the stale-token 401.

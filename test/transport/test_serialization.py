@@ -4306,17 +4306,35 @@ def query_echo_operation(ctx, transport, parameters, version="3.0.2"):
         (None, "b=2", "b=2"),
         # The leading "X" checks that only the "?" prefix is stripped.
         ({"a": ["1", "2"]}, "?Xb=2", "a=1&a=2&Xb=2"),
+        ({"a": "1"}, b"b=2", "a=1&b=2"),
+        ({"a": "1"}, [("b", "2"), ("b", "3")], "a=1&b=2&b=3"),
+        ({"a": "1", "b": "0"}, (("b", "2"),), "a=1&b=2"),
+        (None, [("b", "2")], "b=2"),
     ],
-    ids=["both", "empty-params", "empty-query", "removed-query", "array-query"],
+    ids=[
+        "both",
+        "empty-params",
+        "empty-query",
+        "removed-query",
+        "array-query",
+        "bytes",
+        "pairs",
+        "pair-replacing-query",
+        "pairs-removed-query",
+    ],
 )
-def test_string_params_merge_into_case_query(ctx, transport, query, params, expected):
+def test_params_merge_into_case_query(ctx, transport, query, params, expected):
     case = query_echo_operation(ctx, transport, []).Case()
     case.query = query
     assert case.call(params=params).json() == expected
 
 
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])
-@pytest.mark.parametrize("params", ["x=1&x=2", {"x": ["1", "2"]}, [("x", ["1", "2"])]], ids=["string", "dict", "pairs"])
+@pytest.mark.parametrize(
+    "params",
+    ["x=1&x=2", b"x=1&x=2", {"x": ["1", "2"]}, [("x", ["1", "2"])]],
+    ids=["string", "bytes", "dict", "pairs"],
+)
 @pytest.mark.parametrize(
     ("parameter", "version", "encoded"),
     [

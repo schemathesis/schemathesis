@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -37,6 +37,21 @@ if TYPE_CHECKING:
 
 #: Transport keyword arguments that replace the generated request body.
 BODY_KWARGS = ("json", "data", "content", "files")
+
+
+QueryParameters = Mapping[str, Any] | Iterable[tuple[str, Any]] | str | bytes
+
+
+def normalize_params(params: QueryParameters | None) -> Mapping[str, Any] | str | None:
+    """Query parameters in any form `requests` accepts, as a mapping or a query string."""
+    if isinstance(params, bytes):
+        return params.decode()
+    if params is None or isinstance(params, (str, Mapping)):
+        return params
+    normalized: dict[str, list[Any]] = {}
+    for name, value in params:
+        normalized.setdefault(name, []).extend(value if isinstance(value, (list, tuple)) else [value])
+    return normalized
 
 
 def replaces_body(kwargs: Mapping[str, Any]) -> bool:
