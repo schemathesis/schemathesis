@@ -2408,8 +2408,8 @@ def _received_payload(captured) -> tuple[str, str, bytes]:
     )
 
 
-def _request_body(media_type, schema):
-    return {"requestBody": {"required": True, "content": {media_type: {"schema": schema}}}}
+def _request_body(media_type, schema, **media_type_fields):
+    return {"requestBody": {"required": True, "content": {media_type: {"schema": schema, **media_type_fields}}}}
 
 
 def _object_schema(**properties):
@@ -2452,6 +2452,15 @@ FILE_SCHEMA = {"type": "string", "format": "binary", "minLength": 1}
                 and all(file.read() for _, file in request.files.items(multi=True))
             ),
         ),
+        (
+            "3.0.3",
+            _request_body(
+                "multipart/form-data",
+                _object_schema(file=FILE_SCHEMA),
+                encoding={"file": {"contentType": "image/png, image/gif, image/bmp, image/jpeg, image/webp"}},
+            ),
+            lambda: request.files["file"].mimetype != "image/png",
+        ),
         ("3.0.3", _request_body("application/octet-stream", FILE_SCHEMA), lambda: request.get_data() != b""),
         (
             "3.2.0",
@@ -2464,7 +2473,14 @@ FILE_SCHEMA = {"type": "string", "format": "binary", "minLength": 1}
             lambda: request.args.get("page") == "2",
         ),
     ],
-    ids=["multipart-text", "multipart-files", "binary", "querystring-json", "querystring-form"],
+    ids=[
+        "multipart-text",
+        "multipart-files",
+        "multipart-part-content-type",
+        "binary",
+        "querystring-json",
+        "querystring-form",
+    ],
 )
 def test_replay_sends_recorded_payload(cli, ctx, tmp_path, version, definition, is_broken):
     app = ctx.openapi.make_flask_app(
@@ -2476,7 +2492,7 @@ def test_replay_sends_recorded_payload(cli, ctx, tmp_path, version, definition, 
         return ("", 500) if is_broken() else jsonify({})
 
     api = ctx.openapi.serve(app)
-    cli.run(api.schema_url, "--phases=fuzzing", "--mode=positive", "--max-examples=1", "-c", "not_a_server_error")
+    cli.run(api.schema_url, "--phases=fuzzing", "--mode=positive", "--max-examples=10", "-c", "not_a_server_error")
     [crash_file] = _list_crash_files(crash_cache_dir(tmp_path))
     case_id = json.loads(crash_file.read_text())["case_id"]
     [recorded] = [
