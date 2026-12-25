@@ -13,6 +13,7 @@ from urllib.parse import urlencode, urljoin, urlparse
 
 import requests
 from requests.adapters import HTTPAdapter
+from requests.structures import CaseInsensitiveDict
 from typing_extensions import override
 from urllib3.exceptions import DecodeError, MaxRetryError, ProtocolError, ReadTimeoutError
 from urllib3.filepost import encode_multipart_formdata
@@ -294,9 +295,8 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         if session is not None and session.headers:
             # These headers are explicitly provided via config or CLI args.
             # They have lower priority than ones provided via `kwargs`
-            headers = kwargs.setdefault("headers", {}) or {}
-            for name, value in get_session_headers(case, session).items():
-                headers.setdefault(name, value)
+            headers = CaseInsensitiveDict(get_session_headers(case, session))
+            headers.update(kwargs.get("headers") or {})
             kwargs["headers"] = headers
 
         data = self._build_request_data(case, kwargs, session)
