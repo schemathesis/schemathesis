@@ -36,6 +36,9 @@ class ASGITransport(RequestsTransport):
             max_stream_events=max_stream_events,
             raise_app_exceptions=case.operation.schema.raise_app_exceptions,
         ) as client:
+            # A new client has only its own defaults, which give way to the headers of the case.
+            for name in case.headers or {}:
+                client.headers.pop(name, None)
             if session is not None:
                 # A network session still configures the call, but the application is reached in-process.
                 client.headers.update(session.headers)

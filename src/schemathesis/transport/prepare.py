@@ -183,11 +183,14 @@ def get_exclude_headers(case: Case) -> list[str]:
 
 
 def get_session_headers(case: Case, session: requests.Session) -> Mapping[str, Any]:
-    """Headers of `session` to send with `case`, without the ones a negative case sends with an invalid value."""
+    """Headers of `session` to send with `case`.
+
+    A header the case has itself replaces a library default, and any value when a negative case makes it invalid.
+    """
+    from requests.utils import default_headers
+
     meta = case.meta
-    if meta is None or not meta.generation.mode.is_negative:
-        return session.headers
-    data = meta.phase.data
+    data = meta.phase.data if meta is not None and meta.generation.mode.is_negative else None
     invalid: set[str] = set()
     if isinstance(data, CoveragePhaseData):
         if data.parameter_location == ParameterLocation.HEADER and data.parameter is not None:
@@ -198,8 +201,13 @@ def get_session_headers(case: Case, session: requests.Session) -> Mapping[str, A
                 # `parameter` may name a property inside the header; the path starts with the header itself.
                 invalid.add(str(mutation.path[0]).lower())
     # Headers the case leaves out have no value of their own to send.
-    invalid.intersection_update(name.lower() for name in case.headers or {})
-    return {name: value for name, value in session.headers.items() if name.lower() not in invalid}
+    own = {name.lower() for name in case.headers or {}}
+    defaults = default_headers().items()
+    return {
+        name: value
+        for name, value in session.headers.items()
+        if name.lower() not in own or (name.lower() not in invalid and (name, value) not in defaults)
+    }
 
 
 def get_removed_cookies(case: Case) -> list[str]:
