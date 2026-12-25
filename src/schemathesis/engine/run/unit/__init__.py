@@ -128,7 +128,7 @@ def execute(
             deferred_interrupt() as interrupted,
             WorkerPool(
                 # A worker beyond the entry count would find nothing to run, yet its thread still costs memory.
-                workers_num=min(engine.config.workers, total_entries),
+                worker_count=min(engine.config.workers, total_entries),
                 scheduler=scheduler,
                 worker_factory=partial(worker_task, held_back=held_back),
                 ctx=engine,

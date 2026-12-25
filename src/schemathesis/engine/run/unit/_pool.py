@@ -55,14 +55,14 @@ WORKER_FINISHED = object()
 class WorkerPool:
     def __init__(
         self,
-        workers_num: int,
+        worker_count: int,
         scheduler: Scheduler,
         worker_factory: Callable,
         ctx: EngineContext,
         phase: PhaseName,
         suite_id: uuid.UUID,
     ) -> None:
-        self.workers_num = workers_num
+        self.worker_count = worker_count
         self.scheduler = scheduler
         self.worker_factory = worker_factory
         self.ctx = ctx
@@ -80,7 +80,7 @@ class WorkerPool:
             self.events_queue.put(WORKER_FINISHED)
 
     def start(self) -> None:
-        for i in range(self.workers_num):
+        for i in range(self.worker_count):
             worker = threading.Thread(
                 target=self._run_worker,
                 kwargs={

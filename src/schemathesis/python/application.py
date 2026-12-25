@@ -46,9 +46,12 @@ def application_roots(app: object) -> tuple[str, ...]:
 
 def _locate(app: object, adapter: FrameworkAdapter) -> ApplicationCode:
     handlers = tuple(_own_handlers(adapter.handlers(app), adapter.packages))
-    modules = _unique([*filter(None, map(_module_name, handlers)), *adapter.modules(app)])
+    modules = _unique_items([*filter(None, map(_module_name, handlers)), *adapter.modules(app)])
     return ApplicationCode(
-        framework=adapter.name, handlers=handlers, modules=modules, roots=_unique(filter(None, map(_root, modules)))
+        framework=adapter.name,
+        handlers=handlers,
+        modules=modules,
+        roots=_unique_items(filter(None, map(_root, modules))),
     )
 
 
@@ -67,7 +70,7 @@ def _module_name(handler: object) -> str | None:
     return module.__name__ if module is not None else None
 
 
-def _unique(items: Iterable[str]) -> tuple[str, ...]:
+def _unique_items(items: Iterable[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(items))
 
 

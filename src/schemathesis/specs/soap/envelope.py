@@ -76,12 +76,12 @@ def _write(name: str, namespace: str, type_: XsdType, value: object, scope: str)
     if type_.name == ANY_TYPE:
         return f"{opening}/>"
     if not isinstance(type_, XsdComplexType):
-        return f"{opening}>{escape_xml(_lexical(type_, value))}</{name}>"
-    attributes, content = _complex(name, type_, value, namespace)
+        return f"{opening}>{escape_xml(_value_text(type_, value))}</{name}>"
+    attributes, content = _attributes_and_content(name, type_, value, namespace)
     return f"{opening}{attributes}>{content}</{name}>"
 
 
-def _complex(name: str, type_: XsdComplexType, value: object, scope: str) -> tuple[str, str]:
+def _attributes_and_content(name: str, type_: XsdComplexType, value: object, scope: str) -> tuple[str, str]:
     """Attributes and content of an element with a complex type."""
     declared = {
         f"{ATTRIBUTE_PREFIX}{key}": attribute
@@ -97,7 +97,7 @@ def _complex(name: str, type_: XsdComplexType, value: object, scope: str) -> tup
     for key, attribute in declared.items():
         if key not in values:
             continue
-        text = escape_xml_attribute(_lexical(attribute.type, values[key]))
+        text = escape_xml_attribute(_value_text(attribute.type, values[key]))
         qualified = key.removeprefix(ATTRIBUTE_PREFIX)
         namespace, local = namespace_of(qualified), local_name(qualified)
         if not namespace:
@@ -108,7 +108,7 @@ def _complex(name: str, type_: XsdComplexType, value: object, scope: str) -> tup
             prefix = f"a{len(attributes)}"
             attributes.append(f' xmlns:{prefix}="{escape_xml_attribute(namespace)}" {prefix}:{local}="{text}"')
     if not isinstance(content, XsdGroup):
-        body = escape_xml(_lexical(content, values[TEXT_KEY])) if TEXT_KEY in values else ""
+        body = escape_xml(_value_text(content, values[TEXT_KEY])) if TEXT_KEY in values else ""
     else:
         body = "".join(_occurrences(element, values[key], scope) for key, element in elements.items() if key in values)
     return "".join(attributes), body
@@ -122,13 +122,13 @@ def _occurrences(element: XsdElement, value: object, scope: str) -> str:
     return "".join(_element(element, item, scope) for item in value)
 
 
-def _lexical(type_: XsdType | None, value: object) -> str:
+def _value_text(type_: XsdType | None, value: object) -> str:
     """Text of a value as its simple type writes it."""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, list):
         items = item_type(type_) if isinstance(type_, XsdSimpleType) and type_.is_list() else None
-        return " ".join(_lexical(items, item) for item in value)
+        return " ".join(_value_text(items, item) for item in value)
     if isinstance(value, float) and not (
         isinstance(type_, XsdAtomic) and local_name(type_.primitive_type.name or "") in ("float", "double")
     ):

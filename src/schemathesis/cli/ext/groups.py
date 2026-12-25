@@ -32,7 +32,7 @@ def should_use_color(ctx: click.Context) -> bool:
     return sys.stdout.isatty() if hasattr(sys.stdout, "isatty") else False
 
 
-def _unstyled(text: str, **_: Any) -> str:
+def _plain_text(text: str, **_: Any) -> str:
     return text
 
 
@@ -81,7 +81,7 @@ class CommandWithGroupedOptions(click.Command):
             group.options = []
 
         use_color = should_use_color(ctx)
-        style = click.style if use_color else _unstyled
+        style = click.style if use_color else _plain_text
 
         for param in self.get_params(ctx):
             # Positional arguments are already shown in the usage line
@@ -164,7 +164,7 @@ class StyledGroup(click.Group):
         return None
 
     def format_options(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
-        style = click.style if should_use_color(ctx) else _unstyled
+        style = click.style if should_use_color(ctx) else _plain_text
 
         records = [record for param in self.get_params(ctx) if (record := param.get_help_record(ctx)) is not None]
         with formatter.section(style("Options", fg=SECTION_COLOR, bold=True)):
@@ -178,7 +178,7 @@ class StyledGroup(click.Group):
         self.format_commands(ctx, formatter)
 
     def format_commands(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
-        style = click.style if should_use_color(ctx) else _unstyled
+        style = click.style if should_use_color(ctx) else _plain_text
 
         with formatter.section(style("Commands", fg=SECTION_COLOR, bold=True)):
             formatter.write_dl(

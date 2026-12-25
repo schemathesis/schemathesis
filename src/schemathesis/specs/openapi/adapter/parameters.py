@@ -2039,8 +2039,8 @@ def extract_parameter_schema_v2(parameter: Mapping[str, Any]) -> JsonSchemaObjec
         items = dict(schema["items"])
         existing = items.get("enum")
         if isinstance(existing, list):
-            allowed = {_hashable(v) for v in existing}
-            items["enum"] = [v for v in schema["enum"] if _hashable(v) in allowed]
+            allowed = {_to_hashable(v) for v in existing}
+            items["enum"] = [v for v in schema["enum"] if _to_hashable(v) in allowed]
         else:
             items["enum"] = list(schema["enum"])
         schema["items"] = items
@@ -2048,11 +2048,11 @@ def extract_parameter_schema_v2(parameter: Mapping[str, Any]) -> JsonSchemaObjec
     return cast(JsonSchemaObject, _with_empty_value(schema, parameter))
 
 
-def _hashable(value: object) -> object:
+def _to_hashable(value: object) -> object:
     if isinstance(value, list):
-        return tuple(_hashable(v) for v in value)
+        return tuple(_to_hashable(v) for v in value)
     if isinstance(value, dict):
-        return tuple(sorted((k, _hashable(v)) for k, v in value.items()))
+        return tuple(sorted((k, _to_hashable(v)) for k, v in value.items()))
     return value
 
 

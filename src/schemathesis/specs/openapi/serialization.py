@@ -619,20 +619,22 @@ def _quote_all(value: str) -> str:
     return quote(value, safe="")
 
 
-def _styled(tokens: list[tuple[str, str]], encode: Callable[[str], str] = _quote_all) -> DelimitedValue:
+def _delimited_value(tokens: list[tuple[str, str]], encode: Callable[[str], str] = _quote_all) -> DelimitedValue:
     """Render `(delimiter, value)` pairs, keeping each style delimiter literal and encoding each value."""
     logical = "".join(delimiter + value for delimiter, value in tokens)
     encoded = "".join(delimiter + encode(value) for delimiter, value in tokens)
     return DelimitedValue(logical, encoded)
 
 
-def _joined(
+def _joined_values(
     prefix: str, delimiter: str, values: list[str], encode: Callable[[str], str] = _quote_all
 ) -> DelimitedValue | str:
     """Join values after `prefix`; an empty collection renders as nothing."""
     if not values:
         return ""
-    return _styled([(prefix if index == 0 else delimiter, value) for index, value in enumerate(values)], encode)
+    return _delimited_value(
+        [(prefix if index == 0 else delimiter, value) for index, value in enumerate(values)], encode
+    )
 
 
 def _array_items(value: object) -> list[str]:
@@ -657,7 +659,7 @@ def _object_exploded(
     for index, (key, item) in enumerate(pairs):
         tokens.append((prefix if index == 0 else delimiter, key))
         tokens.append(("=", item))
-    return _styled(tokens, encode)
+    return _delimited_value(tokens, encode)
 
 
 @conversion
@@ -666,12 +668,12 @@ def simple_object(item: Generated, name: str, explode: bool | None, encode: Call
     if explode:
         item[name] = _object_exploded(item[name], "", ",", encode)
     else:
-        item[name] = _joined("", ",", _object_flat(item[name]), encode)
+        item[name] = _joined_values("", ",", _object_flat(item[name]), encode)
 
 
 @conversion
 def cookie_array(item: Generated, name: str, delimiter: str) -> None:
-    item[name] = _joined("", delimiter, _array_items(item[name]), encode_cookie_text)
+    item[name] = _joined_values("", delimiter, _array_items(item[name]), encode_cookie_text)
 
 
 @conversion
@@ -679,7 +681,7 @@ def label_primitive(item: Generated, name: str) -> None:
     """`label` style: `5` becomes `.5`."""
     new = item[name]
     if new is not None:
-        item[name] = _styled([(".", to_wire_text(new))])
+        item[name] = _delimited_value([(".", to_wire_text(new))])
     else:
         item[name] = ""
 
@@ -687,7 +689,7 @@ def label_primitive(item: Generated, name: str) -> None:
 @conversion
 def label_array(item: Generated, name: str, explode: bool | None) -> None:
     """`label` style: `[3, 4, 5]` becomes `.3.4.5` exploded, `.3,4,5` otherwise."""
-    item[name] = _joined(".", "." if explode else ",", _array_items(item[name]))
+    item[name] = _joined_values(".", "." if explode else ",", _array_items(item[name]))
 
 
 @conversion
@@ -696,7 +698,7 @@ def label_object(item: Generated, name: str, explode: bool | None) -> None:
     if explode:
         item[name] = _object_exploded(item[name], ".", ".")
     else:
-        item[name] = _joined(".", ",", _object_flat(item[name]))
+        item[name] = _joined_values(".", ",", _object_flat(item[name]))
 
 
 @conversion
@@ -704,7 +706,7 @@ def matrix_primitive(item: Generated, name: str) -> None:
     """`matrix` style: `id=5` becomes `;id=5`."""
     new = item[name]
     if new is not None:
-        item[name] = _styled([(f";{name}=", to_wire_text(new))])
+        item[name] = _delimited_value([(f";{name}=", to_wire_text(new))])
     else:
         item[name] = ""
 
@@ -712,7 +714,7 @@ def matrix_primitive(item: Generated, name: str) -> None:
 @conversion
 def matrix_array(item: Generated, name: str, explode: bool | None) -> None:
     """`matrix` style: `id=[3, 4]` becomes `;id=3;id=4` exploded, `;id=3,4` otherwise."""
-    item[name] = _joined(f";{name}=", f";{name}=" if explode else ",", _array_items(item[name]))
+    item[name] = _joined_values(f";{name}=", f";{name}=" if explode else ",", _array_items(item[name]))
 
 
 @conversion
@@ -721,7 +723,7 @@ def matrix_object(item: Generated, name: str, explode: bool | None) -> None:
     if explode:
         item[name] = _object_exploded(item[name], ";", ";")
     else:
-        item[name] = _joined(f";{name}=", ",", _object_flat(item[name]))
+        item[name] = _joined_values(f";{name}=", ",", _object_flat(item[name]))
 
 
 @conversion

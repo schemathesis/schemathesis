@@ -164,7 +164,7 @@ def run_driver(
             non_fatal_error=non_fatal_error,
         )
 
-    status, skip_reason = _settle_status(
+    status, skip_reason = _final_status(
         status,
         phase=phase,
         any_case_ran=any_case_ran,
@@ -186,7 +186,7 @@ def run_driver(
     yield finish_scenario(scenario, ctx, status, skip_reason)
 
 
-def _settle_status(
+def _final_status(
     status: Status,
     *,
     phase: PhaseName,

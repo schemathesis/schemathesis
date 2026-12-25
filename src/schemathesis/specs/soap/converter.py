@@ -97,7 +97,7 @@ def request_schema(operation: Operation) -> RequestSchema:
             raise UnsupportedMessage("document-style message part declared with `type`")
         schema = converter.convert(partial(converter.element, message.parts[0].element))
     # Types that only unsupported parts of the message refer to are not needed.
-    referenced = _referenced(schema, converter.definitions)
+    referenced = _referenced_names(schema, converter.definitions)
     omitted = {f"{name}.{member}": reason for name in referenced for member, reason in converter.omitted[name].items()}
     if referenced:
         schema = {**schema, "$defs": {name: converter.definitions[name] for name in sorted(referenced)}}
@@ -108,7 +108,7 @@ def _object(properties: dict[str, JsonSchemaObject], required: list[str]) -> Jso
     return {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
 
 
-def _referenced(schema: JsonSchemaObject, definitions: dict[str, JsonSchemaObject]) -> set[str]:
+def _referenced_names(schema: JsonSchemaObject, definitions: dict[str, JsonSchemaObject]) -> set[str]:
     """Names of the definitions `schema` uses, directly or through other definitions."""
     names: set[str] = set()
     stack: list[object] = [schema]

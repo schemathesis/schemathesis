@@ -1403,7 +1403,7 @@ def _malformed_headers(operation: APIOperation) -> Generator[tuple[str, str, Cov
         yield name, value, CoverageScenario.UNSUPPORTED_CONTENT_TYPE, f"Unsupported {name}: {value}"
     # Frameworks parse `Accept` before any handler runs, so an unparsable one can fail every operation.
     yield "Accept", ";", CoverageScenario.MALFORMED_ACCEPT, "Malformed Accept: ;"
-    is_xml = any(media_types.is_xml(media_type) for media_type in _produced(operation))
+    is_xml = any(media_types.is_xml(media_type) for media_type in _response_media_types(operation))
     value = "text/csv" if is_xml else "application/xml"
     yield "Accept", value, CoverageScenario.UNSATISFIABLE_ACCEPT, f"Unsatisfiable Accept: {value}"
 
@@ -1413,7 +1413,7 @@ def _with_header(container: dict[str, Any], name: str, value: str) -> dict[str, 
     return {**container, "headers": headers}
 
 
-def _produced(operation: APIOperation) -> list[str]:
+def _response_media_types(operation: APIOperation) -> list[str]:
     """Media types the operation's responses declare."""
     declared = [
         media_type

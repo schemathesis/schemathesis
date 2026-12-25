@@ -431,16 +431,16 @@ def _is_created_identifier(*, method: str, schema_type: object, response: OpenAp
     return (
         schema_type in ("string", "integer")
         and method in ("post", "put")
-        and _response_can_carry_identifier(response, produces)
+        and _response_can_be_identifier(response, produces)
     )
 
 
-def _response_can_carry_identifier(response: OpenApiResponse, produces: list[str]) -> bool:
+def _response_can_be_identifier(response: OpenApiResponse, produces: list[str]) -> bool:
     media_type = response.get_raw_schema_media_type()
     if media_type is not None:
-        return _can_carry_identifier(media_type)
+        return _body_can_be_identifier(media_type)
     # Open API 2.0 responses declare no media type of their own, so the operation's `produces` lists the candidates
-    return not produces or any(_can_carry_identifier(candidate) for candidate in produces)
+    return not produces or any(_body_can_be_identifier(candidate) for candidate in produces)
 
 
 def _declared_media_types(produces: object) -> list[str]:
@@ -453,7 +453,7 @@ def _declared_media_types(produces: object) -> list[str]:
 _IDENTIFIER_MEDIA_TYPES = (("application", "json"), ("text", "plain"))
 
 
-def _can_carry_identifier(media_type: str) -> bool:
+def _body_can_be_identifier(media_type: str) -> bool:
     """Whether a whole body of this media type can be a bare identifier, not a document such as SDP or HTML."""
     try:
         parsed = media_types.parse(media_type)

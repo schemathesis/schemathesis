@@ -174,11 +174,11 @@ def _prepared_with_bundle(
     draft4: bool,
 ) -> JsonSchema:
     if not isinstance(schema, dict) or (bundle := schema.get(BUNDLE_STORAGE_KEY)) is None:
-        return _prepared(schema, draft4=draft4)
+        return _prepared_schema(schema, draft4=draft4)
     # The bundle is the same for every value, so it is prepared once.
     rest = {key: value for key, value in schema.items() if key != BUNDLE_STORAGE_KEY}
     return {
-        **_prepared(rest, draft4=draft4),
+        **_prepared_schema(rest, draft4=draft4),
         BUNDLE_STORAGE_KEY: _ready_bundle(session, bundle, update_pattern, draft4),
     }
 
@@ -784,7 +784,7 @@ class CoverageContext:
         if len(elements) < length:
             raise Unsatisfiable
         # A shared element would let one caller's edit show up in another array.
-        return [_unshared(element) for element in elements[:length]]
+        return [_separate_copy(element) for element in elements[:length]]
 
     def _draw_distinct(self, batch: st.SearchStrategy[list[JsonValue]], length: int) -> list[JsonValue]:
         """Up to this many distinct elements from batches of draws; fewer when the domain runs out."""
@@ -831,7 +831,7 @@ class CoverageContext:
             if name in result or name in declared:
                 continue
             # A shared value would let one caller's edit show up under every other name.
-            result[name] = _unshared(filler)
+            result[name] = _separate_copy(filler)
         return result
 
     def _long_string_matching(self, schema: JsonSchemaObject, length: int) -> str:
@@ -874,7 +874,7 @@ class CoverageContext:
             if cached is UNSATISFIABLE_RESULT:
                 raise Unsatisfiable
             if cached is not MISSING:
-                return _unshared(cached)
+                return _separate_copy(cached)
         try:
             value = self._generate_from_schema_inner(schema)
         except Unsatisfiable:
@@ -884,7 +884,7 @@ class CoverageContext:
         if isinstance(value, list) and isinstance(schema, dict) and _honors_contains(schema):
             value = _ensure_contains_bounds(self, value, schema)
         if cache_key is not None:
-            self.session.values[cache_key] = _unshared(value)
+            self.session.values[cache_key] = _separate_copy(value)
         return value
 
     def _generate_from_schema_inner(self, schema: JsonSchemaObject) -> Any:
@@ -908,7 +908,7 @@ class CoverageContext:
         return self._generate_whole(schema, keys)
 
     def _try_around_conditionals(self, schema: JsonSchemaObject) -> Any:
-        described = _prepared(schema, drop=_CONDITIONAL_KEYS)
+        described = _prepared_schema(schema, drop=_CONDITIONAL_KEYS)
         if described is schema:
             return NOT_SET
         # Values drawn from the rest of the schema usually pass its `not` / `if` guards and stay small.
@@ -1348,7 +1348,7 @@ def _to_hashable_key(value: T) -> tuple[type, str | bytes | T]:
     return type(value), value
 
 
-def _unshared(value: Any) -> Any:
+def _separate_copy(value: Any) -> Any:
     """A copy of a container; other values cannot be edited in place."""
     return deepclone(value) if isinstance(value, (dict, list)) else value
 
@@ -1488,10 +1488,10 @@ def _validity_check(schema: JsonSchema, ctx: CoverageContext) -> Callable[[Any],
     return lambda value: all(validator.is_valid(value) for validator in validators)
 
 
-def _prepared(value: Any, *, draft4: bool = False, drop: frozenset[str] = frozenset()) -> Any:
+def _prepared_schema(value: Any, *, draft4: bool = False, drop: frozenset[str] = frozenset()) -> Any:
     """`value` without the dropped keywords, and without forms Draft 4 rejects."""
     if isinstance(value, list):
-        items = [_prepared(item, draft4=draft4, drop=drop) for item in value]
+        items = [_prepared_schema(item, draft4=draft4, drop=drop) for item in value]
         return value if all(new is old for new, old in zip(items, value, strict=True)) else items
     if not isinstance(value, dict):
         return value
@@ -1522,21 +1522,21 @@ def _prepared(value: Any, *, draft4: bool = False, drop: frozenset[str] = frozen
         elif key in _NAMED_SCHEMAS and isinstance(sub, dict):
             prepared_sub = _prepared_by_name(sub, draft4=draft4, drop=drop)
         else:
-            prepared_sub = _prepared(sub, draft4=draft4, drop=drop)
+            prepared_sub = _prepared_schema(sub, draft4=draft4, drop=drop)
         changed = changed or prepared_sub is not sub
         result[key] = prepared_sub
     return result if changed else value
 
 
 def _prepared_by_name(schemas: dict[str, Any], *, draft4: bool, drop: frozenset[str]) -> dict[str, Any]:
-    """`_prepared` over a map whose keys are names, not keywords, so a property called `not` stays."""
-    result = {name: _prepared(sub, draft4=draft4, drop=drop) for name, sub in schemas.items()}
+    """`_prepared_schema` over a map whose keys are names, not keywords, so a property called `not` stays."""
+    result = {name: _prepared_schema(sub, draft4=draft4, drop=drop) for name, sub in schemas.items()}
     return schemas if all(new is old for new, old in zip(result.values(), schemas.values(), strict=True)) else result
 
 
 def _without_conditionals(schema: JsonSchemaObject) -> JsonSchemaObject | None:
     """A wider schema without the keywords generation cannot follow, or `None` if there are none."""
-    base = _prepared(schema, drop=_CONDITIONAL_KEYS)
+    base = _prepared_schema(schema, drop=_CONDITIONAL_KEYS)
     return None if base is schema else base
 
 
@@ -1889,9 +1889,9 @@ _BRANCHING_KEYS = ("allOf", "anyOf", "oneOf")
 class _Leaf:
     """One choice of branches at a node, merged with the keywords beside its combinators."""
 
-    # `None` when the choice has no single flat form; `conjunction` still describes it.
+    # `None` when the choice has no single flat form; `unmerged` still describes it.
     schema: JsonSchemaObject | None
-    conjunction: JsonSchemaObject
+    unmerged: JsonSchemaObject
     one_of: int | None
     references: tuple[str, ...]
 
@@ -1922,9 +1922,9 @@ def _combinator_leaves(schema: JsonSchema, ctx: CoverageContext) -> list[_Leaf] 
         chosen = [*(all_of or []), *(branch for branch, _ in members)]
         if any(member is False for member in chosen):
             continue
-        conjunction = {**described, "allOf": [member for member in chosen if member is not True]}
+        unmerged = {**described, "allOf": [member for member in chosen if member is not True]}
         references = [reference for _, reference in members if reference is not None]
-        inlined, inlined_references = _inline_allof_refs(conjunction, ctx)
+        inlined, inlined_references = _inline_allof_refs(unmerged, ctx)
         merged = _merge_all_of(inlined)
         if merged == {"not": {}}:
             continue
@@ -1960,12 +1960,12 @@ def _positive_for_leaves(
     any_yielded = False
     any_shared = False
     for leaf in leaves:
-        flat = leaf.schema if leaf.schema is not None else _merge_all_of(leaf.conjunction, check_inherited_names=True)
+        flat = leaf.schema if leaf.schema is not None else _merge_all_of(leaf.unmerged, check_inherited_names=True)
         if flat is not None and flat != {"not": {}}:
             values = cover_schema_iter(ctx, flat)
         else:
             # No single flat form (two `pattern`s, two `format`s): one conforming value rather than none.
-            values = _drawn_positive(ctx, leaf.conjunction)
+            values = _drawn_positive(ctx, leaf.unmerged)
         fallback = None
         yielded = False
         for value in ctx.draw_inside(leaf.references, values):
@@ -2016,7 +2016,7 @@ def _exclusive_positive(ctx: CoverageContext, schema: JsonSchemaObject) -> Gener
         ctx.session.values[cache_key] = value
     if value is not UNSATISFIABLE_RESULT:
         yield PositiveValue(
-            _unshared(value),
+            _separate_copy(value),
             scenario=CoverageScenario.DEFAULT_POSITIVE_TEST,
             description="Valid value",
         )
@@ -2078,9 +2078,9 @@ def _merge_pattern_properties_into_declared(schema: JsonSchemaObject) -> JsonSch
         elif any(pattern_sub is False for pattern_sub in matching):
             merged_properties[name] = {"not": {}}
         else:
-            conjuncts = [branch for branch in (sub_schema, *matching) if branch is not True]
-            merged = _merge_all_of({"allOf": conjuncts})
-            merged_properties[name] = merged if merged is not None else {"allOf": conjuncts}
+            branches = [branch for branch in (sub_schema, *matching) if branch is not True]
+            merged = _merge_all_of({"allOf": branches})
+            merged_properties[name] = merged if merged is not None else {"allOf": branches}
     if merged_properties == properties:
         return schema
     return {**schema, "properties": merged_properties}
@@ -2152,7 +2152,7 @@ def _inline_allof_refs(
                 new_all_of.append(resolved)
                 rest = {key: value for key, value in sub_schema.items() if key != "$ref"}
                 if rest:
-                    # Keywords beside the reference constrain the branch too; keep them as their own conjunct.
+                    # Keywords beside the reference constrain the branch too; keep them as their own branch.
                     inlined, nested = _inline_allof_refs(rest, ctx, seen, counters=counters)
                     inlined_refs |= nested
                     new_all_of.append(inlined)

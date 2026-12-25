@@ -51,7 +51,7 @@ def render_page(code: str, *, width: int, color: bool) -> str:
     lines = [style(f"{code}  {_failure_class(code).kind_title}", bold=True)]
     lines += [style(f"checks {', '.join(checks) or 'user-defined'}", dim=True), ""]
     lines += _reflow(explanation.summary, prose_width, style=style)
-    scenario = _verbatim(explanation.scenario)
+    scenario = _indented_lines(explanation.scenario)
     if scenario:
         lines += ["", *scenario]
     if explanation.notes:
@@ -94,7 +94,7 @@ def _reflow(text: str, width: int, *, style: Styler) -> list[str]:
     return style.prose_lines(wrapped)
 
 
-def _verbatim(text: str) -> list[str]:
+def _indented_lines(text: str) -> list[str]:
     return [f"  {line}" if line else "" for line in textwrap.dedent(text).strip("\n").splitlines()]
 
 

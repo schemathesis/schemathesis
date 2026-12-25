@@ -249,7 +249,7 @@ def _transport_code_sample(exc: TransportError, *, case: Case, engine: EngineCon
 def _unrecoverable_network_error(
     exc: TransportError, *, case: Case, engine: EngineContext
 ) -> UnrecoverableNetworkError | None:
-    """Describe a fatal transport failure, or `None` when the health monitor absorbs it."""
+    """Describe a fatal transport failure, or `None` when only the current step is skipped."""
     reason: str | None = None
     if isinstance(exc, requests.Timeout):
         reason = engine.health.abort_reason(now=time.monotonic())
@@ -317,7 +317,7 @@ def _send_step(
     )
 
 
-def _absorb_transport_failure(
+def _skip_step_after_timeout(
     exc: TransportError, *, case: Case, engine: EngineContext, ctx: StatefulContext
 ) -> NoReturn:
     """Skip the step, reporting its operation's first timeout and again once the operation stops responding."""
@@ -343,14 +343,14 @@ def _absorb_transport_failure(
 def _record_network_error(
     exc: Exception, *, case: Case, engine: EngineContext, ctx: StatefulContext
 ) -> UnrecoverableNetworkError | None:
-    """Keep a connection-level failure for the suite report; a timeout the health monitor absorbs skips the step."""
+    """Keep a connection-level failure for the suite report; a timeout with no reason to abort skips the step."""
     # A timeout is per-request: a slow operation shouldn't abort the phase. Connection-level failures
     # (reset, chunked-encoding break) usually mean the server crashed; surface those on the first occurrence.
     if not is_unrecoverable_transport_error(exc):
         return None
     network_error = _unrecoverable_network_error(exc, case=case, engine=engine)
     if network_error is None:
-        _absorb_transport_failure(exc, case=case, engine=engine, ctx=ctx)
+        _skip_step_after_timeout(exc, case=case, engine=engine, ctx=ctx)
     ctx.state.store_unrecoverable_network_error(network_error)
     return network_error
 

@@ -642,7 +642,7 @@ def _link_sent(failure: Failure, checked_case_id: str | None, sent: list[SentReq
     return failure
 
 
-def judges_request(check_name: str, case: Case) -> bool:
+def check_applies_to(check_name: str, case: Case) -> bool:
     """Whether the check looks for failures in requests like `case`; it passes on any other request."""
     # Reading `Case.meta` would revalidate the case.
     meta = case._meta

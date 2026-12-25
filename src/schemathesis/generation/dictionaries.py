@@ -119,7 +119,7 @@ def _suggested_schemas(
             schema = json.loads(entry_value.text)
             # Valid cases take only values the declared schema accepts too, so those are the ones to draw.
             if generation_mode.is_positive and isinstance(declared, dict):
-                schema = _within(declared, schema, validator_cls) or schema
+                schema = _overlap_with_declared(declared, schema, validator_cls) or schema
             try:
                 values = schema_values(schema)
             except InvalidSchema:
@@ -129,7 +129,9 @@ def _suggested_schemas(
     return tuple(schemas)
 
 
-def _within(declared: JsonSchemaObject, suggested: JsonSchemaObject, validator_cls: type) -> JsonSchemaObject | None:
+def _overlap_with_declared(
+    declared: JsonSchemaObject, suggested: JsonSchemaObject, validator_cls: type
+) -> JsonSchemaObject | None:
     """The suggested schema narrowed to the declared one; `None` unless the two are known to share values."""
     schema: JsonSchemaObject = {"allOf": [declared, suggested]}
     try:
