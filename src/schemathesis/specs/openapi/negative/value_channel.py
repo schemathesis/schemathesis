@@ -8,7 +8,7 @@ from typing import Any, Literal, TypeAlias
 from schemathesis.core.error_feedback.store import ParameterPath
 from schemathesis.core.jsonschema import BUNDLE_STORAGE_KEY, bundled_name
 from schemathesis.core.jsonschema.bundler import definition_location
-from schemathesis.core.jsonschema.types import JsonSchemaObject, JsonValue
+from schemathesis.core.jsonschema.types import JsonSchemaObject, JsonValue, iter_objects
 
 ValueChannelKeyword: TypeAlias = Literal[
     "format:uuid",
@@ -28,19 +28,15 @@ ValueChannelKeyword: TypeAlias = Literal[
 STRING_KEYWORDS = ("pattern", "minLength", "maxLength", "enum")
 NUMBER_KEYWORDS = ("minimum", "maximum", "multipleOf", "enum")
 FORMATS = ("uuid", "email", "date-time", "date")
+_TARGET_KEYWORDS = frozenset({*STRING_KEYWORDS, *NUMBER_KEYWORDS, "required"})
 
 
 def has_value_targets(schema: JsonValue) -> bool:
     """Whether any subschema has a keyword the value channel can break; over-approximates."""
-    if isinstance(schema, dict):
-        if schema.get("format") in FORMATS or any(
-            keyword in schema for keyword in (*STRING_KEYWORDS, *NUMBER_KEYWORDS, "required")
-        ):
-            return True
-        return any(has_value_targets(value) for value in schema.values())
-    if isinstance(schema, list):
-        return any(has_value_targets(item) for item in schema)
-    return False
+    return any(
+        node.get("format") in FORMATS or any(keyword in node for keyword in _TARGET_KEYWORDS)
+        for node in iter_objects(schema)
+    )
 
 
 def violate_uuid(original: str) -> str:

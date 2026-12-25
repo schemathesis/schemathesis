@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -13,6 +14,7 @@ from schemathesis.core.error_feedback.store import (
     NumericBoundPayload,
     Observation,
     ObservationKind,
+    ObservationPayload,
     ParameterPath,
     PatternPayload,
     SizeBoundPayload,
@@ -21,8 +23,10 @@ from schemathesis.core.error_feedback.store import (
 from schemathesis.core.jsonschema import (
     BUNDLE_STORAGE_KEY,
     iter_branches,
+    iter_composed,
     matches_pattern,
     maybe_resolve_bundled,
+    property_schemas,
     resolve_bundled_ref,
 )
 from schemathesis.core.jsonschema.patterns import is_valid_python_regex, normalize_regex
@@ -151,23 +155,7 @@ def _names_property(schema: dict[str, Any], name: str) -> bool:
 
 def _declares_name(schema: dict[str, Any], name: str, bundled: object) -> bool:
     """Whether `schema` or a branch it composes names `name` through `properties` or `patternProperties`."""
-    return any(_names_property(candidate, name) for candidate in _composed_schemas(schema, bundled, set()))
-
-
-def _composed_schemas(schema: dict[str, Any], bundled: object, seen: set[int]) -> Iterator[dict[str, Any]]:
-    """`schema` and every schema its `allOf`/`oneOf`/`anyOf` branches reach, each once."""
-    schema = resolve_bundled_ref(schema, bundled)
-    key = id(schema)
-    if key in seen:
-        return
-    seen.add(key)
-    yield schema
-    for branch in _composed_branches(schema):
-        yield from _composed_schemas(branch, bundled, seen)
-
-
-def _composed_branches(schema: dict[str, Any]) -> list[dict[str, Any]]:
-    return [branch for branch in iter_branches(schema, ("allOf", "oneOf", "anyOf")) if isinstance(branch, dict)]
+    return any(_names_property(candidate, name) for candidate in iter_composed(schema, bundled))
 
 
 def _targets_allowing_path(
@@ -217,23 +205,6 @@ def _collect_object_targets(schema: dict[str, Any]) -> list[dict[str, Any]]:
                 if isinstance(branch, dict) and _is_object_schema(branch):
                     targets.append(branch)
     return targets
-
-
-def _collect_property_names_through_all_of(schema: dict[str, Any], bundled: object, seen: set[int]) -> tuple[str, ...]:
-    schema = resolve_bundled_ref(schema, bundled)
-    schema_id = id(schema)
-    if schema_id in seen:
-        return ()
-    seen.add(schema_id)
-
-    properties = schema.get("properties")
-    names = tuple(properties) if isinstance(properties, dict) else ()
-    all_of = schema.get("allOf")
-    if isinstance(all_of, list):
-        for branch in all_of:
-            if isinstance(branch, dict):
-                names += _collect_property_names_through_all_of(branch, bundled, seen)
-    return names
 
 
 def _ensure_required_in_object(obj: dict[str, Any], leaf: str) -> None:
@@ -356,8 +327,9 @@ def _declared_properties(node: dict[str, Any], name: str, bundled: object, seen:
         return [declared]
     # Any `oneOf`/`anyOf` branch may match, so each declaring branch gets the constraint; `allOf` repeats are harmless.
     found = []
-    for branch in _composed_branches(node):
-        found.extend(_declared_properties(branch, name, bundled, seen))
+    for branch in iter_branches(node, ("allOf", "oneOf", "anyOf")):
+        if isinstance(branch, dict):
+            found.extend(_declared_properties(branch, name, bundled, seen))
     return found
 
 
@@ -383,46 +355,45 @@ def _observed_properties(
                 yield observation, prop
 
 
+class PropertyAdjustment(ABC):
+    """An adjustment that changes each property the server complained about on its own."""
+
+    def apply(
+        self,
+        *,
+        operation: OpenApiOperation,
+        location: ParameterLocation,
+        schema: JsonSchema,
+        observations: tuple[Observation, ...],
+    ) -> JsonSchema:
+        for observation, prop in _observed_properties(schema, observations):
+            self.adjust(prop, observation.payload, operation)
+        return schema
+
+    @abstractmethod
+    def adjust(self, prop: dict[str, Any], payload: ObservationPayload, operation: OpenApiOperation) -> None: ...
+
+
 @ADJUSTMENTS.register
-class FormatAdjustment:
+class FormatAdjustment(PropertyAdjustment):
     """Set the `format` a 4xx reveals on string properties that declare none."""
 
     handles = frozenset({ObservationKind.FORMAT})
 
-    def apply(
-        self,
-        *,
-        operation: OpenApiOperation,
-        location: ParameterLocation,
-        schema: JsonSchema,
-        observations: tuple[Observation, ...],
-    ) -> JsonSchema:
-        for observation, prop in _observed_properties(schema, observations):
-            assert isinstance(observation.payload, FormatPayload)
-            _apply_format_to_property(prop, observation.payload.name)
-
-        return schema
+    def adjust(self, prop: dict[str, Any], payload: ObservationPayload, operation: OpenApiOperation) -> None:
+        assert isinstance(payload, FormatPayload)
+        _apply_format_to_property(prop, payload.name)
 
 
 @ADJUSTMENTS.register
-class SizeBoundAdjustment:
+class SizeBoundAdjustment(PropertyAdjustment):
     """Apply server-reported `@Size`/`@Length` bounds to declared properties; missing ones are not created."""
 
     handles = frozenset({ObservationKind.SIZE_BOUND})
 
-    def apply(
-        self,
-        *,
-        operation: OpenApiOperation,
-        location: ParameterLocation,
-        schema: JsonSchema,
-        observations: tuple[Observation, ...],
-    ) -> JsonSchema:
-        for observation, prop in _observed_properties(schema, observations):
-            assert isinstance(observation.payload, SizeBoundPayload)
-            _apply_size_bound_to_property(prop, observation.payload)
-
-        return schema
+    def adjust(self, prop: dict[str, Any], payload: ObservationPayload, operation: OpenApiOperation) -> None:
+        assert isinstance(payload, SizeBoundPayload)
+        _apply_size_bound_to_property(prop, payload)
 
 
 def _coerce_numeric_bound(value: int | float, types: list[str]) -> int | float:
@@ -467,25 +438,14 @@ def _apply_numeric_bound_to_property(
 
 
 @ADJUSTMENTS.register
-class NumericBoundAdjustment:
+class NumericBoundAdjustment(PropertyAdjustment):
     """Apply server-reported numeric bounds, picking the keyword shape from the operation's draft."""
 
     handles = frozenset({ObservationKind.NUMERIC_BOUND})
 
-    def apply(
-        self,
-        *,
-        operation: OpenApiOperation,
-        location: ParameterLocation,
-        schema: JsonSchema,
-        observations: tuple[Observation, ...],
-    ) -> JsonSchema:
-        is_2020_12 = is_draft_2020_12(operation.schema.adapter)
-        for observation, prop in _observed_properties(schema, observations):
-            assert isinstance(observation.payload, NumericBoundPayload)
-            _apply_numeric_bound_to_property(prop, observation.payload, is_2020_12=is_2020_12)
-
-        return schema
+    def adjust(self, prop: dict[str, Any], payload: ObservationPayload, operation: OpenApiOperation) -> None:
+        assert isinstance(payload, NumericBoundPayload)
+        _apply_numeric_bound_to_property(prop, payload, is_2020_12=is_draft_2020_12(operation.schema.adapter))
 
 
 def _apply_pattern_to_property(prop: dict[str, Any], regex: str) -> None:
@@ -505,24 +465,14 @@ def _apply_pattern_to_property(prop: dict[str, Any], regex: str) -> None:
 
 
 @ADJUSTMENTS.register
-class PatternAdjustment:
+class PatternAdjustment(PropertyAdjustment):
     """Inject `pattern` onto string properties when the server reveals it via `@Pattern` 4xx."""
 
     handles = frozenset({ObservationKind.PATTERN})
 
-    def apply(
-        self,
-        *,
-        operation: OpenApiOperation,
-        location: ParameterLocation,
-        schema: JsonSchema,
-        observations: tuple[Observation, ...],
-    ) -> JsonSchema:
-        for observation, prop in _observed_properties(schema, observations):
-            assert isinstance(observation.payload, PatternPayload)
-            _apply_pattern_to_property(prop, observation.payload.regex)
-
-        return schema
+    def adjust(self, prop: dict[str, Any], payload: ObservationPayload, operation: OpenApiOperation) -> None:
+        assert isinstance(payload, PatternPayload)
+        _apply_pattern_to_property(prop, payload.regex)
 
 
 # Formats of the standard `java.time`, `java.net` and `java.util` types; unknown types are skipped.
@@ -600,54 +550,34 @@ def _apply_type_correction(prop: dict[str, Any], type_name: str) -> None:
 
 
 @ADJUSTMENTS.register
-class TypeMismatchAdjustment:
+class TypeMismatchAdjustment(PropertyAdjustment):
     """Apply type mismatches: JSON Schema type names correct `type`; Java types map to `format` or `pattern`."""
 
     handles = frozenset({ObservationKind.TYPE_MISMATCH})
 
-    def apply(
-        self,
-        *,
-        operation: OpenApiOperation,
-        location: ParameterLocation,
-        schema: JsonSchema,
-        observations: tuple[Observation, ...],
-    ) -> JsonSchema:
-        for observation, prop in _observed_properties(schema, observations):
-            assert isinstance(observation.payload, TypeMismatchPayload)
-            type_name = observation.payload.type_name
-            if type_name in _JSON_SCHEMA_TYPES:
-                _apply_type_correction(prop, type_name)
-            elif type_name == "java.time.LocalDateTime":
-                _apply_date_time_shape(prop, DateTimeShape.ZONELESS)
-            else:
-                format_name = _JAVA_TYPE_TO_FORMAT.get(type_name)
-                if format_name is not None:
-                    _apply_format_to_property(prop, format_name)
-
-        return schema
+    def adjust(self, prop: dict[str, Any], payload: ObservationPayload, operation: OpenApiOperation) -> None:
+        assert isinstance(payload, TypeMismatchPayload)
+        type_name = payload.type_name
+        if type_name in _JSON_SCHEMA_TYPES:
+            _apply_type_correction(prop, type_name)
+        elif type_name == "java.time.LocalDateTime":
+            _apply_date_time_shape(prop, DateTimeShape.ZONELESS)
+        else:
+            format_name = _JAVA_TYPE_TO_FORMAT.get(type_name)
+            if format_name is not None:
+                _apply_format_to_property(prop, format_name)
 
 
 @ADJUSTMENTS.register
-class DateTimeShapeAdjustment:
+class DateTimeShapeAdjustment(PropertyAdjustment):
     """Replace `date-time` with the shape a date-time parse error reveals."""
 
     # Registered after the type mismatches, whose default for `LocalDateTime` it overrides.
     handles = frozenset({ObservationKind.DATE_TIME_SHAPE})
 
-    def apply(
-        self,
-        *,
-        operation: OpenApiOperation,
-        location: ParameterLocation,
-        schema: JsonSchema,
-        observations: tuple[Observation, ...],
-    ) -> JsonSchema:
-        for observation, prop in _observed_properties(schema, observations):
-            assert isinstance(observation.payload, DateTimeShapePayload)
-            _apply_date_time_shape(prop, observation.payload.shape)
-
-        return schema
+    def adjust(self, prop: dict[str, Any], payload: ObservationPayload, operation: OpenApiOperation) -> None:
+        assert isinstance(payload, DateTimeShapePayload)
+        _apply_date_time_shape(prop, payload.shape)
 
 
 def _apply_enum_to_property(prop: dict[str, Any], values: tuple[str, ...]) -> None:
@@ -660,24 +590,14 @@ def _apply_enum_to_property(prop: dict[str, Any], values: tuple[str, ...]) -> No
 
 
 @ADJUSTMENTS.register
-class EnumAdjustment:
+class EnumAdjustment(PropertyAdjustment):
     """Inject `enum` from a Jackson enum-deserialization message onto the resolved property."""
 
     handles = frozenset({ObservationKind.ENUM})
 
-    def apply(
-        self,
-        *,
-        operation: OpenApiOperation,
-        location: ParameterLocation,
-        schema: JsonSchema,
-        observations: tuple[Observation, ...],
-    ) -> JsonSchema:
-        for observation, prop in _observed_properties(schema, observations):
-            assert isinstance(observation.payload, EnumPayload)
-            _apply_enum_to_property(prop, observation.payload.values)
-
-        return schema
+    def adjust(self, prop: dict[str, Any], payload: ObservationPayload, operation: OpenApiOperation) -> None:
+        assert isinstance(payload, EnumPayload)
+        _apply_enum_to_property(prop, payload.values)
 
 
 @ADJUSTMENTS.register
@@ -787,8 +707,9 @@ class AdditionalPropertiesAdjustment:
                         if isinstance(target.get("allOf"), list):
                             properties = target.setdefault("properties", {})
                             if isinstance(properties, dict):
-                                for name in _collect_property_names_through_all_of(target, bundled, set()):
-                                    properties.setdefault(name, {})
+                                for node in iter_composed(target, bundled, ("allOf",)):
+                                    for name in property_schemas(node):
+                                        properties.setdefault(name, {})
                         target["additionalProperties"] = False
 
         return schema

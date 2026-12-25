@@ -24,10 +24,10 @@ if TYPE_CHECKING:
 
 IterResponseExamples = Callable[[Mapping[str, Any], str], Iterator[tuple[str, object]]]
 ExtractRawResponseSchema = Callable[[Mapping[str, Any]], tuple[str | None, Union["JsonSchema", None]]]
-ExtractHeaderSchema = Callable[[Mapping[str, Any], "Resolver", str, str], "Bundle"]
+ExtractHeaderSchema = Callable[[Mapping[str, Any], "Resolver", "ResponseAdapter"], "Bundle"]
 ResolveResponseMediaType = Callable[[Mapping[str, Any], str | None], str | None]
 ExtractSchemaForMediaType = Callable[
-    [Mapping[str, Any], str | None, "Resolver", str, str, "ResponseSchemaCache"], Union["Bundle", None]
+    [Mapping[str, Any], str | None, "Resolver", "ResponseAdapter", "ResponseSchemaCache"], Union["Bundle", None]
 ]
 ExtractParameterSchema = Callable[[Mapping[str, Any]], "JsonSchema"]
 ExtractSecurityParameters = Callable[
@@ -58,7 +58,7 @@ IterParameters = Callable[
     ],
     Iterable["OperationParameter"],
 ]
-BuildPathParameter = Callable[[Mapping[str, Any]], "OperationParameter"]
+BuildPathParameter = Callable[[Mapping[str, Any], "ParameterAdapter"], "OperationParameter"]
 ExtractSecurityDefinitions = Callable[[Mapping[str, Any], "Resolver"], Mapping[str, Mapping[str, Any]]]
 
 
@@ -67,6 +67,8 @@ class SchemaVocabulary(Protocol):
 
     # `x-nullable` in Open API 2.0, `nullable` in 3.x
     nullable_keyword: str
+    # True in Open API 3.1+, which allows keywords next to `$ref`
+    ref_siblings: bool
 
     # Read-only, so an adapter may pin one draft's validator class.
     @property
@@ -81,8 +83,6 @@ def is_draft_2020_12(vocabulary: SchemaVocabulary) -> bool:
 class ParameterAdapter(SchemaVocabulary, Protocol):
     """Parameter definitions: enumeration, schema extraction, and serialization."""
 
-    # True in Open API 3.1+, which allows keywords next to `$ref`
-    ref_siblings: bool
     example_keyword: str
     examples_container_keyword: str
 

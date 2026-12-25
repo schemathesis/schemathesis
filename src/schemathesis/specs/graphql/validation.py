@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, NoReturn, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn, cast
 
 import graphql
 from graphql.execution.values import get_directive_values
@@ -195,141 +194,28 @@ BUILTIN_SCALAR_TYPES: dict[graphql.GraphQLScalarType, tuple[type, ...]] = {
 }
 
 
-@dataclass(frozen=True, slots=True)
-class Mismatch:
+class Mismatch(NamedTuple):
+    # Names the defect in the failure's identity, so it holds no values.
+    kind: str
     path: Path
-
-    @property
-    def message(self) -> str:
-        raise NotImplementedError
+    message: str
+    # The field at `path` that is missing or was not requested.
+    field: str | None = None
 
     @property
     def line(self) -> str:
-        return f"`{_format_path(self.path)}`: {self.message}"
-
-    @property
-    def subject(self) -> Path:
-        return self.path
+        line = f"`{_format_path(self.path)}`: {self.message}"
+        return line if self.field is None else f"{line} `{self.field}`"
 
     @property
     def location(self) -> str:
         # List indices are dropped, so the same defect on another item is the same failure.
-        return f"{type(self).__name__}:{'.'.join(segment for segment in self.subject if isinstance(segment, str))}"
+        path = self.path if self.field is None else (*self.path, self.field)
+        return f"{self.kind}:{'.'.join(segment for segment in path if isinstance(segment, str))}"
 
 
-@dataclass(frozen=True, slots=True)
-class MissingData(Mismatch):
-    @property
-    def line(self) -> str:
-        return "Response has neither `data` nor `errors`"
-
-
-@dataclass(frozen=True, slots=True)
-class FieldMismatch(Mismatch):
-    field: str
-
-    @property
-    def subject(self) -> Path:
-        return (*self.path, self.field)
-
-
-@dataclass(frozen=True, slots=True)
-class MissingField(FieldMismatch):
-    @property
-    def message(self) -> str:
-        return f"missing field `{self.field}`"
-
-
-@dataclass(frozen=True, slots=True)
-class UnrequestedField(FieldMismatch):
-    @property
-    def message(self) -> str:
-        return f"unrequested field `{self.field}`"
-
-
-@dataclass(frozen=True, slots=True)
-class WrongTypename(Mismatch):
-    expected: str
-    actual: object
-
-    @property
-    def message(self) -> str:
-        return f"expected `{self.expected}`, got `{self.actual}`"
-
-
-@dataclass(frozen=True, slots=True)
-class ImpossibleTypename(Mismatch):
-    typename: str
-    abstract_type: str
-
-    @property
-    def message(self) -> str:
-        return f"`{self.typename}` is not a possible type of `{self.abstract_type}`"
-
-
-@dataclass(frozen=True, slots=True)
-class NoPossibleType(Mismatch):
-    abstract_type: str
-
-    @property
-    def message(self) -> str:
-        return f"matches no possible type of `{self.abstract_type}`"
-
-
-@dataclass(frozen=True, slots=True)
-class NullForNonNull(Mismatch):
-    type_name: str
-
-    @property
-    def message(self) -> str:
-        return f"null for non-nullable `{self.type_name}`"
-
-
-@dataclass(frozen=True, slots=True)
-class NotAList(Mismatch):
-    actual: str
-
-    @property
-    def message(self) -> str:
-        return f"expected a list, got {self.actual}"
-
-
-@dataclass(frozen=True, slots=True)
-class NotAnObject(Mismatch):
-    actual: str
-
-    @property
-    def message(self) -> str:
-        return f"expected an object, got {self.actual}"
-
-
-@dataclass(frozen=True, slots=True)
-class WrongScalar(Mismatch):
-    scalar: str
-    actual: str
-
-    @property
-    def message(self) -> str:
-        return f"expected `{self.scalar}`, got {self.actual}"
-
-
-@dataclass(frozen=True, slots=True)
-class IntOutOfRange(Mismatch):
-    value: int
-
-    @property
-    def message(self) -> str:
-        return f"`{self.value}` is outside the 32-bit range of `Int`"
-
-
-@dataclass(frozen=True, slots=True)
-class UnknownEnumValue(Mismatch):
-    value: object
-    enum: str
-
-    @property
-    def message(self) -> str:
-        return f"`{self.value}` is not a value of enum `{self.enum}`"
+def _not_an_object(path: Path, value: object) -> Mismatch:
+    return Mismatch("NotAnObject", path, f"expected an object, got {to_json_type_name(value)}")
 
 
 def validate_data(case: Case, response: Response) -> None:
@@ -341,13 +227,17 @@ def validate_data(case: Case, response: Response) -> None:
     if not isinstance(payload, dict) or payload.get("errors"):
         return
     if "data" not in payload:
-        _raise(case, [MissingData(())])
+        raise GraphQLDataMismatch(
+            operation=case.operation.label,
+            message="Response has neither `data` nor `errors`",
+            locations=["MissingData:"],
+        )
     data = payload["data"]
     # `null` means nothing was returned, which the missing test data warning reports.
     if data is None:
         return
     if not isinstance(data, dict):
-        _raise(case, [NotAnObject((), to_json_type_name(data))])
+        _raise(case, [_not_an_object((), data)])
     mismatches = _check_against_query(case, data)
     if mismatches:
         _raise(case, mismatches)
@@ -422,17 +312,18 @@ def _check_scalar(scalar: graphql.GraphQLScalarType, value: object, path: Path) 
     expected = BUILTIN_SCALAR_TYPES.get(scalar)
     if expected is None:
         return []
-    # `true` is an `int` in Python, but not a number in JSON.
-    if not isinstance(value, expected) or isinstance(value, bool) != (scalar is graphql.GraphQLBoolean):
-        return [WrongScalar(path, scalar.name, to_json_type_name(value))]
-    if scalar is graphql.GraphQLInt:
+    if (
+        not isinstance(value, expected)
+        # `true` is an `int` in Python, but not a number in JSON.
+        or isinstance(value, bool) != (scalar is graphql.GraphQLBoolean)
         # JSON has one number type, so `1.0` is as much an integer as `1`.
-        if isinstance(value, float):
-            if not value.is_integer():
-                return [WrongScalar(path, scalar.name, to_json_type_name(value))]
-            value = int(value)
-        if isinstance(value, int) and not graphql.GRAPHQL_MIN_INT <= value <= graphql.GRAPHQL_MAX_INT:
-            return [IntOutOfRange(path, value)]
+        or (scalar is graphql.GraphQLInt and isinstance(value, float) and not value.is_integer())
+    ):
+        return [Mismatch("WrongScalar", path, f"expected `{scalar.name}`, got {to_json_type_name(value)}")]
+    if scalar is graphql.GraphQLInt:
+        number = int(cast(float, value))
+        if not graphql.GRAPHQL_MIN_INT <= number <= graphql.GRAPHQL_MAX_INT:
+            return [Mismatch("IntOutOfRange", path, f"`{number}` is outside the 32-bit range of `Int`")]
     return []
 
 
@@ -455,15 +346,18 @@ class _DataWalker:
         if checked is not None:
             return checked
         fields = self._collect_fields(selections, object_type)
-        mismatches: list[Mismatch] = [UnrequestedField(path, name) for name in value if name not in fields]
+        mismatches = [
+            Mismatch("UnrequestedField", path, "unrequested field", name) for name in value if name not in fields
+        ]
         for response_key, (name, sub_selections) in fields.items():
             if response_key not in value:
-                mismatches.append(MissingField(path, response_key))
+                mismatches.append(Mismatch("MissingField", path, "missing field", response_key))
                 continue
             item = value[response_key]
             if name == TYPENAME_FIELD:
                 if item != object_type.name:
-                    mismatches.append(WrongTypename((*path, response_key), object_type.name, item))
+                    message = f"expected `{object_type.name}`, got `{item}`"
+                    mismatches.append(Mismatch("WrongTypename", (*path, response_key), message))
                 continue
             field_definition = object_type.fields.get(name)
             if field_definition is None:
@@ -477,13 +371,13 @@ class _DataWalker:
     ) -> list[Mismatch]:
         if isinstance(type_, graphql.GraphQLNonNull):
             if value is None:
-                return [NullForNonNull(path, str(type_))]
+                return [Mismatch("NullForNonNull", path, f"null for non-nullable `{type_}`")]
             return self.check_value(type_.of_type, selections, value, path)
         if value is None:
             return []
         if isinstance(type_, graphql.GraphQLList):
             if not isinstance(value, list):
-                return [NotAList(path, to_json_type_name(value))]
+                return [Mismatch("NotAList", path, f"expected a list, got {to_json_type_name(value)}")]
             return [
                 mismatch
                 for index, item in enumerate(value)
@@ -493,10 +387,10 @@ class _DataWalker:
             return _check_scalar(type_, value, path)
         if isinstance(type_, graphql.GraphQLEnumType):
             if not isinstance(value, str) or value not in type_.values:
-                return [UnknownEnumValue(path, value, type_.name)]
+                return [Mismatch("UnknownEnumValue", path, f"`{value}` is not a value of enum `{type_.name}`")]
             return []
         if not isinstance(value, dict):
-            return [NotAnObject(path, to_json_type_name(value))]
+            return [_not_an_object(path, value)]
         if isinstance(type_, graphql.GraphQLObjectType):
             return self.check_object(selections, type_, value, path)
         return self._check_abstract(type_, selections, value, path)
@@ -517,7 +411,8 @@ class _DataWalker:
             for candidate in possible:
                 if candidate.name == typename:
                     return self.check_object(selections, candidate, value, path)
-            return [ImpossibleTypename((*path, TYPENAME_FIELD), typename, type_.name)]
+            message = f"`{typename}` is not a possible type of `{type_.name}`"
+            return [Mismatch("ImpossibleTypename", (*path, TYPENAME_FIELD), message)]
         # Without `__typename` the runtime type is unknown, so any possible type the data fits will do.
         failures = []
         for candidate in possible:
@@ -529,11 +424,11 @@ class _DataWalker:
         fitting = [
             mismatches
             for mismatches in failures
-            if not any(isinstance(mismatch, FieldMismatch) and mismatch.path == path for mismatch in mismatches)
+            if not any(mismatch.field is not None and mismatch.path == path for mismatch in mismatches)
         ] or failures
         if fitting and all(mismatches == fitting[0] for mismatches in fitting):
             return fitting[0]
-        return [NoPossibleType(path, type_.name)]
+        return [Mismatch("NoPossibleType", path, f"matches no possible type of `{type_.name}`")]
 
     def _collect_fields(self, selections: Selections, runtime_type: graphql.GraphQLObjectType) -> Fields:
         """The fields a selection set requests from `runtime_type`, grouped as execution groups them."""

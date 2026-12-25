@@ -5,7 +5,6 @@ from collections import Counter
 from collections.abc import Generator, Iterator
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from itertools import cycle, islice
 from typing import TYPE_CHECKING, Any, cast, overload
 
 import jsonschema_rs
@@ -20,14 +19,14 @@ from schemathesis.core.errors import (
     UnresolvableReference,
 )
 from schemathesis.core.jsonschema import (
-    CANONICALIZE_DRAFT_BY_VALIDATOR,
     example_is_valid,
     is_valid,
     make_validator_for,
+    schema_with_bundle,
 )
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
 from schemathesis.core.jsonschema.resolver import Resolver, make_root_resolver, resolve_reference
-from schemathesis.core.jsonschema.types import JsonSchema
+from schemathesis.core.jsonschema.types import JsonSchema, iter_objects
 from schemathesis.core.parameters import CONCRETE_LOCATIONS, ContainerName, ParameterLocation
 from schemathesis.core.transforms import deepclone, jsonify_python_specific_types
 from schemathesis.core.transport import DEFAULT_RESPONSE_TIMEOUT
@@ -35,13 +34,10 @@ from schemathesis.generation.case import Case
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.hypothesis import examples
 from schemathesis.generation.hypothesis._response_matching import find_matching_in_responses
-from schemathesis.generation.jsonschema.builder import build
-from schemathesis.generation.jsonschema.context import Alphabet
 from schemathesis.generation.meta import TestPhase
-from schemathesis.generation.modes import GenerationMode
 from schemathesis.schemas import APIOperation
 from schemathesis.specs.openapi._hypothesis import (
-    _build_custom_formats,
+    _canonical_strategy,
     jsonify_query_parameters,
     openapi_cases,
     snapped_float32_clone,
@@ -54,7 +50,6 @@ from schemathesis.specs.openapi.adapter.parameters import (
 )
 from schemathesis.specs.openapi.adapter.references import example_object_value, resolve_example
 from schemathesis.specs.openapi.extra_data_source import OpenApiExtraDataSource
-from schemathesis.specs.openapi.formats import format_lengths_for
 
 if TYPE_CHECKING:
     from hypothesis.strategies import SearchStrategy
@@ -78,6 +73,16 @@ class BodyExample:
 
 
 Example = ParameterExample | BodyExample
+
+
+@dataclass(frozen=True, slots=True)
+class Scope:
+    """How the references inside a schema resolve."""
+
+    resolver: Resolver
+    # References followed on the way to the schema; meeting one again closes a cycle.
+    path: tuple[str, ...]
+    merge_ref_siblings: bool
 
 
 def merge_kwargs(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
@@ -321,21 +326,12 @@ def _iter_parameter_defaults(operation: OpenApiOperation) -> Generator[tuple[Ope
 
 def _expanded_definitions(
     definition: dict[str, Any], *, merge_ref_siblings: bool
-) -> list[tuple[dict[str, Any] | bool, Resolver]]:
+) -> list[tuple[dict[str, Any] | bool, Scope]]:
     """Every subschema the definition's own schema expands to, or nothing when it declares no schema."""
     if "schema" not in definition:
         return []
     schema = definition["schema"]
-    resolver = make_root_resolver(schema)
-    return [
-        (expanded_schema, expanded_resolver)
-        for expanded_schema, _, expanded_resolver in _expand_subschemas(
-            schema=schema,
-            resolver=resolver,
-            reference_path=(),
-            merge_ref_siblings=merge_ref_siblings,
-        )
-    ]
+    return list(_expand_subschemas(schema, Scope(make_root_resolver(schema), (), merge_ref_siblings)))
 
 
 def extract_top_level(
@@ -378,13 +374,13 @@ def extract_top_level(
                             value=value,
                             example_name=example_name,
                         )
-        for expanded_schema, expanded_resolver in expanded:
+        for expanded_schema, scope in expanded:
             if not isinstance(expanded_schema, dict):
                 continue
             # A oneOf/anyOf branch's examples are checked against that branch, like its `example` above.
             expanded_validator = _make_example_validator(expanded_schema)
             for container_keyword in container_keywords:
-                for value in _iter_schema_examples(expanded_schema.get(container_keyword), expanded_resolver):
+                for value in _iter_schema_examples(expanded_schema.get(container_keyword), scope.resolver):
                     if example_is_valid(value, expanded_validator) and _example_survives_float32(
                         value, expanded_schema
                     ):
@@ -424,10 +420,10 @@ def extract_top_level(
             ):
                 is_valid = example_is_valid(value, body_validator)
                 yield from _body_example(value, body, declared_validator, operation, is_valid=is_valid)
-        for expanded_schema, expanded_resolver in expanded:
+        for expanded_schema, scope in expanded:
             if isinstance(expanded_schema, dict):
                 container = expanded_schema.get(body.adapter.examples_container_keyword)
-                for value in _iter_schema_examples(container, expanded_resolver):
+                for value in _iter_schema_examples(container, scope.resolver):
                     is_valid = example_is_valid(value, declared_validator) and _example_survives_float32(
                         value, expanded_schema
                     )
@@ -452,117 +448,66 @@ def _body_example(
 
 
 @overload
-def _resolve_bundled(
-    schema: dict[str, Any],
-    resolver: Resolver,
-    reference_path: tuple[str, ...],
-    *,
-    merge_ref_siblings: bool,
-) -> tuple[dict[str, Any], tuple[str, ...], Resolver]: ...  # pragma: no cover
+def _resolve_bundled(schema: dict[str, Any], scope: Scope) -> tuple[dict[str, Any], Scope]: ...  # pragma: no cover
 
 
 @overload
-def _resolve_bundled(
-    schema: bool,
-    resolver: Resolver,
-    reference_path: tuple[str, ...],
-    *,
-    merge_ref_siblings: bool,
-) -> tuple[bool, tuple[str, ...], Resolver]: ...  # pragma: no cover
+def _resolve_bundled(schema: bool, scope: Scope) -> tuple[bool, Scope]: ...  # pragma: no cover
 
 
-def _resolve_bundled(
-    schema: dict[str, Any] | bool,
-    resolver: Resolver,
-    reference_path: tuple[str, ...],
-    *,
-    merge_ref_siblings: bool,
-) -> tuple[dict[str, Any] | bool, tuple[str, ...], Resolver]:
+def _resolve_bundled(schema: dict[str, Any] | bool, scope: Scope) -> tuple[dict[str, Any] | bool, Scope]:
     """Resolve $ref if present."""
     if isinstance(schema, dict):
         reference = schema.get("$ref")
         if isinstance(reference, str):
             # Cut cycles: the target was walked once already, and an empty schema has no example.
-            if reference in reference_path:
-                return {}, reference_path, resolver
-
-            new_path = reference_path + (reference,)
+            if reference in scope.path:
+                return {}, scope
 
             try:
-                next_resolver, resolved_schema = resolve_reference(resolver, reference)
+                resolver, resolved_schema = resolve_reference(scope.resolver, reference)
             except RefResolutionError as exc:
                 raise UnresolvableReference(reference) from exc
 
             # OAS 3.1 applies `$ref` siblings, so merge them in to keep constraints like `minLength` and examples.
-            if merge_ref_siblings and isinstance(resolved_schema, dict):
+            if scope.merge_ref_siblings and isinstance(resolved_schema, dict):
                 siblings = {k: v for k, v in schema.items() if k != "$ref"}
                 if siblings:
                     resolved_schema = {**resolved_schema, **siblings}
 
             # An alias component is itself a `$ref`, so follow the chain to the schema it names.
-            return _resolve_bundled(resolved_schema, next_resolver, new_path, merge_ref_siblings=merge_ref_siblings)
+            return _resolve_bundled(
+                resolved_schema, Scope(resolver, (*scope.path, reference), scope.merge_ref_siblings)
+            )
 
-    return schema, reference_path, resolver
+    return schema, scope
 
 
 def _expand_subschemas(
-    *,
-    schema: dict[str, Any] | bool,
-    resolver: Resolver,
-    reference_path: tuple[str, ...],
-    merge_ref_siblings: bool,
-) -> Generator[tuple[dict[str, Any] | bool, tuple[str, ...], Resolver], None, None]:
+    schema: dict[str, Any] | bool, scope: Scope
+) -> Generator[tuple[dict[str, Any] | bool, Scope], None, None]:
     """Expand schema and all its subschemas."""
-    schema, current_path, current_resolver = _resolve_bundled(
-        schema,
-        resolver,
-        reference_path,
-        merge_ref_siblings=merge_ref_siblings,
-    )
+    schema, scope = _resolve_bundled(schema, scope)
 
-    yield schema, current_path, current_resolver
+    yield schema, scope
 
     if isinstance(schema, dict):
-        yield from _expand_composition(
-            schema=schema,
-            resolver=current_resolver,
-            reference_path=current_path,
-            merge_ref_siblings=merge_ref_siblings,
-        )
+        yield from _expand_composition(schema, scope)
 
 
 def _expand_composition(
-    *,
-    schema: dict[str, Any],
-    resolver: Resolver,
-    reference_path: tuple[str, ...],
-    merge_ref_siblings: bool,
-) -> Generator[tuple[dict[str, Any] | bool, tuple[str, ...], Resolver], None, None]:
+    schema: dict[str, Any], scope: Scope
+) -> Generator[tuple[dict[str, Any] | bool, Scope], None, None]:
     """Expand the composition keywords of an already resolved schema."""
     # An alternative may be composed itself, and its examples live at any depth
     for key in ("anyOf", "oneOf"):
         for subschema in schema.get(key, []):
-            yield from _expand_subschemas(
-                schema=subschema,
-                resolver=resolver,
-                reference_path=reference_path,
-                merge_ref_siblings=merge_ref_siblings,
-            )
+            yield from _expand_subschemas(subschema, scope)
 
     if schema.get("allOf"):
-        merged, merged_path, merged_resolver = _merge_all_of(
-            schema=schema,
-            resolver=resolver,
-            reference_path=reference_path,
-            merge_ref_siblings=merge_ref_siblings,
-        )
-        yield merged, merged_path, merged_resolver
-        yield from _expand_composition(
-            schema=merged,
-            resolver=merged_resolver,
-            reference_path=merged_path,
-            merge_ref_siblings=merge_ref_siblings,
-        )
+        merged, merged_scope = _merge_all_of(schema, scope)
+        yield merged, merged_scope
+        yield from _expand_composition(merged, merged_scope)
 
 
 def _extend_list_keyword(merged: dict[str, Any], key: str, value: Any) -> None:
@@ -575,44 +520,28 @@ def _extend_list_keyword(merged: dict[str, Any], key: str, value: Any) -> None:
     current.extend(value)
 
 
-def _update_dict_keyword(merged: dict[str, Any], key: str, value: Any) -> None:
-    """Update an object-valued keyword, ignoring wrongly typed containers on either side."""
+def _update_properties(merged: dict[str, Any], value: Any) -> None:
+    """Update `properties`, ignoring wrongly typed containers on either side."""
     if not isinstance(value, dict):
         return
-    current = merged.get(key)
+    current = merged.get("properties")
     if not isinstance(current, dict):
-        current = merged[key] = {}
+        current = merged["properties"] = {}
     current.update(value)
 
 
-def _merge_all_of(
-    *,
-    schema: dict[str, Any],
-    resolver: Resolver,
-    reference_path: tuple[str, ...],
-    merge_ref_siblings: bool,
-) -> tuple[dict[str, Any], tuple[str, ...], Resolver]:
+def _merge_all_of(schema: dict[str, Any], scope: Scope) -> tuple[dict[str, Any], Scope]:
     """Merge all `allOf` members into a single schema, with the parent's own keywords on top."""
-    first, expanded_path, expanded_resolver = _resolve_bundled(
-        schema["allOf"][0],
-        resolver,
-        reference_path,
-        merge_ref_siblings=merge_ref_siblings,
-    )
+    first, expanded_scope = _resolve_bundled(schema["allOf"][0], scope)
     # Clone so merging leaves the original schema intact
     merged: dict[str, Any] = deepclone(first) if isinstance(first, dict) else {}
 
     for sub in schema["allOf"][1:]:
         if isinstance(sub, dict):
-            sub, _, _ = _resolve_bundled(
-                sub,
-                resolver,
-                reference_path,
-                merge_ref_siblings=merge_ref_siblings,
-            )
+            sub, _ = _resolve_bundled(sub, scope)
             for key, value in sub.items():
                 if key == "properties":
-                    _update_dict_keyword(merged, "properties", value)
+                    _update_properties(merged, value)
                 elif key == "required":
                     _extend_list_keyword(merged, "required", value)
                 elif key == "examples":
@@ -634,7 +563,7 @@ def _merge_all_of(
             # `allOf` is merged, parent examples were yielded, and bundled schemas would recurse forever
             continue
         elif key == "properties":
-            _update_dict_keyword(merged, "properties", value)
+            _update_properties(merged, value)
         elif key == "required":
             _extend_list_keyword(merged, "required", value)
         else:
@@ -642,14 +571,9 @@ def _merge_all_of(
 
     if merged.get("allOf"):
         # A member may inherit through `allOf` itself, and its properties belong in the same merge
-        return _merge_all_of(
-            schema=merged,
-            resolver=expanded_resolver,
-            reference_path=expanded_path,
-            merge_ref_siblings=merge_ref_siblings,
-        )
+        return _merge_all_of(merged, expanded_scope)
 
-    return merged, expanded_path, expanded_resolver
+    return merged, expanded_scope
 
 
 def _unpack_example_object(
@@ -767,7 +691,7 @@ def _iter_accepted_examples(
         return
     # A value built from deeper examples goes on the wire as a whole, so the whole schema checks it.
     validator = _make_example_validator(schema, snap_float32=False)
-    resolver = make_root_resolver(schema)
+    scope = Scope(make_root_resolver(schema), (), operation.schema.adapter.ref_siblings)
     for example_keyword, examples_container_keyword in (("example", "examples"), ("x-example", "x-examples")):
         keys = (example_keyword, examples_container_keyword, *(("default",) if defaults_as_examples else ()))
         if not _mentions_any_key(schema, keys):
@@ -776,28 +700,17 @@ def _iter_accepted_examples(
             operation=operation,
             example_keyword=example_keyword,
             examples_container_keyword=examples_container_keyword,
-            bundle_storage=schema.get(BUNDLE_STORAGE_KEY),
-            merge_ref_siblings=operation.schema.adapter.ref_siblings,
+            root_schema=schema,
             defaults_as_examples=defaults_as_examples,
         )
-        for value in extract_from_schema(walk, schema=schema, resolver=resolver, reference_path=()):
+        for value in extract_from_schema(walk, schema, scope):
             if example_is_valid(value, validator):
                 yield value
 
 
 def _mentions_any_key(schema: dict[str, Any], keys: tuple[str, ...]) -> bool:
     # The walk may take exponentially many paths; one pass over the bundle, which holds each subschema once, skips it.
-    stack: list[object] = [schema]
-    while stack:
-        node = stack.pop()
-        if isinstance(node, (dict, list)):
-            if isinstance(node, dict):
-                if any(key in node for key in keys):
-                    return True
-                stack.extend(node.values())
-            else:
-                stack.extend(node)
-    return False
+    return any(key in node for node in iter_objects(schema) for key in keys)
 
 
 def _make_example_validator(schema: Any, *, snap_float32: bool = True) -> jsonschema_rs.Validator | None:
@@ -868,12 +781,6 @@ def _draw_object(validation_schema: dict[str, Any], operation: APIOperation) -> 
     return generated if isinstance(generated, dict) else None
 
 
-def _with_bundle_storage(schema: dict[str, Any], bundle_storage: dict[str, Any] | None) -> dict[str, Any]:
-    if bundle_storage is not None and BUNDLE_STORAGE_KEY not in schema:
-        return {**schema, BUNDLE_STORAGE_KEY: bundle_storage}
-    return schema
-
-
 @dataclass(slots=True)
 class ExampleWalk:
     """State that stays fixed while one schema is walked for examples."""
@@ -881,23 +788,12 @@ class ExampleWalk:
     operation: OpenApiOperation
     example_keyword: str
     examples_container_keyword: str
-    bundle_storage: dict[str, Any] | None
-    merge_ref_siblings: bool
+    root_schema: dict[str, Any]
     defaults_as_examples: bool = False
-
-    def expand(
-        self, schema: dict[str, Any] | bool, resolver: Resolver, reference_path: tuple[str, ...]
-    ) -> Generator[tuple[dict[str, Any] | bool, tuple[str, ...], Resolver], None, None]:
-        yield from _expand_subschemas(
-            schema=schema,
-            resolver=resolver,
-            reference_path=reference_path,
-            merge_ref_siblings=self.merge_ref_siblings,
-        )
 
 
 def _own_examples(walk: ExampleWalk, schema: dict[str, Any]) -> Generator[Any, None, None]:
-    validation_schema = _with_bundle_storage(schema, walk.bundle_storage)
+    validation_schema = schema_with_bundle(schema, walk.root_schema)
 
     if walk.example_keyword in schema:
         candidate = schema[walk.example_keyword]
@@ -912,25 +808,20 @@ def _own_examples(walk: ExampleWalk, schema: dict[str, Any]) -> Generator[Any, N
 
 
 def _yield_examples_from_properties(
-    walk: ExampleWalk,
-    *,
-    properties: dict[str, Any],
-    required: set[str],
-    resolver: Resolver,
-    current_path: tuple[str, ...],
+    walk: ExampleWalk, *, properties: dict[str, Any], required: set[str], scope: Scope
 ) -> Generator[Any, None, None]:
     variants: dict[str, list[Any]] = {}
     to_generate: dict[str, Any] = {}
     defaults: dict[str, Any] = {}
 
     for name, subschema in properties.items():
-        if isinstance(subschema, dict) and subschema.get("$ref") in current_path:
+        if isinstance(subschema, dict) and subschema.get("$ref") in scope.path:
             # A cut cycle has no example; a required property draws from its own schema, as an empty one gives `null`.
             if name in required:
                 to_generate[name] = subschema
             continue
         values: list[Any] = []
-        for expanded_schema, expanded_path, expanded_resolver in walk.expand(subschema, resolver, current_path):
+        for expanded_schema, expanded_scope in _expand_subschemas(subschema, scope):
             if isinstance(expanded_schema, bool):
                 to_generate[name] = expanded_schema
                 continue
@@ -938,19 +829,14 @@ def _yield_examples_from_properties(
             if (
                 "default" in expanded_schema
                 and name not in defaults
-                and is_valid(expanded_schema["default"], _with_bundle_storage(expanded_schema, walk.bundle_storage))
+                and is_valid(expanded_schema["default"], schema_with_bundle(expanded_schema, walk.root_schema))
             ):
                 defaults[name] = expanded_schema["default"]
 
             values.extend(_own_examples(walk, expanded_schema))
             # A composed property reaches the same nested examples through itself and through each of its alternatives
             seen = {_combo_dedup_key(value) for value in values}
-            for value in extract_from_schema(
-                walk,
-                schema=expanded_schema,
-                resolver=expanded_resolver,
-                reference_path=expanded_path,
-            ):
+            for value in extract_from_schema(walk, expanded_schema, expanded_scope):
                 key = _combo_dedup_key(value)
                 if key not in seen:
                     seen.add(key)
@@ -972,7 +858,7 @@ def _yield_examples_from_properties(
             if name in variants:
                 continue
             if isinstance(subschema, dict):
-                subschema = _with_bundle_storage(subschema, walk.bundle_storage)
+                subschema = schema_with_bundle(subschema, walk.root_schema)
             generated = _generate_single_example(subschema, config, operation.schema.adapter.jsonschema_validator_cls)
             if generated is NOT_SET or not is_valid(generated, subschema):
                 continue
@@ -980,9 +866,7 @@ def _yield_examples_from_properties(
 
         total_combos = max(len(v) for v in variants.values())
         for idx in range(total_combos):
-            yield {
-                name: next(islice(cycle(property_variants), idx, None)) for name, property_variants in variants.items()
-            }
+            yield {name: values[idx % len(values)] for name, values in variants.items()}
 
 
 def _yield_examples_per_branch(
@@ -991,8 +875,7 @@ def _yield_examples_per_branch(
     parent_properties: dict[str, Any],
     required: set[str],
     branches: list[dict[str, Any]],
-    resolver: Resolver,
-    current_path: tuple[str, ...],
+    scope: Scope,
 ) -> Generator[Any, None, None]:
     # Identify which properties are used by at least one branch
     branch_prop_sets: list[set[str]] = []
@@ -1020,42 +903,25 @@ def _yield_examples_per_branch(
             walk,
             properties=active,
             required=required | set(branch.get("required", [])),
-            resolver=resolver,
-            current_path=current_path,
+            scope=scope,
         )
 
 
-def extract_from_schema(
-    walk: ExampleWalk,
-    *,
-    schema: dict[str, Any],
-    resolver: Resolver,
-    reference_path: tuple[str, ...],
-) -> Generator[Any, None, None]:
+def extract_from_schema(walk: ExampleWalk, schema: dict[str, Any], scope: Scope) -> Generator[Any, None, None]:
     """Extract all examples from a single schema definition."""
     # This implementation supports only `properties`, `items`, and their `allOf` / `oneOf` / `anyOf` compositions
-    schema, current_path, current_resolver = _resolve_bundled(
-        schema,
-        resolver,
-        reference_path,
-        merge_ref_siblings=walk.merge_ref_siblings,
-    )
+    schema, scope = _resolve_bundled(schema, scope)
 
     properties_to_process = schema.get("properties")
     if not isinstance(properties_to_process, dict):
         properties_to_process = {}
 
     if schema.get("allOf"):
-        merged, merged_path, merged_resolver = _merge_all_of(
-            schema=schema,
-            resolver=current_resolver,
-            reference_path=current_path,
-            merge_ref_siblings=walk.merge_ref_siblings,
-        )
+        merged, merged_scope = _merge_all_of(schema, scope)
         if isinstance(merged.get("properties"), dict):
             properties_to_process = merged["properties"]
             # Keep the merged references on the path, or a cycle through `allOf` members alone goes unnoticed.
-            current_path, current_resolver = merged_path, merged_resolver
+            scope = merged_scope
 
     # Required fields missing from `properties` get a non-null schema, so a value is generated for each.
     required = set(schema.get("required", []))
@@ -1078,16 +944,14 @@ def extract_from_schema(
                 parent_properties=properties_to_process,
                 required=required,
                 branches=branches,
-                resolver=current_resolver,
-                current_path=current_path,
+                scope=scope,
             )
         else:
             values = _yield_examples_from_properties(
                 walk,
                 properties=properties_to_process,
                 required=required,
-                resolver=current_resolver,
-                current_path=current_path,
+                scope=scope,
             )
         for value in values:
             if all(f in value for f in required):
@@ -1097,16 +961,11 @@ def extract_from_schema(
         # Each inner value should be wrapped in an array, respecting minItems
         min_items = schema.get("minItems", 1)
         length = max(min_items, 1)
-        for expanded_schema, _, _ in walk.expand(schema["items"], current_resolver, current_path):
+        for expanded_schema, _ in _expand_subschemas(schema["items"], scope):
             if isinstance(expanded_schema, dict):
                 for value in _own_examples(walk, expanded_schema):
                     yield [value] * length
-        for value in extract_from_schema(
-            walk,
-            schema=schema["items"],
-            resolver=current_resolver,
-            reference_path=current_path,
-        ):
+        for value in extract_from_schema(walk, schema["items"], scope):
             yield [value] * length
 
     else:
@@ -1115,12 +974,7 @@ def extract_from_schema(
             for branch in schema.get(keyword, []):
                 if not isinstance(branch, dict):
                     continue
-                yield from extract_from_schema(
-                    walk,
-                    schema=branch,
-                    resolver=current_resolver,
-                    reference_path=current_path,
-                )
+                yield from extract_from_schema(walk, branch, scope)
 
 
 def _generate_single_example(
@@ -1129,15 +983,8 @@ def _generate_single_example(
     validator_cls: type[jsonschema_rs.Validator],
 ) -> Any:
     # A schema with no values to draw from contributes nothing rather than a value it does not accept.
-    formats = _build_custom_formats(generation_config, GenerationMode.POSITIVE)
     try:
-        strategy = build(
-            schema,
-            draft=CANONICALIZE_DRAFT_BY_VALIDATOR[validator_cls],
-            formats=formats,
-            format_lengths=format_lengths_for(formats),
-            alphabet=Alphabet(allow_x00=generation_config.allow_x00, codec=generation_config.codec),
-        )
+        strategy = _canonical_strategy(schema, generation_config, validator_cls)
         return examples.generate_one(strategy)
     except (
         InvalidSchema,
@@ -1165,21 +1012,12 @@ def produce_combinations(examples: list[Example]) -> Generator[dict[str, Any], N
             values.append(example.value)
 
     if bodies:
-        if parameters:
-            parameter_combos = list(_produce_parameter_combinations(parameters))
-            body_combos = [
-                {"media_type": media_type, "body": value} for media_type, values in bodies.items() for value in values
-            ]
-            total_combos = max(len(parameter_combos), len(body_combos))
-            for idx in range(total_combos):
-                yield {
-                    **next(islice(cycle(body_combos), idx, None)),
-                    **next(islice(cycle(parameter_combos), idx, None)),
-                }
-        else:
-            for media_type, values in bodies.items():
-                for body in values:
-                    yield {"media_type": media_type, "body": body}
+        parameter_combos = list(_produce_parameter_combinations(parameters)) if parameters else [{}]
+        body_combos = [
+            {"media_type": media_type, "body": value} for media_type, values in bodies.items() for value in values
+        ]
+        for idx in range(max(len(parameter_combos), len(body_combos))):
+            yield {**body_combos[idx % len(body_combos)], **parameter_combos[idx % len(parameter_combos)]}
     elif parameters:
         yield from _produce_parameter_combinations(parameters)
 
@@ -1194,7 +1032,7 @@ def _produce_parameter_combinations(
     for idx in range(total_combos):
         yield {
             container: {
-                name: next(islice(cycle(parameter_variants), idx, None))[1]
+                name: parameter_variants[idx % len(parameter_variants)][1]
                 for name, parameter_variants in variants.items()
             }
             for container, variants in parameters.items()

@@ -8,18 +8,18 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
     match_message,
+    named_format,
     numeric_bound,
     observe,
     size_bound,
+    type_mismatch,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     EnumPayload,
-    FormatPayload,
     Observation,
     ObservationKind,
     PatternPayload,
-    TypeMismatchPayload,
 )
 
 if TYPE_CHECKING:
@@ -116,15 +116,15 @@ def _classify(message: str) -> ClassificationResult | None:
     if pattern_match is not None:
         return ObservationKind.PATTERN, PatternPayload(regex=pattern_match.group("regex"))
     if _REQPARSE_INT_COERCION.match(message):
-        return ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="integer")
+        return type_mismatch("integer")
     if _REQPARSE_FLOAT_COERCION.match(message):
-        return ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="number")
+        return type_mismatch("number")
     type_match = _JSONSCHEMA_TYPE.match(message)
     if type_match is not None:
-        return ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=type_match.group("type"))
+        return type_mismatch(type_match.group("type"))
     format_match = _JSONSCHEMA_FORMAT.match(message)
     if format_match is not None:
-        return ObservationKind.FORMAT, FormatPayload(name=format_match.group("format"))
+        return named_format(format_match.group("format"))
     classification = match_message(_BOUND_HANDLERS, message)
     if classification is not None:
         return classification

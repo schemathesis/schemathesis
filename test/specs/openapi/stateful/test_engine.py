@@ -60,10 +60,6 @@ class EngineResult:
         return [event for event in self.events if isinstance(event, events.TestEvent)]
 
     @property
-    def event_names(self):
-        return [event.__class__.__name__ for event in self.test_events]
-
-    @property
     def failures(self):
         return [
             check

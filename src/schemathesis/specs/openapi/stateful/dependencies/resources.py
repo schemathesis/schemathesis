@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypeAlias, cast
 
 from schemathesis.core import media_types
@@ -9,7 +9,14 @@ from schemathesis.core.errors import InvalidSchema, MalformedMediaType, RefResol
 from schemathesis.core.jsonschema import resolve_bundled_ref
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY, BundleError
 from schemathesis.core.jsonschema.resolver import Resolver, resolve_reference_uri
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, declared_types, get_type, intersect_types
+from schemathesis.core.jsonschema.types import (
+    JsonSchema,
+    JsonSchemaObject,
+    declared_types,
+    get_type,
+    intersect_types,
+    to_json_type_name,
+)
 from schemathesis.core.transforms import decode_pointer, encode_pointer
 from schemathesis.specs.openapi.adapter.content_types import produces_v2
 from schemathesis.specs.openapi.adapter.parameters import resource_name_from_ref
@@ -23,6 +30,7 @@ from schemathesis.specs.openapi.stateful.dependencies.models import (
     NestedFKCache,
     OpenFields,
     OperationMap,
+    OutputSlot,
     ResourceDefinition,
     ResourceMap,
     declared_field_types,
@@ -44,38 +52,12 @@ if TYPE_CHECKING:
     from schemathesis.specs.openapi.schemas import OpenApiSchema
 
 
-@dataclass(slots=True)
-class ExtractedResource:
-    """How a resource was extracted from a response."""
-
-    resource: ResourceDefinition
-    # JSON pointer into the response body
-    pointer: str
-    cardinality: Cardinality
-    # The response is a bare identifier (string or number)
-    is_primitive_identifier: bool = False
-    # True when the response is a map keyed by identifier (`{<id>: <object>, ...}`)
-    extract_object_keys: bool = False
-    # Fields this response declares for the resource; `None` when it declares none
-    response_fields: frozenset[str] | None = None
-    # Types of the fields this response declares, apart from those only its alternatives declare
-    field_types: dict[str, frozenset[str]] = field(default_factory=dict)
-    # Envelope field identifying the wrapped resource (`/bookingid` next to `/booking`)
-    identifier_pointer: str | None = None
-    # Whether only the operation path refers to the resource, as no `$ref` declares it
-    named_after_path: bool = False
-    # Types a primitive identifier declares (`integer` for a created id); empty for other resources
-    value_types: frozenset[str] = frozenset()
-
-
-def extract_resources_from_responses(
-    *, operation: APIOperation, state: InferenceState
-) -> Iterator[tuple[OpenApiResponse, ExtractedResource]]:
+def extract_resources_from_responses(*, operation: APIOperation, state: InferenceState) -> Iterator[OutputSlot]:
     """Yield resources from 2xx responses, registering new ones in `state.resources`."""
     produces = _declared_media_types(produces_v2(operation))
     for response in operation.responses.iter_successful_responses():
         try:
-            extracted = list(
+            outputs = list(
                 iter_resources_from_response(
                     method=operation.method,
                     path=operation.path,
@@ -87,11 +69,10 @@ def extract_resources_from_responses(
         except (RefResolutionError, InvalidSchema):
             # An unusable `$ref` hides only this response's resources
             continue
-        for item in extracted:
-            yield response, item
+        yield from outputs
 
 
-ResponseResourceCache: TypeAlias = dict[str, list[tuple["OpenApiResponse", ExtractedResource]]]
+ResponseResourceCache: TypeAlias = dict[str, list[OutputSlot]]
 # Field types by the identity of the schema declaring them, kept next to it so the identity stays its own.
 FieldTypesCache: TypeAlias = dict[int, tuple[object, dict[str, frozenset[str]]]]
 
@@ -129,9 +110,7 @@ class InferenceState:
         )
 
 
-def cached_resources_from_responses(
-    *, operation: APIOperation, state: InferenceState
-) -> list[tuple[OpenApiResponse, ExtractedResource]]:
+def cached_resources_from_responses(*, operation: APIOperation, state: InferenceState) -> list[OutputSlot]:
     """Extract an operation's response resources once; input and output extraction both read them."""
     cache = state.response_resource_cache
     cached = cache.get(operation.label)
@@ -148,14 +127,14 @@ def iter_resources_from_response(
     response: OpenApiResponse,
     produces: list[str],
     state: InferenceState,
-) -> Iterator[ExtractedResource]:
+) -> Iterator[OutputSlot]:
     resources = state.resources
-    updated_resources = state.updated_resources
     canonicalization_cache = state.canonicalization_cache
+    status_code = response.status_code
     current_resolver, schema = response.get_raw_schema()
 
     if isinstance(schema, bool):
-        boolean_resource = _resource_from_boolean_schema(path=path, resources=resources)
+        boolean_resource = _resource_from_boolean_schema(path=path, resources=resources, status_code=status_code)
         if boolean_resource is not None:
             yield boolean_resource
         return None
@@ -166,7 +145,7 @@ def iter_resources_from_response(
     schema_type = schema.get("type")
     if _is_created_identifier(method=method, schema_type=schema_type, response=response, produces=produces):
         primitive_resource = _resource_from_primitive(
-            path=path, resources=resources, value_types=frozenset((schema["type"],))
+            path=path, resources=resources, value_types=frozenset((schema["type"],)), status_code=status_code
         )
         if primitive_resource is not None:
             yield primitive_resource
@@ -180,6 +159,7 @@ def iter_resources_from_response(
                 path=path,
                 resources=resources,
                 value_types=frozenset((items["type"],)),
+                status_code=status_code,
                 cardinality=Cardinality.MANY,
             )
             if primitive_array is not None:
@@ -190,7 +170,7 @@ def iter_resources_from_response(
     if method == "get" and schema_type == "object" and not schema.get("properties"):
         additional = schema.get("additionalProperties")
         if isinstance(additional, dict) and (additional.get("type") == "object" or "$ref" in additional):
-            map_resource = _resource_from_map_by_id(path=path, resources=resources)
+            map_resource = _resource_from_map_by_id(path=path, resources=resources, status_code=status_code)
             if map_resource is not None:
                 # The values are what the response declares, not the resource the keys identify.
                 map_resource.response_fields = _declared_fields(additional, current_resolver)
@@ -226,7 +206,11 @@ def iter_resources_from_response(
         # A created id wrapped next to status fields: `{httpStatus: ..., response: "<id>"}`
         if method == "post" and resolved.get("type") in ("string", "integer"):
             primitive_resource = _resource_from_primitive(
-                path=path, resources=resources, value_types=frozenset((resolved["type"],)), pointer=pointer
+                path=path,
+                resources=resources,
+                value_types=frozenset((resolved["type"],)),
+                status_code=status_code,
+                pointer=pointer,
             )
             if primitive_resource is not None:
                 yield primitive_resource
@@ -267,103 +251,73 @@ def iter_resources_from_response(
             resolver=current_resolver,
         )
 
-    result = _extract_resource_and_cardinality(
+    output = _extract_output(
         schema=unwrapped.schema,
         path=path,
-        resources=resources,
-        updated_resources=updated_resources,
+        status_code=status_code,
+        pointer=unwrapped.pointer,
+        state=state,
         resolver=unwrapped.resolver,
-        field_types_cache=state.field_types_cache,
         parent_ref=recovered_ref or unwrapped.ref or parent_ref,
     )
-
-    if result is not None:
-        resource, cardinality, response_fields, field_types, named_after_path = result
-        if canonicalized is not resolved and unwrapped.pointer == ROOT_POINTER and cardinality == Cardinality.ONE:
+    if output is None:
+        return
+    if output.cardinality == Cardinality.ONE:
+        if canonicalized is not resolved and unwrapped.pointer == ROOT_POINTER:
             # Flattening keeps one `allOf` reference only; the fields of every inherited schema belong to the response
-            response_fields = _declared_fields(resolved, current_resolver)
-            field_types = _declared_field_types(resolved, current_resolver, state.field_types_cache)
-        identifier_pointer = None
-        if pointer is None and unwrapped.pointer != ROOT_POINTER and cardinality == Cardinality.ONE:
-            identifier_pointer = _envelope_identifier_pointer(canonicalized, resource.name)
-        if pointer:
-            if unwrapped.pointer != ROOT_POINTER:
-                pointer += unwrapped.pointer
-        else:
-            pointer = unwrapped.pointer
-        yield ExtractedResource(
-            resource=resource,
-            cardinality=cardinality,
-            pointer=pointer,
-            response_fields=response_fields,
-            field_types=field_types,
-            identifier_pointer=identifier_pointer,
-            named_after_path=named_after_path,
+            output.response_fields = _declared_fields(resolved, current_resolver)
+            output.field_types = _declared_field_types(resolved, current_resolver, state.field_types_cache)
+        if pointer is None and unwrapped.pointer != ROOT_POINTER:
+            output.identifier_pointer = _envelope_identifier_pointer(canonicalized, output.resource.name)
+    if pointer is not None:
+        output.pointer = pointer if unwrapped.pointer == ROOT_POINTER else pointer + unwrapped.pointer
+    yield output
+    # Sub-resources; for a list, look into the properties of its items
+    sub_search_schema: Mapping[str, Any] = unwrapped.schema
+    sub_search_resolver = unwrapped.resolver
+    if output.cardinality == Cardinality.MANY:
+        sub_search_resolver, sub_search_schema = _enter_items(sub_search_schema, sub_search_resolver)
+    properties = sub_search_schema.get("properties")
+    if not isinstance(properties, dict):
+        return
+    for property_name, subschema in properties.items():
+        if not isinstance(subschema, dict):
+            continue
+        reference = subschema.get("$ref")
+        if reference is None:
+            items = subschema.get("items")
+            if isinstance(items, dict):
+                reference = items.get("$ref")
+        if not isinstance(reference, str):
+            continue
+        sub_output = _extract_output(
+            schema=subschema,
+            path=path,
+            status_code=status_code,
+            pointer=extend_pointer(output.pointer, property_name, parent_cardinality=output.cardinality),
+            state=state,
+            resolver=sub_search_resolver,
+            parent_ref=reference,
         )
-        parent_cardinality = cardinality
-        # Sub-resources; for a list, look into the properties of its items
-        sub_search_schema: Mapping[str, Any] = unwrapped.schema
-        sub_search_resolver = unwrapped.resolver
-        if cardinality == Cardinality.MANY:
-            sub_search_resolver, sub_search_schema = _enter_items(sub_search_schema, sub_search_resolver)
-        properties = sub_search_schema.get("properties")
-        if isinstance(properties, dict):
-            for property_name, subschema in properties.items():
-                if isinstance(subschema, dict):
-                    reference = subschema.get("$ref")
-                    if reference is None:
-                        items = subschema.get("items")
-                        if isinstance(items, dict):
-                            reference = items.get("$ref")
-                    if isinstance(reference, str):
-                        sub_result = _extract_resource_and_cardinality(
-                            schema=subschema,
-                            path=path,
-                            resources=resources,
-                            updated_resources=updated_resources,
-                            resolver=sub_search_resolver,
-                            field_types_cache=state.field_types_cache,
-                            parent_ref=reference,
-                        )
-                        if sub_result is not None:
-                            subresource, sub_cardinality, sub_fields, sub_field_types, _ = sub_result
-                            subresource_pointer = extend_pointer(
-                                pointer, property_name, parent_cardinality=parent_cardinality
-                            )
-                            yield ExtractedResource(
-                                resource=subresource,
-                                cardinality=sub_cardinality,
-                                pointer=subresource_pointer,
-                                response_fields=sub_fields,
-                                field_types=sub_field_types,
-                            )
-                            # A list wrapper (`{response: {content: [...]}}`) adds its leaf items, not the envelope
-                            if sub_cardinality == Cardinality.ONE:
-                                sub_resolver, resolved_sub = maybe_resolve_with_resolver(subschema, sub_search_resolver)
-                                sub_unwrapped = unwrap_schema(
-                                    schema=resolved_sub, path=path, parent_ref=reference, resolver=sub_resolver
-                                )
-                                if sub_unwrapped.pointer != ROOT_POINTER:
-                                    inner_result = _extract_resource_and_cardinality(
-                                        schema=sub_unwrapped.schema,
-                                        path=path,
-                                        resources=resources,
-                                        updated_resources=updated_resources,
-                                        resolver=sub_unwrapped.resolver,
-                                        field_types_cache=state.field_types_cache,
-                                        parent_ref=sub_unwrapped.ref or reference,
-                                    )
-                                    if inner_result is not None:
-                                        inner_resource, inner_cardinality, inner_fields, inner_field_types, _ = (
-                                            inner_result
-                                        )
-                                        yield ExtractedResource(
-                                            resource=inner_resource,
-                                            cardinality=inner_cardinality,
-                                            pointer=subresource_pointer + sub_unwrapped.pointer,
-                                            response_fields=inner_fields,
-                                            field_types=inner_field_types,
-                                        )
+        if sub_output is None:
+            continue
+        yield sub_output
+        # A list wrapper (`{response: {content: [...]}}`) adds its leaf items, not the envelope
+        if sub_output.cardinality == Cardinality.ONE:
+            sub_resolver, resolved_sub = maybe_resolve_with_resolver(subschema, sub_search_resolver)
+            sub_unwrapped = unwrap_schema(schema=resolved_sub, path=path, parent_ref=reference, resolver=sub_resolver)
+            if sub_unwrapped.pointer != ROOT_POINTER:
+                inner_output = _extract_output(
+                    schema=sub_unwrapped.schema,
+                    path=path,
+                    status_code=status_code,
+                    pointer=sub_output.pointer + sub_unwrapped.pointer,
+                    state=state,
+                    resolver=sub_unwrapped.resolver,
+                    parent_ref=sub_unwrapped.ref or reference,
+                )
+                if inner_output is not None:
+                    yield inner_output
 
 
 ENVELOPE_WRAPPER_FIELDS = frozenset({"data", "result", "response", "payload", "content"})
@@ -460,7 +414,7 @@ def _recover_ref_from_allof(*, branches: list[object], pointer: str, resolver: R
     return None
 
 
-def _resource_from_boolean_schema(*, path: str, resources: ResourceMap) -> ExtractedResource | None:
+def _resource_from_boolean_schema(*, path: str, resources: ResourceMap, status_code: str) -> OutputSlot | None:
     name = from_path(path)
     if name is None:
         return None
@@ -469,7 +423,7 @@ def _resource_from_boolean_schema(*, path: str, resources: ResourceMap) -> Extra
         resource = ResourceDefinition.without_properties(name)
         resources[name] = resource
     # An existing resource has at least one field, so it stays as is
-    return ExtractedResource(resource=resource, cardinality=Cardinality.ONE, pointer=ROOT_POINTER)
+    return OutputSlot(resource=resource, cardinality=Cardinality.ONE, pointer=ROOT_POINTER, status_code=status_code)
 
 
 def _is_created_identifier(*, method: str, schema_type: object, response: OpenApiResponse, produces: list[str]) -> bool:
@@ -515,9 +469,10 @@ def _resource_from_primitive(
     path: str,
     resources: ResourceMap,
     value_types: frozenset[str],
+    status_code: str,
     cardinality: Cardinality = Cardinality.ONE,
     pointer: str = ROOT_POINTER,
-) -> ExtractedResource | None:
+) -> OutputSlot | None:
     name = from_path(path)
     if name is None:
         return None
@@ -529,8 +484,9 @@ def _resource_from_primitive(
     elif not resource.fields:
         resource.fields = ["id"]
 
-    return ExtractedResource(
+    return OutputSlot(
         resource=resource,
+        status_code=status_code,
         cardinality=cardinality,
         pointer=pointer,
         is_primitive_identifier=True,
@@ -539,7 +495,7 @@ def _resource_from_primitive(
     )
 
 
-def _resource_from_map_by_id(*, path: str, resources: ResourceMap) -> ExtractedResource | None:
+def _resource_from_map_by_id(*, path: str, resources: ResourceMap, status_code: str) -> OutputSlot | None:
     """Name the resource after the parent segment, as `statuses` in `GET /teams/statuses` keys `Team` ids."""
     segments = [s for s in path.split("/") if s]
     if len(segments) < 2:
@@ -555,82 +511,54 @@ def _resource_from_map_by_id(*, path: str, resources: ResourceMap) -> ExtractedR
         resource = ResourceDefinition.inferred_from_parameter(name=name, parameter_name="id")
         resources[name] = resource
 
-    return ExtractedResource(
+    return OutputSlot(
         resource=resource,
+        status_code=status_code,
         cardinality=Cardinality.MANY,
         pointer=ROOT_POINTER,
         extract_object_keys=True,
     )
 
 
-def _extract_resource_and_cardinality(
+def _extract_output(
     *,
     schema: Mapping[str, Any],
     path: str,
-    resources: ResourceMap,
-    updated_resources: set[str],
+    status_code: str,
+    pointer: str,
+    state: InferenceState,
     resolver: Resolver,
-    field_types_cache: FieldTypesCache,
-    parent_ref: str | None = None,
-) -> tuple[ResourceDefinition, Cardinality, frozenset[str] | None, dict[str, frozenset[str]], bool] | None:
-    """Extract a resource, its cardinality, the fields it declares with their types and if only the path has it."""
+    parent_ref: str | None,
+) -> OutputSlot | None:
+    """The resource the schema, or the items of an array schema, declare at `pointer`; None if they name none."""
     named_after_path = _named_after_path(schema, parent_ref)
+    cardinality = Cardinality.ONE
     if schema.get("type") == "array" or "items" in schema:
         items = schema.get("items")
         if not isinstance(items, dict):
             return None
-
-        items_resolver, resolved_items = maybe_resolve_with_resolver(items, resolver)
-
-        resource = _extract_resource_from_schema(
-            schema=resolved_items,
-            path=path,
-            resources=resources,
-            updated_resources=updated_resources,
-            resolver=items_resolver,
-            parent_ref=items.get("$ref") or parent_ref,
-        )
-
-        if resource is None:
-            return None
-
-        return (
-            resource,
-            Cardinality.MANY,
-            _declared_fields(resolved_items, items_resolver),
-            _declared_field_types(resolved_items, items_resolver, field_types_cache),
-            named_after_path,
-        )
+        cardinality = Cardinality.MANY
+        parent_ref = items.get("$ref") or parent_ref
+        resolver, schema = maybe_resolve_with_resolver(items, resolver)
 
     resource = _extract_resource_from_schema(
-        schema=schema,
-        path=path,
-        resources=resources,
-        updated_resources=updated_resources,
-        resolver=resolver,
-        parent_ref=parent_ref,
+        schema=schema, path=path, state=state, resolver=resolver, parent_ref=parent_ref
     )
-
     if resource is None:
         return None
-
-    return (
-        resource,
-        Cardinality.ONE,
-        _declared_fields(schema, resolver),
-        _declared_field_types(schema, resolver, field_types_cache),
-        named_after_path,
+    return OutputSlot(
+        resource=resource,
+        status_code=status_code,
+        cardinality=cardinality,
+        pointer=pointer,
+        response_fields=_declared_fields(schema, resolver),
+        field_types=_declared_field_types(schema, resolver, state.field_types_cache),
+        named_after_path=named_after_path,
     )
 
 
 def _extract_resource_from_schema(
-    *,
-    schema: Mapping[str, Any],
-    path: str,
-    resources: ResourceMap,
-    updated_resources: set[str],
-    resolver: Resolver,
-    parent_ref: str | None = None,
+    *, schema: Mapping[str, Any], path: str, state: InferenceState, resolver: Resolver, parent_ref: str | None
 ) -> ResourceDefinition | None:
     """Register or upgrade the resource the schema names; None for a non-object schema."""
     resource_name: str | None = None
@@ -646,7 +574,7 @@ def _extract_resource_from_schema(
     if resource_name is None:
         return None
 
-    resource = resources.get(resource_name)
+    resource = state.resources.get(resource_name)
 
     if resource is None or resource.source < DefinitionSource.SCHEMA_WITH_PROPERTIES:
         schema_resolver, resolved = maybe_resolve_with_resolver(schema, resolver)
@@ -688,7 +616,7 @@ def _extract_resource_from_schema(
                 resource.fk_fields = fk_fields
                 resource.nested_fk_fields = nested_fk_fields
                 resource.inherited_fields = inherited_fields
-                updated_resources.add(resource_name)
+                state.updated_resources.add(resource_name)
         else:
             resource = ResourceDefinition(
                 name=resource_name,
@@ -699,7 +627,7 @@ def _extract_resource_from_schema(
                 nested_fk_fields=nested_fk_fields,
                 inherited_fields=inherited_fields,
             )
-            resources[resource_name] = resource
+            state.resources[resource_name] = resource
 
     return resource
 
@@ -895,23 +823,11 @@ def _is_nullable(schema: Mapping[str, Any]) -> bool:
     return schema.get("nullable") is True or schema.get("x-nullable") is True
 
 
-_JSON_TYPES = {
-    type(None): "null",
-    bool: "boolean",
-    int: "integer",
-    float: "number",
-    str: "string",
-    list: "array",
-    dict: "object",
-}
-
-
 def _json_type(value: Any) -> str:
     # JSON Schema counts whole floats (`1.0`) as integers.
     if isinstance(value, float) and value.is_integer():
         return "integer"
-    # YAML may also load dates and similar values, which no JSON type matches.
-    return _JSON_TYPES.get(type(value), "object")
+    return to_json_type_name(value)
 
 
 def contains_value(values: list[Any], value: Any) -> bool:

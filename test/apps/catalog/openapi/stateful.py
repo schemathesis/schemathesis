@@ -61,7 +61,7 @@ def stateful_users(*modifiers: Modifier[UserStore]) -> OpenAPIApp:
     store = UserStore()
     app.config["store"] = store
     _register_handlers(app, store)
-    for modifier in sorted(modifiers, key=lambda m: m.priority):
+    for modifier in modifiers:
         modifier.apply(app, store)
     return OpenAPIApp(spec=spec, server=app, kind="flask")
 

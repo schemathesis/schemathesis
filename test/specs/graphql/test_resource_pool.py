@@ -12,7 +12,7 @@ from schemathesis.generation.feedback import FeedbackSources
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.specs.graphql.extra_data_source import GraphQLResourcePool
 from schemathesis.specs.graphql.handles import Handle, SchemaIndex
-from schemathesis.specs.graphql.substitution import iter_operation_pool_values, substitute_pool_values
+from schemathesis.specs.graphql.substitution import operation_pool_values, substitute_pool_values
 from test.utils import run_given
 
 
@@ -516,12 +516,12 @@ def test_substitution_leaves_nodes_unknown_to_the_schema_untouched(ctx, rng):
     )
 
 
-def test_iter_operation_pool_values_skips_nodes_unknown_to_the_schema():
+def test_operation_pool_values_skips_nodes_unknown_to_the_schema():
     schema = graphql.build_schema(_UNKNOWN_NODES_SDL)
     operation = _parse(
         'query { __typename book(id: "abc", extra: "keep") books(filter: {id: "def", unknown: "x"}) { id } }'
     )
-    assert list(iter_operation_pool_values(operation, schema, SchemaIndex(schema))) == [
+    assert operation_pool_values(operation, schema, SchemaIndex(schema)) == [
         (Handle("Book", "id"), "abc"),
         (Handle("Book", "id"), "def"),
     ]
@@ -711,10 +711,10 @@ type Subscription { event(id: ID!): String! }
         "nested-envelope-names-its-resource",
     ],
 )
-def test_iter_operation_pool_values(sdl, query, expected):
+def test_operation_pool_values(sdl, query, expected):
     schema = graphql.build_schema(sdl)
     operation = _parse(query)
-    assert list(iter_operation_pool_values(operation, schema, SchemaIndex(schema))) == expected
+    assert operation_pool_values(operation, schema, SchemaIndex(schema)) == expected
 
 
 def _pool_with_captured_project():

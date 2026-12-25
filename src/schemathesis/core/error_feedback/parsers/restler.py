@@ -8,19 +8,19 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
     match_message,
+    named_format,
     numeric_bound,
     observe,
     size_bound,
+    type_mismatch,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     EnumPayload,
-    FormatPayload,
     Observation,
     ObservationKind,
     ParameterPath,
     PatternPayload,
-    TypeMismatchPayload,
 )
 
 if TYPE_CHECKING:
@@ -68,22 +68,22 @@ _STATIC_DETAILS: tuple[tuple[re.Pattern[str], ClassificationResult], ...] = (
             "([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
         ),
     ),
-    (re.compile(r"^Expecting unix timestamp"), (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload("integer"))),
+    (re.compile(r"^Expecting unix timestamp"), type_mismatch("integer")),
     # Either version is accepted; IPv4 is the narrower choice.
-    (re.compile(r"^Expecting IP address in IPV6 or IPV4 format$"), (ObservationKind.FORMAT, FormatPayload("ipv4"))),
-    (re.compile(r"^Expecting integer value$"), (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload("integer"))),
-    (re.compile(r"^Expecting numeric value$"), (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload("number"))),
-    (re.compile(r"^Expecting boolean value$"), (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload("boolean"))),
-    (re.compile(r"^Expecting alpha numeric value$"), (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload("string"))),
-    (re.compile(r"^Expecting items of type `\w+`$"), (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload("array"))),
-    (re.compile(r"^Expecting email in `name@example\.com` format$"), (ObservationKind.FORMAT, FormatPayload("email"))),
+    (re.compile(r"^Expecting IP address in IPV6 or IPV4 format$"), named_format("ipv4")),
+    (re.compile(r"^Expecting integer value$"), type_mismatch("integer")),
+    (re.compile(r"^Expecting numeric value$"), type_mismatch("number")),
+    (re.compile(r"^Expecting boolean value$"), type_mismatch("boolean")),
+    (re.compile(r"^Expecting alpha numeric value$"), type_mismatch("string")),
+    (re.compile(r"^Expecting items of type `\w+`$"), type_mismatch("array")),
+    (re.compile(r"^Expecting email in `name@example\.com` format$"), named_format("email")),
     (
         re.compile(r"^Expecting a Universally Unique IDentifier \(UUID\) string\.$"),
-        (ObservationKind.FORMAT, FormatPayload("uuid")),
+        named_format("uuid"),
     ),
-    (re.compile(r"^Expecting url in `http://example\.com` format$"), (ObservationKind.FORMAT, FormatPayload("uri"))),
+    (re.compile(r"^Expecting url in `http://example\.com` format$"), named_format("uri")),
     # The example date that follows changes every day.
-    (re.compile(r"^Expecting date in `YYYY-MM-DD` format"), (ObservationKind.FORMAT, FormatPayload("date"))),
+    (re.compile(r"^Expecting date in `YYYY-MM-DD` format"), named_format("date")),
 )
 
 

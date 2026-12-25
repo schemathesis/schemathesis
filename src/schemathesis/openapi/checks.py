@@ -162,30 +162,6 @@ class JsonSchemaError(Failure):
     def _unique_key(self) -> str:
         return "/".join(map(str, (*self.location, *self.schema_path)))
 
-    @classmethod
-    def from_exception(
-        cls,
-        *,
-        title: str | None = None,
-        operation: str,
-        exc: jsonschema_rs.ValidationError,
-        root_schema: dict[str, Any] | bool,
-        config: OutputConfig | None = None,
-        name_to_uri: dict[str, str] | None = None,
-        context: str | None = None,
-        location: tuple[str | int, ...] = (),
-    ) -> JsonSchemaError:
-        return cls(
-            title=title,
-            operation=operation,
-            exc=exc,
-            root_schema=root_schema,
-            config=config,
-            name_to_uri=name_to_uri,
-            context=context,
-            location=location,
-        )
-
     def _render_message(self) -> str:
         path = self.schema_path
         # Past a reference into a schema with its own `$id`, the validator reports paths relative to that schema.

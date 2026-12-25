@@ -12,6 +12,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     parse_number,
     size_limit,
     split_field_path,
+    type_mismatch,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
@@ -19,7 +20,6 @@ from schemathesis.core.error_feedback.store import (
     ObservationKind,
     ParameterPath,
     PatternPayload,
-    TypeMismatchPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
 
@@ -97,7 +97,7 @@ def _classify(message: str) -> ClassificationResult | None:
         type_name = _resolve_type(type_match.group("expected"))
         if type_name is None:
             return None
-        return ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=type_name)
+        return type_mismatch(type_name)
     return None
 
 

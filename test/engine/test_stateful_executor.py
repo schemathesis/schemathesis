@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import queue
 import threading
 
 import hypothesis
@@ -11,7 +12,6 @@ from schemathesis.config import HealthCheck, SchemathesisConfig
 from schemathesis.core.errors import AuthenticationError
 from schemathesis.engine import Status
 from schemathesis.engine.context import EngineContext
-from schemathesis.engine.errors import TestingState
 from schemathesis.engine.run.stateful._executor import (
     _classify_suite_error,
     _get_hypothesis_settings_kwargs_override,
@@ -59,7 +59,7 @@ def test_user_interrupt_after_the_deadline_is_not_a_clean_finish(ctx):
     engine = EngineContext(schema=schema, stop_event=threading.Event(), max_time=0)
     engine.stop()
 
-    status, _, emitted = _classify_suite_error(KeyboardInterrupt(), ctx=None, engine=engine, state=None, settings=None)
+    status, _, emitted = _classify_suite_error(KeyboardInterrupt(), ctx=None, engine=engine, settings=None)
 
     assert status == Status.INTERRUPTED
     assert emitted
@@ -98,9 +98,8 @@ def test_replay_drawing_differently_is_not_a_suite_error(ctx, is_limit_reached):
 
     status, is_retried, errors = _classify_suite_error(
         _inconsistent_replay_error(),
-        ctx=StatefulContext(),
+        ctx=StatefulContext(event_queue=queue.Queue()),
         engine=engine,
-        state=TestingState(),
         settings=DEFAULT_STATE_MACHINE_SETTINGS,
     )
     assert (status, is_retried, errors) == (Status.SUCCESS, not is_limit_reached, [])
@@ -111,7 +110,7 @@ def test_nested_authentication_errors_are_reported_once_each():
         return AuthenticationError("Provider", "get", message)
 
     group = ExceptionGroup("rules", [error("expired"), ExceptionGroup("replay", [error("expired"), error("locked")])])
-    status, retry, emitted = _classify_suite_error(group, ctx=None, engine=None, state=None, settings=None)
+    status, retry, emitted = _classify_suite_error(group, ctx=None, engine=None, settings=None)
 
     assert (status, retry) == (Status.ERROR, False)
     assert [str(event.value) for event in emitted] == [str(error("expired")), str(error("locked"))]

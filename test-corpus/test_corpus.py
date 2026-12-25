@@ -362,63 +362,46 @@ def assert_event(schema_id: str, event: events.EngineEvent) -> None:
         raise AssertionError(f"Internal Error: {format_exception(event.exception, with_traceback=True)}")
 
 
+IGNORED_ERRORS = (
+    "is not a 'regex'",
+    "Invalid regular expression",
+    "Invalid `pattern` value: expected a string",
+    "Failed to generate test cases for this API operation",
+    "Cannot generate test data",
+    "Failed to generate test cases from examples for this API operation",
+    "Unknown GraphQL Scalar",
+    "Failed Health Check",
+    "Serialization not possible",
+    "Malformed media type",
+    "Malformed path template",
+    "Unknown type:",
+    "Unresolvable reference",
+    "Unresolvable JSON pointer",
+    "Ensure that the definition complies with the OpenAPI specification",
+    "Header name should not be empty",
+    "references non-existent operation",
+    "is not defined in API operation",
+    "is not in the specified alphabet",
+    "Invalid Schema Object",
+    "contain invalid link definitions",
+    "Cannot bundle",
+    "required references forming a cycle",
+    "required reference to itself",
+    "cannot be resolved",
+)
+
+
 def should_ignore_error(schema_id: str, event: events.NonFatalError) -> bool:
     formatted = event.info.format()
     if (
         schema_id == "launchdarkly.com/3.10.0.json" or schema_id == "launchdarkly.com/5.3.0.json"
     ) and "'<' not supported between instances" in formatted:
         return True
-    if (
-        "is not a 'regex'" in formatted
-        or "Invalid regular expression" in formatted
-        or "Invalid `pattern` value: expected a string" in formatted
-    ):
-        return True
-    if "Failed to generate test cases for this API operation" in formatted:
-        return True
-    if "Cannot generate test data" in formatted:
-        return True
-    if "Failed to generate test cases from examples for this API operation" in formatted:
-        return True
-    if "Unknown GraphQL Scalar" in formatted:
+    if any(marker in formatted for marker in IGNORED_ERRORS):
         return True
     if formatted.splitlines()[-1].startswith("Path parameters") and formatted.endswith("are not defined"):
         return True
-    if "Failed Health Check" in formatted:
-        return True
-    if "Serialization not possible" in formatted:
-        return True
-    if "Malformed media type" in formatted:
-        return True
     if "Path parameter" in formatted and formatted.endswith("is not defined"):
-        return True
-    if "Malformed path template" in formatted:
-        return True
-    if "Unknown type:" in formatted:
-        return True
-    if "Unresolvable reference" in formatted:
-        return True
-    if "Unresolvable JSON pointer" in formatted:
-        return True
-    if "Ensure that the definition complies with the OpenAPI specification" in formatted:
-        return True
-    if "Header name should not be empty" in formatted:
-        return True
-    if "references non-existent operation" in formatted:
-        return True
-    if "is not defined in API operation" in formatted:
-        return True
-    if "is not in the specified alphabet" in formatted:
-        return True
-    if "Invalid Schema Object" in formatted:
-        return True
-    if "contain invalid link definitions" in formatted:
-        return True
-    if "Cannot bundle" in formatted:
-        return True
-    if "required references forming a cycle" in formatted or "required reference to itself" in formatted:
-        return True
-    if "cannot be resolved" in formatted:
         return True
     return (schema_id, event.label) in KNOWN_ISSUES
 

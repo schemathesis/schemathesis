@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import enum
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from functools import lru_cache
 from typing import TypeAlias
 
@@ -97,6 +97,36 @@ def referenced_values(
     return {str(value) for value in referenced}
 
 
+# Case-sensitive, plurals first so array fields like `siteIds` resolve before the singular suffixes
+_CAPITAL_ID_SUFFIXES = ("Ids", "Uuids", "Guids", "Id", "Uuid", "Guid", "Arn", "Address")
+# Case-insensitive, composite suffixes before shorter ones
+_SEPARATED_ID_SUFFIXES = (
+    "_id_or_slug",
+    "-id-or-slug",
+    "_uuids",
+    "_guids",
+    "_ids",
+    "-uuids",
+    "-guids",
+    "-ids",
+    "_guid",
+    "_uuid",
+    "_id",
+    "_pk",
+    "_slug",
+    "_name",
+    "_arn",
+    "_address",
+    "-guid",
+    "-uuid",
+    "-id",
+    "-slug",
+    "-name",
+    "-arn",
+    "-address",
+)
+
+
 @lru_cache(maxsize=2048)
 def from_parameter(parameter: str, path: str, *, body_field: bool = False, query: bool = False) -> str | None:
     parameter = parameter.strip()
@@ -105,55 +135,19 @@ def from_parameter(parameter: str, path: str, *, body_field: bool = False, query
     if lower in ("id", "ids"):
         return from_path(path, parameter_name=parameter)
 
-    # Case-sensitive, plurals first so array fields like `siteIds` resolve before the singular suffixes
-    capital_suffixes = ("Ids", "Uuids", "Guids", "Id", "Uuid", "Guid", "Arn", "Address")
-    for suffix in capital_suffixes:
-        if parameter.endswith(suffix):
-            prefix = parameter[: -len(suffix)]
-            if len(prefix) >= 2:
-                # A generic prefix (`itemId`) on a path parameter takes the resource from the path
-                if prefix.lower() in GENERIC_PREFIXES and f"{{{parameter}}}" in path:
-                    return from_path(path, parameter_name=parameter)
-                return to_pascal_case(prefix)
-
     # Query `projectName` -> `Project`. Path parameters and body fields keep the rules below.
     if query and parameter.endswith("Name") and len(parameter) >= 6:
         return to_pascal_case(parameter[:-4])
 
-    # Case-insensitive, composite suffixes before shorter ones
-    snake_suffixes = (
-        "_id_or_slug",
-        "-id-or-slug",
-        "_uuids",
-        "_guids",
-        "_ids",
-        "-uuids",
-        "-guids",
-        "-ids",
-        "_guid",
-        "_uuid",
-        "_id",
-        "_pk",
-        "_slug",
-        "_name",
-        "_arn",
-        "_address",
-        "-guid",
-        "-uuid",
-        "-id",
-        "-slug",
-        "-name",
-        "-arn",
-        "-address",
-    )
-    for suffix in snake_suffixes:
-        if lower.endswith(suffix):
-            prefix = parameter[: -len(suffix)]
-            if len(prefix) >= 2:
-                # A generic prefix (`item_id`) on a path parameter takes the resource from the path
-                if prefix.lower() in GENERIC_PREFIXES and f"{{{parameter}}}" in path:
-                    return from_path(path, parameter_name=parameter)
-                return to_pascal_case(prefix)
+    for name, suffixes in ((parameter, _CAPITAL_ID_SUFFIXES), (lower, _SEPARATED_ID_SUFFIXES)):
+        for suffix in suffixes:
+            if name.endswith(suffix):
+                prefix = parameter[: -len(suffix)]
+                if len(prefix) >= 2:
+                    # A generic prefix (`itemId`) on a path parameter takes the resource from the path
+                    if prefix.lower() in GENERIC_PREFIXES and f"{{{parameter}}}" in path:
+                        return from_path(path, parameter_name=parameter)
+                    return to_pascal_case(prefix)
 
     # Case-sensitive `Sid` suffix
     if parameter.endswith("Sid"):
@@ -624,11 +618,7 @@ UNCOUNTABLE = frozenset(
 @lru_cache(maxsize=2048)
 def _is_word_like(s: str) -> bool:
     """Two or more characters, each a letter, `_` or `-`."""
-    if not s or len(s) < 2:
-        return False
-    if not all(c.isalpha() or c in ("_", "-") for c in s):
-        return False
-    return not any(c.isdigit() for c in s)
+    return len(s) > 1 and all(c.isalpha() or c in ("_", "-") for c in s)
 
 
 @lru_cache(maxsize=2048)
@@ -664,9 +654,6 @@ def to_plural(word: str) -> str:
         return word
     if word.lower() in UNCOUNTABLE:
         return word
-    known = IRREGULAR_TO_PLURAL.get(word)
-    if known is not None:
-        return known
     known_lower = IRREGULAR_TO_PLURAL.get(word.lower())
     if known_lower is not None:
         if word[0].isupper():
@@ -719,10 +706,8 @@ def find_matching_field(
         return None
     if parameter in fields:
         return parameter
-    resource_normalized = normalize_for_matching(resource)
-    prefix, suffix = _split_parameter_name(parameter)
-    for strategy in _FIELD_MATCHING_STRATEGIES:
-        field = strategy(fields, parameter, prefix, suffix, resource_normalized)
+    for expected in _iter_expected_fields(parameter, normalize_for_matching(resource)):
+        field = _field_normalized_as(fields, expected)
         # Only an integer `pk` is a primary key; a string one partitions a table next to a sort key.
         if (
             field == "pk"
@@ -768,80 +753,35 @@ def _field_normalized_as(fields: list[str], expected: str) -> str | None:
     return None
 
 
-def _match_normalized(
-    fields: list[str], parameter: str, prefix: str, suffix: str, resource_normalized: str
-) -> str | None:
+def _iter_expected_fields(parameter: str, resource: str) -> Iterator[str]:
+    """Normalized names of the fields `parameter` may refer to, the likeliest first."""
+    prefix, ending = _split_parameter_name(parameter)
+    suffix = normalize_for_matching(ending)
     # `brandId` -> `Brand.BrandId`
-    return _field_normalized_as(fields, normalize_for_matching(parameter))
-
-
-def _match_resource_prefixed_parameter(
-    fields: list[str], parameter: str, prefix: str, suffix: str, resource_normalized: str
-) -> str | None:
-    # `channelId` -> `Channel.id`
-    if prefix and normalize_for_matching(prefix) == resource_normalized:
-        return _field_normalized_as(fields, normalize_for_matching(suffix))
-    return None
-
-
-def _match_resource_prefixed_field(
-    fields: list[str], parameter: str, prefix: str, suffix: str, resource_normalized: str
-) -> str | None:
-    # `id` -> `Channel.channelId`
-    if not prefix and suffix:
-        return _field_normalized_as(fields, resource_normalized + normalize_for_matching(suffix))
-    return None
-
-
-def _match_identifier_synonym(
-    fields: list[str], parameter: str, prefix: str, suffix: str, resource_normalized: str
-) -> str | None:
+    yield normalize_for_matching(parameter)
+    if prefix and normalize_for_matching(prefix) == resource:
+        # `channelId` -> `Channel.id`
+        yield suffix
+    elif ending and not prefix:
+        # `id` -> `Channel.channelId`
+        yield resource + suffix
     # `conversation_id` or `id` -> `uuid`, `guid`, `uid`
-    suffix_normalized = normalize_for_matching(suffix)
-    # Composite suffixes like `_id_or_slug` try identifier fields first, then slug.
-    if suffix_normalized == "idorslug":
-        names = [*ID_FIELD_NAMES, "slug"]
-    elif suffix_normalized in ("identifier", "pk"):
-        names = ["id"]
-    elif suffix_normalized in ("id", "ids"):
-        names = [*ID_FIELD_NAMES, "pk"]
-    elif suffix_normalized in ID_FIELD_NAMES:
-        names = ID_FIELD_NAMES
-    else:
-        return None
-    for name in names:
-        field = _field_normalized_as(fields, name)
-        if field is not None:
-            return field
-    return None
-
-
-def _match_resource_hint(
-    fields: list[str], parameter: str, prefix: str, suffix: str, resource_normalized: str
-) -> str | None:
+    if suffix == "idorslug":
+        # Composite suffixes like `_id_or_slug` try identifier fields first, then slug.
+        yield from (*ID_FIELD_NAMES, "slug")
+    elif suffix in ("identifier", "pk"):
+        yield "id"
+    elif suffix in ("id", "ids"):
+        yield from (*ID_FIELD_NAMES, "pk")
+    elif suffix in ID_FIELD_NAMES:
+        yield from ID_FIELD_NAMES
     # `file_name` -> `BackupFile.name`: the part before the last underscore hints at the resource
-    last_underscore = parameter.rfind("_")
-    if last_underscore <= 0:
-        return None
-    hint = parameter[:last_underscore]
-    field_name = parameter[last_underscore + 1 :]
+    hint, _, field_name = parameter.rpartition("_")
     # A hint shorter than 3 characters produces spurious matches.
-    if len(hint) < 3 or not field_name:
-        return None
-    hint_normalized = normalize_for_matching(hint)
-    if resource_normalized.endswith(hint_normalized) or resource_normalized.startswith(hint_normalized):
-        return _field_normalized_as(fields, normalize_for_matching(field_name))
-    return None
-
-
-# Priority order: the first strategy that finds a field wins.
-_FIELD_MATCHING_STRATEGIES = (
-    _match_normalized,
-    _match_resource_prefixed_parameter,
-    _match_resource_prefixed_field,
-    _match_identifier_synonym,
-    _match_resource_hint,
-)
+    if len(hint) >= 3 and field_name:
+        hint = normalize_for_matching(hint)
+        if resource.endswith(hint) or resource.startswith(hint):
+            yield normalize_for_matching(field_name)
 
 
 @lru_cache(maxsize=4096)

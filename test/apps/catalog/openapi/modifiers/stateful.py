@@ -20,8 +20,6 @@ def _keep_only_post_link(spec: dict, name: str) -> None:
 @dataclass(slots=True)
 class UseAfterFree:
     # Server reuses freed IDs for new resources, exposing stale GETs.
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.use_after_free = True
         # Force names long enough that POST-then-DELETE-then-GET always leaves a stale resource.
@@ -31,16 +29,12 @@ class UseAfterFree:
 
 @dataclass(slots=True)
 class EnsureResourceAvailability:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.ensure_resource_availability = True
 
 
 @dataclass(slots=True)
 class ServedFromCache:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         @app.after_request
         def mark_as_cached(response):
@@ -50,8 +44,6 @@ class ServedFromCache:
 
 @dataclass(slots=True)
 class NoMergeBody:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.merge_body = False
         spec = app.config["schema"]
@@ -62,32 +54,24 @@ class NoMergeBody:
 
 @dataclass(slots=True)
 class IndependentInternalError:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.independent_500 = True
 
 
 @dataclass(slots=True)
 class FailureBehindFailure:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.failure_behind_failure = True
 
 
 @dataclass(slots=True)
 class MultipleConformanceIssues:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.multiple_conformance_issues = True
 
 
 @dataclass(slots=True)
 class Unsatisfiable:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         spec = app.config["schema"]
         spec["components"]["schemas"]["NewUser"]["properties"]["name"]["minLength"] = 100
@@ -96,7 +80,6 @@ class Unsatisfiable:
 @dataclass(slots=True)
 class CustomHeadersCheck:
     expected: dict[str, str]
-    priority: int = 0
 
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.custom_headers = self.expected
@@ -104,8 +87,6 @@ class CustomHeadersCheck:
 
 @dataclass(slots=True)
 class MultipleSourceLinks:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         spec = app.config["schema"]
         spec["paths"]["/users/{userId}"]["delete"]["responses"]["204"]["links"]["DeleteUserAgain"] = {
@@ -118,8 +99,6 @@ class MultipleSourceLinks:
 
 @dataclass(slots=True)
 class SingleLink:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         spec = app.config["schema"]
         _keep_only_post_link(spec, "DeleteUser")
@@ -131,7 +110,6 @@ class SingleLink:
 class BearerAuth:
     # The server enforces a Bearer token the schema does not declare.
     token: str
-    priority: int = 0
 
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.auth_token = self.token
@@ -142,7 +120,6 @@ class BearerAuth:
 class IgnoredAuth:
     # The schema declares Bearer auth the server does not enforce, for the `ignored_auth` check.
     token: str = "ignored"
-    priority: int = 0
 
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.auth_token = self.token
@@ -157,7 +134,6 @@ class IgnoredAuth:
 @dataclass(slots=True)
 class Slowdown:
     seconds: float
-    priority: int = 0
 
     def apply(self, app: Flask, store: UserStore) -> None:
         seconds = self.seconds
@@ -173,7 +149,6 @@ class Slowdown:
 class FailAfterRequests:
     # Server returns 500 once it served `count` API requests, so a failure limit ends the run after known work.
     count: int
-    priority: int = 0
 
     def apply(self, app: Flask, store: UserStore) -> None:
         served = {"count": 0}
@@ -191,8 +166,6 @@ class FailAfterRequests:
 
 @dataclass(slots=True)
 class MultipleIncomingLinksWithSameStatus:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         spec = app.config["schema"]
         spec["paths"]["/users/{userId}"]["patch"]["responses"]["200"]["links"] = {
@@ -205,8 +178,6 @@ class MultipleIncomingLinksWithSameStatus:
 
 @dataclass(slots=True)
 class CircularLinks:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         spec = app.config["schema"]
         spec["paths"]["/users/{userId}"]["delete"]["responses"]["204"]["links"]["CreateNewUser"] = {
@@ -217,8 +188,6 @@ class CircularLinks:
 
 @dataclass(slots=True)
 class DuplicateOperationLinks:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.duplicate_operation_links = True
         spec = app.config["schema"]
@@ -232,8 +201,6 @@ class DuplicateOperationLinks:
 
 @dataclass(slots=True)
 class InvalidParameter:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         spec = app.config["schema"]
         for name in ("InvalidUser", "InvalidUser-2"):
@@ -259,8 +226,6 @@ class InvalidParameter:
 
 @dataclass(slots=True)
 class ListUsersAsRoot:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         spec = app.config["schema"]
         spec["paths"]["/users"]["get"]["responses"]["200"]["links"] = {
@@ -274,8 +239,6 @@ class ListUsersAsRoot:
 
 @dataclass(slots=True)
 class NoReliableTransitions:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         spec = app.config["schema"]
         del spec["paths"]["/users"]["post"]
@@ -284,7 +247,6 @@ class NoReliableTransitions:
 @dataclass(slots=True)
 class ReturnPlainText:
     body: Literal[False] | str | bytes
-    priority: int = 0
 
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.return_plain_text = self.body
@@ -300,8 +262,6 @@ class ReturnPlainText:
 
 @dataclass(slots=True)
 class OmitRequiredField:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.omit_required_field = True
         spec = app.config["schema"]
@@ -315,8 +275,6 @@ class OmitRequiredField:
 
 @dataclass(slots=True)
 class ReuseDeletedIds:
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.reuse_deleted_ids = True
 
@@ -326,7 +284,6 @@ class RequireBearerAuth:
     """The server enforces bearer tokens; the spec lists the scheme in components only."""
 
     valid_token: str = "real-token"
-    priority: int = 0
 
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.auth_token = self.valid_token
@@ -338,8 +295,6 @@ class RequireBearerAuth:
 @dataclass(slots=True)
 class SingleUseBearerTokens:
     # `POST /auth/token` issues tokens each accepted once; every later request with one is an expired-token use.
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         issued: set[str] = set()
         used: set[str] = set()
@@ -377,7 +332,6 @@ class SlowOperations:
     """
 
     latencies: dict[tuple[str, str], float]
-    priority: int = 0
 
     def apply(self, app: Flask, store: UserStore) -> None:
         latencies = self.latencies
@@ -395,8 +349,6 @@ class SlowOperations:
 @dataclass(slots=True)
 class ParserBlamesUnrelated:
     # Correct link; server returns 400 blaming an unrelated header (X-Tenant-Id).
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.parser_blames_unrelated = True
 
@@ -404,8 +356,6 @@ class ParserBlamesUnrelated:
 @dataclass(slots=True)
 class CorrectLinkPlainTextRejection:
     # Correct link; DELETE rejects odd-length names with a plain-text 400 that no parser attributes to the link.
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.plain_text_rejection = True
 
@@ -413,8 +363,6 @@ class CorrectLinkPlainTextRejection:
 @dataclass(slots=True)
 class WrongLinkToMissingId:
     # Link extracts `manager_id` (never resolves to a user); DELETE returns plain 404.
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.wrong_link_to_missing_id = True
         spec = app.config["schema"]
@@ -435,8 +383,6 @@ def _link_name_as_user_id(spec: dict) -> None:
 @dataclass(slots=True)
 class WrongLinkTypeMismatch:
     # Link feeds a string `name` into the integer userId slot; server returns 400 with an unattributable body.
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.wrong_link_type_mismatch = True
         _link_name_as_user_id(app.config["schema"])
@@ -445,7 +391,6 @@ class WrongLinkTypeMismatch:
 @dataclass(slots=True)
 class WrongBodyLinkParserAttributed:
     # The only link feeds the integer `id` into the string `name` body field; server returns 422 blaming `name`.
-    priority: int = 1
     merge_body: bool = True
 
     def apply(self, app: Flask, store: UserStore) -> None:
@@ -464,8 +409,6 @@ class WrongBodyLinkParserAttributed:
 @dataclass(slots=True)
 class WrongLinkParserAttributed:
     # Link feeds a string `name` into userId; server returns 422 with a DRF-style body blaming `userId`.
-    priority: int = 0
-
     def apply(self, app: Flask, store: UserStore) -> None:
         store.config.wrong_link_parser_attributed = True
         _link_name_as_user_id(app.config["schema"])

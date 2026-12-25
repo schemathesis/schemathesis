@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import ModuleType
 
 from google.protobuf import (
     any_pb2,
@@ -49,12 +50,16 @@ def load(server, **config):
     return schemathesis.grpc.from_path(server.descriptor_set_path, config=config)
 
 
+def _file_of(module: ModuleType) -> descriptor_pb2.FileDescriptorProto:
+    file = descriptor_pb2.FileDescriptorProto()
+    module.DESCRIPTOR.CopyToProto(file)
+    return file
+
+
 def users_descriptor_set(*, annotated: bool = False) -> bytes:
     """With `annotated`, `GetUser` sets a custom option from `annotations.proto`, imported for that option alone."""
-    timestamp = descriptor_pb2.FileDescriptorProto()
-    timestamp_pb2.DESCRIPTOR.CopyToProto(timestamp)
-    any_file = descriptor_pb2.FileDescriptorProto()
-    any_pb2.DESCRIPTOR.CopyToProto(any_file)
+    timestamp = _file_of(timestamp_pb2)
+    any_file = _file_of(any_pb2)
     users = descriptor_pb2.FileDescriptorProto(
         name="users.proto",
         package="pkg",
@@ -62,28 +67,16 @@ def users_descriptor_set(*, annotated: bool = False) -> bytes:
         dependency=["google/protobuf/timestamp.proto", "google/longrunning/operations.proto"],
     )
     request = users.message_type.add(name="GetUserRequest")
-    request.field.add(
-        name="user_id",
-        json_name="userId",
-        number=1,
-        type=FieldDescriptorProto.TYPE_INT32,
-        label=FieldDescriptorProto.LABEL_OPTIONAL,
-    )
+    _field(request, "user_id", 1, FieldDescriptorProto.TYPE_INT32, json_name="userId")
     user = users.message_type.add(name="User")
-    user.field.add(
-        name="name",
-        json_name="name",
-        number=1,
-        type=FieldDescriptorProto.TYPE_STRING,
-        label=FieldDescriptorProto.LABEL_OPTIONAL,
-    )
-    user.field.add(
-        name="created_at",
-        json_name="createdAt",
-        number=2,
-        type=FieldDescriptorProto.TYPE_MESSAGE,
+    _field(user, "name", 1, FieldDescriptorProto.TYPE_STRING, json_name="name")
+    _field(
+        user,
+        "created_at",
+        2,
+        FieldDescriptorProto.TYPE_MESSAGE,
         type_name=".google.protobuf.Timestamp",
-        label=FieldDescriptorProto.LABEL_OPTIONAL,
+        json_name="createdAt",
     )
     service = users.service.add(name="Users")
     service.method.add(
@@ -138,8 +131,7 @@ def users_descriptor_set(*, annotated: bool = False) -> bytes:
     )
     files = [timestamp, users, operations, any_file]
     if annotated:
-        descriptor = descriptor_pb2.FileDescriptorProto()
-        descriptor_pb2.DESCRIPTOR.CopyToProto(descriptor)
+        descriptor = _file_of(descriptor_pb2)
         annotations = descriptor_pb2.FileDescriptorProto(
             name="annotations.proto", package="annotations", syntax="proto3", dependency=[descriptor.name]
         )
@@ -190,8 +182,7 @@ def library_descriptor_set() -> bytes:
 
 
 def side_effects_descriptor_set() -> bytes:
-    empty = descriptor_pb2.FileDescriptorProto()
-    empty_pb2.DESCRIPTOR.CopyToProto(empty)
+    empty = _file_of(empty_pb2)
     store = descriptor_pb2.FileDescriptorProto(
         name="store.proto", package="store", syntax="proto3", dependency=[empty.name]
     )
@@ -228,11 +219,10 @@ def accounts_descriptor_set() -> bytes:
 
 
 def all_types_descriptor_set() -> bytes:
-    well_known = []
-    for module in (any_pb2, duration_pb2, empty_pb2, field_mask_pb2, struct_pb2, timestamp_pb2, wrappers_pb2):
-        file = descriptor_pb2.FileDescriptorProto()
-        module.DESCRIPTOR.CopyToProto(file)
-        well_known.append(file)
+    well_known = [
+        _file_of(module)
+        for module in (any_pb2, duration_pb2, empty_pb2, field_mask_pb2, struct_pb2, timestamp_pb2, wrappers_pb2)
+    ]
     types = descriptor_pb2.FileDescriptorProto(
         name="types.proto", package="types", syntax="proto3", dependency=[file.name for file in well_known]
     )
@@ -499,11 +489,7 @@ def _field(
 
 def validated_descriptor_set() -> bytes:
     """A message with `buf.validate` and legacy `validate` rules on its fields."""
-    well_known = []
-    for module in (descriptor_pb2, empty_pb2, wrappers_pb2, any_pb2, timestamp_pb2):
-        file = descriptor_pb2.FileDescriptorProto()
-        module.DESCRIPTOR.CopyToProto(file)
-        well_known.append(file)
+    well_known = [_file_of(module) for module in (descriptor_pb2, empty_pb2, wrappers_pb2, any_pb2, timestamp_pb2)]
     protovalidate, legacy = _protovalidate_file(), _legacy_validate_file()
     rules = descriptor_pool.DescriptorPool()
     for file in (*well_known, protovalidate, legacy):
@@ -849,8 +835,7 @@ def validated_descriptor_set() -> bytes:
 
 def old_protovalidate_descriptor_set() -> bytes:
     """A message with rules from a `buf.validate` release that names its field rules `FieldConstraints`."""
-    well_known = descriptor_pb2.FileDescriptorProto()
-    descriptor_pb2.DESCRIPTOR.CopyToProto(well_known)
+    well_known = _file_of(descriptor_pb2)
     protovalidate = _protovalidate_file("FieldConstraints")
     rules = descriptor_pool.DescriptorPool()
     for file in (well_known, protovalidate):

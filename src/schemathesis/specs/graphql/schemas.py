@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Generator, Hashable, Iterator, Mapping
 from dataclasses import dataclass
-from functools import cached_property, partial
+from functools import cached_property
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -30,17 +30,12 @@ from schemathesis.core.transforms import UNRESOLVABLE, resolve_pointer, split_bo
 from schemathesis.core.transport import CallOutcome, is_success_status, is_uninformative_status
 from schemathesis.filters import FilterUsage, OperationContext
 from schemathesis.generation import GenerationMode
-from schemathesis.generation.body_cases import draw_parameters
+from schemathesis.generation.body_cases import draw_case
 from schemathesis.generation.case import Case
 from schemathesis.generation.coverage import GenerationSession
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.hypothesis import uniform_randoms
-from schemathesis.generation.meta import (
-    PhaseInfo,
-    TestPhase,
-    build_phase_data,
-    uniform_metadata,
-)
+from schemathesis.generation.meta import TestPhase
 from schemathesis.graphql.checks import (
     GraphQLClientError,
     GraphQLSchemaViolation,
@@ -672,74 +667,20 @@ def graphql_cases(
                     for definition in ast_node.definitions
                 ),
             )
-    body = graphql.print_ast(ast_node)
-
-    draw_container = partial(
-        draw_parameters,
+    return draw_case(
         draw,
         operation=operation,
         context=hook_context,
         hooks=hooks,
-        generation_mode=effective_mode,
-    )
-    path_parameters_ = draw_container("path_parameters", path_parameters)
-    headers_ = draw_container("headers", headers)
-    cookies_ = draw_container("cookies", cookies)
-    query_ = draw_container("query", query)
-
-    description = "Positive test case" if effective_mode == GenerationMode.POSITIVE else "Negative test case"
-    instance = build_case(
-        operation,
-        body=body,
+        auth_storage=auth_storage,
+        body=graphql.print_ast(ast_node),
+        parameters={"path_parameters": path_parameters, "headers": headers, "cookies": cookies, "query": query},
         mode=effective_mode,
-        phase=PhaseInfo(name=phase, data=build_phase_data(phase, description)),
-        generation_time=started_at.elapsed,
-        path_parameters=path_parameters_,
-        headers=headers_,
-        cookies=cookies_,
-        query=query_,
+        phase=phase,
+        started_at=started_at,
         media_type=media_type,
         constants_draws=constants_draws,
         dictionary_draws=dictionary_draws,
-    )
-    context = auths.AuthContext(
-        operation=operation,
-        app=operation.app,
-    )
-    auths.set_on_case(instance, context, auth_storage)
-    return instance
-
-
-def build_case(
-    operation: APIOperation,
-    *,
-    body: str,
-    mode: GenerationMode,
-    phase: PhaseInfo,
-    generation_time: float,
-    path_parameters: dict[str, Any] | None = None,
-    headers: dict[str, Any] | None = None,
-    cookies: dict[str, Any] | None = None,
-    query: dict[str, Any] | None = None,
-    media_type: str | None = None,
-    constants_draws: tuple[ConstantDraw, ...] = (),
-    dictionary_draws: tuple[DictionaryDraw, ...] = (),
-) -> Case:
-    """Wrap a printed GraphQL document into a case with its generation metadata."""
-    return operation.Case(
-        path_parameters=path_parameters,
-        headers=headers,
-        cookies=cookies,
-        query=query,
-        body=body,
-        _meta=uniform_metadata(
-            mode=mode,
-            phase=phase,
-            generation_time=generation_time,
-            constants_draws=constants_draws,
-            dictionary_draws=dictionary_draws,
-        ),
-        media_type=media_type or "application/json",
     )
 
 

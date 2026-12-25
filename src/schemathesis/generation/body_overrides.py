@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from hypothesis import strategies as st
@@ -19,22 +18,16 @@ if TYPE_CHECKING:
 
 
 def resolve_body_overrides(*, operation: APIOperation, body_schema: JsonSchema) -> dict[str, JsonValue]:
-    # Operation-scope vetoes global entries under the same key regardless of form; unresolved paths drop.
     config = operation.schema.config
     operation_config = config.operations.get_for_operation(operation)
-    operation_scoped_body_keys = {key for key in operation_config.parameters if key.startswith(BODY_PREFIX)}
+    # An operation's entry vetoes the global one under the same key, whatever its form.
+    parameters = {**operation_config.parameters, **config.parameters, **operation_config.parameters}
     resolved: dict[str, JsonValue] = {}
-    for is_operation_source, source in ((True, operation_config.parameters), (False, config.parameters)):
-        for key, value in source.items():
-            if not key.startswith(BODY_PREFIX):
-                continue
-            if not is_operation_source and key in operation_scoped_body_keys:
-                continue
-            if isinstance(value, ParameterDictionaryBinding):
-                continue
-            pointer = parse_body_path(key)
-            if resolve_body_leaf_schema(body_schema, pointer) is None:
-                continue
+    for key, value in parameters.items():
+        if not key.startswith(BODY_PREFIX) or isinstance(value, ParameterDictionaryBinding):
+            continue
+        pointer = parse_body_path(key)
+        if resolve_body_leaf_schema(body_schema, pointer) is not None:
             resolved.setdefault(pointer, value)
     return resolved
 
@@ -50,7 +43,7 @@ def build_body_override_overlay_strategy(
 
     def apply(value: JsonValue) -> JsonValue:
         for pointer, literal in items:
-            value = walk_substitute(value, split_body_path(pointer), _make_replace(literal), create_missing=True)
+            value = walk_substitute(value, split_body_path(pointer), literal)
         return value
 
     def is_overridden_path(path: tuple[str | int, ...]) -> bool:
@@ -93,10 +86,3 @@ def build_body_override_overlay_strategy(
         return apply(produced)
 
     return overlay()
-
-
-def _make_replace(literal: JsonValue) -> Callable[[JsonValue], JsonValue]:
-    def replace(_current: JsonValue) -> JsonValue:
-        return literal
-
-    return replace

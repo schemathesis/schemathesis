@@ -44,6 +44,6 @@ def under_declared_security(*modifiers: Modifier[UnderDeclaredSecurityStore]) ->
             return jsonify({"ok": True}), store.config.authed_status
         return jsonify({"error": "no auth"}), 401
 
-    for modifier in sorted(modifiers, key=lambda m: m.priority):
+    for modifier in modifiers:
         modifier.apply(app, store)
     return OpenAPIApp(spec=spec, server=app, kind="flask")

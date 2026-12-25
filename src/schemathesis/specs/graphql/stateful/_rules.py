@@ -20,11 +20,12 @@ from schemathesis.specs.graphql.handles import Handle, SchemaIndex, bundle_name,
 from schemathesis.specs.graphql.inference import OperationRole, RootType, classify_operation
 from schemathesis.specs.graphql.schemas import graphql_cases
 from schemathesis.specs.graphql.stateful._extract import iter_handle_values
-from schemathesis.specs.graphql.substitution import argument_owner, candidate_handle, substitute_bundle_values
+from schemathesis.specs.graphql.substitution import argument_handles, argument_owner, substitute_bundle_values
 
 if TYPE_CHECKING:
     from random import Random
 
+    from schemathesis.core.transport import Response
     from schemathesis.generation.case import Case
     from schemathesis.schemas import APIOperation
     from schemathesis.specs.graphql.schemas import GraphQLOperationDefinition, GraphQLSchema
@@ -76,16 +77,11 @@ def iter_operation_summaries(
         return_type_name: str | None = return_object.name if return_object.name in id_types else None
 
         owner = argument_owner(field_name, field_def, is_mutation=root_type == RootType.MUTATION, index=index)
-        consumed: dict[str, Handle] = {}
-        for argument_name, argument in field_def.args.items():
-            handle = candidate_handle(
-                scalar_name=_unwrap(argument.type).name,
-                argument_name=argument_name,
-                enclosing_field_type=owner,
-                index=index,
-            )
-            if handle is not None and handle in handles:
-                consumed[argument_name] = handle
+        consumed = {
+            argument_name: handle
+            for argument_name, handle in argument_handles(field_def, owner, index).items()
+            if handle in handles
+        }
 
         yield _OperationSummary(
             label=operation.label,
@@ -163,19 +159,26 @@ def generate_rules_for(
             # A cleanup op keyed on a non-id handle has no deleted bundle, so it acts as a plain consumer.
             if summary.role == OperationRole.CLEANUP and primary_handle.field_name == "id":
                 generated.append(
-                    _make_cleanup_rule(
+                    _make_lifecycle_rule(
                         field_name=summary.field_name,
                         consumed=summary.consumed,
                         root_label=root_label,
                         attrs=attrs,
+                        rule_name_suffix="",
+                        primary_source=consumes(attrs[bundle_name(primary_handle)]),
+                        target_bundle=attrs[deleted_bundle_name(primary_handle)],
                     )
                 )
+                # Repeats the cleanup on an already deleted id, once per id.
                 generated.append(
-                    _make_double_cleanup_rule(
+                    _make_lifecycle_rule(
                         field_name=summary.field_name,
                         consumed=summary.consumed,
                         root_label=root_label,
                         attrs=attrs,
+                        rule_name_suffix="_double",
+                        primary_source=consumes(attrs[deleted_bundle_name(primary_handle)]),
+                        target_bundle=None,
                     )
                 )
             else:
@@ -189,12 +192,16 @@ def generate_rules_for(
                     )
                 )
                 if primary_handle in cleanup_types:
+                    # Sends the operation to a deleted id, which stays available to other rules.
                     generated.append(
-                        _make_use_after_delete_rule(
+                        _make_lifecycle_rule(
                             field_name=summary.field_name,
                             consumed=summary.consumed,
                             root_label=root_label,
                             attrs=attrs,
+                            rule_name_suffix="_on_deleted",
+                            primary_source=attrs[deleted_bundle_name(primary_handle)],
+                            target_bundle=None,
                         )
                     )
 
@@ -267,6 +274,20 @@ def _linked_ids(
     return linked
 
 
+def _capture_ids(
+    machine: Any, case: Case, response: Response, field_name: str, handle: Handle, record_path: tuple[str, ...]
+) -> list[str]:
+    """Values of `handle` in the response, remembered with the case and the place they came from."""
+    values = []
+    for value, pointer in iter_handle_values(
+        response.content, field_name=field_name, handle_field=handle.field_name, path=record_path
+    ):
+        values.append(value)
+        machine._id_origins[(handle, value)] = case.id
+        machine._id_pointers[(handle, value)] = pointer
+    return values
+
+
 def _make_producer_rule(
     *,
     field_name: str,
@@ -277,7 +298,8 @@ def _make_producer_rule(
 ) -> tuple[str, Callable]:
     rule_name = f"{root_label}_{field_name}"
     producer_label = f"{root_label}.{field_name}"
-    target_bundle = attrs[bundle_name(Handle(return_type_name, "id"))]
+    handle = Handle(return_type_name, "id")
+    target_bundle = attrs[bundle_name(handle)]
 
     def body(self: Any, data: st.DataObject) -> Any:
         operation = self.schema[root_label][field_name]
@@ -286,14 +308,7 @@ def _make_producer_rule(
         output = self._run_case(case, rule_name=rule_name, parent_id=None)
         if output is None:
             return multiple()
-        handle = Handle(return_type_name, "id")
-        values = []
-        for _field, value, pointer in iter_handle_values(
-            output.response.content, field_name=field_name, handle_fields=frozenset({"id"}), path=record_path
-        ):
-            values.append(value)
-            self._id_origins[(handle, value)] = case.id
-            self._id_pointers[(handle, value)] = pointer
+        values = _capture_ids(self, case, output.response, field_name, handle, record_path)
         if not values:
             return multiple()
         self.control.record_productive_root(producer_label)
@@ -374,17 +389,7 @@ def _make_handle_producer_rule(
         output = self._run_case(case, rule_name=rule_name, parent_id=None)
         if output is None:
             return multiple()
-        values = []
-        for _field, value, pointer in iter_handle_values(
-            output.response.content,
-            field_name=field_name,
-            handle_fields=frozenset({handle.field_name}),
-            path=record_path,
-        ):
-            values.append(value)
-            self._id_origins[(handle, value)] = case.id
-            self._id_pointers[(handle, value)] = pointer
-        return multiple(*values)
+        return multiple(*_capture_ids(self, case, output.response, field_name, handle, record_path))
 
     body.__name__ = rule_name
     # Hypothesis' rule wrapper is not annotated.
@@ -444,14 +449,6 @@ def _make_consumer_rule(
     return rule_name, precondition(_consumer_precondition)(decorated)
 
 
-def _alive_origin(machine: Any) -> dict[tuple[Handle, str], str]:
-    return machine._id_origins
-
-
-def _deleted_origin(machine: Any) -> dict[tuple[Handle, str], str]:
-    return machine._deleted_id_origins
-
-
 def _make_lifecycle_rule(
     *,
     field_name: str,
@@ -461,14 +458,13 @@ def _make_lifecycle_rule(
     rule_name_suffix: str,
     primary_source: Any,
     target_bundle: Any | None,
-    origin: Callable[[Any], dict[tuple[Handle, str], str]],
-    track_deletion: bool,
 ) -> tuple[str, Callable]:
     """Build a rule that acts on a specific bundle for the primary id argument; other ids come from alive bundles.
 
     Cleanup consumes alive and emits deleted; double-cleanup consumes deleted; use-after-delete reads deleted.
     """
     rule_name = f"{root_label}_{field_name}{rule_name_suffix}"
+    is_cleanup = target_bundle is not None
     primary_argument = next(iter(consumed))
     primary_handle = consumed[primary_argument]
 
@@ -486,7 +482,8 @@ def _make_lifecycle_rule(
             data, operation, _bundle_substituter(self.schema, consumed, bundle_args, exploration_rate=0.0, sent=sent)
         )
         primary_id = bundle_args[primary_argument]
-        parent_id = origin(self).get((primary_handle, primary_id))
+        origins = self._id_origins if is_cleanup else self._deleted_id_origins
+        parent_id = origins.get((primary_handle, primary_id))
         self._run_case(
             case,
             rule_name=rule_name,
@@ -494,7 +491,7 @@ def _make_lifecycle_rule(
             applied_parameters=[(ParameterLocation.BODY, name) for name in bundle_args],
             linked=_linked_ids(self, consumed, bundle_args, sent, parent_id),
         )
-        if track_deletion:
+        if is_cleanup:
             # Track the deleted id's origin so use-after-delete probes can stitch parentage.
             self._deleted_id_origins[(primary_handle, primary_id)] = case.id
             return primary_id
@@ -506,57 +503,3 @@ def _make_lifecycle_rule(
         return rule_name, rule(target=target_bundle, data=st.data(), **bundle_kwargs)(body)  # type: ignore[no-untyped-call]
     # Hypothesis' rule wrapper is not annotated.
     return rule_name, rule(data=st.data(), **bundle_kwargs)(body)  # type: ignore[no-untyped-call]
-
-
-def _make_cleanup_rule(
-    *, field_name: str, consumed: dict[str, Handle], root_label: str, attrs: dict[str, Any]
-) -> tuple[str, Callable]:
-    """Cleanup mutation: consumes from the alive bundle, emits into the deleted bundle."""
-    primary_handle = consumed[next(iter(consumed))]
-    return _make_lifecycle_rule(
-        field_name=field_name,
-        root_label=root_label,
-        consumed=consumed,
-        attrs=attrs,
-        rule_name_suffix="",
-        primary_source=consumes(attrs[bundle_name(primary_handle)]),
-        target_bundle=attrs[deleted_bundle_name(primary_handle)],
-        origin=_alive_origin,
-        track_deletion=True,
-    )
-
-
-def _make_double_cleanup_rule(
-    *, field_name: str, consumed: dict[str, Handle], root_label: str, attrs: dict[str, Any]
-) -> tuple[str, Callable]:
-    """Probe: re-fires the cleanup against an already-deleted id (consumed once per id)."""
-    primary_handle = consumed[next(iter(consumed))]
-    return _make_lifecycle_rule(
-        field_name=field_name,
-        root_label=root_label,
-        consumed=consumed,
-        attrs=attrs,
-        rule_name_suffix="_double",
-        primary_source=consumes(attrs[deleted_bundle_name(primary_handle)]),
-        target_bundle=None,
-        origin=_deleted_origin,
-        track_deletion=False,
-    )
-
-
-def _make_use_after_delete_rule(
-    *, field_name: str, consumed: dict[str, Handle], root_label: str, attrs: dict[str, Any]
-) -> tuple[str, Callable]:
-    """Probe: re-targets a non-cleanup operation at a known-deleted id (no consume)."""
-    primary_handle = consumed[next(iter(consumed))]
-    return _make_lifecycle_rule(
-        field_name=field_name,
-        root_label=root_label,
-        consumed=consumed,
-        attrs=attrs,
-        rule_name_suffix="_on_deleted",
-        primary_source=attrs[deleted_bundle_name(primary_handle)],
-        target_bundle=None,
-        origin=_deleted_origin,
-        track_deletion=False,
-    )

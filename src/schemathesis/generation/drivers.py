@@ -26,7 +26,7 @@ from schemathesis.generation._hooks import case_hook_dispatchers
 from schemathesis.generation.case import adjust_urlencoded_payload, find_invalid_headers
 from schemathesis.generation.coverage import GenerationSession
 from schemathesis.generation.hypothesis.examples import add_single_example, generate_one
-from schemathesis.generation.hypothesis.reporting import GENERIC_UNSATISFIABLE_MESSAGE
+from schemathesis.generation.hypothesis.reporting import unsatisfiable_cause
 from schemathesis.generation.meta import CoveragePhaseData, TestPhase
 from schemathesis.hooks import (
     HookContext,
@@ -338,13 +338,7 @@ EXAMPLES_GENERATION_FAILURE = "Failed to generate test cases from examples for t
 def _translate_examples_materialization_error(exc: Exception, operation: APIOperation) -> Exception | None:
     """Wrap a materialization-time exception into the user-facing form, or `None` to absorb."""
     if isinstance(exc, Unsatisfiable):
-        # Probing every parameter is costly, hence only on the error path.
-        unsatisfiable = operation.schema.find_unsatisfiable_parameter(operation)
-        if unsatisfiable is not None:
-            cause = unsatisfiable.get_error_message(operation.schema.config.output)
-        else:
-            cause = GENERIC_UNSATISFIABLE_MESSAGE
-        return Unsatisfiable(f"{EXAMPLES_GENERATION_FAILURE}\n\n{cause}")
+        return Unsatisfiable(f"{EXAMPLES_GENERATION_FAILURE}\n\n{unsatisfiable_cause(operation)}")
     if isinstance(exc, SerializationNotPossible):
         media_types = ", ".join(exc.media_types)
         return SerializationNotPossible(

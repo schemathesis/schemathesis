@@ -10,6 +10,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     RegexHandler,
     location_for_parameter,
     match_message,
+    named_format,
     number_limit,
     numeric_bound,
     observe_at,
@@ -17,15 +18,15 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     size_bound,
     size_bound_exact,
     size_range_from_match,
+    type_mismatch,
+    unknown_property,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     EnumPayload,
-    FormatPayload,
     Observation,
     ObservationKind,
     ParameterPath,
-    TypeMismatchPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import as_index_or_key
@@ -52,19 +53,19 @@ _LOCATION_KEYS: dict[str, ParameterLocation] = {
 _LITERAL_MESSAGES: dict[str, ClassificationResult] = {
     "Missing data for required field.": (ObservationKind.MUST_NOT_BE_BLANK, None),
     "Field may not be null.": (ObservationKind.MUST_NOT_BE_BLANK, None),
-    "Not a valid email address.": (ObservationKind.FORMAT, FormatPayload(name="email")),
-    "Not a valid URL.": (ObservationKind.FORMAT, FormatPayload(name="uri")),
-    "Not a valid UUID.": (ObservationKind.FORMAT, FormatPayload(name="uuid")),
-    "Not a valid date.": (ObservationKind.FORMAT, FormatPayload(name="date")),
-    "Not a valid datetime.": (ObservationKind.FORMAT, FormatPayload(name="date-time")),
-    "Not a valid time.": (ObservationKind.FORMAT, FormatPayload(name="time")),
-    "Not a valid integer.": (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="integer")),
-    "Not a valid number.": (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="number")),
-    "Not a valid boolean.": (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="boolean")),
-    "Not a valid string.": (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="string")),
-    "Not a valid list.": (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="array")),
-    "Not a valid tuple.": (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="array")),
-    "Not a valid mapping type.": (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="object")),
+    "Not a valid email address.": named_format("email"),
+    "Not a valid URL.": named_format("uri"),
+    "Not a valid UUID.": named_format("uuid"),
+    "Not a valid date.": named_format("date"),
+    "Not a valid datetime.": named_format("date-time"),
+    "Not a valid time.": named_format("time"),
+    "Not a valid integer.": type_mismatch("integer"),
+    "Not a valid number.": type_mismatch("number"),
+    "Not a valid boolean.": type_mismatch("boolean"),
+    "Not a valid string.": type_mismatch("string"),
+    "Not a valid list.": type_mismatch("array"),
+    "Not a valid tuple.": type_mismatch("array"),
+    "Not a valid mapping type.": type_mismatch("object"),
     "Unknown field.": (ObservationKind.UNEXPECTED_PROPERTY, None),
 }
 
@@ -179,20 +180,10 @@ class MarshmallowParser:
             if location is ParameterLocation.UNKNOWN:
                 location = location_for_parameter(operation, path, case)
             for kind, payload in _classify(message):
-                # Dropping a declared property by name is only safe at the top level.
-                if kind is not ObservationKind.UNEXPECTED_PROPERTY or len(path) == 1:
-                    observations.append(observe_at(operation.label, location, path, (kind, payload), message))
                 if kind is ObservationKind.UNEXPECTED_PROPERTY:
-                    # The schema rejects every unknown key, so extras on the parent object would be refused too.
-                    observations.append(
-                        Observation(
-                            operation_label=operation.label,
-                            location=location,
-                            parameter_path=path[:-1],
-                            kind=ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES,
-                            raw_message=message,
-                        )
-                    )
+                    observations.extend(unknown_property(operation, location, path, message))
+                else:
+                    observations.append(observe_at(operation.label, location, path, (kind, payload), message))
         return tuple(observations)
 
 

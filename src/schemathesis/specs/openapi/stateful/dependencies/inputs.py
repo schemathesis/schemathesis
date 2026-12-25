@@ -76,14 +76,7 @@ def extract_inputs(
     )
     updated_resource = None
     for param in operation.iter_parameters():
-        input_slot = _resolve_parameter_dependency(
-            parameter_name=param.name,
-            parameter_schema=_parameter_schema(param),
-            parameter_types=declared_parameter_types(param),
-            parameter_location=param.location,
-            operation=operation,
-            state=state,
-        )
+        input_slot = _resolve_parameter_dependency(parameter=param, operation=operation, state=state)
         if input_slot is not None:
             if input_slot.resource.source >= DefinitionSource.SCHEMA_WITH_PROPERTIES:
                 known_dependencies.add(input_slot.resource.name)
@@ -103,12 +96,10 @@ def extract_inputs(
         yield from _resolve_body_dependencies(
             body=body,
             operation=operation,
-            resources=state.resources,
+            state=state,
             known_dependencies=known_dependencies,
-            nested_fk_cache=state.nested_fk_cache,
             updated_resource=updated_resource,
             deferred=deferred,
-            candidate_resource_names=state.candidate_resource_names,
         )
 
 
@@ -143,20 +134,15 @@ def declared_parameter_types(parameter: OpenApiParameter) -> list[str]:
 
 
 def _resolve_parameter_dependency(
-    *,
-    parameter_name: str,
-    parameter_schema: JsonSchema,
-    parameter_types: list[str],
-    parameter_location: ParameterLocation,
-    operation: APIOperation,
-    state: InferenceState,
+    *, parameter: OpenApiParameter, operation: APIOperation, state: InferenceState
 ) -> InputSlot | None:
     """Bind a parameter to its resource (`userId` -> `User`).
 
     Lookup order: a schema-defined resource, this operation's responses, a resource sharing the suffix, a placeholder.
     """
+    parameter_name = parameter.name
     resource_name = naming.from_parameter(
-        parameter=parameter_name, path=operation.path, query=parameter_location == ParameterLocation.QUERY
+        parameter=parameter_name, path=operation.path, query=parameter.location == ParameterLocation.QUERY
     )
 
     if resource_name is None:
@@ -202,20 +188,14 @@ def _resolve_parameter_dependency(
                 resources[resource_name] = resource
             field = parameter_name
     else:
-        field = _prefer_string_identifier(
-            _match_field(parameter_name, resource_name, resource),
-            resource,
-            parameter_name,
-            parameter_schema,
-            parameter_types,
-        )
+        field = _prefer_string_identifier(_match_field(parameter_name, resource), resource, parameter)
 
     return InputSlot(
         resource=resource,
         resource_field=field,
         parameter_name=parameter_name,
-        parameter_location=parameter_location,
-        takes_array=_takes_array(parameter_schema),
+        parameter_location=parameter.location,
+        takes_array=_takes_array(_parameter_schema(parameter)),
         is_suffix_matched=is_suffix_matched,
     )
 
@@ -227,9 +207,9 @@ def _find_resource_in_responses(
     state: InferenceState,
 ) -> ResourceDefinition | None:
     """`resource_name` as this operation's responses define it."""
-    for _, extracted in cached_resources_from_responses(operation=operation, state=state):
-        if extracted.resource.name == resource_name:
-            return extracted.resource
+    for output in cached_resources_from_responses(operation=operation, state=state):
+        if output.resource.name == resource_name:
+            return output.resource
 
     return None
 
@@ -241,11 +221,11 @@ def _suffix_match_candidates(parameter_name: str, operation: APIOperation, state
         return state.resources
     returned: ResourceMap = {}
     statuses = set()
-    for response, extracted in cached_resources_from_responses(operation=operation, state=state):
+    for output in cached_resources_from_responses(operation=operation, state=state):
         # Each response yields the resource it describes before the resources nested in it.
-        if response.status_code not in statuses and extracted.cardinality == Cardinality.ONE:
-            returned[extracted.resource.name] = extracted.resource
-        statuses.add(response.status_code)
+        if output.status_code not in statuses and output.cardinality == Cardinality.ONE:
+            returned[output.resource.name] = output.resource
+        statuses.add(output.status_code)
     return returned
 
 
@@ -289,12 +269,7 @@ def _iter_suffix_matches(
         if not (candidate_lower.endswith(resource_lower) or candidate_lower.startswith(resource_lower)):
             continue
 
-        matched_field = naming.find_matching_field(
-            parameter=parameter_name,
-            resource=candidate_name,
-            fields=candidate_resource.fields,
-            types=candidate_resource.types,
-        )
+        matched_field = candidate_resource.matching_field(parameter_name)
         # Every object of a framework that keys on `pk` declares one, so a bare `{id}` cannot tell `BuildItem` from
         # `BomItem` by it; `{part_pk}` refers to its resource itself.
         if matched_field is not None and (
@@ -425,16 +400,15 @@ def _resolve_body_dependencies(
     *,
     body: OpenApiBody,
     operation: APIOperation,
-    resources: ResourceMap,
+    state: InferenceState,
     known_dependencies: set[str],
-    nested_fk_cache: NestedFKCache,
-    updated_resource: str | None = None,
+    updated_resource: str | None,
     deferred: DeferredBindings,
-    candidate_resource_names: frozenset[str] = frozenset(),
 ) -> Iterator[InputSlot]:
     schema = body.raw_schema
     if not isinstance(schema, dict):
         return
+    resources = state.resources
 
     resolved = maybe_resolve_bundled(schema)
     bundled = schema.get(BUNDLE_STORAGE_KEY, {})
@@ -453,12 +427,9 @@ def _resolve_body_dependencies(
             if resource is None:
                 resource = ResourceDefinition.inferred_from_parameter(name=resource_name, parameter_name=None)
                 resources[resource_name] = resource
-                field = None
-            else:
-                field = None
             yield InputSlot(
                 resource=resource,
-                resource_field=field,
+                resource_field=None,
                 parameter_name=0,
                 parameter_location=ParameterLocation.BODY,
                 item_fields=_item_fields(items, bundled),
@@ -483,7 +454,7 @@ def _resolve_body_dependencies(
             resource_name is not None
             and resource_name not in resources
             and property_name.lower().endswith("_name")
-            and resource_name not in candidate_resource_names
+            and resource_name not in state.candidate_resource_names
         )
         if resource_name is not None and not gated:
             plural = _names_identifier_array(property_name, subschema, bundled)
@@ -498,15 +469,7 @@ def _resolve_body_dependencies(
                 resources[resource_name] = resource
                 field = property_name
             else:
-                field = (
-                    naming.find_matching_field(
-                        parameter=property_name,
-                        resource=resource_name,
-                        fields=resource.fields,
-                        types=resource.types,
-                    )
-                    or "id"
-                )
+                field = resource.matching_field(property_name) or "id"
             yield InputSlot(
                 resource=resource,
                 resource_field=field,
@@ -552,7 +515,7 @@ def _resolve_body_dependencies(
         yield slot
 
     scan = NestedFKScan(
-        bundled=bundled, name_to_uri=body.name_to_uri, by_reference=nested_fk_cache, by_schema={}, flattened={}
+        bundled=bundled, name_to_uri=body.name_to_uri, by_reference=state.nested_fk_cache, by_schema={}, flattened={}
     )
     yield from _extract_nested_body_fk_fields(resolved, resources, scan, deferred=deferred.nested_fks)
 
@@ -652,7 +615,7 @@ def _container_fk_fields(
         if fk_info is None:
             continue
         target_resource_name, target_field, is_array = fk_info
-        takes_array = holds_only_array_values(field_schema, scan.bundled, _resolve_bundled)
+        takes_array = holds_only_array_values(field_schema, scan.bundled)
         # A singular name on an array holds no single identifier to send.
         if not is_array and takes_array:
             continue
@@ -695,9 +658,9 @@ def _array_branch_fk_fields(
     """FK fields under the `anyOf`/`oneOf` branches on the `$ref`/`allOf` chain of `schema` that hold only arrays."""
     return [
         entry
-        for node in iter_all_of_chain(schema, scan.bundled, _resolve_bundled)
+        for node in iter_all_of_chain(schema, scan.bundled)
         for branch in iter_branches(node, ("anyOf", "oneOf"))
-        if isinstance(branch, dict) and holds_only_arrays(iter_all_of_chain(branch, scan.bundled, _resolve_bundled))
+        if isinstance(branch, dict) and holds_only_arrays(iter_all_of_chain(branch, scan.bundled))
         for entry in _container_fk_fields(branch, scan, max_depth)
     ]
 
@@ -718,7 +681,7 @@ def _takes_array(schema: JsonSchema) -> bool:
         if not isinstance(candidate, dict) or id(candidate) in seen:
             continue
         seen.add(id(candidate))
-        chain = list(iter_all_of_chain(candidate, bundled, _resolve_bundled))
+        chain = list(iter_all_of_chain(candidate, bundled))
         declared = [types for types in map(declared_types, chain) if types is not None]
         if not declared:
             pending.extend(branch for node in chain for branch in iter_branches(node, ("anyOf", "oneOf")))
@@ -733,7 +696,7 @@ def _names_identifier_array(name: str, schema: JsonSchema, bundled: dict[str, An
     A plural name takes identifiers as array items, a singular one (`customer_id`) takes none; other fields give `None`.
     """
     fk_info = infer_fk_target(name)
-    if fk_info is None or not holds_only_array_values(schema, bundled, _resolve_bundled):
+    if fk_info is None or not holds_only_array_values(schema, bundled):
         return None
     return fk_info[2]
 
@@ -743,22 +706,17 @@ def _array_items(schema: dict[str, Any], bundled: dict[str, Any]) -> dict[str, A
     items = schema.get("items")
     if isinstance(items, dict):
         return items
-    for parent in iter_all_of_chain(schema, bundled, _resolve_bundled):
+    for parent in iter_all_of_chain(schema, bundled):
         for keyword in ("anyOf", "oneOf"):
             branches = parent.get(keyword)
             if not isinstance(branches, list):
                 continue
-            chains = [list(iter_all_of_chain(branch, bundled, _resolve_bundled)) for branch in branches]
+            chains = [list(iter_all_of_chain(branch, bundled)) for branch in branches]
             # Alternatives of different array shapes describe different requests, so only one array may remain.
             others = [chain for chain in chains if NULL_ONLY not in map(declared_types, chain)]
             if len(others) == 1 and holds_only_arrays(others[0]):
                 return next((node["items"] for node in others[0] if isinstance(node.get("items"), dict)), None)
     return None
-
-
-def _resolve_bundled(schema: dict[str, Any], bundled: dict[str, Any]) -> tuple[dict[str, Any], object] | None:
-    reference = schema["$ref"]
-    return (bundled, bundled_target(reference, bundled)) if isinstance(reference, str) else None
 
 
 def unbind_single_values_from_array_fields(operations: OperationMap, deferred: dict[str, DeferredBindings]) -> None:
@@ -815,15 +773,13 @@ def _mark_value_types(schema: OpenApiSchema, label: str, node: OperationNode) ->
 def _parameter_value_types(parameter: OpenApiParameter) -> frozenset[str]:
     schema = _parameter_schema(parameter)
     bundled = schema.get(BUNDLE_STORAGE_KEY, {}) if isinstance(schema, dict) else {}
-    return field_value_types(schema, bundled, _resolve_bundled, holds_many=False)
+    return field_value_types(schema, bundled, holds_many=False)
 
 
 def _body_value_types(bodies: list[OpenApiBody], slot: InputSlot) -> frozenset[str]:
     """Types of one value the JSON bodies take where `slot` lands; any type when none declares that location."""
     found = [
-        field_value_types(
-            node, body.raw_schema.get(BUNDLE_STORAGE_KEY, {}), _resolve_bundled, holds_many=slot.takes_array
-        )
+        field_value_types(node, body.raw_schema.get(BUNDLE_STORAGE_KEY, {}), holds_many=slot.takes_array)
         for body in bodies
         if isinstance(body.raw_schema, dict)
         for node in _body_nodes(body.raw_schema, slot.body_path or (slot.parameter_name,))
@@ -869,7 +825,7 @@ def _body_nodes(body: JsonSchemaObject, steps: BodyPath) -> list[object]:
     nodes: list[object] = [body]
     for step in steps:
         if isinstance(step, int):
-            nodes = [items for node in nodes for _, items in iter_array_items(node, bundled, _resolve_bundled)]
+            nodes = [items for node in nodes for _, items in iter_array_items(node, bundled)]
         else:
             # Each alternative may declare the field differently, and a value fitting any of them is sent.
             nodes = [
@@ -947,7 +903,7 @@ def rebind_inherited_suffix_matches(operations: OperationMap, resources: Resourc
             named = resources.get(resource_name)
             if named is not None and named.source != DefinitionSource.PARAMETER_INFERENCE and resource_name in produced:
                 input_slot.resource = named
-                input_slot.resource_field = _match_field(parameter_name, resource_name, named)
+                input_slot.resource_field = _match_field(parameter_name, named)
                 input_slot.is_suffix_matched = False
                 continue
             parameter_normalized = naming.normalize_for_matching(parameter_name)
@@ -1137,7 +1093,7 @@ def _replacement_for_other_resource(
     resource = resources.setdefault(
         resource_name, ResourceDefinition.inferred_from_parameter(name=resource_name, parameter_name=parameter_name)
     )
-    return resource, _match_field(parameter_name, resource_name, resource), False
+    return resource, _match_field(parameter_name, resource), False
 
 
 def _returned_by_path(operations: OperationMap, *, single: bool = False) -> dict[str, set[str]]:
@@ -1156,35 +1112,27 @@ def _returned_by_path(operations: OperationMap, *, single: bool = False) -> dict
     return returned
 
 
-def _match_field(parameter_name: str, resource_name: str, resource: ResourceDefinition) -> str:
-    fields = resource.fields
-    matched = naming.find_matching_field(
-        parameter=parameter_name, resource=resource_name, fields=fields, types=resource.types
-    )
+def _match_field(parameter_name: str, resource: ResourceDefinition) -> str:
+    matched = resource.matching_field(parameter_name)
     if matched is not None:
         return matched
     # `<resource>Id` falls back to the resource's `id` field; a name is never an `id`.
-    if "id" in fields and naming.key_kind(parameter_name) != naming.KeyKind.NAME:
+    if "id" in resource.fields and naming.key_kind(parameter_name) != naming.KeyKind.NAME:
         return "id"
     # Without an `id` field, use the parameter name so peer captures reach this slot.
     return parameter_name
 
 
-def _prefer_string_identifier(
-    field: str,
-    resource: ResourceDefinition,
-    parameter_name: str,
-    parameter_schema: JsonSchema,
-    parameter_types: list[str],
-) -> str:
+def _prefer_string_identifier(field: str, resource: ResourceDefinition, parameter: OpenApiParameter) -> str:
+    schema = _parameter_schema(parameter)
     # A string parameter holds the resource's string identifier (`uuid`), not a numeric one (`id`), unless its
     # name matches the field exactly or its `pattern` / `format` rules a UUID out.
     if (
-        parameter_types != ["string"]
-        or naming.normalize_for_matching(parameter_name) == naming.normalize_for_matching(field)
-        or not isinstance(parameter_schema, dict)
-        or "pattern" in parameter_schema
-        or parameter_schema.get("format") not in (None, "uuid")
+        declared_parameter_types(parameter) != ["string"]
+        or naming.normalize_for_matching(parameter.name) == naming.normalize_for_matching(field)
+        or not isinstance(schema, dict)
+        or "pattern" in schema
+        or schema.get("format") not in (None, "uuid")
         or naming.normalize_for_matching(field) not in naming.ID_FIELD_NAMES
         or "string" in resource.types.get(field, {"string"})
     ):
@@ -1211,12 +1159,7 @@ def update_input_field_bindings(resource_names: set[str], operations: OperationM
             if input_slot.resource.name not in resource_names or isinstance(input_slot.parameter_name, int):
                 continue
 
-            new_field = naming.find_matching_field(
-                parameter=input_slot.parameter_name,
-                resource=input_slot.resource.name,
-                fields=input_slot.resource.fields,
-                types=input_slot.resource.types,
-            )
+            new_field = input_slot.resource.matching_field(input_slot.parameter_name)
             if new_field is not None:
                 input_slot.resource_field = new_field
 
@@ -1263,10 +1206,7 @@ def rebind_body_fields_to_unique_producers(
             produced_resources.add(id(output.resource))
             if output.resource.source < DefinitionSource.SCHEMA_WITH_PROPERTIES:
                 continue
-            declared = output.response_fields
-            if declared is None:
-                declared = frozenset(output.resource.fields)
-            for field in declared:
+            for field in output.declared_fields:
                 candidates.setdefault(field, []).append((operation, output))
 
     for label, bindings in deferred.items():
@@ -1307,13 +1247,10 @@ def rebind_body_fields_to_unique_producers(
         if len(matched_outputs) != 1:
             continue
         output, inferred_resource_names = next(iter(matched_outputs.values()))
-        declared = output.response_fields
-        if declared is None:
-            declared = frozenset(output.resource.fields)
         for field, field_schema in fields:
             if (
                 field not in slots
-                and field in declared
+                and field in output.declared_fields
                 and any(_has_resource_prefix(field, resource_name) for resource_name in inferred_resource_names)
                 and output.resource.types.get(field, set()) & set(get_type(field_schema))
             ):
@@ -1510,17 +1447,9 @@ def disambiguate_module_variants(operations: OperationMap, resources: ResourceMa
             if len(siblings) != 1:
                 continue
             new_resource = resources[siblings[0]]
-            new_field = (
-                naming.find_matching_field(
-                    parameter=input_slot.parameter_name if isinstance(input_slot.parameter_name, str) else "",
-                    resource=new_resource.name,
-                    fields=new_resource.fields,
-                    types=new_resource.types,
-                )
-                or input_slot.resource_field
-            )
+            parameter_name = input_slot.parameter_name if isinstance(input_slot.parameter_name, str) else ""
             input_slot.resource = new_resource
-            input_slot.resource_field = new_field
+            input_slot.resource_field = new_resource.matching_field(parameter_name) or input_slot.resource_field
 
 
 def disambiguate_path_suffix_matches(operations: OperationMap, resources: ResourceMap) -> None:

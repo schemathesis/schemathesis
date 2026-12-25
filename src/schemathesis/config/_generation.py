@@ -42,7 +42,6 @@ class GenerationConfig(DiffBase):
     unique_inputs: bool
     exclude_header_characters: str | None
     dictionaries: dict[str, DictionaryBinding]
-    _is_default: bool
 
     def __init__(
         self,
@@ -80,34 +79,6 @@ class GenerationConfig(DiffBase):
         self.unique_inputs = unique_inputs
         self.exclude_header_characters = exclude_header_characters
         self.dictionaries = dictionaries or {}
-
-        # Check if all parameters match their default values
-        object.__setattr__(
-            self,
-            "_is_default",
-            modes is None
-            and max_examples is None
-            and no_shrink is False
-            and deterministic is False
-            and allow_x00 is True
-            and allow_extra_parameters is True
-            and allow_whole_floats is True
-            and codec == "utf-8"
-            and maximize is None
-            and with_security_parameters is True
-            and graphql_allow_null is True
-            and database is None
-            and unique_inputs is False
-            and exclude_header_characters is None
-            and not (dictionaries or {}),
-        )
-
-    def __setattr__(self, name: str, value: Any) -> None:
-        """Track modifications to mark config as non-default."""
-        # Mark as modified if we're setting a field (not _is_default itself) after init
-        if name != "_is_default" and hasattr(self, "_is_default"):
-            object.__setattr__(self, "_is_default", False)
-        object.__setattr__(self, name, value)
 
     @classmethod
     def from_dict(

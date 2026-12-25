@@ -297,10 +297,6 @@ class EngineContext:
             return None
         return self.constants_extraction
 
-    def extract_constants(self) -> ConstantsPool:
-        """Force one-time constant extraction so later strategy builds hit a ready pool."""
-        return self.constants_extraction
-
     def stop(self) -> None:
         self.control.stop()
 

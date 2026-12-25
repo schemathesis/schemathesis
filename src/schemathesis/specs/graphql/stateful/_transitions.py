@@ -44,15 +44,3 @@ def build_transitions(
                 operations[summary.label].incoming.append(edge)
 
     return BundleTransitions(operations=operations, bundle_sources=bundle_sources)
-
-
-def count_inferred_transitions(summaries: list[_OperationSummary], handles: set[Handle], index: SchemaIndex) -> int:
-    """Count producer-to-consumer transitions inferable from the given summaries."""
-    producers = producers_by_handle(summaries, handles, index)
-    edges = 0
-    for summary in summaries:
-        for consumed_handle in set(summary.consumed.values()):
-            for producer_label in producers.get(consumed_handle, ()):
-                if producer_label != summary.label:
-                    edges += 1
-    return edges

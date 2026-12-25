@@ -10,18 +10,19 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     enum_from_values,
     match_message,
+    named_format,
     numeric_bound,
     observe_at,
     size_bound,
+    type_mismatch,
+    unknown_property,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    FormatPayload,
     Observation,
     ObservationKind,
     ParameterPath,
     PatternPayload,
-    TypeMismatchPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import as_index_or_key, iter_decoded_pointer_segments
@@ -47,7 +48,7 @@ _NUMBER = r"(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)"
 
 
 def _type_mismatch(match: re.Match[str]) -> ClassificationResult:
-    return ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=match.group("type"))
+    return type_mismatch(match.group("type"))
 
 
 def _enum(match: re.Match[str]) -> ClassificationResult | None:
@@ -64,7 +65,7 @@ def _pattern(match: re.Match[str]) -> ClassificationResult:
 
 
 def _format(match: re.Match[str]) -> ClassificationResult:
-    return ObservationKind.FORMAT, FormatPayload(name=match.group("format"))
+    return named_format(match.group("format"))
 
 
 _REASONS: tuple[tuple[re.Pattern[str], ReasonHandler], ...] = (
@@ -143,15 +144,7 @@ def _reason_observations(
         return (observe_at(operation.label, location, path, (ObservationKind.MUST_NOT_BE_BLANK, None), text),)
     unsupported = _UNSUPPORTED_PROPERTY.match(reason)
     if unsupported is not None:
-        # The object rejects unknown keys, so invented extras would be refused too.
-        forbids = observe_at(
-            operation.label, location, path, (ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES, None), text
-        )
-        # Dropping a declared property by name is only safe at the top level.
-        if path:
-            return (forbids,)
-        name = (unsupported.group("name"),)
-        return (observe_at(operation.label, location, name, (ObservationKind.UNEXPECTED_PROPERTY, None), text), forbids)
+        return tuple(unknown_property(operation, location, (*path, unsupported.group("name")), text))
     if not path:
         return ()
     result = _classify(reason)

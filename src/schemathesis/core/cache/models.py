@@ -26,17 +26,6 @@ class Request:
     # Media type the body was sent with; `None` when the file lacks it.
     media_type: str | None = None
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "method": self.method,
-            "path_parameters": self.path_parameters,
-            "query": self.query,
-            "headers": self.headers,
-            "cookies": self.cookies,
-            "body": self.body,
-            "media_type": self.media_type,
-        }
-
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Request:
         return cls(
@@ -60,16 +49,6 @@ class Entry:
     observation_keys: list[str] = field(default_factory=list)
     # Run id of the last replay, 0 for never; replay picks the lowest first, so entries rotate across runs.
     last_replayed_run: int = 0
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "id": self.id,
-            "kind": self.kind.value,
-            "operation": self.operation,
-            "observation_keys": list(self.observation_keys),
-            "last_replayed_run": self.last_replayed_run,
-            "request": self.request.to_dict(),
-        }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Entry:
@@ -96,17 +75,6 @@ class Manifest:
     next_run_id: int = 1
     # Operation label -> WFC auth entry name that got past authorization last run.
     auth_identities: dict[str, str] = field(default_factory=dict)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "format_version": self.format_version,
-            "schemathesis_version": self.schemathesis_version,
-            "schema_location": self.schema_location,
-            "base_url": self.base_url,
-            "created_at": self.created_at,
-            "next_run_id": self.next_run_id,
-            "auth_identities": self.auth_identities,
-        }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Manifest:

@@ -13,14 +13,12 @@ from schemathesis.core.text import to_pascal_case, to_snake_case
 from schemathesis.core.transforms import format_body_path
 from schemathesis.python._constants.pool import ConstantDraw, ConstantType, ConstantValue, Origin
 from schemathesis.specs.graphql._helpers import (
-    _root_type_for,
+    ReplaceScalar,
+    SelectedField,
     _unwrap,
-    iter_fields,
-    replace_field,
-    replace_node,
-    replace_selections,
+    replace_argument_scalars,
     resource_type,
-    unwrap_non_null,
+    without_list_items,
 )
 from schemathesis.specs.graphql.handles import HANDLE_SCALARS, Handle, SchemaIndex
 from schemathesis.specs.graphql.inference import (
@@ -32,8 +30,6 @@ from schemathesis.specs.graphql.inference import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
     from schemathesis.python._constants.pool import ConstantsPool
     from schemathesis.specs.graphql.extra_data_source import GraphQLResourcePool
 
@@ -138,114 +134,24 @@ def substitute_constants(
 
     Matching goes by scalar type, so it reaches free-form arguments the resource pool leaves alone.
     """
-    root = _root_type_for(client_schema, operation_node.operation)
-    assert root is not None, "query and mutation operations always have a root type"
     draws: list[ConstantDraw] = []
-    selection_set = _walk_constants(operation_node.selection_set, root, pool, random, probability, draws, (), skip)
-    if selection_set is not operation_node.selection_set:
-        operation_node = replace_node(operation_node, selection_set=selection_set)
-    return operation_node, draws
 
+    def replacer_for(field: SelectedField) -> ReplaceScalar:
+        def replace(scalar_name: str, _value: graphql.ValueNode, path: tuple[str, ...]) -> graphql.ValueNode | None:
+            body_path = (*field.path, *without_list_items(path))
+            # A dictionary binding already filled this argument; a collected constant must not undo it.
+            if body_path in skip:
+                return None
+            return _scalar_constant_node(scalar_name, body_path, pool, random, probability, draws)
 
-def _walk_constants(
-    selection_set: graphql.SelectionSetNode | None,
-    parent_type: graphql.GraphQLObjectType,
-    pool: ConstantsPool,
-    random: Random,
-    probability: float,
-    draws: list[ConstantDraw],
-    path: tuple[str, ...],
-    skip: frozenset[tuple[str, ...]],
-) -> graphql.SelectionSetNode:
-    assert selection_set is not None, "the operation root and object-typed fields always have a selection set"
-    selections = list(selection_set.selections)
-    # Arguments inside inline fragments (interface/union selections) are not substituted.
-    for index, selection, field_def in iter_fields(selection_set, parent_type):
-        field_path = (*path, selection.name.value)
-        arguments = list(selection.arguments or ())
-        for position, argument in enumerate(selection.arguments or ()):
-            argument_definition = field_def.args.get(argument.name.value)
-            assert argument_definition is not None, "a generated argument exists on its field"
-            new_value = _substitute_constant_value(
-                argument.value,
-                argument_definition.type,
-                (*field_path, argument.name.value),
-                argument.name.value,
-                pool,
-                random,
-                probability,
-                draws,
-                skip,
-            )
-            if new_value is not None:
-                arguments[position] = replace_node(argument, value=new_value)
-        nested = selection.selection_set
-        unwrapped_return = _unwrap(field_def.type)
-        if isinstance(unwrapped_return, graphql.GraphQLObjectType):
-            nested = _walk_constants(
-                selection.selection_set, unwrapped_return, pool, random, probability, draws, field_path, skip
-            )
-        selections[index] = replace_field(selection, arguments, nested)
-    return replace_selections(selection_set, selections)
+        return replace
 
-
-def _substitute_constant_value(
-    value: graphql.ValueNode,
-    value_type: graphql.GraphQLType,
-    path: tuple[str, ...],
-    parameter_name: str,
-    pool: ConstantsPool,
-    random: Random,
-    probability: float,
-    draws: list[ConstantDraw],
-    skip: frozenset[tuple[str, ...]],
-) -> graphql.ValueNode | None:
-    inner = unwrap_non_null(value_type)
-    if isinstance(inner, graphql.GraphQLList) and isinstance(value, graphql.ListValueNode):
-        # List elements reuse the argument's path; `body_path` does not distinguish individual elements.
-        new_values = list(value.values)
-        replaced_any = False
-        for list_index, element in enumerate(new_values):
-            replaced = _substitute_constant_value(
-                element, inner.of_type, path, parameter_name, pool, random, probability, draws, skip
-            )
-            if replaced is not None:
-                new_values[list_index] = replaced
-                replaced_any = True
-        return graphql.ListValueNode(values=tuple(new_values)) if replaced_any else None
-    if isinstance(inner, graphql.GraphQLScalarType):
-        # A dictionary binding already filled this argument; a collected constant must not undo it.
-        if path in skip:
-            return None
-        return _scalar_constant_node(inner.name, path, parameter_name, pool, random, probability, draws)
-    if isinstance(inner, graphql.GraphQLInputObjectType) and isinstance(value, graphql.ObjectValueNode):
-        new_fields = list(value.fields)
-        replaced_any = False
-        for field_index, field_node in enumerate(new_fields):
-            field_def = inner.fields.get(field_node.name.value)
-            assert field_def is not None, "a generated input-object field exists on its input type"
-            replaced = _substitute_constant_value(
-                field_node.value,
-                field_def.type,
-                (*path, field_node.name.value),
-                field_node.name.value,
-                pool,
-                random,
-                probability,
-                draws,
-                skip,
-            )
-            if replaced is not None:
-                new_fields[field_index] = graphql.ObjectFieldNode(name=field_node.name, value=replaced)
-                replaced_any = True
-        return graphql.ObjectValueNode(fields=tuple(new_fields)) if replaced_any else None
-    return None
+    return replace_argument_scalars(operation_node, client_schema, replacer_for), draws
 
 
 def _scalar_constant_node(
     scalar_name: str,
     path: tuple[str, ...],
-    parameter_name: str,
     pool: ConstantsPool,
     random: Random,
     probability: float,
@@ -273,7 +179,7 @@ def _scalar_constant_node(
     draws.append(
         ConstantDraw(
             location="body",
-            parameter_name=parameter_name,
+            parameter_name=path[-1],
             value=chosen,
             origin=origin,
             body_path=format_body_path(path),
@@ -298,102 +204,35 @@ def _substitute(
     random: Random,
     index: SchemaIndex | None,
 ) -> graphql.OperationDefinitionNode:
-    root = _root_type_for(client_schema, operation_node.operation)
-    if root is None:
-        return operation_node
-    is_mutation = operation_node.operation == graphql.OperationType.MUTATION
-    selection_set = _walk(operation_node.selection_set, root, provider, random, index, is_mutation=is_mutation)
-    if selection_set is operation_node.selection_set:
-        return operation_node
-    return replace_node(operation_node, selection_set=selection_set)
+    def replacer_for(field: SelectedField) -> ReplaceScalar:
+        owner = _owner_of(operation_node, field, index)
+
+        def replace(scalar_name: str, _value: graphql.ValueNode, path: tuple[str, ...]) -> graphql.ValueNode | None:
+            handle = _handle_at(scalar_name, path, owner, index)
+            candidate = None if handle is None else provider(handle, random)
+            return None if candidate is None else graphql.StringValueNode(value=candidate)
+
+        return replace
+
+    return replace_argument_scalars(operation_node, client_schema, replacer_for)
 
 
-def _walk(
-    selection_set: graphql.SelectionSetNode | None,
-    parent_type: graphql.GraphQLObjectType,
-    provider: ValueProvider,
-    random: Random,
-    index: SchemaIndex | None,
-    *,
-    is_mutation: bool = False,
-) -> graphql.SelectionSetNode | None:
-    if selection_set is None:
-        return None
-    selections = list(selection_set.selections)
-    for selection_index, selection, field_def in iter_fields(selection_set, parent_type):
-        unwrapped_return = _unwrap(field_def.type)
-        enclosing_field_type = argument_owner(selection.name.value, field_def, is_mutation=is_mutation, index=index)
-        arguments = list(selection.arguments or ())
-        for position, argument in enumerate(selection.arguments or ()):
-            argument_definition = field_def.args.get(argument.name.value)
-            if argument_definition is None:
-                continue
-            new_value = _substitute_value(
-                argument.value,
-                argument_definition.type,
-                argument.name.value,
-                enclosing_field_type,
-                provider,
-                random,
-                index,
-            )
-            if new_value is not None:
-                arguments[position] = replace_node(argument, value=new_value)
-        nested = selection.selection_set
-        if isinstance(unwrapped_return, graphql.GraphQLObjectType):
-            nested = _walk(selection.selection_set, unwrapped_return, provider, random, index)
-        selections[selection_index] = replace_field(selection, arguments, nested)
-    return replace_selections(selection_set, selections)
+def _owner_of(
+    operation_node: graphql.OperationDefinitionNode, field: SelectedField, index: SchemaIndex | None
+) -> str | None:
+    is_mutation = operation_node.operation == graphql.OperationType.MUTATION and len(field.path) == 1
+    return argument_owner(field.name, field.definition, is_mutation=is_mutation, index=index)
 
 
-def _substitute_value(
-    value: graphql.ValueNode,
-    value_type: graphql.GraphQLType,
-    name: str,
-    enclosing_field_type: str | None,
-    provider: ValueProvider,
-    random: Random,
-    index: SchemaIndex | None,
-) -> graphql.ValueNode | None:
-    """Return a substituted value if the provider returns a candidate; otherwise None."""
-    inner = unwrap_non_null(value_type)
-    if isinstance(inner, graphql.GraphQLList) and isinstance(value, graphql.ListValueNode):
-        new_values = list(value.values)
-        replaced_any = False
-        for list_index, element in enumerate(new_values):
-            replaced = _substitute_value(element, inner.of_type, name, enclosing_field_type, provider, random, index)
-            if replaced is not None:
-                new_values[list_index] = replaced
-                replaced_any = True
-        return graphql.ListValueNode(values=tuple(new_values)) if replaced_any else None
-    if isinstance(inner, graphql.GraphQLScalarType):
-        handle = candidate_handle(
-            scalar_name=inner.name,
-            argument_name=name,
-            enclosing_field_type=enclosing_field_type,
-            index=index,
-        )
-        if handle is None:
-            return None
-        candidate = provider(handle, random)
-        if candidate is None:
-            return None
-        return graphql.StringValueNode(value=candidate)
-    if isinstance(inner, graphql.GraphQLInputObjectType) and isinstance(value, graphql.ObjectValueNode):
-        new_fields = list(value.fields)
-        replaced_any = False
-        for field_index, field_node in enumerate(new_fields):
-            field_def = inner.fields.get(field_node.name.value)
-            if field_def is None:
-                continue
-            replaced = _substitute_value(
-                field_node.value, field_def.type, field_node.name.value, None, provider, random, index
-            )
-            if replaced is not None:
-                new_fields[field_index] = graphql.ObjectFieldNode(name=field_node.name, value=replaced)
-                replaced_any = True
-        return graphql.ObjectValueNode(fields=tuple(new_fields)) if replaced_any else None
-    return None
+def _handle_at(scalar_name: str, path: tuple[str, ...], owner: str | None, index: SchemaIndex | None) -> Handle | None:
+    names = without_list_items(path)
+    # Only a field's own arguments refer to the type it returns, not the fields of an input object.
+    return candidate_handle(
+        scalar_name=scalar_name,
+        argument_name=names[-1],
+        enclosing_field_type=owner if len(names) == 1 else None,
+        index=index,
+    )
 
 
 def _strip_id_suffix(name: str) -> str | None:
@@ -463,6 +302,18 @@ def _resource_named_by(owner: str | None, index: SchemaIndex | None) -> str | No
     if owner is None or index is None:
         return owner
     return index.envelope_resource(owner) or owner
+
+
+def argument_handles(field: graphql.GraphQLField, owner: str | None, index: SchemaIndex) -> dict[str, Handle]:
+    """Arguments of `field` that take an identifier, with the producer handle each is filled from."""
+    handles = {}
+    for name, argument in field.args.items():
+        handle = candidate_handle(
+            scalar_name=_unwrap(argument.type).name, argument_name=name, enclosing_field_type=owner, index=index
+        )
+        if handle is not None:
+            handles[name] = handle
+    return handles
 
 
 def candidate_handle(
@@ -539,64 +390,24 @@ def _field_rank(field: str, cue: str) -> int | None:
     return None
 
 
-def iter_operation_pool_values(
+def operation_pool_values(
     operation_node: graphql.OperationDefinitionNode,
     client_schema: graphql.GraphQLSchema,
     index: SchemaIndex,
-) -> Iterator[tuple[Handle, str]]:
-    """Yield `(handle, value)` tuples for id-typed scalar literals in an operation's arguments."""
-    root = _root_type_for(client_schema, operation_node.operation)
-    if root is None:
-        return
-    is_mutation = operation_node.operation == graphql.OperationType.MUTATION
-    yield from _iter_walk(operation_node.selection_set, root, index, is_mutation=is_mutation)
+) -> list[tuple[Handle, str]]:
+    """`(handle, value)` tuples for id-typed scalar literals in an operation's arguments."""
+    values: list[tuple[Handle, str]] = []
 
+    def replacer_for(field: SelectedField) -> ReplaceScalar:
+        owner = _owner_of(operation_node, field, index)
 
-def _iter_walk(
-    selection_set: graphql.SelectionSetNode | None,
-    parent_type: graphql.GraphQLObjectType,
-    index: SchemaIndex,
-    *,
-    is_mutation: bool = False,
-) -> Iterator[tuple[Handle, str]]:
-    if selection_set is None:
-        return
-    for _, selection, field_def in iter_fields(selection_set, parent_type):
-        unwrapped_return = _unwrap(field_def.type)
-        enclosing_field_type = argument_owner(selection.name.value, field_def, is_mutation=is_mutation, index=index)
-        for argument in selection.arguments or ():
-            argument_definition = field_def.args.get(argument.name.value)
-            if argument_definition is None:
-                continue
-            yield from _iter_value(argument.value, argument_definition.type, argument.name.value, enclosing_field_type)
-        if isinstance(unwrapped_return, graphql.GraphQLObjectType):
-            yield from _iter_walk(selection.selection_set, unwrapped_return, index)
+        def collect(scalar_name: str, value: graphql.ValueNode, path: tuple[str, ...]) -> None:
+            if isinstance(value, graphql.StringValueNode):
+                handle = _handle_at(scalar_name, path, owner, None)
+                if handle is not None:
+                    values.append((handle, value.value))
 
+        return collect
 
-def _iter_value(
-    value: graphql.ValueNode,
-    value_type: graphql.GraphQLType,
-    name: str,
-    enclosing_field_type: str | None,
-) -> Iterator[tuple[Handle, str]]:
-    inner = unwrap_non_null(value_type)
-    if isinstance(inner, graphql.GraphQLList) and isinstance(value, graphql.ListValueNode):
-        for element in value.values:
-            yield from _iter_value(element, inner.of_type, name, enclosing_field_type)
-        return
-    if isinstance(inner, graphql.GraphQLScalarType) and isinstance(value, graphql.StringValueNode):
-        handle = candidate_handle(
-            scalar_name=inner.name,
-            argument_name=name,
-            enclosing_field_type=enclosing_field_type,
-            index=None,
-        )
-        if handle is not None:
-            yield handle, value.value
-        return
-    if isinstance(inner, graphql.GraphQLInputObjectType) and isinstance(value, graphql.ObjectValueNode):
-        for field_node in value.fields:
-            field_def = inner.fields.get(field_node.name.value)
-            if field_def is None:
-                continue
-            yield from _iter_value(field_node.value, field_def.type, field_node.name.value, None)
+    replace_argument_scalars(operation_node, client_schema, replacer_for)
+    return values

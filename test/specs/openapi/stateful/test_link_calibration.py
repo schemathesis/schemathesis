@@ -309,7 +309,7 @@ def test_record_link_outcome_ignores_unattributed_observations(
 def test_calibration_attribution_e2e(
     calibration_engine_factory, scenario_modifier: Modifier, expected_score_drops: bool
 ):
-    observer = calibration_engine_factory(scenario_modifier, SingleLink(), max_examples=50)
+    observer = calibration_engine_factory(SingleLink(), scenario_modifier, max_examples=50)
     observer.begin_iteration()
     name = type(scenario_modifier).__name__
     if expected_score_drops:

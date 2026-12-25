@@ -6,6 +6,7 @@ from collections.abc import Callable
 import hypothesis
 import hypothesis.errors
 import jsonschema_rs
+import pytest
 from flask import jsonify, request
 from hypothesis import strategies as st
 
@@ -360,48 +361,22 @@ def test_unique_inputs_dedupes_repeated_explicit_examples(ctx, app_runner):
     assert with_dedupe.count("kind=alpha") == 1, with_dedupe
 
 
-def test_coverage_phase_translates_unsatisfiable(ctx):
-    stream = _hooked_coverage_stream(ctx, raise_unsatisfiable)
+@pytest.mark.parametrize(
+    ("raise_error", "expected"),
+    [
+        (raise_unsatisfiable, hypothesis.errors.Unsatisfiable),
+        (raise_invalid_argument, hypothesis.errors.InvalidArgument),
+        (raise_regex_validation_error, InvalidRegexPattern),
+        (raise_non_regex_validation_error, jsonschema_rs.ValidationError),
+        (raise_yaml_pattern_as_float_typeerror, InvalidRegexType),
+    ],
+    ids=["unsatisfiable", "invalid-argument", "invalid-regex", "invalid-example", "yaml-pattern-as-float"],
+)
+def test_coverage_phase_translates_generation_error(ctx, raise_error, expected):
+    stream = _hooked_coverage_stream(ctx, raise_error)
 
     errors = stream.find_all(events.NonFatalError, phase=PhaseName.COVERAGE)
-    assert any(isinstance(event.value, hypothesis.errors.Unsatisfiable) for event in errors), [
-        type(e.value).__name__ for e in errors
-    ]
-
-
-def test_coverage_phase_translates_invalid_argument(ctx):
-    stream = _hooked_coverage_stream(ctx, raise_invalid_argument)
-
-    errors = stream.find_all(events.NonFatalError, phase=PhaseName.COVERAGE)
-    assert any(isinstance(event.value, hypothesis.errors.InvalidArgument) for event in errors), [
-        type(e.value).__name__ for e in errors
-    ]
-
-
-def test_coverage_phase_translates_regex_validation_error(ctx):
-    stream = _hooked_coverage_stream(ctx, raise_regex_validation_error)
-
-    errors = stream.find_all(events.NonFatalError, phase=PhaseName.COVERAGE)
-    assert any(isinstance(event.value, InvalidRegexPattern) for event in errors), [
-        type(e.value).__name__ for e in errors
-    ]
-
-
-def test_coverage_phase_translates_non_regex_validation_error(ctx):
-    stream = _hooked_coverage_stream(ctx, raise_non_regex_validation_error)
-
-    errors = stream.find_all(events.NonFatalError, phase=PhaseName.COVERAGE)
-    assert any(
-        isinstance(event.value, jsonschema_rs.ValidationError) and not isinstance(event.value, InvalidRegexPattern)
-        for event in errors
-    ), [type(e.value).__name__ for e in errors]
-
-
-def test_coverage_phase_translates_yaml_pattern_as_float(ctx):
-    stream = _hooked_coverage_stream(ctx, raise_yaml_pattern_as_float_typeerror)
-
-    errors = stream.find_all(events.NonFatalError, phase=PhaseName.COVERAGE)
-    assert any(isinstance(event.value, InvalidRegexType) for event in errors), [type(e.value).__name__ for e in errors]
+    assert any(isinstance(event.value, expected) for event in errors), [type(e.value).__name__ for e in errors]
 
 
 def test_coverage_phase_reports_non_json_example_and_tests_other_operations(ctx, app_runner):

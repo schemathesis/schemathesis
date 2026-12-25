@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from schemathesis.core.error_feedback.store import (
@@ -15,7 +16,9 @@ from schemathesis.core.error_feedback.store import (
     ParameterPath,
     PatternPayload,
     SizeBoundPayload,
+    TypeMismatchPayload,
 )
+from schemathesis.core.jsonschema.numeric import is_numeric_bound
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import as_index_or_key
 
@@ -85,6 +88,19 @@ def observe(
 
 
 _FIELD_PATH_SEGMENT = re.compile(r"([^.\[\]]+)|\[(\d+)\]")
+
+
+def unknown_property(
+    operation: APIOperation, location: ParameterLocation, path: ParameterPath, raw_message: str
+) -> Iterator[Observation]:
+    """Observations about the key at `path`, which the server does not know."""
+    # Dropping a declared property by name is only safe at the top level.
+    if len(path) == 1:
+        yield observe_at(operation.label, location, path, (ObservationKind.UNEXPECTED_PROPERTY, None), raw_message)
+    # The object rejects unknown keys, so invented extras would be refused too.
+    yield observe_at(
+        operation.label, location, path[:-1], (ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES, None), raw_message
+    )
 
 
 def split_field_path(raw: str) -> ParameterPath:
@@ -194,6 +210,10 @@ def named_format(name: str) -> ClassificationResult:
     return ObservationKind.FORMAT, FormatPayload(name=name)
 
 
+def type_mismatch(type_name: str) -> ClassificationResult:
+    return ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=type_name)
+
+
 def required_handler(_data: dict) -> tuple[ClassificationResult, ...]:
     return ((ObservationKind.MUST_NOT_BE_BLANK, None),)
 
@@ -203,6 +223,40 @@ def format_handler(format_name: str) -> DictHandler:
         return (named_format(format_name),)
 
     return handler
+
+
+def size_from(key: str, direction: BoundDirection) -> DictHandler:
+    """Handler for one side of a size bound under `key`."""
+
+    def handler(data: dict) -> tuple[ClassificationResult, ...]:
+        limit = data.get(key)
+        if not isinstance(limit, int) or isinstance(limit, bool):
+            return ()
+        return (size_limit(limit, direction),)
+
+    return handler
+
+
+def bound_from(key: str, direction: BoundDirection, *, exclusive: bool) -> DictHandler:
+    """Handler for a numeric bound under `key`."""
+
+    def handler(data: dict) -> tuple[ClassificationResult, ...]:
+        bound = data.get(key)
+        # A custom deserializer may read numbers as `Decimal`; JSON Schema bounds take a float.
+        if isinstance(bound, Decimal):
+            bound = float(bound)
+        if not is_numeric_bound(bound):
+            return ()
+        return (number_limit(bound, direction, exclusive=exclusive),)
+
+    return handler
+
+
+def pattern_handler(data: dict) -> tuple[ClassificationResult, ...]:
+    pattern = data.get("pattern")
+    if not isinstance(pattern, str):
+        return ()
+    return ((ObservationKind.PATTERN, PatternPayload(regex=pattern)),)
 
 
 def enum_from_values(values: object) -> tuple[ClassificationResult, ...]:

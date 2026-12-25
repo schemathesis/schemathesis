@@ -169,7 +169,7 @@ def _add_book_mutation(books: dict[str, Book]) -> type:
     return Mutation
 
 
-def _make_use_after_create() -> strawberry.Schema:
+def use_after_create() -> GraphQLApp:
     books: dict[str, Book] = {}
 
     @strawberry.type
@@ -188,10 +188,10 @@ def _make_use_after_create() -> strawberry.Schema:
                 raise RuntimeError("planted: update-on-existing")
             return books.get(id)
 
-    return strawberry.Schema(Query, Mutation, config=_book_id_config())
+    return from_schema(strawberry.Schema(Query, Mutation, config=_book_id_config()))
 
 
-def _make_unknown_id_failure(*, fixed: bool) -> strawberry.Schema:
+def unknown_id_failure(*, fixed: bool = False) -> GraphQLApp:
     @strawberry.type
     class Note:
         id: strawberry.ID
@@ -215,10 +215,10 @@ def _make_unknown_id_failure(*, fixed: bool) -> strawberry.Schema:
             notes[note.id] = note
             return note
 
-    return strawberry.Schema(Query, Mutation)
+    return from_schema(strawberry.Schema(Query, Mutation))
 
 
-def _make_tombstone() -> strawberry.Schema:
+def tombstone_pool() -> GraphQLApp:
     books: dict[str, Book] = {}
     deleted: set[str] = set()
 
@@ -238,10 +238,10 @@ def _make_tombstone() -> strawberry.Schema:
                 raise RuntimeError("planted: update-on-existing")
             return None
 
-    return strawberry.Schema(_book_query(books), Mutation, config=_book_id_config())
+    return from_schema(strawberry.Schema(_book_query(books), Mutation, config=_book_id_config()))
 
 
-def _make_use_after_delete() -> strawberry.Schema:
+def use_after_delete() -> GraphQLApp:
     books: dict[str, Book] = {}
     deleted: set[str] = set()
 
@@ -262,10 +262,10 @@ def _make_use_after_delete() -> strawberry.Schema:
                 deleted.add(id)
             return True
 
-    return strawberry.Schema(Query, Mutation, config=_book_id_config())
+    return from_schema(strawberry.Schema(Query, Mutation, config=_book_id_config()))
 
 
-def _make_slow_mutation() -> strawberry.Schema:
+def slow_mutation() -> GraphQLApp:
     books: dict[str, Book] = {}
 
     @strawberry.type
@@ -276,10 +276,10 @@ def _make_slow_mutation() -> strawberry.Schema:
             books.pop(id, None)
             return True
 
-    return strawberry.Schema(_book_query(books), Mutation, config=_book_id_config())
+    return from_schema(strawberry.Schema(_book_query(books), Mutation, config=_book_id_config()))
 
 
-def _make_double_delete() -> strawberry.Schema:
+def double_delete() -> GraphQLApp:
     books: dict[str, Book] = {}
     deleted: set[str] = set()
 
@@ -294,10 +294,10 @@ def _make_double_delete() -> strawberry.Schema:
                 deleted.add(id)
             return True
 
-    return strawberry.Schema(_book_query(books), Mutation, config=_book_id_config())
+    return from_schema(strawberry.Schema(_book_query(books), Mutation, config=_book_id_config()))
 
 
-def _make_generic_id(*, fixed: bool) -> strawberry.Schema:
+def generic_id_pool(*, fixed: bool = False) -> GraphQLApp:
     @strawberry.type
     class User:
         id: strawberry.ID
@@ -346,10 +346,10 @@ def _make_generic_id(*, fixed: bool) -> strawberry.Schema:
             authors[new_id] = author
             return author
 
-    return strawberry.Schema(Query, Mutation)
+    return from_schema(strawberry.Schema(Query, Mutation))
 
 
-def _make_input_object() -> strawberry.Schema:
+def input_object_pool() -> GraphQLApp:
     @strawberry.type
     class Author:
         id: strawberry.ID
@@ -383,10 +383,10 @@ def _make_input_object() -> strawberry.Schema:
                 raise RuntimeError("planted: input-object-update")
             return authors.get(input.authorId)
 
-    return strawberry.Schema(Query, Mutation)
+    return from_schema(strawberry.Schema(Query, Mutation))
 
 
-def _make_list_argument() -> strawberry.Schema:
+def list_argument_pool() -> GraphQLApp:
     @strawberry.type(name="Book")
     class ListBook:
         id: strawberry.ID
@@ -411,10 +411,10 @@ def _make_list_argument() -> strawberry.Schema:
             books[new_id] = book
             return book
 
-    return strawberry.Schema(Query, Mutation)
+    return from_schema(strawberry.Schema(Query, Mutation))
 
 
-def _make_non_id_pool() -> strawberry.Schema:
+def non_id_pool() -> GraphQLApp:
     @strawberry.type
     class Project:
         id: strawberry.ID
@@ -439,10 +439,10 @@ def _make_non_id_pool() -> strawberry.Schema:
                 raise RuntimeError("planted: move-issue-to-real-project")
             return False
 
-    return strawberry.Schema(Query, Mutation)
+    return from_schema(strawberry.Schema(Query, Mutation))
 
 
-def _make_federated_subgraph() -> strawberry.Schema:
+def federated_subgraph() -> GraphQLApp:
     @strawberry.federation.type(keys=["id"])
     class FederatedBook:
         id: strawberry.ID
@@ -458,7 +458,7 @@ def _make_federated_subgraph() -> strawberry.Schema:
         def getBooks(self) -> list[FederatedBook]:
             return [FederatedBook(id=strawberry.ID("1"), title="Kafka on the Shore")]
 
-    return strawberry.federation.Schema(Query)
+    return from_schema(strawberry.federation.Schema(Query))
 
 
 def _make_coverage_inputs() -> strawberry.Schema:
@@ -499,7 +499,7 @@ def _make_coverage_inputs() -> strawberry.Schema:
 
 
 def coverage_inputs() -> GraphQLApp:
-    return _wrap(_make_coverage_inputs(), "/graphql", "flask")
+    return from_schema(_make_coverage_inputs())
 
 
 def lenient() -> GraphQLApp:
@@ -525,10 +525,6 @@ def books(*, endpoint: str = "/graphql", framework: Literal["flask", "fastapi"] 
     return _wrap(_make_default(), endpoint, framework)
 
 
-def federated_subgraph() -> GraphQLApp:
-    return _wrap(_make_federated_subgraph(), "/graphql", "flask")
-
-
 def from_schema(schema: strawberry.Schema, *, framework: Literal["flask", "fastapi"] = "flask") -> GraphQLApp:
     return _wrap(schema, "/graphql", framework)
 
@@ -544,47 +540,7 @@ def canned_response(payload: object, *, status_code: int = 200) -> GraphQLApp:
     return GraphQLApp(server=app, kind="flask", endpoint="/graphql")
 
 
-def use_after_create() -> GraphQLApp:
-    return _wrap(_make_use_after_create(), "/graphql", "flask")
-
-
-def unknown_id_failure(*, fixed: bool = False) -> GraphQLApp:
-    return _wrap(_make_unknown_id_failure(fixed=fixed), "/graphql", "flask")
-
-
-def tombstone_pool() -> GraphQLApp:
-    return _wrap(_make_tombstone(), "/graphql", "flask")
-
-
-def use_after_delete() -> GraphQLApp:
-    return _wrap(_make_use_after_delete(), "/graphql", "flask")
-
-
-def slow_mutation() -> GraphQLApp:
-    return _wrap(_make_slow_mutation(), "/graphql", "flask")
-
-
-def double_delete() -> GraphQLApp:
-    return _wrap(_make_double_delete(), "/graphql", "flask")
-
-
-def generic_id_pool(*, fixed: bool = False) -> GraphQLApp:
-    return _wrap(_make_generic_id(fixed=fixed), "/graphql", "flask")
-
-
-def input_object_pool() -> GraphQLApp:
-    return _wrap(_make_input_object(), "/graphql", "flask")
-
-
-def list_argument_pool() -> GraphQLApp:
-    return _wrap(_make_list_argument(), "/graphql", "flask")
-
-
-def non_id_pool() -> GraphQLApp:
-    return _wrap(_make_non_id_pool(), "/graphql", "flask")
-
-
-def _make_bare_slug() -> strawberry.Schema:
+def bare_slug() -> GraphQLApp:
     @strawberry.type
     class Project:
         id: strawberry.ID
@@ -604,14 +560,10 @@ def _make_bare_slug() -> strawberry.Schema:
                 raise RuntimeError("planted: project-by-real-slug")
             return None
 
-    return strawberry.Schema(Query)
+    return from_schema(strawberry.Schema(Query))
 
 
-def bare_slug() -> GraphQLApp:
-    return _wrap(_make_bare_slug(), "/graphql", "flask")
-
-
-def _make_relay_connection() -> strawberry.Schema:
+def relay_connection() -> GraphQLApp:
     @strawberry.type
     class Product:
         id: strawberry.ID
@@ -641,11 +593,7 @@ def _make_relay_connection() -> strawberry.Schema:
                 raise RuntimeError("planted: archive-product-by-real-slug")
             return False
 
-    return strawberry.Schema(Query, Mutation)
-
-
-def relay_connection() -> GraphQLApp:
-    return _wrap(_make_relay_connection(), "/graphql", "flask")
+    return from_schema(strawberry.Schema(Query, Mutation))
 
 
 _CHILDREN_BY_PARENT = {"1": ["c11", "c12"], "2": ["c21", "c22"], "3": []}

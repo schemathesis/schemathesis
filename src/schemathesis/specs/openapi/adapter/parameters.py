@@ -24,7 +24,7 @@ from schemathesis.core.jsonschema import (
     Bundler,
     bundled_name,
     example_is_valid,
-    iter_branches,
+    iter_composed,
     make_validator,
     maybe_resolve_bundled,
     property_schemas,
@@ -36,7 +36,14 @@ from schemathesis.core.jsonschema import (
 )
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY, BundleCache
 from schemathesis.core.jsonschema.resolver import Resolver
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, as_object_schema, get_type
+from schemathesis.core.jsonschema.types import (
+    JsonSchema,
+    JsonSchemaObject,
+    JsonValue,
+    as_object_schema,
+    get_type,
+    iter_objects,
+)
 from schemathesis.core.media_types import is_form, is_json_sequence, is_positional_multipart, is_sse
 from schemathesis.core.parameters import HEADER_LOCATIONS, ParameterLocation, SkippedParameter
 from schemathesis.core.transforms import deepclone, format_body_path, jsonify_python_specific_types
@@ -205,13 +212,6 @@ def build_semantic_overlay(
             if container_validator is not None and not example_is_valid(body, container_validator):
                 _set_at_path(body, descriptor.path, original)
                 continue
-            semantic_index.record_draw(
-                type_token=descriptor.type,
-                format_token=descriptor.format,
-                pattern_hash=descriptor.pattern_hash,
-                normalized_name=descriptor.normalized_name,
-                value=value,
-            )
             if new_draws is None:
                 new_draws = []
             new_draws.append(
@@ -492,9 +492,9 @@ def _constant_types_for(schema: JsonSchemaObject, validator_cls: type) -> tuple[
     if fmt == "binary" and schema.keys() & {"enum", "const", "pattern"}:
         return ()
     validated_formats = VALIDATED_FORMATS_BY_DRAFT.get(validator_cls, frozenset())
-    for candidate_format in _branch_formats(schema):
+    for node in iter_composed(schema, schema.get(BUNDLE_STORAGE_KEY)):
         # An unenforced `format` lets through constants the SUT rejects (`phone`); `binary` gets a length check
-        if candidate_format != "binary" and candidate_format not in validated_formats:
+        if "format" in node and node["format"] != "binary" and node["format"] not in validated_formats:
             return ()
     result: list[ConstantType] = []
 
@@ -511,24 +511,6 @@ def _constant_types_for(schema: JsonSchemaObject, validator_cls: type) -> tuple[
             add("float")
             add("integer")
     return tuple(result)
-
-
-def _branch_formats(schema: JsonSchemaObject) -> Iterator[object]:
-    """`format` values of the schema and of the `allOf`, `anyOf` and `oneOf` branches nested in it."""
-    bundled = schema.get(BUNDLE_STORAGE_KEY)
-    visited: list[JsonSchemaObject] = []
-    pending = [schema]
-    while pending:
-        current = resolve_bundled_ref(pending.pop(), bundled)
-        # A branch reached again, e.g. through a reference cycle, adds nothing new.
-        if any(current is seen for seen in visited):
-            continue
-        visited.append(current)
-        if "format" in current:
-            yield current["format"]
-        pending.extend(
-            branch for branch in iter_branches(current, ("allOf", "anyOf", "oneOf")) if isinstance(branch, dict)
-        )
 
 
 @dataclass(slots=True, frozen=True)
@@ -567,6 +549,18 @@ def _semantic_index(extra_data_source: ExtraDataSource | None) -> SemanticValueI
         return None
     # OpenAPI operations only receive OpenAPI data sources, and `isinstance` against a protocol subclass is slow.
     return cast("OpenApiExtraDataSource", extra_data_source).semantic_index
+
+
+@dataclass(slots=True)
+class StrategyRequest:
+    """What a strategy for one request location is built from."""
+
+    operation: OpenApiOperation
+    generation_config: GenerationConfig
+    generation_mode: GenerationMode
+    feedback: FeedbackSources
+    mix_examples: bool
+    paired: PairedEntries | None
 
 
 def _strategy_cache_key(
@@ -1041,17 +1035,11 @@ def _listed_strings(parameter: OpenApiParameter) -> frozenset[str]:
     """Strings the parameter lists verbatim: its examples and every literal value keyword in its schema."""
     values = list(parameter.examples)
     # Walk the whole schema: listed values also sit under `anyOf`, `allOf` and bundled references
-    nodes: list[object] = [parameter.optimized_schema]
-    while nodes:
-        node = nodes.pop()
-        if isinstance(node, dict):
-            for keyword in ("enum", "examples"):
-                if isinstance(node.get(keyword), list):
-                    values.extend(node[keyword])
-            values.extend(node[keyword] for keyword in ("const", "default", "example") if keyword in node)
-            nodes.extend(node.values())
-        elif isinstance(node, list):
-            nodes.extend(node)
+    for node in iter_objects(parameter.optimized_schema):
+        for keyword in ("enum", "examples"):
+            if isinstance(node.get(keyword), list):
+                values.extend(node[keyword])
+        values.extend(node[keyword] for keyword in ("const", "default", "example") if keyword in node)
     return frozenset(value for value in values if isinstance(value, str))
 
 
@@ -1636,67 +1624,16 @@ def _without_null(schema: JsonSchema) -> JsonSchema:
 class OpenApiBody(OpenApiComponent):
     media_type: str
     resource_name: str | None
-    name_to_uri: dict[str, str]
 
     __slots__ = (
-        "definition",
-        "is_required",
         "media_type",
         "resource_name",
-        "name_to_uri",
-        "adapter",
         "schema_cache",
-        "_optimized_schema",
-        "_unoptimized_schema",
-        "_raw_schema",
-        "_permissive_schema",
-        "_validation_schema",
-        "_validator",
-        "_examples",
-        "_mutation_targets",
         "_strategy_cache",
         "_base_strategy_cache",
         "_captured_strategy_cache",
         "_is_negatable",
     )
-
-    @classmethod
-    def from_definition(
-        cls,
-        *,
-        definition: JsonSchemaObject,
-        is_required: bool,
-        media_type: str,
-        resource_name: str | None,
-        name_to_uri: dict[str, str],
-        adapter: ParameterAdapter,
-    ) -> OpenApiBody:
-        return cls(
-            definition=definition,
-            is_required=is_required,
-            media_type=media_type,
-            resource_name=resource_name,
-            name_to_uri=name_to_uri,
-            adapter=adapter,
-        )
-
-    @classmethod
-    def from_form_parameters(
-        cls,
-        *,
-        definition: JsonSchemaObject,
-        media_type: str,
-        name_to_uri: dict[str, str],
-        adapter: ParameterAdapter,
-    ) -> OpenApiBody:
-        return cls(
-            definition=definition,
-            is_required=True,
-            media_type=media_type,
-            resource_name=None,
-            name_to_uri=name_to_uri,
-            adapter=adapter,
-        )
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -1903,29 +1840,16 @@ class OpenApiBody(OpenApiComponent):
             if reused is not None and reused.matches(reuse_key, captured):
                 return reused.strategy
         schema = _adjusted_schema(self.optimized_schema, operation, ParameterLocation.BODY, feedback.error_feedback)
+        request = StrategyRequest(operation, generation_config, generation_mode, feedback, mix_examples, paired)
         if captured is not None and generation_mode.is_negative:
-            strategy = self._build_negative_aware_strategy(
-                operation,
-                generation_config,
-                *captured,
-                feedback=feedback,
-                mix_examples=mix_examples,
-            )
+            strategy = self._build_negative_aware_strategy(request, *captured)
         else:
-            strategy = self._build_strategy(
-                operation,
-                schema,
-                generation_config,
-                generation_mode,
-                captured,
-                feedback=feedback,
-                base_key=strategy_key if builds_per_case else None,
-                mix_examples=mix_examples,
-            )
+            base_key = strategy_key if builds_per_case else None
+            strategy = self._build_strategy(request, schema, captured, base_key)
         if strategy is EMPTY_STRATEGY:
             # Returned as is, so callers still recognize the schema as unsatisfiable
             return strategy
-        strategy = self._with_configured_values(strategy, operation, schema, generation_config, generation_mode, paired)
+        strategy = self._with_configured_values(strategy, request, schema)
 
         if overlay_key is not None:
             self._strategy_cache[generation_mode] = (overlay_key, strategy)
@@ -1937,29 +1861,18 @@ class OpenApiBody(OpenApiComponent):
 
     def _build_strategy(
         self,
-        operation: OpenApiOperation,
+        request: StrategyRequest,
         schema: JsonSchema,
-        generation_config: GenerationConfig,
-        generation_mode: GenerationMode,
         captured: tuple[list[CapturedVariant], VariantUsageTracker] | None,
-        *,
-        feedback: FeedbackSources,
         base_key: StrategyCacheKey | None,
-        mix_examples: bool,
     ) -> st.SearchStrategy:
         """Apply captured values on top of the strategy for every other source, reusing it when `base_key` matches."""
+        generation_mode = request.generation_mode
         cached = self._base_strategy_cache.get(generation_mode) if base_key is not None else None
         if cached is not None and cached[0] == base_key:
             strategy = cached[1]
         else:
-            strategy = self._build_base_strategy(
-                operation,
-                schema,
-                generation_config,
-                generation_mode,
-                feedback=feedback,
-                mix_examples=mix_examples,
-            )
+            strategy = self._build_base_strategy(request, schema)
             if base_key is not None:
                 self._base_strategy_cache[generation_mode] = (base_key, strategy)
         if captured is None or strategy is EMPTY_STRATEGY or generation_mode.is_negative:
@@ -1968,35 +1881,27 @@ class OpenApiBody(OpenApiComponent):
             strategy,
             *captured,
             container_schema=schema if isinstance(schema, dict) else None,
-            validator_cls=operation.schema.adapter.jsonschema_validator_cls,
+            validator_cls=request.operation.schema.adapter.jsonschema_validator_cls,
             # Captured values fill only some body fields; the rest is generated.
             decay_reuse=False,
         )
 
-    def _build_base_strategy(
-        self,
-        operation: OpenApiOperation,
-        schema: JsonSchema,
-        generation_config: GenerationConfig,
-        generation_mode: GenerationMode,
-        *,
-        feedback: FeedbackSources,
-        mix_examples: bool,
-    ) -> st.SearchStrategy:
+    def _build_base_strategy(self, request: StrategyRequest, schema: JsonSchema) -> st.SearchStrategy:
         """Generate body values, then substitute values from every non-captured source into positive ones.
 
         Examples mix in first; constants run before semantic and captured values, so response-derived values win.
         """
         from schemathesis.specs.openapi._hypothesis import GENERATOR_MODE_TO_STRATEGY_FACTORY
 
-        is_negative = generation_mode.is_negative
+        operation = request.operation
+        is_negative = request.generation_mode.is_negative
         validator_cls = operation.schema.adapter.jsonschema_validator_cls
-        strategy = GENERATOR_MODE_TO_STRATEGY_FACTORY[generation_mode](
+        strategy = GENERATOR_MODE_TO_STRATEGY_FACTORY[request.generation_mode](
             schema,
             operation.label,
             ParameterLocation.BODY,
             self.media_type,
-            generation_config,
+            request.generation_config,
             validator_cls,
             self.name_to_uri,
             # Negative filter needs `prefixItems` intact so `Draft202012Validator` can be constructed.
@@ -2007,9 +1912,9 @@ class OpenApiBody(OpenApiComponent):
             return strategy
 
         container_schema = schema if isinstance(schema, dict) else None
-        if mix_examples:
-            strategy = self._with_examples(strategy, operation, feedback.error_feedback)
-        constants_value_source = feedback.constants_value_source
+        if request.mix_examples:
+            strategy = self._with_examples(strategy, operation, request.feedback.error_feedback)
+        constants_value_source = request.feedback.constants_value_source
         if constants_value_source is not None:
             strategy = build_constants_overlay_strategy(
                 strategy,
@@ -2019,12 +1924,12 @@ class OpenApiBody(OpenApiComponent):
                 else {},
                 validator_cls=validator_cls,
                 location="body",
-                generation_config=generation_config,
+                generation_config=request.generation_config,
                 container_schema=container_schema,
             )
         if container_schema is not None:
             strategy = _with_semantic_values(
-                strategy, container_schema, _semantic_index(feedback.extra_data_source), validator_cls
+                strategy, container_schema, _semantic_index(request.feedback.extra_data_source), validator_cls
             )
         return strategy
 
@@ -2042,13 +1947,7 @@ class OpenApiBody(OpenApiComponent):
         return build_example_aware_strategy(strategy, examples)
 
     def _with_configured_values(
-        self,
-        strategy: st.SearchStrategy,
-        operation: OpenApiOperation,
-        schema: JsonSchema,
-        generation_config: GenerationConfig,
-        generation_mode: GenerationMode,
-        paired: PairedEntries | None,
+        self, strategy: st.SearchStrategy, request: StrategyRequest, schema: JsonSchema
     ) -> st.SearchStrategy:
         """Apply user-configured dictionaries, then body overrides, on top of every other source."""
         from schemathesis.generation.body_overrides import (
@@ -2060,9 +1959,8 @@ class OpenApiBody(OpenApiComponent):
             resolve_body_bindings,
         )
 
-        body_bindings = resolve_body_bindings(
-            operation=operation, body_schema=schema, generation_config=generation_config
-        )
+        operation = request.operation
+        body_bindings = resolve_body_bindings(operation=operation, body_schema=schema)
         if body_bindings:
             strategy = build_body_dictionary_overlay_strategy(
                 strategy,
@@ -2070,44 +1968,38 @@ class OpenApiBody(OpenApiComponent):
                 operation_label=operation.label,
                 container_schema=schema,
                 validator_cls=operation.schema.adapter.jsonschema_validator_cls,
-                generation_mode=generation_mode,
-                schema_values=_schema_values(operation, ParameterLocation.BODY, generation_config),
-                paired=paired,
+                generation_mode=request.generation_mode,
+                schema_values=_schema_values(operation, ParameterLocation.BODY, request.generation_config),
+                paired=request.paired,
             )
         body_overrides = resolve_body_overrides(operation=operation, body_schema=schema)
         if body_overrides:
             strategy = build_body_override_overlay_strategy(
                 strategy,
                 overrides=body_overrides,
-                validator=self.get_validator() if generation_mode.is_negative else None,
+                validator=self.get_validator() if request.generation_mode.is_negative else None,
             )
         return strategy
 
     def _build_negative_aware_strategy(
-        self,
-        operation: APIOperation,
-        generation_config: GenerationConfig,
-        captured_variants: list[CapturedVariant],
-        usage_tracker: VariantUsageTracker,
-        *,
-        feedback: FeedbackSources,
-        mix_examples: bool = True,
+        self, request: StrategyRequest, captured_variants: list[CapturedVariant], usage_tracker: VariantUsageTracker
     ) -> st.SearchStrategy:
         """Build strategy for negative mode when captured values are available."""
+        operation, feedback = request.operation, request.feedback
         negative_strategy = self.get_strategy(
             operation,
-            generation_config,
+            request.generation_config,
             GenerationMode.NEGATIVE,
             feedback=feedback.for_negative(),
-            mix_examples=mix_examples,
+            mix_examples=request.mix_examples,
         )
         # Captured values are applied below, so the positive strategy is built without them.
         positive_strategy = self.get_strategy(
             operation,
-            generation_config,
+            request.generation_config,
             GenerationMode.POSITIVE,
             feedback=replace(feedback, extra_data_source=None),
-            mix_examples=mix_examples,
+            mix_examples=request.mix_examples,
         )
         schema = _adjusted_schema(self.optimized_schema, operation, ParameterLocation.BODY, feedback.error_feedback)
         positive_strategy = build_hybrid_strategy(
@@ -2219,41 +2111,31 @@ def _bundle_parameter(
     definition = resolve_example_references(definition, parameter_resolver)
     schema = definition.get("schema")
     name_to_uri = {}
-    if schema is not None:
-        definition = dict(definition)
-        if definition.get("content") is None:
-            definition.pop("content", None)
-        else:
-            ensure_object(
-                definition["content"],
-                f"`content` for {definition.get('in', '')} parameter `{definition.get('name', '<UNKNOWN>')}`",
-            )
-        # A body is self-contained, so names local to it let bodies declaring the same schema bundle identically.
-        # Other parameters are merged into one schema per location and need names unique across them.
-        if definition.get("in") == ParameterLocation.BODY:
-            bundler = Bundler(ref_siblings=bundler.ref_siblings)
-        try:
+    try:
+        if schema is not None:
+            definition = dict(definition)
+            if definition.get("content") is None:
+                definition.pop("content", None)
+            else:
+                ensure_object(
+                    definition["content"],
+                    f"`content` for {definition.get('in', '')} parameter `{definition.get('name', '<UNKNOWN>')}`",
+                )
+            # A body is self-contained, so names local to it let bodies declaring the same schema bundle identically.
+            # Other parameters are merged into one schema per location and need names unique across them.
+            if definition.get("in") == ParameterLocation.BODY:
+                bundler = Bundler(ref_siblings=bundler.ref_siblings)
             bundled = bundler.bundle(
                 schema,
                 parameter_resolver,
             )
             definition["schema"] = bundled.schema
             name_to_uri.update(bundled.name_to_uri)
-        except BundleError as exc:
-            location = parameter.get("in", "")
-            name = parameter.get("name", "<UNKNOWN>")
-            raise InvalidSchema.from_bundle_error(exc, location, name) from exc
-        except RefResolutionError as exc:
-            if not _is_skippable(definition, exc):
-                raise
-            skipped.append(_skipped_parameter(definition, exc))
-            return None
-    elif "content" in definition:
-        location = definition.get("in", "")
-        name = definition.get("name", "<UNKNOWN>")
-        ensure_object(definition["content"], f"`content` for {location} parameter `{name}`")
-        definition = dict(definition)
-        try:
+        elif "content" in definition:
+            location = definition.get("in", "")
+            name = definition.get("name", "<UNKNOWN>")
+            ensure_object(definition["content"], f"`content` for {location} parameter `{name}`")
+            definition = dict(definition)
             updated_content: dict[str, Any] = {}
             for media_type, media_type_object in definition["content"].items():
                 if not isinstance(media_type_object, Mapping):
@@ -2273,15 +2155,15 @@ def _bundle_parameter(
                     name_to_uri.update(bundled.name_to_uri)
                 updated_content[media_type] = media_type_object
             definition["content"] = updated_content
-        except BundleError as exc:
-            location = parameter.get("in", "")
-            name = parameter.get("name", "<UNKNOWN>")
-            raise InvalidSchema.from_bundle_error(exc, location, name) from exc
-        except RefResolutionError as exc:
-            if not _is_skippable(definition, exc):
-                raise
-            skipped.append(_skipped_parameter(definition, exc))
-            return None
+    except BundleError as exc:
+        location = parameter.get("in", "")
+        name = parameter.get("name", "<UNKNOWN>")
+        raise InvalidSchema.from_bundle_error(exc, location, name) from exc
+    except RefResolutionError as exc:
+        if not _is_skippable(definition, exc):
+            raise
+        skipped.append(_skipped_parameter(definition, exc))
+        return None
 
     definition_ = cast(dict, definition)
     result = definition_, name_to_uri
@@ -2412,7 +2294,7 @@ def iter_parameters_v2(
             for media_type in _consumed_media_types(definition, default_media_types) or (
                 OPENAPI_20_DEFAULT_BODY_MEDIA_TYPE,
             ):
-                yield OpenApiBody.from_definition(
+                yield OpenApiBody(
                     definition=parameter,
                     is_required=parameter.get("required", False),
                     media_type=media_type,
@@ -2436,8 +2318,10 @@ def iter_parameters_v2(
             form_media_types = ["multipart/form-data" if has_file else "application/x-www-form-urlencoded"]
         for media_type in form_media_types:
             # Individual `formData` parameters are joined into a single "composite" one.
-            yield OpenApiBody.from_form_parameters(
+            yield OpenApiBody(
                 definition=form_data,
+                is_required=True,
+                resource_name=None,
                 media_type=media_type,
                 name_to_uri=form_name_to_uri,
                 adapter=adapter,
@@ -2526,7 +2410,7 @@ def iter_parameters_v3(
                 except RefResolutionError as exc:
                     skipped.append(_skipped_body(exc, required=required))
                     continue
-            yield OpenApiBody.from_definition(
+            yield OpenApiBody(
                 definition=content,
                 is_required=required,
                 media_type=media_type,
@@ -2558,29 +2442,15 @@ def resource_name_from_ref(reference: str) -> str:
     return normalize_schema_name(last)
 
 
-def build_path_parameter_v2(kwargs: Mapping[str, Any]) -> OpenApiParameter:
-    from schemathesis.specs.openapi.adapter import v2
-
+def build_path_parameter_v2(kwargs: Mapping[str, Any], adapter: ParameterAdapter) -> OpenApiParameter:
     return OpenApiParameter.from_definition(
         definition={"in": ParameterLocation.PATH.value, "required": True, "type": "string", "minLength": 1, **kwargs},
         name_to_uri={},
-        adapter=v2,
+        adapter=adapter,
     )
 
 
-def build_path_parameter_v3_0(kwargs: Mapping[str, Any]) -> OpenApiParameter:
-    from schemathesis.specs.openapi.adapter import v3_0
-
-    return _build_path_parameter_v3(kwargs, v3_0)
-
-
-def build_path_parameter_v3_1(kwargs: Mapping[str, Any]) -> OpenApiParameter:
-    from schemathesis.specs.openapi.adapter import v3_1
-
-    return _build_path_parameter_v3(kwargs, v3_1)
-
-
-def _build_path_parameter_v3(kwargs: Mapping[str, Any], adapter: ParameterAdapter) -> OpenApiParameter:
+def build_path_parameter_v3(kwargs: Mapping[str, Any], adapter: ParameterAdapter) -> OpenApiParameter:
     return OpenApiParameter.from_definition(
         definition={
             "in": ParameterLocation.PATH.value,
@@ -2706,27 +2576,17 @@ class OpenApiParameterSet(ParameterSet):
             return base
         # Copy, so the cached schema stays intact
         schema = dict(base)
-        if self.location == ParameterLocation.HEADER:
-            # Header names are case-insensitive
-            exclude_lower = {name.lower() for name in exclude_key}
-            schema["properties"] = {
-                key: value for key, value in schema["properties"].items() if key.lower() not in exclude_lower
-            }
-            if "required" in schema:
-                kept = [key for key in schema["required"] if key.lower() not in exclude_lower]
-                if kept:
-                    schema["required"] = kept
-                else:
-                    # `required` must contain at least one item per JSON Schema; drop the key.
-                    del schema["required"]
-        else:
-            schema["properties"] = {key: value for key, value in schema["properties"].items() if key not in exclude_key}
-            if "required" in schema:
-                kept = [key for key in schema["required"] if key not in exclude_key]
-                if kept:
-                    schema["required"] = kept
-                else:
-                    del schema["required"]
+        # Header names are case-insensitive
+        fold = str.lower if self.location == ParameterLocation.HEADER else str
+        excluded = {fold(name) for name in exclude_key}
+        schema["properties"] = {key: value for key, value in schema["properties"].items() if fold(key) not in excluded}
+        if "required" in schema:
+            kept = [key for key in schema["required"] if fold(key) not in excluded]
+            if kept:
+                schema["required"] = kept
+            else:
+                # `required` must contain at least one item per JSON Schema; drop the key.
+                del schema["required"]
         return schema
 
     def get_strategy(
@@ -2760,29 +2620,14 @@ class OpenApiParameterSet(ParameterSet):
         source = captured
         if captured is not None and self.location == ParameterLocation.PATH:
             captured = self._fit_for_path(*captured)
+        request = StrategyRequest(operation, generation_config, generation_mode, feedback, mix_examples, paired)
         if captured is not None and generation_mode.is_negative:
             # Mostly reuse captured values to reach deeper application logic, with occasional negative cases.
-            strategy = self._build_negative_aware_strategy(
-                operation,
-                generation_config,
-                exclude,
-                feedback=feedback,
-                mix_examples=mix_examples,
-            )
+            strategy = self._build_negative_aware_strategy(request, exclude)
         else:
+            base_key = cache_key if builds_per_case else None
             # A schema written as `true` / `false` needs the object form for downstream usage.
-            strategy = self._build_strategy(
-                operation,
-                as_object_schema(schema),
-                generation_config,
-                generation_mode,
-                exclude_key,
-                captured,
-                feedback=feedback,
-                base_key=cache_key if builds_per_case else None,
-                mix_examples=mix_examples,
-                paired=paired,
-            )
+            strategy = self._build_strategy(request, as_object_schema(schema), exclude_key, captured, base_key)
 
         if cache_key is not None and not builds_per_case:
             self._strategy_cache[cache_key] = strategy
@@ -2809,41 +2654,28 @@ class OpenApiParameterSet(ParameterSet):
 
     def _build_strategy(
         self,
-        operation: OpenApiOperation,
+        request: StrategyRequest,
         schema: JsonSchemaObject,
-        generation_config: GenerationConfig,
-        generation_mode: GenerationMode,
         exclude_key: frozenset[str],
         captured: tuple[list[CapturedVariant], VariantUsageTracker] | None,
-        *,
-        feedback: FeedbackSources,
         base_key: tuple[frozenset[str], GenerationMode, StrategyCacheKey] | None,
-        mix_examples: bool,
-        paired: PairedEntries | None,
     ) -> st.SearchStrategy:
         from hypothesis import strategies as st
 
+        operation, generation_mode = request.operation, request.generation_mode
         if generation_mode.is_negative and not schema.get("properties"):
             # All properties were excluded, so nothing is left to negate
             return st.none()
         strategy = self._base_strategy_cache.get(base_key) if base_key is not None else None
         if strategy is None:
-            strategy = self._build_base_strategy(
-                operation,
-                schema,
-                generation_config,
-                generation_mode,
-                exclude_key,
-                feedback=feedback,
-                mix_examples=mix_examples,
-            )
+            strategy = self._build_base_strategy(request, schema, exclude_key)
             if base_key is not None:
                 self._base_strategy_cache[base_key] = strategy
         if strategy is EMPTY_STRATEGY:
             # Returned as is, so callers still recognize the schema as unsatisfiable
             return strategy
         strategy = _with_dictionary_values(
-            strategy, operation, self.location, schema, generation_config, generation_mode, paired
+            strategy, operation, self.location, schema, request.generation_config, generation_mode, request.paired
         )
         if captured is not None:
             variants, usage_tracker = captured
@@ -2863,19 +2695,13 @@ class OpenApiParameterSet(ParameterSet):
         )
 
     def _build_base_strategy(
-        self,
-        operation: OpenApiOperation,
-        schema: JsonSchemaObject,
-        generation_config: GenerationConfig,
-        generation_mode: GenerationMode,
-        exclude_key: frozenset[str],
-        *,
-        feedback: FeedbackSources,
-        mix_examples: bool,
+        self, request: StrategyRequest, schema: JsonSchemaObject, exclude_key: frozenset[str]
     ) -> st.SearchStrategy:
         """Generate parameter values with every overlay except dictionaries and captured values."""
         from schemathesis.specs.openapi._hypothesis import GENERATOR_MODE_TO_STRATEGY_FACTORY
 
+        operation, generation_mode = request.operation, request.generation_mode
+        validator_cls = operation.schema.adapter.jsonschema_validator_cls
         # Negative filter needs `prefixItems` intact so `Draft202012Validator` can be constructed.
         validation_schema = (
             self._apply_exclusions(parameters_to_validation_schema(self.items, self.location), exclude_key)
@@ -2887,97 +2713,60 @@ class OpenApiParameterSet(ParameterSet):
             operation.label,
             self.location,
             None,
-            generation_config,
-            operation.schema.adapter.jsonschema_validator_cls,
+            request.generation_config,
+            validator_cls,
             self.name_to_uri,
             validation_schema=validation_schema,
             parameters=self.items,
         )
-        if strategy is EMPTY_STRATEGY:
+        if strategy is EMPTY_STRATEGY or not generation_mode.is_positive:
             return strategy
-        return self._apply_overlays(
+        # Examples go first to share later transformations; path integers precede constants so a literal stays final;
+        # constants precede semantic values so response-derived ones win.
+        properties = schema.get("properties", {})
+        if request.mix_examples:
+            strategy = _with_parameter_examples(strategy, self.items, exclude_key, properties, validator_cls)
+        if self.location == ParameterLocation.PATH:
+            strategy = _with_positive_path_integers(strategy, schema, validator_cls)
+        constants_value_source = request.feedback.constants_value_source
+        if constants_value_source is not None:
+            strategy = build_constants_overlay_strategy(
+                strategy,
+                source=constants_value_source,
+                schema_properties=_without_security_parameters(properties, operation, self.location),
+                validator_cls=validator_cls,
+                location=self.location.value,
+                generation_config=request.generation_config,
+                container_schema=schema,
+            )
+        # A path segment takes a pooled value only when the producer named it identically; matching
+        # a bare `format` there would put any pooled identifier into any path.
+        return _with_semantic_values(
             strategy,
-            operation,
             schema,
-            generation_config,
-            generation_mode,
-            exclude_key,
-            feedback=feedback,
-            mix_examples=mix_examples,
+            _semantic_index(request.feedback.extra_data_source),
+            validator_cls,
+            name_only=self.location == ParameterLocation.PATH,
         )
 
-    def _apply_overlays(
-        self,
-        strategy: st.SearchStrategy,
-        operation: OpenApiOperation,
-        schema: JsonSchemaObject,
-        generation_config: GenerationConfig,
-        generation_mode: GenerationMode,
-        exclude_key: frozenset[str],
-        *,
-        feedback: FeedbackSources,
-        mix_examples: bool,
-    ) -> st.SearchStrategy:
-        """Substitute values from every source except dictionaries and captured ones into generated values.
-
-        Examples go first to share later transformations; path integers precede constants so a literal stays final;
-        constants precede semantic values so response-derived ones win.
-        """
-        validator_cls = operation.schema.adapter.jsonschema_validator_cls
-        properties = schema.get("properties", {})
-        if generation_mode.is_positive:
-            if mix_examples:
-                strategy = _with_parameter_examples(strategy, self.items, exclude_key, properties, validator_cls)
-            if self.location == ParameterLocation.PATH:
-                strategy = _with_positive_path_integers(strategy, schema, validator_cls)
-            constants_value_source = feedback.constants_value_source
-            if constants_value_source is not None:
-                strategy = build_constants_overlay_strategy(
-                    strategy,
-                    source=constants_value_source,
-                    schema_properties=_without_security_parameters(properties, operation, self.location),
-                    validator_cls=validator_cls,
-                    location=self.location.value,
-                    generation_config=generation_config,
-                    container_schema=schema,
-                )
-            # A path segment takes a pooled value only when the producer named it identically; matching
-            # a bare `format` there would put any pooled identifier into any path.
-            strategy = _with_semantic_values(
-                strategy,
-                schema,
-                _semantic_index(feedback.extra_data_source),
-                validator_cls,
-                name_only=self.location == ParameterLocation.PATH,
-            )
-        return strategy
-
-    def _build_negative_aware_strategy(
-        self,
-        operation: APIOperation,
-        generation_config: GenerationConfig,
-        exclude: Collection[str],
-        *,
-        feedback: FeedbackSources,
-        mix_examples: bool = True,
-    ) -> st.SearchStrategy:
+    def _build_negative_aware_strategy(self, request: StrategyRequest, exclude: Collection[str]) -> st.SearchStrategy:
         """Negative-mode strategy with captured values: 97% positive with captured values, 3% negative."""
         # Without captured values, so building the negative strategy does not recurse back here
         negative_strategy = self.get_strategy(
-            operation,
-            generation_config,
+            request.operation,
+            request.generation_config,
             GenerationMode.NEGATIVE,
             exclude,
-            feedback=feedback.for_negative(),
-            mix_examples=mix_examples,
+            feedback=request.feedback.for_negative(),
+            mix_examples=request.mix_examples,
         )
         positive_strategy = self.get_strategy(
-            operation,
-            generation_config,
+            request.operation,
+            request.generation_config,
             GenerationMode.POSITIVE,
             exclude,
-            feedback=feedback,
-            mix_examples=mix_examples,
+            feedback=request.feedback,
+            mix_examples=request.mix_examples,
         )
         return _mix_negative_into_positive(positive_strategy, negative_strategy)
 

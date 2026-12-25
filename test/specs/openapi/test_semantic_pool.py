@@ -102,14 +102,6 @@ def test_bounded_values_evicts_oldest_above_cap():
     assert bounded.values() == ("b", "c", "d")
 
 
-def test_bounded_values_record_draw_does_not_change_order():
-    bounded = BoundedValues(max_size=10)
-    bounded.add("a", "GET /producer")
-    bounded.add("b", "GET /producer")
-    bounded.record_draw("a")
-    assert bounded.values() == ("a", "b")
-
-
 def test_bounded_values_preserves_first_source_operation():
     bounded = BoundedValues(max_size=10)
     bounded.add("a", "GET /first")
@@ -163,13 +155,6 @@ def test_lookup_falls_back_to_pattern_when_format_empty():
 def test_lookup_returns_empty_tuple_when_no_match():
     index = SemanticValueIndex()
     assert index.lookup(type_token="string", format_token="email", pattern_hash=None, normalized_name="email") == ()
-
-
-def test_index_add_tags_value_with_source_operation():
-    index = _index_with("alice@example.com", source_operation="POST /api/users")
-    assert index.lookup(type_token="string", format_token="email", pattern_hash=None, normalized_name="email") == (
-        SemanticCandidate("alice@example.com", "POST /api/users"),
-    )
 
 
 def test_walker_yields_email_from_object_property():
@@ -1531,31 +1516,6 @@ def test_lookup_falls_through_pattern_to_name_when_pattern_bucket_is_absent():
     assert index.lookup(type_token="string", format_token=None, pattern_hash="missing", normalized_name="city") == (
         SemanticCandidate("Berlin", "GET /producer"),
     )
-
-
-def test_record_draw_uses_pattern_bucket_when_only_pattern_is_provided():
-    phone_hash = pattern_hash("^\\+\\d+$")
-    index = _index_with("+12025551234", format_token=None, pattern_hash=phone_hash, normalized_name=None)
-    index.record_draw(
-        type_token="string", format_token=None, pattern_hash=phone_hash, normalized_name=None, value="+12025551234"
-    )
-    assert index.lookup(type_token="string", format_token=None, pattern_hash=phone_hash, normalized_name=None) == (
-        SemanticCandidate("+12025551234", "GET /producer"),
-    )
-
-
-def test_record_draw_uses_name_bucket_when_only_name_is_provided():
-    index = _index_with("Berlin", format_token=None, normalized_name="city")
-    index.record_draw(type_token="string", format_token=None, pattern_hash=None, normalized_name="city", value="Berlin")
-    assert index.lookup(type_token="string", format_token=None, pattern_hash=None, normalized_name="city") == (
-        SemanticCandidate("Berlin", "GET /producer"),
-    )
-
-
-def test_record_draw_is_noop_when_no_bucket_matches():
-    index = SemanticValueIndex()
-    index.record_draw(type_token="string", format_token=None, pattern_hash=None, normalized_name=None, value="anything")
-    assert (index.by_format, index.by_pattern, index.by_name) == ({}, {}, {})
 
 
 def test_walker_handles_ref_pointing_to_non_dict():

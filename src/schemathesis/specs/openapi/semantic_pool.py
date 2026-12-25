@@ -63,21 +63,13 @@ class BoundedValues:
 
     max_size: int = MAX_VALUES_PER_KEY
     _values: dict[PoolValue, str] = field(default_factory=dict)
-    _last_drawn: dict[PoolValue, int] = field(default_factory=dict)
-    _step: int = 0
 
     def add(self, value: PoolValue, source_operation: str) -> None:
         if value in self._values:
             return
         self._values[value] = source_operation
         if len(self._values) > self.max_size:
-            evicted = next(iter(self._values))
-            del self._values[evicted]
-            self._last_drawn.pop(evicted, None)
-
-    def record_draw(self, value: PoolValue) -> None:
-        self._step += 1
-        self._last_drawn[value] = self._step
+            del self._values[next(iter(self._values))]
 
     def values(self) -> tuple[PoolValue, ...]:
         return tuple(self._values)
@@ -137,27 +129,6 @@ class SemanticValueIndex:
                 if key is not None and (bucket := index.get((type_token, key))):
                     return bucket.entries()
             return ()
-
-    def record_draw(
-        self,
-        *,
-        type_token: str,
-        format_token: str | None,
-        pattern_hash: str | None,
-        normalized_name: str | None,
-        value: PoolValue,
-    ) -> None:
-        with self._lock:
-            if format_token is not None:
-                bucket = self.by_format.get((type_token, format_token))
-            elif pattern_hash is not None:
-                bucket = self.by_pattern.get((type_token, pattern_hash))
-            elif normalized_name:
-                bucket = self.by_name.get((type_token, normalized_name))
-            else:
-                bucket = None
-            if bucket is not None:
-                bucket.record_draw(value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,25 +210,19 @@ def resolve_combinator(
     if "allOf" in schema:
         merged: JsonSchemaObject = {}
         merged_properties: dict[str, Any] = {}
+        parts: list[JsonSchemaObject] = []
         for branch in schema["allOf"]:
-            if not isinstance(branch, dict):
-                continue
-            resolved = _resolve_combinator_branch(branch, root, seen)
-            if resolved is None:
-                continue
-            resolved_branch = resolve_combinator(resolved[0], root, resolved[1])
-            for key, value in resolved_branch.items():
+            resolved = _resolve_combinator_branch(branch, root, seen) if isinstance(branch, dict) else None
+            if resolved is not None:
+                parts.append(resolve_combinator(resolved[0], root, resolved[1]))
+        # Keywords next to `allOf` win over the ones in its branches
+        parts.append({key: value for key, value in schema.items() if key != "allOf"})
+        for part in parts:
+            for key, value in part.items():
                 if key == "properties" and isinstance(value, dict):
                     merged_properties.update(value)
                 else:
                     merged[key] = value
-        for key, value in schema.items():
-            if key == "allOf":
-                continue
-            if key == "properties" and isinstance(value, dict):
-                merged_properties.update(value)
-            else:
-                merged[key] = value
         if merged_properties:
             merged["properties"] = merged_properties
         return merged
@@ -314,8 +279,13 @@ def _reusable_shape(schema: JsonSchemaObject, type_token: str) -> tuple[str | No
 
 
 @dataclass(slots=True)
-class _WalkBudget:
+class _Walk:
+    """State shared by every node of one walk."""
+
+    root: JsonSchemaObject
+    max_depth: int
     nodes_left: int
+    excluded: frozenset[str] = frozenset()
 
 
 def iter_ingestion_leaves(
@@ -330,71 +300,39 @@ def iter_ingestion_leaves(
 
     Properties named in `excluded_names` (path parameters) are skipped so identifiers do not cross resources.
     """
-    budget = _WalkBudget(nodes_left=max_nodes)
-    if isinstance(schema, dict):
-        yield from _walk_ingestion(
-            schema,
-            body,
-            name=None,
-            depth=0,
-            excluded=excluded_names,
-            budget=budget,
-            max_depth=max_depth,
-            root=schema,
-        )
-        return
-    # Match the schema-aware path's one-node entry cost so budgets are comparable either way.
-    budget.nodes_left -= 1
-    yield from _walk_ingestion_schemaless(
-        body, name=None, depth=0, excluded=excluded_names, budget=budget, max_depth=max_depth
-    )
+    walk = _Walk(schema or {}, max_depth, max_nodes, excluded_names)
+    yield from _walk_ingestion(walk, schema, body, None, 0)
 
 
 def _walk_ingestion(
-    schema: JsonSchemaObject | None,
-    body: object,
-    *,
-    name: str | None,
-    depth: int,
-    excluded: frozenset[str],
-    budget: _WalkBudget,
-    max_depth: int,
-    root: JsonSchemaObject,
+    walk: _Walk, schema: JsonSchemaObject | None, body: object, name: str | None, depth: int
 ) -> Iterator[IngestionLeaf]:
-    if depth > max_depth or budget.nodes_left <= 0:
+    if depth > walk.max_depth or walk.nodes_left <= 0:
         return
-    budget.nodes_left -= 1
+    walk.nodes_left -= 1
     if body is None:
         return
     if isinstance(schema, dict):
-        schema = resolve_with_root_bundle(schema, root)
-        schema = resolve_combinator(schema, root)
+        schema = resolve_with_root_bundle(schema, walk.root)
+        schema = resolve_combinator(schema, walk.root)
         type_token = _normalize_type(schema)
         if type_token == "object" or (type_token is None and isinstance(body, dict)):
             properties = schema.get("properties")
             if not isinstance(properties, dict) or not isinstance(body, dict):
                 return
             for property_name, property_schema in properties.items():
-                if not isinstance(property_name, str) or normalize_for_matching(property_name) in excluded:
+                if not isinstance(property_name, str) or normalize_for_matching(property_name) in walk.excluded:
                     continue
                 if property_name not in body:
                     continue
-                yield from _walk_ingestion(
-                    property_schema if isinstance(property_schema, dict) else None,
-                    body[property_name],
-                    name=property_name,
-                    depth=depth + 1,
-                    excluded=excluded,
-                    budget=budget,
-                    max_depth=max_depth,
-                    root=root,
-                )
+                nested = property_schema if isinstance(property_schema, dict) else None
+                yield from _walk_ingestion(walk, nested, body[property_name], property_name, depth + 1)
             return
         if type_token == "array" or (type_token is None and isinstance(body, list)):
             items = schema.get("items")
             if not isinstance(items, dict) or not isinstance(body, list):
                 return
-            items = resolve_combinator(resolve_with_root_bundle(items, root), root)
+            items = resolve_combinator(resolve_with_root_bundle(items, walk.root), walk.root)
             if _normalize_type(items) == "object" or "properties" in items:
                 element_name = name
             elif name is not None:
@@ -403,16 +341,7 @@ def _walk_ingestion(
             else:
                 return
             for element in in_content_order(body)[:MAX_ARRAY_ITEMS]:
-                yield from _walk_ingestion(
-                    items,
-                    element,
-                    name=element_name,
-                    depth=depth + 1,
-                    excluded=excluded,
-                    budget=budget,
-                    max_depth=max_depth,
-                    root=root,
-                )
+                yield from _walk_ingestion(walk, items, element, element_name, depth + 1)
             return
         if type_token in ("string", "integer", "number"):
             if name is None or not _is_primitive_value(body, type_token):
@@ -430,43 +359,29 @@ def _walk_ingestion(
             yield IngestionLeaf(type_token, format_token, pattern_key, normalized, body)  # type: ignore[arg-type]
             return
         return
-    yield from _walk_ingestion_schemaless(
-        body, name=name, depth=depth, excluded=excluded, budget=budget, max_depth=max_depth
-    )
+    yield from _walk_ingestion_schemaless(walk, body, name, depth)
 
 
-def _walk_ingestion_schemaless(
-    body: object,
-    *,
-    name: str | None,
-    depth: int,
-    excluded: frozenset[str],
-    budget: _WalkBudget,
-    max_depth: int,
-) -> Iterator[IngestionLeaf]:
-    if depth > max_depth or budget.nodes_left <= 0:
+def _walk_ingestion_schemaless(walk: _Walk, body: object, name: str | None, depth: int) -> Iterator[IngestionLeaf]:
+    if depth > walk.max_depth or walk.nodes_left <= 0:
         return
     if isinstance(body, dict):
         for key, value in body.items():
-            if not isinstance(key, str) or normalize_for_matching(key) in excluded:
+            if not isinstance(key, str) or normalize_for_matching(key) in walk.excluded:
                 continue
-            budget.nodes_left -= 1
-            if budget.nodes_left < 0:
+            walk.nodes_left -= 1
+            if walk.nodes_left < 0:
                 return
-            yield from _walk_ingestion_schemaless(
-                value, name=key, depth=depth + 1, excluded=excluded, budget=budget, max_depth=max_depth
-            )
+            yield from _walk_ingestion_schemaless(walk, value, key, depth + 1)
         return
     if isinstance(body, list):
         # Items are unnamed, so a list of scalars borrows its collection's name in the singular.
         element_name = to_singular(name) if name is not None else None
         for element in in_content_order(body)[:MAX_ARRAY_ITEMS]:
-            budget.nodes_left -= 1
-            if budget.nodes_left < 0:
+            walk.nodes_left -= 1
+            if walk.nodes_left < 0:
                 return
-            yield from _walk_ingestion_schemaless(
-                element, name=element_name, depth=depth + 1, excluded=excluded, budget=budget, max_depth=max_depth
-            )
+            yield from _walk_ingestion_schemaless(walk, element, element_name, depth + 1)
         return
     if name is None:
         return
@@ -488,39 +403,21 @@ def iter_consumer_leaves(
     max_nodes: int = DEFAULT_MAX_NODES,
 ) -> list[LeafDescriptor]:
     """One descriptor per substitutable slot; the format allowlist applies at lookup."""
-    budget = _WalkBudget(nodes_left=max_nodes)
     descriptors: list[LeafDescriptor] = []
-    _walk_consumer(
-        schema,
-        path=(),
-        name=None,
-        depth=0,
-        descriptors=descriptors,
-        budget=budget,
-        max_depth=max_depth,
-        root=schema,
-    )
+    _walk_consumer(_Walk(schema, max_depth, max_nodes), schema, (), descriptors)
     return descriptors
 
 
 def _walk_consumer(
-    schema: JsonSchemaObject | None,
-    *,
-    path: tuple[str, ...],
-    name: str | None,
-    depth: int,
-    descriptors: list[LeafDescriptor],
-    budget: _WalkBudget,
-    max_depth: int,
-    root: JsonSchemaObject,
+    walk: _Walk, schema: JsonSchemaObject | None, path: tuple[str, ...], descriptors: list[LeafDescriptor]
 ) -> None:
-    if depth > max_depth or budget.nodes_left <= 0:
+    if len(path) > walk.max_depth or walk.nodes_left <= 0:
         return
-    budget.nodes_left -= 1
+    walk.nodes_left -= 1
     if not isinstance(schema, dict):
         return
-    schema = resolve_with_root_bundle(schema, root)
-    schema = resolve_combinator(schema, root)
+    schema = resolve_with_root_bundle(schema, walk.root)
+    schema = resolve_combinator(schema, walk.root)
     type_token = _normalize_type(schema)
     properties = schema.get("properties")
     if type_token == "object" or (type_token is None and isinstance(properties, dict)):
@@ -529,18 +426,10 @@ def _walk_consumer(
         for property_name, property_schema in properties.items():
             if not isinstance(property_name, str):
                 continue
-            _walk_consumer(
-                property_schema if isinstance(property_schema, dict) else None,
-                path=(*path, property_name),
-                name=property_name,
-                depth=depth + 1,
-                descriptors=descriptors,
-                budget=budget,
-                max_depth=max_depth,
-                root=root,
-            )
+            nested = property_schema if isinstance(property_schema, dict) else None
+            _walk_consumer(walk, nested, (*path, property_name), descriptors)
         return
-    if type_token in ("string", "integer", "number") and name is not None:
+    if type_token in ("string", "integer", "number") and path:
         shape = _reusable_shape(schema, type_token)
         if shape is None or shape[0] in _INTERNAL_FORMATS:
             return
@@ -551,7 +440,7 @@ def _walk_consumer(
                 type=type_token,
                 format=format_token,
                 pattern_hash=pattern_key,
-                normalized_name=normalize_for_matching(name),
+                normalized_name=normalize_for_matching(path[-1]),
                 schema=schema,
             )
         )

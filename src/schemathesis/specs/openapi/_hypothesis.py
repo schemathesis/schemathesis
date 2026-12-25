@@ -61,7 +61,7 @@ from schemathesis.generation.meta import (
     TestPhase,
     build_phase_data,
 )
-from schemathesis.generation.value import GeneratedValue
+from schemathesis.generation.value import GeneratedValue, as_generated_value
 from schemathesis.hooks import HookContext, HookDispatcher, apply_to_all_dispatchers
 from schemathesis.openapi.generation.filters import is_valid_urlencoded
 from schemathesis.resources import PoolDraw, SemanticDraw
@@ -108,13 +108,6 @@ VALID_HEADER_PROBABILITY = 0.95
 # Strategies without varying input are deterministic, so they are built once at import.
 _NONE_STRATEGY: st.SearchStrategy = st.none()
 _JUST_NOT_SET: st.SearchStrategy = st.just(NOT_SET)
-_LOCATION_NAME_TO_ENUM: dict[str, ParameterLocation] = {
-    "query": ParameterLocation.QUERY,
-    "path": ParameterLocation.PATH,
-    "header": ParameterLocation.HEADER,
-    "cookie": ParameterLocation.COOKIE,
-    "body": ParameterLocation.BODY,
-}
 
 
 def _draw(draw: st.DrawFn, strategy: st.SearchStrategy, operation: APIOperation) -> Any:
@@ -130,6 +123,21 @@ def _draw(draw: st.DrawFn, strategy: st.SearchStrategy, operation: APIOperation)
             method=operation.method,
             config=operation.schema.config.output,
         ) from None
+
+
+@dataclass(slots=True)
+class CaseRun:
+    """What the parts of one test case are drawn with."""
+
+    draw: st.DrawFn
+    operation: APIOperation
+    ctx: HookContext
+    hooks: HookDispatcher | None
+    generation_config: GenerationConfig
+    feedback: FeedbackSources
+    mix_examples: bool
+    # Values that belong together; negative cases use them only for the locations they keep valid.
+    paired: PairedEntries | None
 
 
 @st.composite
@@ -159,11 +167,6 @@ def openapi_cases(
 
     generation_config = operation.schema.config.generation_for(operation=operation, phase=phase.value)
 
-    ctx = HookContext(operation=operation)
-
-    # Don't mix in schema examples during EXAMPLES phase - they're handled separately there
-    mix_examples = phase != TestPhase.EXAMPLES
-
     negated = _draw_negated_locations(
         draw,
         operation,
@@ -183,23 +186,25 @@ def openapi_cases(
 
     pairs = _dictionary_pairs(operation, generation_config)
     entries = draw_paired_entries(draw(uniform_randoms()), pairs) if pairs else {}
-    # Negative cases draw pairs too, for the locations they keep valid.
-    paired = PairedEntries(entries) if entries else None
+    run = CaseRun(
+        draw=draw,
+        operation=operation,
+        ctx=HookContext(operation=operation),
+        hooks=hooks,
+        generation_config=generation_config,
+        feedback=feedback,
+        # Schema examples are handled separately during the EXAMPLES phase.
+        mix_examples=phase != TestPhase.EXAMPLES,
+        paired=PairedEntries(entries) if entries else None,
+    )
     # Drawn in this order: path, headers, cookies, query.
     # A list, not a generator: PyPy replaces a `TypeError` raised while unpacking a generator with its own message.
     path_parameters_, headers_, cookies_, query_ = [
         generate_parameter(
+            run,
             location,
             explicit,
-            operation,
-            draw,
-            ctx,
-            hooks,
             _mode_for(location, generation_mode, negated),
-            generation_config,
-            feedback=feedback,
-            mix_examples=mix_examples,
-            paired=paired,
             # Configured auth overwrites these on the wire, so drawing them only repeats the same request.
             exclude=feedback.auth_headers
             if location == ParameterLocation.HEADER and generation_mode.is_positive
@@ -215,21 +220,11 @@ def openapi_cases(
 
     if body is not NOT_SET:
         _ensure_explicit_body_is_serializable(operation, body, media_type)
-        body_ = ValueContainer(value=body, location="body", generator=None, meta=None)
+        body_ = ValueContainer(value=body, location=ParameterLocation.BODY, generator=None, meta=None)
     elif operation.body:
-        body_, media_type = _generate_body(
-            draw,
-            operation,
-            ctx,
-            hooks,
-            _mode_for(ParameterLocation.BODY, generation_mode, negated),
-            generation_config,
-            feedback=feedback,
-            mix_examples=mix_examples,
-            paired=paired,
-        )
+        body_, media_type = _generate_body(run, _mode_for(ParameterLocation.BODY, generation_mode, negated))
     else:
-        body_ = ValueContainer(value=body, location="body", generator=None, meta=None)
+        body_ = ValueContainer(value=body, location=ParameterLocation.BODY, generator=None, meta=None)
 
     # Hooks may drop every negated value, so negate the locations this case kept valid.
     # A stateful step is exempt: rejecting it discards the whole scenario, so it goes out as a positive one.
@@ -260,10 +255,9 @@ def openapi_cases(
         generation_mode, phase, (query_, cookies_, headers_, path_parameters_, body_)
     )
     body_value, multipart_content_types = _split_form_body(body_.value)
-    # Provenance is reported in this order: query, path, headers, cookies, body.
-    pool_draws, semantic_draws, dictionary_draws, constants_draws = _collect_draws(
-        (query_, path_parameters_, headers_, cookies_, body_)
-    )
+    # Components and provenance are reported in this order.
+    containers = (query_, path_parameters_, headers_, cookies_, body_)
+    pool_draws, semantic_draws, dictionary_draws, constants_draws = _collect_draws(containers)
     header_values = headers_.value
     # A positive `Content-Type` header must describe the body it is sent with; a negated one stays a fuzz target.
     if media_type is not None and header_values and headers_.generator != GenerationMode.NEGATIVE:
@@ -282,7 +276,7 @@ def openapi_cases(
                 mode=effective_generation_mode,
             ),
             phase=PhaseInfo(name=phase, data=phase_data),
-            components=_component_modes(query_, path_parameters_, headers_, cookies_, body_),
+            components=_component_modes(containers),
             pool_draws=pool_draws,
             semantic_draws=semantic_draws,
             dictionary_draws=dictionary_draws,
@@ -328,43 +322,21 @@ def _ensure_explicit_body_is_serializable(operation: APIOperation, body: Any, me
         raise SerializationNotPossible.from_media_types(*all_media_types)
 
 
-def _generate_body(
-    draw: st.DrawFn,
-    operation: APIOperation,
-    ctx: HookContext,
-    hooks: HookDispatcher | None,
-    generation_mode: GenerationMode,
-    generation_config: GenerationConfig,
-    *,
-    feedback: FeedbackSources,
-    mix_examples: bool,
-    paired: PairedEntries | None = None,
-) -> tuple[ValueContainer, str]:
+def _generate_body(run: CaseRun, generation_mode: GenerationMode) -> tuple[ValueContainer, str]:
     """Draw a body and the media type it is sent with."""
+    draw, operation = run.draw, run.operation
     candidates, generation_mode = _body_candidates(operation.body.items, generation_mode)
     parameter = draw(st.sampled_from(candidates))
     media_type = _draw_body_media_type(draw, operation, parameter)
-    strategy = _get_body_strategy(
-        parameter,
-        media_type,
-        operation,
-        generation_config,
-        draw,
-        generation_mode,
-        feedback=feedback,
-        mix_examples=mix_examples,
-        paired=paired if generation_mode.is_positive else None,
-    )
-    strategy = apply_hooks(operation, ctx, hooks, strategy, ParameterLocation.BODY, generation_mode)
+    strategy = _get_body_strategy(run, parameter, media_type, generation_mode)
+    strategy = apply_hooks(operation, run.ctx, run.hooks, strategy, ParameterLocation.BODY, generation_mode)
     if media_types.is_form_urlencoded(media_type):
         # The hybrid strategy wraps captured pool variants in `GeneratedValue`; rewrapping keeps their `pool_draws`.
         strategy = strategy.map(
             wrap_map_hook_for_generated_value(_prepare_urlencoded_form, prune_constants=False)
         ).filter(wrap_filter_hook_for_generated_value(_is_valid_urlencoded_form))
-    generated = _draw(draw, strategy, operation)
     # Negative strategies return `GeneratedValue`, positive ones a plain value
-    if not isinstance(generated, GeneratedValue):
-        generated = GeneratedValue(generated, None)
+    generated = as_generated_value(_draw(draw, strategy, operation))
     body = generated.value
     credentials = operation.schema.bootstrapped_credentials.get(operation.label)
     # Generated credentials never match an account, so logins and the session operations behind them stay untested.
@@ -372,7 +344,7 @@ def _generate_body(
         body = {**body, **credentials}
     container = ValueContainer(
         value=body,
-        location="body",
+        location=ParameterLocation.BODY,
         generator=generation_mode,
         meta=generated.meta,
         pool_draws=generated.pool_draws,
@@ -477,7 +449,7 @@ def _describe_generation(
         phase,
         f"Dictionary `{draw.dictionary}` entry violates the schema for `{draw.parameter_name}`",
         parameter=draw.parameter_name,
-        parameter_location=_LOCATION_NAME_TO_ENUM.get(draw.parameter_location),
+        parameter_location=ParameterLocation(draw.parameter_location),
     )
 
 
@@ -499,23 +471,9 @@ def _collect_draws(
     )
 
 
-def _component_modes(
-    query: ValueContainer,
-    path_parameters: ValueContainer,
-    headers: ValueContainer,
-    cookies: ValueContainer,
-    body: ValueContainer,
-) -> dict[ParameterLocation, ComponentInfo]:
+def _component_modes(containers: tuple[ValueContainer, ...]) -> dict[ParameterLocation, ComponentInfo]:
     return {
-        kind: ComponentInfo(mode=value.mode)
-        for kind, value in [
-            (ParameterLocation.QUERY, query),
-            (ParameterLocation.PATH, path_parameters),
-            (ParameterLocation.HEADER, headers),
-            (ParameterLocation.COOKIE, cookies),
-            (ParameterLocation.BODY, body),
-        ]
-        if value.mode is not None
+        container.location: ComponentInfo(mode=container.mode) for container in containers if container.mode is not None
     }
 
 
@@ -734,23 +692,15 @@ def _build_form_strategy_with_encoding(
 
 
 def _get_body_strategy(
-    parameter: OpenApiBody,
-    media_type: str,
-    operation: APIOperation,
-    generation_config: GenerationConfig,
-    draw: st.DrawFn,
-    generation_mode: GenerationMode,
-    feedback: FeedbackSources = NO_FEEDBACK,
-    mix_examples: bool = True,
-    paired: PairedEntries | None = None,
+    run: CaseRun, parameter: OpenApiBody, media_type: str, generation_mode: GenerationMode
 ) -> st.SearchStrategy:
     if media_types.is_form(parameter.media_type):
         custom_strategy = _build_form_strategy_with_encoding(
             parameter,
-            operation,
-            generation_config,
+            run.operation,
+            run.generation_config,
             generation_mode,
-            feedback.constants_value_source,
+            run.feedback.constants_value_source,
         )
         if custom_strategy is not None:
             return custom_strategy
@@ -760,112 +710,54 @@ def _get_body_strategy(
         # Negative values like integers cannot be sent as raw binary bodies such as `application/x-tar`.
         return custom_strategy
 
-    strategy = _get_body_value_strategy(
-        parameter, media_type, operation, generation_config, generation_mode, feedback, mix_examples, paired
-    )
-    return _maybe_set_optional_body(strategy, parameter, operation, draw, feedback.error_feedback)
+    strategy = _get_body_value_strategy(run, parameter, media_type, generation_mode)
+    return _maybe_set_optional_body(strategy, parameter, run.operation, run.draw, run.feedback.error_feedback)
 
 
 def _get_body_value_strategy(
-    parameter: OpenApiBody,
-    media_type: str,
-    operation: APIOperation,
-    generation_config: GenerationConfig,
-    generation_mode: GenerationMode,
-    feedback: FeedbackSources,
-    mix_examples: bool,
-    paired: PairedEntries | None,
+    run: CaseRun, parameter: OpenApiBody, media_type: str, generation_mode: GenerationMode
 ) -> st.SearchStrategy:
     # A media type naming a file format gets a real file of that format in positive mode.
     file_sample = next(parameter.iter_file_samples(media_type), None)
     if file_sample is not None and generation_mode.is_positive:
         return st.just(Binary(file_sample[1]))
     return parameter.get_strategy(
-        operation,
-        generation_config,
+        run.operation,
+        run.generation_config,
         generation_mode,
-        feedback=feedback,
-        mix_examples=mix_examples,
-        paired=paired,
+        feedback=run.feedback,
+        mix_examples=run.mix_examples,
+        paired=run.paired if generation_mode.is_positive else None,
     )
 
 
 def get_parameters_value(
-    value: dict[str, Any] | None,
+    run: CaseRun,
     location: ParameterLocation,
-    draw: st.DrawFn,
-    operation: APIOperation,
-    ctx: HookContext,
-    hooks: HookDispatcher | None,
+    value: dict[str, Any] | None,
     generation_mode: GenerationMode,
-    generation_config: GenerationConfig,
-    feedback: FeedbackSources = NO_FEEDBACK,
-    mix_examples: bool = True,
-    exclude: frozenset[str] = frozenset(),
-    paired: PairedEntries | None = None,
+    exclude: frozenset[str],
 ) -> GeneratedValue:
     """Generate the value for `location`, or only the parts an explicit `value` misses."""
-    if value is None:
-        strategy = get_parameters_strategy(
-            operation,
-            generation_mode,
-            location,
-            generation_config,
-            exclude=exclude,
-            feedback=feedback,
-            mix_examples=mix_examples,
-            paired=paired,
-        )
-        strategy = apply_hooks(operation, ctx, hooks, strategy, location, generation_mode)
-        result = _draw(draw, strategy, operation)
-        # Negative strategies return `GeneratedValue`, positive ones a plain value
-        if isinstance(result, GeneratedValue):
-            return result
-        return GeneratedValue(value=result, meta=None)
     strategy = get_parameters_strategy(
-        operation,
+        run.operation,
         generation_mode,
         location,
-        generation_config,
-        exclude=value.keys() | exclude,
-        feedback=feedback,
-        mix_examples=mix_examples,
-        paired=paired,
+        run.generation_config,
+        exclude=exclude if value is None else value.keys() | exclude,
+        feedback=run.feedback,
+        mix_examples=run.mix_examples,
+        # Negative cases want values that break the schema, not pairs that belong together.
+        paired=run.paired if generation_mode.is_positive else None,
     )
-    strategy = apply_hooks(operation, ctx, hooks, strategy, location, generation_mode)
-    new = _draw(draw, strategy, operation)
-    if isinstance(new, GeneratedValue):
-        meta = new.meta
-        pool_draws = new.pool_draws
-        semantic_draws = new.semantic_draws
-        dictionary_draws = new.dictionary_draws
-        constants_draws = new.constants_draws
-        new = new.value
-    else:
-        meta = None
-        pool_draws = ()
-        semantic_draws = ()
-        dictionary_draws = ()
-        constants_draws = ()
-    if new is not None:
-        # Explicit values win over anything hooks put into the generated part
-        copied = dict(value)
-        copied.update((key, item) for key, item in new.items() if key not in value)
-        return GeneratedValue(
-            value=copied,
-            meta=meta,
-            pool_draws=pool_draws,
-            semantic_draws=semantic_draws,
-            dictionary_draws=dictionary_draws,
-            constants_draws=constants_draws,
-        )
-    return GeneratedValue(
-        value=value,
-        meta=meta,
-        pool_draws=pool_draws,
-        semantic_draws=semantic_draws,
-        dictionary_draws=dictionary_draws,
-        constants_draws=constants_draws,
+    strategy = apply_hooks(run.operation, run.ctx, run.hooks, strategy, location, generation_mode)
+    # Negative strategies return `GeneratedValue`, positive ones a plain value
+    generated = as_generated_value(_draw(run.draw, strategy, run.operation))
+    if value is None:
+        return generated
+    # Explicit values win over anything hooks put into the generated part
+    return generated.map_value(
+        lambda new: value if new is None else {**value, **{key: item for key, item in new.items() if key not in value}}
     )
 
 
@@ -874,7 +766,7 @@ class ValueContainer:
     """A generated or explicitly provided value."""
 
     value: Any
-    location: str
+    location: ParameterLocation
     generator: GenerationMode | None
     meta: MutationMetadata | None
     pool_draws: tuple[PoolDraw, ...] = ()
@@ -884,7 +776,7 @@ class ValueContainer:
 
     @property
     def is_generated(self) -> bool:
-        return self.generator is not None and (self.location == "body" or self.value is not None)
+        return self.generator is not None and (self.location == ParameterLocation.BODY or self.value is not None)
 
     @property
     def mode(self) -> GenerationMode | None:
@@ -933,41 +825,21 @@ def _strip_path_decoder_unsafe(value: dict[str, Any]) -> dict[str, Any]:
 
 
 def generate_parameter(
+    run: CaseRun,
     location: ParameterLocation,
     explicit: dict[str, Any] | None,
-    operation: APIOperation,
-    draw: st.DrawFn,
-    ctx: HookContext,
-    hooks: HookDispatcher | None,
     generator: GenerationMode,
-    generation_config: GenerationConfig,
-    feedback: FeedbackSources = NO_FEEDBACK,
-    mix_examples: bool = True,
-    exclude: frozenset[str] = frozenset(),
-    paired: PairedEntries | None = None,
+    exclude: frozenset[str],
 ) -> ValueContainer:
     """Generate a parameter value, in positive mode when the location cannot be negated."""
+    operation = run.operation
     if generator.is_negative and (
         (location == ParameterLocation.PATH and not can_negate_path_parameters(operation))
         or (location.is_in_header and not can_negate_headers(operation, location))
     ):
         # Nothing here can be negated
         generator = GenerationMode.POSITIVE
-    generated = get_parameters_value(
-        explicit,
-        location,
-        draw,
-        operation,
-        ctx,
-        hooks,
-        generator,
-        generation_config,
-        feedback=feedback,
-        mix_examples=mix_examples,
-        exclude=exclude,
-        # Negative cases want values that break the schema, not pairs that belong together.
-        paired=paired if generator.is_positive else None,
-    )
+    generated = get_parameters_value(run, location, explicit, generator, exclude)
     value = generated.value
     if value is not None and location == ParameterLocation.PATH:
         value = quote_all(value)
@@ -1425,8 +1297,10 @@ def apply_hooks(
         strategy,
         location.container_name,
         generation_mode=generation_mode,
-        before_generate_wrapper=wrap_before_generate_hook_for_generated_value,
-        filter_wrapper=wrap_filter_hook_for_generated_value,
-        map_wrapper=wrap_map_hook_for_generated_value,
-        flatmap_wrapper=wrap_flatmap_hook_for_generated_value,
+        wrappers={
+            "before_generate": wrap_before_generate_hook_for_generated_value,
+            "filter": wrap_filter_hook_for_generated_value,
+            "map": wrap_map_hook_for_generated_value,
+            "flatmap": wrap_flatmap_hook_for_generated_value,
+        },
     )

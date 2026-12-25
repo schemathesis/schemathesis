@@ -21,7 +21,7 @@ from schemathesis.core.errors import (
     get_request_error_message,
     unresolvable_reference,
 )
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, iter_objects
 from schemathesis.core.transforms import UNRESOLVABLE, resolve_pointer
 from schemathesis.core.transport import DEFAULT_RESPONSE_TIMEOUT, is_success_status
 
@@ -30,16 +30,7 @@ _FRAGMENT_MISS = object()
 
 
 def _find_anchor(root_schema: object, anchor: str) -> object:
-    stack = [root_schema]
-    while stack:
-        node = stack.pop()
-        if isinstance(node, dict):
-            if node.get("$anchor") == anchor:
-                return node
-            stack.extend(node.values())
-        elif isinstance(node, list):
-            stack.extend(node)
-    return UNRESOLVABLE
+    return next((node for node in iter_objects(root_schema) if node.get("$anchor") == anchor), UNRESOLVABLE)
 
 
 class Resolver:

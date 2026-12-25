@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, NoReturn
 from schemathesis.core.error_feedback.collector import parse_observations
 from schemathesis.core.errors import InvalidSchema, MalformedMediaType
 from schemathesis.core.failures import Failure, FailureGroup, as_reported_failure
-from schemathesis.engine import StopReason, events
+from schemathesis.engine import StopReason
 from schemathesis.engine._rate_limit_retry import (
     TRANSPORT_ERRORS,
     is_unrecoverable_transport_error,
@@ -82,14 +82,7 @@ def _responses_repeat(ctx: EngineContext, scenario: Scenario) -> bool:
     return ctx.behaviors.repeating(label) >= MAX_REPEATING_RESPONSES
 
 
-def run_one_case(
-    *,
-    case: Case,
-    ctx: EngineContext,
-    scenario: Scenario,
-    errors: list[Exception],
-    pending_events: list[events.EngineEvent],
-) -> None:
+def run_one_case(*, case: Case, ctx: EngineContext, scenario: Scenario) -> None:
     """Run one case end-to-end: call, record, validate, classify."""
     try:
         # A slice may be shorter than one case; let the first case through so a selected operation shows something.
@@ -105,14 +98,9 @@ def run_one_case(
         if _deletes_existing_data(case, ctx):
             return
         if scenario.generation.unique_inputs:
-            _call_and_validate_once(case=case, ctx=ctx, scenario=scenario, pending_events=pending_events)
+            _call_and_validate_once(case=case, ctx=ctx, scenario=scenario)
         else:
-            _do_call_and_validate(
-                case=case,
-                ctx=ctx,
-                scenario=scenario,
-                pending_events=pending_events,
-            )
+            _do_call_and_validate(case=case, ctx=ctx, scenario=scenario)
     except FailureGroup as exc:
         # Hypothesis only shrinks and replays inputs that raise an ordinary exception
         if scenario.recorder.shrinks_failures:
@@ -121,7 +109,7 @@ def run_one_case(
     except (KeyboardInterrupt, Failure):
         raise
     except Exception as exc:
-        _raise_case_error(exc, case=case, ctx=ctx, scenario=scenario, errors=errors)
+        _raise_case_error(exc, case=case, ctx=ctx, scenario=scenario)
 
 
 def _is_skipped_by_supervisor(case: Case, ctx: EngineContext) -> bool:
@@ -148,9 +136,7 @@ def _deletes_existing_data(case: Case, ctx: EngineContext) -> bool:
     )
 
 
-def _call_and_validate_once(
-    *, case: Case, ctx: EngineContext, scenario: Scenario, pending_events: list[events.EngineEvent]
-) -> None:
+def _call_and_validate_once(*, case: Case, ctx: EngineContext, scenario: Scenario) -> None:
     """Send an input only the first time it is seen; later copies repeat the first outcome."""
     # Hooks may change the case before it is sent; it is identified by what was generated.
     key = hash(case)
@@ -165,7 +151,7 @@ def _call_and_validate_once(
             raise cached.error.with_traceback(cached.traceback)
         return
     try:
-        _do_call_and_validate(case=case, ctx=ctx, scenario=scenario, pending_events=pending_events)
+        _do_call_and_validate(case=case, ctx=ctx, scenario=scenario)
     except BaseException as exc:
         ctx.cache_outcome(key, exc, response=_response_outcome(case, scenario.recorder))
         scenario.recorder.mark_outcome_seen(key)
@@ -175,14 +161,7 @@ def _call_and_validate_once(
         scenario.recorder.mark_outcome_seen(key)
 
 
-def _raise_case_error(
-    exc: Exception,
-    *,
-    case: Case,
-    ctx: EngineContext,
-    scenario: Scenario,
-    errors: list[Exception],
-) -> NoReturn:
+def _raise_case_error(exc: Exception, *, case: Case, ctx: EngineContext, scenario: Scenario) -> NoReturn:
     """Classify an error the case raised: a server outage, an unrecoverable network error or a per-case error."""
     if isinstance(exc, MalformedMediaType) and case.media_type is not None:
         exc = InvalidSchema.from_malformed_media_type(
@@ -196,7 +175,7 @@ def _raise_case_error(
         if outage:
             raise ServerWentAway from None
         raise
-    errors.append(exc)
+    scenario.errors.append(exc)
     raise UnexpectedError from None
 
 
@@ -209,19 +188,12 @@ def _as_unrecoverable_network_error(
     return None
 
 
-def _do_call_and_validate(
-    *, case: Case, ctx: EngineContext, scenario: Scenario, pending_events: list[events.EngineEvent]
-) -> None:
+def _do_call_and_validate(*, case: Case, ctx: EngineContext, scenario: Scenario) -> None:
     recorder = scenario.recorder
-    transport_kwargs = scenario.transport_kwargs
     recorder.record_case(case=case)
-    rate_limited, response = _call_with_reauth(
-        case=case, ctx=ctx, recorder=recorder, transport_kwargs=transport_kwargs, pending_events=pending_events
-    )
+    rate_limited, response = _call_with_reauth(case=case, ctx=ctx, scenario=scenario)
     recorder.record_response(case_id=case.id, response=response)
-    _record_response_signals(
-        case=case, ctx=ctx, recorder=recorder, response=response, transport_kwargs=transport_kwargs
-    )
+    _record_response_signals(case=case, ctx=ctx, scenario=scenario, response=response)
     metrics.maximize(scenario.generation.maximize, case=case, response=response)
     validate_case(
         ctx,
@@ -235,42 +207,28 @@ def _do_call_and_validate(
     response.clear_cache()
 
 
-def _call_with_reauth(
-    *,
-    case: Case,
-    ctx: EngineContext,
-    recorder: ScenarioRecorder,
-    transport_kwargs: TransportKwargs,
-    pending_events: list[events.EngineEvent],
-) -> tuple[list[Response], Response]:
+def _call_with_reauth(*, case: Case, ctx: EngineContext, scenario: Scenario) -> tuple[list[Response], Response]:
     """Call the server, retrying on rate limits and replaying after expired auth."""
     try:
-        return send_tracked(ctx, case, transport_kwargs=transport_kwargs, emit=pending_events.append)
+        return send_tracked(ctx, case, transport_kwargs=scenario.transport_kwargs, emit=scenario.pending_events.append)
     except TRANSPORT_ERRORS as error:
-        recorder.record_network_error(case_id=case.id, error=error)
+        scenario.recorder.record_network_error(case_id=case.id, error=error)
         raise
     except BudgetExpired:
         # Cut off by the time limit, the request says nothing about the operation.
-        recorder.forget_case(case_id=case.id)
+        scenario.recorder.forget_case(case_id=case.id)
         raise
 
 
-def _record_response_signals(
-    *,
-    case: Case,
-    ctx: EngineContext,
-    recorder: ScenarioRecorder,
-    response: Response,
-    transport_kwargs: TransportKwargs,
-) -> None:
+def _record_response_signals(*, case: Case, ctx: EngineContext, scenario: Scenario, response: Response) -> None:
     """Feed the response to error feedback, the supervisor, auth escalation, behavior counts and DELETE decay."""
     if ctx.error_feedback is not None:
         ctx.record_error_feedback(
             case=case,
             response=response,
-            recorder=recorder,
+            recorder=scenario.recorder,
             observations=parse_observations(operation=case.operation, case=case, response=response),
-            transport_kwargs=transport_kwargs,
+            transport_kwargs=scenario.transport_kwargs,
         )
     if _is_ordinary_request(case):
         record_auth_outcome(case, response.status_code)

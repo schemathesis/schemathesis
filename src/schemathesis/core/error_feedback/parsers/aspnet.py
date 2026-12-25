@@ -20,13 +20,13 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     size_bound,
     size_range_from_match,
     split_field_path,
+    type_mismatch,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     Observation,
     ObservationKind,
     ParameterPath,
-    TypeMismatchPayload,
 )
 
 if TYPE_CHECKING:
@@ -158,7 +158,7 @@ def _classify(message: str) -> tuple[ClassificationResult, ...]:
     conversion = _JSON_CONVERSION.match(message)
     if conversion is not None:
         type_name = _DOTNET_TYPES.get(conversion.group(1))
-        return () if type_name is None else ((ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=type_name)),)
+        return () if type_name is None else (type_mismatch(type_name),)
     for pattern in _INCLUSIVE_RANGE_PATTERNS:
         match = pattern.match(message)
         if match is not None:

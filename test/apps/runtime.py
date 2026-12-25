@@ -94,6 +94,4 @@ class GraphQLApp:
 
 
 class Modifier(Protocol, Generic[StoreT]):
-    priority: int
-
     def apply(self, app: Flask, store: StoreT) -> None: ...

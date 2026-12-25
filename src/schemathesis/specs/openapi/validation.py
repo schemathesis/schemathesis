@@ -194,7 +194,7 @@ def validate_documented_response(
                 if schema_path in seen_schema_paths:
                     continue
                 seen_schema_paths.add(schema_path)
-                failure = JsonSchemaError.from_exception(
+                failure = JsonSchemaError(
                     operation=operation.label,
                     exc=err,
                     root_schema=resolved.schema,
@@ -264,7 +264,7 @@ def _sse_failure(
 ) -> JsonSchemaError:
     cause = exc.__cause__
     if isinstance(cause, ContentSchemaViolation):
-        return JsonSchemaError.from_exception(
+        return JsonSchemaError(
             title="SSE event payload violates content schema",
             operation=operation.label,
             exc=cause.original,
@@ -275,7 +275,7 @@ def _sse_failure(
             location=(*exc.schema_path[:-1], "contentSchema"),
         )
     assert resolved.schema is not None
-    return JsonSchemaError.from_exception(
+    return JsonSchemaError(
         title=title,
         operation=operation.label,
         exc=exc,

@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import re
+import re._constants as sre
+import re._parser as sre_parse
 import string
 import sys
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any, Literal, TypeAlias, TypeGuard
+from typing import Any, NamedTuple, TypeAlias, TypeGuard
 
 from schemathesis.core.errors import InternalError
 from schemathesis.core.jsonschema import pattern_matcher
@@ -52,58 +54,6 @@ _HANGUL_CLASS = (
     r"\uFFA0-\uFFBE\uFFC2-\uFFC7\uFFCA-\uFFCF\uFFD2-\uFFD7\uFFDA-\uFFDC"
 )
 
-# Escapes standing on their own; the ones inside a class are inlined before these run.
-_UNICODE_PROPERTY_MAP = (
-    (r"\p{L}", f"[{_LETTER_CLASS}]"),
-    (r"\p{Lu}", f"[{_LETTER_UPPER_CLASS}]"),
-    (r"\p{Ll}", f"[{_LETTER_LOWER_CLASS}]"),
-    (r"\p{Lo}", f"[{_OTHER_LETTER_CLASS}]"),
-    (r"\p{N}", f"[{_DIGIT_CLASS}]"),
-    (r"\p{Nd}", f"[{_DIGIT_CLASS}]"),
-    (r"\p{Alpha}", f"[{_LETTER_CLASS}]"),
-    (r"\p{Digit}", f"[{_DIGIT_CLASS}]"),
-    (r"\p{XDigit}", f"[{_XDIGIT_CLASS}]"),
-    (r"\p{Alnum}", f"[{_ALNUM_CLASS}]"),
-    (r"\p{Space}", f"[{_SPACE_CLASS}]"),
-    (r"\p{Z}", f"[{_SPACE_CLASS}]"),
-    (r"\p{Zs}", f"[{_SPACE_CLASS}]"),
-    (r"\p{P}", f"[{_PUNCT_CLASS}]"),
-    (r"\p{Punct}", f"[{_PUNCT_CLASS}]"),
-    (r"\p{M}", f"[{_MARK_CLASS}]"),
-    (r"\p{S}", f"[{_SYMBOL_CLASS}]"),
-    (r"\p{C}", f"[{_CONTROL_CLASS}]"),
-    (r"\p{Cntrl}", f"[{_CONTROL_CLASS}]"),
-    (r"\p{ASCII}", f"[{_ASCII_CLASS}]"),
-    (r"\p{Graph}", f"[{_GRAPH_CLASS}]"),
-    (r"\p{Print}", f"[{_PRINT_CLASS}]"),
-    (r"\p{Blank}", f"[{_BLANK_CLASS}]"),
-    (r"\p{Upper}", f"[{_LETTER_UPPER_CLASS}]"),
-    (r"\p{IsLetter}", f"[{_LETTER_CLASS}]"),
-    (r"\p{Greek}", f"[{_GREEK_CLASS}]"),
-    (r"\p{Cyrillic}", f"[{_CYRILLIC_CLASS}]"),
-    (r"\p{Han}", f"[{_HAN_CLASS}]"),
-    (r"\p{Hiragana}", f"[{_HIRAGANA_CLASS}]"),
-    (r"\p{Katakana}", f"[{_KATAKANA_CLASS}]"),
-    (r"\p{Hangul}", f"[{_HANGUL_CLASS}]"),
-    (r"\P{L}", f"[^{_LETTER_CLASS}]"),
-    (r"\P{N}", f"[^{_DIGIT_CLASS}]"),
-    (r"\P{Nd}", f"[^{_DIGIT_CLASS}]"),
-    (r"\P{C}", f"[^{_CONTROL_CLASS}]"),
-    (r"\P{M}", f"[^{_MARK_CLASS}]"),
-    # Shorthand standalone forms (single-letter properties without braces)
-    (r"\pL", f"[{_LETTER_CLASS}]"),
-    (r"\pN", f"[{_DIGIT_CLASS}]"),
-    (r"\pP", f"[{_PUNCT_CLASS}]"),
-    (r"\pM", f"[{_MARK_CLASS}]"),
-    (r"\pS", f"[{_SYMBOL_CLASS}]"),
-    (r"\pC", f"[{_CONTROL_CLASS}]"),
-    (r"\pZ", f"[{_SPACE_CLASS}]"),
-    (r"\PL", f"[^{_LETTER_CLASS}]"),
-    (r"\PN", f"[^{_DIGIT_CLASS}]"),
-    (r"\PC", f"[^{_CONTROL_CLASS}]"),
-    (r"\PM", f"[^{_MARK_CLASS}]"),
-)
-
 # Raw class contents (no surrounding brackets) used when `\p{X}` is nested inside a character class.
 _UNICODE_PROPERTY_RAW_MAP: dict[str, str] = {
     "L": _LETTER_CLASS,
@@ -142,15 +92,17 @@ _UNICODE_PROPERTY_RAW_MAP: dict[str, str] = {
 # it, so negating one would accept characters that still belong to the script.
 _PARTIAL_SCRIPT_CLASSES = frozenset({"Greek", "Cyrillic", "Han", "Hiragana", "Katakana", "Hangul"})
 # Single-letter shorthand (`\pL`, `\pN`, ...) raw equivalents.
-_UNICODE_SHORTHAND_RAW_MAP: dict[str, str] = {
-    "L": _LETTER_CLASS,
-    "N": _DIGIT_CLASS,
-    "P": _PUNCT_CLASS,
-    "M": _MARK_CLASS,
-    "S": _SYMBOL_CLASS,
-    "C": _CONTROL_CLASS,
-    "Z": _SPACE_CLASS,
-}
+_UNICODE_SHORTHAND_RAW_MAP = {name: _UNICODE_PROPERTY_RAW_MAP[name] for name in "LNPMSCZ"}
+_UNICODE_SHORTHAND_MAP = (
+    *((rf"\p{name}", f"[{raw}]") for name, raw in _UNICODE_SHORTHAND_RAW_MAP.items()),
+    *((rf"\P{name}", f"[^{_UNICODE_PROPERTY_RAW_MAP[name]}]") for name in "LNCM"),
+)
+# Escapes standing on their own; the ones inside a class are inlined before these run.
+_UNICODE_PROPERTY_MAP = (
+    *((rf"\p{{{name}}}", f"[{raw}]") for name, raw in _UNICODE_PROPERTY_RAW_MAP.items()),
+    *((rf"\P{{{name}}}", f"[^{_UNICODE_PROPERTY_RAW_MAP[name]}]") for name in ("L", "N", "Nd", "C", "M")),
+    *_UNICODE_SHORTHAND_MAP,
+)
 
 # POSIX classes, valid only inside `[...]` in PCRE; Python's `re` misparses them with a FutureWarning.
 _POSIX_CLASS_RAW_MAP: dict[str, str] = {
@@ -407,10 +359,7 @@ def normalize_regex(pattern: object) -> str | None:
         return None
     has_class_literals = translated != stripped
     has_braced = r"\p{" in pattern or r"\P{" in pattern
-    has_shorthand = any(
-        esc in pattern
-        for esc in (r"\pL", r"\pN", r"\pP", r"\pM", r"\pS", r"\pC", r"\pZ", r"\PL", r"\PN", r"\PC", r"\PM")
-    )
+    has_shorthand = any(escape in pattern for escape, _ in _UNICODE_SHORTHAND_MAP)
     # PCRE brace hex escapes are not read by Python `re`.
     has_brace_hex = r"\x{" in pattern
     has_python_anchors = pattern.startswith(r"\A") or pattern.endswith(r"\Z")
@@ -469,21 +418,7 @@ def is_valid_python_regex(pattern: object) -> TypeGuard[str]:
         return False
 
 
-try:  # pragma: no cover
-    import re._constants as sre
-    import re._parser as sre_parse
-except ImportError:
-    import sre_constants as sre
-    import sre_parse
-
-REPEATS: tuple[int, ...]
-POSSESSIVE_REPEATS: tuple[int, ...]
-if hasattr(sre, "POSSESSIVE_REPEAT"):
-    REPEATS = (sre.MIN_REPEAT, sre.MAX_REPEAT, sre.POSSESSIVE_REPEAT)
-    POSSESSIVE_REPEATS = (sre.POSSESSIVE_REPEAT,)
-else:
-    REPEATS = (sre.MIN_REPEAT, sre.MAX_REPEAT)
-    POSSESSIVE_REPEATS = ()
+REPEATS = (sre.MIN_REPEAT, sre.MAX_REPEAT, sre.POSSESSIVE_REPEAT)
 LITERAL = sre.LITERAL
 NOT_LITERAL = sre.NOT_LITERAL
 IN = sre.IN
@@ -755,7 +690,7 @@ def _serialize_node(node: _Node) -> str:
             yes = _serialize(list(yes_pattern))
             no = _serialize(list(no_pattern)) if no_pattern else None
             return f"(?({group_id}){yes}|{no})" if no is not None else f"(?({group_id}){yes})"
-        case _ if op == getattr(sre, "ATOMIC_GROUP", None):
+        case sre.ATOMIC_GROUP, _:
             return f"(?>{_serialize(list(value))})"
         case _:
             raise InternalError(f"Unsupported sre opcode: {op}")
@@ -844,7 +779,7 @@ def _serialize_repeat(op: int, value: _RepeatValue) -> str:
     match op:
         case sre.MIN_REPEAT:
             suffix = "?"
-        case _ if op == getattr(sre, "POSSESSIVE_REPEAT", None):
+        case sre.POSSESSIVE_REPEAT:
             suffix = "+"
         case _:
             suffix = ""
@@ -883,9 +818,8 @@ _FLAG_LETTERS: tuple[tuple[int, str], ...] = (
     (sre.SRE_FLAG_DOTALL, "s"),
     (sre.SRE_FLAG_UNICODE, "u"),
     (sre.SRE_FLAG_VERBOSE, "x"),
+    (sre.SRE_FLAG_ASCII, "a"),
 )
-if hasattr(sre, "SRE_FLAG_ASCII"):
-    _FLAG_LETTERS += ((sre.SRE_FLAG_ASCII, "a"),)
 
 # Default flags set by sre_parse (Unicode mode)
 _DEFAULT_FLAGS = sre.SRE_FLAG_UNICODE
@@ -907,6 +841,7 @@ def _serialize_branch(value: _BranchValue) -> str:
 
 _AT_BEGINNING: _Node = (sre.AT, sre.AT_BEGINNING)
 _AT_END: _Node = (sre.AT, sre.AT_END)
+_CONTENT_OPS = (LITERAL, NOT_LITERAL, IN, sre.ANY, sre.SUBPATTERN, *REPEATS)
 
 
 def _matches_empty_at_either_end(nodes: list[_Node]) -> bool:
@@ -936,88 +871,39 @@ def _transform(parsed: list[_Node], min_length: int | None, max_length: int | No
     # Narrowing a pattern that matches every string loses strings either way; widening the slots would rewrite
     # shapes that are otherwise left alone, so they keep the narrow rewrite.
     complete = not _matches_empty_at_either_end(nodes)
-    match _classify_structure(nodes):
+    leading = nodes[:1] if nodes and nodes[0][0] == sre.AT else []
+    parts = nodes[len(leading) :]
+    trailing = parts[-1:] if len(parts) > 1 and parts[-1][0] == sre.AT else []
+    parts = parts[: len(parts) - len(trailing)]
+    result: list[_Node] | None
+    if len(parts) == 1:
+        content = parts[0]
+        anchored = bool(leading and trailing)
+        if anchored:
+            content = _any_character_as_dot(content)
+        node = _transform_node(content, min_length, max_length, anchored=anchored, complete=complete)
+        result = None if node is None else [node]
+    elif parts and (leading or not trailing) and all(op in _CONTENT_OPS for op, _ in parts):
+        result = _distribute_multi(parts, min_length, max_length, complete=complete)
+    else:
+        result = None
+    if result is None:
+        return None
+    if max_length is not None:
         # `pattern` is a substring match, so a quantifier enforces `max_length` only with both anchors.
-        case ("single", content):
-            result = _transform_node(content, min_length, max_length, complete=complete)
-            if result is None:
-                return None
-            if max_length is not None:
-                return [_AT_BEGINNING, result, _AT_END]
-            return [result]
-        case ("leading_anchor", anchor, content):
-            result = _transform_node(content, min_length, max_length, complete=complete)
-            if result is None:
-                return None
-            if max_length is not None:
-                return [anchor, result, _AT_END]
-            return [anchor, result]
-        case ("trailing_anchor", content, anchor):
-            result = _transform_node(content, min_length, max_length, complete=complete)
-            if result is None:
-                return None
-            if max_length is not None:
-                return [_AT_BEGINNING, result, anchor]
-            return [result, anchor]
-
-        case ("both_anchors", leading, content, trailing):
-            return _transform_anchored_single(leading, content, trailing, min_length, max_length)
-
-        case ("anchored_multi", leading, parts, trailing):
-            return _transform_anchored_multi(leading, parts, trailing, min_length, max_length)
-
-        case ("leading_anchor_multi", leading, parts):
-            distributed = _distribute_multi(parts, min_length, max_length, complete=complete)
-            if distributed is None:
-                return None
-            if max_length is not None:
-                return [leading, *distributed, _AT_END]
-            return [leading, *distributed]
-
-        case ("unanchored_multi", parts):
-            distributed = _distribute_multi(parts, min_length, max_length, complete=complete)
-            if distributed is None:
-                return None
-            if max_length is not None:
-                return [_AT_BEGINNING, *distributed, _AT_END]
-            return distributed
-
-        case _:
-            return None
+        leading = leading or [_AT_BEGINNING]
+        trailing = trailing or [_AT_END]
+    return [*leading, *result, *trailing]
 
 
-# Literal tags let mypy narrow `match` captures
-_Structure: TypeAlias = (
-    tuple[Literal["single"], _Node]
-    | tuple[Literal["leading_anchor"], _Node, _Node]
-    | tuple[Literal["trailing_anchor"], _Node, _Node]
-    | tuple[Literal["both_anchors"], _Node, _Node, _Node]
-    | tuple[Literal["anchored_multi"], _Node, list[_Node], _Node]
-    | tuple[Literal["leading_anchor_multi"], _Node, list[_Node]]
-    | tuple[Literal["unanchored_multi"], list[_Node]]
-    | tuple[Literal["unknown"]]
-)
-
-
-def _classify_structure(nodes: list[_Node]) -> _Structure:
-    _CONTENT_OPS = (LITERAL, NOT_LITERAL, IN, sre.ANY, sre.SUBPATTERN, *REPEATS)
-    match nodes:
-        case [content]:
-            return ("single", content)
-        case [(sre.AT, _) as anchor, content]:
-            return ("leading_anchor", anchor, content)
-        case [content, (sre.AT, _) as anchor]:
-            return ("trailing_anchor", content, anchor)
-        case [(sre.AT, _) as leading, content, (sre.AT, _) as trailing]:
-            return ("both_anchors", leading, content, trailing)
-        case [(sre.AT, _) as leading, *parts, (sre.AT, _) as trailing] if all(op in _CONTENT_OPS for op, _ in parts):
-            return ("anchored_multi", leading, parts, trailing)
-        case [(sre.AT, _) as leading, *parts] if len(parts) >= 2 and all(op in _CONTENT_OPS for op, _ in parts):
-            return ("leading_anchor_multi", leading, parts)
-        case [*parts] if len(parts) >= 2 and all(op in _CONTENT_OPS for op, _ in parts):
-            return ("unanchored_multi", parts)
-        case _:
-            return ("unknown",)
+def _any_character_as_dot(node: _Node) -> _Node:
+    r"""Write `[\w\W]` as `.`, on its own or repeated."""
+    op, value = node
+    if op == sre.IN and _matches_anything(value):
+        return (sre.ANY, None)
+    if op in REPEATS and len(value[2]) == 1 and value[2][0][0] == sre.IN and _matches_anything(value[2][0][1]):
+        return (op, (value[0], value[1], [(sre.ANY, None)]))
+    return node
 
 
 def _transform_node(
@@ -1026,7 +912,7 @@ def _transform_node(
     """Transform a single content node; `anchored` content matches exactly one char, so the budget may only narrow it."""
     op, value = node
     if op in REPEATS:
-        return _transform_repeat(op, value, min_l, max_l, complete=complete)
+        return _transform_repeat(value, min_l, max_l, complete=complete)
     if op == sre.SUBPATTERN:
         # A group around a single item just relabels it - rewrite the item and put it back inside the group.
         group, add_flags, del_flags, inner = value
@@ -1039,14 +925,14 @@ def _transform_node(
         return (sre.SUBPATTERN, (group, add_flags, del_flags, [result]))
     if op in (LITERAL, NOT_LITERAL, IN, sre.ANY):
         if anchored:
-            return _transform_repeat(sre.MAX_REPEAT, (1, 1, [node]), min_l, max_l)
+            return _transform_repeat((1, 1, [node]), min_l, max_l)
         if max_l != 0:
             return _wrap_as_repeat(node, min_l, max_l)
     return None
 
 
 def _transform_repeat(
-    op: int, value: _RepeatValue, min_l: int | None, max_l: int | None, *, complete: bool = True
+    value: _RepeatValue, min_l: int | None, max_l: int | None, *, complete: bool = True
 ) -> _Node | None:
     """Merge length constraints into repeat bounds."""
     min_repeat, max_repeat, subpattern = value
@@ -1096,92 +982,53 @@ def _wrap_as_repeat(node: _Node, min_l: int | None, max_l: int | None) -> _Node:
     return (sre.MAX_REPEAT, (min_r, max_r, [node]))
 
 
-def _transform_anchored_single(
-    leading: _Node,
-    content: _Node,
-    trailing: _Node,
-    min_l: int | None,
-    max_l: int | None,
-) -> list[_Node] | None:
-    r"""^content$ with canonicalization of [\w\W] -> . before transform."""
-    op, value = content
+class _Slot(NamedTuple):
+    """A quantified part of a pattern: how often it may repeat and how many characters one repetition takes."""
 
-    if op == sre.IN and _matches_anything(value):
-        content = (sre.ANY, None)
-    elif op in REPEATS and len(value[2]) == 1 and value[2][0][0] == sre.IN and _matches_anything(value[2][0][1]):
-        content = (op, (value[0], value[1], [(sre.ANY, None)]))
-
-    result = _transform_node(content, min_l, max_l, anchored=True)
-    if result is None:
-        return None
-    return [leading, result, trailing]
-
-
-def _transform_anchored_multi(
-    leading: _Node,
-    parts: list[_Node],
-    trailing: _Node,
-    min_l: int | None,
-    max_l: int | None,
-) -> list[_Node] | None:
-    """`^part1 ... partN$` with several quantified or fixed parts."""
-    new_parts = _distribute_multi(parts, min_l, max_l)
-    if new_parts is None:
-        return None
-    return [leading] + new_parts + [trailing]
+    # Where the part is among the others.
+    position: int
+    min_repeat: int
+    max_repeat: int
+    shortest: int
+    longest: int
 
 
 def _distribute_multi(
     parts: list[_Node], min_l: int | None, max_l: int | None, *, complete: bool = True
 ) -> list[_Node] | None:
     """Distribute a length budget across the quantified parts; the caller adds any anchors."""
-    if any(op in POSSESSIVE_REPEATS for op, _ in parts):
+    if any(op == sre.POSSESSIVE_REPEAT for op, _ in parts):
         # A possessive part gives no characters back, so a rewritten count would accept strings the pattern rejects.
         return None
     fixed_length = 0
-    quantifier_bounds = []
-    repetition_lengths = []
-    repetition_max_lengths = []
-    quantified_indices = []
-
-    # Slots reached through a group, by part index, so the rewrite puts them back inside it.
-    group_headers: dict[int, tuple[int, int, int]] = {}
+    slots: list[_Slot] = []
 
     for idx, (op, value) in enumerate(parts):
+        repeat = value if op in REPEATS else None
         if op in (LITERAL, NOT_LITERAL, IN, sre.ANY):
             fixed_length += 1
-        elif op in REPEATS:
-            min_repeat, max_repeat, subpattern = value
-            quantifier_bounds.append((min_repeat, max_repeat))
-            repetition_lengths.append(_calculate_min_repetition_length(subpattern))
-            repetition_max_lengths.append(_calculate_max_repetition_length(list(subpattern)))
-            quantified_indices.append(idx)
         elif op == sre.SUBPATTERN:
-            group, add_flags, del_flags, inner = value
-            inner_nodes = list(inner)
+            inner_nodes = list(value[3])
             if len(inner_nodes) == 1 and inner_nodes[0][0] in REPEATS:
-                if inner_nodes[0][0] in POSSESSIVE_REPEATS:
+                if inner_nodes[0][0] == sre.POSSESSIVE_REPEAT:
                     return None
-                min_repeat, max_repeat, subpattern = inner_nodes[0][1]
-                quantifier_bounds.append((min_repeat, max_repeat))
-                repetition_lengths.append(_calculate_min_repetition_length(subpattern))
-                repetition_max_lengths.append(_calculate_max_repetition_length(list(subpattern)))
-                quantified_indices.append(idx)
-                group_headers[idx] = (group, add_flags, del_flags)
-                continue
-            inner_min = _calculate_min_repetition_length(inner_nodes)
-            if inner_min != _calculate_max_repetition_length(inner_nodes):
-                # Only a group of a known length can be paid for out of the budget.
-                return None
-            fixed_length += inner_min
+                repeat = inner_nodes[0][1]
+            else:
+                inner_min = _calculate_min_repetition_length(inner_nodes)
+                if inner_min != _calculate_max_repetition_length(inner_nodes):
+                    # Only a group of a known length can be paid for out of the budget.
+                    return None
+                fixed_length += inner_min
+        if repeat is not None:
+            min_repeat, max_repeat, subpattern = repeat
+            shortest = _calculate_min_repetition_length(subpattern)
+            longest = _calculate_max_repetition_length(list(subpattern))
+            slots.append(_Slot(idx, min_repeat, max_repeat, shortest, longest))
 
     adj_min = None if min_l is None else min_l - fixed_length
     adj_max = None if max_l is None else max_l - fixed_length
 
     if (adj_min is not None and adj_min < 0) or (adj_max is not None and adj_max < 0):
-        return None
-
-    if not quantifier_bounds:
         return None
 
     # Pinned slots keep their bounds:
@@ -1190,122 +1037,77 @@ def _distribute_multi(
     #   - optional fixed-inner slots in range cases: `^geo:\w*\*?$` loses "geo:abc*" when `\*?` collapses to `\*{0}`.
     # A variable inner length with a finite max (e.g. `(aa|bbb)`) stays unpinned; its max bounds the outer count.
     exact_length = adj_min == adj_max
-    pinned: set[int] = set()
+    pinned: set[_Slot] = set()
     # Slots dropped to zero repetitions; left open-ended, generation hunts forever for the only matches that fit.
-    collapsed: set[int] = set()
+    collapsed: set[_Slot] = set()
     has_unbounded_pinned = False
-    for dist_idx in range(len(quantifier_bounds)):
-        orig_min, orig_max = quantifier_bounds[dist_idx]
-        rep_len_max = repetition_max_lengths[dist_idx]
-        rep_len_min = repetition_lengths[dist_idx]
-        inner_variable = rep_len_min != rep_len_max
-        if exact_length and inner_variable and orig_min == 0 and rep_len_min > 0:
+    for slot in slots:
+        inner_variable = slot.shortest != slot.longest
+        if exact_length and inner_variable and slot.min_repeat == 0 and slot.shortest > 0:
             # Every repetition costs a character the other slots already spent - unless it can match empty.
-            collapsed.add(dist_idx)
-        elif inner_variable and rep_len_max == MAXREPEAT:
-            pinned.add(dist_idx)
+            collapsed.add(slot)
+        elif inner_variable and slot.longest == MAXREPEAT:
+            pinned.add(slot)
             has_unbounded_pinned = True
         elif inner_variable and exact_length:
-            pinned.add(dist_idx)
+            pinned.add(slot)
             # The DP cannot use the inner range; the rewrite is a superset that no longer enforces exact length.
             has_unbounded_pinned = True
-        elif not exact_length and orig_min == 0 and 0 < orig_max < MAXREPEAT and not inner_variable:
-            pinned.add(dist_idx)
+        elif not exact_length and slot.min_repeat == 0 and 0 < slot.max_repeat < MAXREPEAT and not inner_variable:
+            pinned.add(slot)
 
-    if pinned or collapsed:
-        sum_pinned_min = 0
-        sum_pinned_max = 0
-        for dist_idx in pinned:
-            min_r, max_r = quantifier_bounds[dist_idx]
-            rep_len = repetition_lengths[dist_idx]
-            sum_pinned_min += min_r * rep_len
-            sum_pinned_max += max_r * rep_len
-
-        np_adj_min = None if adj_min is None else max(0, adj_min - sum_pinned_min)
-        # Pinned slots may exceed their minimum, so the total can't hit maxLength exactly; an open end overshoots far.
-        if has_unbounded_pinned:
-            np_adj_max = None if adj_max is None else max(0, adj_max - sum_pinned_min)
-        else:
-            np_adj_max = None if adj_max is None else adj_max - sum_pinned_max
-        if np_adj_max is not None and np_adj_max < 0:
-            return None
-
-        np_indices = [i for i in range(len(quantifier_bounds)) if i not in pinned and i not in collapsed]
-        if not np_indices:
-            # All slots pinned: the rewrite would re-emit the original bounds.
-            return None
-        np_bounds = [quantifier_bounds[i] for i in np_indices]
-        np_rep_lens = [repetition_lengths[i] for i in np_indices]
-        np_rep_max_lens = [repetition_max_lengths[i] for i in np_indices]
-        np_distribution = _distribute_length_constraints(
-            np_bounds, np_rep_lens, np_adj_min, np_adj_max, max_repetition_lengths=np_rep_max_lens
-        )
-        if not np_distribution:
-            return None
-
-        distribution: list[tuple[int, int]] = []
-        np_iter = iter(np_distribution)
-        for dist_idx in range(len(quantifier_bounds)):
-            if dist_idx in collapsed:
-                distribution.append((0, 0))
-            elif dist_idx in pinned:
-                distribution.append(quantifier_bounds[dist_idx])
-            else:
-                distribution.append(next(np_iter))
+    open_slots = [slot for slot in slots if slot not in pinned and slot not in collapsed]
+    if not open_slots:
+        # Nothing to narrow: the rewrite would re-emit the original bounds.
+        return None
+    pinned_min = sum(slot.min_repeat * slot.shortest for slot in pinned)
+    open_min = None if adj_min is None else max(0, adj_min - pinned_min)
+    # Pinned slots may exceed their minimum, so the total can't hit maxLength exactly; an open end overshoots far.
+    if adj_max is None:
+        open_max = None
+    elif has_unbounded_pinned:
+        open_max = max(0, adj_max - pinned_min)
     else:
-        full_distribution = _distribute_length_constraints(
-            quantifier_bounds,
-            repetition_lengths,
-            adj_min,
-            adj_max,
-            max_repetition_lengths=repetition_max_lengths,
-        )
-        if not full_distribution:
+        open_max = adj_max - sum(slot.max_repeat * slot.shortest for slot in pinned)
+        if open_max < 0:
             return None
-        distribution = full_distribution
+    open_distribution = _distribute_length_constraints(open_slots, open_min, open_max)
+    if not open_distribution:
+        return None
+    remaining = iter(open_distribution)
+    distribution = [
+        (0, 0) if slot in collapsed else (slot.min_repeat, slot.max_repeat) if slot in pinned else next(remaining)
+        for slot in slots
+    ]
 
     # A narrow rewrite must still let an optional part be skipped; requiring it loses every value without it.
     forced_optional = any(
-        orig_min == 0 < new_min and orig_max != MAXREPEAT
-        for (orig_min, orig_max), (new_min, _) in zip(quantifier_bounds, distribution, strict=True)
+        slot.min_repeat == 0 < new_min and slot.max_repeat != MAXREPEAT
+        for slot, (new_min, _) in zip(slots, distribution, strict=True)
     )
     if (complete or forced_optional) and not exact_length:
-        distribution = _cover_needed_counts(
-            distribution, quantifier_bounds, repetition_lengths, repetition_max_lengths, fixed_length, min_l, max_l
-        )
-
-    for dist_idx, (new_min, new_max) in enumerate(distribution):
-        if dist_idx in pinned:
-            continue
-        orig_min, orig_max = quantifier_bounds[dist_idx]
-        if (new_min, new_max) == (orig_min, orig_max):
-            continue
-        # An exact length picks one concrete shape, so an optional sibling may collapse to `{0}`.
-        if not exact_length and orig_max != 0 and new_max == 0:
-            return None
+        distribution = _cover_needed_counts(distribution, slots, fixed_length, min_l, max_l)
 
     new_parts = list(parts)
-    for dist_idx, part_idx in enumerate(quantified_indices):
-        op, value = parts[part_idx]
-        new_min, new_max = distribution[dist_idx]
-        header = group_headers.get(part_idx)
-        if header is not None:
-            _, _, _, inner = value
-            _, _, subpattern = list(inner)[0][1]
-            repeat = (sre.MAX_REPEAT, (new_min, new_max, subpattern))
-            new_parts[part_idx] = (sre.SUBPATTERN, (*header, [repeat]))
-            continue
-        _, _, subpattern = value
-        new_parts[part_idx] = (sre.MAX_REPEAT, (new_min, new_max, subpattern))
+    for slot, (new_min, new_max) in zip(slots, distribution, strict=True):
+        # An exact length picks one concrete shape, so an optional sibling may collapse to `{0}`.
+        if slot not in pinned and not exact_length and slot.max_repeat != 0 and new_max == 0:
+            return None
+        op, value = parts[slot.position]
+        if op == sre.SUBPATTERN:
+            # The rewritten repeat goes back inside its group.
+            group, add_flags, del_flags, inner = value
+            rewritten = (sre.MAX_REPEAT, (new_min, new_max, inner[0][1][2]))
+            new_parts[slot.position] = (sre.SUBPATTERN, (group, add_flags, del_flags, [rewritten]))
+        else:
+            new_parts[slot.position] = (sre.MAX_REPEAT, (new_min, new_max, value[2]))
 
     return new_parts
 
 
 def _cover_needed_counts(
     distribution: list[tuple[int, int]],
-    bounds: list[tuple[int, int]],
-    repetition_lengths: list[int],
-    max_repetition_lengths: list[int],
+    slots: list[_Slot],
     fixed_length: int,
     min_length: int | None,
     max_length: int | None,
@@ -1314,38 +1116,34 @@ def _cover_needed_counts(
     # `None` marks a part with no longest match.
     longest_parts = [
         0
-        if max_repeat == 0 or rep_len_max == 0
+        if slot.max_repeat == 0 or slot.longest == 0
         else None
-        if MAXREPEAT in (max_repeat, rep_len_max)
-        else max_repeat * rep_len_max
-        for (_, max_repeat), rep_len_max in zip(bounds, max_repetition_lengths, strict=True)
+        if MAXREPEAT in (slot.max_repeat, slot.longest)
+        else slot.max_repeat * slot.longest
+        for slot in slots
     ]
-    shortest = fixed_length + sum(
-        min_repeat * rep_len for (min_repeat, _), rep_len in zip(bounds, repetition_lengths, strict=True)
-    )
+    shortest = fixed_length + sum(slot.min_repeat * slot.shortest for slot in slots)
     unbounded_parts = longest_parts.count(None)
     longest_finite = fixed_length + sum(part for part in longest_parts if part is not None)
     widened = []
-    for (new_min, new_max), (min_repeat, max_repeat), rep_len_min, rep_len_max, longest_part in zip(
-        distribution, bounds, repetition_lengths, max_repetition_lengths, longest_parts, strict=True
-    ):
-        if rep_len_max == 0:
+    for (new_min, new_max), slot, longest_part in zip(distribution, slots, longest_parts, strict=True):
+        if slot.longest == 0:
             # Takes no characters, so length says nothing about how often it repeats.
             widened.append((new_min, new_max))
             continue
-        low = min_repeat
+        low = slot.min_repeat
         # What the other parts cannot reach on their own, this slot has to make up.
         if min_length is not None and longest_part is not None and unbounded_parts == 0:
             shortfall = min_length - (longest_finite - longest_part)
             if shortfall > 0:
-                low = max(min_repeat, -(-shortfall // rep_len_max))
+                low = max(low, -(-shortfall // slot.longest))
         elif min_length is not None and longest_part is None and unbounded_parts == 1:
             shortfall = min_length - longest_finite
             if shortfall > 0:
-                low = max(min_repeat, 1 if rep_len_max == MAXREPEAT else -(-shortfall // rep_len_max))
-        high = max_repeat
-        if max_length is not None and rep_len_min > 0:
-            high = min(max_repeat, (max_length - shortest + min_repeat * rep_len_min) // rep_len_min)
+                low = max(low, 1 if slot.longest == MAXREPEAT else -(-shortfall // slot.longest))
+        high = slot.max_repeat
+        if max_length is not None and slot.shortest > 0:
+            high = min(high, (max_length - shortest + slot.min_repeat * slot.shortest) // slot.shortest)
         widened.append((min(new_min, low), max(new_max, high)))
     return widened
 
@@ -1363,23 +1161,14 @@ def _matches_anything(value: list[_Node]) -> bool:
 
 
 def _distribute_length_constraints(
-    bounds: list[tuple[int, int]],
-    repetition_lengths: list[int],
-    min_length: int | None,
-    max_length: int | None,
-    *,
-    max_repetition_lengths: list[int],
+    slots: list[_Slot], min_length: int | None, max_length: int | None
 ) -> list[tuple[int, int]] | None:
     if min_length is not None and min_length == max_length:
-        return _distribute_exact_length(bounds, repetition_lengths, min_length)
-    return _distribute_length_range(
-        bounds, repetition_lengths, min_length, max_length, max_repetition_lengths=max_repetition_lengths
-    )
+        return _distribute_exact_length(slots, min_length)
+    return _distribute_length_range(slots, min_length, max_length)
 
 
-def _distribute_exact_length(
-    bounds: list[tuple[int, int]], repetition_lengths: list[int], target: int
-) -> list[tuple[int, int]] | None:
+def _distribute_exact_length(slots: list[_Slot], target: int) -> list[tuple[int, int]] | None:
     """Find exact repetition counts that sum to target length via dynamic programming."""
     dp: dict[tuple[int, int], list[tuple[int, ...]] | None] = {}
 
@@ -1387,12 +1176,10 @@ def _distribute_exact_length(
         if (pos, remaining) in dp:
             return dp[(pos, remaining)]
 
-        if pos == len(bounds):
+        if pos == len(slots):
             return [()] if remaining == 0 else None
 
-        max_repeat: int
-        min_repeat, max_repeat = bounds[pos]
-        repeat_length = repetition_lengths[pos]
+        _, min_repeat, max_repeat, repeat_length, _ = slots[pos]
 
         if max_repeat == MAXREPEAT:
             max_repeat = remaining // repeat_length + 1 if repeat_length > 0 else remaining + 1
@@ -1423,69 +1210,55 @@ def _distribute_exact_length(
 
 
 def _distribute_length_range(
-    bounds: list[tuple[int, int]],
-    repetition_lengths: list[int],
-    min_length: int | None,
-    max_length: int | None,
-    *,
-    max_repetition_lengths: list[int],
+    slots: list[_Slot], min_length: int | None, max_length: int | None
 ) -> list[tuple[int, int]] | None:
     """Split a min/max length budget across quantifiers: greedy first, balanced when greedy starves a sibling.
 
-    The upper budget uses `max_repetition_lengths`, so each outer count bounds its slot's contribution.
+    The upper budget uses the longest repetitions, so each outer count bounds its slot's contribution.
     """
-    greedy = _greedy_distribute_range(bounds, repetition_lengths, max_repetition_lengths, min_length, max_length)
+    greedy = _greedy_distribute_range(slots, min_length, max_length)
     # A starved sibling (`{0}`) or a greedy failure means a contested budget; balancing needs a finite `max_length`.
     needs_balance = max_length is not None and (
-        greedy is None or any(new_max == 0 and bounds[idx][1] > 0 for idx, (_, new_max) in enumerate(greedy))
+        greedy is None
+        or any(new_max == 0 and slot.max_repeat > 0 for slot, (_, new_max) in zip(slots, greedy, strict=True))
     )
     if needs_balance:
-        balanced = _balanced_distribute_range(
-            bounds, repetition_lengths, max_repetition_lengths, min_length, max_length
-        )
+        balanced = _balanced_distribute_range(slots, min_length, max_length)
         if balanced is not None:
             return balanced
         return greedy
     if greedy is None or max_length is None:
         return greedy
     # Greedy caps each slot by what earlier slots could take; a slot may use whatever its siblings' minimums leave.
-    min_chars = sum(part_min * rep_len for (part_min, _), rep_len in zip(greedy, repetition_lengths, strict=True))
+    min_chars = sum(part_min * slot.shortest for (part_min, _), slot in zip(greedy, slots, strict=True))
     widened = []
-    for (part_min, part_max), (_, max_repeat), rep_len_min, rep_len_max in zip(
-        greedy, bounds, repetition_lengths, max_repetition_lengths, strict=True
-    ):
-        if part_max != MAXREPEAT and 0 < rep_len_max < MAXREPEAT:
-            part_max = min(max_repeat, (max_length - min_chars + part_min * rep_len_min) // rep_len_max)
+    for (part_min, part_max), slot in zip(greedy, slots, strict=True):
+        if part_max != MAXREPEAT and 0 < slot.longest < MAXREPEAT:
+            part_max = min(slot.max_repeat, (max_length - min_chars + part_min * slot.shortest) // slot.longest)
         widened.append((part_min, part_max))
     return widened
 
 
 def _greedy_distribute_range(
-    bounds: list[tuple[int, int]],
-    repetition_lengths: list[int],
-    max_repetition_lengths: list[int],
-    min_length: int | None,
-    max_length: int | None,
+    slots: list[_Slot], min_length: int | None, max_length: int | None
 ) -> list[tuple[int, int]] | None:
     """Single-pass greedy: each slot maxes out before moving on."""
     result = []
     remaining_min = min_length or 0
     remaining_max = MAXREPEAT if max_length is None else max_length
 
-    for (min_repeat, max_repeat), rep_len_min, rep_len_max in zip(
-        bounds, repetition_lengths, max_repetition_lengths, strict=True
-    ):
-        if rep_len_min == 0 and rep_len_max == 0:
+    for _, min_repeat, max_repeat, shortest, longest in slots:
+        if shortest == 0 and longest == 0:
             result.append((0, 0))
             continue
 
-        if remaining_min > 0 and rep_len_min > 0:
-            part_min = min(max_repeat, max(min_repeat, -(-remaining_min // rep_len_min)))
+        if remaining_min > 0 and shortest > 0:
+            part_min = min(max_repeat, max(min_repeat, -(-remaining_min // shortest)))
         else:
             part_min = min_repeat
 
-        if remaining_max < MAXREPEAT and rep_len_max != MAXREPEAT and rep_len_max > 0:
-            part_max = min(max_repeat, remaining_max // rep_len_max)
+        if remaining_max < MAXREPEAT and longest != MAXREPEAT and longest > 0:
+            part_max = min(max_repeat, remaining_max // longest)
         else:
             part_max = max_repeat
 
@@ -1494,9 +1267,9 @@ def _greedy_distribute_range(
 
         result.append((part_min, part_max))
 
-        remaining_min = max(0, remaining_min - part_min * rep_len_min)
-        if part_max != MAXREPEAT and rep_len_max != MAXREPEAT:
-            remaining_max -= part_max * rep_len_max
+        remaining_min = max(0, remaining_min - part_min * shortest)
+        if part_max != MAXREPEAT and longest != MAXREPEAT:
+            remaining_max -= part_max * longest
 
     if remaining_min > 0 or remaining_max < 0:
         return None
@@ -1505,49 +1278,35 @@ def _greedy_distribute_range(
 
 
 def _balanced_distribute_range(
-    bounds: list[tuple[int, int]],
-    repetition_lengths: list[int],
-    max_repetition_lengths: list[int],
-    min_length: int | None,
-    max_length: int | None,
+    slots: list[_Slot], min_length: int | None, max_length: int | None
 ) -> list[tuple[int, int]] | None:
     """Give each slot the budget minus its siblings' minimums; an even split would reject skewed valid strings.
 
     The combined max may exceed `max_length`, so callers keep the schema's `maxLength` to enforce the total.
     """
-    n = len(bounds)
     # Callers reach this only with a finite budget and at least one slot.
-    assert n > 0 and max_length is not None and max_length < MAXREPEAT
-    other_min_chars = []
-    for idx in range(n):
-        total = 0
-        for jdx, ((mn, _), rl) in enumerate(zip(bounds, repetition_lengths, strict=True)):
-            if jdx != idx:
-                total += mn * rl
-        other_min_chars.append(total)
-    slot_max_chars = [max(0, max_length - other) for other in other_min_chars]
+    assert slots and max_length is not None and max_length < MAXREPEAT
+    min_chars = sum(slot.min_repeat * slot.shortest for slot in slots)
 
     # Only required slots share the min budget; forcing an optional slot would reject strings the schema accepts.
-    required_slots_left = sum(1 for (mn, _), rl in zip(bounds, repetition_lengths, strict=True) if mn > 0 and rl > 0)
+    required_slots_left = sum(1 for slot in slots if slot.min_repeat > 0 and slot.shortest > 0)
 
     result = []
     remaining_min = min_length or 0
 
-    for (min_repeat, max_repeat), rep_len_min, rep_len_max, max_chars in zip(
-        bounds, repetition_lengths, max_repetition_lengths, slot_max_chars, strict=True
-    ):
-        if rep_len_min == 0 and rep_len_max == 0:
+    for _, min_repeat, max_repeat, shortest, longest in slots:
+        if shortest == 0 and longest == 0:
             result.append((0, 0))
             continue
 
         # Finite: unbounded slots are pinned upstream and `max_length` is finite here.
-        part_max = min(max_repeat, max_chars // rep_len_max)
+        part_max = min(max_repeat, max(0, max_length - min_chars + min_repeat * shortest) // longest)
 
         if min_repeat == 0:
             part_min = 0
-        elif remaining_min > 0 and rep_len_min > 0 and required_slots_left > 0:
+        elif remaining_min > 0 and shortest > 0 and required_slots_left > 0:
             share_chars = -(-remaining_min // required_slots_left)
-            needed_ticks = -(-share_chars // rep_len_min)
+            needed_ticks = -(-share_chars // shortest)
             part_min = max(min_repeat, min(part_max, needed_ticks))
             required_slots_left -= 1
         else:
@@ -1559,7 +1318,7 @@ def _balanced_distribute_range(
             return None
 
         result.append((part_min, part_max))
-        remaining_min = max(0, remaining_min - part_min * rep_len_min)
+        remaining_min = max(0, remaining_min - part_min * shortest)
 
     if remaining_min > 0:
         return None
@@ -1737,7 +1496,7 @@ def _node_lengths(node: _Node, limit: int) -> int | None:
                 return None
             total |= current
         return total
-    if op == getattr(sre, "ATOMIC_GROUP", None):
+    if op == sre.ATOMIC_GROUP:
         return _nodes_lengths(list(value), limit)
     return None
 
@@ -1833,7 +1592,7 @@ def _restrict_node(node: _Node, length: int, limit: int) -> list[_Node] | None:
                 return [(sre.BRANCH, (None, [restricted]))]
         return None
     # A possessive part gives no characters back, so a rewritten count would accept strings the pattern rejects.
-    if op in REPEATS and op not in POSSESSIVE_REPEATS:
+    if op in REPEATS and op != sre.POSSESSIVE_REPEAT:
         return _restrict_repeat(value, length, limit)
     return None
 
@@ -1955,39 +1714,9 @@ def without_lookaheads(pattern: str) -> str | None:
     return updated
 
 
-_CATEGORY_TEXT = {
-    sre.CATEGORY_DIGIT: r"\d",
-    sre.CATEGORY_NOT_DIGIT: r"\D",
-    sre.CATEGORY_SPACE: r"\s",
-    sre.CATEGORY_NOT_SPACE: r"\S",
-    sre.CATEGORY_WORD: r"\w",
-    sre.CATEGORY_NOT_WORD: r"\W",
-}
-
-
 def _single_char_text(node: _Node) -> str | None:
     """Regex text for a node that matches exactly one character, or `None` for any other node."""
-    op, value = node
-    if op == sre.ANY:
-        return "."
-    if op == LITERAL:
-        return re.escape(chr(value))
-    if op == NOT_LITERAL:
-        return f"[^{re.escape(chr(value))}]"
-    if op != IN:
-        return None
-    parts = []
-    for item_op, item in value:
-        if item_op == sre.NEGATE:
-            parts.append("^")
-        elif item_op == LITERAL:
-            parts.append(re.escape(chr(item)))
-        elif item_op == sre.RANGE:
-            parts.append(f"{re.escape(chr(item[0]))}-{re.escape(chr(item[1]))}")
-        else:
-            # ASCII patterns without flags hold only these four item kinds inside a class.
-            parts.append(_CATEGORY_TEXT[item])
-    return f"[{''.join(parts)}]"
+    return _serialize_node(node) if node[0] in (sre.ANY, LITERAL, NOT_LITERAL, IN) else None
 
 
 def _anywhere_char_text(assertion: _Node) -> str | None:

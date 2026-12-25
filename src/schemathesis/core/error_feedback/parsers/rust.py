@@ -11,23 +11,24 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
+    named_format,
     number_limit,
     numeric_bound,
     observe_at,
     parse_number,
     size_bound,
     split_field_path,
+    type_mismatch,
+    unknown_property,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     EnumPayload,
-    FormatPayload,
     Observation,
     ObservationKind,
     ParameterPath,
     PatternPayload,
     SizeBoundPayload,
-    TypeMismatchPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
 
@@ -80,15 +81,15 @@ _GARDE_MESSAGES: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
         re.compile(r"does not match pattern /(.+)/"),
         lambda match: (ObservationKind.PATTERN, PatternPayload(regex=match.group(1))),
     ),
-    (re.compile(r"not a valid email: .+"), lambda _: (ObservationKind.FORMAT, FormatPayload(name="email"))),
-    (re.compile(r"not a valid url: .+"), lambda _: (ObservationKind.FORMAT, FormatPayload(name="uri"))),
+    (re.compile(r"not a valid email: .+"), lambda _: named_format("email")),
+    (re.compile(r"not a valid url: .+"), lambda _: named_format("uri")),
     (re.compile(r"not set"), lambda _: (ObservationKind.MUST_NOT_BE_BLANK, None)),
 )
 
 
 def _validator_results(code: str, params: str) -> list[ClassificationResult]:
     if code in _VALIDATOR_FORMATS:
-        return [(ObservationKind.FORMAT, FormatPayload(name=_VALIDATOR_FORMATS[code]))]
+        return [named_format(_VALIDATOR_FORMATS[code])]
     if code == "required":
         return [(ObservationKind.MUST_NOT_BE_BLANK, None)]
     values = {match.group("name"): match.group("value") for match in _VALIDATOR_NUMBER_PARAM.finditer(params)}
@@ -190,10 +191,7 @@ def _deserialization_observations(operation: APIOperation, message: str, case: C
     if unknown is not None:
         # axum's path already ends with the unknown field.
         field_path = path or (unknown.group("name"),)
-        # Dropping a declared property by name is only safe at the top level.
-        if len(field_path) == 1:
-            yield _observation(operation, field_path, (ObservationKind.UNEXPECTED_PROPERTY, None), message)
-        yield _observation(operation, field_path[:-1], (ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES, None), message)
+        yield from unknown_property(operation, ParameterLocation.BODY, field_path, message)
         return
 
     result: ClassificationResult
@@ -207,7 +205,7 @@ def _deserialization_observations(operation: APIOperation, message: str, case: C
         type_name = _json_type(invalid_type.group("expected"))
         if type_name is None:
             return
-        result = (ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=type_name))
+        result = type_mismatch(type_name)
         rejected_value = invalid_type.group("string") or invalid_type.group("number")
     else:
         return

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -311,47 +311,10 @@ class CaseMetadata:
                 "name": self.phase.name.value,
                 "data": phase_data_dict,
             },
-            "pool_draws": [
-                {
-                    "location": draw.location,
-                    "parameter_name": draw.parameter_name,
-                    "resource_name": draw.resource_name,
-                    "resource_field": draw.resource_field,
-                    "source_operation": draw.source_operation,
-                    "source_status": draw.source_status,
-                    "source_identity": draw.source_identity,
-                    "source_input": draw.source_input,
-                    "source_query": draw.source_query,
-                }
-                for draw in self.pool_draws
-            ],
+            "pool_draws": [asdict(draw) for draw in self.pool_draws],
             "pool_misses": [list(miss) for miss in self.pool_misses],
-            "semantic_draws": [
-                {
-                    "path": list(draw.path),
-                    "type_token": draw.type_token,
-                    "format_token": draw.format_token,
-                    "pattern_hash": draw.pattern_hash,
-                    "normalized_name": draw.normalized_name,
-                    "value": draw.value,
-                    "source_operation": draw.source_operation,
-                }
-                for draw in self.semantic_draws
-            ],
-            "dictionary_draws": [
-                {
-                    "dictionary": draw.dictionary,
-                    "source_kind": draw.source_kind,
-                    "source_path": draw.source_path,
-                    "entry_index": draw.entry_index,
-                    "operation_label": draw.operation_label,
-                    "parameter_location": draw.parameter_location,
-                    "parameter_name": draw.parameter_name,
-                    "value": draw.value,
-                    "matches_schema": draw.matches_schema,
-                }
-                for draw in self.dictionary_draws
-            ],
+            "semantic_draws": [{**asdict(draw), "path": list(draw.path)} for draw in self.semantic_draws],
+            "dictionary_draws": [asdict(draw) for draw in self.dictionary_draws],
             "constants_draws": [
                 {
                     "location": draw.location,
@@ -380,32 +343,10 @@ class CaseMetadata:
             ParameterLocation[loc_name]: ComponentInfo(mode=GenerationMode(mode_val))
             for loc_name, mode_val in data["components"].items()
         }
-        pool_draws = tuple(
-            PoolDraw(
-                location=draw["location"],
-                parameter_name=draw["parameter_name"],
-                resource_name=draw["resource_name"],
-                resource_field=draw["resource_field"],
-                source_operation=draw["source_operation"],
-                source_status=draw["source_status"],
-                source_identity=draw.get("source_identity"),
-                source_input=draw.get("source_input", False),
-                source_query=draw.get("source_query"),
-            )
-            for draw in data.get("pool_draws", [])
-        )
+        pool_draws = tuple(PoolDraw(**draw) for draw in data.get("pool_draws", []))
         pool_misses = tuple((miss[0], miss[1]) for miss in data.get("pool_misses", []))
         semantic_draws = tuple(
-            SemanticDraw(
-                path=tuple(draw["path"]),
-                type_token=draw["type_token"],
-                format_token=draw["format_token"],
-                pattern_hash=draw["pattern_hash"],
-                normalized_name=draw["normalized_name"],
-                value=draw["value"],
-                source_operation=draw["source_operation"],
-            )
-            for draw in data.get("semantic_draws", [])
+            SemanticDraw(**{**draw, "path": tuple(draw["path"])}) for draw in data.get("semantic_draws", [])
         )
         phase_data_raw = data["phase"]["data"]
         param_loc_name = phase_data_raw["parameter_location"]
@@ -435,20 +376,7 @@ class CaseMetadata:
         }
         from schemathesis.generation.dictionaries import DictionaryDraw
 
-        dictionary_draws = tuple(
-            DictionaryDraw(
-                dictionary=draw["dictionary"],
-                source_kind=draw["source_kind"],
-                source_path=draw["source_path"],
-                entry_index=draw["entry_index"],
-                operation_label=draw["operation_label"],
-                parameter_location=draw["parameter_location"],
-                parameter_name=draw["parameter_name"],
-                value=draw["value"],
-                matches_schema=draw["matches_schema"],
-            )
-            for draw in data.get("dictionary_draws", [])
-        )
+        dictionary_draws = tuple(DictionaryDraw(**draw) for draw in data.get("dictionary_draws", []))
         from schemathesis.python._constants.pool import ConstantDraw, Origin
 
         constants_draws = tuple(

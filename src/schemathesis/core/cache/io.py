@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -36,13 +37,19 @@ def load(directory: Path) -> tuple[Manifest, list[Entry]] | None:
     return manifest, entries
 
 
+def _as_fields(value: Any) -> dict[str, Any]:
+    if not isinstance(value, (Entry, Manifest, Request)):
+        raise TypeError(f"Not JSON serializable: {type(value).__name__}")
+    return {field.name: getattr(value, field.name) for field in fields(value)}
+
+
 def write(directory: Path, manifest: Manifest, entries: list[Entry]) -> None:
     directory.mkdir(parents=True, exist_ok=True)
-    storage.atomic_write_text(directory / MANIFEST_FILENAME, json.dumps(manifest.to_dict(), indent=2))
+    storage.atomic_write_text(directory / MANIFEST_FILENAME, json.dumps(manifest, default=_as_fields, indent=2))
     lines: list[str] = []
     for entry in entries:
         try:
-            lines.append(json.dumps(entry.to_dict()))
+            lines.append(json.dumps(entry, default=_as_fields))
         except (TypeError, ValueError):
             continue
     storage.atomic_write_text(directory / ENTRIES_FILENAME, "".join(line + "\n" for line in lines))

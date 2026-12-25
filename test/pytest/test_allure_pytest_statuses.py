@@ -4,14 +4,7 @@ from xml.etree import ElementTree
 import pytest
 from flask import jsonify, request
 
-from test.utils import allure_results
-
-
-def _allure_results(allure_dir):
-    return {
-        result["name"]: (result["status"], (result.get("statusDetails", {}).get("message") or "").partition("\n")[0])
-        for result in allure_results(allure_dir)
-    }
+from test.pytest.utils import allure_outcomes
 
 
 def _two_thresholds_schema_url(ctx, app_runner):
@@ -128,7 +121,7 @@ TestCase.settings = {settings[:-1]}, deadline=None, stateful_step_count=3)
         ["-101", "101"],
         ["-101", "101"],
     )
-    assert _allure_results(allure_dir) == {
+    assert allure_outcomes(allure_dir) == {
         name: ("failed", "ExceptionGroup: Hypothesis found 2 distinct failures. (2 sub-exceptions)")
     }
 
@@ -209,7 +202,7 @@ def test_passing():
 
     result = testdir.runpytest("--alluredir", str(allure_dir))
 
-    assert _allure_results(allure_dir) == expected
+    assert allure_outcomes(allure_dir) == expected
     assert "FailureGroup" in result.stdout.str()
 
 
@@ -249,7 +242,7 @@ def test_unsatisfiable(case):
 
     testdir.runpytest("--alluredir", str(allure_dir))
 
-    assert {name: result[0] for name, result in _allure_results(allure_dir).items()} == {
+    assert {name: result[0] for name, result in allure_outcomes(allure_dir).items()} == {
         "test_runtime_error[GET /api/success]": "broken",
         "test_skip[GET /api/success]": "skipped",
         "test_assertion[GET /api/success]": "failed",
@@ -275,4 +268,4 @@ def test_api(case):
     result = testdir.runpytest("--alluredir", str(allure_dir))
 
     result.assert_outcomes(passed=1)
-    assert _allure_results(allure_dir) == {"test_api[GET /api/failure]": ("passed", "")}
+    assert allure_outcomes(allure_dir) == {"test_api[GET /api/failure]": ("passed", "")}

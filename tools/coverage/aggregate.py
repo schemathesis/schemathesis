@@ -22,8 +22,8 @@ def _bucket_seen(statistic: dict[str, Any], key: str) -> tuple[int, int]:
     return int(bucket.get("seen", 0)), int(bucket.get("total", 0))
 
 
-def _percent(covered: int, total: int) -> float:
-    return (covered / total * 100) if total else 0.0
+def _rate(covered: int, total: int) -> dict[str, float]:
+    return {"covered": covered, "total": total, "pct": (covered / total * 100) if total else 0.0}
 
 
 def aggregate(results: list[SchemaResult], *, wall_seconds: float = 0.0) -> dict[str, Any]:
@@ -101,31 +101,11 @@ def aggregate(results: list[SchemaResult], *, wall_seconds: float = 0.0) -> dict
         "duration_seconds": round(duration_seconds, 2),
         "wall_seconds": round(wall_seconds, 2),
         "rates": {
-            "operations": {
-                "covered": operations_seen,
-                "total": operations_total,
-                "pct": _percent(operations_seen, operations_total),
-            },
-            "keywords_full_only": {
-                "covered": keywords_full,
-                "total": keywords_total,
-                "pct": _percent(keywords_full, keywords_total),
-            },
-            "keywords_partial_or_full": {
-                "covered": keywords_full_partial,
-                "total": keywords_total,
-                "pct": _percent(keywords_full_partial, keywords_total),
-            },
-            "parameters_partial_or_full": {
-                "covered": parameters_covered,
-                "total": parameters_total,
-                "pct": _percent(parameters_covered, parameters_total),
-            },
-            "examples": {
-                "covered": examples_seen,
-                "total": examples_total,
-                "pct": _percent(examples_seen, examples_total),
-            },
+            "operations": _rate(operations_seen, operations_total),
+            "keywords_full_only": _rate(keywords_full, keywords_total),
+            "keywords_partial_or_full": _rate(keywords_full_partial, keywords_total),
+            "parameters_partial_or_full": _rate(parameters_covered, parameters_total),
+            "examples": _rate(examples_seen, examples_total),
         },
         "examples_invalid": examples_invalid,
         "gap_kinds": gap_kinds.most_common(),

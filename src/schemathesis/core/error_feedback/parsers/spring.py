@@ -9,15 +9,17 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     inclusive_range,
     iter_texts,
+    named_format,
     number_limit,
     observe_at,
     parse_number,
     size_range_from_match,
     split_field_path,
+    type_mismatch,
+    unknown_property,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    FormatPayload,
     NumericBoundPayload,
     Observation,
     ObservationKind,
@@ -162,7 +164,7 @@ def _classify(message: str) -> tuple[tuple[ObservationKind, ObservationPayload],
         return ((ObservationKind.PATTERN, PatternPayload(regex=pattern_match.group("regex"))),)
     for pattern, name in _FORMAT_PATTERNS:
         if pattern.search(message):
-            return ((ObservationKind.FORMAT, FormatPayload(name=name)),)
+            return (named_format(name),)
     return ()
 
 
@@ -283,18 +285,8 @@ class SpringParser:
                 continue
             type_hint = _PARAMETER_TYPE_HINT.search(line)
             if type_hint is not None:
-                yield Observation(
-                    operation_label=operation.label,
-                    location=ParameterLocation.QUERY,
-                    parameter_path=(type_hint.group("param"),),
-                    kind=ObservationKind.NUMERIC_BOUND,
-                    raw_message=line,
-                    payload=NumericBoundPayload(
-                        bound=_JAVA_TYPE_MAX[type_hint.group("type")],
-                        direction=BoundDirection.MAX,
-                        exclusive=False,
-                    ),
-                )
+                limit = number_limit(_JAVA_TYPE_MAX[type_hint.group("type")], BoundDirection.MAX, exclusive=False)
+                yield observe_at(operation.label, ParameterLocation.QUERY, (type_hint.group("param"),), limit, line)
                 continue
             match = _MESSAGE_LINE.match(line)
             if match is None:
@@ -338,12 +330,12 @@ class SpringParser:
             if not isinstance(message, str):
                 continue
             for missing_match in _MISSING_PARAMETER.finditer(message):
-                yield Observation(
-                    operation_label=operation.label,
-                    location=ParameterLocation.QUERY,
-                    parameter_path=(missing_match.group("field"),),
-                    kind=ObservationKind.MUST_NOT_BE_BLANK,
-                    raw_message=message,
+                yield observe_at(
+                    operation.label,
+                    ParameterLocation.QUERY,
+                    (missing_match.group("field"),),
+                    (ObservationKind.MUST_NOT_BE_BLANK, None),
+                    message,
                 )
             if _MISSING_BODY.search(message):
                 # Empty `parameter_path`: the body itself is required.
@@ -352,15 +344,10 @@ class SpringParser:
                 )
             for coercion_match in _TYPE_COERCION.finditer(message):
                 # The message omits path vs query, so emit both; the consumer ignores locations lacking the field.
-                payload = TypeMismatchPayload(type_name=coercion_match.group("to"))
+                classification = type_mismatch(coercion_match.group("to"))
                 for location in (ParameterLocation.PATH, ParameterLocation.QUERY):
-                    yield Observation(
-                        operation_label=operation.label,
-                        location=location,
-                        parameter_path=(coercion_match.group("field"),),
-                        kind=ObservationKind.TYPE_MISMATCH,
-                        raw_message=message,
-                        payload=payload,
+                    yield observe_at(
+                        operation.label, location, (coercion_match.group("field"),), classification, message
                     )
 
     @staticmethod
@@ -368,28 +355,14 @@ class SpringParser:
         # `Unrecognized field` (body) and `parameter name "X" is not allowed` (query) name a property to drop.
         for message in iter_texts(body, _TOP_LEVEL_KEYS, array_keys=_CARRIER_ARRAY_KEYS, item_keys=_CARRIER_ITEM_KEYS):
             for match in _UNRECOGNIZED_FIELD.finditer(message):
-                yield Observation(
-                    operation_label=operation.label,
-                    location=ParameterLocation.BODY,
-                    parameter_path=(match.group("name"),),
-                    kind=ObservationKind.UNEXPECTED_PROPERTY,
-                    raw_message=message,
-                )
-                # The server rejects unknown keys, so invented extras would be refused too.
-                yield Observation(
-                    operation_label=operation.label,
-                    location=ParameterLocation.BODY,
-                    parameter_path=(),
-                    kind=ObservationKind.FORBIDS_ADDITIONAL_PROPERTIES,
-                    raw_message=message,
-                )
+                yield from unknown_property(operation, ParameterLocation.BODY, (match.group("name"),), message)
             for match in _UNEXPECTED_PARAMETER.finditer(message):
-                yield Observation(
-                    operation_label=operation.label,
-                    location=ParameterLocation.QUERY,
-                    parameter_path=(match.group("name"),),
-                    kind=ObservationKind.UNEXPECTED_PROPERTY,
-                    raw_message=message,
+                yield observe_at(
+                    operation.label,
+                    ParameterLocation.QUERY,
+                    (match.group("name"),),
+                    (ObservationKind.UNEXPECTED_PROPERTY, None),
+                    message,
                 )
 
     @staticmethod

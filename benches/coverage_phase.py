@@ -12,26 +12,20 @@ from schemathesis.specs.openapi.formats import get_default_format_strategies
 
 setup()
 
-CONTEXTS = [
-    CoverageContext(
+
+def _context(custom_formats):
+    return CoverageContext(
         root_schema={},
         location=ParameterLocation.BODY,
         media_type=("application", "json"),
         is_required=True,
-        custom_formats={},
+        custom_formats=custom_formats,
         validator_cls=Draft202012Validator,
         update_pattern=update_quantifier,
-    ).with_positive(),
-    CoverageContext(
-        root_schema={},
-        location=ParameterLocation.BODY,
-        media_type=("application", "json"),
-        is_required=True,
-        custom_formats={},
-        validator_cls=Draft202012Validator,
-        update_pattern=update_quantifier,
-    ).with_negative(),
-]
+    )
+
+
+CONTEXTS = [_context({}).with_positive(), _context({}).with_negative()]
 
 BASIC_TYPES = [
     {"type": "string"},
@@ -60,15 +54,7 @@ PATTERN_WITH_LENGTH_CONSTRAINTS = [
 ]
 
 # The built-in generators, so the length windows below are measured against a real format driver.
-FORMAT_CONTEXT = CoverageContext(
-    root_schema={},
-    location=ParameterLocation.BODY,
-    media_type=("application", "json"),
-    is_required=True,
-    custom_formats=get_default_format_strategies(),
-    validator_cls=Draft202012Validator,
-    update_pattern=update_quantifier,
-).with_positive()
+FORMAT_CONTEXT = _context(get_default_format_strategies()).with_positive()
 
 FORMAT_WITH_LENGTH_CONSTRAINTS = [
     {"type": "string", "format": "uuid", "minLength": 1},

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum, auto
 from typing import TYPE_CHECKING, cast
 
@@ -213,15 +213,7 @@ def _flush(ctx: EngineContext, writer: CacheWriter) -> None:
 def _sanitize_entries(entries: list[Entry], ctx: EngineContext) -> list[Entry]:
     """Strip configured sensitive fields from each entry's request before persistence."""
     return [
-        Entry(
-            id=entry.id,
-            kind=entry.kind,
-            operation=entry.operation,
-            request=sanitize_request(entry.request, ctx.config.output.sanitization),
-            observation_keys=list(entry.observation_keys),
-            last_replayed_run=entry.last_replayed_run,
-        )
-        for entry in entries
+        replace(entry, request=sanitize_request(entry.request, ctx.config.output.sanitization)) for entry in entries
     ]
 
 

@@ -3,12 +3,12 @@ from __future__ import annotations
 import enum
 import re
 from collections import defaultdict
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
-from typing import Any, TypeAlias, TypeVar
+from typing import Any, TypeAlias
 
-from schemathesis.core.jsonschema import iter_branches
+from schemathesis.core.jsonschema import bundled_target, iter_branches
 from schemathesis.core.jsonschema.resolver import Resolver
 from schemathesis.core.jsonschema.types import ALL_TYPES, JsonSchema, JsonSchemaObject, declared_types
 from schemathesis.core.parameters import ParameterLocation, iter_path_parameters
@@ -24,6 +24,7 @@ from schemathesis.specs.openapi.operations import operation_reference
 from schemathesis.specs.openapi.stateful.dependencies.naming import (
     KeyKind,
     collection_path,
+    find_matching_field,
     from_path,
     item_collection,
     key_kind,
@@ -85,6 +86,9 @@ class DependencyGraph:
             del resource["name"]
             del resource["source"]
             del resource["inherited_fields"]
+            for fk_field in resource["fk_fields"]:
+                # The name says it for top-level fields
+                del fk_field["pointer"]
             for fk_field in [*resource["fk_fields"], *resource["nested_fk_fields"]]:
                 del fk_field["holds_array"]
                 del fk_field["value_types"]
@@ -390,8 +394,7 @@ class DependencyGraph:
                 declared = output_slot.response_fields
 
                 # Nested keys: `shipping.warehouse_id`, `line_items[].product_id`
-                foreign_keys: list[FKField | NestedFKField] = [*resource.fk_fields, *resource.nested_fk_fields]
-                for foreign_key in foreign_keys:
+                for foreign_key in (*resource.fk_fields, *resource.nested_fk_fields):
                     if declared is not None and foreign_key.response_field not in declared:
                         continue
                     # Find the target resource in our resource map
@@ -548,23 +551,25 @@ def holds_only_arrays(schemas: Iterable[Mapping[str, Any]]) -> bool:
     )
 
 
-Scope = TypeVar("Scope")
+# What references resolve from: the document they are written in or the bundle that holds their targets.
+Scope: TypeAlias = Resolver | dict[str, Any]
 
 
-def iter_all_of_chain(
-    schema: object, scope: Scope, resolve: Callable[[dict[str, Any], Scope], tuple[Scope, object] | None]
-) -> Iterator[dict[str, Any]]:
-    """`schema`, its references and its `allOf` parents: the schemas every value of `schema` matches.
+def _follow_reference(schema: JsonSchemaObject, scope: Scope) -> tuple[Scope, object] | None:
+    """The target of the `$ref` in `schema` and the scope its own references resolve from."""
+    if isinstance(scope, Resolver):
+        return try_resolve_with_resolver(schema, scope)
+    reference = schema["$ref"]
+    return (scope, bundled_target(reference, scope)) if isinstance(reference, str) else None
 
-    `resolve` follows a `$ref` from the scope it appears in to the target and the target's scope.
-    """
-    for _, node in _iter_scoped_all_of_chain(schema, scope, resolve):
+
+def iter_all_of_chain(schema: object, scope: Scope) -> Iterator[dict[str, Any]]:
+    """`schema`, its references and its `allOf` parents: the schemas every value of `schema` matches."""
+    for _, node in _iter_scoped_all_of_chain(schema, scope):
         yield node
 
 
-def _iter_scoped_all_of_chain(
-    schema: object, scope: Scope, resolve: Callable[[dict[str, Any], Scope], tuple[Scope, object] | None]
-) -> Iterator[tuple[Scope, dict[str, Any]]]:
+def _iter_scoped_all_of_chain(schema: object, scope: Scope) -> Iterator[tuple[Scope, dict[str, Any]]]:
     """Each schema of the `allOf` chain of `schema` with the scope its own references resolve from."""
     pending: list[tuple[Scope, object]] = [(scope, schema)]
     # `allOf` chains may be recursive.
@@ -576,7 +581,7 @@ def _iter_scoped_all_of_chain(
         seen.add(id(node))
         yield current_scope, node
         if "$ref" in node:
-            target = resolve(node, current_scope)
+            target = _follow_reference(node, current_scope)
             if target is not None:
                 pending.append(target)
         branches = node.get("allOf")
@@ -584,14 +589,12 @@ def _iter_scoped_all_of_chain(
             pending.extend((current_scope, branch) for branch in branches)
 
 
-def holds_only_array_values(
-    schema: object, scope: Scope, resolve: Callable[[dict[str, Any], Scope], tuple[Scope, object] | None]
-) -> bool:
+def holds_only_array_values(schema: object, scope: Scope) -> bool:
     """Whether `schema` holds arrays and maybe `null`, nothing else: `type: [array, null]`, `anyOf: [array, null]`."""
-    chain = list(_iter_scoped_all_of_chain(schema, scope, resolve))
+    chain = list(_iter_scoped_all_of_chain(schema, scope))
     return holds_only_arrays(node for _, node in chain) or any(
         # Branch references resolve from the file the alternatives are written in.
-        _alternatives_hold_only_arrays(node[keyword], node_scope, resolve)
+        _alternatives_hold_only_arrays(node[keyword], node_scope)
         for node_scope, node in chain
         for keyword in ("anyOf", "oneOf")
         if isinstance(node.get(keyword), list)
@@ -602,11 +605,9 @@ NULL_ONLY = frozenset({"null"})
 SCALAR_TYPES = frozenset({"string", "integer", "number"})
 
 
-def _alternatives_hold_only_arrays(
-    branches: list[JsonSchema], scope: Scope, resolve: Callable[[dict[str, Any], Scope], tuple[Scope, object] | None]
-) -> bool:
+def _alternatives_hold_only_arrays(branches: list[JsonSchema], scope: Scope) -> bool:
     """Whether one of `branches` holds only arrays and every other one holds only arrays or only `null`."""
-    chains = [list(iter_all_of_chain(branch, scope, resolve)) for branch in branches]
+    chains = [list(iter_all_of_chain(branch, scope)) for branch in branches]
     return any(map(holds_only_arrays, chains)) and all(
         holds_only_arrays(chain) or NULL_ONLY in map(declared_types, chain) for chain in chains
     )
@@ -617,46 +618,30 @@ ANY_VALUE_TYPES = frozenset(ALL_TYPES)
 
 def _foreign_key_values(schema: JsonSchema, resolver: Resolver, *, is_array: bool) -> tuple[bool, frozenset[str]]:
     """Whether a singular foreign key holds a whole array of identifiers, and the types of those identifiers."""
-    holds_array = not is_array and holds_only_array_values(schema, resolver, try_resolve_with_resolver)
-    return holds_array, field_value_types(
-        schema, resolver, try_resolve_with_resolver, holds_many=is_array or holds_array
-    )
+    holds_array = not is_array and holds_only_array_values(schema, resolver)
+    return holds_array, field_value_types(schema, resolver, holds_many=is_array or holds_array)
 
 
-def field_value_types(
-    schema: object,
-    scope: Scope,
-    resolve: Callable[[JsonSchemaObject, Scope], tuple[Scope, object] | None],
-    *,
-    holds_many: bool,
-) -> frozenset[str]:
+def field_value_types(schema: object, scope: Scope, *, holds_many: bool) -> frozenset[str]:
     """Types of the values a field holds, read from its items when it holds many; any type when undeclared.
 
     Every `type` on the `$ref`/`allOf` chain applies; items may sit in the array alternative of `anyOf: [array, null]`.
     """
     if holds_many:
         items_types = [
-            _value_types(items, items_scope, resolve, frozenset())
-            for items_scope, items in iter_array_items(schema, scope, resolve)
+            _value_types(items, items_scope, frozenset()) for items_scope, items in iter_array_items(schema, scope)
         ]
         return frozenset().union(*items_types) or ANY_VALUE_TYPES
-    return _value_types(schema, scope, resolve, frozenset())
+    return _value_types(schema, scope, frozenset())
 
 
-def _value_types(
-    schema: object,
-    scope: Scope,
-    resolve: Callable[[JsonSchemaObject, Scope], tuple[Scope, object] | None],
-    expanding: frozenset[int],
-) -> frozenset[str]:
+def _value_types(schema: object, scope: Scope, expanding: frozenset[int]) -> frozenset[str]:
     """Types of one value `schema` holds; `expanding` holds the schemas whose alternatives are being read."""
     if not isinstance(schema, dict):
         return ANY_VALUE_TYPES
     # Most fields declare their type in place.
     chain = (
-        list(_iter_scoped_all_of_chain(schema, scope, resolve))
-        if "$ref" in schema or "allOf" in schema
-        else [(scope, schema)]
+        list(_iter_scoped_all_of_chain(schema, scope)) if "$ref" in schema or "allOf" in schema else [(scope, schema)]
     )
     constraints = [_with_integers(types) for _, node in chain if (types := declared_types(node)) is not None]
     # Declared fields describe an object, even when its `type` is left out.
@@ -671,7 +656,7 @@ def _value_types(
             if isinstance(branches, list) and branches:
                 nested = expanding | {id(node)}
                 constraints.append(
-                    frozenset().union(*(_value_types(branch, node_scope, resolve, nested) for branch in branches))
+                    frozenset().union(*(_value_types(branch, node_scope, nested) for branch in branches))
                 )
     return frozenset.intersection(*constraints) if constraints else ANY_VALUE_TYPES
 
@@ -679,16 +664,14 @@ def _value_types(
 _OBJECT = frozenset(("object",))
 
 
-def iter_array_items(
-    schema: object, scope: Scope, resolve: Callable[[JsonSchemaObject, Scope], tuple[Scope, object] | None]
-) -> Iterator[tuple[Scope, JsonSchemaObject]]:
+def iter_array_items(schema: object, scope: Scope) -> Iterator[tuple[Scope, JsonSchemaObject]]:
     """`items` along the `$ref`/`allOf` chain of an array, and those of its `anyOf`/`oneOf` alternatives holding arrays."""
-    for node_scope, node in _iter_scoped_all_of_chain(schema, scope, resolve):
+    for node_scope, node in _iter_scoped_all_of_chain(schema, scope):
         items = node.get("items")
         if isinstance(items, dict):
             yield node_scope, items
         for branch in iter_branches(node, ("anyOf", "oneOf")):
-            branch_chain = list(_iter_scoped_all_of_chain(branch, node_scope, resolve))
+            branch_chain = list(_iter_scoped_all_of_chain(branch, node_scope))
             if holds_only_arrays(branch_node for _, branch_node in branch_chain):
                 yield from (
                     (branch_scope, branch_node["items"])
@@ -709,7 +692,7 @@ def _with_integers(types: Collection[str]) -> frozenset[str]:
 def declared_field_types(properties: Mapping[str, tuple[Resolver, JsonSchema]]) -> dict[str, frozenset[str]]:
     """Types of the values each of `properties` holds."""
     return {
-        name: field_value_types(subschema, resolver, try_resolve_with_resolver, holds_many=False)
+        name: field_value_types(subschema, resolver, holds_many=False)
         for name, (resolver, subschema) in properties.items()
     }
 
@@ -718,22 +701,27 @@ def extract_fk_fields(properties: Mapping[str, tuple[Resolver, JsonSchema]]) -> 
     """Computed once per resource, so link generation does not infer FK targets again."""
     result = []
     for name in sorted(properties):
-        fk_info = infer_fk_target(name)
-        if fk_info is not None:
-            target_resource, target_field, is_array = fk_info
-            field_resolver, subschema = properties[name]
-            holds_array, value_types = _foreign_key_values(subschema, field_resolver, is_array=is_array)
-            result.append(
-                FKField(
-                    field_name=name,
-                    target_resource=target_resource,
-                    target_field=target_field,
-                    is_array=is_array,
-                    value_types=value_types,
-                    holds_array=holds_array,
-                )
-            )
+        target = infer_fk_target(name)
+        if target is not None:
+            resolver, subschema = properties[name]
+            result.append(_foreign_key(name, target, subschema, resolver, pointer=f"/{encode_pointer(name)}"))
     return result
+
+
+def _foreign_key(
+    name: str, target: tuple[str, str, bool], schema: JsonSchema, resolver: Resolver, *, pointer: str
+) -> FKField:
+    target_resource, target_field, is_array = target
+    holds_array, value_types = _foreign_key_values(schema, resolver, is_array=is_array)
+    return FKField(
+        pointer=pointer,
+        field_name=name,
+        target_resource=target_resource,
+        target_field=target_field,
+        is_array=is_array,
+        value_types=value_types,
+        holds_array=holds_array,
+    )
 
 
 def extract_nested_fk_fields(
@@ -741,12 +729,12 @@ def extract_nested_fk_fields(
     resolver: Resolver,
     pointer: str = "",
     max_depth: int = 5,
-) -> list[NestedFKField]:
+) -> list[FKField]:
     """FK fields (`warehouse_id`, `product_ids`) below the top level, inside objects and array items."""
     if max_depth <= 0:
         return []
 
-    result: list[NestedFKField] = []
+    result: list[FKField] = []
     properties = schema.get("properties")
     if not isinstance(properties, dict):
         return result
@@ -756,23 +744,11 @@ def extract_nested_fk_fields(
 
         field_pointer = f"{pointer}/{encode_pointer(field_name)}"
 
-        fk_info = infer_fk_target(field_name)
-        if fk_info is not None:
+        target = infer_fk_target(field_name)
+        if target is not None:
             # The resource's own FK fields cover the top level
             if pointer:
-                target_resource, target_field, is_array = fk_info
-                holds_array, value_types = _foreign_key_values(field_schema, resolver, is_array=is_array)
-                result.append(
-                    NestedFKField(
-                        pointer=field_pointer,
-                        field_name=field_name,
-                        target_resource=target_resource,
-                        target_field=target_field,
-                        is_array=is_array,
-                        value_types=value_types,
-                        holds_array=holds_array,
-                    )
-                )
+                result.append(_foreign_key(field_name, target, field_schema, resolver, pointer=field_pointer))
             continue
 
         field_resolver, resolved_field = maybe_resolve_with_resolver(field_schema, resolver)
@@ -1098,7 +1074,7 @@ class InputSlot:
             return not SCALAR_TYPES.isdisjoint(value_types)
         return types_overlap(value_types, self.value_types - NULL_ONLY)
 
-    def takes_foreign_key(self, field: FKField | NestedFKField) -> bool:
+    def takes_foreign_key(self, field: FKField) -> bool:
         """Whether the values of a foreign key fit: a whole array of identifiers only fits a parameter taking one."""
         return (self.takes_array or not field.holds_array) and self.takes(field.value_types)
 
@@ -1163,34 +1139,9 @@ class OutputSlot:
 
 @dataclass(slots=True)
 class FKField:
-    """A top-level foreign key field in a resource schema."""
+    """A foreign key field in a resource schema, at its top level or inside nested objects and lists."""
 
-    field_name: str
-    # Resource the field name points to, e.g. `Customer` for `customer_id`
-    target_resource: str
-    # Identifier it references, e.g. `id` or `uuid`
-    target_field: str
-    # A plural name, e.g. `site_ids`
-    is_array: bool
-    # Types of the identifiers the field holds, e.g. `integer` for `customer_id: 3` or `site_ids: [1, 2]`
-    value_types: frozenset[str]
-    # Whether a singular name holds a whole array of identifiers, e.g. `site_id: [1, 2]`
-    holds_array: bool = False
-
-    @property
-    def response_field(self) -> str:
-        return self.field_name
-
-    @property
-    def pointer(self) -> str:
-        return f"/{encode_pointer(self.field_name)}"
-
-
-@dataclass(slots=True)
-class NestedFKField:
-    """A foreign key field found at a nested path in a resource schema."""
-
-    # e.g. `/shipping/warehouse_id`
+    # e.g. `/customer_id` or `/shipping/warehouse_id`
     pointer: str
     field_name: str
     # Resource the field name points to, e.g. `Warehouse` for `warehouse_id`
@@ -1220,7 +1171,7 @@ class ResourceDefinition:
     types: dict[str, set[str]]
     source: DefinitionSource
     fk_fields: list[FKField]
-    nested_fk_fields: list[NestedFKField]
+    nested_fk_fields: list[FKField]
     # Fields inherited through `allOf`
     inherited_fields: frozenset[str] = frozenset()
 
@@ -1246,6 +1197,10 @@ class ResourceDefinition:
             fk_fields=[],
             nested_fk_fields=[],
         )
+
+    def matching_field(self, parameter: str) -> str | None:
+        """The field that `parameter` refers to, if any."""
+        return find_matching_field(parameter=parameter, resource=self.name, fields=self.fields, types=self.types)
 
 
 def _unique_link_name(

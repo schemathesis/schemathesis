@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
 from schemathesis.baseline import Baseline
 from schemathesis.config._analysis import AnalysisConfig
@@ -30,11 +30,22 @@ from schemathesis.core.transport import DEFAULT_MAX_STREAM_EVENTS, RequestSettin
 from schemathesis.core.validation import validate_base_url, validate_origin
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import hypothesis
     from pyrate_limiter import Limiter
 
     from schemathesis.config import SchemathesisConfig
     from schemathesis.schemas import APIOperation
+
+    SectionT = TypeVar("SectionT", ChecksConfig, GenerationConfig)
+
+    class ConfigLevel(Protocol):
+        """The project, an operation or a phase: each can set its own checks and generation options."""
+
+        checks: ChecksConfig
+        generation: GenerationConfig
+
 
 DEFAULT_WORKERS = 1
 # Generation options and the Hypothesis setting each one controls.
@@ -496,23 +507,7 @@ class ProjectConfig(DiffBase):
         operation: APIOperation | None = None,
         phase: str | None = None,
     ) -> GenerationConfig:
-        configs = []
-        if operation is not None:
-            for op in self.operations.operations:
-                if op._filter_set.applies_to(operation=operation):
-                    if phase is not None:
-                        phase_config = op.phases.get_by_name(name=phase)
-                        configs.append(phase_config.generation)
-                    configs.append(op.generation)
-        if phase is not None:
-            phases = self.phases_for(operation=operation)
-            configs.append(phases.get_by_name(name=phase).generation)
-        if not configs:
-            return self.generation
-        configs.append(self.generation)
-        if self._override is not None:
-            configs.insert(0, self._override.generation)
-        return GenerationConfig.from_hierarchy(configs)
+        return self._merged_for(lambda config: config.generation, operation=operation, phase=phase)
 
     def checks_config_for(
         self,
@@ -520,23 +515,28 @@ class ProjectConfig(DiffBase):
         operation: APIOperation | None = None,
         phase: str | None = None,
     ) -> ChecksConfig:
+        return self._merged_for(lambda config: config.checks, operation=operation, phase=phase)
+
+    def _merged_for(
+        self, section_of: Callable[[ConfigLevel], SectionT], *, operation: APIOperation | None, phase: str | None
+    ) -> SectionT:
+        """One section merged from the command line, matching operations, the phase and the project, in this order."""
         configs = []
         if operation is not None:
             for op in self.operations.operations:
                 if op._filter_set.applies_to(operation=operation):
                     if phase is not None:
-                        phase_config = op.phases.get_by_name(name=phase)
-                        configs.append(phase_config.checks)
-                    configs.append(op.checks)
+                        configs.append(section_of(op.phases.get_by_name(name=phase)))
+                    configs.append(section_of(op))
         if phase is not None:
-            phases = self.phases_for(operation=operation)
-            configs.append(phases.get_by_name(name=phase).checks)
+            configs.append(section_of(self.phases_for(operation=operation).get_by_name(name=phase)))
+        project = section_of(self)
         if not configs:
-            return self.checks
-        configs.append(self.checks)
+            return project
+        configs.append(project)
         if self._override is not None:
-            configs.insert(0, self._override.checks)
-        return ChecksConfig.from_hierarchy(configs)
+            configs.insert(0, section_of(self._override))
+        return type(project).from_hierarchy(configs)
 
     def explicit_hypothesis_settings(
         self,

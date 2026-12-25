@@ -32,10 +32,7 @@ def extract_registered() -> ConstantsPool:
     version = registry.version
     if _extraction_cache is not None and _extraction_cache[0] == version:
         return _extraction_cache[1]
-    if not registry.get_all():
-        pool = ConstantsPool()
-    else:
-        pool = extract_all(registry=registry)
+    pool = extract_all(registry=registry)
     _extraction_cache = (version, pool)
     return pool
 
@@ -73,11 +70,6 @@ def _application_source(app: object) -> Source:
 def extract_all(*, registry: SourceRegistry, extra_sources: Iterable[Source] = ()) -> ConstantsPool:
     """Run every registered source and pool the constants of the modules they resolve to."""
     pool = ConstantsPool()
-    _extract_all(registry=registry, pool=pool, extra_sources=extra_sources)
-    return pool
-
-
-def _extract_all(*, registry: SourceRegistry, pool: ConstantsPool, extra_sources: Iterable[Source] = ()) -> None:
     # Failures of registered sources are recorded; the best-effort app source stays quiet without reusable literals.
     sources = [(source, True) for source in registry.get_all()] + [(source, False) for source in extra_sources]
     for source, registered in sources:
@@ -85,16 +77,7 @@ def _extract_all(*, registry: SourceRegistry, pool: ConstantsPool, extra_sources
         name = getattr(source, "__name__", repr(source))
         # Sources can raise anything, even `SystemExit` from imports; extraction is optional, so only interrupts pass.
         try:
-            raw = source()
-        except KeyboardInterrupt:
-            raise
-        except BaseException as exc:
-            if registered:
-                pool.record_failure(name, _failure_reason(exc))
-            continue
-
-        try:
-            modules, adapter_name = _resolve_with_adapters(raw)
+            modules, adapter_name = _resolve_with_adapters(source())
         except KeyboardInterrupt:
             raise
         except BaseException as exc:
@@ -113,6 +96,7 @@ def _extract_all(*, registry: SourceRegistry, pool: ConstantsPool, extra_sources
             for entry in extract_from_module(module_name, origin=origin):
                 if is_kept(entry.value, entry.type):
                     pool.add(entry)
+    return pool
 
 
 def _failure_reason(exc: BaseException) -> str:

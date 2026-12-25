@@ -15,7 +15,7 @@ from schemathesis.core.jsonschema.resolver import make_root_resolver
 from schemathesis.engine import Status, events
 from schemathesis.engine.errors import EngineErrorInfo
 from schemathesis.engine.run import PhaseName
-from schemathesis.specs.openapi.examples import ExampleWalk, extract_from_schema
+from schemathesis.specs.openapi.examples import ExampleWalk, Scope, extract_from_schema
 from test.engine.helpers import examples_only
 from test.utils import EventStream
 
@@ -196,17 +196,10 @@ def test_unresolvable_reference_example_generation_error(ctx):
                 operation=context.operation,
                 example_keyword="example",
                 examples_container_keyword="examples",
-                bundle_storage=None,
-                merge_ref_siblings=context.operation.schema.adapter.ref_siblings,
+                root_schema=schema,
             )
-            list(
-                extract_from_schema(
-                    walk,
-                    schema=schema,
-                    resolver=make_root_resolver(schema),
-                    reference_path=(),
-                )
-            )
+            scope = Scope(make_root_resolver(schema), (), context.operation.schema.adapter.ref_siblings)
+            list(extract_from_schema(walk, schema, scope))
             return value
 
         return strategy.map(extract)

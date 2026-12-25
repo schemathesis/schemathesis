@@ -16,7 +16,13 @@ import schemathesis
 from schemathesis.core import NOT_SET
 from schemathesis.core.failures import Failure, is_reproducible_failure
 from schemathesis.core.fs import file_exists
-from schemathesis.core.output.sanitization import sanitize_headers, sanitize_url, sanitize_value, sanitized_copy
+from schemathesis.core.output.sanitization import (
+    headers_for_output,
+    sanitize_headers,
+    sanitize_value,
+    sanitized_copy,
+    url_for_output,
+)
 from schemathesis.core.parameters import CONTAINER_TO_LOCATION, ParameterLocation
 from schemathesis.core.result import Ok
 from schemathesis.core.storage import atomic_write_text, retry_while_locked
@@ -418,13 +424,6 @@ def build_crashes_from_recorder(
         if enabled:
             sanitize_value(value, config=sanitization)
 
-    def sanitize_header_mapping(value: dict[str, Any]) -> None:
-        if enabled:
-            sanitize_headers(value, config=sanitization)
-
-    def sanitize_uri(url: str) -> str:
-        return sanitize_url(url, config=sanitization) if enabled else url
-
     base_sequence: list[CrashStep] = []
     for index, node in enumerate(chain):
         case = node.value
@@ -436,15 +435,13 @@ def build_crashes_from_recorder(
             return []
 
         request = interaction.request
-        raw_headers = dict(request.headers)
-        sanitize_header_mapping(raw_headers)
+        raw_headers = headers_for_output(request.headers, config=sanitization)
         request_headers = {k: v[0] if isinstance(v, list) else v for k, v in raw_headers.items()}
-        request_url = sanitize_uri(request.uri)
+        request_url = url_for_output(request.uri, config=sanitization)
 
         response = interaction.response
         response_status = response.status_code
-        raw_response_headers = dict(response.headers)
-        sanitize_header_mapping(raw_response_headers)
+        raw_response_headers = headers_for_output(response.headers, config=sanitization)
         response_headers: dict[str, str] = {k: v[0] if v else "" for k, v in raw_response_headers.items()}
         response_body = response.text_lossy()
 
@@ -469,7 +466,7 @@ def build_crashes_from_recorder(
             link = CrashLink(operation_id=transition.id, parameters=link_parameters, request_body=request_body)
 
         base_url = case.operation.base_url or ""
-        url_template = sanitize_uri(case.operation.schema.build_url_template(case, base_url))
+        url_template = url_for_output(case.operation.schema.build_url_template(case, base_url), config=sanitization)
 
         meta_dict = case.meta.to_dict() if case.meta is not None else None
         if meta_dict is not None and enabled:
@@ -487,7 +484,7 @@ def build_crashes_from_recorder(
         case_query = _query_to_dict(case.query, request.uri)
         sanitize_mapping(case_query)
         case_headers = dict(case.headers)
-        sanitize_header_mapping(case_headers)
+        case_headers = headers_for_output(case_headers, config=sanitization)
         case_cookies = dict(case.cookies)
         sanitize_mapping(case_cookies)
         case_body = case.body

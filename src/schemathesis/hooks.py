@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 from collections import defaultdict
-from collections.abc import Callable, Generator, Hashable, Iterable, Iterator
+from collections.abc import Callable, Generator, Hashable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum, unique
@@ -303,32 +303,15 @@ class HookDispatcher:
         container: ContainerName,
         context: HookContext,
         target: OperationContext,
-        *,
-        before_generate_wrapper: Callable[[Callable], Callable] | None = None,
-        filter_wrapper: Callable[[Callable], Callable] | None = None,
-        map_wrapper: Callable[[Callable], Callable] | None = None,
-        flatmap_wrapper: Callable[[Callable], Callable] | None = None,
+        wrappers: Mapping[str, Callable[[Callable], Callable]],
     ) -> st.SearchStrategy:
-        for hook in self.applicable(f"before_generate_{container}", context, target):
-            hook = partial(hook, context)
-            if before_generate_wrapper is not None:
-                hook = before_generate_wrapper(hook)
-            strategy = hook(strategy)
-        for hook in self.applicable(f"filter_{container}", context, target):
-            hook = partial(hook, context)
-            if filter_wrapper is not None:
-                hook = filter_wrapper(hook)
-            strategy = strategy.filter(hook)
-        for hook in self.applicable(f"map_{container}", context, target):
-            hook = partial(hook, context)
-            if map_wrapper is not None:
-                hook = map_wrapper(hook)
-            strategy = strategy.map(hook)
-        for hook in self.applicable(f"flatmap_{container}", context, target):
-            hook = partial(hook, context)
-            if flatmap_wrapper is not None:
-                hook = flatmap_wrapper(hook)
-            strategy = strategy.flatmap(hook)
+        for kind in ("before_generate", "filter", "map", "flatmap"):
+            wrap = wrappers.get(kind)
+            for hook in self.applicable(f"{kind}_{container}", context, target):
+                hook = partial(hook, context)
+                if wrap is not None:
+                    hook = wrap(hook)
+                strategy = hook(strategy) if kind == "before_generate" else getattr(strategy, kind)(hook)
         return strategy
 
     def apply_to_cases(
@@ -436,23 +419,15 @@ def apply_to_all_dispatchers(
     container: ContainerName,
     *,
     generation_mode: GenerationMode,
-    before_generate_wrapper: Callable[[Callable], Callable] | None = None,
-    filter_wrapper: Callable[[Callable], Callable] | None = None,
-    map_wrapper: Callable[[Callable], Callable] | None = None,
-    flatmap_wrapper: Callable[[Callable], Callable] | None = None,
+    wrappers: Mapping[str, Callable[[Callable], Callable]] | None = None,
 ) -> st.SearchStrategy:
     """Apply all hooks related to the given location, whose values are generated in `generation_mode`."""
-    wrappers = {
-        "before_generate_wrapper": before_generate_wrapper,
-        "filter_wrapper": filter_wrapper,
-        "map_wrapper": map_wrapper,
-        "flatmap_wrapper": flatmap_wrapper,
-    }
+    wrappers = wrappers or {}
     target = OperationContext(operation=operation, generation_mode=generation_mode)
-    strategy = GLOBAL_HOOK_DISPATCHER.apply_to_container(strategy, container, context, target, **wrappers)
-    strategy = operation.schema.hooks.apply_to_container(strategy, container, context, target, **wrappers)
+    strategy = GLOBAL_HOOK_DISPATCHER.apply_to_container(strategy, container, context, target, wrappers)
+    strategy = operation.schema.hooks.apply_to_container(strategy, container, context, target, wrappers)
     if hooks is not None:
-        strategy = hooks.apply_to_container(strategy, container, context, target, **wrappers)
+        strategy = hooks.apply_to_container(strategy, container, context, target, wrappers)
     return strategy
 
 

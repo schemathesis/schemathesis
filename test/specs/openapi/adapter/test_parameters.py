@@ -26,9 +26,6 @@ def make_user_schema(is_loose=False, **properties):
 
 # The User JSON Schema shared by all spec versions.
 USER_JSONSCHEMA = make_user_schema(middle_name={"anyOf": [{"type": "string"}, {"type": "null"}]})
-USER_JSONSCHEMA_WITH_FILE = make_user_schema(
-    middle_name={"anyOf": [{"type": "string"}, {"type": "null"}]}, scan={"type": "string", "format": "binary"}
-)
 # A form field cannot send `null`, so form bodies generate none.
 USER_FORM_JSONSCHEMA = make_user_schema(middle_name={"anyOf": [{"type": "string"}]})
 USER_FORM_JSONSCHEMA_WITH_FILE = make_user_schema(
@@ -132,8 +129,10 @@ def test_forms_open_api_2(consumes, make_openapi_2_schema):
         PayloadAlternatives(
             [
                 # One composite body per media type
-                OpenApiBody.from_form_parameters(
+                OpenApiBody(
                     definition=form_data_to_json_schema(OPEN_API_2_USER_FORM_PARAMETERS),
+                    is_required=True,
+                    resource_name=None,
                     media_type=value,
                     name_to_uri={},
                     adapter=v2,
@@ -162,8 +161,10 @@ def test_multipart_form_open_api_2(
         schema,
         PayloadAlternatives(
             [
-                OpenApiBody.from_form_parameters(
+                OpenApiBody(
                     definition=form_data_to_json_schema(OPEN_API_2_USER_FORM_WITH_FILE_PARAMETERS),
+                    is_required=True,
+                    resource_name=None,
                     media_type="multipart/form-data",
                     name_to_uri={},
                     adapter=v2,
@@ -185,7 +186,7 @@ def test_urlencoded_form_open_api_3(make_openapi_3_schema):
         schema,
         PayloadAlternatives(
             [
-                OpenApiBody.from_definition(
+                OpenApiBody(
                     definition={"schema": OPEN_API_3_USER},
                     media_type="application/x-www-form-urlencoded",
                     is_required=True,
@@ -212,7 +213,7 @@ def test_loose_urlencoded_form_open_api_3(make_openapi_3_schema):
         schema,
         PayloadAlternatives(
             [
-                OpenApiBody.from_definition(
+                OpenApiBody(
                     definition=loose_schema,
                     media_type="application/x-www-form-urlencoded",
                     is_required=True,
@@ -238,7 +239,7 @@ def test_multipart_form_open_api_3(make_openapi_3_schema):
         schema,
         PayloadAlternatives(
             [
-                OpenApiBody.from_definition(
+                OpenApiBody(
                     definition={"schema": OPEN_API_3_USER_WITH_FILE},
                     media_type="multipart/form-data",
                     is_required=True,
@@ -295,7 +296,7 @@ def test_payload_open_api_2(
         schema,
         PayloadAlternatives(
             [
-                OpenApiBody.from_definition(
+                OpenApiBody(
                     definition=OPEN_API_2_USER_IN_BODY,
                     is_required=False,
                     media_type=value,
@@ -330,7 +331,7 @@ def test_payload_open_api_3(media_types, expected, make_openapi_3_schema):
         schema,
         PayloadAlternatives(
             [
-                OpenApiBody.from_definition(
+                OpenApiBody(
                     definition={"schema": OPEN_API_3_USER},
                     media_type=media_type,
                     is_required=True,

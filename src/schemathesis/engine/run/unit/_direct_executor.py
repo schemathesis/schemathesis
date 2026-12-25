@@ -103,13 +103,11 @@ def run_driver(
     scenario_id: uuid.UUID,
 ) -> events.EventGenerator:
     """Drive a progressive case generator directly, one case at a time."""
-    errors: list[Exception] = []
     scenario = start_scenario(
         operation=generator.operation, ctx=ctx, phase=phase, suite_id=suite_id, scenario_id=scenario_id
     )
     operation = scenario.operation
     recorder = scenario.recorder
-    state = scenario.state
     continue_on_failure = scenario.continue_on_failure
     non_fatal_error = scenario.non_fatal_error
 
@@ -118,7 +116,6 @@ def run_driver(
     any_case_errored = False
     budget_expired = False
     server_went_away = False
-    pending_events: list[events.EngineEvent] = []
     try:
         # Silence Hypothesis stderr chatter so it doesn't leak into the engine's event stream.
         with ignore_hypothesis_output():
@@ -131,9 +128,9 @@ def run_driver(
                 switch_to_assigned_user(case)
                 any_case_ran = True
                 try:
-                    run_one_case(case=case, ctx=ctx, scenario=scenario, errors=errors, pending_events=pending_events)
+                    run_one_case(case=case, ctx=ctx, scenario=scenario)
                 except UnexpectedError:
-                    # Already in `errors`; later cases still run and their errors surface together.
+                    # Already in `scenario.errors`; later cases still run and their errors surface together.
                     any_case_errored = True
                     continue
             # A scenario cut short drops them, like any other case it never reached.
@@ -147,7 +144,7 @@ def run_driver(
         budget_expired = True
     except ServerWentAway:
         server_went_away = True
-        stored = state.unrecoverable_network_error
+        stored = scenario.state.unrecoverable_network_error
         if stored is not None:
             # A crash caught before the outage was confirmed is still this operation's own finding.
             status = Status.ERROR
@@ -163,7 +160,7 @@ def run_driver(
         yield translate_iteration_exception(
             exc,
             operation=operation,
-            state=state,
+            state=scenario.state,
             non_fatal_error=non_fatal_error,
         )
 
@@ -184,7 +181,7 @@ def run_driver(
         status = Status.ERROR
         yield non_fatal_error(deferred_error)
 
-    yield from iter_closing_events(scenario, ctx, pending_events=pending_events, errors=errors)
+    yield from iter_closing_events(scenario, ctx)
 
     yield finish_scenario(scenario, ctx, status, skip_reason)
 

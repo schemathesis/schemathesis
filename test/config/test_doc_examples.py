@@ -44,7 +44,6 @@ ALL_CONFIGS = (
     + extract_examples("reference/warnings.md")
     + extract_examples("configuration.md")
 )
-DEFAULT_CONFIG = SchemathesisConfig()
 
 
 def normalize_test_name(name: str, max_length: int = 30) -> str:

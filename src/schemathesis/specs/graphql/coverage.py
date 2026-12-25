@@ -13,7 +13,7 @@ import graphql
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.timing import Instant
 from schemathesis.generation import GenerationMode
-from schemathesis.generation.meta import CoverageScenario, PhaseInfo
+from schemathesis.generation.meta import CoverageScenario, PhaseInfo, uniform_metadata
 from schemathesis.specs.graphql.scalars import UnknownScalar, scalar_strategies
 
 if TYPE_CHECKING:
@@ -667,12 +667,13 @@ def _make_case(
     parameter: str | None,
     generation_time: float,
 ) -> Case:
-    from schemathesis.specs.graphql.schemas import build_case
-
-    return build_case(
-        operation,
+    return operation.Case(
         body=body,
-        mode=mode,
-        phase=PhaseInfo.coverage(scenario, description, location, parameter, parameter_location=ParameterLocation.BODY),
-        generation_time=generation_time,
+        _meta=uniform_metadata(
+            mode=mode,
+            phase=PhaseInfo.coverage(
+                scenario, description, location, parameter, parameter_location=ParameterLocation.BODY
+            ),
+            generation_time=generation_time,
+        ),
     )

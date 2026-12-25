@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING
 from jsonschema_rs import ValidationErrorKind
 
 from schemathesis.config._validator import CONFIG_SCHEMA, InstancePath
+from schemathesis.core import NOT_SET
 from schemathesis.core.errors import SchemathesisError
+from schemathesis.core.jsonschema.types import to_json_type_name
 from schemathesis.core.text import find_closest_match
 from schemathesis.core.transforms import resolve_path
 
@@ -35,16 +37,7 @@ class ConfigError(SchemathesisError):
 
     @classmethod
     def from_invalid_value(cls, *, section: str, name: str, value: object, valid: list[str]) -> ConfigError:
-        suggestion = ""
-        if isinstance(value, str):
-            match = find_closest_match(value, valid)
-            if match:
-                suggestion = f" Did you mean '{match}'?"
-        return cls(
-            f"Error in {section} section:\n  Invalid value:\n\n"
-            f"  - '{name}' -> {_format_value(value)} is not a valid value.{suggestion}\n\n"
-            f"Valid values are: {', '.join(_format_value(item) for item in valid)}."
-        )
+        return cls(_invalid_value_message(section, f"'{name}'", value, valid))
 
     @classmethod
     def from_invalid_type(cls, *, section: str, name: str, value: object, expected: str) -> ConfigError:
@@ -52,6 +45,19 @@ class ConfigError(SchemathesisError):
             f"Error in {section} section:\n  Type error:\n\n"
             f"  - '{name}' -> Must be {expected}, but got {_type_name(value)}: {_format_value(value)}"
         )
+
+
+def _invalid_value_message(
+    section: str, description: str, value: object, valid: list[str], shown: object = NOT_SET
+) -> str:
+    """`shown` is the value as the user wrote it, when that differs from `value`."""
+    match = find_closest_match(value, valid) if isinstance(value, str) else None
+    suggestion = f" Did you mean '{match}'?" if match else ""
+    return (
+        f"Error in {section} section:\n  Invalid value:\n\n"
+        f"  - {description} -> {_format_value(value if shown is NOT_SET else shown)} is not a valid value.{suggestion}\n\n"
+        f"Valid values are: {', '.join(_format_value(item) for item in valid)}."
+    )
 
 
 def _format_validation_error(error: ValidationError, replaced: dict[InstancePath, object]) -> str:
@@ -128,22 +134,13 @@ def _format_required_error(error: ValidationError) -> str:
 def _format_enum_error(error: ValidationError, replaced: dict[InstancePath, object]) -> str:
     variants = resolve_path(CONFIG_SCHEMA, error.schema_path)
     assert isinstance(variants, list)
-    valid_values = sorted(variants)
-
     description, section_path = _describe_instance_location(error.instance_path)
-
-    suggestion = ""
-    if isinstance(error.instance, str) and all(isinstance(v, str) for v in valid_values):
-        match = find_closest_match(error.instance, valid_values)
-        if match:
-            suggestion = f" Did you mean '{match}'?"
-
-    section = path_to_section_name(section_path)
-    valid_values_str = ", ".join(repr(v) for v in valid_values)
-    return (
-        f"Error in {section} section:\n  Invalid value:\n\n"
-        f"  - {description} -> {_format_value(_original_instance(error, replaced))} is not a valid value.{suggestion}\n\n"
-        f"Valid values are: {valid_values_str}."
+    return _invalid_value_message(
+        path_to_section_name(section_path),
+        description,
+        error.instance,
+        sorted(variants),
+        shown=_original_instance(error, replaced),
     )
 
 
@@ -159,21 +156,10 @@ def _valid_values_from_pattern(pattern: str) -> list[str]:
 
 def _format_pattern_error(error: ValidationError) -> str:
     description, section_path = _describe_instance_location(error.instance_path)
-    section = path_to_section_name(section_path)
     pattern = error.kind.as_dict().get("pattern")
     assert isinstance(pattern, str)
-    valid_values = _valid_values_from_pattern(pattern)
-    suggestion = ""
-    instance = error.instance
-    if isinstance(instance, str):
-        match = find_closest_match(instance, valid_values)
-        if match:
-            suggestion = f" Did you mean '{match}'?"
-    valid_values_str = ", ".join(repr(v) for v in valid_values)
-    return (
-        f"Error in {section} section:\n  Invalid value:\n\n"
-        f"  - {description} -> {_format_value(instance)} is not a valid value.{suggestion}\n\n"
-        f"Valid values are: {valid_values_str}."
+    return _invalid_value_message(
+        path_to_section_name(section_path), description, error.instance, _valid_values_from_pattern(pattern)
     )
 
 
@@ -183,16 +169,6 @@ def _describe_instance_location(path: list[str | int]) -> tuple[str, list[str | 
     prop_name = path[-1] if path else "value"
     return f"'{prop_name}'", path[:-1]
 
-
-_JSON_TYPES = {
-    bool: "boolean",
-    int: "integer",
-    float: "number",
-    str: "string",
-    list: "array",
-    dict: "object",
-    type(None): "null",
-}
 
 _TYPE_PHRASES = {
     "object": "an object",
@@ -217,9 +193,7 @@ def _original_instance(error: ValidationError, replaced: dict[InstancePath, obje
 
 
 def _type_name(value: object) -> str:
-    kind = type(value)
-    # Values passed through the Python API may have types with no TOML counterpart.
-    return _JSON_TYPES.get(kind) or _TEMPORAL_TYPES.get(kind) or kind.__name__
+    return _TEMPORAL_TYPES.get(type(value)) or to_json_type_name(value)
 
 
 def _format_value(value: object) -> str:
@@ -330,7 +304,7 @@ def _format_no_matching_branch(
     raw_branches = resolve_path(CONFIG_SCHEMA, error.schema_path)
     assert isinstance(raw_branches, list)
     branches = [_resolve_reference(branch) for branch in raw_branches]
-    instance_type = _JSON_TYPES[type(error.instance)]
+    instance_type = to_json_type_name(error.instance)
     for branch, errors in zip(branches, context, strict=True):
         # The value has the right type for this branch, so its nested error is the precise one
         if branch.get("type") == instance_type and errors:

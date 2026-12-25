@@ -14,8 +14,7 @@ from schemathesis.config import OutputConfig
 from schemathesis.core.failures import Failure, Severity
 from schemathesis.core.fs import write_json
 from schemathesis.core.output import BINARY_PAYLOAD, decode_response_text, truncate_text
-from schemathesis.core.output.sanitization import sanitize_headers, sanitize_url
-from schemathesis.core.transforms import deepclone
+from schemathesis.core.output.sanitization import headers_for_output, url_for_output
 from schemathesis.core.transport import Headers, Response
 from schemathesis.core.version import SCHEMATHESIS_VERSION
 from schemathesis.engine.recorder import Interaction, RecordedScenario
@@ -199,7 +198,7 @@ class GitLabReportWriter:
             "summary": vulnerability.summary,
             "request": {
                 "method": request.method.upper(),
-                "url": self._sanitize_url(request.uri),
+                "url": url_for_output(request.uri, config=self.config.sanitization),
                 "headers": self._headers(request.headers),
                 "body": _request_body(request.body),
             },
@@ -214,15 +213,8 @@ class GitLabReportWriter:
             }
         return evidence
 
-    def _sanitize_url(self, url: str) -> str:
-        if self.config.sanitization.enabled:
-            return sanitize_url(url, config=self.config.sanitization)
-        return url
-
     def _headers(self, headers: Headers) -> list[dict[str, str]]:
-        if self.config.sanitization.enabled:
-            headers = deepclone(headers)
-            sanitize_headers(headers, config=self.config.sanitization)
+        headers = headers_for_output(headers, config=self.config.sanitization)
         return [{"name": name, "value": value} for name, values in headers.items() for value in values]
 
 

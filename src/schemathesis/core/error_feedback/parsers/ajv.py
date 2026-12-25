@@ -9,28 +9,27 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     DictHandler,
     RegexHandler,
+    bound_from,
     enum_from_values,
     location_for_method,
     match_message,
     named_format,
-    number_limit,
     numeric_bound,
     observe,
     observe_at,
     pattern_from_match,
+    pattern_handler,
     required_handler,
     size_bound,
-    size_limit,
+    size_from,
+    type_mismatch,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     Observation,
     ObservationKind,
     ParameterPath,
-    PatternPayload,
-    TypeMismatchPayload,
 )
-from schemathesis.core.jsonschema.numeric import is_numeric_bound
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import as_index_or_key, decode_pointer
 
@@ -81,65 +80,38 @@ def _params(error: dict) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
-def _bound_handler(direction: BoundDirection, exclusive: bool) -> DictHandler:
-    def handler(error: dict) -> tuple[ClassificationResult, ...]:
-        limit = _params(error).get("limit")
-        if not is_numeric_bound(limit):
-            return ()
-        return (number_limit(limit, direction, exclusive=exclusive),)
-
-    return handler
-
-
-def _size_handler(direction: BoundDirection) -> DictHandler:
-    def handler(error: dict) -> tuple[ClassificationResult, ...]:
-        limit = _params(error).get("limit")
-        if not isinstance(limit, int) or isinstance(limit, bool):
-            return ()
-        return (size_limit(limit, direction),)
-
-    return handler
-
-
-def _format_handler(error: dict) -> tuple[ClassificationResult, ...]:
-    name = _params(error).get("format")
+def _format_handler(params: dict) -> tuple[ClassificationResult, ...]:
+    name = params.get("format")
     if not isinstance(name, str):
         return ()
     return (named_format(name),)
 
 
-def _pattern_handler(error: dict) -> tuple[ClassificationResult, ...]:
-    pattern = _params(error).get("pattern")
-    if not isinstance(pattern, str):
-        return ()
-    return ((ObservationKind.PATTERN, PatternPayload(regex=pattern)),)
+def _enum_handler(params: dict) -> tuple[ClassificationResult, ...]:
+    return enum_from_values(params.get("allowedValues"))
 
 
-def _enum_handler(error: dict) -> tuple[ClassificationResult, ...]:
-    return enum_from_values(_params(error).get("allowedValues"))
-
-
-def _type_handler(error: dict) -> tuple[ClassificationResult, ...]:
-    expected = _params(error).get("type")
+def _type_handler(params: dict) -> tuple[ClassificationResult, ...]:
+    expected = params.get("type")
     if not isinstance(expected, str):
         return ()
-    return ((ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=expected)),)
+    return (type_mismatch(expected),)
 
 
 _KEYWORD_HANDLERS: dict[str, DictHandler] = {
     "format": _format_handler,
-    "pattern": _pattern_handler,
+    "pattern": pattern_handler,
     "enum": _enum_handler,
     "type": _type_handler,
     "required": required_handler,
-    "minLength": _size_handler(BoundDirection.MIN),
-    "maxLength": _size_handler(BoundDirection.MAX),
-    "minItems": _size_handler(BoundDirection.MIN),
-    "maxItems": _size_handler(BoundDirection.MAX),
-    "minimum": _bound_handler(BoundDirection.MIN, exclusive=False),
-    "maximum": _bound_handler(BoundDirection.MAX, exclusive=False),
-    "exclusiveMinimum": _bound_handler(BoundDirection.MIN, exclusive=True),
-    "exclusiveMaximum": _bound_handler(BoundDirection.MAX, exclusive=True),
+    "minLength": size_from("limit", BoundDirection.MIN),
+    "maxLength": size_from("limit", BoundDirection.MAX),
+    "minItems": size_from("limit", BoundDirection.MIN),
+    "maxItems": size_from("limit", BoundDirection.MAX),
+    "minimum": bound_from("limit", BoundDirection.MIN, exclusive=False),
+    "maximum": bound_from("limit", BoundDirection.MAX, exclusive=False),
+    "exclusiveMinimum": bound_from("limit", BoundDirection.MIN, exclusive=True),
+    "exclusiveMaximum": bound_from("limit", BoundDirection.MAX, exclusive=True),
 }
 
 
@@ -199,7 +171,7 @@ def _fastify_format(match: re.Match[str]) -> ClassificationResult:
 
 
 def _fastify_type(match: re.Match[str]) -> ClassificationResult:
-    return ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=match.group(1))
+    return type_mismatch(match.group(1))
 
 
 _FASTIFY_PHRASE_HANDLERS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
@@ -274,17 +246,16 @@ def _array_observations(errors: list[dict], operation: APIOperation, case: Case)
         if path is None:
             if not base_path and _is_root_body_type_error(error, location_for_method(operation.method), case):
                 observations.append(
-                    Observation(
-                        operation_label=operation.label,
-                        location=ParameterLocation.BODY,
-                        parameter_path=(),
-                        kind=ObservationKind.MUST_NOT_BE_BLANK,
-                        raw_message=raw_message,
-                        payload=None,
+                    observe_at(
+                        operation.label,
+                        ParameterLocation.BODY,
+                        (),
+                        (ObservationKind.MUST_NOT_BE_BLANK, None),
+                        raw_message,
                     )
                 )
             continue
-        for classification in handler(error):
+        for classification in handler(_params(error)):
             observations.append(observe(operation, path, classification, raw_message, case))
     return tuple(observations)
 

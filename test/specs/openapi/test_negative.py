@@ -40,7 +40,6 @@ from schemathesis.specs.openapi.negative import (
 from schemathesis.specs.openapi.negative.mutations import (
     MAX_WALK_DEPTH,
     MutationContext,
-    MutationResult,
     MutationTargetDescriptor,
     WalkStep,
     change_type,
@@ -170,7 +169,7 @@ def test_failing_mutations(data, mutation, schema, location, validate):
     if validate:
         validate_schema(schema)
     original_schema = deepclone(schema)
-    result, metadata = mutation(
+    result = mutation(
         MutationContext(
             keywords=schema,
             non_keywords={},
@@ -182,8 +181,7 @@ def test_failing_mutations(data, mutation, schema, location, validate):
         data.draw,
         schema,
     )
-    assert result == MutationResult.FAILURE
-    assert metadata is None
+    assert result is None
     assert schema == original_schema
 
 
@@ -205,9 +203,8 @@ def test_change_type_non_json_media_types(data, media_type, schema):
         allow_extra_parameters=True,
         target_descriptors=(),
     )
-    result, metadata = change_type(context, data.draw, schema)
-    assert result == MutationResult.FAILURE
-    assert metadata is None
+    result = change_type(context, data.draw, schema)
+    assert result is None
     assert schema == original_schema
 
 
@@ -230,7 +227,7 @@ def test_successful_mutations(data, mutation, schema):
     validate_schema(schema)
     validator = jsonschema_rs.Draft4Validator(schema)
     schema = deepclone(schema)
-    result, metadata = mutation(
+    result = mutation(
         MutationContext(
             keywords=schema,
             non_keywords={},
@@ -242,13 +239,12 @@ def test_successful_mutations(data, mutation, schema):
         data.draw,
         schema,
     )
-    assert result == MutationResult.SUCCESS
-    assert metadata is not None
+    assert result is not None
     validate_schema(schema)
     new_instance = data.draw(from_schema(schema))
     # An undeclared key can repeat the removed property name; negative generation filters such values out.
     if mutation is remove_required_property and isinstance(new_instance, dict):
-        assume(metadata.mutations[0].parameter not in new_instance)
+        assume(result.parameter not in new_instance)
     assert not validator.is_valid(new_instance)
 
 
@@ -436,28 +432,25 @@ PLAIN_TYPES = {name: {"type": name} for name in ("string", "integer", "number", 
 def test_change_type_result(location, schema, original_value, expected_by_type):
     def change(data):
         mutated_schema = deepclone(schema)
-        result, metadata = change_type(_mutation_context(location), data.draw, mutated_schema)
-        return result, metadata, mutated_schema
+        mutation = change_type(_mutation_context(location), data.draw, mutated_schema)
+        return mutation, mutated_schema
 
     @run_given(st.data(), max_examples=10)
     def check(data):
-        result, metadata, mutated_schema = change(data)
+        mutation, mutated_schema = change(data)
         new_type = mutated_schema["type"]
-        assert (result, _without_pattern_exclusion(mutated_schema), metadata.mutations) == (
-            MutationResult.SUCCESS,
+        assert (_without_pattern_exclusion(mutated_schema), mutation) == (
             expected_by_type[new_type],
-            (
-                Mutation(
-                    path=(),
-                    parameter_location=location,
-                    schema_pointer="",
-                    channel=MutationChannel.SCHEMA,
-                    operator=OperatorKind.CHANGE_TYPE,
-                    keywords=("type",),
-                    parameter=None,
-                    original_value=original_value,
-                    new_value=new_type,
-                ),
+            Mutation(
+                path=(),
+                parameter_location=location,
+                schema_pointer="",
+                channel=MutationChannel.SCHEMA,
+                operator=OperatorKind.CHANGE_TYPE,
+                keywords=("type",),
+                parameter=None,
+                original_value=original_value,
+                new_value=new_type,
             ),
         )
         _assert_drawn_values_invalid(data, mutated_schema, schema)
@@ -465,7 +458,7 @@ def test_change_type_result(location, schema, original_value, expected_by_type):
     for new_type in expected_by_type:
         find_first(
             st.data(),
-            lambda data, new_type=new_type: change(data)[2]["type"] == new_type,
+            lambda data, new_type=new_type: change(data)[1]["type"] == new_type,
             # Path parameters turn into null or boolean in about one case in twenty.
             max_examples=500,
         )
@@ -511,30 +504,27 @@ def test_negate_constraints_result(location, schema, expected_schema, parameter,
     @run_given(st.data(), max_examples=10)
     def check(data):
         mutated_schema = deepclone(schema)
-        result, metadata = negate_constraints(_mutation_context(location), data.draw, mutated_schema)
+        mutation = negate_constraints(_mutation_context(location), data.draw, mutated_schema)
         _assert_drawn_values_invalid(data, mutated_schema, schema)
-        assert (result, mutated_schema, metadata.mutations) == (
-            MutationResult.SUCCESS,
+        assert (mutated_schema, mutation) == (
             expected_schema,
-            (
-                Mutation(
-                    path=(),
-                    parameter_location=location,
-                    schema_pointer="",
-                    channel=MutationChannel.SCHEMA,
-                    operator=OperatorKind.NEGATE_CONSTRAINTS,
-                    keywords=keywords,
-                    parameter=parameter,
-                    original_value=original_value,
-                    new_value=None,
-                ),
+            Mutation(
+                path=(),
+                parameter_location=location,
+                schema_pointer="",
+                channel=MutationChannel.SCHEMA,
+                operator=OperatorKind.NEGATE_CONSTRAINTS,
+                keywords=keywords,
+                parameter=parameter,
+                original_value=original_value,
+                new_value=None,
             ),
         )
 
 
 def _negated_keywords(schema, data):
-    _, metadata = negate_constraints(_mutation_context(ParameterLocation.BODY), data.draw, deepclone(schema))
-    return metadata.mutations[0].keywords
+    mutation = negate_constraints(_mutation_context(ParameterLocation.BODY), data.draw, deepclone(schema))
+    return mutation.keywords
 
 
 def test_negate_constraints_never_negates_exclusive_bound_without_its_bound():
@@ -699,21 +689,6 @@ def test_mutated_property_target_keeps_object_non_empty():
             "minProperties": 1,
         }
         _assert_drawn_values_invalid(data, new_schema, keywords)
-
-
-@pytest.mark.parametrize(
-    ("left", "right", "expected"),
-    [
-        (MutationResult.SUCCESS, MutationResult.SUCCESS, MutationResult.SUCCESS),
-        (MutationResult.FAILURE, MutationResult.SUCCESS, MutationResult.SUCCESS),
-        (MutationResult.SUCCESS, MutationResult.FAILURE, MutationResult.SUCCESS),
-        (MutationResult.FAILURE, MutationResult.FAILURE, MutationResult.FAILURE),
-    ],
-)
-def test_mutation_result_success(left, right, expected):
-    assert left | right == expected
-    left |= right
-    assert left == expected
 
 
 @pytest.mark.parametrize(

@@ -16,6 +16,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     required_handler,
     size_limit,
     split_field_path,
+    type_mismatch,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
@@ -23,7 +24,6 @@ from schemathesis.core.error_feedback.store import (
     Observation,
     ObservationKind,
     PatternPayload,
-    TypeMismatchPayload,
 )
 
 if TYPE_CHECKING:
@@ -130,7 +130,7 @@ def _type_handler(violation: dict) -> tuple[ClassificationResult, ...]:
     type_name = _params(violation).get("{{ type }}")
     if not isinstance(type_name, str) or not type_name:
         return ()
-    return ((ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name=type_name)),)
+    return (type_mismatch(type_name),)
 
 
 _CODE_HANDLERS: dict[str, DictHandler] = {

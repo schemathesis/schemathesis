@@ -31,16 +31,12 @@ class LayeredScheduler:
         assert layers
         self.layers = layers
         self.current_layer_index = 0
-        self.current_layer_iterator: Iterator[APIOperation] | None = None
+        self.current_layer_iterator: Iterator[APIOperation] | None = iter(layers[0])
         self.lock = threading.Condition()
         # Operations dispatched from the current layer that are still running
         self.in_flight = 0
         self._dispatched = _Dispatched()
-        self.errors = errors or []
-        self.error_iterator: Iterator[InvalidSchema] | None = None
-
-        if self.layers:
-            self.current_layer_iterator = iter(self.layers[0])
+        self.errors = iter(errors or [])
 
     def next_operation(self) -> Result[APIOperation, InvalidSchema] | None:
         """Thread-safe; at a layer's end, blocks until its operations finish.
@@ -59,7 +55,8 @@ class LayeredScheduler:
                 self.in_flight += 1
                 self._dispatched.active = True
                 return Ok(operation)
-            return self._next_error()
+            error = next(self.errors, None)
+            return Err(error) if error is not None else None
 
     def _advance_layer(self) -> None:
         # Called with the lock held, once the current layer has nothing left to dispatch
@@ -73,19 +70,6 @@ class LayeredScheduler:
         if layer_index == self.current_layer_index:
             self.current_layer_index += 1
             self.current_layer_iterator = iter(self.layers[self.current_layer_index])
-
-    def _next_error(self) -> Result[APIOperation, InvalidSchema] | None:
-        # All layers exhausted - return schema errors if any
-        if self.error_iterator is None and self.errors:
-            self.error_iterator = iter(self.errors)
-
-        if self.error_iterator is not None:
-            try:
-                return Err(next(self.error_iterator))
-            except StopIteration:
-                return None
-
-        return None
 
     def release(self) -> None:
         """Mark this worker's operation as finished, for workers that stop asking for more."""
