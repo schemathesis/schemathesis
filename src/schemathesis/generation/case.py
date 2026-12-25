@@ -211,6 +211,9 @@ class Case(Generic[OperationT]):
 
     def __setattr__(self, name: str, value: Any) -> None:
         """Track modifications to containers for metadata revalidation."""
+        # `None` means no values, as in the constructor; only in a body it is a value, `null`.
+        if value is None and name != "body" and name in CONTAINER_TO_LOCATION:
+            value = _default_headers() if name == "headers" else {}
         object.__setattr__(self, name, value)
 
         if name in CONTAINER_TO_LOCATION and self._meta is not None:

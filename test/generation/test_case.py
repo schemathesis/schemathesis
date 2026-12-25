@@ -833,6 +833,13 @@ def test_case_insensitive_headers(ctx):
         assert case.headers["X-id"] == "foo"
 
 
+def test_headers_set_to_none_stay_case_insensitive(ctx):
+    case = ctx.openapi.load_operation("GET /data", {}).Case(headers={"X-Id": "1"})
+    case.headers = None
+    case.headers["X-Id"] = "2"
+    assert case.headers["x-id"] == "2"
+
+
 def test_iter_parameters(ctx):
     operation = ctx.openapi.load_operation(
         "POST /data",
@@ -914,6 +921,26 @@ def test_call_overrides(ctx, echo_app, arg):
     case = schema["/users"]["GET"].Case(headers=original, cookies=original, query=original)
     received = case.call(**{arg: {"B": "Y"}}).json()[arg]
     assert {key: received[key] for key in original} == {"A": "X", "B": "Y"}
+
+
+@pytest.mark.parametrize("container", ["query", "headers", "cookies"])
+def test_container_set_to_none_sends_no_values(ctx, echo_app, container):
+    values = {"X-Key": "value"}
+    case = ctx.openapi.load_app_schema(echo_app)["/users"]["GET"].Case(query=values, headers=values, cookies=values)
+    setattr(case, container, None)
+
+    received = case.call().json()
+
+    assert {name for name in received if "X-Key" in received[name]} == {"query", "headers", "cookies"} - {container}
+
+
+def test_body_set_to_none_is_sent_as_null(ctx):
+    operation = ctx.openapi.load_operation(
+        "POST /data", {"requestBody": ctx.openapi.request_body({"type": "object", "nullable": True})}
+    )
+    case = operation.Case(body={"key": "value"}, media_type="application/json")
+    case.body = None
+    assert case.as_transport_kwargs(base_url="http://127.0.0.1")["data"] == b"null"
 
 
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])

@@ -118,6 +118,7 @@
 - Missing report files for pytest sessions cut short before the first test result.
 - Error tracebacks growing with every request after a failed ASGI application startup.
 - Internal error or incomplete crash files when hooks set `case.query` to a string or pairs.
+- Internal errors and false failures when `case.cookies`, `case.headers` or `case.query` is set to `None`.
 
 #### Python API
 

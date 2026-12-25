@@ -2402,6 +2402,25 @@ def before_call(context, case, kwargs):
     assert [parse_qs(request.raw_query, keep_blank_values=True) for request in api.requests] == [sent]
 
 
+@pytest.mark.parametrize("container", ["path_parameters", "query", "headers", "cookies"])
+def test_replay_case_with_container_set_to_none_by_hook(cli, ctx, container):
+    api = ctx.openapi.apps.failure()
+    module = ctx.write_pymodule(
+        f"""
+@schemathesis.hook
+def before_call(context, case, kwargs):
+    case.{container} = None
+"""
+    )
+    cli.run(api.schema_url, "--phases=fuzzing", "--max-examples=1", "-c", "not_a_server_error", hooks=module)
+    schemathesis.hooks.unregister_all()
+    api.requests.clear()
+
+    cli.main("replay")
+
+    assert [(request.method, request.path) for request in api.requests] == [("GET", "/api/failure")]
+
+
 @pytest.mark.parametrize(
     ("modifiers", "args", "config", "expected"),
     [
