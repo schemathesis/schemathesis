@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
@@ -17,15 +16,17 @@ from xmlschema.validators import (
     XsdSimpleType,
 )
 
+from schemathesis.specs.soap.content import GROUP_KEY, Group, Member, members_of, read_content
 from schemathesis.specs.soap.simple_types import simple_type
 from schemathesis.specs.soap.wsdl import XSD, UnsupportedMessage, request_message
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
 
     from xmlschema.validators import XsdType
 
     from schemathesis.core.jsonschema.types import JsonSchemaObject
+    from schemathesis.specs.soap.content import Particle
     from schemathesis.specs.soap.wsdl import Operation
 
 ANY_TYPE = f"{XSD}anyType"
@@ -34,39 +35,6 @@ DEFINITIONS = "#/$defs/"
 ATTRIBUTE_PREFIX = "@"
 # Property with the text of an element that also has attributes.
 TEXT_KEY = "$value"
-
-
-def repeats(element: XsdElement) -> bool:
-    return element.max_occurs is None or element.max_occurs > 1
-
-
-def element_keys(content: XsdGroup) -> list[tuple[str, XsdElement]]:
-    """Property name of each element of a type's content, in document order.
-
-    Elements go by local name, numbered when a name repeats.
-    """
-    keys = []
-    used: Counter[str] = Counter()
-    for particle in _particles(content):
-        if isinstance(particle, XsdElement):
-            name = particle.local_name or ""
-            used[name] += 1
-            keys.append((name if used[name] == 1 else f"{name}#{used[name]}", particle))
-    return keys
-
-
-def _particles(content: XsdGroup) -> Iterator[XsdElement | XsdAnyElement | XsdGroup]:
-    """Particles of a type's content, with the ones of nested sequences that occur once in their place."""
-    if content.model == "choice" or content.min_occurs != 1 or content.max_occurs != 1:
-        # An empty sequence adds nothing, while nothing satisfies an empty choice.
-        if content.max_occurs != 0 and (len(content) or content.model == "choice"):
-            yield content
-        return
-    for particle in content:
-        if isinstance(particle, XsdGroup) and particle.model == "sequence":
-            yield from _particles(particle)
-        elif particle.max_occurs != 0:
-            yield particle
 
 
 @dataclass(slots=True)
@@ -223,54 +191,83 @@ class Converter:
             raise UnsupportedMessage("type with assertions")
         properties: dict[str, JsonSchemaObject] = {}
         required: list[str] = []
-
-        def add(key: str, is_required: bool, build: Callable[[], JsonSchemaObject]) -> None:
+        for name, attribute in type_.attributes.items():
+            if not isinstance(attribute, XsdAttribute) or attribute.use == "prohibited":
+                continue
+            key = f"{ATTRIBUTE_PREFIX}{name}"
             try:
-                properties[key] = build()
+                properties[key] = _attribute(attribute)
             except UnsupportedMessage as exc:
-                # A valid message can leave an optional member out.
-                if is_required:
+                # A valid message can leave an optional attribute out.
+                if attribute.use == "required":
                     raise
                 omitted[key] = exc.reason
             else:
-                if is_required:
+                if attribute.use == "required":
                     required.append(key)
-
-        for name, attribute in type_.attributes.items():
-            if isinstance(attribute, XsdAttribute) and attribute.use != "prohibited":
-                add(f"{ATTRIBUTE_PREFIX}{name}", attribute.use == "required", partial(_attribute, attribute))
         content = type_.content
         if isinstance(content, XsdGroup):
-            elements = dict(element_keys(content))
-            omitted.update((key, reason) for key, reason in _unsupported_particles(content) if key not in elements)
-            for key, element in elements.items():
-                add(key, element.min_occurs > 0, partial(self._occurrences, element))
-        else:
-            add(TEXT_KEY, True, partial(simple_type, content))
+            particles = self._particles(read_content(content), omitted)
+            return _object({**properties, **particles["properties"]}, [*required, *particles["required"]])
+        return _object({**properties, TEXT_KEY: simple_type(content)}, [*required, TEXT_KEY])
+
+    def _particles(self, particles: list[Particle], omitted: dict[str, str]) -> JsonSchemaObject:
+        """Object with the elements and groups that come together; records why optional ones are left out."""
+        properties: dict[str, JsonSchemaObject] = {}
+        required: list[str] = []
+        for index, particle in enumerate(particles):
+            key = particle.key if isinstance(particle, Member) else f"{GROUP_KEY}{index}"
+            try:
+                properties[key] = self._particle(particle, omitted)
+            except UnsupportedMessage as exc:
+                if particle.min_occurs:
+                    raise
+                _omit(particle, exc, omitted)
+            else:
+                if particle.min_occurs:
+                    required.append(key)
         return _object(properties, required)
 
-    def _occurrences(self, element: XsdElement) -> JsonSchemaObject:
-        schema = self.element(element)
-        if not repeats(element):
+    def _particle(self, particle: Particle, omitted: dict[str, str]) -> JsonSchemaObject:
+        if isinstance(particle, Member):
+            return self._member(particle)
+        if isinstance(particle, XsdAnyElement):
+            raise UnsupportedMessage("required `xs:any`")
+        if particle.min_occurs > 1 and not particle.has_lists:
+            raise UnsupportedMessage(f"`xs:{particle.model}` group that occurs at least {particle.min_occurs} times")
+        if particle.model == "choice":
+            return self._choice(particle, omitted)
+        return self._particles(particle.particles, omitted)
+
+    def _choice(self, group: Group, omitted: dict[str, str]) -> JsonSchemaObject:
+        reason = UnsupportedMessage("`xs:choice` without elements")
+        branches = []
+        for particle in group.particles:
+            try:
+                branches.append(self._particles([particle], omitted))
+            except UnsupportedMessage as exc:
+                reason = exc
+                _omit(particle, exc, omitted)
+        if not branches:
+            raise reason
+        if group.is_mixed:
+            elements = {key: schema for branch in branches for key, schema in branch["properties"].items()}
+            return {**_object(elements, []), "minProperties": 1}
+        return {"anyOf": branches}
+
+    def _member(self, member: Member) -> JsonSchemaObject:
+        schema = self.element(member.element)
+        if not member.is_list:
             return schema
-        array: JsonSchemaObject = {"type": "array", "items": schema, "minItems": element.min_occurs}
-        if element.max_occurs is not None:
-            array["maxItems"] = element.max_occurs
+        array: JsonSchemaObject = {"type": "array", "items": schema, "minItems": member.min_occurs}
+        if member.max_occurs is not None:
+            array["maxItems"] = member.max_occurs
         return array
 
 
-def _unsupported_particles(content: XsdGroup) -> Iterator[tuple[str, str]]:
-    """Elements of the optional groups, with the reason they are left out; raises if a required one is unsupported."""
-    for particle in _particles(content):
-        if isinstance(particle, XsdElement):
-            continue
-        reason = f"`xs:{particle.model}` group" if isinstance(particle, XsdGroup) else "required `xs:any`"
-        if particle.min_occurs:
-            raise UnsupportedMessage(reason)
-        if isinstance(particle, XsdGroup):
-            for element in particle.iter_elements():
-                if isinstance(element, XsdElement):
-                    yield element.local_name or "", reason
+def _omit(particle: Particle, exc: UnsupportedMessage, omitted: dict[str, str]) -> None:
+    for member in members_of([particle]):
+        omitted.setdefault(member.key, exc.reason)
 
 
 def _attribute(attribute: XsdAttribute) -> JsonSchemaObject:

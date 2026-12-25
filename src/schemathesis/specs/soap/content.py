@@ -1,0 +1,108 @@
+"""Elements a complex type contains, as members of one JSON object."""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import TypeAlias
+
+from xmlschema.validators import XsdAnyElement, XsdElement, XsdGroup
+
+from schemathesis.core.jsonschema.types import JsonValue
+
+# Property of a message schema with the members of a nested group. Names of XML elements never start with `$`.
+GROUP_KEY = "$group"
+
+
+@dataclass(slots=True)
+class Member:
+    # Local name of the element, numbered when a name repeats.
+    key: str
+    element: XsdElement
+    min_occurs: int
+    max_occurs: int | None
+
+    @property
+    def is_list(self) -> bool:
+        return self.max_occurs is None or self.max_occurs > 1
+
+
+@dataclass(slots=True)
+class Group:
+    model: str
+    min_occurs: int
+    particles: list[Particle]
+    # Whether it repeats elements, so that each of them is a list.
+    has_lists: bool
+    # Whether different elements can come together in a choice.
+    is_mixed: bool
+
+
+Particle: TypeAlias = Member | XsdAnyElement | Group
+
+
+def read_content(content: XsdGroup) -> list[Particle]:
+    return _read(content, Counter(), in_choice=False)
+
+
+def members_of(particles: list[Particle]) -> Iterator[Member]:
+    """Elements of the particles and the groups among them, in document order."""
+    for particle in particles:
+        if isinstance(particle, Member):
+            yield particle
+        elif isinstance(particle, Group):
+            yield from members_of(particle.particles)
+
+
+def merge_groups(value: JsonValue) -> JsonValue:
+    """Generated value with the members of nested groups moved to the objects that contain the groups."""
+    if isinstance(value, list):
+        return [merge_groups(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    merged = {}
+    for key, item in value.items():
+        item = merge_groups(item)
+        if key.startswith(GROUP_KEY) and isinstance(item, dict):
+            merged.update(item)
+        else:
+            merged[key] = item
+    return merged
+
+
+def _read(group: XsdGroup, used: Counter[str], *, in_choice: bool) -> list[Particle]:
+    if group.max_occurs == 0:
+        return []
+    is_choice = group.model == "choice"
+    # Order means nothing in a repeated choice of elements, so each of them can be a list. Other groups are sent once.
+    has_lists = (
+        is_choice
+        and (group.max_occurs is None or group.max_occurs > 1)
+        and all(isinstance(particle, XsdElement) and particle.min_occurs <= 1 for particle in group)
+    )
+    particles: list[Particle] = []
+    for particle in group:
+        if isinstance(particle, XsdGroup):
+            particles.extend(_read(particle, used, in_choice=is_choice))
+        elif particle.max_occurs == 0:
+            continue
+        elif isinstance(particle, XsdAnyElement):
+            particles.append(particle)
+        else:
+            name = particle.local_name or ""
+            used[name] += 1
+            key = name if used[name] == 1 else f"{name}#{used[name]}"
+            low, high = (max(group.min_occurs, 1), group.max_occurs) if has_lists else particle.occurs
+            particles.append(Member(key=key, element=particle, min_occurs=low, max_occurs=high))
+    if not is_choice and not in_choice and (group.min_occurs == 1 or not particles):
+        return particles
+    return [
+        Group(
+            model=group.model,
+            min_occurs=group.min_occurs,
+            particles=particles,
+            has_lists=has_lists,
+            is_mixed=has_lists and group.max_occurs is None,
+        )
+    ]
