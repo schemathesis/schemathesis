@@ -173,6 +173,9 @@ RATE_LIMITED = SchemathesisWarning.RATE_LIMITED
             DEFAULT_DISPLAYED_WARNINGS,
             [MISSING_AUTH],
         ),
+        ({"fail-on": True}, ["low_valid_rate"], [LOW_VALID_RATE], [LOW_VALID_RATE]),
+        ({"display": ["missing_auth"], "fail-on": True}, True, DEFAULT_DISPLAYED_WARNINGS, DEFAULT_DISPLAYED_WARNINGS),
+        ({"fail-on": True}, False, [], []),
     ],
     ids=[
         "true-over-false",
@@ -194,6 +197,9 @@ RATE_LIMITED = SchemathesisWarning.RATE_LIMITED
         "list-hides-broader-fail-on",
         "true-shows-broader-fail-on",
         "true-keeps-fail-on-list",
+        "opt-in-keeps-fail-on-all",
+        "true-widens-fail-on-all",
+        "disabled-over-fail-on-all",
     ],
 )
 def test_project_warnings_win_over_top_level(top_level, project, display, fail_on):
@@ -207,6 +213,7 @@ def test_project_warnings_win_over_top_level(top_level, project, display, fail_o
     [
         (False, True, None, DEFAULT_DISPLAYED_WARNINGS, []),
         ({"fail-on": True}, True, None, DEFAULT_DISPLAYED_WARNINGS, DEFAULT_DISPLAYED_WARNINGS),
+        ({"fail-on": True}, True, ["low_valid_rate"], [LOW_VALID_RATE], [LOW_VALID_RATE]),
         (False, False, True, DEFAULT_DISPLAYED_WARNINGS, []),
         (True, {"fail-on": ["missing_auth"]}, True, DEFAULT_DISPLAYED_WARNINGS, [MISSING_AUTH]),
         (True, {"fail-on": ["missing_auth"]}, ["missing_auth"], [MISSING_AUTH], [MISSING_AUTH]),
@@ -215,6 +222,7 @@ def test_project_warnings_win_over_top_level(top_level, project, display, fail_o
     ids=[
         "true-over-false",
         "true-keeps-fail-on",
+        "command-line-opt-in-keeps-fail-on-all",
         "command-line-over-false",
         "command-line-keeps-fail-on",
         "command-line-list-keeps-fail-on",

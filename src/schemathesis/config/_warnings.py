@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from schemathesis.config._diff_base import DiffBase
@@ -46,6 +46,9 @@ class WarningsConfig(DiffBase):
     low_valid_rate: LowValidRateConfig
     """Options for the `low_valid_rate` warning."""
 
+    # `fail-on = true`: `fail_on` follows `display` when a higher-priority level changes it.
+    _fail_on_displayed: bool = field(compare=False)
+
     def __init__(
         self,
         *,
@@ -56,6 +59,7 @@ class WarningsConfig(DiffBase):
         self.display = display if display is not None else list(DEFAULT_DISPLAYED_WARNINGS)
         self.fail_on = fail_on if fail_on is not None else []
         self.low_valid_rate = low_valid_rate or LowValidRateConfig()
+        self._fail_on_displayed = False
 
     @classmethod
     def from_value(cls, value: bool | list[str] | dict[str, Any] | None) -> WarningsConfig:
@@ -91,7 +95,9 @@ class WarningsConfig(DiffBase):
             # A kind that fails the run is shown, so it never fails it unseen.
             display.extend(warning for warning in fail_on_list if warning not in display)
 
-        return cls(display=display, fail_on=fail_on_list, low_valid_rate=low_valid_rate)._mark_source_keys(value)
+        output = cls(display=display, fail_on=fail_on_list, low_valid_rate=low_valid_rate)
+        output._fail_on_displayed = fail_on is True
+        return output._mark_source_keys(value)
 
     @classmethod
     def from_hierarchy(cls, configs: list[WarningsConfig]) -> WarningsConfig:  # type: ignore[override]  # reads `fail_on`
@@ -103,14 +109,16 @@ class WarningsConfig(DiffBase):
             if config._decides("fail_on", []):
                 if config.fail_on and not output.display:
                     output.display = config.display
-                elif config.fail_on == config.display and not chooses_display:
-                    # `fail-on = true` covers every displayed warning
-                    output.fail_on = output.display
-                else:
+                elif not config._fail_on_displayed:
                     output.display = [*output.display, *(kind for kind in config.fail_on if kind not in output.display)]
                 break
             if chooses_display and config.display != DEFAULT_DISPLAYED_WARNINGS:
                 break
+        output._fail_on_displayed = next(
+            (config._fail_on_displayed for config in configs if config._decides("fail_on", [])), False
+        )
+        if output._fail_on_displayed:
+            output.fail_on = output.display
         return output
 
     def should_display(self, warning: SchemathesisWarning) -> bool:
