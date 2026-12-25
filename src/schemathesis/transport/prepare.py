@@ -148,10 +148,14 @@ def get_exclude_headers(case: Case) -> list[str]:
     phase_data = case.meta.phase.data
 
     # A `before_call` hook that restores the header flips the mode to positive, which stops the exclusion.
-    if not case.meta.generation.mode.is_negative or phase_data.parameter_location != ParameterLocation.HEADER:
+    if not case.meta.generation.mode.is_negative:
         return []
 
-    if isinstance(phase_data, CoveragePhaseData) and phase_data.scenario == CoverageScenario.MISSING_PARAMETER:
+    if (
+        isinstance(phase_data, CoveragePhaseData)
+        and phase_data.scenario == CoverageScenario.MISSING_PARAMETER
+        and phase_data.parameter_location == ParameterLocation.HEADER
+    ):
         return [phase_data.parameter] if phase_data.parameter is not None else []
 
     if isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)):
@@ -160,7 +164,7 @@ def get_exclude_headers(case: Case) -> list[str]:
         excluded: list[str] = []
         for mutation in phase_data.mutations:
             # A nested mutation's `parameter` is an inner property that may share a real header's name.
-            if mutation.path:
+            if mutation.parameter_location != ParameterLocation.HEADER or mutation.path:
                 continue
             if mutation.operator == OperatorKind.REMOVE_REQUIRED_PROPERTY:
                 if mutation.parameter is not None:
@@ -170,10 +174,9 @@ def get_exclude_headers(case: Case) -> list[str]:
                     excluded.append(mutation.parameter)
                 elif isinstance(mutation.original_value, list):
                     # Exclude exactly the omitted required names, so default or session auth does not re-add them.
-                    excluded.extend(
-                        name for name in mutation.original_value if isinstance(name, str) and name not in case_headers
-                    )
-        return excluded
+                    excluded.extend(name for name in mutation.original_value if isinstance(name, str))
+        # A hook may have set a removed header again while another location keeps the case negative.
+        return [name for name in excluded if name not in case_headers]
 
     return []
 
