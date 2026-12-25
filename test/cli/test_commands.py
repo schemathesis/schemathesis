@@ -1416,7 +1416,7 @@ def test_exit_in_user_code_is_an_error_of_the_operation(ctx, cli, hooks, workers
 @pytest.mark.parametrize(
     ("command", "hooks", "expected"),
     [
-        (("run", "--phases=stateful", "--max-examples=3"), EXIT_IN_FORMAT, "Runtime Error: 1"),
+        (("run", "--phases=stateful", "--max-examples=10"), EXIT_IN_FORMAT, "Runtime Error: 1"),
         (("fuzz", "--max-time=1"), EXIT_IN_FORMAT, " POST /api/success "),
         (("fuzz", "--max-time=1"), EXIT_IN_SERIALIZER, "Runtime Error: 1"),
         (("fuzz", "--max-time=1"), EXIT_IN_CHECK, "Errored: 1"),
