@@ -12,6 +12,7 @@ Usage: schemathesis run [OPTIONS] LOCATION
       - OpenAPI URL: https://api.example.com/openapi.json
       - GraphQL URL: https://api.example.com/graphql/
       - gRPC target: grpc://localhost:50051
+      - WSDL URL: http://localhost:8080/orders?wsdl
 
 Options:
   -u, --url URL                  API base URL (required for file-based schemas)

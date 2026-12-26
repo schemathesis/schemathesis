@@ -44,6 +44,7 @@ from test.apps.catalog.openapi.modifiers.under_declared_security import (
     RespondWithStatus,
     RotateTokenOnLogin,
 )
+from test.apps.catalog.soap import tickets
 from test.apps.runtime import GraphQLApp
 from test.fixtures.crashes import FailingCheck, Link, LinkParameter, Step
 from test.utils import crash_cache_dir
@@ -968,6 +969,15 @@ def test_graphql_crash_url_template_is_endpoint_url(cli, ctx, tmp_path):
     step = json.loads(_list_crash_files(crash_cache_dir(tmp_path))[0].read_text())["sequence"][0]
 
     assert (step["url"], step["url_template"]) == (api.schema_url, api.schema_url)
+
+
+def test_soap_crash_url_template_is_endpoint_url(cli, ctx, tmp_path):
+    server = ctx.soap.serve(tickets.failing_tickets())
+    cli.run(server.wsdl_url, "--max-examples=1", "--phases=fuzzing", "--include-name=Tickets.OpenTicket")
+    step = json.loads(_list_crash_files(crash_cache_dir(tmp_path))[0].read_text())["sequence"][0]
+
+    url = f"{server.base_url}/soap?v=2"
+    assert (step["url"], step["url_template"]) == (url, url)
 
 
 def test_openapi_crash_url_template_keeps_path_placeholders(cli, app_runner, ctx, tmp_path):

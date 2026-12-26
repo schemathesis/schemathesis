@@ -1,0 +1,60 @@
+Exit code: 1
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ✅  Loaded specification from /tmp/tickets.wsdl (in 0.00s)
+
+     Base URL:         http://127.0.0.1/soap
+     Specification:    SOAP
+     Operations:       2 selected / 2 total
+
+ 🚫  Fuzzing (in 0.00s)
+
+     ✅ 1 passed
+
+==================================== ERRORS ====================================
+____________________________ Tickets.ImportTickets _____________________________
+Schema Error
+
+Schemathesis cannot generate requests for `Tickets.ImportTickets`: unsupported required `xs:any`
+
+Need more help?
+    Join our Discord server: https://discord.gg/R9ASRAmHnA
+
+=================================== WARNINGS ===================================
+
+Unsupported fields: 1 operation sent requests without some fields
+
+  - Tickets.OpenTicket
+    `OpenTicket.since` - `minInclusive` on `xs:date` is not supported
+
+💡 Fill these fields with a `map_body` hook, or `before_call` for coverage cases
+
+=================================== SUMMARY ====================================
+
+API Operations:
+  Selected: 2/2
+  Tested: 1
+  Skipped: 1
+    - Phase errored
+
+Test Phases:
+  ⏭  Examples (not supported)
+  ⏭  Coverage (not supported)
+  🚫 Fuzzing
+  ⏭  Stateful (disabled)
+
+Errors:
+  🚫 Schema Error: 1
+
+Warnings:
+  ⚠️ Unsupported fields: 1 operation had fields left out
+
+Test cases:
+  N generated, N passed
+
+Seed: 42
+
+========================= 1 error, 1 warning in 1.00s ==========================

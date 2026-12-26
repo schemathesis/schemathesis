@@ -119,3 +119,21 @@ def tickets() -> SoapApp:
         )
 
     return SoapApp(server=app)
+
+
+def failing_tickets() -> SoapApp:
+    """Service that answers every call with the same server fault, at an address with a query string."""
+    app = Flask("failing-tickets")
+
+    @app.route("/soap", methods=["GET", "POST"])
+    def soap() -> Response:
+        if request.method == "GET":
+            return Response(tickets_wsdl(f"{request.base_url}?v=2"), content_type="text/xml")
+        return Response(
+            f'<soap:Envelope xmlns:soap="{ENVELOPES["1.1"]}"><soap:Body><soap:Fault><faultcode>soap:Server</faultcode>'
+            "<faultstring>Out of memory</faultstring></soap:Fault></soap:Body></soap:Envelope>",
+            content_type="text/xml",
+            status=500,
+        )
+
+    return SoapApp(server=app)

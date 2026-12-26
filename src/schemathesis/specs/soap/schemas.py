@@ -152,7 +152,12 @@ class SoapSchema(BaseSchema):
 
     @override
     def find_operation_by_label(self, label: str) -> APIOperation | None:
-        raise NotImplementedError
+        operation = self.operations.get(label)
+        return self._build_operation(label, operation) if operation is not None else None
+
+    @override
+    def get_location_param(self, operation: APIOperation) -> str:
+        return operation.label
 
     @override
     def apply_auth(self, case: Case, context: AuthContext) -> bool:
@@ -228,6 +233,10 @@ class SoapSchema(BaseSchema):
             return base_url
         address = self.config.base_url if self._is_endpoint_configured() else case.operation.definition.raw.address
         return urlunsplit((parts.scheme, parts.netloc, case.path, urlsplit(address or "").query, ""))
+
+    @override
+    def build_url_template(self, case: Case, base_url: str) -> str:
+        return self.build_request_url(case, base_url)
 
     @override
     def get_tags(self, operation: APIOperation) -> list[str] | None:

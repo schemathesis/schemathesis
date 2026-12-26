@@ -2106,7 +2106,7 @@ def test_invalid_openapi_in_file_with_other_extension(cli, tmp_path, snapshot_cl
     assert cli.run(str(path), "--url=http://127.0.0.1:1") == snapshot_cli
 
 
-@pytest.mark.parametrize("filename", ["schema.json", "schema.graphql"])
+@pytest.mark.parametrize("filename", ["schema.json", "schema.graphql", "schema"])
 def test_unreadable_schema_file(cli, tmp_path, snapshot_cli, filename):
     path = tmp_path / filename
     path.touch(mode=0)
