@@ -13,8 +13,9 @@ from schemathesis.config import (
 from schemathesis.config._auth import WFCAuthConfig
 from schemathesis.config._phases import DEFAULT_UNEXPECTED_METHODS
 from schemathesis.config._validator import CONFIG_SCHEMA
-from schemathesis.errors import HookError
+from schemathesis.errors import HookError, IncorrectUsage
 from schemathesis.filters import FilterSet
+from test.apps.catalog.grpc.descriptors import load_descriptor_set, users_descriptor_set
 
 CONFIGS = {
     "common.auth-dynamic-openapi-api-key": """
@@ -141,6 +142,27 @@ CONFIGS = {
 
         [auth.openapi.ApiKeyAuth]
         api_key = "${TEST_STRING_1}"
+    """,
+    "common.auth-ws-security": """
+        # Goes next to HTTP credentials
+        [auth.basic]
+        username = "proxy"
+        password = "pass"
+
+        [auth.ws_security]
+        username = "${TEST_STRING_1}"
+        password = "${TEST_STRING_2}"
+        password_type = "digest"
+    """,
+    "common.incorrect-auth-ws-security": """
+        [auth.ws_security]
+        username = "user"
+        password = "pass"
+        password_type = "plain"
+    """,
+    "common.incorrect-auth-ws-security-missing-password": """
+        [auth.ws_security]
+        username = "user"
     """,
     "common.incorrect-auth-openapi-basic-missing-password": """
         # HTTP Basic auth missing password
@@ -581,6 +603,7 @@ CONFIGS = {
         }
     """,
 }
+WS_SECURITY = {"ws_security": {"username": "user", "password": "pass"}}
 WARNING_NAMES = [warning.value for warning in SchemathesisWarning]
 
 
@@ -723,6 +746,35 @@ def test_project_key_config_sync():
         property_name = key.replace("_", "-")
         assert property_name not in CONFIG_SCHEMA["$defs"]["OperationConfig"]["properties"]
         assert key not in OperationConfig.__slots__
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"auth": WS_SECURITY},
+        {"operations": [{"include-name": "any", "auth": WS_SECURITY}]},
+        {"project": [{"title": "Other", "auth": WS_SECURITY}], "auth": WS_SECURITY},
+    ],
+    ids=["global", "operation", "inherited"],
+)
+@pytest.mark.parametrize("specification", ["Open API 3.0.2", "GraphQL", "gRPC"])
+def test_ws_security_is_refused_for_other_specifications(ctx, tmp_path, specification, config):
+    with pytest.raises(IncorrectUsage) as exc:
+        if specification == "gRPC":
+            load_descriptor_set(tmp_path, users_descriptor_set(), **config)
+        elif specification == "GraphQL":
+            schemathesis.graphql.from_file("type Query { a: Int }", config=SchemathesisConfig.from_dict(config))
+        else:
+            ctx.openapi.load_schema({}, config=SchemathesisConfig.from_dict(config))
+    assert str(exc.value) == (
+        f"`[auth.ws_security]` is only for SOAP services, and this API is described with {specification}. "
+        "Remove it, or move it to the `[[project]]` of the SOAP service"
+    )
+
+
+def test_ws_security_of_another_project_is_ignored(ctx):
+    config = SchemathesisConfig.from_dict({"project": [{"title": "Orders", "auth": WS_SECURITY}]})
+    assert ctx.openapi.load_schema({}, config=config).config.auth.ws_security is None
 
 
 @pytest.mark.parametrize(

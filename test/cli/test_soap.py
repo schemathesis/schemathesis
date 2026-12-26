@@ -6,6 +6,7 @@ import sys
 import pytest
 from flask import Flask, Response, request
 
+from test.apps.catalog.openapi import basic as openapi_basic
 from test.apps.catalog.soap import orders, tickets
 from test.apps.runtime import SoapApp
 
@@ -392,3 +393,83 @@ def map_body(context, body):
     current[0] = fault
     result = cli.main("replay")
     assert expected in result.stdout, result.stdout
+
+
+def test_soap_run_and_replay_with_ws_security_login(ctx, cli):
+    login = orders.RequiredLogin(username="alice", password="secret")
+    server = ctx.soap.serve(login.protect(tickets.tickets()))
+    module = ctx.write_pymodule(
+        """
+@schemathesis.auth()
+class Gateway:
+    def get(self, case, context):
+        return "token"
+
+    def set(self, case, data, context):
+        case.headers["X-Gateway"] = data
+
+@schemathesis.check
+def login_is_required(ctx, response, case):
+    assert case.headers["X-Gateway"] == "token"
+    assert b"FailedAuthentication" in ctx.send(case, auth=None).content
+    ctx.send(case)
+"""
+    )
+    config = {"auth": login.config}
+    result = cli.run(server.wsdl_url, "--phases=stateful", "--seed=1", config=config)
+    assert "SOAP fault `Server`: No GetReceipt" in result.stdout
+    assert set(login.outcomes) == {"accepted"}
+
+    login.outcomes.clear()
+    result = cli.main("replay", "--keep", config=config)
+    assert "x FAILED Tickets.GetReceipt" in result.stdout
+    assert login.outcomes == ["accepted"] * 3
+
+    login.outcomes.clear()
+    result = cli.run(server.wsdl_url, *RUN, "--checks=login_is_required", hooks=module, config=config)
+    assert result.exit_code == 0, result.stdout
+    accepted, anonymous = login.outcomes.count("accepted"), login.outcomes.count("0 logins")
+    assert (accepted, accepted + anonymous) == (2 * anonymous, len(login.outcomes))
+
+
+@pytest.mark.parametrize("command", ["run", "fuzz"])
+def test_ws_security_login_for_another_specification(ctx, cli, command):
+    api = ctx.openapi.serve(openapi_basic.success())
+    login = orders.RequiredLogin(username="alice", password="secret")
+    result = cli.main(command, api.schema_url, config={"auth": login.config})
+    assert result.exit_code == 2
+    assert (
+        "`[auth.ws_security]` is only for SOAP services, and this API is described with Open API 3.0.2. "
+        "Remove it, or move it to the `[[project]]` of the SOAP service"
+    ) in " ".join(result.output.split())
+
+
+@pytest.mark.parametrize("sanitize", [True, False], ids=["default", "no-sanitization"])
+def test_pytest_report_leaves_out_ws_security_login(ctx, cli, tmp_path, sanitize):
+    login = orders.RequiredLogin(username="alice", password="secret", password_type="text")
+    module = ctx.write_pymodule(
+        """
+@schemathesis.check
+def login_is_required(ctx, response, case):
+    if case.operation.label == "Tickets.GetReceipt":
+        assert ctx.send(case, auth=None).status_code == 200
+"""
+    )
+    server = ctx.soap.serve(login.protect(tickets.tickets()))
+    path = tmp_path / "test_regressions.py"
+    cli.run(
+        server.wsdl_url,
+        "--phases=stateful",
+        "--seed=1",
+        f"--report-pytest-path={path}",
+        f"--output-sanitize={sanitize}",
+        "--checks=login_is_required",
+        hooks=module,
+        config={"auth": login.config},
+    )
+    content = path.read_text(encoding="utf-8")
+    # The last of four requests is the one the check sent without the login.
+    counts = [
+        content.count(text) for text in ("requests.request(", "secret", "# Needs the login from `[auth.ws_security]`")
+    ]
+    assert counts == ([4, 0, 3] if sanitize else [4, 3, 0])

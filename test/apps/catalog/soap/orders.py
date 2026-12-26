@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import io
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from xml.etree import ElementTree
 
-from flask import Flask, Response, request
+from flask import Flask, Request, Response, request
 
 from test.apps.runtime import SoapApp
 
@@ -19,6 +24,15 @@ BINDINGS = {
     "1.1": "http://schemas.xmlsoap.org/wsdl/soap/",
     "1.2": "http://schemas.xmlsoap.org/wsdl/soap12/",
 }
+# Names from the UsernameToken Profile 1.1.1.
+OASIS = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-"
+WSSE = f"{OASIS}wssecurity-secext-1.0.xsd"
+WSU = f"{OASIS}wssecurity-utility-1.0.xsd"
+PASSWORD_TYPES = {
+    "text": f"{OASIS}username-token-profile-1.0#PasswordText",
+    "digest": f"{OASIS}username-token-profile-1.0#PasswordDigest",
+}
+BASE64_BINARY = f"{OASIS}soap-message-security-1.0#Base64Binary"
 ORDERS_XSD = """<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:tns="urn:orders"
     targetNamespace="urn:orders" elementFormDefault="qualified">
   <xs:simpleType name="OrderId">
@@ -204,3 +218,82 @@ def orders_with_response(respond: Callable[[], tuple[str, int]]) -> SoapApp:
         return Response(content, status=status, content_type="text/xml")
 
     return SoapApp(server=app)
+
+
+def password_digest(nonce: str, created: str, password: str) -> str:
+    """Digest of a password in a WS-Security token, from the texts of its `Nonce` and `Created` elements."""
+    return base64.b64encode(
+        hashlib.sha1(base64.b64decode(nonce, validate=True) + created.encode() + password.encode()).digest()
+    ).decode()
+
+
+@dataclass
+class RequiredLogin:
+    """Accepts requests with a WS-Security login that has the right password and was not used before."""
+
+    username: str
+    password: str
+    password_type: str = "digest"
+    # `accepted`, or why the request was refused, for every request.
+    outcomes: list[str] = field(default_factory=list)
+    nonces: list[str] = field(default_factory=list)
+
+    @property
+    def config(self) -> dict[str, dict[str, str]]:
+        return {
+            "ws_security": {"username": self.username, "password": self.password, "password_type": self.password_type}
+        }
+
+    def protect(self, service: SoapApp) -> SoapApp:
+        """Refuse calls without a valid login; the service itself gets envelopes without it."""
+        application = service.server.wsgi_app
+
+        def protected(environ: dict, start_response: Callable) -> Iterable[bytes]:
+            if environ["REQUEST_METHOD"] != "POST":
+                return application(environ, start_response)
+            envelope = self.check(Request(environ).get_data())
+            if envelope is None:
+                fault = (
+                    f'<soap:Fault><faultcode xmlns:wsse="{WSSE}">wsse:FailedAuthentication</faultcode>'
+                    "<faultstring>Refused</faultstring></soap:Fault>"
+                )
+                content = (
+                    f'<soap:Envelope xmlns:soap="{ENVELOPES["1.1"]}"><soap:Body>{fault}</soap:Body></soap:Envelope>'
+                )
+                return Response(content, status=500, content_type="text/xml")(environ, start_response)
+            environ = {**environ, "wsgi.input": io.BytesIO(envelope), "CONTENT_LENGTH": str(len(envelope))}
+            return application(environ, start_response)
+
+        service.server.wsgi_app = protected  # type: ignore[method-assign]
+        return service
+
+    def check(self, content: bytes) -> bytes | None:
+        """The envelope without its header, or `None` if the login is refused."""
+        envelope = ElementTree.fromstring(content)
+        header = envelope[0] if len(envelope) == 2 else None
+        outcome = self._outcome(header)
+        self.outcomes.append(outcome)
+        if outcome != "accepted":
+            return None
+        assert header is not None
+        envelope.remove(header)
+        return ElementTree.tostring(envelope)
+
+    def _outcome(self, header: ElementTree.Element | None) -> str:
+        tokens = header.findall(f"{{{WSSE}}}Security/{{{WSSE}}}UsernameToken") if header is not None else []
+        if len(tokens) != 1:
+            return f"{len(tokens)} logins"
+        username, password, nonce, created = (
+            tokens[0].findtext(name, "")
+            for name in (f"{{{WSSE}}}Username", f"{{{WSSE}}}Password", f"{{{WSSE}}}Nonce", f"{{{WSU}}}Created")
+        )
+        if nonce in self.nonces:
+            return "repeated nonce"
+        self.nonces.append(nonce)
+        age = datetime.now(UTC) - datetime.strptime(created, "%Y-%m-%dT%H:%M:%S.%f%z")
+        if abs(age) > timedelta(minutes=5):
+            return "expired"
+        expected = self.password
+        if self.password_type == "digest":
+            expected = password_digest(nonce, created, self.password)
+        return "accepted" if (username, password) == (self.username, expected) else "wrong credentials"

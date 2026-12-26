@@ -56,6 +56,8 @@ class SpecificationFeature(enum.StrEnum):
     WFC_REPORTS = "wfc_reports"
     # Sending values that hooks suggest for request parameters while tests run.
     SUGGESTIONS = "suggestions"
+    # Sending the configured WS-Security login in every message.
+    WS_SECURITY = "ws_security"
 
 
 @dataclass(slots=True)
@@ -145,6 +147,7 @@ _FEATURES: dict[SpecificationKind, frozenset[SpecificationFeature]] = {
     ),
     SpecificationKind.SOAP: frozenset(
         {
+            SpecificationFeature.WS_SECURITY,
             SpecificationFeature.SCHEMA_ANALYSIS,
             SpecificationFeature.STATEFUL_TESTING,
             SpecificationFeature.HTTP_REPORTS,

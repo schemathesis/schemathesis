@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import string
 from collections import Counter
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from functools import cached_property, partial
 from typing import TYPE_CHECKING, Any, NoReturn, Self
@@ -35,7 +35,8 @@ from schemathesis.generation.meta import TestPhase
 from schemathesis.generation.stateful.links import link_candidate, usable_links
 from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, OperationDefinition, UndeclaredResponses
 from schemathesis.specs.soap.configuration import with_fixed_values
-from schemathesis.specs.soap.converter import RequestSchema, request_schema
+from schemathesis.specs.soap.content import members_of, read_headers
+from schemathesis.specs.soap.converter import HEADERS_KEY, RequestSchema, request_schema
 from schemathesis.specs.soap.envelope import InvalidValue, add_headers, write_envelope
 from schemathesis.specs.soap.faults import Fault, FaultKind
 from schemathesis.specs.soap.formats import alphabet, message_values
@@ -46,6 +47,7 @@ from schemathesis.specs.soap.responses import (
     read_message,
     validate_envelope,
 )
+from schemathesis.specs.soap.security import SECURITY_HEADER, write_login
 from schemathesis.specs.soap.stateful import (
     LinkedValues,
     create_state_machine,
@@ -72,7 +74,7 @@ if TYPE_CHECKING:
     from schemathesis.auths import AuthContext, AuthStorage
     from schemathesis.config import GenerationConfig
     from schemathesis.core.error_feedback import ErrorFeedbackStore
-    from schemathesis.core.jsonschema.types import JsonSchema, JsonValue
+    from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue
     from schemathesis.core.parameters import ParameterLocation
     from schemathesis.core.spec import ApiSchema
     from schemathesis.engine.link_calibration import LinkCalibrationState
@@ -356,12 +358,32 @@ class SoapSchema(BaseSchema):
     def prepare_request_body(self, case: Case) -> Body:
         if isinstance(case.body, (NotSet, bytes)):
             return case.body
+        return self._write_envelope(case)
+
+    def _write_envelope(self, case: Case, login: str = "") -> bytes:
         label = case.operation.label
         self._supported_schema(label)
         try:
-            return write_envelope(self.operations[label], case.body)
+            return write_envelope(self.operations[label], case.body, login)
         except InvalidValue as exc:
             raise SerializationError(f"Cannot write the request body of `{label}`: {exc}") from None
+
+    @override
+    def body_with_credentials(self, case: Case) -> bytes | None:
+        login = self.config.ws_security_for(operation=case.operation)
+        if login is None or isinstance(case.body, (NotSet, bytes)):
+            return None
+        headers = case.body.get(HEADERS_KEY) if isinstance(case.body, Mapping) else None
+        # Generated headers have no login, so this one is set by the user.
+        if isinstance(headers, Mapping) and _security_header(self.operations[case.operation.label]) in headers:
+            return None
+        return self._write_envelope(case, write_login(login))
+
+    @override
+    def transport_kwargs_without_credentials(
+        self, operation: APIOperation, kwargs: Mapping[str, Any] | None
+    ) -> dict[str, Any]:
+        return {**super().transport_kwargs_without_credentials(operation, kwargs), "auth": None}
 
     @override
     def get_case_strategy(
@@ -392,8 +414,14 @@ class SoapSchema(BaseSchema):
                 bodies = st.just({})
             else:
                 bodies = _message_values(schema.schema, generation)
-            if schema.headers is not None and bodies is not EMPTY_STRATEGY:
-                bodies = st.builds(add_headers, bodies, _message_values(schema.headers, generation))
+            soap_headers = schema.headers
+            if soap_headers is not None and self.config.ws_security_for(operation=operation) is not None:
+                security = _security_header(self.operations[operation.label])
+                # Random values would replace the configured login. Only a fixed value makes a header required.
+                if security not in soap_headers["required"]:
+                    soap_headers = _without_property(soap_headers, security)
+            if soap_headers is not None and bodies is not EMPTY_STRATEGY:
+                bodies = st.builds(add_headers, bodies, _message_values(soap_headers, generation))
             if isinstance(body, LinkedValues):
                 bodies = bodies.map(partial(with_values, values=body.values))
         else:
@@ -591,6 +619,18 @@ class SoapSchema(BaseSchema):
     ) -> None:
         assert isinstance(value, (str, int))
         case.body = with_values(case.body, {name: value})
+
+
+def _security_header(operation: Operation) -> str | None:
+    """Key of the WS-Security header among the declared headers of a request."""
+    message = operation.input
+    assert message is not None
+    members = members_of(read_headers(message.headers))
+    return next((member.key for member in members if member.element.name == SECURITY_HEADER), None)
+
+
+def _without_property(schema: JsonSchemaObject, name: str | None) -> JsonSchemaObject:
+    return {**schema, "properties": {key: value for key, value in schema["properties"].items() if key != name}}
 
 
 def _message_values(schema: JsonSchema, generation: GenerationConfig) -> SearchStrategy[JsonValue]:

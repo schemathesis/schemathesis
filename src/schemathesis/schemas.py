@@ -50,7 +50,7 @@ from schemathesis.generation.meta import REQUEST_SHAPE_PROBES, CaseMetadata, Tes
 from schemathesis.generation.suggestions import Suggestions
 from schemathesis.hooks import HookDispatcherMark, dispatch_classify_call_outcome
 from schemathesis.python.application import application_roots
-from schemathesis.transport.prepare import prepare_path, prepare_request
+from schemathesis.transport.prepare import body_with_credentials, prepare_path, prepare_request
 
 from .auths import AuthStorage, ReauthState, compute_retry_on_statuses
 from .filters import (
@@ -196,7 +196,8 @@ class BaseSchema(Mapping):
         self, case: Case, *, base_url: str | None, headers: dict[str, str] | None
     ) -> dict[str, Any]:
         """Prepare `case` for the schema's transport."""
-        return self.transport.serialize_case(case, base_url=base_url, headers=headers)
+        kwargs = self.transport.serialize_case(case, base_url=base_url, headers=headers)
+        return {**kwargs, **body_with_credentials(case, {})}
 
     def is_security_param_negated(self, case: Case) -> bool:
         return False
@@ -807,6 +808,10 @@ class BaseSchema(Mapping):
     def prepare_request_body(self, case: Case) -> Body:
         """Apply spec-specific transformations to a generated body before sending."""
         return case.body
+
+    def body_with_credentials(self, case: Case) -> bytes | None:
+        """Body of `case` with configured credentials that go inside of it, new for every call; `None` without them."""
+        return None
 
     def evaluate_server_error(self, case: Case, response: Response) -> None:
         """Raise a failure if spec conventions flag the response as a server error, e.g. GraphQL 200 with `errors`."""

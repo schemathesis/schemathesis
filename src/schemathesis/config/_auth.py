@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from schemathesis.config._diff_base import DiffBase
 from schemathesis.config._env import resolve, resolve_nested
@@ -139,11 +139,28 @@ class WFCAuthConfig(DiffBase):
 
 
 @dataclass(repr=False, slots=True)
+class WSSecurityAuthConfig(DiffBase):
+    """Login that every SOAP message carries in its header."""
+
+    username: str
+    password: str
+    password_type: Literal["text", "digest"]
+
+    def __init__(
+        self, *, username: str = "", password: str = "", password_type: Literal["text", "digest"] = "text"
+    ) -> None:
+        self.username = resolve(username)
+        self.password = resolve(password)
+        self.password_type = password_type
+
+
+@dataclass(repr=False, slots=True)
 class AuthConfig(DiffBase):
     basic: tuple[str, str] | None
     openapi: OpenAPIAuthConfig
     dynamic: OpenAPIDynamicAuthConfig
     wfc: WFCAuthConfig | None
+    ws_security: WSSecurityAuthConfig | None
     auto_signup: bool
 
     def __init__(
@@ -153,9 +170,12 @@ class AuthConfig(DiffBase):
         openapi: dict[str, dict[str, Any]] | None = None,
         dynamic: dict[str, Any] | None = None,
         wfc: dict[str, Any] | None = None,
+        ws_security: dict[str, Any] | None = None,
         auto_signup: bool = True,
     ) -> None:
         self.auto_signup = auto_signup
+        # Part of the message, so it goes next to any credentials of the HTTP request.
+        self.ws_security = WSSecurityAuthConfig(**ws_security) if ws_security is not None else None
         if basic is not None:
             assert "username" in basic
             username = resolve(basic["username"])
@@ -249,6 +269,7 @@ class AuthConfig(DiffBase):
             openapi=data.get("openapi"),
             dynamic=data.get("dynamic"),
             wfc=data.get("wfc"),
+            ws_security=data.get("ws_security"),
             auto_signup=data.get("auto-signup", True),
         )._mark_source_keys(data)
 

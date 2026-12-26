@@ -29,19 +29,26 @@ if TYPE_CHECKING:
     from schemathesis.engine.recorder import Interaction, ReproductionStep
     from schemathesis.engine.statistic import Statistic
     from schemathesis.generation.case import Case
-    from schemathesis.schemas import APIOperation
 
 
-def _render_request(interaction: Interaction, operation: APIOperation, config: OutputConfig) -> list[str]:
+def _render_request(interaction: Interaction, case: Case, config: OutputConfig) -> list[str]:
     request = interaction.request
+    operation = case.operation
     headers = headers_for_output(
         {name: ", ".join(values) for name, values in request.headers.items()}, config=config.sanitization
     )
     uri = url_for_output(request.uri, config=config.sanitization)
-    lines = ["    response = requests.request(", f"        {request.method!r},", f"        {uri!r},"]
+    body = request.body
+    lines = []
+    if config.sanitization.enabled and operation.schema.body_with_credentials(case) is not None:
+        body = operation.schema.prepare_request_body(case)
+        # A check can send the request without credentials.
+        if body != request.body:
+            lines.append("    # Needs the login from `[auth.ws_security]`")
+    lines += ["    response = requests.request(", f"        {request.method!r},", f"        {uri!r},"]
     lines.append(f"        headers={headers!r},")
-    if request.body is not None:
-        lines.append(f"        data={request.body!r},")
+    if body is not None:
+        lines.append(f"        data={body!r},")
     if interaction.response is not None and interaction.response.verify is not True:
         lines.append(f"        verify={interaction.response.verify!r},")
     settings = operation.schema.config.request_settings_for(operation=operation)
@@ -123,7 +130,7 @@ def _render_steps(
         # Credentials are masked, so the identity tells which ones each request needs.
         if step.sender is not None:
             lines.extend(f"    {line}" for line in _comment(f"as {step.sender}"))
-        lines.extend(_render_request(interactions[step.case_id], case.operation, config))
+        lines.extend(_render_request(interactions[step.case_id], case, config))
         replayed.add(step.operation)
     return lines
 
