@@ -31,6 +31,8 @@ Reproduce with:
 
     curl -X GET http://127.0.0.1/api/success
 
+    st replay <PLACEHOLDER>
+
 Need more help?
     Join our Discord server: https://discord.gg/R9ASRAmHnA
 

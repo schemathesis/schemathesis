@@ -42,6 +42,8 @@ Reproduce with:
 
     curl -X GET --insecure http://127.0.0.1/users/123
 
+    st replay <PLACEHOLDER>
+
 Need more help?
     Join our Discord server: https://discord.gg/R9ASRAmHnA
 

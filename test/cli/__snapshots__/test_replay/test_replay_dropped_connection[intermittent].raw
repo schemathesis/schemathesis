@@ -1,0 +1,11 @@
+Exit code: 1
+---
+Stdout:
+
+Replaying 1 case from /tmp/.schemathesis/default/cache/crashes/<SCHEMA>/GET_unstable_network_error_bca69355.json
+
+  ? FLAKY  GET /unstable
+
+    ? network_error  passed 1 of 2 replays
+
+=============================== 1 flaky in 1.00s ===============================

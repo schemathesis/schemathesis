@@ -10,13 +10,14 @@ from urllib.parse import parse_qs, unquote_plus, urljoin, urlsplit
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.curl import get_excluded_headers
+from schemathesis.core.errors import get_request_error_extras
 from schemathesis.core.failures import Failure, LabeledResponse, labeled_command
 from schemathesis.core.media_types import is_json, is_multipart
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE, iter_decoded_pointer_segments
 from schemathesis.core.transport import Response, find_header, status_label
-from schemathesis.reporting.crashes import CrashCheck, CrashFile, CrashLink, CrashStep
+from schemathesis.reporting.crashes import NETWORK_ERROR, CrashCheck, CrashFile, CrashLink, CrashStep
 
 if TYPE_CHECKING:
     import requests
@@ -39,6 +40,9 @@ class ReplayStatus(Enum):
 
 # A single passing replay does not prove a fix; an intermittent failure needs more attempts to show itself.
 MAX_REPLAY_ATTEMPTS = 3
+
+# A proxy sends these when the server behind it drops the connection.
+_PROXY_ERROR_STATUSES = (502, 503, 504)
 
 # Last path segment of the pages APIs send unauthenticated requests to.
 SIGN_IN_SEGMENT_RE = re.compile(r"(?:log|sign)[_-]?in|sso|auth|authenticate|authorize", re.IGNORECASE)
@@ -228,7 +232,7 @@ def _final_check_outcome(check: CheckOutcome, failure_count: int, attempts: int)
     if failure_count == 0:
         return CheckOutcome(name=check.name, status=ReplayStatus.FIXED)
     if failure_count == attempts:
-        return CheckOutcome(name=check.name, status=ReplayStatus.FAILED)
+        return CheckOutcome(name=check.name, status=ReplayStatus.FAILED, note=check.note)
     return CheckOutcome(
         name=check.name,
         status=ReplayStatus.FLAKY,
@@ -266,7 +270,10 @@ def _replay_sequence(
     schema: BaseSchema,
     operation: APIOperation | None,
 ) -> ReplayOutcome:
+    from requests import RequestException
+
     from schemathesis.auths import AuthContext, set_on_case
+    from schemathesis.engine.errors import is_dropped_connection
     from schemathesis.engine.recorder import ScenarioRecorder
     from schemathesis.generation.stateful.state_machine import StepOutput
     from schemathesis.wfc.escalation import escalating_provider
@@ -354,29 +361,46 @@ def _replay_sequence(
             # Passed explicitly, so configured headers win over recorded ones, as in a run.
             response = case.call(base_url=base_url, session=session, headers=dict(session.headers))
         except Exception as exc:
+            if step.response_status is None and isinstance(exc, RequestException) and is_dropped_connection(exc):
+                note = " ".join(get_request_error_extras(exc))
+                return ReplayOutcome(
+                    status=ReplayStatus.FAILED,
+                    duration_ms=instant.elapsed_ms,
+                    step_outcomes=step_outcomes,
+                    check_outcomes=[CheckOutcome(name=NETWORK_ERROR, status=ReplayStatus.FAILED, note=note)],
+                )
             return _errored_outcome(str(exc), elapsed=instant.elapsed_ms, step_outcomes=step_outcomes)
 
         status_code = schema.response_status_code(response)
+        recorded_response = _recorded_response(step, response)
+        recorded_status = (
+            status_label(recorded_response.status_code, schema.status_name_for_code)
+            if recorded_response is not None
+            else "a dropped connection"
+        )
         if (
             rejected is None
             and schema.classify_status(status_code).is_auth_failure
-            and not schema.classify_status(
-                schema.response_status_code(_recorded_response(step, response))
-            ).is_auth_failure
+            and not (
+                recorded_response is not None
+                and schema.classify_status(schema.response_status_code(recorded_response)).is_auth_failure
+            )
         ):
             rejected = RejectedStep(
                 number=index + 1,
                 status=status_label(status_code, schema.status_name_for_code),
-                recorded_status=status_label(step.response_status, schema.status_name_for_code),
+                recorded_status=recorded_status,
             )
         # An `ignored_auth` failure is fixed once the API refuses the request, so there a redirect is the fix.
         if rejected is None and all(check.name != "ignored_auth" for check in recorded_checks):
             sign_in_page = _sign_in_page(response.request.url or "", response)
-            if sign_in_page is not None and sign_in_page != _sign_in_page(step.url, _recorded_response(step, response)):
+            if sign_in_page is not None and (
+                recorded_response is None or sign_in_page != _sign_in_page(step.url, recorded_response)
+            ):
                 rejected = RejectedStep(
                     number=index + 1,
                     status=f"a redirect to the `{sign_in_page}` page",
-                    recorded_status=status_label(step.response_status, schema.status_name_for_code),
+                    recorded_status=recorded_status,
                 )
 
         for parameter in _masked_parameters(step, replacement):
@@ -402,15 +426,21 @@ def _replay_sequence(
     assert terminal_response is not None
     checked_index = _checked_index(sequence)
     checked = step_outputs[checked_index]
+    recorded_response = _recorded_response(sequence[checked_index], checked.response)
+    check_outcomes: list[CheckOutcome]
+    check_failures: list[Failure]
     try:
-        check_outcomes, check_failures = _evaluate_checks(
-            case=checked.case,
-            response=checked.response,
-            recorded_response=_recorded_response(sequence[checked_index], checked.response),
-            recorded_checks=recorded_checks,
-            recorder=recorder,
-            transport_kwargs={"base_url": base_url, "session": session, "headers": dict(session.headers)},
-        )
+        if recorded_response is None:
+            check_outcomes, check_failures = [_dropped_connection_outcome(checked.response)], []
+        else:
+            check_outcomes, check_failures = _evaluate_checks(
+                case=checked.case,
+                response=checked.response,
+                recorded_response=recorded_response,
+                recorded_checks=recorded_checks,
+                recorder=recorder,
+                transport_kwargs={"base_url": base_url, "session": session, "headers": dict(session.headers)},
+            )
     except Exception as exc:
         return _errored_outcome(f"check evaluation failed - {exc}", elapsed=elapsed, step_outcomes=step_outcomes)
     if not check_outcomes:
@@ -444,8 +474,10 @@ def _replay_sequence(
     )
 
 
-def _recorded_response(step: CrashStep, replayed: Response) -> Response:
+def _recorded_response(step: CrashStep, replayed: Response) -> Response | None:
     """The response stored in the crash file, as if it answered the replayed request."""
+    if step.response_status is None:
+        return None
     return Response(
         status_code=step.response_status,
         headers={name: [value] for name, value in step.response_headers.items()},
@@ -556,6 +588,14 @@ def _apply_link(case: Case, link: CrashLink, parent_output: StepOutput, parent_b
             # Object and array literals set fields inside the recorded body; a single expression replaces it.
             case.body = merge_link_body(case.body, body) if isinstance(link.request_body, (dict, list)) else body
     return linked
+
+
+def _dropped_connection_outcome(response: Response) -> CheckOutcome:
+    """Whether a response shows that the server stopped dropping the connection."""
+    if response.status_code in _PROXY_ERROR_STATUSES:
+        note = f"the {response.status_code} response does not show whether the failure is fixed"
+        return CheckOutcome(name=NETWORK_ERROR, status=ReplayStatus.ERRORED, note=note)
+    return CheckOutcome(name=NETWORK_ERROR, status=ReplayStatus.FIXED)
 
 
 def _evaluate_checks(

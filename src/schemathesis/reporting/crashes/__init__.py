@@ -42,11 +42,13 @@ from schemathesis.reporting.crashes.encoding import decode_case_body, encode_cas
 
 if TYPE_CHECKING:
     from schemathesis.config import SanitizationConfig
-    from schemathesis.engine.recorder import CheckNode, RecordedScenario
+    from schemathesis.engine.recorder import CheckNode, DroppedConnection, RecordedScenario
 
 
 CRASH_FORMAT_VERSION = 1
 MANIFEST_FILENAME = "manifest.json"
+# Recorded in place of a check when the server dropped the connection, so no check ran.
+NETWORK_ERROR = "network_error"
 # Case IDs from earlier runs that recorded the same failure stay replayable; older ones are dropped to bound file size.
 MAX_CASE_ID_ALIASES = 20
 
@@ -83,7 +85,15 @@ def _crash_filename(operation: str, check_name: str, fingerprint: str) -> str:
 
 
 def _failure_fingerprint(failure: Failure) -> str:
-    payload = f"{type(failure).__name__}|{failure.operation}|{failure._unique_key}"
+    return _fingerprint(f"{type(failure).__name__}|{failure.operation}|{failure._unique_key}")
+
+
+def _network_error_fingerprint(recorder: RecordedScenario, operation: str, error: DroppedConnection) -> str:
+    # The output reports one error of each type per label, so each of them has its own crash file.
+    return _fingerprint(f"{error.error_type}|{recorder.label}|{operation}")
+
+
+def _fingerprint(payload: str) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()[:8]
 
 
@@ -157,7 +167,8 @@ class CrashStep:
     url: str
     url_template: str
     request_headers: dict[str, str]
-    response_status: int
+    # `None` when the server dropped the connection.
+    response_status: int | None
     response_headers: dict[str, str]
     response_body: str
     link: CrashLink | None
@@ -191,7 +202,9 @@ class CrashStep:
                 "status_code": self.response_status,
                 "headers": self.response_headers,
                 "body": self.response_body,
-            },
+            }
+            if self.response_status is not None
+            else None,
             "link": self.link.to_dict() if self.link is not None else None,
             "checks": [asdict(c) for c in self.checks],
             "meta": to_json_safe(self.meta),
@@ -211,7 +224,7 @@ class CrashStep:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> CrashStep:
-        response = data["response"]
+        response = data["response"] or {"status_code": None, "body": ""}
         return cls(
             method=data["method"],
             url=data["url"],
@@ -305,10 +318,10 @@ class CrashWriter:
         )
         atomic_write_text(self._directory / MANIFEST_FILENAME, json.dumps(asdict(manifest), indent=2))
 
-    def write(self, crash: CrashFile) -> None:
+    def write(self, crash: CrashFile, *, overwrite: bool = False) -> None:
         filename = crash.filename()
         # Write each crash once per run so its stored case_id matches the run's output.
-        if filename in self._written:
+        if filename in self._written and not overwrite:
             return
         path = self._directory / filename
         try:
@@ -324,6 +337,10 @@ class CrashWriter:
     def has_written_all(self, *, recorder: RecordedScenario, failing_case_id: str) -> bool:
         """Whether this run already wrote a crash for every failure of the case."""
         operation = recorder.cases[failing_case_id].value.operation.label
+        dropped = _dropped_connection(recorder, failing_case_id)
+        if dropped is not None:
+            fingerprint = _network_error_fingerprint(recorder, operation, dropped)
+            return _crash_filename(operation, NETWORK_ERROR, fingerprint) in self._written
         for check in _reproducible_checks(recorder, failing_case_id):
             assert check.failure_info is not None
             failure = check.failure_info.failure
@@ -413,15 +430,21 @@ def _reproducible_checks(recorder: RecordedScenario, case_id: str) -> list[Check
     ]
 
 
+def _dropped_connection(recorder: RecordedScenario, case_id: str) -> DroppedConnection | None:
+    interaction = recorder.interactions.get(case_id)
+    return interaction.dropped_connection if interaction is not None else None
+
+
 def build_crashes_from_recorder(
     *,
     recorder: RecordedScenario,
     failing_case_id: str,
     sanitization: SanitizationConfig,
 ) -> list[CrashFile]:
-    """Build one `CrashFile` per failing check on the terminal case."""
+    """Build one `CrashFile` per failing check on the terminal case, or one for its dropped connection."""
     failing_checks = _reproducible_checks(recorder, failing_case_id)
-    if not failing_checks:
+    dropped = _dropped_connection(recorder, failing_case_id)
+    if not failing_checks and dropped is None:
         return []
 
     # Some failures (e.g. use-after-free) need a sibling case the parent chain omits; include those too.
@@ -447,7 +470,7 @@ def build_crashes_from_recorder(
         case_id = case.id
 
         interaction = recorder.interactions.get(case_id)
-        if interaction is None or interaction.response is None:
+        if interaction is None or (interaction.response is None and case_id != failing_case_id):
             # A step without a recorded response can't be reproduced; skip the whole scenario.
             return []
 
@@ -457,10 +480,14 @@ def build_crashes_from_recorder(
         request_url = url_for_output(request.uri, config=sanitization)
 
         response = interaction.response
-        response_status = response.status_code
-        raw_response_headers = headers_for_output(response.headers, config=sanitization)
-        response_headers: dict[str, str] = {k: v[0] if v else "" for k, v in raw_response_headers.items()}
-        response_body = response.text_lossy()
+        response_status: int | None = None
+        response_headers: dict[str, str] = {}
+        response_body = ""
+        if response is not None:
+            response_status = response.status_code
+            raw_response_headers = headers_for_output(response.headers, config=sanitization)
+            response_headers = {k: v[0] if v else "" for k, v in raw_response_headers.items()}
+            response_body = response.text_lossy()
 
         link: CrashLink | None = None
         if index > 0 and node.transition is not None:
@@ -541,6 +568,20 @@ def build_crashes_from_recorder(
         )
 
     terminal_case = chain[-1].value
+    if dropped is not None:
+        label = terminal_case.operation.label
+        base_sequence[-1].checks = [CrashCheck(name=NETWORK_ERROR, status=Status.ERROR.value, message=dropped.message)]
+        return [
+            CrashFile(
+                operation=label,
+                method=terminal_case.method,
+                path_template=terminal_case.path,
+                fingerprint=_network_error_fingerprint(recorder, label, dropped),
+                case_id=terminal_case.id,
+                code_sample=terminal_case.as_reproduction_command(headers=base_sequence[-1].request_headers),
+                sequence=base_sequence,
+            )
+        ]
     crashes: list[CrashFile] = []
     for check in failing_checks:
         failure_info = check.failure_info

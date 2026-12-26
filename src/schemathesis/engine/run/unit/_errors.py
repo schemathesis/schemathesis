@@ -106,7 +106,7 @@ def classify_test_exception(
         isinstance(exc, BaseExceptionGroup) and exc.split((FailureGroup, Failure))[1] is None
     ):
         # A request that timed out or dropped before the failure was found is still this operation's finding.
-        stored = state.take_unrecoverable_network_error()
+        stored = state.unrecoverable_network_error
         if stored is not None:
             return Status.FAILURE, [non_fatal_error(stored.error, code_sample=stored.code_sample)]
         return Status.FAILURE, []

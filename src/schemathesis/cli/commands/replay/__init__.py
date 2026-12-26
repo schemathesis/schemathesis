@@ -179,6 +179,8 @@ def _replay_directory(
 
     # One case that failed several checks is stored as one file per check; replay it once and verify all checks.
     units = _merge_by_case(crashes, crash_files)
+    # A request that made the server drop the connection may stop it, and the others need it running.
+    units.sort(key=lambda unit: unit.crash.sequence[-1].response_status is None)
 
     started_at = Instant()
     outcomes: list[ReplayOutcome] = []

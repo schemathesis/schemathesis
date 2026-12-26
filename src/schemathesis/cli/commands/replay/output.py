@@ -181,9 +181,11 @@ def _print_compact_block(console: Console, crash: CrashFile, outcome: ReplayOutc
             return True
         return False
 
-    # The rollup badge already conveys a uniform verdict; only a mix needs the per-check breakdown.
+    # The rollup badge already conveys a uniform verdict; only a mix or an explained verdict needs the breakdown.
     statuses = {check.status for check in outcome.check_outcomes}
-    if statuses not in ({ReplayStatus.FIXED}, {ReplayStatus.FAILED}):
+    if statuses not in ({ReplayStatus.FIXED}, {ReplayStatus.FAILED}) or any(
+        check.note for check in outcome.check_outcomes
+    ):
         console.print()
         _print_check_rows(console, outcome.check_outcomes)
         console.print()
@@ -260,6 +262,8 @@ def _print_step_chain(
     rows: list[tuple[Text, str]] = []
     for index, step in enumerate(sequence, start=1):
         actual = step_outcomes[index - 1]
+        # Failures come from checks, which need a response to every step.
+        assert step.response_status is not None
 
         method = step.method
         path = paths[index - 1]

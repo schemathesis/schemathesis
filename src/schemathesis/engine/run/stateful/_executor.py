@@ -109,7 +109,7 @@ def _get_hypothesis_settings_kwargs_override(settings: hypothesis.settings) -> d
 
 def _network_nonfatal_error(stored: UnrecoverableNetworkError) -> events.NonFatalError:
     error = UnhealthyAPIError(stored.reason) if stored.reason is not None else stored.error
-    return _stateful_error(error, code_sample=stored.code_sample)
+    return _stateful_error(error, code_sample=stored.code_sample, case_id=stored.case_id)
 
 
 # The suite status, whether to re-run the suite, and the events to emit.
@@ -194,13 +194,14 @@ def _classify_suite_error(
     return _network_error_outcome(ctx.state) or (Status.ERROR, False, [_stateful_error(exc)])
 
 
-def _stateful_error(exc: Exception, code_sample: str | None = None) -> events.NonFatalError:
+def _stateful_error(exc: Exception, code_sample: str | None = None, case_id: str | None = None) -> events.NonFatalError:
     return events.NonFatalError(
         error=exc,
         phase=PhaseName.STATEFUL_TESTING,
         label=STATEFUL_TESTS_LABEL,
         related_to_operation=False,
         code_sample=code_sample,
+        case_id=case_id,
     )
 
 
@@ -256,7 +257,7 @@ def _unrecoverable_network_error(
         if reason is None:
             return None
     return UnrecoverableNetworkError(
-        error=exc, code_sample=_transport_code_sample(exc, case=case, engine=engine), reason=reason
+        error=exc, code_sample=_transport_code_sample(exc, case=case, engine=engine), case=case, reason=reason
     )
 
 

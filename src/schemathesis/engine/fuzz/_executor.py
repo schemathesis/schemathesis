@@ -26,7 +26,7 @@ from schemathesis.engine._baseline import has_new_failures
 from schemathesis.engine._check_context import CheckContextCache
 from schemathesis.engine._rate_limit_retry import TRANSPORT_ERRORS, send_tracked, validate_case
 from schemathesis.engine.control import BudgetExpired
-from schemathesis.engine.errors import build_code_sample, is_inconsistent_replay
+from schemathesis.engine.errors import build_code_sample, is_inconsistent_replay, replayable_case_id
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.engine.run import PhaseName, deferred_interrupt, drain_events, relay_events
 from schemathesis.generation import derive_worker_seed, overrides
@@ -316,12 +316,20 @@ def _report_once(
     seen_labels: set[str],
     event_queue: queue.Queue[events.EngineEvent],
     code_sample: str | None = None,
+    case_id: str | None = None,
 ) -> None:
     """Report an operation's error the first time this worker sees one for it."""
     if label not in seen_labels:
         seen_labels.add(label)
         event_queue.put(
-            events.NonFatalError(error=exc, phase=None, label=label, related_to_operation=True, code_sample=code_sample)
+            events.NonFatalError(
+                error=exc,
+                phase=None,
+                label=label,
+                related_to_operation=True,
+                code_sample=code_sample,
+                case_id=case_id,
+            )
         )
 
 
@@ -446,6 +454,7 @@ def _send_step(
             seen_labels=seen_error_labels,
             event_queue=event_queue,
             code_sample=build_code_sample(case, exc.request, transport_kwargs),
+            case_id=replayable_case_id(exc, case),
         )
         return None
 

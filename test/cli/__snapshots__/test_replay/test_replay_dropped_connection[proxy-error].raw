@@ -1,0 +1,11 @@
+Exit code: 2
+---
+Stdout:
+
+Replaying 1 case from /tmp/.schemathesis/default/cache/crashes/<SCHEMA>/GET_unstable_network_error_bca69355.json
+
+  ! ERROR  GET /unstable
+
+    ! network_error  the 502 response does not show whether the failure is fixed
+
+============================== 1 errored in 1.00s ==============================

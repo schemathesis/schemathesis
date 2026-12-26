@@ -501,7 +501,11 @@ def display_test_cases(test_cases: TestCasesSummary) -> None:
 
 
 def display_errors(
-    errors: Iterable[events.NonFatalError], *, base_url_is_set: bool, sanitization: SanitizationConfig
+    errors: Iterable[events.NonFatalError],
+    *,
+    base_url_is_set: bool,
+    sanitization: SanitizationConfig,
+    record_crashes: bool,
 ) -> None:
     display_section_name("ERRORS")
     sorted_errors = sorted(errors, key=lambda r: (r.phase.value if r.phase is not None else "", r.label, r.info.title))
@@ -509,7 +513,10 @@ def display_errors(
         display_section_name(label, "_", fg="red")
         _errors = list(group_errors)
         for idx, error in enumerate(_errors, 1):
-            click.echo(error.info.format(bold=_bold, base_url_is_set=base_url_is_set, sanitization=sanitization))
+            replay = f"st replay {error.case_id}" if record_crashes and error.case_id is not None else None
+            click.echo(
+                error.info.format(bold=_bold, base_url_is_set=base_url_is_set, sanitization=sanitization, replay=replay)
+            )
             if idx < len(_errors):
                 click.echo()
     click.echo(style(f"\nNeed more help?\n    Join our Discord server: {DISCORD_LINK}", fg="red"))
