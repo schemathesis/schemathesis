@@ -57,6 +57,9 @@ Test `text/event-stream` endpoints - validate each event against `itemSchema`, h
 ### [Testing gRPC Services](grpc.md)
 Fuzz unary gRPC methods through server reflection or a descriptor set, over plaintext or TLS.
 
+### [Testing SOAP Services](soap.md)
+Fuzz SOAP operations from a WSDL document and check responses against its XML Schema types.
+
 ### [GraphQL Custom Scalars](graphql-custom-scalars.md)
 Configure domain-specific scalar types so Schemathesis generates appropriate test data for emails, phone numbers, or custom IDs.
 

@@ -2,7 +2,7 @@
 
 **Estimated time: 5 minutes**
 
-Schemathesis reads OpenAPI and GraphQL schemas or gRPC service descriptors, generates requests from them, and checks your API's responses. It catches edge cases that manual testing typically misses.
+Schemathesis reads OpenAPI and GraphQL schemas, gRPC service descriptors or SOAP WSDL documents, generates requests from them, and checks your API's responses. It catches edge cases that manual testing typically misses.
 
 During a run Schemathesis:
 
@@ -83,6 +83,15 @@ Each failure names the broken check, shows the response, and gives a `curl` comm
     ```
 
     For descriptor sets, TLS, and metadata, see [Testing gRPC Services](guides/grpc.md).
+
+=== "SOAP"
+    Pass the URL of the WSDL:
+
+    ```bash
+    uvx --from 'schemathesis[soap]' schemathesis run 'http://localhost:8080/orders?wsdl'
+    ```
+
+    For WSDL files and authentication, see [Testing SOAP Services](guides/soap.md).
 
 === "pytest integration"
     Install Schemathesis and `pytest` into your project:

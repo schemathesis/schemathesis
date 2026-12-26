@@ -1,5 +1,5 @@
 site_name: Schemathesis
-site_description: Property-based API testing for OpenAPI, GraphQL, and gRPC
+site_description: Property-based API testing for OpenAPI, GraphQL, gRPC, and SOAP
 repo_url: https://github.com/schemathesis/schemathesis
 
 nav:
@@ -31,6 +31,7 @@ nav:
       - guides/custom-response-deserializers.md
       - Server-Sent Events: guides/server-sent-events.md
       - gRPC Services: guides/grpc.md
+      - SOAP Services: guides/soap.md
       - guides/graphql-custom-scalars.md
       - guides/extending.md
       - guides/extending-cli.md

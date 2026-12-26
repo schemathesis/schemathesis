@@ -12,7 +12,7 @@ Schemathesis generates three types of data:
 - **Valid test data** that follows schema constraints
 - **Invalid test data** that deliberately breaks constraints
 
-The data covers all JSON Schema types for OpenAPI, both valid and invalid queries for GraphQL, and Protobuf request messages for unary gRPC methods. gRPC generation is currently positive-only.
+The data covers all JSON Schema types for OpenAPI, both valid and invalid queries for GraphQL, Protobuf request messages for unary gRPC methods, and XML messages for SOAP operations. gRPC and SOAP generation is currently positive-only.
 
 Note, that some generated data may be rejected by your API if the validation rules are not expressed in your schema.
 

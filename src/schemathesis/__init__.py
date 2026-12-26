@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from schemathesis import errors, graphql, grpc, openapi, pytest, python, stateful
+from schemathesis import errors, graphql, grpc, openapi, pytest, python, soap, stateful
 from schemathesis.auths import AuthContext, AuthProvider, auth
 from schemathesis.checks import CheckContext, CheckFunction, CheckResult, check
 from schemathesis.config import SchemathesisConfig as Config
@@ -67,6 +67,7 @@ __all__ = [
     "openapi",
     "graphql",
     "grpc",
+    "soap",
     "pytest",
     "python",
     "hook",

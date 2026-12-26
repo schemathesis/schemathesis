@@ -5,8 +5,8 @@ build-backend = "hatchling.build"
 [project]
 name = "schemathesis"
 version = "4.36.5"
-description = "Adaptive API testing for OpenAPI, GraphQL, and gRPC"
-keywords = ["pytest", "hypothesis", "openapi", "graphql", "grpc", "testing", "fuzzing", "adaptive"]
+description = "Adaptive API testing for OpenAPI, GraphQL, gRPC, and SOAP"
+keywords = ["pytest", "hypothesis", "openapi", "graphql", "grpc", "soap", "testing", "fuzzing", "adaptive"]
 authors = [{ name = "Dmitry Dygalo", email = "dmitry@dygalo.dev" }]
 maintainers = [{ name = "Dmitry Dygalo", email = "dmitry@dygalo.dev" }]
 requires-python = ">=3.11"
