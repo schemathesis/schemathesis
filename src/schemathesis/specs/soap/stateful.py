@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeAlias
@@ -12,7 +13,12 @@ from xmlschema.validators import XsdAtomic, XsdAttribute, XsdComplexType, XsdGro
 from schemathesis.core import NOT_SET
 from schemathesis.core.errors import NoLinksFound
 from schemathesis.core.result import Ok
-from schemathesis.generation.stateful.links import BodyLink, create_linked_body_state_machine
+from schemathesis.generation.stateful.links import (
+    MAX_LINKED_ITEMS,
+    BodyLink,
+    LinkedField,
+    create_linked_body_state_machine,
+)
 from schemathesis.specs.soap.content import Member, members_of, read_content
 from schemathesis.specs.soap.converter import ATTRIBUTE_PREFIX, TEXT_KEY
 from schemathesis.specs.soap.responses import MalformedEnvelope, read_message
@@ -43,7 +49,7 @@ LinkValue: TypeAlias = "str | int | dict[str, JsonValue]"
 class LinkedValues:
     """A generated request body with `values` from an earlier response."""
 
-    values: Mapping[str, LinkValue]
+    values: Mapping[str, JsonValue]
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,15 +215,90 @@ def _type_children(type_: XsdType, *, in_groups: bool) -> list[_Child]:
     ]
 
 
-def response_value(response: Response, path: str, type_: XsdType) -> LinkValue | None:
-    """First value at `path` of a response as generated bodies have it; `None` if there is no such value."""
+def linked_items(
+    response: Response, fields: Mapping[str, str], types: Mapping[str, XsdType]
+) -> list[dict[str, LinkedField]]:
+    """Values of `fields` in the first items of a list, together with the other values in the same item.
+
+    A response without lists reads as one item.
+    """
     message = read_message(response)
     if isinstance(message, MalformedEnvelope):
-        return None
+        return []
+    places = {}
+    for name, path in fields.items():
+        elements, attribute = _split_path(path)
+        places[name] = _Place(elements.split("/"), attribute, types[path])
+    items = [item for payload in message.payloads for item in _read_items(payload, places)]
+    return items[:MAX_LINKED_ITEMS]
+
+
+@dataclass(frozen=True, slots=True)
+class _Place:
+    """Where a value is relative to an element."""
+
+    steps: list[str]
+    attribute: str | None
+    type_: XsdType
+
+
+def _read_items(node: Element, places: Mapping[str, _Place]) -> list[dict[str, LinkedField]]:
+    """Values in `node` with their paths from it, one dictionary for each list item; several lists are read in step."""
+    direct: dict[str, LinkedField] = {}
+    nested: dict[str, dict[str, _Place]] = {}
+    for name, place in places.items():
+        if place.steps:
+            inner = _Place(place.steps[1:], place.attribute, place.type_)
+            nested.setdefault(place.steps[0], {})[name] = inner
+        elif (value := _read_value(node, place.attribute, place.type_)) is not None:
+            path = "" if place.attribute is None else f"{ATTRIBUTE_PREFIX}{place.attribute}"
+            direct[name] = LinkedField(path, value)
+    lists = [items for element, inner in nested.items() if (items := _read_children(node, element, inner))]
+    if not lists:
+        return [direct] if direct else []
+    combined = []
+    for index in range(max(map(len, lists))):
+        item = dict(direct)
+        for items in lists:
+            item.update(items[index % len(items)])
+        combined.append(item)
+    return combined
+
+
+def _read_children(node: Element, element: str, places: Mapping[str, _Place]) -> list[dict[str, LinkedField]]:
+    children = [child for child in node if local_name(child.tag) == element]
+    found: list[dict[str, LinkedField]] = []
+    for position, child in enumerate(children, 1):
+        step = element if len(children) == 1 else f"{element}[{position}]"
+        for item in _read_items(child, places):
+            found.append(
+                {
+                    name: LinkedField(f"{step}/{field.definition}" if field.definition else step, field.value)
+                    for name, field in item.items()
+                }
+            )
+        if len(found) >= MAX_LINKED_ITEMS:
+            break
+    return found
+
+
+def response_value(response: Response, path: str, types: Mapping[str, XsdType]) -> LinkValue | None:
+    """Value at `path` of a response as generated bodies have it; `None` if there is no such value.
+
+    Without the position of a list item, the first one with a value counts. If a list is shorter than the position, its
+    last item counts, as a repeated call can return fewer items.
+    """
+    message = read_message(response)
     elements, attribute = _split_path(path)
+    type_ = types.get(re.sub(r"\[\d+\]", "", elements) + path.removeprefix(elements))
+    if isinstance(message, MalformedEnvelope) or type_ is None:
+        return None
     nodes = message.payloads
-    for name in elements.split("/"):
+    for step in elements.split("/"):
+        name, _, position = step.partition("[")
         nodes = [child for node in nodes for child in node if local_name(child.tag) == name]
+        if position:
+            nodes = nodes[: int(position.removesuffix("]"))][-1:]
     values = (_read_value(node, attribute, type_) for node in nodes)
     return next((value for value in values if value is not None), None)
 
@@ -265,7 +346,7 @@ def _read_object(node: Element, type_: XsdComplexType) -> dict[str, JsonValue] |
     return values or None
 
 
-def with_values(body: Body | NotSet, values: Mapping[str, LinkValue]) -> Body | NotSet:
+def with_values(body: Body | NotSet, values: Mapping[str, JsonValue]) -> Body | NotSet:
     # A hook may have serialized the message already.
     if not isinstance(body, dict):
         return body

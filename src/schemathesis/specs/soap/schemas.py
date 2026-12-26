@@ -52,6 +52,7 @@ from schemathesis.specs.soap.stateful import (
     LinkedValues,
     create_state_machine,
     infer_links,
+    linked_items,
     response_types,
     response_value,
     value_in_request,
@@ -84,11 +85,10 @@ if TYPE_CHECKING:
     from schemathesis.filters import FilterSet
     from schemathesis.generation.case import Case
     from schemathesis.generation.coverage import GenerationSession
-    from schemathesis.generation.stateful.links import BodyLink
+    from schemathesis.generation.stateful.links import BodyLink, LinkedField
     from schemathesis.generation.stateful.state_machine import APIStateMachine, LinkCandidate, StepOutput
     from schemathesis.hooks import HookDispatcher
     from schemathesis.resources import ResourcePool
-    from schemathesis.specs.soap.stateful import LinkValue
 
 MEDIA_TYPES = {"1.1": "text/xml; charset=utf-8", "1.2": "application/soap+xml; charset=utf-8"}
 # Statuses that stand for what a fault says. HTTP bindings send most faults with status 500.
@@ -593,26 +593,25 @@ class SoapSchema(BaseSchema):
         for link in self._links_by_source.get(operation.label, []):
             if link.target not in operations_by_label or link.target in excluded_labels:
                 continue
-            values = {
-                name: value
-                for name, path in link.fields.items()
-                if (value := self._response_value(operation.label, response, path)) is not None
-            }
-            if values:
+            for linked in linked_items(response, link.fields, self._types_in_response(operation.label)):
+                body = LinkedValues({name: field.value for name, field in linked.items()})
                 target = operations_by_label[link.target]
-                candidates.append(link_candidate(link, target, parent=case, body=LinkedValues(values), values=values))
+                candidates.append(link_candidate(link, target, parent=case, body=body, linked=linked))
         return candidates
 
-    def _response_value(self, label: str, response: Response, path: str) -> LinkValue | None:
+    def _types_in_response(self, label: str) -> dict[str, XsdType]:
         if label not in self._response_types:
             self._response_types[label] = response_types(self.operations[label])
-        type_ = self._response_types[label].get(path)
-        return response_value(response, path, type_) if type_ is not None else None
+        return self._response_types[label]
+
+    @override
+    def linked_items(self, fields: Mapping[str, str], output: StepOutput) -> list[dict[str, LinkedField]]:
+        return linked_items(output.response, fields, self._types_in_response(output.case.operation.label))
 
     @override
     def resolve_link_value(self, definition: object, output: StepOutput, recorded: object) -> object:
         assert isinstance(definition, str)
-        value = self._response_value(output.case.operation.label, output.response, definition)
+        value = response_value(output.response, definition, self._types_in_response(output.case.operation.label))
         return UNRESOLVABLE if value is None else value
 
     @override

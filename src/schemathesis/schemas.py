@@ -88,6 +88,7 @@ if TYPE_CHECKING:
     from schemathesis.engine.observations import Observations
     from schemathesis.engine.recorder import RecordedScenario, ScenarioRecorder
     from schemathesis.generation.hypothesis.reporting import FilterCaseTracker, UnhealthyParameter
+    from schemathesis.generation.stateful.links import LinkedField
     from schemathesis.generation.stateful.state_machine import APIStateMachine, LinkCandidate, StepInput, StepOutput
     from schemathesis.python._constants.pool import ConstantsPool
     from schemathesis.resources import ExtraDataSource, ResourcePool
@@ -760,6 +761,13 @@ class BaseSchema(Mapping):
         recorder: ScenarioRecorder,
     ) -> None:
         """Score the link a stateful step followed by how the step went; a no-op for specs without links."""
+
+    def linked_items(self, fields: Mapping[str, str], output: StepOutput) -> list[dict[str, LinkedField]]:
+        """Values that a link with `fields` takes from `output`, one dictionary for each item of a returned list.
+
+        Fields without a value are left out, and so are items without any.
+        """
+        raise NotImplementedError
 
     def resolve_link_value(self, definition: object, output: StepOutput, recorded: object) -> object:
         """Take a linked value from `output` again, or `UNRESOLVABLE`; of several matches, `recorded` wins if present."""
