@@ -1,6 +1,6 @@
 # Schemathesis
 
-Schemathesis automatically generates property-based tests from OpenAPI and GraphQL schemas or gRPC service descriptors, chains operations into realistic workflows, and exercises the edge cases that break your API.
+Schemathesis automatically generates property-based tests from OpenAPI and GraphQL schemas, gRPC service descriptors or SOAP WSDL documents, chains operations into realistic workflows, and exercises the edge cases that break your API.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/schemathesis/schemathesis/master/img/demo.gif" alt="Schemathesis automatically finding a server error"/>
@@ -19,12 +19,13 @@ Schemathesis automatically generates property-based tests from OpenAPI and Graph
 | OpenAPI | 2.0 (Swagger), 3.0, 3.1, 3.2 |
 | GraphQL | June 2018 and later |
 | gRPC | Unary methods, see [the gRPC guide](guides/grpc.md) |
+| SOAP | 1.1 and 1.2 with WSDL 1.1, see [the SOAP guide](guides/soap.md) |
 
 ## Why teams choose Schemathesis
 
 - 🎯 Catches server errors, schema violations, and validation gaps that hand-written tests miss.
 - 🧠 Adapts as it runs: learns from server responses, threads real values into later requests, and shifts effort away from operations that aren't producing useful signal.
-- 🔄 Tests multi-step workflows, not single requests in isolation: connects operations through OpenAPI links, GraphQL type graphs, and gRPC method conventions, then passes real identifiers between them.
+- 🔄 Tests multi-step workflows, not single requests in isolation: connects operations through OpenAPI links, GraphQL type graphs, gRPC method conventions, and SOAP element names, then passes real identifiers between them.
 - ⏱️ No per-endpoint tests to maintain — point it at your schema or gRPC service and run.
 - 🐛 Every finding ships with a minimal `curl` or `grpcurl` reproducer.
 - 🔌 Plugs into existing setups: CLI and `pytest`, with CI integrations and multiple report formats (availability varies by protocol).

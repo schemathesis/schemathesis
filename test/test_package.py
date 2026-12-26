@@ -65,6 +65,11 @@ def test_openapi_checks_registered_without_cli():
     _run_in_new_process(code)
 
 
+def test_soap_loaders_available_without_cli():
+    # The CLI imports the SOAP loaders itself, so only a fresh interpreter shows whether they are public
+    _run_in_new_process("import schemathesis\nschemathesis.soap.from_url")
+
+
 @pytest.mark.parametrize(
     ("name", "message"),
     [

@@ -51,6 +51,22 @@ Reference for Schemathesis public Python API.
       - from_url
       - from_path
 
+### SOAP
+
+::: schemathesis.soap
+    options:
+      heading_level: 4
+      show_root_toc_entry: false
+      show_symbol_type_heading: true
+      signature_crossrefs: true
+      show_labels: true
+      members:
+      - from_url
+      - from_path
+      - from_file
+      - from_asgi
+      - from_wsgi
+
 
 ### Pytest
 

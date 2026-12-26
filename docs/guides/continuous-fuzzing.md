@@ -6,8 +6,8 @@ With `--max-time`, `st run` first runs its supported one-time phases (Examples w
 
 ## Prerequisites
 
-- Schemathesis installed or available via `uvx` (with the `grpc` extra for gRPC targets)
-- An API with an OpenAPI or GraphQL schema, or a unary gRPC service, that you can send many requests to
+- Schemathesis installed or available via `uvx` (with the `grpc` extra for gRPC targets, or `soap` for SOAP)
+- An API with an OpenAPI or GraphQL schema, a unary gRPC service, or a SOAP service, that you can send many requests to
 
 ## 1. Start a session
 

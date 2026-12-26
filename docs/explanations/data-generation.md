@@ -1,10 +1,10 @@
 # Understanding Data Generation
 
-Point Schemathesis at one API operation and it may send hundreds of requests, including deliberately invalid ones for OpenAPI and GraphQL. Several phases contribute test cases, and a failure triggers extra requests to shrink it to a minimal reproduction. gRPC generation is positive-only today.
+Point Schemathesis at one API operation and it may send hundreds of requests, including deliberately invalid ones for OpenAPI and GraphQL. Several phases contribute test cases, and a failure triggers extra requests to shrink it to a minimal reproduction. gRPC and SOAP generation is positive-only today.
 
 ## The Generation Hierarchy
 
-Schemathesis is structured as four phases (Examples, Coverage, Fuzzing, Stateful), plus feedback loops that learn from server responses and influence subsequent test cases. Every phase uses Hypothesis with schema-based generators: a built-in JSON Schema strategy engine for OpenAPI and converted Protobuf descriptors, and `hypothesis-graphql` for GraphQL. What differs between phases is how each one chooses inputs and which validity mode it targets. Not every specification supports every phase or mode; gRPC skips Examples and negative generation.
+Schemathesis is structured as four phases (Examples, Coverage, Fuzzing, Stateful), plus feedback loops that learn from server responses and influence subsequent test cases. Every phase uses Hypothesis with schema-based generators: a built-in JSON Schema strategy engine for OpenAPI, converted Protobuf descriptors and XML Schema types, and `hypothesis-graphql` for GraphQL. What differs between phases is how each one chooses inputs and which validity mode it targets. Not every specification supports every phase or mode; gRPC and SOAP skip Examples and negative generation, and SOAP also skips Coverage.
 
 What each layer contributes:
 
@@ -72,7 +72,7 @@ Generates random data based on the schema constraints.
 
 ### Stateful Phase
 
-Runs when Schemathesis knows how operations connect: OpenAPI links and inferred dependencies, GraphQL type-graph connections, or gRPC method and field names that follow Google API conventions. Creates sequences where response data feeds into subsequent requests. See [Stateful Testing](stateful.md).
+Runs when Schemathesis knows how operations connect: OpenAPI links and inferred dependencies, GraphQL type-graph connections, gRPC method and field names that follow Google API conventions, or SOAP elements with the same name and type. Creates sequences where response data feeds into subsequent requests. See [Stateful Testing](stateful.md).
 
 ```yaml
 # Connection: POST /users -> GET /users/{id}
@@ -126,7 +126,7 @@ Negative testing works for GraphQL by generating queries with:
 
 ## Serialization Process
 
-The final step transforms generated objects into requests for the API's transport. HTTP APIs serialize values according to their media types; gRPC APIs encode generated Protobuf messages and send them with `grpcio`.
+The final step transforms generated objects into requests for the API's transport. HTTP APIs serialize values according to their media types; SOAP messages are written as XML envelopes; gRPC APIs encode generated Protobuf messages and send them with `grpcio`.
 
 Schemathesis supports many common media types out of the box, including JSON, XML (with OpenAPI XML annotations), form data, plain text, and others. For unsupported media types, you can add custom serializers.
 
