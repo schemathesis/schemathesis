@@ -32,10 +32,12 @@ from schemathesis.engine.errors import (
     build_code_sample,
     drop_unhelpful_hypothesis_notes,
     is_inconsistent_replay,
+    replayable_case_id,
 )
+from schemathesis.engine.outage import ServerStatus
 from schemathesis.engine.run import PhaseName
 from schemathesis.engine.control import BudgetExpired
-from schemathesis.engine.run.unit._case import ServerWentAway, detect_outage
+from schemathesis.engine.run.unit._case import ServerWentAway, check_server_status
 from schemathesis.engine.run.unit._errors import translate_iteration_exception
 from schemathesis.engine._baseline import is_known
 from schemathesis.engine._rate_limit_retry import (
@@ -275,7 +277,7 @@ def _reject_unusable_operation(engine: EngineContext, operation_label: str) -> N
     # Always draw, so the data tree keeps its shape across replays as `use_probability` drops below 1.0.
     if not current_build_context().data.draw_boolean(p=use_probability):
         reject()
-    if engine.health.is_unresponsive(operation_label):
+    if engine.health.is_unresponsive(operation_label) or engine.health.has_crashed_server(operation_label):
         reject()
 
 
@@ -318,6 +320,21 @@ def _send_step(
     )
 
 
+def _report_skipped_step(
+    error: Exception, exc: TransportError, *, case: Case, engine: EngineContext, ctx: StatefulContext
+) -> None:
+    ctx.event_queue.put(
+        events.NonFatalError(
+            error=error,
+            phase=PhaseName.STATEFUL_TESTING,
+            label=case.operation.label,
+            related_to_operation=True,
+            code_sample=_transport_code_sample(exc, case=case, engine=engine),
+            case_id=replayable_case_id(exc, case),
+        )
+    )
+
+
 def _skip_step_after_timeout(
     exc: TransportError, *, case: Case, engine: EngineContext, ctx: StatefulContext
 ) -> NoReturn:
@@ -325,20 +342,22 @@ def _skip_step_after_timeout(
     label = case.operation.label
     if engine.health.mark_unresponsive(label):
         ctx.mark_timeout_reported(label)
-        error: Exception | None = _unresponsive_operation_error(label, engine=engine)
-    else:
-        error = exc if ctx.mark_timeout_reported(label) else None
-    if error is not None:
-        ctx.event_queue.put(
-            events.NonFatalError(
-                error=error,
-                phase=PhaseName.STATEFUL_TESTING,
-                label=label,
-                related_to_operation=True,
-                code_sample=_transport_code_sample(exc, case=case, engine=engine),
-            )
+        _report_skipped_step(
+            _unresponsive_operation_error(label, engine=engine), exc, case=case, engine=engine, ctx=ctx
         )
+    elif ctx.mark_timeout_reported(label):
+        _report_skipped_step(exc, exc, case=case, engine=engine, ctx=ctx)
     raise UnsatisfiedAssumption("transport failure absorbed by health monitor") from exc
+
+
+def _skip_step_after_restart(
+    exc: TransportError, *, case: Case, engine: EngineContext, ctx: StatefulContext
+) -> NoReturn:
+    """Skip the step and send no more requests to the operation that crashed the server, or it would crash again."""
+    engine.health.mark_crashed_server(case.operation.label)
+    _report_skipped_step(exc, exc, case=case, engine=engine, ctx=ctx)
+    ctx.current_step_status = Status.ERROR
+    raise UnsatisfiedAssumption("server restarted") from exc
 
 
 def _record_network_error(
@@ -530,13 +549,15 @@ def _run_step(
         ctx.current_step_status = Status.FAILURE
         raise
     except Exception as exc:
-        outage = detect_outage(exc, case, engine, machine.recorder)
+        status = check_server_status(exc, case, engine, machine.recorder)
         if isinstance(exc, TRANSPORT_ERRORS):
             machine.recorder.record_network_error(case_id=case.id, error=exc)
+            if status is ServerStatus.RESTARTED:
+                _skip_step_after_restart(exc, case=case, engine=engine, ctx=ctx)
         network_error = _record_network_error(exc, case=case, engine=engine, ctx=ctx)
         ctx.current_step_status = Status.ERROR
         # Replaying the scenario against an API that stopped responding would only wait out more timeouts.
-        if outage or (network_error is not None and network_error.reason is not None):
+        if status is ServerStatus.DOWN or (network_error is not None and network_error.reason is not None):
             raise ServerWentAway from None
         raise
     except KeyboardInterrupt as exc:

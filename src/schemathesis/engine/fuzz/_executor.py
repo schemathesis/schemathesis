@@ -27,6 +27,7 @@ from schemathesis.engine._check_context import CheckContextCache
 from schemathesis.engine._rate_limit_retry import TRANSPORT_ERRORS, send_tracked, validate_case
 from schemathesis.engine.control import BudgetExpired
 from schemathesis.engine.errors import build_code_sample, is_inconsistent_replay, replayable_case_id
+from schemathesis.engine.outage import ServerStatus
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.engine.run import PhaseName, deferred_interrupt, drain_events, relay_events
 from schemathesis.generation import derive_worker_seed, overrides
@@ -442,8 +443,8 @@ def _send_step(
         recorder.forget_case(case_id=case.id)
         return None
     except TRANSPORT_ERRORS as exc:
-        outage = ctx.detect_server_outage(exc)
-        if outage and ctx.server.is_after_outage(exc):
+        status = ctx.check_server_status(exc)
+        if status is ServerStatus.DOWN and ctx.server.is_after_outage(exc):
             # The outage stops the run, but the steps the server responded to before it went away still get checked.
             recorder.forget_case(case_id=case.id)
             return None

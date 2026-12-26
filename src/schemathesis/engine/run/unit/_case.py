@@ -18,6 +18,7 @@ from schemathesis.engine.errors import (
     UnrecoverableNetworkError,
     build_code_sample,
 )
+from schemathesis.engine.outage import ServerStatus
 from schemathesis.engine.recorder import ResponseOutcome, ScenarioRecorder
 from schemathesis.engine.run import PhaseName
 from schemathesis.engine.run.outcomes import is_positive_case
@@ -44,7 +45,7 @@ def _is_ordinary_request(case: Case) -> bool:
 
 
 class ServerWentAway(KeyboardInterrupt):
-    """Raised once the server stopped responding, so no refusal is reported per operation."""
+    """Raised once the server went down, to end the scenario; the run goes on if the server restarted."""
 
 
 def raise_if_stopped(stop_reason: StopReason) -> None:
@@ -57,15 +58,15 @@ def raise_if_stopped(stop_reason: StopReason) -> None:
         raise KeyboardInterrupt
 
 
-def detect_outage(exc: Exception, case: Case, ctx: EngineContext, recorder: ScenarioRecorder) -> bool:
-    """Whether the server went away; an error that only hit the already dead server stops the scenario at once."""
-    outage = ctx.detect_server_outage(exc)
-    if outage and ctx.server.is_after_outage(exc):
+def check_server_status(exc: Exception, case: Case, ctx: EngineContext, recorder: ScenarioRecorder) -> ServerStatus:
+    """Tell whether the server went down; an error that only hit the dead server stops the scenario at once."""
+    status = ctx.check_server_status(exc)
+    if status is not ServerStatus.RESPONDING and ctx.server.is_after_outage(exc):
         # A check's own request may be the refused one; the case itself got a response then.
         if recorder.find_response(case_id=case.id) is None:
             recorder.forget_case(case_id=case.id)
         raise ServerWentAway from None
-    return outage
+    return status
 
 
 # Responses in a row that show nothing new before an operation's fuzzing ends for this turn.
@@ -168,11 +169,12 @@ def _raise_case_error(exc: Exception, *, case: Case, ctx: EngineContext, scenari
             exc, case.media_type, path=case.operation.path, method=case.operation.method
         )
     network_error = _as_unrecoverable_network_error(exc, case, scenario.transport_kwargs)
-    outage = detect_outage(exc, case, ctx, scenario.recorder)
+    status = check_server_status(exc, case, ctx, scenario.recorder)
     if network_error is not None:
         # The server likely crashed; report only the original crash, not each refused connection
         scenario.state.store_unrecoverable_network_error(network_error)
-        if outage:
+        # After a restart, shrinking the crash would only take the server down again.
+        if status is not ServerStatus.RESPONDING:
             raise ServerWentAway from None
         raise
     scenario.errors.append(exc)

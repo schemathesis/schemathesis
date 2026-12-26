@@ -26,6 +26,7 @@ class OperationHealth:
     slowest_completion: float | None = None
     first_failure_time: float | None = None
     unresponsive: bool = False
+    crashed_server: bool = False
 
     @property
     def use_probability(self) -> float:
@@ -116,6 +117,14 @@ class HealthState:
     def is_unresponsive(self, operation_label: str) -> bool:
         health = self.operations.get(operation_label)
         return health is not None and health.unresponsive
+
+    def mark_crashed_server(self, operation_label: str) -> None:
+        with self._lock:
+            self.operations.setdefault(operation_label, OperationHealth()).crashed_server = True
+
+    def has_crashed_server(self, operation_label: str) -> bool:
+        health = self.operations.get(operation_label)
+        return health is not None and health.crashed_server
 
     def _prune(self, now: float) -> None:
         while self._recent_failures and now - self._recent_failures[0][1] >= PHASE_FATAL_WINDOW_SECONDS:
