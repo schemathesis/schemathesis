@@ -718,8 +718,7 @@ class BaseSchema(Mapping):
     def revalidate_case_metadata(self, case: Case) -> None:
         """Refresh case metadata after a container was modified; the default clears the dirty markers."""
         meta = case._meta
-        if meta is None or not meta.is_dirty():
-            return
+        assert meta is not None
         for location in list(meta._dirty):
             meta.clear_dirty(location)
 

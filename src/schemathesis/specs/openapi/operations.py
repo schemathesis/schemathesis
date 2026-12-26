@@ -383,16 +383,13 @@ class OperationLoader:
         return statistic
 
     def _should_skip(self, path: str, method: LowercaseHttpMethod, definition: OperationObject) -> bool:
-        schema = self.schema
-        if schema.filter_set.is_empty():
-            return False
         context = self._filter_context
         operation = context.operation
         operation.method = method
         operation.path = path
         operation.label = f"{method.upper()} {path}"
         operation.definition.raw = definition
-        return not schema.filter_set.match(context)
+        return not self.schema.filter_set.match(context)
 
     def _serves_schema_document(self, path: str, method: str, definition: OperationObject) -> bool:
         """Whether this operation served the schema document, and so stays out unless a filter selects it."""

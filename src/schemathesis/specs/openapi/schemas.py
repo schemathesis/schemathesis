@@ -368,8 +368,7 @@ class OpenApiSchema(BaseSchema):
     @override
     def revalidate_case_metadata(self, case: Case) -> None:
         meta = case._meta
-        if meta is None or not meta.is_dirty():
-            return
+        assert meta is not None
         validator_cls = self.adapter.jsonschema_validator_cls
         for location in list(meta._dirty):
             value = case.get_container(location)

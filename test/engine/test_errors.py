@@ -325,6 +325,13 @@ def test_validation_error_in_hook_is_reported_as_is(ctx):
         (requests.ConnectionError("Signing is down"), "Connection failed", ["Signing is down"]),
         (requests.ConnectionError(), "Connection failed", []),
         (
+            requests.ConnectionError(
+                urllib3.exceptions.ReadTimeoutError(urllib3.HTTPConnectionPool("127.0.0.1", 80), "/", "Read timed out.")
+            ),
+            "Connection failed",
+            ["Read timed out"],
+        ),
+        (
             requests.exceptions.ChunkedEncodingError("Signing is down"),
             "Connection broken. The server declared chunked encoding but sent an invalid chunk",
             ["Signing is down"],
@@ -352,6 +359,7 @@ def test_validation_error_in_hook_is_reported_as_is(ctx):
     ids=[
         "connection-text",
         "connection-empty",
+        "connection-timeout-while-reading-body",
         "chunked-text",
         "chunked-empty",
         "chunked-wrapping-empty",

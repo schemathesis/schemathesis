@@ -59,7 +59,7 @@ def format_server_url(
 def resolve_operation_base_url(
     *,
     operation: Mapping[str, Any],
-    path_item: Mapping[str, Any] | None,
+    path_item: Mapping[str, Any],
     fallback_base_url: str,
     location: str | None,
     variables: Mapping[str, str] | None = None,
@@ -97,12 +97,8 @@ def _hosts_in(url: str) -> tuple[str | None, str | None]:
     return urlsplit(url).hostname, parse_url(url).host
 
 
-def _select_server(
-    operation: Mapping[str, Any], path_item: Mapping[str, Any] | None
-) -> tuple[object, str] | tuple[None, str]:
+def _select_server(operation: Mapping[str, Any], path_item: Mapping[str, Any]) -> tuple[object, str] | tuple[None, str]:
     for source, label in ((operation, "operation.servers"), (path_item, "path.servers")):
-        if source is None:
-            continue
         servers = source.get("servers")
         if servers is None:
             continue

@@ -151,16 +151,10 @@ class ManagedCookiesSession(SameHostRedirectsSession):
 _NO_HOST = "invalid"
 
 
-def _normalize_query_component(params: Any) -> str:
-    if params is None:
-        return ""
+def _normalize_query_component(params: Mapping[str, Any] | str | None) -> str:
     if isinstance(params, str):
         return params.lstrip("?")
-    if isinstance(params, Mapping):
-        return urlencode(params, doseq=True)
-    if isinstance(params, (tuple, list)):
-        return urlencode(params, doseq=True)
-    return str(params)
+    return urlencode(params or {}, doseq=True)
 
 
 def _merge_query_components(left: Any, right: Any) -> str:

@@ -100,13 +100,10 @@ class CommandWithGroupedOptions(click.Command):
                 styled_message = style(message, fg=HELP_COLOR)
 
                 if isinstance(param, GroupedOption) and param.group is not None:
-                    option_group = GROUPS.get(param.group)
-                    if option_group is not None:
-                        option_group.options.append((styled_option, styled_message))
+                    group_name = param.group
                 else:
-                    global_group = GROUPS.get("Global options")
-                    if global_group is not None:
-                        global_group.options.append((styled_option, styled_message))
+                    group_name = "Global options"
+                GROUPS[group_name].options.append((styled_option, styled_message))
 
         groups = sorted(GROUPS.values(), key=lambda g: g.order)
         for group in groups:

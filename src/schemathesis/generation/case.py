@@ -360,8 +360,7 @@ class Case(Generic[OperationT]):
         Auth and configured overrides are written after generation; without this, the first `meta` read
         revalidates them and can relabel a negative case (e.g. "Missing `Authorization`") as positive.
         """
-        if self._meta is None:
-            return
+        assert self._meta is not None
         self._sync_validated_hashes()
         for location in list(self._meta._dirty):
             self._meta.clear_dirty(location)

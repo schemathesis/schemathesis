@@ -1211,8 +1211,6 @@ def _path_container_becomes_valid_after_serialization(case: Case) -> bool:
     operation_container = case.operation.path_parameters
     has_container = False
     for param_name, value in container.items():
-        if param_name not in operation_container:
-            continue
         parameter = operation_container.get(param_name)
         if not isinstance(parameter, OpenApiParameter):
             continue

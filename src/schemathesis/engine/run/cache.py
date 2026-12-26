@@ -349,8 +349,7 @@ def _send_without_auth(ctx: EngineContext, case: Case, operation: APIOperation) 
 
     kwargs = ctx.get_transport_kwargs(operation=operation).copy()
     session_without_auth = SameHostRedirectsSession()
-    if "verify" in kwargs:
-        session_without_auth.verify = kwargs["verify"]
+    session_without_auth.verify = kwargs["verify"]
     if kwargs.get("cert") is not None:
         session_without_auth.cert = kwargs["cert"]
     kwargs["session"] = session_without_auth

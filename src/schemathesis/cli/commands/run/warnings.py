@@ -55,8 +55,6 @@ class StatusCodeStatistic:
         self.total += other.total
 
     def ratio_for(self, status_class: StatusClass) -> float:
-        if self.total == 0:
-            return 0.0
         return self._count(status_class) / self.total
 
     def codes_of(self, status_class: StatusClass) -> list[int]:

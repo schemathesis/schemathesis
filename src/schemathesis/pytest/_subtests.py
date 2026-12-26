@@ -100,6 +100,4 @@ else:
             return "", "", ""
         if report.passed:
             return f"subtests {report.outcome}", "u", "SUBPASSED"
-        if report.skipped:
-            return report.outcome, "-", "SUBSKIPPED"
-        return None
+        return report.outcome, "-", "SUBSKIPPED"

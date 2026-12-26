@@ -175,11 +175,10 @@ class OpenApiResponse:
 
     def get_validator(
         self, resolved_media_type: str | None, *, validate_formats: bool = True
-    ) -> jsonschema_rs.Validator | None:
-        """Cached validator for a non-SSE media type that `get_schema` resolved."""
+    ) -> jsonschema_rs.Validator:
+        """Cached validator for a non-SSE media type that `get_schema` resolved to a schema."""
         bundled = self._schemas[resolved_media_type].bundled
-        if bundled is None:
-            return None
+        assert bundled is not None
         return self.cache.validator(bundled, self.adapter.jsonschema_validator_cls, validate_formats)
 
     def get_sse_validator(self, resolved_media_type: str | None, schema: JsonSchema) -> SseValidator | None:

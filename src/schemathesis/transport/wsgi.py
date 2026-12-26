@@ -462,12 +462,8 @@ def _to_werkzeug_parts(files: list | None, data: dict[str, Any] | None) -> dict[
     for name, value in (data or {}).items():
         parts.setdefault(name, []).extend(value if isinstance(value, list) else [value])
     for name, part in files or []:
-        if isinstance(part, tuple):
-            filename, content, *rest = part
-            content_type = rest[0] if rest else None
-        else:
-            # A bare value has no filename of its own and is named after its field
-            filename, content, content_type = name, part, None
+        filename, content, *rest = part
+        content_type = rest[0] if rest else None
         if filename is None and content_type is None and not isinstance(content, (bytes, Binary)):
             parts.setdefault(name, []).append(content)
         else:

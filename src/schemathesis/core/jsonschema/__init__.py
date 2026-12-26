@@ -55,11 +55,9 @@ def pattern_matcher(pattern: str) -> Callable[[str], bool] | None:
     low = int(minimum)
     high = low if comma is None else (int(maximum) if maximum else None)
 
-    def matches(value: object) -> bool:
+    def matches(value: str) -> bool:
         if not unbounded(value):
             return False
-        if not isinstance(value, str):
-            return True
         return low <= len(value) and (high is None or len(value) <= high)
 
     return matches
@@ -75,15 +73,9 @@ def matches_pattern(pattern: str) -> Callable[[str], bool]:
     return pattern_matcher(pattern) or _matches_anything
 
 
-def _is_valid_uuid(value: object) -> bool:
-    if not isinstance(value, str):
-        return True
-    return _is_uuid_string(value)
-
-
 # Generated bodies repeat the same identifiers in every case, each checked again.
 @lru_cache(maxsize=1024)
-def _is_uuid_string(value: str) -> bool:
+def _is_valid_uuid(value: str) -> bool:
     try:
         uuid.UUID(value)
         return True

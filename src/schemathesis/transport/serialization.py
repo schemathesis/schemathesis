@@ -290,8 +290,6 @@ def serialize_xml_with_schema(
 
     Schemas may contain additional information for fine-tuned XML serialization.
     """
-    if isinstance(value, bytes):
-        return {"data": value}
     # A body written as a boolean has no XML metadata.
     definition: dict[str, Any] = schema if isinstance(schema, dict) else {}
     resolver = make_root_resolver(definition)

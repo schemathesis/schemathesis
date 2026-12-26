@@ -691,10 +691,9 @@ def _serialize_anchor(anchor_type: int) -> str:
             return "$"
         case sre.AT_BOUNDARY:
             return "\\b"
-        case sre.AT_NON_BOUNDARY:
-            return "\\B"
         case _:
-            return "\\b"
+            assert anchor_type == sre.AT_NON_BOUNDARY
+            return "\\B"
 
 
 def _serialize_in(items: list[_Node]) -> str:
@@ -716,10 +715,9 @@ def _serialize_in_item(node: _Node) -> str:
             return _serialize_literal_in_class(value)
         case sre.RANGE, (int() as lo, int() as hi):
             return f"{_serialize_literal_in_class(lo)}-{_serialize_literal_in_class(hi)}"
-        case sre.CATEGORY, int():
-            return _serialize_category(value)
         case _:
-            return ""
+            assert op == sre.CATEGORY
+            return _serialize_category(value)
 
 
 _CLASS_META = set(r"\]^[-")
@@ -741,10 +739,9 @@ def _serialize_category(cat: int) -> str:
             return "\\S"
         case sre.CATEGORY_WORD:
             return "\\w"
-        case sre.CATEGORY_NOT_WORD:
-            return "\\W"
         case _:
-            return ""
+            assert cat == sre.CATEGORY_NOT_WORD
+            return "\\W"
 
 
 def _serialize_repeat(op: int, value: _RepeatValue) -> str:

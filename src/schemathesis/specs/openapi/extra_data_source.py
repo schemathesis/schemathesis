@@ -627,9 +627,7 @@ class OpenApiExtraDataSource(ExtraDataSource):
 
         `context_constraints` keep draws on one parent chain; missing keys match anything, no match lifts the filter.
         """
-        requirement = self.requirements.get((operation.label, location, name))
-        if requirement is None:
-            return None
+        requirement = self.requirements[(operation.label, location, name)]
         all_candidates: list[tuple[ResourceInstance, Any]] = []
         constrained: list[tuple[ResourceInstance, Any]] = []
         for instance in self.repository.iter_instances(requirement.resource_name):
