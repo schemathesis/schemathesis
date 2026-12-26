@@ -9,9 +9,11 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from schemathesis.config._output import MAX_RECORDED_PAYLOAD_SIZE
+from schemathesis.core.errors import get_request_error_extras, get_request_error_message
 from schemathesis.core.failures import Failure, labeled_command
 from schemathesis.core.transport import SAFE_METHODS, CallOutcome, Headers, Response
 from schemathesis.engine import Status
+from schemathesis.engine.errors import is_dropped_connection
 from schemathesis.generation.case import Case
 
 if TYPE_CHECKING:
@@ -62,6 +64,8 @@ class RecordedScenario(Protocol):
     def find_response(self, *, case_id: str) -> Response | None: ...  # pragma: no cover
 
     def failing_case_ids(self) -> list[str]: ...  # pragma: no cover
+
+    def dropped_case_ids(self) -> list[str]: ...  # pragma: no cover
 
     def iter_chain_cases(
         self, *, case_id: str, related_case_ids: tuple[str, ...] = ...
@@ -173,6 +177,13 @@ class ScenarioRecorder:
             self.record_request(case_id=case_id, request=error.request.prepare())
         elif isinstance(error.request, requests.PreparedRequest):
             self.record_request(case_id=case_id, request=error.request)
+        else:
+            return
+        if is_dropped_connection(error):
+            details = " ".join(get_request_error_extras(error))
+            self.interactions[case_id].dropped_connection = DroppedConnection(
+                error_type=type(error).__name__, message=details or get_request_error_message(error)
+            )
 
     def failing_case_ids(self) -> list[str]:
         """IDs of the cases that failed at least one check."""
@@ -180,6 +191,14 @@ class ScenarioRecorder:
             case_id
             for case_id, checks in self.checks.items()
             if any(check.status == Status.FAILURE for check in checks)
+        ]
+
+    def dropped_case_ids(self) -> list[str]:
+        """IDs of the cases whose connection the server dropped before a complete response."""
+        return [
+            case_id
+            for case_id, interaction in self.interactions.items()
+            if interaction.dropped_connection is not None and case_id in self.cases
         ]
 
     def has_responses(self) -> bool:
@@ -527,6 +546,8 @@ class Interaction:
     call_outcome: CallOutcome | None
     # The status the response stands for, which differs from the received one when the body reports a failure.
     status_code: int | None
+    # Why there is no response, when the server dropped the connection.
+    dropped_connection: DroppedConnection | None
     timestamp: float
 
     def __init__(
@@ -540,7 +561,16 @@ class Interaction:
         self.response = response
         self.call_outcome = call_outcome
         self.status_code = status_code if status_code is not None or response is None else response.status_code
+        self.dropped_connection = None
         self.timestamp = time.time()
+
+
+@dataclass(slots=True)
+class DroppedConnection:
+    """The error of a request whose connection the server dropped."""
+
+    error_type: str
+    message: str
 
 
 @dataclass(slots=True)

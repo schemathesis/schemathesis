@@ -255,6 +255,7 @@ class EngineErrorInfo:
         indent: str = "    ",
         base_url_is_set: bool = False,
         sanitization: SanitizationConfig | None = None,
+        replay: str | None = None,
     ) -> str:
         """Format error message with optional styling and traceback."""
         message = []
@@ -274,6 +275,8 @@ class EngineErrorInfo:
 
         if self._code_sample is not None:
             message.append(f"\nReproduce with:\n\n    {self._code_sample}")
+            if replay is not None:
+                message.append(f"\n    {replay}")
 
         suggestion = self.suggestion(bold=bold, base_url_is_set=base_url_is_set, sanitization=sanitization)
         if suggestion is not None:
@@ -542,6 +545,18 @@ def is_unrecoverable_network_error(exc: Exception) -> bool:
     return has_connection_reset(exc)
 
 
+def is_dropped_connection(exc: Exception) -> bool:
+    """Whether the server accepted the connection, but closed it before sending a complete response."""
+    import requests
+
+    return not isinstance(exc, requests.Timeout) and is_unrecoverable_network_error(exc)
+
+
+def replayable_case_id(error: TransportError, case: Case) -> str | None:
+    """ID of the case if `st replay` can send its dropped request again; errors from hooks may have no request."""
+    return case.id if error.request is not None and is_dropped_connection(error) else None
+
+
 class UnhealthyAPIError(Exception):
     """The API is unhealthy enough that the stateful phase cannot continue."""
 
@@ -625,16 +640,21 @@ class UnrecoverableNetworkError:
     error: TransportError
     code_sample: str
     reason: str | None
+    # The case that `st replay` can send again; `None` when no crash file is recorded for the error.
+    case_id: str | None
 
     def __init__(
         self,
         error: TransportError,
         code_sample: str,
+        *,
+        case: Case,
         reason: str | None = None,
     ) -> None:
         self.error = error
         self.code_sample = code_sample
         self.reason = reason
+        self.case_id = replayable_case_id(error, case)
 
 
 @dataclass(slots=True)
@@ -655,6 +675,11 @@ class TestingState:
         """Get the code sample for a matching exception, if any."""
         error = self._unrecoverable_network_errors.get(id(exc))
         return error.code_sample if error is not None else None
+
+    def get_case_id_for(self, exc: BaseException) -> str | None:
+        """ID of the recorded case whose connection was dropped with a matching exception, if any."""
+        error = self._unrecoverable_network_errors.get(id(exc))
+        return error.case_id if error is not None else None
 
     def take_unrecoverable_network_error(self) -> UnrecoverableNetworkError | None:
         """Return the stored unrecoverable network error and forget it, so it is reported once."""

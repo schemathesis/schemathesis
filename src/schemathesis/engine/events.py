@@ -338,8 +338,10 @@ class NonFatalError(EngineEvent):
     phase: PhaseName | None
     label: str
     related_to_operation: bool
+    # The recorded case that `st replay` can send again.
+    case_id: str | None
 
-    __slots__ = ("id", "timestamp", "info", "value", "phase", "label", "related_to_operation")
+    __slots__ = ("id", "timestamp", "info", "value", "phase", "label", "related_to_operation", "case_id")
 
     def __init__(
         self,
@@ -349,6 +351,7 @@ class NonFatalError(EngineEvent):
         label: str,
         related_to_operation: bool,
         code_sample: str | None = None,
+        case_id: str | None = None,
     ) -> None:
         self.id = uuid.uuid4()
         self.timestamp = time.time()
@@ -357,6 +360,7 @@ class NonFatalError(EngineEvent):
         self.phase = phase
         self.label = label
         self.related_to_operation = related_to_operation
+        self.case_id = case_id
 
     @property
     def error_type(self) -> type[Exception]:

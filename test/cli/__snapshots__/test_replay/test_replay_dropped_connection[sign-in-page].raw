@@ -1,0 +1,11 @@
+Exit code: 2
+---
+Stdout:
+
+Replaying 1 case from /tmp/.schemathesis/default/cache/crashes/<SCHEMA>/GET_unstable_network_error_bca69355.json
+
+  ! ERROR  GET /unstable
+
+    replay was not authenticated: the API responded with a redirect to the `login` page where the recorded request got a dropped connection; check the credentials passed via config, -H, --auth or an auth hook
+
+============================== 1 errored in 1.00s ==============================

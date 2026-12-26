@@ -38,6 +38,8 @@ Connection broken. The server declared chunked encoding but sent an invalid chun
 Reproduce with:
 
     curl -X GET --insecure http://127.0.0.1/crash
+
+    st replay <PLACEHOLDER>
 ____________________________________ Server ____________________________________
 Server Unavailable
 

@@ -51,6 +51,7 @@ class Scenario:
             label=self.operation.label,
             related_to_operation=True,
             code_sample=code_sample,
+            case_id=self.state.get_case_id_for(error),
         )
 
     def finished(

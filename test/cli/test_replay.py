@@ -6,6 +6,7 @@ import itertools
 import json
 import platform
 import re
+import socket
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
@@ -1051,6 +1052,171 @@ def test_timing_only_failure_not_recorded_or_hinted(cli, ctx, tmp_path):
 
     assert result.exit_code == 1
     assert "Response time" in result.output
+    assert "st replay" not in result.output
+    assert not _list_crash_files(crash_cache_dir(tmp_path))
+
+
+def _drop_connection():
+    request.environ["werkzeug.socket"].shutdown(socket.SHUT_RDWR)
+    return ""
+
+
+def _unstable_app(ctx, respond):
+    app = ctx.openapi.make_flask_app(
+        {"/unstable": {"get": {"responses": {"200": {"description": "OK"}}}}, "/zebra": {"get": {}}}
+    )
+    app.add_url_rule("/unstable", "unstable", lambda: respond())
+    app.add_url_rule("/zebra", "zebra", lambda: ("", 500))
+    return app
+
+
+def _outcomes(result):
+    return re.findall(r"^  [+x?!] ([A-Z]+) +(.+)$", result.stdout, re.MULTILINE)
+
+
+skip_on_windows = pytest.mark.skipif(
+    platform.system() == "Windows", reason="A closed socket does not raise a connection error on Windows"
+)
+
+
+@skip_on_windows
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("run", "--phases=coverage"),
+        ("run", "--phases=fuzzing", "--max-examples=5"),
+        ("run", "--phases=fuzzing", "--max-examples=5", "--continue-on-failure"),
+        ("run", "--phases=coverage,fuzzing", "--max-examples=5"),
+        ("fuzz", "--max-time=1"),
+        ("fuzz", "--max-time=1", "--workers=4"),
+    ],
+    ids=["coverage", "fuzzing", "continue-on-failure", "two-phases", "fuzz", "fuzz-with-workers"],
+)
+def test_dropped_connection_is_replayed_by_its_case_id(cli, app_runner, ctx, tmp_path, arguments):
+    app = _unstable_app(ctx, _drop_connection)
+    command, *options = arguments
+    run = cli.main(command, app_runner.openapi_url(app), "--include-path=/unstable", *options)
+
+    (case_id,) = re.findall(r"^    st replay (\w+)$", run.stdout, re.MULTILINE)
+    result = cli.main("replay", case_id)
+
+    assert (result.exit_code, _outcomes(result)) == (1, [("FAILED", "GET /unstable")]), result.output
+    assert len(_list_crash_files(crash_cache_dir(tmp_path))) == 1
+
+
+@pytest.mark.parametrize("command", ["run", "fuzz"])
+def test_response_cut_short_is_replayed_by_its_case_id(cli, app_runner, ctx, command):
+    def cut_short():
+        def body():
+            yield '{"id": '
+            raise RuntimeError("broken body")
+
+        return Response(body())
+
+    app = _unstable_app(ctx, cut_short)
+    options = ["--max-time=1"] if command == "fuzz" else ["--phases=fuzzing"]
+    run = cli.main(command, app_runner.openapi_url(app), "--include-path=/unstable", *options)
+
+    (case_id,) = re.findall(r"^    st replay (\w+)$", run.stdout, re.MULTILINE)
+    result = cli.main("replay", case_id)
+
+    assert _outcomes(result) == [("FAILED", "GET /unstable")], result.output
+
+
+@skip_on_windows
+@pytest.mark.parametrize(
+    ("responses", "expected"),
+    [
+        ([_drop_connection], "FAILED"),
+        ([lambda: "{}", _drop_connection], "FLAKY"),
+        ([lambda: "{}"], "FIXED"),
+        ([lambda: ("{}", 500)], "FIXED"),
+        ([lambda: ("Bad Gateway", 502)], "ERROR"),
+        ([lambda: ("Unauthorized", 401)], "ERROR"),
+        ([lambda: redirect("/login")], "ERROR"),
+    ],
+    ids=["dropped", "intermittent", "success", "server-error", "proxy-error", "unauthorized", "sign-in-page"],
+)
+def test_replay_dropped_connection(cli, app_runner, ctx, tmp_path, snapshot_cli, responses, expected):
+    pending = [_drop_connection]
+    app = _unstable_app(ctx, lambda: (pending.pop(0) if len(pending) > 1 else pending[0])())
+    cli.run(app_runner.openapi_url(app), "--phases=fuzzing", "--max-examples=1", "--include-path=/unstable")
+    (crash_file,) = _list_crash_files(crash_cache_dir(tmp_path))
+    pending[:] = responses
+
+    result = cli.main("replay", str(crash_file))
+
+    assert result == snapshot_cli
+    assert (_outcomes(result), crash_file.exists()) == ([(expected, "GET /unstable")], expected != "FIXED")
+
+
+@skip_on_windows
+def test_replay_request_that_stops_the_server_is_sent_last(cli, app_runner, ctx, tmp_path):
+    stopped = []
+
+    def stop():
+        stopped.append(True)
+        return _drop_connection()
+
+    app = _unstable_app(ctx, stop)
+    app.before_request(lambda: _drop_connection() if stopped and request.path != "/openapi.json" else None)
+    schema_url = app_runner.openapi_url(app)
+    for path in ("/zebra", "/unstable"):
+        cli.run(schema_url, "--phases=fuzzing", "--max-examples=1", f"--include-path={path}")
+    stopped.clear()
+
+    result = cli.main("replay")
+
+    assert _outcomes(result) == [("FAILED", "GET /zebra"), ("FAILED", "GET /unstable")], result.output
+
+
+@skip_on_windows
+def test_replay_dropped_connection_after_linked_request(cli, app_runner, ctx):
+    user = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/users": {"post": {"responses": {"201": ctx.openapi.response(user, description="Created")}}},
+            "/users/{userId}": {
+                "get": {"parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer"})]},
+            },
+        }
+    )
+    sent = []
+    app.before_request(lambda: sent.append((request.method, request.path)))
+    app.add_url_rule("/users", "create", lambda: (jsonify({"id": 7}), 201), methods=["POST"])
+    app.add_url_rule("/users/<user_id>", "get", lambda user_id: _drop_connection())
+    run = cli.run(app_runner.openapi_url(app), "--phases=stateful", "--max-examples=5", "--seed=4")
+    (case_id,) = re.findall(r"^    st replay (\w+)$", run.stdout, re.MULTILINE)
+    sent.clear()
+
+    result = cli.main("replay", case_id)
+
+    assert _outcomes(result) == [("FAILED", "GET /users/{userId}")], result.output
+    # A request dropped on a reused connection is sent again on a new one.
+    requests = [captured for captured in sent if captured[1] != "/openapi.json"]
+    assert requests == [("POST", "/users"), ("GET", "/users/7"), ("GET", "/users/7")]
+
+
+@skip_on_windows
+def test_dropped_connection_crash_file_is_removed_once_the_operation_passes(cli, app_runner, ctx, tmp_path):
+    respond = [_drop_connection]
+    url = app_runner.openapi_url(_unstable_app(ctx, lambda: respond[0]()))
+    arguments = (url, "--phases=fuzzing", "--max-examples=1", "--include-path=/unstable")
+    cli.run(*arguments)
+    assert _list_crash_files(crash_cache_dir(tmp_path))
+
+    respond[0] = lambda: "{}"
+    cli.run(*arguments)
+
+    assert not _list_crash_files(crash_cache_dir(tmp_path))
+
+
+def test_timeout_is_not_recorded_or_hinted(cli, ctx, tmp_path):
+    api = ctx.openapi.apps.slow()
+
+    result = cli.run(api.schema_url, "--request-timeout=0.001", "--phases=fuzzing", "--max-examples=1")
+
+    assert "Read timed out" in result.output
     assert "st replay" not in result.output
     assert not _list_crash_files(crash_cache_dir(tmp_path))
 
