@@ -5096,7 +5096,7 @@ ADDRESS = ("127.0.0.1", int(os.environ["PORT"]))
 RESTART_DELAY = float(os.environ.get("RESTART_DELAY", "2"))
 # Responds to the crashing request before going down, so the next request is refused instead of dropped.
 RESPONDS_FIRST = "RESPONDS_FIRST" in os.environ
-# Adds slow operations that run at the same time; the first one crashes the server while the others are running.
+# Adds operations whose requests run at the same time; the first one crashes the server while the others are running.
 REPORTS = int(os.environ.get("REPORTS", "0"))
 ID = {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}
 SIZE = {
@@ -5137,6 +5137,7 @@ SCHEMA = {
 }
 crashes = 0
 reports_sent = 0
+running_reports = threading.Barrier(REPORTS or 1)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -5152,11 +5153,16 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/reports":
             self.send_json(200, reports_sent)
         elif self.path.startswith("/reports/"):
-            time.sleep(0.05)
             reports_sent += 1
-            if self.path.startswith("/reports/0") and reports_sent > 10 and not crashes:
-                self.crash()
-            else:
+            is_crashing = False
+            if not crashes:
+                # Requests waiting to be accepted during a crash are reset too, so all of them have to be running.
+                running_reports.wait()
+                is_crashing = self.path.startswith("/reports/0") and reports_sent > 10
+                if is_crashing:
+                    self.crash()
+                running_reports.wait()
+            if not is_crashing:
                 self.send_json(200, {})
         else:
             # Broken only after a restart, so finding it proves that testing went on.
