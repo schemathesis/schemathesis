@@ -6,6 +6,6 @@ Replaying 1 case from /tmp/GET_data_response_headers_conformance_testtest.json
 
   ! ERROR  GET /data
 
-    ! response_headers_conformance  the schema documents nothing to compare the 502 response with
+    ! response_headers_conformance  the 502 response does not show whether the failure is fixed
 
 ============================== 1 errored in 1.00s ==============================

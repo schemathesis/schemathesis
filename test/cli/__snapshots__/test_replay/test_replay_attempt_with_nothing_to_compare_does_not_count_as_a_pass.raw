@@ -7,7 +7,7 @@ Replaying 1 case from /tmp/.schemathesis/default/cache/crashes
   ! ERROR  GET /data
 
     + not_a_server_error
-    ! response_schema_conformance  the schema documents nothing to compare the 404 response with
+    ! response_schema_conformance  the 404 response does not show whether the failure is fixed
 
 Removed 1 crash file (pass --keep to retain).
 
