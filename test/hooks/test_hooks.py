@@ -831,6 +831,62 @@ def test_before_call_changes_header_of_session_and_call(ctx):
     ] == [("hook", "hook", "call")] * 2
 
 
+@pytest.mark.parametrize("spec", ["openapi", "graphql"])
+@pytest.mark.parametrize("name", ["map_case", "map_headers"])
+def test_headers_passed_by_test_win_over_data_generation_hooks(ctx, name, spec):
+    if spec == "openapi":
+        api = ctx.openapi.apps.success()
+        schema = schemathesis.openapi.from_url(api.schema_url)
+        operation = schema["/api/success"]["GET"]
+    else:
+        api = ctx.graphql.apps.books()
+        schema = schemathesis.graphql.from_url(api.schema_url)
+        operation = schema["Query"]["getBooks"]
+    session = requests.Session()
+    session.headers["X-Session"] = "session"
+    schema.config.update(headers={"X-Configured": "configured"})
+    added = {"X-Session": "hook", "X-Call": "hook", "X-Configured": "hook"}
+
+    def map_case(context, case):
+        case.headers.update(added)
+        return case
+
+    def map_headers(context, headers):
+        headers = headers or {}
+        headers.update(added)
+        return headers
+
+    schema.hook(name)({"map_case": map_case, "map_headers": map_headers}[name])
+    # `st run` passes configured headers to every call.
+    passed = {"X-Call": "call", "X-Configured": "configured"}
+    for case in examples.generate_many(operation.as_strategy(), 3):
+        sent = case.call(session=session, headers=passed).request.headers
+        assert (sent["X-Session"], sent["X-Call"], sent["X-Configured"]) == ("session", "call", "hook")
+
+
+def test_header_hooks_change_configured_header_but_not_example(ctx, cli):
+    parameter = {**ctx.openapi.parameter("header", "X-Mode", {"type": "string"}), "example": "fast"}
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"parameters": [parameter], "responses": {"200": {"description": "OK"}}}}}
+    )
+    seen = set()
+
+    @app.route("/items")
+    def items():
+        seen.add((request.headers["X-Mode"], request.headers["X-Run"]))
+        return ""
+
+    module = ctx.write_pymodule(
+        """
+@schemathesis.hook
+def map_headers(context, headers):
+    return {"X-Mode": "hook", "X-Run": "hook"}
+"""
+    )
+    cli.run_openapi_app(app, "--phases=examples", "-H", "X-Run: configured", hooks=module)
+    assert seen == {("fast", "hook")}
+
+
 @pytest.mark.parametrize(
     ("location", "option", "sent"),
     [

@@ -53,7 +53,8 @@ def draw_case(
     """A case with `body` and the parameters the schema does not describe, after hooks and auth."""
     containers: dict[ContainerName, dict[str, Any] | None] = {}
     for name, value in parameters.items():
-        strategy = _NONE_STRATEGY if value is None or isinstance(value, NotSet) else st.just(value)
+        # Hooks may change the value in place, and later cases start from the same one.
+        strategy = _NONE_STRATEGY if value is None or isinstance(value, NotSet) else st.just(dict(value))
         containers[name] = draw(
             apply_to_all_dispatchers(operation, context, hooks, strategy, name, generation_mode=mode)
         )
@@ -73,6 +74,8 @@ def draw_case(
             dictionary_draws=dictionary_draws,
         ),
     )
+    headers = parameters.get("headers")
+    case._record_hook_headers(headers if isinstance(headers, dict) else {})
     auths.set_on_case(case, auths.AuthContext(operation=operation, app=operation.app), auth_storage)
     return case
 
