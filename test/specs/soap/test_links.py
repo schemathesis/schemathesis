@@ -65,6 +65,15 @@ def test_values_reach_operations_that_take_them(ctx):
     assert [(type(failure), failure.operation) for failure in exc.value.exceptions] == [(ServerError, RECEIPT)]
 
 
+def test_attributes_reach_operations_that_take_them(ctx):
+    schema = schemathesis.soap.from_url(ctx.soap.serve(tickets.folders()).wsdl_url)
+    with pytest.raises(FailureGroup) as exc:
+        schema.as_state_machine().run()
+    assert [(type(failure), failure.operation) for failure in exc.value.exceptions] == [
+        (ServerError, "Tickets.RenameFolder")
+    ]
+
+
 SUBJECT = element("subject", "xs:string")
 CODE = element("ticket", "tns:Code")
 TOTAL = element("total", "xs:int")
@@ -128,6 +137,74 @@ SIZE = '<xs:element name="size"><xs:simpleType><xs:restriction base="xs:int"/></
 )
 def test_infer_links(operations, expected):
     assert links_of(load(**operations)) == expected
+
+
+def attribute(name, type_, **attributes):
+    return element(name, type_, **attributes).replace("xs:element", "xs:attribute")
+
+
+def object_type(name, *attributes, content=element("title", "xs:string")):
+    return f'<xs:complexType name="{name}"><xs:sequence>{content}</xs:sequence>{"".join(attributes)}</xs:complexType>'
+
+
+def text_type(name, *attributes, base="xs:string"):
+    return (
+        f'<xs:complexType name="{name}"><xs:simpleContent><xs:extension base="{base}">{"".join(attributes)}'
+        "</xs:extension></xs:simpleContent></xs:complexType>"
+    )
+
+
+ID = attribute("id", "xs:string", use="required")
+FOLDER = object_type("Folder", ID)
+FOLDER_ELEMENT, TARGET = element("folder", "tns:Folder"), element("target", "tns:Folder")
+PERSON = text_type("Person", attribute("realm", "xs:string", use="required"))
+OWNER = element("owner", "tns:Person")
+
+
+@pytest.mark.parametrize(
+    ("types", "returned", "taken", "expected"),
+    [
+        (FOLDER, FOLDER_ELEMENT, TARGET, {"target/@id": "folder/@id"}),
+        (FOLDER + object_type("Mailbox", ID), FOLDER_ELEMENT, element("target", "tns:Mailbox"), None),
+        (FOLDER, FOLDER_ELEMENT, element("id", "xs:string"), None),
+        (object_type("Folder", attribute("id", "xs:string")), FOLDER_ELEMENT, TARGET, None),
+        (object_type("Folder", attribute("id", "xs:string", use="required", fixed="1")), FOLDER_ELEMENT, TARGET, None),
+        (object_type("Folder", attribute("id", "tns:Priority", use="required")), FOLDER_ELEMENT, TARGET, None),
+        (FOLDER, FOLDER_ELEMENT, element("target", "tns:Folder", minOccurs="0"), None),
+        (FOLDER, FOLDER_ELEMENT, element("target", "tns:Folder", nillable="true"), None),
+        (FOLDER, FOLDER_ELEMENT, element("target", "tns:Folder", maxOccurs="2"), None),
+        (PERSON, OWNER, OWNER, {"owner": "owner"}),
+        (PERSON, OWNER, element("owner", "tns:Person", minOccurs="0"), {"owner": "owner"}),
+        (object_type("Person", ID, content=""), OWNER, OWNER, {"owner": "owner"}),
+        (PERSON, OWNER, element("recipient", "tns:Person"), None),
+        (PERSON + text_type("Group", ID), OWNER, element("owner", "tns:Group"), None),
+        (PERSON, OWNER, element("owner", "tns:Person", maxOccurs="2"), None),
+        (PERSON.replace("<xs:complexType", '<xs:complexType abstract="true"'), OWNER, OWNER, None),
+        (object_type("Person", content=""), OWNER, OWNER, None),
+    ],
+    ids=[
+        "attribute",
+        "attribute-of-another-type",
+        "attribute-to-element",
+        "optional-attribute",
+        "fixed-attribute",
+        "attribute-that-generation-covers",
+        "element-can-be-left-out",
+        "element-can-be-nil",
+        "element-in-a-list",
+        "text-with-attributes",
+        "optional-text-with-attributes",
+        "only-attributes",
+        "text-with-attributes-in-another-element",
+        "text-with-other-attributes",
+        "list-of-texts-with-attributes",
+        "abstract-type",
+        "nothing-inside",
+    ],
+)
+def test_infer_links_from_attributes(types, returned, taken, expected):
+    schema = load(types=tickets.TYPES + types, OpenTicket=(SUBJECT, returned), CloseTicket=(taken, ""))
+    assert links_of(schema) == ([BodyLink(OPEN, CLOSE, expected)] if expected else [])
 
 
 def test_infer_links_from_message_parts():
@@ -208,6 +285,55 @@ FAULT = "<soap:Fault><faultcode>soap:Client</faultcode><faultstring>No</faultstr
 )
 def test_value_from_a_response(resolve, path, content, expected):
     assert resolve(load(), path, content) == expected
+
+
+@pytest.mark.parametrize(
+    ("type_", "content", "expected"),
+    [
+        (PERSON, '<owner realm="users">U-1</owner>', {"@realm": "users", "$value": "U-1"}),
+        (PERSON, '<owner/><owner realm="users">U-1</owner>', {"@realm": "users", "$value": "U-1"}),
+        (PERSON, '<owner realm="users" other="1">U-1</owner>', {"@realm": "users", "$value": "U-1"}),
+        (PERSON, "<owner>U-1</owner>", UNRESOLVABLE),
+        (PERSON, '<owner realm="users"/>', UNRESOLVABLE),
+        (text_type("Person", attribute("age", "xs:int")), "<owner>U-1</owner>", {"$value": "U-1"}),
+        (text_type("Person", attribute("age", "xs:int")), '<owner age="old">U-1</owner>', UNRESOLVABLE),
+        (object_type("Person", attribute("age", "xs:int"), content=""), '<owner age="7"/>', {"@age": 7}),
+        (object_type("Person", attribute("age", "xs:int"), content=""), "<owner/>", UNRESOLVABLE),
+    ],
+    ids=[
+        "text-and-attribute",
+        "incomplete-one-before",
+        "undeclared-attribute",
+        "without-a-required-attribute",
+        "without-text",
+        "without-an-optional-attribute",
+        "invalid-attribute",
+        "only-attributes",
+        "nothing-inside",
+    ],
+)
+def test_text_with_attributes_from_a_response(resolve, type_, content, expected):
+    schema = load(types=tickets.TYPES + type_, OpenTicket=(SUBJECT, OWNER))
+    assert resolve(schema, "owner", returned(content)) == expected
+
+
+def test_attribute_with_a_namespace(resolve):
+    qualified = ID.replace("<xs:attribute", '<xs:attribute form="qualified"')
+    types = tickets.TYPES + object_type("Folder", qualified)
+    schema = load(types=types, OpenTicket=(SUBJECT, FOLDER_ELEMENT), CloseTicket=(TARGET, ""))
+    [link] = links_of(schema)
+    assert link.fields == {"target/@{urn:tickets}id": "folder/@{urn:tickets}id"}
+    value = resolve(schema, "folder/@{urn:tickets}id", returned('<folder xmlns:t="urn:tickets" t:id="F-1"/>'))
+    case = schema["Tickets"]["CloseTicket"].Case(body={"target": {"title": "New"}})
+    schema.write_link_value(case, ParameterLocation.BODY, "target/@{urn:tickets}id", None, value)
+    assert case.body == {"target": {"title": "New", "@{urn:tickets}id": "F-1"}}
+
+
+def test_attribute_of_an_element_that_a_hook_removed():
+    schema = load(types=tickets.TYPES + FOLDER, CloseTicket=(TARGET, ""))
+    case = schema["Tickets"]["CloseTicket"].Case(body={})
+    schema.write_link_value(case, ParameterLocation.BODY, "target/@id", None, "F-1")
+    assert case.body == {}
 
 
 def test_no_value_from_a_fault_or_an_empty_body(resolve):

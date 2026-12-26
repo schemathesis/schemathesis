@@ -94,6 +94,23 @@ def tickets_wsdl_with_session(address: str) -> str:
     )
 
 
+# Operations where one takes an attribute and a text with its attribute from what the other returns.
+FOLDER_TYPES = """<xs:complexType name="Folder"><xs:sequence><xs:element name="title" type="xs:string"/></xs:sequence>
+    <xs:attribute name="id" type="xs:string" use="required"/></xs:complexType>
+  <xs:complexType name="Person"><xs:simpleContent><xs:extension base="xs:string">
+    <xs:attribute name="realm" type="xs:string" use="required"/></xs:extension></xs:simpleContent></xs:complexType>"""
+FOLDER_OPERATIONS = {
+    "CreateFolder": (
+        '<xs:element name="title" type="xs:string"/>',
+        '<xs:element name="folder" type="tns:Folder"/><xs:element name="owner" type="tns:Person"/>',
+    ),
+    "RenameFolder": (
+        '<xs:element name="target" type="tns:Folder"/><xs:element name="owner" type="tns:Person"/>',
+        '<xs:element name="done" type="xs:boolean"/>',
+    ),
+}
+
+
 def tickets(session_token: str | None = None) -> SoapApp:
     """Service that fails to find the receipt of a closed ticket; closing one takes both values that opening returns.
 
@@ -130,17 +147,46 @@ def tickets(session_token: str | None = None) -> SoapApp:
             content = f"<receipt>R-{code}</receipt>"
         elif operation == "GetReceipt" and value_of(payload, "receipt") in receipts:
             fault = "Server"
-        if content is None:
-            body = (
-                f"<soap:Fault><faultcode>soap:{fault}</faultcode><faultstring>No {operation}</faultstring></soap:Fault>"
+        return _answer(operation, content, fault)
+
+    return SoapApp(server=app)
+
+
+def _answer(operation: str, content: str | None, fault: str) -> Response:
+    """Response of an operation with `content`, or a fault if there is none."""
+    if content is None:
+        body = f"<soap:Fault><faultcode>soap:{fault}</faultcode><faultstring>No {operation}</faultstring></soap:Fault>"
+    else:
+        body = f'<{operation}Response xmlns="urn:tickets">{content}</{operation}Response>'
+    return Response(
+        f'<soap:Envelope xmlns:soap="{ENVELOPES["1.1"]}"><soap:Body>{body}</soap:Body></soap:Envelope>',
+        content_type="text/xml",
+        status=200 if content is not None else 500,
+    )
+
+
+def folders() -> SoapApp:
+    """Service that fails to rename a folder it created if the request names the owner of the folder."""
+    app = Flask("folders")
+    owners: dict[str | None, tuple[str | None, str | None]] = {}
+
+    @app.route("/soap", methods=["GET", "POST"])
+    def soap() -> Response:
+        if request.method == "GET":
+            return Response(tickets_wsdl(request.base_url, FOLDER_OPERATIONS, FOLDER_TYPES), content_type="text/xml")
+        payload = ElementTree.fromstring(request.get_data())[-1][0]
+        operation = payload.tag.rpartition("}")[2]
+        if operation == "CreateFolder":
+            folder, realm = uuid.uuid4().hex, uuid.uuid4().hex
+            owners[folder] = (realm, f"{realm}-user")
+            return _answer(
+                operation,
+                f'<folder id="{folder}"><title>New</title></folder><owner realm="{realm}">{realm}-user</owner>',
+                "Client",
             )
-        else:
-            body = f'<{operation}Response xmlns="urn:tickets">{content}</{operation}Response>'
-        return Response(
-            f'<soap:Envelope xmlns:soap="{ENVELOPES["1.1"]}"><soap:Body>{body}</soap:Body></soap:Envelope>',
-            content_type="text/xml",
-            status=200 if content is not None else 500,
-        )
+        target, owner = payload[0].get("id"), payload[1]
+        is_known = target in owners and owners[target] == (owner.get("realm"), owner.text)
+        return _answer(operation, None, "Server" if is_known else "Client")
 
     return SoapApp(server=app)
 

@@ -72,7 +72,7 @@ Generates random data based on the schema constraints.
 
 ### Stateful Phase
 
-Runs when Schemathesis knows how operations connect: OpenAPI links and inferred dependencies, GraphQL type-graph connections, gRPC method and field names that follow Google API conventions, or SOAP elements with the same name and type. Creates sequences where response data feeds into subsequent requests. See [Stateful Testing](stateful.md).
+Runs when Schemathesis knows how operations connect: OpenAPI links and inferred dependencies, GraphQL type-graph connections, gRPC method and field names that follow Google API conventions, or SOAP elements and attributes with the same name and type. Creates sequences where response data feeds into subsequent requests. See [Stateful Testing](stateful.md).
 
 ```yaml
 # Connection: POST /users -> GET /users/{id}
