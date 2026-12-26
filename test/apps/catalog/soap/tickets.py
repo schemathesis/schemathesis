@@ -184,8 +184,10 @@ def folders() -> SoapApp:
                 f'<folder id="{folder}"><title>New</title></folder><owner realm="{realm}">{realm}-user</owner>',
                 "Client",
             )
-        target, owner = payload[0].get("id"), payload[1]
-        is_known = target in owners and owners[target] == (owner.get("realm"), owner.text)
+        target, owner = payload.find("{urn:tickets}target"), payload.find("{urn:tickets}owner")
+        if target is None or owner is None:
+            return _answer(operation, None, "Client")
+        is_known = owners.get(target.get("id")) == (owner.get("realm"), owner.text)
         return _answer(operation, None, "Server" if is_known else "Client")
 
     return SoapApp(server=app)

@@ -2,21 +2,28 @@
 
 from __future__ import annotations
 
+import string
 from base64 import b64encode
+from dataclasses import replace
 from functools import cache
 from typing import TYPE_CHECKING
 
 import jsonschema_rs
 
+from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS
 from schemathesis.generation.jsonschema.builder import build
 from schemathesis.generation.jsonschema.context import Alphabet, FormatLengths
+from schemathesis.specs.openapi.negative import negative_strategy
+from schemathesis.specs.openapi.negative.mutations import compute_shortest_mutation_targets
 from schemathesis.specs.soap.content import merge_groups
 
 if TYPE_CHECKING:
     from hypothesis.strategies import SearchStrategy
 
-    from schemathesis.core.jsonschema.types import JsonSchema, JsonValue
+    from schemathesis.config import GenerationConfig
+    from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue
+    from schemathesis.generation.value import GeneratedValue
 
 PREFIX = "xsd-"
 TOKEN = f"{PREFIX}token"
@@ -55,6 +62,26 @@ def message_values(schema: JsonSchema, characters: Alphabet) -> SearchStrategy[J
         format_lengths=_lengths(),
         alphabet=characters,
     ).map(merge_groups)
+
+
+def invalid_message_values(
+    schema: JsonSchemaObject, locations: dict[str, str], label: str, characters: Alphabet, generation: GenerationConfig
+) -> SearchStrategy[GeneratedValue]:
+    """Values a bundled message schema does not allow. Written as XML, some of them are still valid."""
+    return negative_strategy(
+        schema,
+        label,
+        ParameterLocation.BODY,
+        # XML media types stand for the way Open API maps values to XML.
+        None,
+        generation,
+        custom_formats=_generators(characters.codec),
+        validator_cls=jsonschema_rs.Draft202012Validator,
+        name_to_uri=locations,
+        target_descriptors=compute_shortest_mutation_targets(schema),
+        alphabet=replace(characters, min_name_length=1, name_characters=string.ascii_letters),
+        format_lengths=_lengths(),
+    ).map(lambda generated: generated.map_value(merge_groups))
 
 
 @cache

@@ -5,10 +5,12 @@ import pytest
 import schemathesis
 import schemathesis.soap
 from schemathesis.checks import CHECKS, load_all_checks, not_a_server_error
-from schemathesis.core.failures import FailureGroup, ServerError
+from schemathesis.core.failures import AcceptedNegativeData, FailureGroup, ServerError
 from schemathesis.core.transport import CallOutcome
+from schemathesis.generation import GenerationMode
+from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.soap.checks import MalformedSoapEnvelope, SoapSchemaViolation
-from schemathesis.specs.openapi.checks import response_schema_conformance
+from schemathesis.specs.openapi.checks import negative_data_rejection, response_schema_conformance
 from test.apps.catalog.soap import orders
 from test.utils import run_given
 
@@ -68,6 +70,45 @@ def failures_of(operation, response, check):
     except FailureGroup as group:
         return list(group.exceptions)
     return []
+
+
+@pytest.mark.parametrize(
+    ("content", "status_code", "is_reported"),
+    [
+        (envelope(CANCELLED), 200, True),
+        (fault("soap:Client"), 500, False),
+        (fault("soap:Server", detail=NOT_FOUND), 500, False),
+        # Reported by `not_a_server_error`.
+        (fault("soap:Server"), 500, False),
+        # Nothing says that the service processed the request.
+        (b"", 202, False),
+        (b"<html/>", 200, False),
+    ],
+    ids=["success", "client-fault", "declared-fault", "server-fault", "empty", "no-envelope"],
+)
+def test_accepted_invalid_request(respond, content, status_code, is_reported):
+    operation = cancel_order()
+    operation.schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
+    (case, *_) = generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 1)
+    case.body = {"id": 1001, "reason": "fraud"}
+    response = respond(content, status_code)
+    if not is_reported:
+        assert case.validate_response(response, checks=[negative_data_rejection]) is None
+        return
+    with pytest.raises(FailureGroup) as exc:
+        case.validate_response(response, checks=[negative_data_rejection])
+    (failure,) = exc.value.exceptions
+    assert isinstance(failure, AcceptedNegativeData)
+    assert failure.message == (
+        "The service accepted a request that does not match the WSDL:\n\n"
+        "- /CancelOrder/id: value has to be less than or equal than 1000"
+    )
+    # The caller sent something else.
+    case.validate_response(response, checks=[negative_data_rejection], transport_kwargs={"data": b"<other/>"})
+
+
+def test_accepted_valid_request_is_not_a_negative_data_failure(operation, respond):
+    assert failures_of(operation, respond(envelope(CANCELLED)), negative_data_rejection) == []
 
 
 def test_service_that_follows_its_wsdl_passes_all_checks(ctx):

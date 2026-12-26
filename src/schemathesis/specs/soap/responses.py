@@ -86,6 +86,11 @@ def read_message(response: Response) -> SoapMessage | MalformedEnvelope:
     return _read_message(response.content, response_content_type(response) or "")
 
 
+def read_envelope(content: bytes) -> SoapMessage | MalformedEnvelope:
+    """The SOAP message of a request, or which rule of SOAP envelopes it breaks."""
+    return _read_message(content, "")
+
+
 # Several checks read the same response.
 @lru_cache(maxsize=8)
 def _read_message(content: bytes, content_type: str) -> SoapMessage | MalformedEnvelope:

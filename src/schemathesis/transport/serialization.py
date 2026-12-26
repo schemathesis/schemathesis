@@ -451,7 +451,7 @@ def pop_namespace_if_any(namespace_stack: list[str], options: dict[str, Any]) ->
 
 def _open_tag(buffer: StringIO, name: str, options: dict[str, Any]) -> str:
     """Write an element's opening tag up to its attributes and return the tag name as written."""
-    tag = _sanitize_xml_name(name)
+    tag = sanitize_xml_name(name)
     if options.get("prefix"):
         tag = f"{options['prefix']}:{tag}"
     buffer.write(f"<{tag}")
@@ -491,11 +491,11 @@ def _write_object(
             if child_options.get("prefix") and child_options.get("namespace"):
                 _validate_prefix(child_options, stack)
                 prefix = child_options["prefix"]
-                attr_name = f"{prefix}:{_sanitize_xml_name(child_tag)}"
+                attr_name = f"{prefix}:{sanitize_xml_name(child_tag)}"
                 # Store namespace declaration
                 namespaces[prefix] = child_options["namespace"]
             else:
-                attr_name = _sanitize_xml_name(child_tag)
+                attr_name = sanitize_xml_name(child_tag)
 
             # An attribute cannot hold a null, so it is left out
             if value is not None and attr_name not in attributes:  # Only keep first occurrence
@@ -571,7 +571,7 @@ def _write_array(
     # Items of an unwrapped array keep the inferred name, as the array has no element for its own `xml.name`
     if wrapped:
         tag = options.get("name", tag)
-    tag = _sanitize_xml_name(tag)
+    tag = sanitize_xml_name(tag)
     child_tag = tag
     if options.get("prefix"):
         tag = f"{options['prefix']}:{tag}"
@@ -709,7 +709,7 @@ def escape_xml_attribute(value: JsonValue) -> str:
     return escape_xml(value).replace("\t", "&#9;").replace("\n", "&#10;")
 
 
-def _sanitize_xml_name(name: str) -> str:
+def sanitize_xml_name(name: str) -> str:
     """Sanitize a string to be a valid XML element name."""
     if not name:
         return "element"

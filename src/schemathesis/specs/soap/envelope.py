@@ -14,7 +14,12 @@ from schemathesis.specs.soap.converter import ANY_TYPE, ATTRIBUTE_PREFIX, HEADER
 from schemathesis.specs.soap.derived_types import TYPE_KEY, concrete_types
 from schemathesis.specs.soap.simple_types import item_type
 from schemathesis.specs.soap.wsdl import local_name, namespace_of
-from schemathesis.transport.serialization import XML_SCHEMA_INSTANCE_NAMESPACE, escape_xml, escape_xml_attribute
+from schemathesis.transport.serialization import (
+    XML_SCHEMA_INSTANCE_NAMESPACE,
+    escape_xml,
+    escape_xml_attribute,
+    sanitize_xml_name,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -35,22 +40,29 @@ class InvalidValue(Exception):
     """A value that the message it is given for has no place for."""
 
 
-def write_envelope(operation: Operation, body: object, login: str = "") -> bytes:
-    """Envelope for a request of `operation` with `body` as the value of its message and `login` among its headers."""
+def write_envelope(operation: Operation, body: object, login: str = "", *, is_strict: bool = True) -> bytes:
+    """Envelope for a request of `operation` with `body` as the value of its message and `login` among its headers.
+
+    Values the message has no place for raise `InvalidValue`, or are written as they are if `is_strict` is off.
+    """
     message = operation.input
     assert message is not None
     headers, body = _split_headers(body, message)
     if operation.style == "rpc":
         types = {part.name: part.type for part in message.parts if part.type is not None}
-        values = _member_values(body, types, operation.name)
-        parts = "".join(_write(name, "", type_, values[name], "") for name, type_ in types.items() if name in values)
+        values = _member_values(body, types, operation.name, is_strict)
+        parts = "".join(
+            _write(name, "", type_, values[name], "", is_strict) for name, type_ in types.items() if name in values
+        ) + _undeclared(values, types)
         # Parts have no namespace, so the wrapper's one is bound to a prefix.
         prefix, declaration = "", ""
         if message.namespace:
             prefix, declaration = "rpc:", f' xmlns:rpc="{escape_xml_attribute(message.namespace)}"'
         payload = f"<{prefix}{operation.name}{declaration}>{parts}</{prefix}{operation.name}>"
     else:
-        payload = "".join(_element(part.element, body, "") for part in message.parts if part.element is not None)
+        payload = "".join(
+            _element(part.element, body, "", is_strict) for part in message.parts if part.element is not None
+        )
     namespace = ENVELOPE_NAMESPACES[operation.soap_version]
     return (
         f'<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="{namespace}">'
@@ -79,50 +91,80 @@ def _split_headers(body: object, message: Message) -> tuple[object, object]:
 
 def _headers(value: object, message: Message, login: str) -> str:
     members = {member.key: member for member in members_of(read_headers(message.headers))}
-    values = _member_values(value, members, HEADERS_KEY)
-    content = login + "".join(_member(member, values[key], "") for key, member in members.items() if key in values)
+    values = _member_values(value, members, HEADERS_KEY, is_strict=True)
+    content = login + "".join(
+        _member(member, values[key], "", is_strict=True) for key, member in members.items() if key in values
+    )
     return f"<soap:Header>{content}</soap:Header>" if content else ""
 
 
-def _member_values(value: object, known: Collection[str], name: str) -> Mapping[str, object]:
+def _member_values(value: object, known: Collection[str], name: str, is_strict: bool) -> Mapping[str, object]:
     if not isinstance(value, Mapping):
-        raise InvalidValue(f"`{name}` takes an object, not {value!r}")
+        if is_strict:
+            raise InvalidValue(f"`{name}` takes an object, not {value!r}")
+        return {TEXT_KEY: value}
     for key in value:
-        if key not in known:
+        if is_strict and key not in known:
             raise InvalidValue(f"`{key}` is not a member of `{name}`, which has {sorted(known)}")
     return value
 
 
-def _element(element: XsdElement, value: object, scope: str) -> str:
+def _undeclared(values: Mapping[str, object], known: Collection[str]) -> str:
+    """XML of the values that have no declaration."""
+    content = ""
+    for key, value in values.items():
+        if key not in known:
+            text = _text(None, value, is_strict=False)
+            name = sanitize_xml_name(key)
+            content += text if key == TEXT_KEY else f"<{name}>{text}</{name}>"
+    return content
+
+
+def _text(type_: XsdType | None, value: object, is_strict: bool) -> str:
+    """Content of an element that takes only text."""
+    if not is_strict:
+        if isinstance(value, Mapping):
+            return _undeclared(value, ())
+        if isinstance(value, list):
+            return " ".join(_text(type_, item, is_strict) for item in value)
+    return escape_xml(_value_text(type_, value))
+
+
+def _element(element: XsdElement, value: object, scope: str, is_strict: bool) -> str:
     """XML of `element` with `value`; `scope` is the default namespace where it is written."""
     is_local = element.ref is None and element.parent is not None
     namespace = "" if is_local and not element.qualified else namespace_of(element.name)
-    return _write(local_name(element.name), namespace, element.type, value, scope)
+    return _write(local_name(element.name), namespace, element.type, value, scope, is_strict)
 
 
-def _write(name: str, namespace: str, type_: XsdType, value: object, scope: str) -> str:
+def _write(name: str, namespace: str, type_: XsdType, value: object, scope: str, is_strict: bool) -> str:
     opening = f"<{name}" if namespace == scope else f'<{name} xmlns="{escape_xml_attribute(namespace)}"'
     if value is None:
         return f'{opening} xmlns:xsi="{XML_SCHEMA_INSTANCE_NAMESPACE}" xsi:nil="true"/>'
     if type_.name == ANY_TYPE:
         return f"{opening}/>"
     if not isinstance(type_, XsdComplexType):
-        return f"{opening}>{escape_xml(_value_text(type_, value))}</{name}>"
+        return f"{opening}>{_text(type_, value, is_strict)}</{name}>"
     if isinstance(value, Mapping) and TYPE_KEY in value:
-        return _write_derived(name, namespace, type_, value, opening)
-    attributes, content = _attributes_and_content(name, type_, value, namespace)
+        return _write_derived(name, namespace, type_, value, opening, is_strict)
+    attributes, content = _attributes_and_content(name, type_, value, namespace, is_strict)
     return f"{opening}{attributes}>{content}</{name}>"
 
 
 def _write_derived(
-    name: str, namespace: str, declared: XsdComplexType, value: Mapping[str, object], opening: str
+    name: str, namespace: str, declared: XsdComplexType, value: Mapping[str, object], opening: str, is_strict: bool
 ) -> str:
     """XML of an element whose value names a type derived from the declared one."""
     types = concrete_types(declared)
     key = value[TYPE_KEY]
     type_ = types.get(key) if isinstance(key, str) else None
+    members = {member: item for member, item in value.items() if member != TYPE_KEY}
     if type_ is None:
-        raise InvalidValue(not_found_message(str(key), "type", types))
+        if is_strict:
+            raise InvalidValue(not_found_message(str(key), "type", types))
+        attributes, content = _attributes_and_content(name, declared, members, namespace, is_strict)
+        type_name = f'xsi:type="{escape_xml_attribute(_value_text(None, key))}"'
+        return f'{opening} xmlns:xsi="{XML_SCHEMA_INSTANCE_NAMESPACE}" {type_name}{attributes}>{content}</{name}>'
     qualified = type_.name or ""
     tag, local, type_namespace = name, local_name(qualified), namespace_of(qualified)
     if type_namespace:
@@ -134,12 +176,13 @@ def _write_derived(
             tag = f"element:{name}"
             opening = f'<{tag} xmlns:element="{escape_xml_attribute(namespace)}" xmlns=""'
             namespace = ""
-    members = {member: item for member, item in value.items() if member != TYPE_KEY}
-    attributes, content = _attributes_and_content(name, type_, members, namespace)
+    attributes, content = _attributes_and_content(name, type_, members, namespace, is_strict)
     return f'{opening} xmlns:xsi="{XML_SCHEMA_INSTANCE_NAMESPACE}" {type_name}{attributes}>{content}</{tag}>'
 
 
-def _attributes_and_content(name: str, type_: XsdComplexType, value: object, scope: str) -> tuple[str, str]:
+def _attributes_and_content(
+    name: str, type_: XsdComplexType, value: object, scope: str, is_strict: bool
+) -> tuple[str, str]:
     """Attributes and content of an element with a complex type."""
     declared = {
         f"{ATTRIBUTE_PREFIX}{key}": attribute
@@ -150,9 +193,8 @@ def _attributes_and_content(name: str, type_: XsdComplexType, value: object, sco
     members = (
         {member.key: member for member in members_of(read_content(content))} if isinstance(content, XsdGroup) else {}
     )
-    values = _member_values(
-        value, {*declared, *members} if isinstance(content, XsdGroup) else {*declared, TEXT_KEY}, name
-    )
+    known = {*declared, *members} if isinstance(content, XsdGroup) else {*declared, TEXT_KEY}
+    values = _member_values(value, known, name, is_strict)
     attributes = []
     for key, attribute in declared.items():
         if key not in values:
@@ -168,22 +210,28 @@ def _attributes_and_content(name: str, type_: XsdComplexType, value: object, sco
             prefix = f"a{len(attributes)}"
             attributes.append(f' xmlns:{prefix}="{escape_xml_attribute(namespace)}" {prefix}:{local}="{text}"')
     if not isinstance(content, XsdGroup):
-        body = escape_xml(_value_text(content, values[TEXT_KEY])) if TEXT_KEY in values else ""
+        body = _text(content, values[TEXT_KEY], is_strict) if TEXT_KEY in values else ""
     else:
-        body = "".join(_member(member, values[key], scope) for key, member in members.items() if key in values)
-    return "".join(attributes), body
+        body = "".join(
+            _member(member, values[key], scope, is_strict) for key, member in members.items() if key in values
+        )
+    return "".join(attributes), body + _undeclared(values, known)
 
 
-def _member(member: Member, value: object, scope: str) -> str:
+def _member(member: Member, value: object, scope: str, is_strict: bool) -> str:
     if not member.is_list:
-        return _element(member.element, value, scope)
+        return _element(member.element, value, scope, is_strict)
     if not isinstance(value, list):
-        raise InvalidValue(f"`{member.key}` takes a list, not {value!r}")
-    return "".join(_element(member.element, item, scope) for item in value)
+        if is_strict:
+            raise InvalidValue(f"`{member.key}` takes a list, not {value!r}")
+        value = [value]
+    return "".join(_element(member.element, item, scope, is_strict) for item in value)
 
 
 def _value_text(type_: XsdType | None, value: object) -> str:
     """Text of a value as its simple type writes it."""
+    if value is None:
+        return ""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, list):

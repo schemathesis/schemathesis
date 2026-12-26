@@ -84,6 +84,24 @@ include-name = "Orders.GetOrder"
 checks.not_a_server_error.expected-statuses = ["2XX", "3XX", "4XX", 500]
 ```
 
+## Services that accept invalid requests
+
+Some requests break the types in the WSDL on purpose. A service should answer them with a `Client` or `Sender` fault, and [`ST201`](../reference/failures.md#st201) reports the ones it accepts:
+
+```
+- ST201 Schema-violating request accepted
+
+    The service accepted a request that does not match the WSDL:
+
+    - /CancelOrder/id: value has to be less than or equal than 1000
+```
+
+If the service does not check requests against its WSDL, send only valid ones:
+
+```bash
+uvx --from 'schemathesis[soap]' schemathesis run 'http://localhost:8080/orders?wsdl' --mode positive
+```
+
 ## Changing generated messages
 
 Set values the service knows, such as an existing customer, in `schemathesis.toml`:
@@ -139,7 +157,7 @@ For services in the same process, use [`from_wsgi` and `from_asgi`](../reference
 
 ## Current limitations
 
-- Only the fuzzing and [stateful](../explanations/stateful.md) [phases](../explanations/data-generation.md#testing-phases) run, with no [negative test cases](../explanations/data-generation.md#generation-modes).
+- Only the fuzzing and [stateful](../explanations/stateful.md) [phases](../explanations/data-generation.md#testing-phases) run.
 - Operations with attachments or `use="encoded"` messages are reported as errors and not tested.
 - Optional elements and attributes of unsupported types are left out of requests and reported as [`unsupported_field`](../reference/warnings.md#unsupported_field) warnings.
 - WS-Addressing headers are sent only if the WSDL declares them as SOAP headers, and WS-Security covers only the [login](#authentication), without signatures, encryption or timestamps. Add others with a [`requests` auth class](auth.md#third-party-authentication), which receives the whole envelope as `request.body`.

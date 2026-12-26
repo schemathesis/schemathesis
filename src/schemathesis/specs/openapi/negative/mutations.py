@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections import deque
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Literal, TypeAlias
@@ -102,35 +103,66 @@ def compute_mutation_targets(raw_schema: JsonSchemaObject | bool) -> tuple[Mutat
             if isinstance(target, dict) and id(target) not in new_stack:
                 walk(target, recipe + (WalkStep("$ref", target_name),), new_stack)
 
-        # Nodes with nothing to negate (`{}`, a bare external `$ref`) would waste the primary target slot
-        if any(key != BUNDLE_STORAGE_KEY and key != "$ref" for key in node):
+        if _is_mutation_target(node):
             descriptors.append(MutationTargetDescriptor(walk=recipe))
 
-        properties = node.get("properties")
-        if isinstance(properties, dict):
-            for name, sub in properties.items():
-                walk(sub, recipe + (WalkStep("properties", name),), new_stack)
-        items = node.get("items")
-        if isinstance(items, dict):
-            walk(items, recipe + (WalkStep("items", None),), new_stack)
-        elif isinstance(items, list):
-            for index, item in enumerate(items):
-                walk(item, recipe + (WalkStep("items", index),), new_stack)
-        additional = node.get("additionalProperties")
-        if isinstance(additional, dict):
-            walk(additional, recipe + (WalkStep("additionalProperties", None),), new_stack)
-        pattern_props = node.get("patternProperties")
-        if isinstance(pattern_props, dict):
-            for pattern, sub in pattern_props.items():
-                walk(sub, recipe + (WalkStep("patternProperties", pattern),), new_stack)
-        for keyword in ("oneOf", "anyOf", "allOf"):
-            branches = node.get(keyword)
-            if isinstance(branches, list):
-                for index, branch in enumerate(branches):
-                    walk(branch, recipe + (WalkStep(keyword, index),), new_stack)
+        for step, child in _child_steps(node):
+            walk(child, recipe + (step,), new_stack)
 
     walk(raw_schema, (), ())
     return tuple(descriptors)
+
+
+def compute_shortest_mutation_targets(raw_schema: JsonSchemaObject) -> tuple[MutationTargetDescriptor, ...]:
+    """Walk recipes that reach every part of `raw_schema` once, each by its shortest path.
+
+    The number of all paths grows exponentially when many definitions refer to each other.
+    """
+    bundle_map: JsonSchemaObject = raw_schema.get(BUNDLE_STORAGE_KEY, {})
+    descriptors: list[MutationTargetDescriptor] = []
+    reached: set[str] = set()
+    queue: deque[tuple[JsonSchemaObject, tuple[WalkStep, ...]]] = deque([(raw_schema, ())])
+    while queue:
+        node, recipe = queue.popleft()
+        name = bundled_name(node.get("$ref"))
+        if name is not None and name not in reached:
+            reached.add(name)
+            queue.append((bundle_map[name], recipe + (WalkStep("$ref", name),)))
+        if _is_mutation_target(node):
+            descriptors.append(MutationTargetDescriptor(walk=recipe))
+        queue.extend((child, recipe + (step,)) for step, child in _child_steps(node) if isinstance(child, dict))
+    return tuple(descriptors)
+
+
+def _is_mutation_target(node: JsonSchemaObject) -> bool:
+    # Nodes with nothing to negate (`{}`, a bare external `$ref`) would waste the primary target slot
+    return any(key != BUNDLE_STORAGE_KEY and key != "$ref" for key in node)
+
+
+def _child_steps(node: JsonSchemaObject) -> Iterator[tuple[WalkStep, object]]:
+    """Subschemas directly inside `node` with the steps to them, without the target of its `$ref`."""
+    properties = node.get("properties")
+    if isinstance(properties, dict):
+        for name, sub in properties.items():
+            yield WalkStep("properties", name), sub
+    items = node.get("items")
+    if isinstance(items, dict):
+        yield WalkStep("items", None), items
+    elif isinstance(items, list):
+        for index, item in enumerate(items):
+            yield WalkStep("items", index), item
+    additional = node.get("additionalProperties")
+    if isinstance(additional, dict):
+        yield WalkStep("additionalProperties", None), additional
+    pattern_props = node.get("patternProperties")
+    if isinstance(pattern_props, dict):
+        for pattern, sub in pattern_props.items():
+            yield WalkStep("patternProperties", pattern), sub
+    for keyword in ("oneOf", "anyOf", "allOf"):
+        branches = node.get(keyword)
+        if isinstance(branches, list):
+            for index, branch in enumerate(branches):
+                yield WalkStep(keyword, index), branch
 
 
 def _descend(node: JsonSchemaObject, keyword: PathKeyword, selector: PathSelector) -> JsonSchemaObject:

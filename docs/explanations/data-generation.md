@@ -1,10 +1,10 @@
 # Understanding Data Generation
 
-Point Schemathesis at one API operation and it may send hundreds of requests, including deliberately invalid ones for OpenAPI and GraphQL. Several phases contribute test cases, and a failure triggers extra requests to shrink it to a minimal reproduction. gRPC and SOAP generation is positive-only today.
+Point Schemathesis at one API operation and it may send hundreds of requests, including deliberately invalid ones for OpenAPI, GraphQL and SOAP. Several phases contribute test cases, and a failure triggers extra requests to shrink it to a minimal reproduction. gRPC generation is positive-only today.
 
 ## The Generation Hierarchy
 
-Schemathesis is structured as four phases (Examples, Coverage, Fuzzing, Stateful), plus feedback loops that learn from server responses and influence subsequent test cases. Every phase uses Hypothesis with schema-based generators: a built-in JSON Schema strategy engine for OpenAPI, converted Protobuf descriptors and XML Schema types, and `hypothesis-graphql` for GraphQL. What differs between phases is how each one chooses inputs and which validity mode it targets. Not every specification supports every phase or mode; gRPC and SOAP skip Examples and negative generation, and SOAP also skips Coverage.
+Schemathesis is structured as four phases (Examples, Coverage, Fuzzing, Stateful), plus feedback loops that learn from server responses and influence subsequent test cases. Every phase uses Hypothesis with schema-based generators: a built-in JSON Schema strategy engine for OpenAPI, converted Protobuf descriptors and XML Schema types, and `hypothesis-graphql` for GraphQL. What differs between phases is how each one chooses inputs and which validity mode it targets. Not every specification supports every phase or mode; gRPC and SOAP skip Examples, gRPC also skips negative generation, and SOAP also skips Coverage.
 
 What each layer contributes:
 
@@ -82,7 +82,7 @@ Runs when Schemathesis knows how operations connect: OpenAPI links and inferred 
 
 ## Generation Modes
 
-For OpenAPI and GraphQL, the Coverage, Fuzzing, and Stateful phases generate both valid and invalid data by default, which is why some requests are deliberately wrong. The Examples phase is positive-only. gRPC supports positive generation in the Coverage, Fuzzing, and Stateful phases; selecting negative-only mode skips its operations.
+For OpenAPI and GraphQL, the Coverage, Fuzzing, and Stateful phases generate both valid and invalid data by default, which is why some requests are deliberately wrong. The Examples phase is positive-only. gRPC supports positive generation in the Coverage, Fuzzing, and Stateful phases; selecting negative-only mode skips its operations. SOAP sends invalid data only in the Fuzzing phase.
 
 | Mode | Generates |
 |------|-----------|

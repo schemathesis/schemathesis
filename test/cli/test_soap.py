@@ -1,5 +1,6 @@
 import itertools
 import json
+import re
 import subprocess
 import sys
 from xml.etree import ElementTree
@@ -36,6 +37,30 @@ def test_soap_run_finds_failure_in_linked_operations(ctx, cli, snapshot_cli):
 def test_soap_stateful_leaves_out_negative_only_operations(ctx, cli, snapshot_cli, config):
     server = ctx.soap.serve(tickets.tickets())
     assert cli.run(server.wsdl_url, "--phases=stateful", "--seed=1", config=config) == snapshot_cli
+
+
+CANCELLED = '<CancelOrderResponse xmlns="urn:orders"><cancelled>true</cancelled></CancelOrderResponse>'
+
+
+def soap_fault(code):
+    return f"<soap:Fault><faultcode>soap:{code}</faultcode><faultstring>Failed</faultstring></soap:Fault>", 500
+
+
+@pytest.mark.parametrize(
+    ("response", "options", "expected"),
+    [
+        ((CANCELLED, 200), [], {"Schema-violating request accepted"}),
+        ((CANCELLED, 200), ["--mode=positive"], set()),
+        ((CANCELLED, 200), ["--mode=negative"], {"Schema-violating request accepted"}),
+        (soap_fault("Client"), ["--mode=negative"], set()),
+        (soap_fault("Server"), ["--mode=negative"], {"Server error"}),
+    ],
+    ids=["default", "positive", "negative", "client-fault", "server-fault"],
+)
+def test_soap_invalid_requests(ctx, cli, response, options, expected):
+    server = ctx.soap.serve(orders.orders_with_response(lambda: response))
+    result = cli.run(server.wsdl_url, *RUN, "--include-name=Orders.CancelOrder", *options)
+    assert set(re.findall(r"^- ST\d+ (.+)$", result.stdout, re.MULTILINE)) == expected, result.stdout
 
 
 def test_soap_operation_that_fails_and_accepts_nothing_warns_about_missing_test_data(ctx, cli, snapshot_cli):
@@ -80,7 +105,7 @@ def test_soap_run_from_file(ctx, cli, snapshot_cli, tmp_path, filename, encoding
         'encoding="utf-8"?>', f'encoding="{encoding.removesuffix("-sig")}"?><!-- \xe9 -->'
     )
     path.write_bytes(document.encode(encoding))
-    assert cli.run(str(path), f"--url={server.base_url}/soap", *RUN) == snapshot_cli
+    assert cli.run(str(path), f"--url={server.base_url}/soap", "--mode=positive", *RUN) == snapshot_cli
 
 
 def test_soap_file_without_url(cli, snapshot_cli, tmp_path):
@@ -140,7 +165,7 @@ def test_soap_unsupported_messages_are_reported(ctx, cli, snapshot_cli, tmp_path
         "ImportTickets": ('<xs:any namespace="##other"/>', response_elements),
     }
     path.write_text(tickets.tickets_wsdl(operations=operations))
-    assert cli.run(str(path), f"--url={server.base_url}/soap", *RUN) == snapshot_cli
+    assert cli.run(str(path), f"--url={server.base_url}/soap", "--mode=positive", *RUN) == snapshot_cli
 
 
 @pytest.mark.parametrize("location", ["url", "file"])
@@ -154,7 +179,10 @@ app = orders.calculator().server
     )
     path = tmp_path / "calculator.wsdl"
     path.write_text(orders.calculator_wsdl("http://localhost/soap"))
-    assert cli.run("/soap?wsdl" if location == "url" else str(path), f"--app={module}:app", *RUN) == snapshot_cli
+    assert (
+        cli.run("/soap?wsdl" if location == "url" else str(path), f"--app={module}:app", "--mode=positive", *RUN)
+        == snapshot_cli
+    )
 
 
 def test_soap_run_finds_failure_in_a_derived_type(ctx, cli, snapshot_cli):
@@ -187,7 +215,7 @@ def test_soap_run_finds_failure_in_a_derived_type(ctx, cli, snapshot_cli):
         return Response(envelope, status=500 if "Fault" in body else 200, content_type="text/xml")
 
     server = ctx.soap.serve(SoapApp(server=app))
-    assert cli.run(server.wsdl_url, *RUN) == snapshot_cli
+    assert cli.run(server.wsdl_url, "--mode=positive", *RUN) == snapshot_cli
 
 
 def test_soap_invalid_wsdl(cli, snapshot_cli, tmp_path):
@@ -236,7 +264,7 @@ def test_soap_operations_are_separate_findings_in_gitlab_report(ctx, cli, tmp_pa
 
 def test_soap_refused_requests_are_reported(ctx, cli, snapshot_cli):
     server = ctx.soap.serve(tickets.tickets())
-    assert cli.run(server.wsdl_url, *RUN) == snapshot_cli
+    assert cli.run(server.wsdl_url, "--mode=positive", *RUN) == snapshot_cli
 
 
 def test_soap_refused_requests_are_not_a_schema_mismatch(ctx, cli):
@@ -269,6 +297,7 @@ def map_body(context, body):
     assert (
         cli.run(
             server.wsdl_url,
+            "--mode=positive",
             "--exclude-name=Tickets.GetReceipt",
             "--warnings=low_valid_rate",
             "--max-examples=20",
@@ -292,7 +321,12 @@ def service_with_sessions(ctx, monkeypatch):
 @pytest.mark.parametrize("config", [{}, SESSION_PARAMETERS], ids=["default", "configured"])
 def test_soap_service_that_needs_a_header_value(cli, snapshot_cli, service_with_sessions, config):
     result = cli.run(
-        service_with_sessions.wsdl_url, "--phases=fuzzing,stateful", "--max-examples=10", "--seed=1", config=config
+        service_with_sessions.wsdl_url,
+        "--mode=positive",
+        "--phases=fuzzing,stateful",
+        "--max-examples=10",
+        "--seed=1",
+        config=config,
     )
     assert result == snapshot_cli
 

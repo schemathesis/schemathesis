@@ -73,6 +73,27 @@ def validate_message(label: str, operation: Operation, message: SoapMessage) -> 
         _validate(label, element, message.payloads[0], message.namespaces)
 
 
+def describe_violations(operation: Operation, message: SoapMessage) -> str | None:
+    """How a request breaks the input message of the operation, or `None` if it does not."""
+    assert operation.input is not None
+    violations = []
+    parts = operation.input.parts
+    if operation.style == "rpc":
+        accessors = {element.tag: element for payload in message.payloads for element in payload}
+        types = {part.name: part.type for part in parts if part.type is not None}
+        for name, type_ in types.items():
+            if name in accessors:
+                violations.extend(_read_violations(type_, accessors.pop(name), message.namespaces))
+            else:
+                violations.append((f"/{name}", f"- /{name}: The part is missing"))
+        violations.extend((f"/{name}", f"- /{name}: The message has no such part") for name in accessors)
+    else:
+        elements = [part.element for part in parts if part.element is not None]
+        for element, payload in zip(elements, message.payloads, strict=False):
+            violations.extend(_read_violations(element, payload, message.namespaces))
+    return "\n".join(text for _, text in violations[:MAX_VIOLATIONS]) or None
+
+
 def has_declared_detail(operation: Operation, fault: Fault) -> bool:
     """Whether the operation declares an element in the detail of the fault."""
     declared = _declared_details(operation)
@@ -95,17 +116,25 @@ def _names(tags: list[str]) -> str:
 
 
 def _validate(label: str, declaration: XsdElement | XsdType, element: Element, namespaces: dict[str, str]) -> None:
-    root = f"/{local_name(element.tag)}"
-    violations = []
-    for path, reason in islice(_violations(declaration, element, namespaces), MAX_VIOLATIONS):
-        path = _PREFIXES.sub("", path or root)
-        violations.append((path, truncate_text(f"- {path}: {reason}", MAX_VIOLATION_LENGTH)))
+    violations = _read_violations(declaration, element, namespaces)
     if violations:
         raise SoapSchemaViolation(
             operation=label,
             location=_POSITIONS.sub("", violations[0][0]),
             message="The response does not match its type in the WSDL:\n\n" + "\n".join(text for _, text in violations),
         )
+
+
+def _read_violations(
+    declaration: XsdElement | XsdType, element: Element, namespaces: dict[str, str]
+) -> list[tuple[str, str]]:
+    """Path and description of the first violations."""
+    root = f"/{local_name(element.tag)}"
+    violations = []
+    for path, reason in islice(_violations(declaration, element, namespaces), MAX_VIOLATIONS):
+        path = _PREFIXES.sub("", path or root)
+        violations.append((path, truncate_text(f"- {path}: {reason}", MAX_VIOLATION_LENGTH)))
+    return violations
 
 
 def _violations(

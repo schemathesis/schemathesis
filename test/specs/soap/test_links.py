@@ -401,6 +401,15 @@ def test_links_need_valid_requests():
         schema.as_state_machine()
 
 
+def test_invalid_request_with_linked_values():
+    strategy = load()["Tickets"]["CloseTicket"].as_strategy(
+        generation_mode=GenerationMode.NEGATIVE, body=LinkedValues({"ticket": FIRST, "queue": 7})
+    )
+    for case in generate_many(strategy, 10):
+        assert (case.body["ticket"], case.body["queue"]) == (FIRST, 7)
+        assert case.meta.generation.mode.is_negative
+
+
 def test_no_links():
     schema = schemathesis.soap.from_file(orders.calculator_wsdl("http://127.0.0.1:1/soap"))
     assert schema.apply_stateful_inference(None).total == 0
@@ -425,6 +434,7 @@ def failing_operations(stream):
 @pytest.mark.parametrize("mode", ["run", "fuzz"])
 def test_linked_operations_in_the_engine(ctx, mode):
     schema = schemathesis.soap.from_url(ctx.soap.serve(tickets.tickets()).wsdl_url)
+    schema.config.generation.update(modes=[GenerationMode.POSITIVE])
     assert schema.apply_stateful_inference(None).total == 2
     engine = from_schema(schema)
     # `fuzz` never ends on its own.

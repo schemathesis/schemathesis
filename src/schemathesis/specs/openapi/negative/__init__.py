@@ -4,14 +4,16 @@ import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 from urllib.parse import urlencode
 
 import jsonschema_rs
+from hypothesis import reject
 from hypothesis import strategies as st
 from hypothesis.errors import InvalidArgument
 
 from schemathesis.config import GenerationConfig
+from schemathesis.core.control import SkipTest
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.jsonschema import (
     ALL_KEYWORDS,
@@ -28,6 +30,7 @@ from schemathesis.core.media_types import is_json, is_json_sequence, is_xml_leni
 from schemathesis.core.mutations import MutationMetadata, OperatorKind
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import deepclone, query_value_as_sent, to_wire_string, to_wire_text
+from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis import uniform_randoms
 from schemathesis.generation.jsonschema.builder import build, unreadable_schema_error
 from schemathesis.generation.jsonschema.context import Alphabet, FormatLengths
@@ -295,6 +298,13 @@ def _object_reads_as_valid(item: object, is_valid: Callable[[object], bool]) -> 
     return (text == "" and is_valid({})) or is_valid({"": text})
 
 
+def reject_without_negated_values(generation_config: GenerationConfig) -> NoReturn:
+    """Leave out a case of an operation that has nothing to negate, or its whole test in negative-only mode."""
+    if generation_config.modes == [GenerationMode.NEGATIVE]:
+        raise SkipTest("Impossible to generate negative test cases")
+    reject()
+
+
 def negative_strategy(
     schema: JsonSchema,
     operation_label: str,
@@ -308,11 +318,14 @@ def negative_strategy(
     name_to_uri: dict[str, str] | None = None,
     target_descriptors: tuple[MutationTargetDescriptor, ...] | None = None,
     parameters: Sequence[OpenApiParameter] = (),
+    alphabet: Alphabet | None = None,
+    format_lengths: dict[str, FormatLengths] | None = None,
 ) -> st.SearchStrategy:
     """Strategy for `GeneratedValue` instances that do not match `schema`, with mutation metadata.
 
     `validation_schema`, with `prefixItems` intact, only builds the runtime validator; defaults to `schema`.
     `parameters` tell how the server splits a value sent for an array or object parameter.
+    `alphabet` and `format_lengths` replace the ones of Open API values.
     """
     # Draws from the mutated schema are filtered against the original one
     cache_key = CacheKey(operation_label, location, schema, validator_cls, frozenset(custom_formats))
@@ -437,11 +450,13 @@ def negative_strategy(
         )
 
     # Header names and values follow the same character rules for every caller.
-    alphabet = alphabet_for(location, generation_config, is_xml=is_xml_lenient(media_type))
+    if alphabet is None:
+        alphabet = alphabet_for(location, generation_config, is_xml=is_xml_lenient(media_type))
     if location.is_in_header:
         custom_formats = {name: strategy for name, strategy in custom_formats.items() if name != HEADER_FORMAT}
 
-    format_lengths = format_lengths_for(custom_formats)
+    if format_lengths is None:
+        format_lengths = format_lengths_for(custom_formats)
 
     def generate_value_with_metadata(value: tuple[dict, MutationMetadata]) -> st.SearchStrategy:
         schema, metadata = value
