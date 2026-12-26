@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 
 class UnexpectedGraphQLResponse(Failure):
-    """GraphQL response is not a JSON object."""
+    """GraphQL response is not a JSON object or has malformed `errors`."""
 
     code = "ST115"
     checks = ("response_schema_conformance",)
@@ -152,11 +152,11 @@ def _group_graphql_errors(errors: list[GraphQLFormattedError]) -> str:
     entries = []
     for error in errors:
         message = error["message"]
-        if "locations" in error:
+        if error.get("locations") is not None:
             message += ";locations:"
             for location in sorted(error["locations"], key=lambda location: (location["line"], location["column"])):
                 message += f"({location['line'], location['column']})"
-        if "path" in error:
+        if error.get("path") is not None:
             message += ";path:"
             for chunk in error["path"]:
                 message += str(chunk)

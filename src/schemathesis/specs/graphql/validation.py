@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn, cast
+from types import NoneType
+from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn, TypeGuard, cast
 
 import graphql
 from graphql.execution.values import get_directive_values
@@ -60,6 +61,34 @@ SERVER_ERROR_MARKERS = frozenset(
 )
 
 
+def _are_well_formed(errors: object) -> TypeGuard[list[GraphQLFormattedError]]:
+    """Whether `errors` is a non-empty list of error objects as the GraphQL specification defines them."""
+    return (
+        isinstance(errors, list)
+        and bool(errors)
+        and all(
+            isinstance(error, dict)
+            and isinstance(error.get("message"), str)
+            and _are_locations(error.get("locations"))
+            # Servers send `null` in place of a missing `path` or `locations`.
+            and isinstance(error.get("path"), (list, NoneType))
+            for error in errors
+        )
+    )
+
+
+def _are_locations(value: object) -> bool:
+    return value is None or (
+        isinstance(value, list)
+        and all(
+            isinstance(location, dict)
+            and isinstance(location.get("line"), int)
+            and isinstance(location.get("column"), int)
+            for location in value
+        )
+    )
+
+
 def _error_markers(errors: list[GraphQLFormattedError]) -> list[str]:
     """Every classification the server attached to its errors, in the order they appear."""
     return [
@@ -75,8 +104,10 @@ def _error_markers(errors: list[GraphQLFormattedError]) -> list[str]:
 AUTH_ERROR_MARKERS = {"UNAUTHENTICATED": StatusClass.UNAUTHENTICATED, "FORBIDDEN": StatusClass.FORBIDDEN}
 
 
-def auth_rejection(errors: list[GraphQLFormattedError]) -> StatusClass | None:
+def auth_rejection(errors: object) -> StatusClass | None:
     """The auth failure the errors report when every one of them is an auth failure."""
+    if not isinstance(errors, list):
+        return None
     found = set()
     for error in errors:
         statuses = {AUTH_ERROR_MARKERS[marker] for marker in _error_markers([error]) if marker in AUTH_ERROR_MARKERS}
@@ -93,7 +124,7 @@ def is_client_error(payload: dict) -> bool:
     a `path` or partial `data`.
     """
     errors = payload.get("errors")
-    if not errors or len(errors) == 0:
+    if not isinstance(errors, list) or not errors:
         return False
     markers = _error_markers(errors)
     if any(marker in SERVER_ERROR_MARKERS for marker in markers):
@@ -102,7 +133,7 @@ def is_client_error(payload: dict) -> bool:
         return True
     data = payload.get("data")
     # Without `path`, the error came from query validation
-    return data is None and "path" not in errors[0]
+    return data is None and not (isinstance(errors[0], dict) and "path" in errors[0])
 
 
 # Depth, cost, alias, directive and token limits; a server that hides its limits sends a generic message instead
@@ -147,7 +178,7 @@ def is_schema_violation(errors: list[GraphQLFormattedError]) -> bool:
 
 
 def validate_graphql_response(case: Case, payload: object) -> None:
-    """Raise when the response is not a JSON object or reports errors other than a policy rejection."""
+    """Raise when the response is malformed or reports errors other than a policy rejection."""
     if not isinstance(payload, dict):
         raise UnexpectedGraphQLResponse(
             operation=case.operation.label,
@@ -155,8 +186,17 @@ def validate_graphql_response(case: Case, payload: object) -> None:
             type_name=str(type(payload)),
         )
 
-    errors = cast("list[GraphQLFormattedError]", payload.get("errors"))
-    if errors is not None and len(errors) > 0:
+    errors = payload.get("errors")
+    if errors:
+        if not _are_well_formed(errors):
+            raise UnexpectedGraphQLResponse(
+                operation=case.operation.label,
+                message=(
+                    "`errors` in the GraphQL response must be a list of objects with a `message` string "
+                    "and valid `locations` and `path`, if present"
+                ),
+                type_name="errors",
+            )
         # Like an HTTP 401 or 403, an auth failure says nothing about the server's health.
         if is_policy_rejection(errors) or auth_rejection(errors) is not None:
             return
