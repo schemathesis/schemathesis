@@ -772,6 +772,26 @@ def test_unknown_field_name(ctx, name, expected):
         schema["Query"][name]
 
 
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        ("RootQuery.book", "RootQuery.book"),
+        ("RootMutation.addBook", "RootMutation.addBook"),
+        ("Query.book", None),
+        ("RootQuery.unknown", None),
+        ("RootQuery", None),
+    ],
+    ids=["query", "mutation", "conventional-name", "unknown-field", "no-field"],
+)
+def test_find_operation_by_label_with_custom_root_types(ctx, label, expected):
+    schema = ctx.graphql.load_sdl(
+        "schema { query: RootQuery mutation: RootMutation } "
+        "type RootQuery { book: Int } type RootMutation { addBook: Int }"
+    )
+    operation = schema.find_operation_by_label(label)
+    assert (operation.label if operation is not None else None) == expected
+
+
 def test_field_map_operations(ctx):
     schema = _books_schema(ctx)
     assert len(schema["Query"]) == 2
