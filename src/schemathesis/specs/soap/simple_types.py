@@ -7,6 +7,7 @@ import re
 from decimal import Decimal
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any
+from weakref import WeakKeyDictionary
 
 from xmlschema.validators import XsdAtomic, XsdComplexType, XsdList, XsdSimpleType, XsdUnion
 
@@ -56,6 +57,8 @@ _FLOAT_DIGITS = 15
 # Fraction digits of generated decimals, unless the limits of a type need more.
 _FRACTION_DIGITS = 6
 _FLOAT_LIMIT = 3.4028234e38
+# Valid values of enumerations, which operations share and which are slow to check.
+_ENUMERATIONS: WeakKeyDictionary[XsdSimpleType, list[str]] = WeakKeyDictionary()
 
 
 def simple_type(type_: XsdSimpleType) -> JsonSchemaObject:
@@ -124,13 +127,15 @@ def _builtin_name(type_: XsdSimpleType) -> str:
 
 def _enumeration(type_: XsdSimpleType) -> JsonSchemaObject:
     """Values of the most derived type that lists them, as written in the schema, that its other limits allow."""
-    listing = next(ancestor for ancestor in _chain(type_) if f"{XSD}enumeration" in ancestor.facets).elem
-    assert listing is not None
-    values = [node.get("value", "") for node in listing.iter(f"{XSD}enumeration")]
-    valid = [value for value in values if type_.is_valid(value)]
-    if not valid:
+    values = _ENUMERATIONS.get(type_)
+    if values is None:
+        listing = next(ancestor for ancestor in _chain(type_) if f"{XSD}enumeration" in ancestor.facets).elem
+        assert listing is not None
+        listed = [node.get("value", "") for node in listing.iter(f"{XSD}enumeration")]
+        values = _ENUMERATIONS[type_] = [value for value in listed if type_.is_valid(value)]
+    if not values:
         raise UnsupportedMessage("enumeration without a valid value")
-    return {"enum": valid}
+    return {"enum": list(values)}
 
 
 def _length_limits(facets: dict[str, list[Any]]) -> tuple[int, int | None]:
