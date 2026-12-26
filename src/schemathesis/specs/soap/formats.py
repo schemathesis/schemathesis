@@ -31,6 +31,9 @@ LEXICAL_PATTERNS = {
     "NCName": _NCNAME,
     "QName": _NCNAME,
 }
+_MAX_DURATION = (10**4, 10**4, 10**6)
+# The shortest and the longest generated duration.
+DURATION_LIMITS = tuple("P{}DT{}H{}S".format(*parts) for parts in ((0, 0, 0), _MAX_DURATION))
 
 
 def name_for(builtin: str) -> str | None:
@@ -66,7 +69,7 @@ def _generators(codec: str | None) -> dict[str, SearchStrategy[str]]:
     required_zone = st.sampled_from(["Z", "+02:00", "-05:30"])
     zone = st.just("") | required_zone
     moments = st.datetimes().map(lambda moment: moment.isoformat())
-    duration = st.builds("P{}DT{}H{}S".format, st.integers(0, 10**4), st.integers(0, 10**4), st.integers(0, 10**6))
+    duration = st.builds("P{}DT{}H{}S".format, *(st.integers(0, most) for most in _MAX_DURATION))
     years = st.integers(1, 9999)
     months = st.integers(1, 12)
     # Days every month has.
