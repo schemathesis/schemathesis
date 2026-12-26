@@ -328,6 +328,7 @@ def _accept_valid():
 COVERAGE = ("run", "--phases=coverage")
 POSITIVE_FUZZING = ("run", "--phases=fuzzing", "--mode=positive", "--max-examples=1")
 NEGATIVE_FUZZING = ("run", "--phases=fuzzing", "--mode=negative", "--max-examples=1")
+ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "QUERY"]
 
 
 @pytest.mark.parametrize(
@@ -372,9 +373,7 @@ def test_crash_file_is_kept_when_its_kind_of_request_is_not_sent(
     app = ctx.openapi.make_flask_app({"/items": {"get": {"parameters": parameters, "responses": responses}}})
     servers = [broken]
 
-    methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "QUERY"]
-
-    @app.route("/items", methods=methods, provide_automatic_options=False)
+    @app.route("/items", methods=ALL_METHODS, provide_automatic_options=False)
     def items():
         return servers[-1]()
 
@@ -385,6 +384,186 @@ def test_crash_file_is_kept_when_its_kind_of_request_is_not_sent(
 
     servers.append(server)
     cli.main(command[0], url, f"--checks={check}", *command[1:])
+
+    assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])
+
+
+def _refuse_credentials():
+    return {}, 401
+
+
+def _fail():
+    return {}, 503
+
+
+def _refuse_all_but_owner():
+    return ({}, 200) if request.headers.get("Authorization") == "Bearer owner" else ({}, 401)
+
+
+def _allow_undeclared_method():
+    return {}, 200, {"Allow": "GET, DELETE"}
+
+
+def _allow_declared_method():
+    return {}, 200, {"Allow": "GET"}
+
+
+@pytest.mark.parametrize(
+    ("check", "broken", "server", "arguments", "is_kept"),
+    [
+        ("positive_data_acceptance", _reject_everything, _refuse_credentials, COVERAGE, True),
+        ("positive_data_acceptance", _reject_everything, _fail, COVERAGE, True),
+        ("positive_data_acceptance", _reject_everything, _accept_everything, COVERAGE, False),
+        ("unsupported_method", _accept_everything, _refuse_credentials, COVERAGE, True),
+        ("ignored_auth", _accept_everything, _reject_everything, COVERAGE, True),
+        ("ignored_auth", _accept_everything, _refuse_credentials, COVERAGE, False),
+        (
+            "ignored_auth",
+            _accept_everything,
+            _refuse_all_but_owner,
+            (*COVERAGE, "--header=Authorization: Bearer owner"),
+            False,
+        ),
+        ("allow_header_conformance", _allow_undeclared_method, _allow_undeclared_method, POSITIVE_FUZZING, True),
+        ("allow_header_conformance", _allow_undeclared_method, _accept_everything, COVERAGE, True),
+        ("allow_header_conformance", _allow_undeclared_method, _allow_declared_method, COVERAGE, False),
+    ],
+    ids=[
+        "valid-data-unauthorized",
+        "valid-data-server-error",
+        "valid-data-accepted",
+        "undeclared-method-unauthorized",
+        "auth-hidden-by-bad-request",
+        "auth-required",
+        "auth-required-with-valid-credentials",
+        "allow-header-not-requested",
+        "allow-header-absent",
+        "allow-header-fixed",
+    ],
+)
+def test_crash_file_is_kept_when_response_does_not_show_a_fix(
+    cli, ctx, app_runner, tmp_path, check, broken, server, arguments, is_kept
+):
+    parameters = [{"name": "limit", "in": "query", "schema": {"type": "integer"}}]
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "parameters": parameters,
+                    "responses": {"200": {"description": "OK"}},
+                    "security": [{"Bearer": []}],
+                }
+            }
+        },
+        components={"securitySchemes": {"Bearer": {"type": "http", "scheme": "bearer"}}},
+    )
+    servers = [broken]
+
+    @app.route("/items", methods=ALL_METHODS, provide_automatic_options=False)
+    def items():
+        return servers[-1]()
+
+    url = app_runner.openapi_url(app)
+    cli.run(url, f"--checks={check}", "--phases=coverage")
+    recorded = _crash_files(crash_cache_dir(tmp_path))
+    assert recorded
+
+    servers.append(server)
+    cli.main(arguments[0], url, f"--checks={check}", *arguments[1:])
+
+    assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])
+
+
+STATEFUL = ("--phases=stateful", "--max-examples=10")
+
+
+@pytest.mark.parametrize(
+    ("check", "broken", "read_statuses", "arguments", "is_kept"),
+    [
+        ("use_after_free", {"deleted": 200}, {"deleted": 200}, POSITIVE_FUZZING[1:], True),
+        ("use_after_free", {"deleted": 200}, {"deleted": 401}, STATEFUL, True),
+        ("use_after_free", {"deleted": 200}, {"deleted": 404}, STATEFUL, False),
+        ("ensure_resource_availability", {"created": 404}, {"created": 404}, POSITIVE_FUZZING[1:], True),
+        ("ensure_resource_availability", {"created": 404}, {"created": 401, "deleted": 401}, STATEFUL, True),
+        ("ensure_resource_availability", {"created": 404}, {"created": 200}, STATEFUL, False),
+    ],
+    ids=[
+        "nothing-deleted",
+        "read-after-delete-unauthorized",
+        "read-after-delete-fixed",
+        "nothing-created",
+        "read-after-create-unauthorized",
+        "read-after-create-fixed",
+    ],
+)
+def test_crash_file_is_kept_when_request_sequence_does_not_show_a_fix(
+    cli, ctx, app_runner, tmp_path, check, broken, read_statuses, arguments, is_kept
+):
+    item = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
+    parameters = [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}]
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "post": {
+                    "operationId": "createItem",
+                    "responses": {
+                        "201": {
+                            "description": "Created",
+                            "content": {"application/json": {"schema": item}},
+                            "links": {
+                                "Read": {"operationId": "getItem", "parameters": {"id": "$response.body#/id"}},
+                                "Delete": {"operationId": "deleteItem", "parameters": {"id": "$response.body#/id"}},
+                            },
+                        }
+                    },
+                }
+            },
+            "/items/{id}": {
+                "get": {
+                    "operationId": "getItem",
+                    "parameters": parameters,
+                    "responses": {"200": {"description": "OK"}},
+                },
+                "delete": {
+                    "operationId": "deleteItem",
+                    "parameters": parameters,
+                    "responses": {
+                        "204": {
+                            "description": "Deleted",
+                            "links": {
+                                "Read": {"operationId": "getItem", "parameters": {"id": "$request.path.id"}},
+                            },
+                        }
+                    },
+                },
+            },
+        }
+    )
+    created = []
+    deleted = set()
+    statuses = [broken]
+
+    @app.route("/items", methods=["POST"])
+    def create_item():
+        created.append(len(created) + 1)
+        return {"id": created[-1]}, 201
+
+    @app.route("/items/<id>", methods=["GET", "DELETE"])
+    def one_item(id):
+        if id not in map(str, created):
+            return {}, 200
+        if request.method == "DELETE":
+            deleted.add(id)
+            return "", 204
+        return {}, statuses[-1].get("deleted" if id in deleted else "created", 200)
+
+    url = app_runner.openapi_url(app)
+    cli.run(url, f"--checks={check}", *STATEFUL)
+    recorded = _crash_files(crash_cache_dir(tmp_path))
+    assert recorded
+
+    statuses.append(read_statuses)
+    cli.run(url, f"--checks={check}", *arguments)
 
     assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])
 

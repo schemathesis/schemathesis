@@ -104,6 +104,7 @@ from schemathesis.transport.serialization import contains_binary
 if TYPE_CHECKING:
     import jsonschema_rs
 
+    from schemathesis.checks import CheckInternals
     from schemathesis.engine.recorder import RecordedScenario
     from schemathesis.schemas import APIOperation
     from schemathesis.specs.openapi.adapter.parameters import OpenApiBody, OpenApiParameter, OpenApiParameterSet
@@ -1919,13 +1920,10 @@ IMPLICIT_METHODS = frozenset({"head", "options"})
 def allow_header_conformance(ctx: CheckContext, response: Response, case: Case) -> bool | None:
     if response.request.method != "OPTIONS":
         return None
-    values = response.headers.get("allow")
-    if not values:
-        return None
-    allow_header = ", ".join(values)
-    advertised = {method.strip().lower() for method in allow_header.split(",") if method.strip()}
+    advertised = _advertised_methods(response)
     if not advertised:
         return None
+    allow_header = ", ".join(response.headers["allow"])
     declared = {method.lower() for method in case.operation.schema[case.operation.path]}
     # Templated paths matching the same URL may add methods, but a router that prefers the exact path need not list them.
     routed = declared | declared_methods(case.operation, case.formatted_path)
@@ -1946,6 +1944,11 @@ def allow_header_conformance(ctx: CheckContext, response: Response, case: Case) 
         undocumented_methods=[method.upper() for method in undocumented],
         message=f"`Allow: {allow_header}` does not match the schema. {'. '.join(parts)}\n\nList exactly the methods this resource supports in `Allow`",
     )
+
+
+def _advertised_methods(response: Response) -> set[str]:
+    values = response.headers.get("allow", [])
+    return {method.strip().lower() for value in values for method in value.split(",") if method.strip()}
 
 
 def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
@@ -2284,6 +2287,37 @@ def _resource_recreated_after_delete(
     return False
 
 
+def _find_creating_parent(scenario: CheckInternals | RecordedScenario, case: Case) -> Case | None:
+    """The request right before `case`, if it is a successful POST that created exactly what `case` addresses."""
+    parent = scenario.find_parent(case_id=case.id)
+    if parent is None:
+        return None
+    parent_response = scenario.find_response(case_id=parent.id)
+    if (
+        parent_response is not None
+        and parent.operation.method.upper() == "POST"
+        and 200 <= parent_response.status_code < 400
+        and _is_prefix_operation(
+            ResourcePath(parent.path, parent.path_parameters or {}),
+            ResourcePath(case.path, case.path_parameters or {}),
+        )
+        and _created_a_resource(parent=parent, parent_response=parent_response, case=case)
+        and _takes_all_values_from_links(case)
+    ):
+        return parent
+    return None
+
+
+def _takes_all_values_from_links(case: Case) -> bool:
+    overrides = case._override
+    for parameter in case.operation.iter_parameters():
+        if parameter.name not in getattr(overrides, parameter.location.container_name, {}):
+            return False
+    # A generated body field can name what is missing, e.g. ids of children to delete
+    body = case.body
+    return body is NOT_SET or (isinstance(body, Mapping) and body.keys() <= overrides.body.keys())
+
+
 def _created_a_resource(*, parent: Case, parent_response: Response, case: Case) -> bool:
     """Whether a successful POST created the resource the follow-up reads.
 
@@ -2378,37 +2412,8 @@ def ensure_resource_availability(ctx: CheckContext, response: Response, case: Ca
     if response.status_code != 404:
         return None
 
-    parent = ctx.internals.find_parent(case_id=case.id)
+    parent = _find_creating_parent(ctx.internals, case)
     if parent is None:
-        return None
-    parent_response = ctx.internals.find_response(case_id=parent.id)
-    if parent_response is None:
-        return None
-
-    if not (
-        parent.operation.method.upper() == "POST"
-        and 200 <= parent_response.status_code < 400
-        and _is_prefix_operation(
-            ResourcePath(parent.path, parent.path_parameters or {}),
-            ResourcePath(case.path, case.path_parameters or {}),
-        )
-        and _created_a_resource(parent=parent, parent_response=parent_response, case=case)
-    ):
-        return None
-
-    # Check if all parameters come from links
-    overrides = case._override
-    overrides_all_parameters = True
-    for parameter in case.operation.iter_parameters():
-        container = parameter.location.container_name
-        if parameter.name not in getattr(overrides, container, {}):
-            overrides_all_parameters = False
-            break
-    if not overrides_all_parameters:
-        return None
-    # A generated body field can name what is missing, e.g. ids of children to delete
-    body = case.body
-    if body is not NOT_SET and not (isinstance(body, Mapping) and body.keys() <= overrides.body.keys()):
         return None
 
     # Any successful DELETE of this resource counts, not only those under the current root
@@ -2687,3 +2692,38 @@ def resource_was_deleted(recorder: RecordedScenario, case: Case, *, created_by: 
         elif prior_case.path == case.path and _is_prefix_operation(prior_path, case_path):
             return True
     return False
+
+
+def shows_failure_is_fixed(check_name: str, case: Case, response: Response, scenario: RecordedScenario) -> bool:
+    """Whether a pass of the check on `response` means that its failure is gone.
+
+    Checks also pass on responses that say nothing about the failure, e.g. a 401 sent before the data is validated.
+    """
+    status_code = response.status_code
+    if check_name == "positive_data_acceptance":
+        return _shows_accepted_data(case, response)
+    if check_name == "unsupported_method":
+        return status_code == 405
+    if check_name == "allow_header_conformance":
+        return response.request.method == "OPTIONS" and bool(_advertised_methods(response))
+    if check_name == "ignored_auth":
+        return status_code < 400 or status_code in AUTH_REJECTION_STATUSES
+    if check_name == "use_after_free":
+        # Only a request that follows another one can read what an earlier request deleted.
+        return (
+            status_code in (404, 410)
+            and scenario.find_parent(case_id=case.id) is not None
+            and resource_was_deleted(scenario, case)
+        )
+    if check_name == "ensure_resource_availability":
+        return is_success_status(status_code) and _find_creating_parent(scenario, case) is not None
+    return case.operation.schema.documents_checked_part(check_name, case.operation, response)
+
+
+def _shows_accepted_data(case: Case, response: Response) -> bool:
+    # Such responses are sent before the data is validated, or instead of validating it.
+    if response.status_code in AUTH_REJECTION_STATUSES or response.status_code == 429 or response.status_code >= 500:
+        return False
+    schema = case.operation.schema
+    config = schema.config.checks_config_for(operation=case.operation).positive_data_acceptance
+    return schema.is_response_status_expected(response, config.expected_statuses or [])

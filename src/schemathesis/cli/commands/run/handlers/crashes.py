@@ -115,7 +115,7 @@ def _run(
                     operation = case.operation
                     names = passed.setdefault(operation.label, set())
                     response = item.recorder.find_response(case_id=case_id)
-                    # A check passes on a request it does not apply to, which does not show that the failure is fixed
+                    # A check also passes on requests and responses that do not show whether the failure is fixed
                     names.update(
                         check.name
                         for check in checks
@@ -123,7 +123,7 @@ def _run(
                         and check.name not in names
                         and check_applies_to(check.name, case)
                         and response is not None
-                        and operation.schema.documents_checked_part(check.name, operation, response)
+                        and operation.schema.shows_failure_is_fixed(check.name, case, response, item.recorder)
                     )
 
         for operation in passed.keys() - failed:

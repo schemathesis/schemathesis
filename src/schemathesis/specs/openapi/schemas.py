@@ -109,7 +109,7 @@ if TYPE_CHECKING:
     from schemathesis.core.schema_analysis import SchemaWarning
     from schemathesis.core.spec import ApiSchema
     from schemathesis.engine.observations import Observations
-    from schemathesis.engine.recorder import ScenarioRecorder
+    from schemathesis.engine.recorder import RecordedScenario, ScenarioRecorder
     from schemathesis.filters import FilterSet
     from schemathesis.generation.coverage import GenerationSession
     from schemathesis.generation.dictionaries import PairedDictionaries
@@ -885,6 +885,12 @@ class OpenApiSchema(BaseSchema):
     @override
     def documents_checked_part(self, check_name: str, operation: APIOperation, response: Response) -> bool:
         return documents_checked_part(self, check_name, operation, response)
+
+    @override
+    def shows_failure_is_fixed(
+        self, check_name: str, case: Case, response: Response, scenario: RecordedScenario
+    ) -> bool:
+        return checks.shows_failure_is_fixed(check_name, case, response, scenario)
 
     @override
     def evaluate_auth(self, ctx: CheckContext, response: Response, case: Case) -> bool | None:
