@@ -33,8 +33,8 @@ class InvalidValue(Exception):
     """A value that the message it is given for has no place for."""
 
 
-def write_envelope(operation: Operation, body: object) -> bytes:
-    """Envelope for a request of `operation` with `body` as the value of its message."""
+def write_envelope(operation: Operation, body: object, login: str = "") -> bytes:
+    """Envelope for a request of `operation` with `body` as the value of its message and `login` among its headers."""
     message = operation.input
     assert message is not None
     headers, body = _split_headers(body, message)
@@ -52,7 +52,7 @@ def write_envelope(operation: Operation, body: object) -> bytes:
     namespace = ENVELOPE_NAMESPACES[operation.soap_version]
     return (
         f'<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="{namespace}">'
-        f"{_headers(headers, message)}<soap:Body>{payload}</soap:Body></soap:Envelope>"
+        f"{_headers(headers, message, login)}<soap:Body>{payload}</soap:Body></soap:Envelope>"
     ).encode()
 
 
@@ -75,10 +75,10 @@ def _split_headers(body: object, message: Message) -> tuple[object, object]:
     return body.get(HEADERS_KEY, {}), rest
 
 
-def _headers(value: object, message: Message) -> str:
+def _headers(value: object, message: Message, login: str) -> str:
     members = {member.key: member for member in members_of(read_headers(message.headers))}
     values = _member_values(value, members, HEADERS_KEY)
-    content = "".join(_member(member, values[key], "") for key, member in members.items() if key in values)
+    content = login + "".join(_member(member, values[key], "") for key, member in members.items() if key in values)
     return f"<soap:Header>{content}</soap:Header>" if content else ""
 
 

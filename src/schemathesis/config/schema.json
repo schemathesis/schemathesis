@@ -330,6 +330,9 @@
         "wfc": {
           "$ref": "#/$defs/WFCAuthConfig"
         },
+        "ws_security": {
+          "$ref": "#/$defs/WSSecurityAuthConfig"
+        },
         "auto-signup": {
           "type": "boolean",
           "description": "Sign up and log in through the sign-up and login operations the schema declares."
@@ -387,6 +390,37 @@
             "password"
           ],
           "additionalProperties": false
+        },
+        "ws_security": {
+          "$ref": "#/$defs/WSSecurityAuthConfig"
+        }
+      }
+    },
+    "WSSecurityAuthConfig": {
+      "type": "object",
+      "description": "WS-Security UsernameToken login for SOAP services",
+      "additionalProperties": false,
+      "required": [
+        "username",
+        "password"
+      ],
+      "properties": {
+        "username": {
+          "type": "string",
+          "description": "Username (supports ${VAR} environment variable interpolation)"
+        },
+        "password": {
+          "type": "string",
+          "description": "Password (supports ${VAR} environment variable interpolation)"
+        },
+        "password_type": {
+          "type": "string",
+          "enum": [
+            "text",
+            "digest"
+          ],
+          "default": "text",
+          "description": "Send the password as is or as a digest."
         }
       }
     },

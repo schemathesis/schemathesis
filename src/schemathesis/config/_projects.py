@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
 from schemathesis.baseline import Baseline
 from schemathesis.config._analysis import AnalysisConfig
-from schemathesis.config._auth import AuthConfig
+from schemathesis.config._auth import AuthConfig, WSSecurityAuthConfig
 from schemathesis.config._cache import CacheConfig
 from schemathesis.config._checks import ChecksConfig
 from schemathesis.config._dictionaries import DictionaryDefinition
@@ -378,6 +378,17 @@ class ProjectConfig(DiffBase):
         ):
             return config.auth.basic
         return self.auth.basic
+
+    @property
+    def has_ws_security(self) -> bool:
+        """Whether any operation has a login for SOAP messages."""
+        auths = [self.auth, *(operation.auth for operation in self.operations.operations)]
+        return any(auth.ws_security is not None for auth in auths)
+
+    def ws_security_for(self, *, operation: APIOperation) -> WSSecurityAuthConfig | None:
+        """Get the login for SOAP messages, prioritizing operation-specific configs."""
+        config = self.operations.get_for_operation(operation=operation)
+        return config.auth.ws_security or self.auth.ws_security
 
     def headers_for(self, *, operation: APIOperation | None = None) -> dict[str, str]:
         """Get explicitly configured headers."""

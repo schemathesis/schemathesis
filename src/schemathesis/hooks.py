@@ -15,7 +15,7 @@ from schemathesis.config import ConfigError, SchemathesisConfig
 from schemathesis.config._parameters import validate_binding_key
 from schemathesis.core import SpecificationFeature
 from schemathesis.core.behaviors import BehaviorFeature, Exchange, Source, is_writable
-from schemathesis.core.errors import HookExecutionError, format_exception
+from schemathesis.core.errors import HookExecutionError, IncorrectUsage, format_exception
 from schemathesis.core.jsonschema.types import JsonSchemaObject
 from schemathesis.core.marks import Mark
 from schemathesis.core.transport import CallOutcome, Response
@@ -525,6 +525,11 @@ def load_with_hooks(
         config = SchemathesisConfig.discover()
     project_config = config.projects.get(raw_schema)
     instance = build(project_config)
+    if project_config.has_ws_security and not instance.specification.supports_feature(SpecificationFeature.WS_SECURITY):
+        raise IncorrectUsage(
+            f"`[auth.ws_security]` is only for SOAP services, and this API is described with "
+            f"{instance.specification.name}. Remove it, or move it to the `[[project]]` of the SOAP service"
+        )
     instance.filter_set = project_config.operations.filter_set_with(include=instance.filter_set)
     context._schema = instance
     dispatch_after_load_schema(GLOBAL_HOOK_DISPATCHER, context=context, schema=instance)

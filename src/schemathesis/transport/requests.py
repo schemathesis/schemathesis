@@ -38,6 +38,7 @@ from schemathesis.core.transport import (
 from schemathesis.generation.overrides import Override
 from schemathesis.transport import BaseTransport, SerializationContext, retry_on_transport_errors
 from schemathesis.transport.prepare import (
+    body_with_credentials,
     get_removed_cookies,
     get_removed_headers,
     get_session_headers,
@@ -361,6 +362,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
                         _request_resending_on_dropped_connection,
                         session,
                         data,
+                        partial(body_with_credentials, case, kwargs),
                         max_stream_events,
                         config.output.sanitization,
                     ),
@@ -398,19 +400,23 @@ def _mask_quoted_url(exc: requests.exceptions.RequestException, sanitization: Sa
 
 
 def _request_resending_on_dropped_connection(
-    session: requests.Session, data: dict[str, Any], max_stream_events: int, sanitization: SanitizationConfig
+    session: requests.Session,
+    data: dict[str, Any],
+    renew_body: Callable[[], dict[str, bytes]],
+    max_stream_events: int,
+    sanitization: SanitizationConfig,
 ) -> requests.Response:
     # A server may close a keep-alive connection after a response without `Connection: close`, leaving a request
     # already sent on it unread. Like browsers and curl, send such a request once more on a fresh connection.
     opened = _count_opened_connections(session)
     try:
-        return _request(session, data, max_stream_events, sanitization)
+        return _request(session, {**data, **renew_body()}, max_stream_events, sanitization)
     except requests.exceptions.ConnectionError as exc:
         if not _is_dropped_before_response(exc) or _count_opened_connections(session) != opened:
             raise
         dropped = exc
     try:
-        return _request(session, data, max_stream_events, sanitization)
+        return _request(session, {**data, **renew_body()}, max_stream_events, sanitization)
     except requests.exceptions.RequestException:
         # The fresh connection failing too means the server itself is broken; report what the original request saw.
         pass

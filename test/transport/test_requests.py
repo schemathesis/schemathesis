@@ -5,7 +5,7 @@ import ssl
 import subprocess
 import sys
 from collections.abc import Callable
-from http.client import RemoteDisconnected
+from http.client import RemoteDisconnected, parse_headers
 
 import pytest
 import requests
@@ -14,6 +14,7 @@ from urllib3.exceptions import ProtocolError
 
 import schemathesis
 from schemathesis.transport.requests import _is_dropped_before_response
+from test.apps.catalog.soap.orders import RequiredLogin, calculator_wsdl
 from test.fixtures.app_runner import accept_connections
 
 pytestmark = pytest.mark.skipif(
@@ -87,6 +88,27 @@ def test_failed_resend_raises_the_original_error(post_case):
     reason = exc_info.value.args[0]
     assert isinstance(reason, ProtocolError)
     assert isinstance(reason.args[1], RemoteDisconnected)
+
+
+def test_request_resent_on_a_fresh_connection_has_a_new_ws_security_login():
+    login = RequiredLogin(username="alice", password="secret")
+
+    def drop_second_request(connection, listener):
+        with connection.makefile("rb") as stream:
+            while stream.readline():
+                login.check(stream.read(int(parse_headers(stream)["Content-Length"])))
+                if len(login.outcomes) == 2:
+                    break
+                connection.sendall(KEEP_ALIVE_OK)
+
+    port, _ = serve_tcp(drop_second_request)
+    config = schemathesis.Config.from_dict({"auth": login.config})
+    schema = schemathesis.soap.from_file(calculator_wsdl("http://localhost/soap"), config=config)
+    case = schema["Calculator"]["Add"].Case(body={"scale": 1})
+    with requests.Session() as session:
+        for _ in range(2):
+            assert case.call(base_url=f"http://127.0.0.1:{port}", session=session).status_code == 200
+    assert login.outcomes == ["accepted"] * 3
 
 
 def test_tls_failure_mid_body_is_not_a_read_timeout(post_case):

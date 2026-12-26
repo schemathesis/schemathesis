@@ -224,6 +224,8 @@ class ApiSchema(SchemaMetadata, Protocol):
 
     def prepare_request_body(self, case: Case) -> Body: ...  # pragma: no cover
 
+    def body_with_credentials(self, case: Case) -> bytes | None: ...  # pragma: no cover
+
     def evaluate_server_error(self, case: Case, response: Response) -> None: ...  # pragma: no cover
 
     def evaluate_auth(self, ctx: CheckContext, response: Response, case: Case) -> bool | None: ...  # pragma: no cover

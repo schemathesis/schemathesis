@@ -21,6 +21,7 @@ from schemathesis.python import wsgi
 from schemathesis.transport import BaseTransport, SerializationContext
 from schemathesis.transport.prepare import (
     BODY_KWARGS,
+    body_with_credentials,
     get_removed_cookies,
     get_removed_headers,
     get_session_headers,
@@ -220,6 +221,8 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         application = kwargs.pop("app")
         base_url = normalize_base_url(kwargs.pop("base_url", None), host=wsgi.HOST)
 
+        # Passed on like a body of the caller, so the reported request has the credentials that were sent.
+        kwargs.update(body_with_credentials(case, kwargs))
         files = None
         if "files" in kwargs:
             files = kwargs.pop("files")

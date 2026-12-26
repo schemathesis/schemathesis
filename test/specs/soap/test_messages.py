@@ -1,8 +1,13 @@
+import itertools
 import json
+import re
+import socket
 from decimal import Decimal
 from xml.etree import ElementTree
 
 import pytest
+from fastapi import FastAPI, Request
+from fastapi.responses import PlainTextResponse
 from flask import Flask, Response, request
 from hypothesis import Phase
 from hypothesis.errors import Unsatisfiable
@@ -13,7 +18,20 @@ from schemathesis.core.control import SkipTest
 from schemathesis.core.errors import IncorrectUsage, InvalidSchema, SerializationError
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.examples import generate_many
-from test.apps.catalog.soap.orders import BINDINGS, ENVELOPES, calculator, calculator_wsdl
+from test.apps.catalog.soap.orders import (
+    BASE64_BINARY,
+    BINDINGS,
+    ENVELOPES,
+    PASSWORD_TYPES,
+    WSSE,
+    WSU,
+    RequiredLogin,
+    calculator,
+    calculator_wsdl,
+    password_digest,
+    two_port_calculator_wsdl,
+)
+from test.apps.runtime import SoapApp
 from test.utils import run_given
 
 ADDRESS = "http://127.0.0.1:1/soap"
@@ -1238,10 +1256,11 @@ def test_configured_header_is_sent_with_any_kind_of_body(request_type):
             assert [str(error.reason) for error in declarations[element.tag].iter_errors(element)] == []
 
 
-def test_configured_header_of_an_operation_with_an_empty_body():
+def test_configured_values_for_an_operation_with_an_empty_body():
     document = wsdl_with_headers(SESSION, 'element="tns:Session"')
     document = document.replace('<wsdl:part name="parameters" element="tns:Request"/>', "")
-    operation = load_with_parameters(document, {"body.$header.Session": {"x": 7}})
+    # Values for the whole service also name elements that only its other operations have.
+    operation = load_with_parameters(document, {"body.$header.Session": {"x": 7}, "body.customer": 1})
     assert sent_bodies(operation) == [{"$header": {"Session": {"x": 7}}}]
 
 
@@ -1303,7 +1322,7 @@ def test_open_api_credentials_are_an_error(auth):
         )
     assert str(exc.value) == (
         "`[auth.openapi]` and `[auth.dynamic.openapi]` have no effect on SOAP operations. "
-        "Set credentials with `headers`, `[auth.basic]` or a `body.$header.<path>` key in `[parameters]`"
+        "Set credentials with `headers`, `[auth.basic]`, `[auth.ws_security]` or a `body.$header.<path>` key in `[parameters]`"
     )
 
 
@@ -1339,3 +1358,222 @@ def test_shrinks_to_minimal_request():
                 raise AssertionError
 
     assert found[-1] == {"tag": [0, 0], "y": "2000-01-01"}
+
+
+@pytest.fixture
+def login():
+    return RequiredLogin(username="alice & co", password="p&ss<w\u00f6rd>")
+
+
+def load_with_login(login, document, **config):
+    config = schemathesis.Config.from_dict({"auth": login.config, **config})
+    return schemathesis.soap.from_file(document, config=config)
+
+
+@pytest.mark.parametrize("password_type", ["text", "digest"])
+@pytest.mark.parametrize("version", ["1.1", "1.2"])
+def test_ws_security_login_follows_the_username_token_profile(login, version, password_type):
+    login.password_type = password_type
+    schema = load_with_login(login, calculator_wsdl(ADDRESS, version))
+    (security,) = sent_headers(schema["Calculator"]["Add"].Case(body={"scale": 1}), version)
+    assert (security.tag, security.attrib) == (
+        f"{{{WSSE}}}Security",
+        {f"{{{ENVELOPES[version]}}}mustUnderstand": "1"},
+    )
+    (token,) = security
+    _, password, nonce, created = token
+    assert (token.tag, [(element.tag, element.attrib) for element in token]) == (
+        f"{{{WSSE}}}UsernameToken",
+        [
+            (f"{{{WSSE}}}Username", {}),
+            (f"{{{WSSE}}}Password", {"Type": PASSWORD_TYPES[password_type]}),
+            (f"{{{WSSE}}}Nonce", {"EncodingType": BASE64_BINARY}),
+            (f"{{{WSU}}}Created", {}),
+        ],
+    )
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", created.text)
+    expected = login.password
+    if password_type == "digest":
+        expected = password_digest(nonce.text, created.text, login.password)
+    assert password.text == expected
+
+
+def sent_nonce(response):
+    return ElementTree.fromstring(response.request.body).findtext(f".//{{{WSSE}}}Nonce")
+
+
+def assert_calls_are_accepted(login, schema):
+    operation = schema["Calculator"]["Add"]
+    for case in generate_many(operation.as_strategy(), 5):
+        before = (dict(case.body), hash(case), case.as_curl_command())
+        responses = [case.call(), case.call()]
+        assert [response.status_code for response in responses] == [200, 200]
+        assert [sent_nonce(response) for response in responses] == login.nonces[-2:]
+        assert (dict(case.body), hash(case), case.as_curl_command()) == before
+    assert set(login.outcomes) == {"accepted"}
+
+
+@pytest.mark.parametrize("password_type", ["text", "digest"])
+def test_ws_security_login_is_new_for_every_call_to_a_service(ctx, login, password_type):
+    login.password_type = password_type
+    server = ctx.soap.serve(login.protect(calculator()))
+    config = schemathesis.Config.from_dict({"auth": login.config})
+    assert_calls_are_accepted(login, schemathesis.soap.from_url(server.wsdl_url, config=config))
+
+
+def test_ws_security_login_is_new_for_every_call_to_a_wsgi_application(login):
+    config = schemathesis.Config.from_dict({"auth": login.config})
+    app = login.protect(calculator()).server
+    assert_calls_are_accepted(login, schemathesis.soap.from_wsgi("/soap?wsdl", app, config=config))
+
+
+def test_ws_security_login_is_new_for_every_call_to_an_asgi_application(login):
+    app = FastAPI()
+
+    @app.get("/soap")
+    def wsdl():
+        return PlainTextResponse(calculator_wsdl("http://localhost/soap"), media_type="text/xml")
+
+    @app.post("/soap")
+    async def soap(request: Request):
+        is_accepted = login.check(await request.body()) is not None
+        return PlainTextResponse("", status_code=200 if is_accepted else 500)
+
+    config = schemathesis.Config.from_dict({"auth": login.config})
+    assert_calls_are_accepted(login, schemathesis.soap.from_asgi("/soap?wsdl", app, config=config))
+
+
+def test_ws_security_login_is_new_for_every_retry(ctx, login):
+    service = calculator()
+    calls = itertools.count()
+
+    @service.server.before_request
+    def drop_first_call():
+        if request.method == "POST" and next(calls) == 0:
+            request.environ["werkzeug.socket"].shutdown(socket.SHUT_RDWR)
+
+    server = ctx.soap.serve(login.protect(service))
+    config = schemathesis.Config.from_dict({"auth": login.config, "request-retries": 1})
+    schema = schemathesis.soap.from_url(server.wsdl_url, config=config)
+    case = schema["Calculator"]["Add"].Case(body={"pair": {"left": 1, "right": 2}, "scale": 3})
+    assert case.call().status_code == 200
+    assert login.outcomes == ["accepted", "accepted"]
+
+
+def test_ws_security_login_with_http_credentials(ctx, login):
+    # A service can sit behind a proxy with a login of its own.
+    service = calculator()
+    received = []
+
+    @service.server.before_request
+    def record():
+        if request.method == "POST":
+            received.append((request.authorization.username, request.headers["X-Length"]))
+
+    server = ctx.soap.serve(login.protect(service))
+    config = schemathesis.Config.from_dict(
+        {"auth": {**login.config, "basic": {"username": "proxy", "password": "secret"}}}
+    )
+    operation = schemathesis.soap.from_url(server.wsdl_url, config=config)["Calculator"]["Add"]
+    (case,) = generate_many(operation.as_strategy(), 1)
+
+    def sign(request):
+        request.headers["X-Length"] = str(len(request.body))
+        return request
+
+    response = case.call(auth=sign)
+    assert login.outcomes == ["accepted"]
+    assert received == [("proxy", str(len(response.request.body)))]
+
+
+@pytest.mark.parametrize(
+    ("body", "kwargs"),
+    [(b"<raw/>", {}), ({"scale": 1}, {"data": b"<raw/>"}), ({"scale": 1}, {"auth": None})],
+    ids=["raw-body", "body-of-the-call", "no-auth"],
+)
+@pytest.mark.parametrize("load", [schemathesis.soap.from_url, schemathesis.soap.from_wsgi], ids=["network", "wsgi"])
+def test_requests_without_the_configured_ws_security_login(ctx, login, load, body, kwargs):
+    config = schemathesis.Config.from_dict({"auth": login.config})
+    app = Flask("echo")
+
+    @app.route("/soap", methods=["GET", "POST"])
+    def soap():
+        if request.method == "GET":
+            return Response(calculator_wsdl(request.base_url), content_type="text/xml")
+        return Response(request.get_data())
+
+    if load is schemathesis.soap.from_wsgi:
+        schema = load("/soap?wsdl", app, config=config)
+    else:
+        schema = load(ctx.soap.serve(SoapApp(server=app)).wsdl_url, config=config)
+    response = schema["Calculator"]["Add"].Case(body=body).call(**kwargs)
+    assert response.request.body == response.content
+    assert (response.content == b"<raw/>", b"Security" in response.content) == ("auth" not in kwargs, False)
+
+
+def test_ws_security_login_of_one_operation(login):
+    other = RequiredLogin(username="bob", password="secret", password_type="text")
+    schema = load_with_login(
+        login,
+        two_port_calculator_wsdl(ADDRESS, f"{ADDRESS}2"),
+        operations=[{"include-name": "Calculator.SecondPort.Add", "auth": other.config}],
+    )
+    users = {
+        label: sent_headers(schema.find_operation_by_label(label).Case(body={"scale": 1}))[0][0][0].text
+        for label in ("Calculator.CalculatorPort.Add", "Calculator.SecondPort.Add")
+    }
+    assert users == {"Calculator.CalculatorPort.Add": login.username, "Calculator.SecondPort.Add": "bob"}
+
+
+@pytest.fixture
+def declared_security():
+    # A `Security` header of the WSDL, next to one with the same local name that has nothing to do with WS-Security.
+    document = wsdl_with_headers(
+        request_with(sequence(NUMBER)) + '<xs:element name="Security" type="xs:int"/>' + SESSION,
+        'element="tns:Security"',
+        'element="wsse:Security"',
+        'element="tns:Session"',
+    )
+    declaration = (
+        '<xs:element name="Security"><xs:complexType><xs:attribute name="actor"/></xs:complexType></xs:element>'
+    )
+    document = document.replace(
+        "<wsdl:types>", f'<wsdl:types><xs:schema targetNamespace="{WSSE}">{declaration}</xs:schema>'
+    )
+    return document.replace("<wsdl:definitions ", f'<wsdl:definitions xmlns:wsse="{WSSE}" ')
+
+
+def test_ws_security_login_replaces_generated_values_of_the_declared_header(login, declared_security):
+    operation = load_with_login(login, declared_security)["Probe"]["Call"]
+    cases = generate_many(operation.as_strategy(), 30)
+    keys = {key for case in cases for key in case.body.get("$header", {})}
+    assert keys == {"Security", "Session"}
+    for case in cases:
+        headers = [header.tag for header in sent_headers(case)]
+        assert headers.count(f"{{{WSSE}}}Security") == 1
+        assert len(headers) == len(case.body.get("$header", {})) + 1
+
+
+@pytest.mark.parametrize("load", [schemathesis.soap.from_url, schemathesis.soap.from_wsgi], ids=["network", "wsgi"])
+def test_ws_security_login_for_a_body_that_does_not_fit_the_message(ctx, login, load):
+    config = schemathesis.Config.from_dict({"auth": login.config})
+    service = calculator()
+    if load is schemathesis.soap.from_wsgi:
+        schema = load("/soap?wsdl", service.server, config=config)
+    else:
+        schema = load(ctx.soap.serve(service).wsdl_url, config=config)
+    with pytest.raises(SerializationError, match="`absent` is not a member of `Add`"):
+        schema["Calculator"]["Add"].Case(body={"absent": 1}).call()
+
+
+def test_ws_security_header_set_by_the_user_is_kept(login, declared_security):
+    operation = load_with_login(login, declared_security)["Probe"]["Call"]
+    (security,) = sent_headers(operation.Case(body={"$header": {"Security#2": {"@actor": "me"}}, "x": 5}))
+    assert (security.tag, security.attrib, len(security)) == (f"{{{WSSE}}}Security", {"actor": "me"}, 0)
+
+
+def test_ws_security_header_with_a_configured_value_is_kept(login, declared_security):
+    operation = load_with_parameters(declared_security, {"body.$header.Security#2.@actor": "me"}, auth=login.config)
+    for case in generate_many(operation.as_strategy(), 5):
+        (security,) = (header for header in sent_headers(case) if header.tag == f"{{{WSSE}}}Security")
+        assert (security.attrib, len(security)) == ({"actor": "me"}, 0)

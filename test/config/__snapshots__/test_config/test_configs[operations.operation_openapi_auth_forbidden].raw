@@ -3,4 +3,4 @@ Error in [operations.0.auth] section:
 
   - 'openapi'
 
-Valid properties for [operations.0.auth] are: 'basic'.
+Valid properties for [operations.0.auth] are: 'basic', 'ws_security'.

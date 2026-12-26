@@ -14,6 +14,7 @@ from schemathesis.config._auth import (
     DynamicTokenAuthConfig,
     HttpBasicAuthConfig,
     HttpBearerAuthConfig,
+    WSSecurityAuthConfig,
 )
 from schemathesis.config._cache import CacheConfig
 from schemathesis.config._checks import (
@@ -85,6 +86,7 @@ __all__ = [
     "DynamicTokenAuthConfig",
     "HttpBasicAuthConfig",
     "HttpBearerAuthConfig",
+    "WSSecurityAuthConfig",
     "FuzzConfig",
     "DictionaryDefinition",
 ]

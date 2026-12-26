@@ -1,0 +1,6 @@
+Error in [auth.ws_security] section:
+  Invalid value:
+
+  - 'password_type' -> 'plain' is not a valid value.
+
+Valid values are: 'digest', 'text'.

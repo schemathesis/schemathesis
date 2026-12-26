@@ -1,0 +1,1 @@
+SchemathesisConfig(projects=ProjectsConfig(default=ProjectConfig(auth=AuthConfig(basic=('proxy', 'pass'), ws_security=WSSecurityAuthConfig(username='foo', password='bar', password_type='digest')))))

@@ -45,7 +45,8 @@ def refuse_settings_without_effect(projects: ProjectsConfig, title: str) -> None
         if level.auth.all_openapi_schemes:
             raise IncorrectUsage(
                 "`[auth.openapi]` and `[auth.dynamic.openapi]` have no effect on SOAP operations. "
-                "Set credentials with `headers`, `[auth.basic]` or a `body.$header.<path>` key in `[parameters]`"
+                "Set credentials with `headers`, `[auth.basic]`, `[auth.ws_security]` "
+                "or a `body.$header.<path>` key in `[parameters]`"
             )
 
 

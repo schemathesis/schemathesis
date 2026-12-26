@@ -41,7 +41,18 @@ uvx --from 'schemathesis[soap]' schemathesis run 'http://localhost:8080/orders?w
     --header 'Authorization: Bearer token'
 ```
 
-If the WSDL declares a SOAP header for them, set it in `schemathesis.toml`:
+For a WS-Security login (`UsernameToken`), add it to `schemathesis.toml`:
+
+```toml
+[auth.ws_security]
+username = "${USERNAME}"
+password = "${PASSWORD}"
+password_type = "digest"  # or "text", the default
+```
+
+The login is sent in every message, next to any HTTP credentials. `curl` commands and [pytest reports](crash-reproduction.md) leave it out, because services can refuse a login they have already seen. Use [`st replay`](crash-reproduction.md) to send a failing request again with a new one.
+
+If the WSDL declares a SOAP header for credentials, set it in `schemathesis.toml`:
 
 ```toml
 [parameters]
@@ -130,7 +141,7 @@ For services in the same process, use [`from_wsgi` and `from_asgi`](../reference
 - Only the fuzzing and [stateful](../explanations/stateful.md) [phases](../explanations/data-generation.md#testing-phases) run, with no [negative test cases](../explanations/data-generation.md#generation-modes).
 - Operations with attachments or `use="encoded"` messages are reported as errors and not tested.
 - Optional elements and attributes of unsupported types are left out of requests and reported as [`unsupported_field`](../reference/warnings.md#unsupported_field) warnings.
-- WS-Security and WS-Addressing headers are sent only if the WSDL declares them as SOAP headers. Add others with a [`requests` auth class](auth.md#third-party-authentication), which receives the whole envelope as `request.body`.
+- WS-Addressing headers are sent only if the WSDL declares them as SOAP headers, and WS-Security covers only the [login](#authentication), without signatures, encryption or timestamps. Add others with a [`requests` auth class](auth.md#third-party-authentication), which receives the whole envelope as `request.body`.
 - [Fuzz dictionaries](fuzz-dictionary.md) do not apply. Set fixed values or use a `map_body` hook.
 - [`before_load_schema`](extending.md) hooks cannot change a WSDL.
 - WSDL 2.0 is not supported.

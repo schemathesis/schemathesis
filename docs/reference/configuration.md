@@ -1107,6 +1107,28 @@ The negative coverage phase also sends `Content-Type: multipart/form-data` witho
     !!! note
         `[auth.wfc]`, `[auth.basic]`, and `[auth.openapi.*]` / `[auth.dynamic.openapi.*]` are mutually exclusive — configuring more than one is an error.
 
+#### `auth.ws_security`
+
+!!! note ""
+
+    **Type:** `Object`  
+    **Default:** `null`  
+
+    WS-Security login (`UsernameToken`) for [SOAP services](../guides/soap.md#authentication). Can be combined with the other authentication settings and set for single operations.
+
+    ```toml
+    [auth.ws_security]
+    username = "${USERNAME}"
+    password = "${PASSWORD}"
+    password_type = "digest"
+    ```
+
+    | Field | Default | Description |
+    |-------|---------|-------------|
+    | `username` | required | Name of the user |
+    | `password` | required | Password of the user |
+    | `password_type` | `"text"` | `"text"` sends the password as is, `"digest"` sends its digest |
+
 #### `auth.auto-signup`
 
 !!! note ""
