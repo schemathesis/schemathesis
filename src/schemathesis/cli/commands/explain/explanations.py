@@ -108,7 +108,7 @@ EXPLANATIONS: dict[str, Explanation] = {
         summary="Null for a field the GraphQL schema declares non-nullable.",
     ),
     "ST115": Explanation(
-        summary="GraphQL response that is not a JSON object, such as a list, a string or null.",
+        summary="GraphQL response that is not a JSON object or whose `errors` is not a list of objects with a `message`.",
     ),
     "ST116": Explanation(
         summary="GraphQL `data` that does not match the query, such as a missing field or a value of the wrong type.",

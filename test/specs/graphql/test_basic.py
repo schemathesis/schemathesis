@@ -424,6 +424,16 @@ def test_error_identity_with_multiple_locations(ctx):
     assert first.value == second.value
 
 
+def test_error_identity_with_null_location_and_path(ctx):
+    case = _books_schema(ctx)["Mutation"]["addBook"].Case()
+    failures = []
+    for extra in ({}, {"locations": None, "path": None}):
+        with pytest.raises(GraphQLServerError) as exc:
+            validate_graphql_response(case, {"data": {"addBook": None}, "errors": [{"message": "Boom", **extra}]})
+        failures.append(exc.value)
+    assert failures[0] == failures[1]
+
+
 def test_non_object_responses_of_different_types_are_distinct(ctx):
     case = _books_schema(ctx)["Query"]["getBooks"].Case()
     failures = []
@@ -942,6 +952,18 @@ DEPTH_LIMIT = rejection("Syntax Error: Query depth limit of 6 exceeded, found 7.
             {"data": None, "errors": [*DEPTH_LIMIT["errors"], *RESOLVER_ERROR["errors"]]},
             {"positive_data_acceptance": GraphQLClientError},
         ),
+        *(
+            (mode, {"data": data, "errors": errors}, {"response_schema_conformance": UnexpectedGraphQLResponse})
+            for mode, data, errors in (
+                (GenerationMode.POSITIVE, None, ["boom"]),
+                (GenerationMode.NEGATIVE, {"addBook": None}, [{"code": 1}]),
+                (GenerationMode.POSITIVE, None, [{"message": None}]),
+                (GenerationMode.POSITIVE, None, {"message": "boom"}),
+                (GenerationMode.NEGATIVE, None, 1),
+                (GenerationMode.POSITIVE, None, [{"message": "boom", "locations": [1]}]),
+                (GenerationMode.POSITIVE, None, [{"message": "boom", "path": 1}]),
+            )
+        ),
     ],
     ids=[
         "accepted-invalid-query",
@@ -962,6 +984,13 @@ DEPTH_LIMIT = rejection("Syntax Error: Query depth limit of 6 exceeded, found 7.
         "hidden-limit",
         "hidden-suggestion",
         "limit-beside-resolver-error",
+        "errors-of-strings",
+        "error-without-message",
+        "error-with-null-message",
+        "errors-object",
+        "errors-number",
+        "error-with-malformed-location",
+        "error-with-malformed-path",
     ],
 )
 def test_graphql_failure_is_reported_by_its_check(ctx, response_factory, mode, payload, expected):

@@ -188,7 +188,7 @@ Null for a field the GraphQL schema declares non-nullable.
 
 Reported by [`response_schema_conformance`](checks.md#response_schema_conformance).
 
-GraphQL response that is not a JSON object, such as a list, a string or null.
+GraphQL response that is not a JSON object or whose `errors` is not a list of objects with a `message`.
 
 `--exclude-checks response_schema_conformance` turns it off, along with ST109, ST110, ST111, ST114, ST116, ST117, ST118, ST120, ST122.
 
