@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from xml.etree import ElementTree
 
 from flask import Flask, Response, request
@@ -185,5 +186,21 @@ def calculator(version: str = "1.1") -> SoapApp:
             "</soap:Body></soap:Envelope>",
             content_type=CONTENT_TYPES[version],
         )
+
+    return SoapApp(server=app)
+
+
+def orders_with_response(respond: Callable[[], tuple[str, int]]) -> SoapApp:
+    """Service that answers every call with the content of `Body` and the status from `respond`; text has no envelope."""
+    app = Flask("orders")
+
+    @app.route("/soap", methods=["GET", "POST"])
+    def soap() -> Response:
+        if request.method == "GET":
+            return Response(orders_wsdl(request.base_url), content_type="text/xml")
+        content, status = respond()
+        if content.startswith("<"):
+            content = f'<soap:Envelope xmlns:soap="{ENVELOPES["1.1"]}"><soap:Body>{content}</soap:Body></soap:Envelope>'
+        return Response(content, status=status, content_type="text/xml")
 
     return SoapApp(server=app)

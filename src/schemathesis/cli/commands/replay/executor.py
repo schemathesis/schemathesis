@@ -609,7 +609,7 @@ def _evaluate_checks(
             )
         elif check.name in failed_check_names:
             check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.FAILED))
-        # When the schema has nothing for the recorded response either, a schema change fixed the failure.
+        # When the recorded response would not show it either, a schema change fixed the failure.
         elif not schema.documents_checked_part(check.name, case.operation, response) and schema.documents_checked_part(
             check.name, case.operation, recorded_response
         ):
@@ -618,7 +618,7 @@ def _evaluate_checks(
                 CheckOutcome(
                     name=check.name,
                     status=ReplayStatus.ERRORED,
-                    note=f"the schema documents nothing to compare the {status} response with",
+                    note=f"the {status} response does not show whether the failure is fixed",
                 )
             )
         else:

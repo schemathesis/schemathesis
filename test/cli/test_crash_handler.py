@@ -17,6 +17,7 @@ from schemathesis.core.parameters import RAW_QUERY_STRING_KEY
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.reporting.crashes import MANIFEST_FILENAME
 from test.apps.catalog.openapi import sign_up
+from test.apps.catalog.soap import orders
 from test.utils import crash_cache_dir
 
 
@@ -470,6 +471,29 @@ def test_crash_file_is_kept_when_response_does_not_show_a_fix(
 
     servers.append(server)
     cli.main(arguments[0], url, f"--checks={check}", *arguments[1:])
+
+    assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])
+
+
+@pytest.mark.parametrize(
+    ("body", "status", "is_kept"),
+    [
+        ("Not found", 404, True),
+        ("<soap:Fault><faultcode>soap:Client</faultcode><faultstring>Refused</faultstring></soap:Fault>", 500, False),
+    ],
+    ids=["no-envelope", "rejection"],
+)
+def test_soap_crash_file_is_kept_when_response_does_not_show_a_fix(cli, ctx, tmp_path, body, status, is_kept):
+    fault = "<soap:Fault><faultcode>soap:Server</faultcode><faultstring>Failed</faultstring></soap:Fault>"
+    responses = [(fault, 500)]
+    server = ctx.soap.serve(orders.orders_with_response(lambda: responses[-1]))
+    arguments = (server.wsdl_url, "--max-examples=1", "--phases=fuzzing", "--include-name=Orders.CancelOrder")
+    cli.run(*arguments)
+    recorded = _crash_files(crash_cache_dir(tmp_path))
+    assert recorded
+
+    responses.append((body, status))
+    cli.run(*arguments)
 
     assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])
 

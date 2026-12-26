@@ -55,9 +55,7 @@ def validate_envelope(label: str, operation: Operation, response: Response) -> S
     """The SOAP message of a response, or `None` if it has none for a good reason. Otherwise raises a failure."""
     message = read_message(response)
     if isinstance(message, MalformedEnvelope):
-        is_success = 200 <= response.status_code < 300
-        # Errors without an envelope come from in front of the service.
-        if not is_success and message.rule in ("empty", "not-xml", "root"):
+        if is_sent_before_service(message, response):
             return None
         if operation.output is None and message.rule == "empty":
             return None
@@ -71,6 +69,11 @@ def validate_envelope(label: str, operation: Operation, response: Response) -> S
             f"the binding declares SOAP {operation.soap_version}",
         )
     return message
+
+
+def is_sent_before_service(message: MalformedEnvelope, response: Response) -> bool:
+    """Whether the response is an error without an envelope, e.g. from a proxy or for an unknown path."""
+    return not 200 <= response.status_code < 300 and message.rule in ("empty", "not-xml", "root")
 
 
 def read_fault(response: Response) -> Fault | None:

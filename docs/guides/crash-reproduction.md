@@ -70,7 +70,7 @@ Each case has one of four outcomes:
 | `+ FIXED` | Every recorded check passed on three consecutive replays. The crash file is deleted unless you pass `--keep`. |
 | `x FAILED` | At least one recorded check still fails. Detailed under `FAILURES`. Kept. |
 | `? FLAKY` | A check passed on some replays and failed on others, so the failure is intermittent. Each check line shows how many replays passed. Detailed under `FAILURES`. Kept. |
-| `! ERROR` | The replay could not verify the case: the operation is gone from the schema, the request could not be sent, a credential masked in the crash file was not provided, the API rejected the replay's credentials, or the schema documents nothing to compare the new response with. Kept. |
+| `! ERROR` | The replay could not verify the case: the operation is gone from the schema, the request could not be sent, a credential masked in the crash file was not provided, the API rejected the replay's credentials, or the new response does not show whether the failure is fixed, like a 404 the schema does not document. Kept. |
 
 A passing replay does not end the attempts: a case is only `FIXED` after three clean replays. One that fails right away stops after the first, so verifying a known-broken crash costs no extra requests.
 

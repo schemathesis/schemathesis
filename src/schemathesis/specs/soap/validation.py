@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from xmlschema import XMLSchemaValidationError
     from xmlschema.validators import XsdType
 
+    from schemathesis.specs.soap.faults import Fault
     from schemathesis.specs.soap.responses import SoapMessage
     from schemathesis.specs.soap.wsdl import Operation
 
@@ -40,7 +41,7 @@ _POSITIONS = re.compile(r"\[\d+\]")
 def validate_message(label: str, operation: Operation, message: SoapMessage) -> None:
     """Raise a failure if the message is not the output or a fault the operation declares."""
     if message.fault is not None:
-        declared = {element.name: element for element in operation.faults.values() if element is not None}
+        declared = _declared_details(operation)
         for detail in message.fault.detail:
             # Services can have faults the WSDL does not mention.
             if detail.tag in declared:
@@ -70,6 +71,16 @@ def validate_message(label: str, operation: Operation, message: SoapMessage) -> 
         element = output.parts[0].element
         _require_body(label, message, [element.name])
         _validate(label, element, message.payloads[0], message.namespaces)
+
+
+def has_declared_detail(operation: Operation, fault: Fault) -> bool:
+    """Whether the operation declares an element in the detail of the fault."""
+    declared = _declared_details(operation)
+    return any(detail.tag in declared for detail in fault.detail)
+
+
+def _declared_details(operation: Operation) -> dict[str, XsdElement]:
+    return {element.name: element for element in operation.faults.values() if element is not None}
 
 
 def _require_body(label: str, message: SoapMessage, expected: list[str], *, is_qualified: bool = True) -> None:
