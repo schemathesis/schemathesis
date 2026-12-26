@@ -1195,8 +1195,12 @@ paths:
         received.append(request.args["start"])
         return jsonify({})
 
-    port = app_runner.run_flask_app(app)
-    cli.run(str(schema_path), f"--url=http://127.0.0.1:{port}", "--phases=examples", "--checks=not_a_server_error")
+    cli.run(
+        str(schema_path),
+        f"--url={app_runner.openapi_url(app, path='')}",
+        "--phases=examples",
+        "--checks=not_a_server_error",
+    )
 
     assert received == ["12:30"]
 

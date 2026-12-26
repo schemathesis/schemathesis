@@ -110,7 +110,7 @@ def deserializer(*media_types: str) -> Callable[[ResponseDeserializer], Response
 
 @lru_cache
 def get_yaml_loader() -> type[yaml.SafeLoader]:
-    """YAML loader that keeps timestamps, non-string keys and `!!binary` values as strings."""
+    """YAML loader that keeps timestamps, times like `12:30`, non-string keys and `!!binary` values as strings."""
     import yaml
 
     try:
