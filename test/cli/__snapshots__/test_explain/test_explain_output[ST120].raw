@@ -1,0 +1,16 @@
+Exit code: 0
+---
+Stdout:
+ST120  Response is not a valid SOAP envelope
+checks response_schema_conformance
+
+SOAP response that is not a well-formed envelope of the SOAP version the binding
+declares.
+
+The response is not XML, has no `Envelope` root, has other elements in it than
+SOAP allows, or has a fault without a code or a reason. Entity declarations
+count too: SOAP forbids them. Error pages with a non-2xx status are not
+reported.
+
+`--exclude-checks response_schema_conformance` turns it off, along with ST109,
+ST110, ST111, ST114, ST115, ST116, ST117, ST118.

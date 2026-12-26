@@ -143,6 +143,14 @@ EXPLANATIONS: dict[str, Explanation] = {
             others, the same failure is ST101.
         """,
     ),
+    "ST120": Explanation(
+        summary="SOAP response that is not a well-formed envelope of the SOAP version the binding declares.",
+        notes="""
+            The response is not XML, has no `Envelope` root, has other elements in it than SOAP allows, or has a
+            fault without a code or a reason. Entity declarations count too: SOAP forbids them. Error pages with a
+            non-2xx status are not reported.
+        """,
+    ),
     "ST121": Explanation(
         summary=(
             "5xx for a request with an unparsable `Accept` header or one naming a media type the operation does "

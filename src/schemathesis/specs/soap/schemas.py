@@ -18,9 +18,11 @@ from schemathesis.core.errors import (
     SerializationError,
     not_found_message,
 )
+from schemathesis.core.failures import ServerError
 from schemathesis.core.result import Err, Ok, Result
 from schemathesis.core.schema_analysis import SchemaWarning, UnsupportedFieldWarning
 from schemathesis.core.statistic import ApiStatistic
+from schemathesis.core.transport import CallOutcome, Response, expand_status_codes
 from schemathesis.filters import FilterUsage, OperationContext
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.body_cases import body_cases
@@ -30,7 +32,9 @@ from schemathesis.generation.meta import TestPhase
 from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, OperationDefinition, UndeclaredResponses
 from schemathesis.specs.soap.converter import RequestSchema, request_schema
 from schemathesis.specs.soap.envelope import InvalidValue, add_headers, write_envelope
+from schemathesis.specs.soap.faults import FaultKind
 from schemathesis.specs.soap.formats import alphabet, message_values
+from schemathesis.specs.soap.responses import read_fault, validate_envelope
 from schemathesis.specs.soap.wsdl import (
     Definitions,
     Operation,
@@ -55,6 +59,11 @@ if TYPE_CHECKING:
     from schemathesis.resources import ResourcePool
 
 MEDIA_TYPES = {"1.1": "text/xml; charset=utf-8", "1.2": "application/soap+xml; charset=utf-8"}
+# Statuses that stand for what a fault says. HTTP bindings send most faults with status 500.
+REJECTION_STATUS = 400
+SERVER_ERROR_STATUS = 500
+# Rejections that are not about the data in the request.
+ACCESS_STATUSES = (401, 403, 429)
 
 
 @dataclass(eq=False, repr=False)
@@ -362,6 +371,51 @@ class SoapSchema(BaseSchema):
         is_unsatisfiable = schema is not None and _message_values(schema, generation) is EMPTY_STRATEGY
         reason = "No value satisfies the schema of its request message"
         return f"Cannot generate test data for `{operation.label}`\n\n{reason}" if is_unsatisfiable else None
+
+    @override
+    def default_call_outcome(self, case: Case, response: Response) -> CallOutcome:
+        fault = read_fault(response)
+        if fault is None:
+            return super().default_call_outcome(case, response)
+        return CallOutcome.REJECTED if fault.kind is FaultKind.REJECTION else CallOutcome.UNINFORMATIVE
+
+    @override
+    def response_status_code(self, response: Response) -> int:
+        fault = read_fault(response)
+        if fault is not None and fault.kind is FaultKind.SERVER_ERROR:
+            return SERVER_ERROR_STATUS
+        if fault is not None and fault.kind is FaultKind.REJECTION and response.status_code not in ACCESS_STATUSES:
+            return REJECTION_STATUS
+        return response.status_code
+
+    @override
+    def is_response_status_expected(self, response: Response, expected_statuses: list[str]) -> bool:
+        is_expected = super().is_response_status_expected(response, expected_statuses)
+        fault = read_fault(response)
+        if fault is None:
+            return is_expected
+        if fault.kind is not FaultKind.SERVER_ERROR:
+            return True
+        # An expected successful status does not make the fault in the response expected.
+        return SERVER_ERROR_STATUS in expand_status_codes(expected_statuses) or (
+            is_expected and response.status_code >= 500
+        )
+
+    @override
+    def server_error(self, case: Case, response: Response) -> ServerError:
+        fault = read_fault(response)
+        if fault is None:
+            return super().server_error(case, response)
+        return ServerError(
+            operation=case.operation.label,
+            status_code=response.status_code,
+            message=f"SOAP fault `{fault.code}`: {fault.reason}",
+            origin=fault.origin,
+        )
+
+    @override
+    def validate_response(self, operation: APIOperation, response: Response, *, case: Case | None = None) -> None:
+        validate_envelope(operation.label, operation.definition.raw, response)
 
     @override
     def iter_coverage_cases(
