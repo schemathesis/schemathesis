@@ -25,9 +25,9 @@ from schemathesis.core.jsonschema import (
     iter_branches,
     iter_composed,
     matches_pattern,
-    maybe_resolve_bundled,
     property_schemas,
     resolve_bundled_ref,
+    resolve_ref_in_own_bundle,
 )
 from schemathesis.core.jsonschema.patterns import is_valid_python_regex, normalize_regex
 from schemathesis.core.jsonschema.types import ALL_TYPES, JsonSchema, get_types
@@ -194,7 +194,7 @@ def _is_object_schema(schema: dict[str, Any]) -> bool:
 
 def _collect_object_targets(schema: dict[str, Any]) -> list[dict[str, Any]]:
     """Root + every object branch of `oneOf`/`anyOf`/`allOf` worth descending into."""
-    schema = maybe_resolve_bundled(schema)
+    schema = resolve_ref_in_own_bundle(schema)
     targets: list[dict[str, Any]] = []
     if _is_object_schema(schema):
         targets.append(schema)
@@ -625,7 +625,7 @@ class RequiredFieldAdjustment:
             return schema
 
         bundled = schema.get(BUNDLE_STORAGE_KEY)
-        root = maybe_resolve_bundled(schema)
+        root = resolve_ref_in_own_bundle(schema)
         for observation in observations:
             path = observation.parameter_path
             for target in _targets_allowing_path(location, root, targets, path, bundled):
@@ -699,7 +699,7 @@ class AdditionalPropertiesAdjustment:
             path = observation.parameter_path
             for root in [schema] if not path else _walk_to_properties(schema, path, bundled):
                 # A closed `allOf` branch would forbid the properties its siblings declare.
-                all_of = maybe_resolve_bundled(root).get("allOf")
+                all_of = resolve_ref_in_own_bundle(root).get("allOf")
                 siblings = {id(branch) for branch in all_of} if isinstance(all_of, list) else set()
                 for target in _collect_object_targets(root):
                     if id(target) not in siblings:

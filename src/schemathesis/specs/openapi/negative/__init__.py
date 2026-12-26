@@ -20,7 +20,7 @@ from schemathesis.core.jsonschema import (
     STANDARD_FORMATS,
     VALIDATED_FORMATS_BY_DRAFT,
     property_schemas,
-    resolve_bundled_root,
+    resolve_ref_keeping_bundle,
     supplemental_formats,
 )
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, as_object_schema
@@ -417,7 +417,7 @@ def negative_strategy(
             # Only a parameter declared as an array sends an object, as one item written as JSON.
             return (
                 key in separators_by_array_parameter
-                and resolve_bundled_root(as_object_schema(schemas_by_parameter[key])).get("type") == "array"
+                and resolve_ref_keeping_bundle(as_object_schema(schemas_by_parameter[key])).get("type") == "array"
                 and array_reads_as_valid(key, item, is_valid)
             )
         if not isinstance(item, list) and sent_text_is_valid(to_wire_string(item), is_valid, types):

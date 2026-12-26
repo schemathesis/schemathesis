@@ -5,8 +5,8 @@ from schemathesis.core.jsonschema import (
     BUNDLE_STORAGE_KEY,
     Bundler,
     resolve_bundled_ref,
-    resolve_bundled_root,
-    resolve_with_root_bundle,
+    resolve_ref_in_bundle_of,
+    resolve_ref_keeping_bundle,
     schema_with_bundle,
 )
 from schemathesis.core.jsonschema.bundler import BundleError, bundle, unbundle, unbundle_path
@@ -955,7 +955,7 @@ def test_bundle_names_sort_in_creation_order(already_bundled):
 
 def test_reference_into_the_root_bundle_resolves_to_its_target():
     root = {BUNDLE_STORAGE_KEY: {"schema000001": {"type": "string"}}}
-    assert resolve_with_root_bundle({"$ref": f"#/{BUNDLE_STORAGE_KEY}/schema000001"}, root) == {"type": "string"}
+    assert resolve_ref_in_bundle_of({"$ref": f"#/{BUNDLE_STORAGE_KEY}/schema000001"}, root) == {"type": "string"}
 
 
 STORED = {"schema000001": {"type": "string"}}
@@ -988,4 +988,4 @@ def test_bundled_root_reference_keeps_the_bundle_for_nested_references():
         "schema000002": {"type": "string"},
     }
     schema = {"$ref": f"#/{BUNDLE_STORAGE_KEY}/schema000001", BUNDLE_STORAGE_KEY: stored}
-    assert resolve_bundled_root(schema) == {**stored["schema000001"], BUNDLE_STORAGE_KEY: stored}
+    assert resolve_ref_keeping_bundle(schema) == {**stored["schema000001"], BUNDLE_STORAGE_KEY: stored}

@@ -25,12 +25,12 @@ from schemathesis.core.jsonschema import (
     bundled_name,
     iter_composed,
     make_validator,
-    maybe_resolve_bundled,
     passes_validator,
     property_schemas,
     resolve_bundled_ref,
-    resolve_bundled_root,
-    resolve_with_root_bundle,
+    resolve_ref_in_bundle_of,
+    resolve_ref_in_own_bundle,
+    resolve_ref_keeping_bundle,
     schema_with_bundle,
     try_make_validator,
 )
@@ -447,7 +447,7 @@ def _iter_constant_leaves(
 
     if depth > DEFAULT_MAX_DEPTH:
         return
-    schema = resolve_with_root_bundle(schema, root_schema)
+    schema = resolve_ref_in_bundle_of(schema, root_schema)
     if path and _constant_types_for(schema, validator_cls):
         yield path, schema
     properties = schema.get("properties")
@@ -611,7 +611,7 @@ def _captured_variants(
         return None
     extra_data_source = cast("OpenApiExtraDataSource", extra_data_source)
     if isinstance(schema, dict):
-        schema = resolve_bundled_root(schema)
+        schema = resolve_ref_keeping_bundle(schema)
     variants = extra_data_source.get_captured_variants(operation=operation, location=location, schema=schema)
     if variants is None:
         return None
@@ -1401,7 +1401,7 @@ class OpenApiComponent(ABC):
         raw_schema = self.raw_schema
         if not isinstance(raw_schema, dict):
             return
-        target = maybe_resolve_bundled(raw_schema)
+        target = resolve_ref_in_own_bundle(raw_schema)
         # Examples may sit beside a root `$ref` as well as on its target.
         for node in (raw_schema,) if target is raw_schema else (raw_schema, target):
             schema_example = node.get(self.adapter.example_keyword, NOT_SET)
@@ -1565,11 +1565,11 @@ class RequestBodySchemaCache:
 
 def _resolve_form_part(schema: dict[str, Any], root_schema: dict[str, Any]) -> dict[str, Any]:
     """A form property schema and its `items` with `$ref` resolved, keeping the bundle for `$ref`s inside them."""
-    schema = resolve_bundled_root(as_object_schema(schema_with_bundle(schema, root_schema)))
+    schema = resolve_ref_keeping_bundle(as_object_schema(schema_with_bundle(schema, root_schema)))
     items = schema.get("items")
     # Empty `items` stay empty, so an unconstrained array does not look like one with an item schema.
     if isinstance(items, dict) and items:
-        items = resolve_bundled_root(as_object_schema(schema_with_bundle(items, root_schema)))
+        items = resolve_ref_keeping_bundle(as_object_schema(schema_with_bundle(items, root_schema)))
         schema = {**schema, "items": items}
     return schema
 
@@ -1728,7 +1728,7 @@ class OpenApiBody(OpenApiComponent):
     def resolved_schema(self) -> dict[str, Any] | None:
         """The declared schema with a root `$ref` into the bundle followed, or `None` for a boolean or missing one."""
         schema = self.definition.get("schema")
-        return resolve_bundled_root(schema) if isinstance(schema, dict) else None
+        return resolve_ref_keeping_bundle(schema) if isinstance(schema, dict) else None
 
     @property
     def form_properties(self) -> dict[str, Any]:

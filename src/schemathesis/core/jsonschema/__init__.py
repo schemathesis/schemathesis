@@ -394,21 +394,21 @@ def require_property(schema: JsonSchemaObject, name: str) -> None:
         required.append(name)
 
 
-def maybe_resolve_bundled(schema: dict[str, Any]) -> dict[str, Any]:
+def resolve_ref_in_own_bundle(schema: dict[str, Any]) -> dict[str, Any]:
     """Follow `$ref` into a sibling `x-bundled` map; return `schema` as-is when not a bundled-ref node."""
     return resolve_bundled_ref(schema, schema.get(BUNDLE_STORAGE_KEY))
 
 
-def resolve_bundled_root(schema: dict[str, Any]) -> dict[str, Any]:
+def resolve_ref_keeping_bundle(schema: dict[str, Any]) -> dict[str, Any]:
     """Follow a root `$ref` into `x-bundled`, keeping the bundle so `$ref`s inside the target still resolve."""
     # `schema_with_bundle` preserves shape: dict in, dict out.
-    return cast("dict[str, Any]", schema_with_bundle(maybe_resolve_bundled(schema), schema))
+    return cast("dict[str, Any]", schema_with_bundle(resolve_ref_in_own_bundle(schema), schema))
 
 
-def resolve_with_root_bundle(schema: dict[str, Any], root_schema: dict[str, Any]) -> dict[str, Any]:
+def resolve_ref_in_bundle_of(schema: dict[str, Any], root_schema: dict[str, Any]) -> dict[str, Any]:
     """Follow a bundled `$ref` (e.g. `#/x-bundled/Foo`) by splicing `root_schema`'s bundle into `schema`."""
     # `schema_with_bundle` preserves shape: dict in, dict out.
-    return maybe_resolve_bundled(cast("dict[str, Any]", schema_with_bundle(schema, root_schema)))
+    return resolve_ref_in_own_bundle(cast("dict[str, Any]", schema_with_bundle(schema, root_schema)))
 
 
 def bundled_name(reference: object) -> str | None:
@@ -511,10 +511,10 @@ __all__ = [
     "make_validator",
     "make_validator_for",
     "bundled_name",
-    "maybe_resolve_bundled",
+    "resolve_ref_in_own_bundle",
     "resolve_bundled_ref",
-    "resolve_bundled_root",
-    "resolve_with_root_bundle",
+    "resolve_ref_keeping_bundle",
+    "resolve_ref_in_bundle_of",
     "bundle",
     "schema_with_bundle",
     "REFERENCE_TO_BUNDLE_PREFIX",

@@ -11,7 +11,7 @@ from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.jsonschema import (
     make_validator,
     resolve_bundled_ref,
-    resolve_bundled_root,
+    resolve_ref_keeping_bundle,
     schema_with_bundle,
 )
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
@@ -129,12 +129,12 @@ class OpenApiAuthFlow:
 
 
 def _object_schema(schema: JsonSchemaObject) -> JsonSchemaObject:
-    schema = resolve_bundled_root(schema)
+    schema = resolve_ref_keeping_bundle(schema)
     if "properties" in schema:
         return schema
     # `nullable` objects are written as `anyOf` with `null`.
     branches = (cast("JsonSchemaObject", schema_with_bundle(branch, schema)) for branch in schema["anyOf"])
-    return next(branch for branch in map(resolve_bundled_root, branches) if "properties" in branch)
+    return next(branch for branch in map(resolve_ref_keeping_bundle, branches) if "properties" in branch)
 
 
 def _generate_credential(name: str) -> str:

@@ -22,10 +22,10 @@ from schemathesis.core.jsonschema import (
     get_types,
     iter_branches,
     make_validator,
-    maybe_resolve_bundled,
     property_schemas,
     resolve_bundled_ref,
-    resolve_bundled_root,
+    resolve_ref_in_own_bundle,
+    resolve_ref_keeping_bundle,
     schema_with_bundle,
     try_make_validator,
 )
@@ -352,7 +352,7 @@ def _header_readings(
                 return [value]
             return _header_readings(
                 value,
-                resolve_bundled_root(schema),
+                resolve_ref_keeping_bundle(schema),
                 validator_cls,
                 explode=explode,
                 references=references | {reference},
@@ -629,7 +629,7 @@ def _form_body_is_valid_as_sent(response: Response, case: Case, media_type: str)
     try:
         validator_cls = _get_openapi_schema(case).adapter.jsonschema_validator_cls
         validator = make_validator(alternative.optimized_schema, validator_cls)
-        properties = maybe_resolve_bundled(alternative.optimized_schema).get("properties", {})
+        properties = resolve_ref_in_own_bundle(alternative.optimized_schema).get("properties", {})
         arrays = alternative.form_arrays
         # A field missing from the wire was never received; empty lists and objects send nothing at all.
         sent: dict[str, object] = {
@@ -929,7 +929,7 @@ def _query_object_member(mutation: Mutation, container: OpenApiParameterSet) -> 
 
 def _member_schemas(parameter: OpenApiParameter) -> dict[str, JsonSchema]:
     schema = parameter.validation_schema
-    return property_schemas(resolve_bundled_root(schema)) if isinstance(schema, dict) else {}
+    return property_schemas(resolve_ref_keeping_bundle(schema)) if isinstance(schema, dict) else {}
 
 
 def sent_member_texts(parameter: OpenApiParameter, query: Mapping[str, object]) -> dict[str, object]:
@@ -984,7 +984,7 @@ def _nested_member_is_valid(
         return True
     if "object" not in types:
         return False
-    resolved = resolve_bundled_root(as_object_schema(schema))
+    resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
     members = property_schemas(resolved)
     names = _nested_names(key, query)
     if _has_forbidden_member(resolved, members, names):
@@ -1005,7 +1005,7 @@ def _query_object_misses_required_member(parameter: OpenApiParameter, query: Map
         or not isinstance(schema, dict)
     ):
         return False
-    required = resolve_bundled_root(schema).get("required")
+    required = resolve_ref_keeping_bundle(schema).get("required")
     if parameter_types(schema) != ["object"] or not isinstance(required, list):
         return False
     if definition.get("style", "form") == "form" and definition.get("explode", True):
@@ -1072,7 +1072,7 @@ def _is_required_query_parameter_absent(
 
 def _has_top_level_type(schema: JsonSchema) -> bool:
     """Whether the schema tells how to read a text; under `anyOf` and alike, item and property schemas are unknown."""
-    return "type" in resolve_bundled_root(as_object_schema(schema))
+    return "type" in resolve_ref_keeping_bundle(as_object_schema(schema))
 
 
 def _query_parameter_reads_as_valid(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
@@ -1112,7 +1112,7 @@ def _query_array_reads_as_valid(
         return True
     schema = parameter.validation_schema
     inner_separator = inner_array_separator(parameter.definition)
-    resolved = resolve_bundled_root(as_object_schema(schema))
+    resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
     item_schema = schema_with_bundle(resolved.get("items", {}), resolved)
     if inner_separator is None and _allows_container_type(item_schema):
         # No style defines how arrays and objects are written inside an array.
@@ -1152,7 +1152,7 @@ def _without_zero_fraction(text: str, schema: JsonSchema) -> str:
 
 def _query_object_members_read_as_valid(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
     definition = parameter.definition
-    schema = resolve_bundled_root(as_object_schema(parameter.validation_schema))
+    schema = resolve_ref_keeping_bundle(as_object_schema(parameter.validation_schema))
     members = _member_schemas(parameter)
     style = definition.get("style", "form")
     if style == "deepObject":
@@ -1257,12 +1257,12 @@ def _path_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
         prefix = separator = ";"
     if "object" not in types or "schema" not in definition or separator is None or not text.startswith(prefix):
         return False
-    resolved = resolve_bundled_root(as_object_schema(schema))
+    resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
     return is_valid(_object_from_text(text[len(prefix) :], resolved, explode=explode, separator=separator))
 
 
 def _declares_type(schema: JsonSchema, name: str) -> bool:
-    return isinstance(schema, dict) and declares_type(maybe_resolve_bundled(schema), name)
+    return isinstance(schema, dict) and declares_type(resolve_ref_in_own_bundle(schema), name)
 
 
 def _url_sent_to_operation(response: Response, case: Case) -> ParseResult | None:
@@ -2117,7 +2117,7 @@ def _query_reads_as_valid(
 ) -> bool:
     definition = parameter.definition
     schema = parameter.validation_schema
-    resolved = resolve_bundled_root(as_object_schema(schema))
+    resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
     types = parameter_types(schema)
     sends_members_apart = sends_members_as_query_parameters(definition)
     texts = _query_texts(query.get(parameter.name, []))
@@ -2160,7 +2160,7 @@ def _sent_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
     # Serialized values keep their wire form alongside the text; the validator takes only plain strings.
     text = str(text)
     schema = parameter.validation_schema
-    resolved = resolve_bundled_root(as_object_schema(schema))
+    resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
     types = parameter_types(schema)
     try:
         is_valid = parameter.get_validator().is_valid
