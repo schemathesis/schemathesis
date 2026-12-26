@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 import schemathesis
@@ -33,6 +35,8 @@ def fault_12(code, subcode=""):
 DISPATCHER = 'xmlns:a="http://schemas.microsoft.com/net/2005/12/windowscommunicationfoundation/dispatcher"'
 CUSTOM = 'xmlns:app="urn:app"'
 NOT_FOUND = '<detail><OrderNotFound xmlns="urn:orders"><id>7</id></OrderNotFound></detail>'
+# Some servers add a declared fault to every unexpected error and leave it empty.
+EMPTY_NOT_FOUND = '<detail><OrderNotFound xmlns="urn:orders"/></detail>'
 CANCELLED = '<CancelOrderResponse xmlns="urn:orders"><cancelled>true</cancelled></CancelOrderResponse>'
 TIMEOUT = '<detail><Timeout xmlns="urn:app"/></detail>'
 TIMEOUT_SUBCODE = f"<soap:Subcode><soap:Value {CUSTOM}>app:Timeout</soap:Value></soap:Subcode>"
@@ -109,6 +113,15 @@ def test_response_is_not_a_server_error(operation, respond, content, status_code
     assert failures_of(operation, respond(content, status_code), not_a_server_error) == []
 
 
+def test_declared_fault_without_content_in_its_type_is_not_a_server_error(respond):
+    document = orders.orders_wsdl("http://127.0.0.1:1/soap")
+    document = re.sub(
+        '(<xs:element name="OrderNotFound">).*?</xs:complexType>', r"\1<xs:complexType/>", document, flags=re.DOTALL
+    )
+    operation = schemathesis.soap.from_file(document)["Orders"]["CancelOrder"]
+    assert failures_of(operation, respond(fault("soap:Server", detail=EMPTY_NOT_FOUND), 500), not_a_server_error) == []
+
+
 @pytest.mark.parametrize(
     ("content", "status_code", "message"),
     [
@@ -116,10 +129,19 @@ def test_response_is_not_a_server_error(operation, respond, content, status_code
         (fault("soap:Server", "boom"), 200, "SOAP fault `Server`: boom"),
         (fault("soap:Server.Database", "boom"), 500, "SOAP fault `Server/Database`: boom"),
         (fault("a:InternalServiceFault", "boom", prefixes=DISPATCHER), 500, "SOAP fault `InternalServiceFault`: boom"),
+        (fault("soap:Server", "boom", EMPTY_NOT_FOUND), 500, "SOAP fault `Server`: boom"),
         (b"<html>Bad Gateway</html>", 502, ""),
         (b"", 500, ""),
     ],
-    ids=["server", "server-with-success-status", "server-with-subcode", "vendor-code", "no-envelope", "empty"],
+    ids=[
+        "server",
+        "server-with-success-status",
+        "server-with-subcode",
+        "vendor-code",
+        "empty-declared-fault",
+        "no-envelope",
+        "empty",
+    ],
 )
 def test_response_is_a_server_error(operation, respond, content, status_code, message):
     (failure,) = failures_of(operation, respond(content, status_code), not_a_server_error)
@@ -201,8 +223,9 @@ def test_outcome_of_a_call(operation, respond, content, status_code, expected):
         ([fault("soap:Server", "Order 17 failed for 'ab'"), fault("soap:Server", "Order 93 failed for 'xyz'")], 1),
         ([fault("soap:Server", "Order at 0x7f3a2b10"), fault("soap:Server", "Order at 0x7f3a2c99")], 1),
         ([fault("soap:Server", "first", TIMEOUT), fault("soap:Server", "second", TIMEOUT)], 1),
+        ([fault("soap:Server", "first", EMPTY_NOT_FOUND), fault("soap:Server", "second", EMPTY_NOT_FOUND)], 2),
     ],
-    ids=["reasons", "details", "echoed-values", "addresses", "same-detail"],
+    ids=["reasons", "details", "echoed-values", "addresses", "same-detail", "empty-declared-faults"],
 )
 def test_server_faults_are_grouped_by_their_cause(operation, respond, contents, expected):
     failures = {

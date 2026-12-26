@@ -3,7 +3,7 @@ from __future__ import annotations
 import string
 from collections import Counter
 from collections.abc import Callable, Generator, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property, partial
 from typing import TYPE_CHECKING, Any, NoReturn, Self
 from urllib.parse import SplitResult, quote, urlsplit, urlunsplit
@@ -35,7 +35,7 @@ from schemathesis.generation.stateful.links import usable_links
 from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, OperationDefinition, UndeclaredResponses
 from schemathesis.specs.soap.converter import RequestSchema, request_schema
 from schemathesis.specs.soap.envelope import InvalidValue, add_headers, write_envelope
-from schemathesis.specs.soap.faults import FaultKind
+from schemathesis.specs.soap.faults import Fault, FaultKind
 from schemathesis.specs.soap.formats import alphabet, message_values
 from schemathesis.specs.soap.responses import read_fault, validate_envelope
 from schemathesis.specs.soap.stateful import (
@@ -56,8 +56,10 @@ from schemathesis.specs.soap.wsdl import (
 )
 
 if TYPE_CHECKING:
+    from xml.etree.ElementTree import Element
+
     from hypothesis.strategies import SearchStrategy
-    from xmlschema.validators import XsdSimpleType
+    from xmlschema.validators import XsdElement, XsdSimpleType
 
     from schemathesis.auths import AuthContext, AuthStorage
     from schemathesis.config import GenerationConfig
@@ -107,9 +109,12 @@ class SoapSchema(BaseSchema):
             if names[label] > 1 and operation.port is not None:
                 label = f"{operation.owner}.{operation.port}.{operation.name}"
             self.operations.setdefault(label, operation)
-        # Elements in the details of declared faults.
-        self._declared_faults = {
-            element.name for operation in operations for element in operation.faults.values() if element is not None
+        # Elements in the details of declared faults, by name.
+        self._declared_faults: dict[str, XsdElement] = {
+            element.name: element
+            for operation in operations
+            for element in operation.faults.values()
+            if element is not None
         }
 
     @override
@@ -403,8 +408,22 @@ class SoapSchema(BaseSchema):
         reason = "No value satisfies the schema of its request message"
         return f"Cannot generate test data for `{operation.label}`\n\n{reason}" if is_unsatisfiable else None
 
-    def _fault_kind(self, response: Response) -> FaultKind | None:
+    def _read_fault(self, response: Response) -> Fault | None:
         fault = read_fault(response)
+        if fault is None:
+            return None
+        # Some servers add an empty declared fault to every unexpected error.
+        return replace(fault, detail=[item for item in fault.detail if not self._is_empty_declared_fault(item)])
+
+    def _is_empty_declared_fault(self, element: Element) -> bool:
+        declaration = self._declared_faults.get(element.tag)
+        if declaration is None or len(element) or element.attrib or (element.text or "").strip():
+            return False
+        # The name alone is the whole fault when its type has no content.
+        return not declaration.type.is_empty()
+
+    def _fault_kind(self, response: Response) -> FaultKind | None:
+        fault = self._read_fault(response)
         if fault is None:
             return None
         # Some toolkits send every fault an operation declares with the code for server errors.
@@ -443,7 +462,7 @@ class SoapSchema(BaseSchema):
 
     @override
     def server_error(self, case: Case, response: Response) -> ServerError:
-        fault = read_fault(response)
+        fault = self._read_fault(response)
         if fault is None:
             return super().server_error(case, response)
         return ServerError(
