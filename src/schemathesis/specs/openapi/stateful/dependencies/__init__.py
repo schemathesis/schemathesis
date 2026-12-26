@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, TypeGuard, cast
 from schemathesis.core import NOT_SET
 from schemathesis.core.errors import InvalidSchema, OperationNotFound, RefResolutionError
 from schemathesis.core.jsonschema.resolver import collect_ids, resolve_reference_uri
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, get_type
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, get_types
 from schemathesis.core.result import Ok
 from schemathesis.core.transforms import format_body_key
 from schemathesis.specs.openapi.adapter.parameters import ParameterLocation
@@ -272,13 +272,13 @@ def analyze(schema: OpenApiSchema) -> DependencyGraph:
 
 def _accepts_code(schema: JsonSchema, resource: ResourceDefinition) -> bool:
     # Objects travel by plain `code` (`language` <- `GET /languages[*].code`); formatted fields often take URLs instead
-    return isinstance(schema, dict) and "format" not in schema and resource.types.get("code") == set(get_type(schema))
+    return isinstance(schema, dict) and "format" not in schema and resource.types.get("code") == set(get_types(schema))
 
 
 def _is_plain_integer(schema: JsonSchema) -> TypeGuard[JsonSchemaObject]:
     return (
         isinstance(schema, dict)
-        and [kind for kind in get_type(schema) if kind != "null"] == ["integer"]
+        and [kind for kind in get_types(schema) if kind != "null"] == ["integer"]
         and "enum" not in schema
         and "const" not in schema
     )

@@ -19,7 +19,7 @@ from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.failures import AcceptedNegativeData, AuthScenario, Failure, IgnoredAuth, reason_phrase
 from schemathesis.core.jsonschema import (
     BUNDLE_STORAGE_KEY,
-    get_type,
+    get_types,
     iter_branches,
     make_validator,
     maybe_resolve_bundled,
@@ -2212,7 +2212,7 @@ def _boolean_from_wire_text(value: object, schema: JsonSchema, validator_cls: ty
     # A schema that allows strings may also allow booleans, e.g. through `allowEmptyValue`; a valid string stays one.
     if (
         isinstance(value, str)
-        and "boolean" in get_type(schema)
+        and "boolean" in get_types(schema)
         and not make_validator(schema, validator_cls).is_valid(value)
     ):
         return string_to_boolean(value)

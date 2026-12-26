@@ -23,7 +23,7 @@ class GenerationSession:
         "format_validators",
         "pattern_strategies",
         "ready_bundles",
-        "removed_examples",
+        "schemas_without_examples",
         "shared_targets_seen",
         "static_bundles",
         "unexpected_methods_seen",
@@ -33,7 +33,7 @@ class GenerationSession:
     def __init__(self) -> None:
         self.values: BoundedCache = BoundedCache(maxsize=2048)
         self.format_validators: dict[tuple[str, type[jsonschema_rs.Validator]], jsonschema_rs.Validator] = {}
-        self.removed_examples: BoundedCache = BoundedCache(maxsize=4096)
+        self.schemas_without_examples: BoundedCache = BoundedCache(maxsize=4096)
         self.ready_bundles: BoundedCache = BoundedCache(maxsize=64)
         self.draw_outcomes: BoundedCache = BoundedCache(maxsize=128)
         self.distinct_elements: BoundedCache = BoundedCache(maxsize=16)
@@ -64,7 +64,7 @@ class GenerationSession:
     def close(self) -> None:
         self.values.clear()
         self.format_validators.clear()
-        self.removed_examples.clear()
+        self.schemas_without_examples.clear()
         self.ready_bundles.clear()
         self.draw_outcomes.clear()
         self.distinct_elements.clear()

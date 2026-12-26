@@ -89,7 +89,7 @@ from schemathesis.specs.openapi.formats import (
 )
 from schemathesis.specs.openapi.headers import PLAIN_HEADER_FORMATS, get_header_format_strategies
 from schemathesis.specs.openapi.negative import (
-    negative_schema,
+    negative_strategy,
     wrap_before_generate_hook_for_generated_value,
     wrap_filter_hook_for_generated_value,
     wrap_flatmap_hook_for_generated_value,
@@ -1289,7 +1289,7 @@ def make_negative_strategy(
         generation_config, GenerationMode.NEGATIVE, is_xml=media_types.is_xml_lenient(media_type)
     )
     return st.deferred(
-        lambda: negative_schema(
+        lambda: negative_strategy(
             schema,
             operation_name=operation_name,
             location=location,

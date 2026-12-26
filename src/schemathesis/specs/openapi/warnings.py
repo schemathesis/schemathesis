@@ -12,7 +12,7 @@ from schemathesis.core.errors import InvalidSchema, MalformedMediaType
 from schemathesis.core.jsonschema import make_validator, property_schemas
 from schemathesis.core.jsonschema.patterns import enforced_pattern, is_valid_python_regex, normalize_regex
 from schemathesis.core.jsonschema.resolver import find_unresolvable_reference
-from schemathesis.core.jsonschema.types import get_type
+from schemathesis.core.jsonschema.types import get_types
 from schemathesis.core.output import escape_surrogates
 from schemathesis.core.parameters import CONCRETE_LOCATIONS
 from schemathesis.core.result import Ok
@@ -62,7 +62,7 @@ def detect_missing_deserializers(operation: APIOperation) -> list[MissingDeseria
             if schema is None:
                 continue
 
-            if not any(t in ("object", "array") for t in get_type(schema)):
+            if not any(t in ("object", "array") for t in get_types(schema)):
                 continue
 
             try:

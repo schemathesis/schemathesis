@@ -13,7 +13,7 @@ from schemathesis.core.jsonschema.types import (
     JsonSchema,
     JsonSchemaObject,
     declared_types,
-    get_type,
+    get_types,
     intersect_types,
     to_json_type_name,
 )
@@ -590,7 +590,7 @@ def _extract_resource_from_schema(
                 resolved_subschema: Mapping[str, Any] | bool = subschema
                 if isinstance(subschema, dict):
                     _, resolved_subschema = maybe_resolve_with_resolver(subschema, field_resolver)
-                types[property_name] = set(get_type(cast(dict, resolved_subschema)))
+                types[property_name] = set(get_types(cast(dict, resolved_subschema)))
             own = resolved.get("properties")
             inherited_fields = frozenset(properties) - frozenset(own if isinstance(own, dict) else ())
             source = DefinitionSource.SCHEMA_WITH_PROPERTIES
@@ -862,7 +862,7 @@ def _declared_field_types(
 
 
 def _may_be_object(schema: Mapping[str, Any]) -> bool:
-    return "object" in get_type(cast(dict, schema)) or "properties" in schema
+    return "object" in get_types(cast(dict, schema)) or "properties" in schema
 
 
 def _alternative_fields(

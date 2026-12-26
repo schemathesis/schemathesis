@@ -198,7 +198,7 @@ def test_unresolvable_reference_example_generation_error(ctx):
                 examples_container_keyword="examples",
                 root_schema=schema,
             )
-            scope = Scope(make_root_resolver(schema), (), context.operation.schema.adapter.ref_siblings)
+            scope = Scope(make_root_resolver(schema), (), context.operation.schema.adapter.ref_siblings_apply)
             list(extract_from_schema(walk, schema, scope))
             return value
 

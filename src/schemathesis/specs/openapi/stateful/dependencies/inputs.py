@@ -15,7 +15,7 @@ from schemathesis.core.jsonschema import (
     schema_with_bundle,
 )
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, declared_types, get_type
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, declared_types, get_types
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import format_body_key
 from schemathesis.specs.openapi.adapter.parameters import resource_name_from_ref
@@ -128,7 +128,7 @@ def _parameter_schema(parameter: OpenApiParameter) -> JsonSchema:
 
 def declared_parameter_types(parameter: OpenApiParameter) -> list[str]:
     try:
-        return get_type(parameter.raw_schema)
+        return get_types(parameter.raw_schema)
     except InvalidSchema:
         return []
 
@@ -362,19 +362,19 @@ def is_optional_body_field(operation: APIOperation, name: str) -> bool:
 
 
 def _is_scalar(schema: JsonSchema) -> bool:
-    return isinstance(schema, dict) and bool(SCALAR_TYPES & set(get_type(schema)))
+    return isinstance(schema, dict) and bool(SCALAR_TYPES & set(get_types(schema)))
 
 
 def _takes_object(schema: object, bundled: dict[str, JsonSchema], seen: frozenset[str] = frozenset()) -> bool:
     if not isinstance(schema, dict):
         return schema is not False
-    if "object" not in get_type(schema) or ("const" in schema and not isinstance(schema["const"], dict)):
+    if "object" not in get_types(schema) or ("const" in schema and not isinstance(schema["const"], dict)):
         return False
     values = schema.get("enum")
     if isinstance(values, list) and not any(isinstance(value, dict) for value in values):
         return False
     negated = schema.get("not")
-    if isinstance(negated, dict) and set(negated) <= {"type"} and "object" in get_type(negated):
+    if isinstance(negated, dict) and set(negated) <= {"type"} and "object" in get_types(negated):
         return False
     reference = schema.get("$ref")
     if isinstance(reference, str) and reference not in seen:
@@ -499,7 +499,7 @@ def _resolve_body_dependencies(
             continue
 
         resource = candidates[0]
-        if not resource.types[property_name] & set(get_type(subschema)):
+        if not resource.types[property_name] & set(get_types(subschema)):
             continue
         # A name labels the resource being written: only an update may keep its current one.
         if naming.key_kind(property_name) == naming.KeyKind.NAME and resource.name != updated_resource:
@@ -1229,7 +1229,7 @@ def rebind_body_fields_to_unique_producers(
             matches = [
                 (producer, output)
                 for producer, output in candidates.get(field, ())
-                if output.resource.types.get(field, set()) & set(get_type(field_schema))
+                if output.resource.types.get(field, set()) & set(get_types(field_schema))
             ]
             if (
                 len(matches) != 1
@@ -1252,7 +1252,7 @@ def rebind_body_fields_to_unique_producers(
                 field not in slots
                 and field in output.declared_fields
                 and any(_has_resource_prefix(field, resource_name) for resource_name in inferred_resource_names)
-                and output.resource.types.get(field, set()) & set(get_type(field_schema))
+                and output.resource.types.get(field, set()) & set(get_types(field_schema))
             ):
                 consumer.inputs.append(
                     InputSlot(
@@ -1304,7 +1304,7 @@ def bind_echoed_body_fields(
                     or "type" not in field_schema
                     or not _is_scalar(field_schema)
                     or field not in output.response_fields
-                    or not output.resource.types.get(field, set()) & set(get_type(field_schema))
+                    or not output.resource.types.get(field, set()) & set(get_types(field_schema))
                     or not _accepts_read_values(schema, reader_label, output, field, field_schema)
                 ):
                     continue

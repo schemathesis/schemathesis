@@ -9,9 +9,9 @@ from urllib.parse import quote, unquote
 from schemathesis.core import Body
 from schemathesis.core.deserialization import SSE_LINE_RE
 from schemathesis.core.errors import UnboundPrefix
-from schemathesis.core.jsonschema import example_is_valid, schema_with_bundle, try_make_validator
+from schemathesis.core.jsonschema import passes_validator, schema_with_bundle, try_make_validator
 from schemathesis.core.jsonschema.resolver import Resolver, make_root_resolver, resolve_reference_with_uri
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, get_type
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, get_types
 from schemathesis.core.parameters import DelimitedValue, EncodedPath
 from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS_RE
 from schemathesis.core.transforms import decimals_as_numbers, to_wire_string, to_wire_text, transform
@@ -365,7 +365,7 @@ def _compose_xml_schema(
     for layer in layers:
         xml = {**(layer.get("xml") or {}), **xml}
         if "type" in layer:
-            types.update(get_type(layer))
+            types.update(get_types(layer))
         for name, subschema in layer.get("properties", {}).items():
             if isinstance(subschema, dict):
                 properties.setdefault(name, []).append(subschema)
@@ -401,7 +401,7 @@ def _applicable_branches(
             accepting = [
                 branch
                 for branch in branches
-                if example_is_valid(
+                if passes_validator(
                     value, try_make_validator(schema_with_bundle(branch, resolver.schema), validator_cls)
                 )
             ]
@@ -667,7 +667,7 @@ def is_wrapped_xml_array(options: dict[str, Any]) -> bool:
 
 
 def _is_unwrapped_array(schema: JsonSchemaObject) -> bool:
-    return set(get_type(schema)) - {"null"} == {"array"} and not is_wrapped_xml_array(schema.get("xml", {}))
+    return set(get_types(schema)) - {"null"} == {"array"} and not is_wrapped_xml_array(schema.get("xml", {}))
 
 
 def _write_namespace(buffer: StringIO, options: dict[str, Any]) -> None:

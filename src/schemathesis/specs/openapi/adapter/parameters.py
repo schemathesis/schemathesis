@@ -23,10 +23,10 @@ from schemathesis.core.jsonschema import (
     BundleError,
     Bundler,
     bundled_name,
-    example_is_valid,
     iter_composed,
     make_validator,
     maybe_resolve_bundled,
+    passes_validator,
     property_schemas,
     resolve_bundled_ref,
     resolve_bundled_root,
@@ -41,7 +41,7 @@ from schemathesis.core.jsonschema.types import (
     JsonSchemaObject,
     JsonValue,
     as_object_schema,
-    get_type,
+    get_types,
     iter_objects,
 )
 from schemathesis.core.media_types import is_form, is_json_sequence, is_positional_multipart, is_sse
@@ -200,7 +200,7 @@ def build_semantic_overlay(
                 continue
             candidate = draw(st.sampled_from(candidates))
             value = candidate.value
-            if validator is not None and not example_is_valid(value, validator):
+            if validator is not None and not passes_validator(value, validator):
                 continue
             if not copied:
                 body = deepclone(body)
@@ -209,7 +209,7 @@ def build_semantic_overlay(
             if original is MISSING:
                 continue
             _set_at_path(body, descriptor.path, value)
-            if container_validator is not None and not example_is_valid(body, container_validator):
+            if container_validator is not None and not passes_validator(body, container_validator):
                 _set_at_path(body, descriptor.path, original)
                 continue
             if new_draws is None:
@@ -358,7 +358,7 @@ def build_constants_overlay_strategy(
             if (
                 _binary_length_fits(value.data, schema)
                 if isinstance(value, Binary)
-                else example_is_valid(value, validator)
+                else passes_validator(value, validator)
             )
         )
         if header_like:
@@ -414,7 +414,7 @@ def build_constants_overlay_strategy(
             return produced
 
         # Leaf validation misses cross-field constraints
-        if not example_is_valid(new_value, container_validator):
+        if not passes_validator(new_value, container_validator):
             return produced
 
         generated = as_generated_value(produced)
@@ -974,7 +974,7 @@ def build_hybrid_strategy(
         # The drawn value may be a schema example shared with every later draw.
         merged = deepclone(base)
         _apply_overlay(merged, overlay)
-        if container_validator is not None and not example_is_valid(merged, container_validator):
+        if container_validator is not None and not passes_validator(merged, container_validator):
             return drawn
         usage_tracker.record_draw(variant_keys[idx])
         return replace(
@@ -1111,7 +1111,7 @@ def filter_schema_valid_examples(examples: list[JsonValue], schema: JsonSchema, 
         validator = make_validator(schema, validator_cls)
     except Exception:
         return examples
-    return [ex for ex in examples if example_is_valid(ex, validator)]
+    return [ex for ex in examples if passes_validator(ex, validator)]
 
 
 def build_example_aware_strategy(
@@ -1291,7 +1291,7 @@ class OpenApiComponent(ABC):
             convert_prefix_items=False,
             convert_if_then_else=False,
             name_to_uri=self.name_to_uri,
-            merge_ref_siblings=self.adapter.ref_siblings,
+            merge_ref_siblings=self.adapter.ref_siblings_apply,
         )
 
     def get_validator(self) -> jsonschema_rs.Validator:
@@ -1327,7 +1327,7 @@ class OpenApiComponent(ABC):
             # rewrite emits `items: [...]` that 2020-12 canonicalization rejects.
             convert_prefix_items=not is_2020_12,
             name_to_uri=self.name_to_uri,
-            merge_ref_siblings=self.adapter.ref_siblings,
+            merge_ref_siblings=self.adapter.ref_siblings_apply,
         )
 
         # A missing `type` slows down data generation
@@ -1773,7 +1773,7 @@ class OpenApiBody(OpenApiComponent):
                         candidates.append(alternatives[0])
             for candidate in candidates:
                 # An untyped property allows arrays too, but nothing marks its values as items.
-                if "type" in candidate and "array" in get_type(candidate):
+                if "type" in candidate and "array" in get_types(candidate):
                     min_items = candidate.get("minItems")
                     counts[name] = min_items if isinstance(min_items, int) and min_items > 1 else 1
                     break
@@ -2134,7 +2134,7 @@ def _bundle_parameter(
             # A body is self-contained, so names local to it let bodies declaring the same schema bundle identically.
             # Other parameters are merged into one schema per location and need names unique across them.
             if definition.get("in") == ParameterLocation.BODY:
-                bundler = Bundler(ref_siblings=bundler.ref_siblings)
+                bundler = Bundler(ref_siblings_apply=bundler.ref_siblings_apply)
             bundled = bundler.bundle(
                 schema,
                 parameter_resolver,
@@ -2415,7 +2415,7 @@ def iter_parameters_v3(
                     to_bundle = cast(dict[str, Any], schema)
                     # Names local to this body, so bodies declaring the same schema bundle identically and share
                     # their converted schemas.
-                    bundled = Bundler(ref_siblings=bundler.ref_siblings).bundle(
+                    bundled = Bundler(ref_siblings_apply=bundler.ref_siblings_apply).bundle(
                         to_bundle,
                         content_resolver,
                     )

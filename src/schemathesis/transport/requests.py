@@ -23,7 +23,7 @@ from schemathesis.auths import replaceable_login_cookies
 from schemathesis.core import Body, NotSet, media_types
 from schemathesis.core.errors import IncorrectUsage, SerializationNotPossible, is_read_timeout, read_timeout_error
 from schemathesis.core.file_samples import MEDIA_TYPE_FILE_SAMPLES
-from schemathesis.core.jsonschema import get_type, resolve_with_root_bundle
+from schemathesis.core.jsonschema import get_types, resolve_with_root_bundle
 from schemathesis.core.jsonschema.types import JsonSchemaObject, declared_types
 from schemathesis.core.output.sanitization import sanitize_url
 from schemathesis.core.parameters import RAW_QUERY_STRING_KEY, ParameterLocation, RawQueryString, split_delimited_query
@@ -689,7 +689,7 @@ def _part_schema(schema: dict[str, Any]) -> dict[str, Any]:
     items = schema.get("items")
     if isinstance(items, dict):
         return items
-    if [ty for ty in get_type(schema) if ty != "null"] == ["array"]:
+    if [ty for ty in get_types(schema) if ty != "null"] == ["array"]:
         return {}
     return schema
 
@@ -786,7 +786,7 @@ def _serialize_part_value(
         if _holds_bytes(schema):
             # Raw bytes need no serializer, so they go out as they are under any media type, e.g. `image/jpg`.
             return serialize_binary(value), content_type
-        if not isinstance(value, list) and "array" in get_type(schema):
+        if not isinstance(value, list) and "array" in get_types(schema):
             # An array's media type describes its items. A value of another type, e.g. `0` for a list of files,
             # has no items to encode, so it goes out as the text it would have without `encoding`.
             return value, content_type
@@ -816,7 +816,7 @@ def _serialize_form_field(
         for group in _alternative_groups(schema):
             branch = group[0]
             items = branch.get("items", {})
-            if len(group) == 1 and "type" in branch and "array" in get_type(branch) and isinstance(items, dict):
+            if len(group) == 1 and "type" in branch and "array" in get_types(branch) and isinstance(items, dict):
                 # The field's media type describes each item, e.g. one JSON document per item.
                 return [_serialize_part_value(ctx, item, items, name, content_type)[0] for item in value], content_type
     return _serialize_part_value(ctx, value, schema, name, content_type)

@@ -42,7 +42,7 @@ class Resolver:
     walk results.
     """
 
-    __slots__ = ("base_uri", "inner", "schema", "fragment_cache", "_ids", "document", "is_remote")
+    __slots__ = ("base_uri", "inner", "schema", "fragment_cache", "_ids", "document_resolver", "is_remote")
 
     def __init__(
         self,
@@ -50,7 +50,7 @@ class Resolver:
         schema: JsonSchema,
         *,
         base_uri: str | None = None,
-        document: Resolver | None = None,
+        document_resolver: Resolver | None = None,
         is_remote: bool = False,
     ) -> None:
         self.inner = inner
@@ -60,7 +60,7 @@ class Resolver:
         self.fragment_cache: dict[str, Any] = {}
         self._ids: dict[str, JsonSchema] | None = None
         # The document around `schema` when `schema` declares its own URI; it resolves what `schema` does not hold.
-        self.document = document
+        self.document_resolver = document_resolver
         # Whether the document came over HTTP. A document can set its base URI to anything via `$self` or `$id`.
         self.is_remote = is_remote
 
@@ -68,12 +68,16 @@ class Resolver:
         """The resolver for references inside `schema`, whose fragments point into it once it declares its own URI."""
         for keyword in ("$id", "id"):
             value = schema.get(keyword)
-            if isinstance(value, str) and _names_schema(keyword, value):
+            if isinstance(value, str) and _is_schema_name(keyword, value):
                 if schema is self.schema:
                     return self
                 base_uri = urldefrag(resolve_reference_uri(self.base_uri, value))[0]
                 return Resolver(
-                    self.inner, schema, base_uri=base_uri, document=self.document or self, is_remote=self.is_remote
+                    self.inner,
+                    schema,
+                    base_uri=base_uri,
+                    document_resolver=self.document_resolver or self,
+                    is_remote=self.is_remote,
                 )
         return self
 
@@ -272,7 +276,7 @@ def build_registry(
         return jsonschema_rs.Registry([(base_uri, {})], draft=draft, retriever=retriever)
 
 
-def _names_schema(keyword: str, value: str) -> bool:
+def _is_schema_name(keyword: str, value: str) -> bool:
     """Whether a string under `$id` / `id` is the name of the schema holding it."""
     # A relative `id` is far more often an ordinary field of example data than a schema name, so only an absolute
     # one names a schema.
@@ -299,7 +303,7 @@ def collect_ids(root_schema: Any, base_uri: str) -> dict[str, JsonSchema]:
             for keyword in ("$id", "id"):
                 value = node.get(keyword)
                 # A non-string sits under a property named `$id`/`id`, not under the keyword.
-                if isinstance(value, str) and _names_schema(keyword, value):
+                if isinstance(value, str) and _is_schema_name(keyword, value):
                     stack.append(base)
                     base = urldefrag(resolve_reference_uri(base, value))[0]
                     ids.setdefault(_name_key(base), node)
@@ -383,8 +387,8 @@ def resolve_reference_with_uri(resolver: Resolver, reference: object) -> tuple[s
         error = RefResolutionError(f"`$ref` must be a string, got {reference!r}")
         error.add_note(str(reference))
         raise error
-    document = resolver.document
-    if document is not None:
+    document_resolver = resolver.document_resolver
+    if document_resolver is not None:
         if reference.startswith("#"):
             value = resolver.resolve_local_fragment(reference[1:])
             if value is not UNRESOLVABLE:
@@ -392,10 +396,10 @@ def resolve_reference_with_uri(resolver: Resolver, reference: object) -> tuple[s
         else:
             target_uri = resolve_reference_uri(resolver.base_uri, reference)
             # Names the document gives its schemas resolve against the `$id`, as JSON Schema specifies.
-            if _name_key(target_uri.partition("#")[0]) in document.ids:
+            if _name_key(target_uri.partition("#")[0]) in document_resolver.ids:
                 reference = target_uri
         # Documents in the wild point at their components and files relative to the document, not to the `$id`.
-        return resolve_reference_with_uri(document, reference)
+        return resolve_reference_with_uri(document_resolver, reference)
     try:
         resolved_uri, current_document_uri = _resolve_reference_uri_with_document(resolver.base_uri, reference)
         document_uri, _, fragment = resolved_uri.partition("#")
@@ -406,7 +410,11 @@ def resolve_reference_with_uri(resolver: Resolver, reference: object) -> tuple[s
             named = resolver.ids.get(_name_key(document_uri))
             if named is not None:
                 named_resolver = Resolver(
-                    resolver.inner, named, base_uri=document_uri, document=resolver, is_remote=resolver.is_remote
+                    resolver.inner,
+                    named,
+                    base_uri=document_uri,
+                    document_resolver=resolver,
+                    is_remote=resolver.is_remote,
                 )
                 if fragment:
                     return _resolve_document_fragment(named_resolver, fragment, resolved_uri)

@@ -53,13 +53,13 @@ class Bundle:
 class Bundler:
     counter: int
     # Whether keywords next to `$ref` apply (Draft 2019-09+) or are ignored (Draft 4).
-    ref_siblings: bool
+    ref_siblings_apply: bool
 
-    __slots__ = ("counter", "ref_siblings")
+    __slots__ = ("counter", "ref_siblings_apply")
 
-    def __init__(self, *, ref_siblings: bool = True) -> None:
+    def __init__(self, *, ref_siblings_apply: bool = True) -> None:
         self.counter = 0
-        self.ref_siblings = ref_siblings
+        self.ref_siblings_apply = ref_siblings_apply
 
     def bundle(self, schema: JsonSchema, resolver: Resolver) -> Bundle:
         if not isinstance(schema, dict):
@@ -175,7 +175,7 @@ class Bundler:
             and "$ref" in bundled
             and len(defs) == 1
             and reference_count == 1
-            and (self.ref_siblings or len(bundled) == 1)
+            and (self.ref_siblings_apply or len(bundled) == 1)
         ):
             (target,) = defs.values()
             if not isinstance(target, dict) or bundled.keys().isdisjoint(target):
@@ -189,9 +189,9 @@ class Bundler:
         return Bundle(schema=bundled, name_to_uri={v: k for k, v in uri_to_name.items()})
 
 
-def bundle(schema: JsonSchema, resolver: Resolver, *, ref_siblings: bool = True) -> Bundle:
+def bundle(schema: JsonSchema, resolver: Resolver, *, ref_siblings_apply: bool = True) -> Bundle:
     """Gather every reachable reference target into the schema, keeping the references themselves."""
-    return Bundler(ref_siblings=ref_siblings).bundle(schema, resolver)
+    return Bundler(ref_siblings_apply=ref_siblings_apply).bundle(schema, resolver)
 
 
 def unbundle_path(path: list[str | int], name_to_uri: dict[str, str]) -> list[str | int]:

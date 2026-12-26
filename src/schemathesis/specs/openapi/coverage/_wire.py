@@ -119,26 +119,26 @@ class WireSemantics:
             return any(item not in [{}, []] for item in value)
         return True
 
-    def form_body(self) -> bool:
+    def is_form_body(self) -> bool:
         return self.location == ParameterLocation.BODY and is_form_parts(self.media_type)
 
-    def xml_body(self) -> bool:
+    def is_xml_body(self) -> bool:
         return self.location == ParameterLocation.BODY and self.media_type is not None and is_xml_parts(self.media_type)
 
-    def json_sequence_body(self) -> bool:
+    def is_json_sequence_body(self) -> bool:
         return (
             self.location == ParameterLocation.BODY
             and self.media_type is not None
             and is_json_sequence_parts(self.media_type)
         )
 
-    def required_form_body(self) -> bool:
+    def is_required_form_body(self) -> bool:
         # `{}` serializes to no content, which violates a required form body.
         return self.is_required and is_form_parts(self.media_type)
 
     def xml_string_needs_non_empty(self, schema: dict[str, Any]) -> bool:
         # An empty XML element round-trips as None on common parsers, so a positive string case needs >= 1 character.
-        if not self.xml_body():
+        if not self.is_xml_body():
             return False
         if schema.get("minLength") not in (None, 0):
             return False
@@ -147,12 +147,12 @@ class WireSemantics:
             return False
         return "enum" not in schema and "const" not in schema
 
-    def url_part(self) -> bool:
+    def is_in_url(self) -> bool:
         """Whether values travel inside the URL, where every rendering collapses to text."""
         # A JSON-encoded parameter keeps its types on the wire.
         return self.location in (ParameterLocation.PATH, ParameterLocation.QUERY) and self.media_type is None
 
-    def urlencoded_body(self) -> bool:
+    def is_urlencoded_body(self) -> bool:
         return self.location == ParameterLocation.BODY and self.media_type == ("application", "x-www-form-urlencoded")
 
     def rendered(self, value: Any) -> Any:

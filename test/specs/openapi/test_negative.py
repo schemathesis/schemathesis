@@ -35,7 +35,7 @@ from schemathesis.specs.openapi.negative import (
     _with_syntax_fuzzing,
     is_non_empty_query,
     mutated,
-    negative_schema,
+    negative_strategy,
 )
 from schemathesis.specs.openapi.negative.mutations import (
     MAX_WALK_DEPTH,
@@ -117,7 +117,7 @@ def test_top_level_strategy(data, location, schema):
     validate_schema(schema)
     validator = jsonschema_rs.Draft4Validator(schema)
     result = data.draw(
-        negative_schema(
+        negative_strategy(
             schema,
             operation_name="GET /users/",
             location=location,
@@ -1557,7 +1557,7 @@ def test_negative_query_respects_allow_extra_parameter_toggle(data):
         "additionalProperties": False,
     }
     result = data.draw(
-        negative_schema(
+        negative_strategy(
             schema,
             operation_name="GET /token",
             location=ParameterLocation.QUERY,
@@ -1618,7 +1618,7 @@ def test_prevent_unsatisfiable_schema(schema, new_type, expected):
 
 def test_negative_body_strings_respect_codec_and_null_byte_settings():
     # Without schema-level targets every case breaks one value of a generated valid body.
-    strategy = negative_schema(
+    strategy = negative_strategy(
         {"type": "object", "properties": {"a": {"type": "string", "maxLength": 3}}, "required": ["a"]},
         operation_name="POST /items",
         location=ParameterLocation.BODY,

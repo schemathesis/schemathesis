@@ -35,12 +35,12 @@ from schemathesis.core.jsonschema import (
     CANONICALIZE_DRAFT_BY_VALIDATOR,
     FANCY_REGEX_OPTIONS,
     bundled_target,
-    example_is_valid,
     make_validator,
+    passes_validator,
     schema_with_bundle,
     try_make_validator,
 )
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, get_type
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, get_types
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import format_body_path, split_body_path
 from schemathesis.generation import GenerationMode
@@ -262,7 +262,7 @@ def _entries_of_type(
 def _infer_ty(parameter_schema: JsonSchema) -> str | None:
     if not isinstance(parameter_schema, dict) or "type" not in parameter_schema:
         return None
-    return next((ty for ty in get_type(parameter_schema) if ty in SUPPORTED_TYPE_KEYS), None)
+    return next((ty for ty in get_types(parameter_schema) if ty in SUPPORTED_TYPE_KEYS), None)
 
 
 @dataclass(slots=True, frozen=True)
@@ -785,7 +785,7 @@ def build_body_dictionary_overlay_strategy(
 
     def keeps_mode(body: JsonValue) -> bool:
         if generation_mode.is_positive:
-            return example_is_valid(body, container_validator)
+            return passes_validator(body, container_validator)
         # A body the validator cannot read keeps its entries, as the entries alone already fail their field.
         return container_validator is None or contains_binary(body) or not container_validator.is_valid(body)
 

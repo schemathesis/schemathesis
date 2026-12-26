@@ -15,7 +15,7 @@ from schemathesis.core.jsonschema.patterns import (
     pattern_length_bounds,
     update_quantifier,
 )
-from schemathesis.core.jsonschema.types import JsonSchema, declares_type, get_type, iter_objects
+from schemathesis.core.jsonschema.types import JsonSchema, declares_type, get_types, iter_objects
 from schemathesis.core.transforms import deepclone
 from schemathesis.core.validation import contains_lone_surrogate, replace_lone_surrogates
 from schemathesis.specs.openapi.discriminator import get_implicit_discriminator_value
@@ -534,7 +534,7 @@ def _restrict_integer_format(schema: dict[str, Any]) -> None:
     if not isinstance(format, str):
         return
     bounds = INTEGER_FORMAT_BOUNDS.get(format)
-    if bounds is None or "integer" not in get_type(schema):
+    if bounds is None or "integer" not in get_types(schema):
         return
     minimum, maximum = bounds
     # A declared bound tighter than the format wins; one looser than the format contradicts it.

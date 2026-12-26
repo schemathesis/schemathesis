@@ -24,7 +24,7 @@ from schemathesis.core.jsonschema.types import (
     JsonSchemaObject,
     JsonValue,
     as_object_schema,
-    get_type,
+    get_types,
     to_json_type_name,
 )
 from schemathesis.core.parameters import ParameterLocation
@@ -52,7 +52,7 @@ def parameter_types(schema: JsonSchema) -> list[str]:
     """Types a parameter schema allows, reading wrappers like `nullable` and references into its bundle through."""
     if isinstance(schema, dict) and "type" not in schema:
         return _allowed_types(schema, schema.get(BUNDLE_STORAGE_KEY), frozenset())
-    return get_type(schema)
+    return get_types(schema)
 
 
 def _allowed_types(schema: JsonSchema, bundled: object, references: frozenset[str]) -> list[str]:
@@ -78,7 +78,7 @@ def _allowed_types(schema: JsonSchema, bundled: object, references: frozenset[st
                 types = _allowed_types(branch, bundled, references)
                 remaining = [name for name in remaining if name in types or (name == "integer" and "number" in types)]
             return remaining
-    return get_type(schema)
+    return get_types(schema)
 
 
 def coerce_wire_string(value: str, expected_types: list[str]) -> int | float | bool | None:

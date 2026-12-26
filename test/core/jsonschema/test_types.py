@@ -1,6 +1,6 @@
 import pytest
 
-from schemathesis.core.jsonschema.types import ANY_TYPE, as_object_schema, get_type, to_json_type_name
+from schemathesis.core.jsonschema.types import ANY_TYPE, as_object_schema, get_types, to_json_type_name
 
 
 @pytest.mark.parametrize(
@@ -15,7 +15,7 @@ from schemathesis.core.jsonschema.types import ANY_TYPE, as_object_schema, get_t
     ],
 )
 def test_get_type(schema, expected):
-    assert get_type(schema) == expected
+    assert get_types(schema) == expected
 
 
 @pytest.mark.parametrize(

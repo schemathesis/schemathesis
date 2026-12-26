@@ -30,7 +30,7 @@ from schemathesis.core.jsonschema import (
     resolve_bundled_ref,
 )
 from schemathesis.core.jsonschema.patterns import is_valid_python_regex, normalize_regex
-from schemathesis.core.jsonschema.types import ALL_TYPES, JsonSchema, get_type
+from schemathesis.core.jsonschema.types import ALL_TYPES, JsonSchema, get_types
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.registries import Registry
 from schemathesis.core.transforms import deepclone, is_array_index
@@ -188,7 +188,7 @@ def _require_unless_closed(obj: dict[str, Any], leaf: str, bundled: object) -> N
 def _is_object_schema(schema: dict[str, Any]) -> bool:
     # Without `type`, `properties` or `required` mark an object.
     if "type" in schema:
-        return "object" in get_type(schema)
+        return "object" in get_types(schema)
     return "properties" in schema or "required" in schema
 
 
@@ -217,7 +217,7 @@ def _ensure_required_in_object(obj: dict[str, Any], leaf: str) -> None:
     if not isinstance(prop, dict):
         # Absent or a boolean schema: the server requires a real value, so install a non-blank string.
         properties[leaf] = {"type": "string", "minLength": 1}
-    elif "string" in get_type(prop):
+    elif "string" in get_types(prop):
         # Tighten strings only; never coerce a declared non-string type.
         current = prop.get("minLength")
         if not isinstance(current, int) or current < 1:
@@ -263,7 +263,7 @@ _SIZE_KEYWORDS: dict[str, tuple[str, str]] = {
 
 def _apply_size_bound_to_property(prop: dict[str, Any], payload: SizeBoundPayload) -> None:
     """Layer min/max keywords onto `prop` for every applicable schema type."""
-    for prop_type in get_type(prop):
+    for prop_type in get_types(prop):
         keywords = _SIZE_KEYWORDS.get(prop_type)
         if keywords is None:
             continue
@@ -335,7 +335,7 @@ def _declared_properties(node: dict[str, Any], name: str, bundled: object, seen:
 
 def _apply_format_to_property(prop: dict[str, Any], name: str) -> None:
     """Set `format: <name>` on a string property when none is already declared."""
-    if "string" not in get_type(prop):
+    if "string" not in get_types(prop):
         return
     if "format" in prop:
         return
@@ -410,7 +410,7 @@ def _apply_numeric_bound_to_property(
     is_2020_12: bool,
 ) -> None:
     """Write one numeric bound onto `prop`; skip when an existing constraint covers this direction."""
-    types = get_type(prop)
+    types = get_types(prop)
     items = prop.get("items")
     if "array" in types and isinstance(items, dict):
         # A repeated parameter is reported under its own name while the bound constrains each element.
@@ -450,7 +450,7 @@ class NumericBoundAdjustment(PropertyAdjustment):
 
 def _apply_pattern_to_property(prop: dict[str, Any], regex: str) -> None:
     """Write `pattern: <regex>` on a string property when none is already declared."""
-    if "string" not in get_type(prop):
+    if "string" not in get_types(prop):
         return
     if "pattern" in prop:
         return
@@ -520,7 +520,7 @@ def _apply_date_time_shape(prop: dict[str, Any], shape: DateTimeShape) -> None:
     """Restrict a string property to `shape`, replacing a declared `date-time`."""
     # A server that wants the day first refuses ISO dates too.
     replaced = ("date-time", "date") if shape is DateTimeShape.DAY_FIRST_DATE else ("date-time",)
-    if "string" not in get_type(prop) or prop.get("format", "date-time") not in replaced:
+    if "string" not in get_types(prop) or prop.get("format", "date-time") not in replaced:
         return
     # The default for `LocalDateTime` yields to the shape an error reveals; any other pattern is the schema's own.
     if prop.get("pattern", LOCAL_DATE_TIME_PATTERN) != LOCAL_DATE_TIME_PATTERN:
@@ -538,7 +538,7 @@ def _apply_type_correction(prop: dict[str, Any], type_name: str) -> None:
     if "anyOf" in prop or "oneOf" in prop or "allOf" in prop:
         return
     declared = prop.get("type")
-    # Read the raw `type`: `get_type` cannot tell a missing `type` from an explicit list.
+    # Read the raw `type`: `get_types` cannot tell a missing `type` from an explicit list.
     if isinstance(declared, list):
         return  # explicitly composed
     # A scalar rewrite would orphan `properties` or `items`, so the mismatch stays.
@@ -582,7 +582,7 @@ class DateTimeShapeAdjustment(PropertyAdjustment):
 
 def _apply_enum_to_property(prop: dict[str, Any], values: tuple[str, ...]) -> None:
     """Set `enum: [...]` on a string property when none is already declared."""
-    if "string" not in get_type(prop):
+    if "string" not in get_types(prop):
         return
     if "enum" in prop:
         return

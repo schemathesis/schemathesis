@@ -505,8 +505,8 @@ def pattern_length_bounds(pattern: str) -> tuple[int, int | None]:
     parsed = _parse_regex(pattern)
     if parsed is None:
         return (0, None)
-    min_length = _calculate_min_repetition_length(parsed)
-    max_length = _calculate_max_repetition_length(parsed)
+    min_length = _shortest_match_length(parsed)
+    max_length = _longest_match_length(parsed)
     return (min_length, None if max_length == MAXREPEAT else max_length)
 
 
@@ -825,7 +825,7 @@ def _matches_empty_at_either_end(nodes: list[_Node]) -> bool:
         body = nodes[:-1]
     else:
         body = nodes
-    return not _is_position_dependent(body) and _calculate_min_repetition_length(body) == 0
+    return not _is_position_dependent(body) and _shortest_match_length(body) == 0
 
 
 def _transform(parsed: list[_Node], min_length: int | None, max_length: int | None) -> list[_Node] | None:
@@ -909,7 +909,7 @@ def _transform_repeat(
 ) -> _Node | None:
     """Merge length constraints into repeat bounds."""
     min_repeat, max_repeat, subpattern = value
-    inner_length = _calculate_min_repetition_length(subpattern)
+    inner_length = _shortest_match_length(subpattern)
 
     if inner_length == 0:
         if min_l is not None and min_l > 0:
@@ -922,7 +922,7 @@ def _transform_repeat(
     ext_min = None
     ext_max = None
     # The fewest repetitions reaching `min_l` are the longest ones.
-    inner_max_length = _calculate_max_repetition_length(subpattern) if complete else inner_length
+    inner_max_length = _longest_match_length(subpattern) if complete else inner_length
     if min_l is not None and inner_max_length == MAXREPEAT:
         ext_min = min(min_l, 1)
     elif min_l is not None:
@@ -987,15 +987,15 @@ def _distribute_multi(
                     return None
                 repeat = inner_nodes[0][1]
             else:
-                inner_min = _calculate_min_repetition_length(inner_nodes)
-                if inner_min != _calculate_max_repetition_length(inner_nodes):
+                inner_min = _shortest_match_length(inner_nodes)
+                if inner_min != _longest_match_length(inner_nodes):
                     # Only a group of a known length can be paid for out of the budget.
                     return None
                 fixed_length += inner_min
         if repeat is not None:
             min_repeat, max_repeat, subpattern = repeat
-            shortest = _calculate_min_repetition_length(subpattern)
-            longest = _calculate_max_repetition_length(list(subpattern))
+            shortest = _shortest_match_length(subpattern)
+            longest = _longest_match_length(list(subpattern))
             slots.append(_Slot(idx, min_repeat, max_repeat, shortest, longest))
 
     adj_min = None if min_l is None else min_l - fixed_length
@@ -1299,26 +1299,26 @@ def _balanced_distribute_range(
     return result
 
 
-def _calculate_min_repetition_length(subpattern: list[_Node]) -> int:
+def _shortest_match_length(subpattern: list[_Node]) -> int:
     total = 0
     for op, value in subpattern:
         if op in [LITERAL, NOT_LITERAL, IN, sre.ANY]:
             total += 1
         elif op == sre.SUBPATTERN:
             _, _, _, inner_pattern = value
-            total += _calculate_min_repetition_length(inner_pattern)
+            total += _shortest_match_length(inner_pattern)
         elif op in REPEATS:
             min_repeat, _, inner_pattern = value
-            inner_min = _calculate_min_repetition_length(inner_pattern)
+            inner_min = _shortest_match_length(inner_pattern)
             total += min_repeat * inner_min
         elif op == sre.BRANCH:
             _, alternatives = value
-            branch_min = min(_calculate_min_repetition_length(list(alt)) for alt in alternatives)
+            branch_min = min(_shortest_match_length(list(alt)) for alt in alternatives)
             total += branch_min
     return total
 
 
-def _calculate_max_repetition_length(subpattern: list[_Node]) -> int:
+def _longest_match_length(subpattern: list[_Node]) -> int:
     """Maximum length one repetition adds, or `MAXREPEAT` when unbounded."""
     total = 0
     for op, value in subpattern:
@@ -1326,7 +1326,7 @@ def _calculate_max_repetition_length(subpattern: list[_Node]) -> int:
             total += 1
         elif op == sre.SUBPATTERN:
             _, _, _, inner_pattern = value
-            inner_max = _calculate_max_repetition_length(list(inner_pattern))
+            inner_max = _longest_match_length(list(inner_pattern))
             if inner_max == MAXREPEAT:
                 return MAXREPEAT
             total += inner_max
@@ -1337,13 +1337,13 @@ def _calculate_max_repetition_length(subpattern: list[_Node]) -> int:
                 continue
             if max_repeat == MAXREPEAT:
                 return MAXREPEAT
-            inner_max = _calculate_max_repetition_length(list(inner_pattern))
+            inner_max = _longest_match_length(list(inner_pattern))
             if inner_max == MAXREPEAT:
                 return MAXREPEAT
             total += max_repeat * inner_max
         elif op == sre.BRANCH:
             _, alternatives = value
-            alt_maxes = [_calculate_max_repetition_length(list(alt)) for alt in alternatives]
+            alt_maxes = [_longest_match_length(list(alt)) for alt in alternatives]
             if MAXREPEAT in alt_maxes:
                 return MAXREPEAT
             total += max(alt_maxes)

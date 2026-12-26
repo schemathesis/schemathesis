@@ -12,7 +12,7 @@ from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.value import GeneratedValue
 from schemathesis.specs.openapi._hypothesis import get_default_format_strategies
-from schemathesis.specs.openapi.negative import _strip_binary, negative_schema
+from schemathesis.specs.openapi.negative import _strip_binary, negative_strategy
 from schemathesis.specs.openapi.negative.mutations import MutationChannel
 from schemathesis.specs.openapi.negative.value_channel import (
     apply_value_channel,
@@ -248,7 +248,7 @@ def test_apply_value_channel_drops_first_required_key_of_nested_object():
 
 def _draw_negative_body(data, schema, *, media_type="application/json"):
     return data.draw(
-        negative_schema(
+        negative_strategy(
             schema,
             operation_name="POST /widgets/",
             location=ParameterLocation.BODY,
@@ -380,7 +380,7 @@ def test_value_channel_base_body_is_valid():
 
     with pytest.raises(NoSuchExample):
         find_first(
-            negative_schema(
+            negative_strategy(
                 schema,
                 operation_name="POST /widgets/",
                 location=ParameterLocation.BODY,
@@ -484,7 +484,7 @@ def test_value_channel_skips_breaks_the_server_cannot_see(location, parameter_sc
     }
     with pytest.raises(NoSuchExample):
         find_first(
-            negative_schema(
+            negative_strategy(
                 schema,
                 operation_name="GET /items/{id}",
                 location=location,
