@@ -1090,11 +1090,8 @@ def build_positive_biased_path_strategy(
     from hypothesis import strategies as st
 
     @st.composite
-    def biased(draw: st.DrawFn) -> dict[str, Any] | None:
-        params = draw(strategy)
-        if params is None:
-            return params
-        return _bias_path_integers_to_positive(params, draw(st.randoms()), validators)
+    def biased(draw: st.DrawFn) -> dict[str, Any]:
+        return _bias_path_integers_to_positive(draw(strategy), draw(st.randoms()), validators)
 
     return biased()
 
@@ -1173,10 +1170,8 @@ def build_parameter_example_aware_strategy(
     correlated = correlated_examples or []
 
     @st.composite
-    def with_parameter_examples(draw: st.DrawFn) -> dict[str, Any] | None:
+    def with_parameter_examples(draw: st.DrawFn) -> dict[str, Any]:
         result = draw(original_strategy)
-        if result is None:
-            return result
 
         # True randomness keeps the example rate uniform under shrinking
         random = draw(uniform_randoms())

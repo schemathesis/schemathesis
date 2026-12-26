@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections.abc import Callable, Generator, Iterable
 from dataclasses import dataclass, replace
 from enum import Enum, auto
-from itertools import combinations
 from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 import jsonschema_rs
@@ -1638,15 +1637,13 @@ def _location_combinations(
     # 3. Generate one combination for each size from 2 to N-1 of optional parameters
     if emits_positive:
         for size in range(2, len(sendable_optional)):
-            for combination in combinations(sendable_optional, size):
-                container = {k: v for k, v in base_container.items() if k in required or k in combination}
-                if container != base_container:
-                    yield from positive(
-                        container,
-                        CoverageScenario.OBJECT_REQUIRED_AND_OPTIONAL,
-                        f"All required and {size} optional properties",
-                    )
-                    break
+            sent = sendable_optional[:size]
+            container = {k: v for k, v in base_container.items() if k in required or k in sent}
+            yield from positive(
+                container,
+                CoverageScenario.OBJECT_REQUIRED_AND_OPTIONAL,
+                f"All required and {size} optional properties",
+            )
 
 
 def _combination_schema(
@@ -1668,8 +1665,7 @@ def _combination_schema(
     # the document root - which is this schema, not the parameter it came from.
     bundle: dict[str, Any] = {}
     for property_schema in properties.values():
-        if isinstance(property_schema, dict):
-            bundle.update(property_schema.get(BUNDLE_STORAGE_KEY) or {})
+        bundle.update(property_schema.get(BUNDLE_STORAGE_KEY) or {})
     if bundle:
         schema[BUNDLE_STORAGE_KEY] = bundle
     return schema

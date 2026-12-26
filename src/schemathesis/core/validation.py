@@ -10,12 +10,10 @@ INVALID_HEADER_RE = re.compile(r"\n(?![ \t])|\r(?![ \t\n])")
 _RFC9110_INVALID_HEADER_VALUE_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
 
 
-def has_invalid_characters(name: str, value: object) -> bool:
+def has_invalid_characters(name: str, value: str) -> bool:
     from requests.exceptions import InvalidHeader
     from requests.utils import check_header_validity
 
-    if not isinstance(value, str):
-        return False
     try:
         check_header_validity((name, value))
         return bool(INVALID_HEADER_RE.search(value)) or bool(_RFC9110_INVALID_HEADER_VALUE_RE.search(value))

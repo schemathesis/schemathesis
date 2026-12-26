@@ -600,14 +600,12 @@ def pytest_runtestloop(session: pytest.Session) -> None:
 def _register_allure_forwarder(
     label: str,
     writers: Sequence[ReportWriter | AllureCallBuffer],
-) -> AllureHookForwarder | None:
+) -> AllureHookForwarder:
     import allure_commons
 
     from schemathesis.reporting.allure import AllureCallBuffer, AllureHookForwarder, AllureWriter
 
     allure_writers = [writer for writer in writers if isinstance(writer, (AllureWriter, AllureCallBuffer))]
-    if not allure_writers:
-        return None
     forwarder = AllureHookForwarder(label=label, writers=allure_writers)
     allure_commons.plugin_manager.register(forwarder)
     return forwarder
@@ -789,8 +787,7 @@ def _setup_operation_reporting(item: SchemathesisFunction, schema: BaseSchema, l
     if not _has_reports(reports):
         return
     entry = _ensure_writer_entry(item.config, schema)
-    if entry is None:
-        return
+    assert entry is not None
     call_recorder, writers = entry
     call_recorder.start(schema, label)
     forwarder, allure_buffer = _start_allure(item.config, reports, label, writers)

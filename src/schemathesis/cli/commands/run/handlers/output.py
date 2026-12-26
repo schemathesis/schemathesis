@@ -700,19 +700,13 @@ class SetupProgressManager(SpinnerProgressManager):
         SpinnerProgressManager.__init__(self, console, Text("Setting up", style="bright_white"))
 
     def get_completion_message(self) -> Text:
-        """Generate completion message including duration."""
+        """Message for an interrupted setup; a finished one is reported by its results."""
         from rich.style import Style
         from rich.text import Text
 
-        duration = format_duration(self.started_at.elapsed_ms)
-        if self.is_interrupted:
-            return Text.assemble(
-                ("⚡  ", Style(color="yellow")),
-                (f"Setup interrupted after {duration}", Style(color="white")),
-            )
         return Text.assemble(
-            ("✅  ", Style(color="green")),
-            ("API capabilities:", Style(color="white")),
+            ("⚡  ", Style(color="yellow")),
+            (f"Setup interrupted after {format_duration(self.started_at.elapsed_ms)}", Style(color="white")),
         )
 
 

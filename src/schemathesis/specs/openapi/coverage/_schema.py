@@ -3112,12 +3112,8 @@ def _property_template_schema(schema: JsonSchema, ctx: CoverageContext) -> JsonS
             del _schema["default"]
         if "example" in _schema and not _is_accepted_or_unchecked(_schema["example"], _schema, ctx):
             del _schema["example"]
-        if "examples" in _schema:
-            valid_examples = [ex for ex in _schema["examples"] if _is_accepted_or_unchecked(ex, _schema, ctx)]
-            if valid_examples:
-                _schema["examples"] = valid_examples
-            else:
-                del _schema["examples"]
+        # A valid example is the template already, so any left here are rejected.
+        _schema.pop("examples", None)
         if _schema.get("type") == "string" and ctx.wire.xml_string_needs_non_empty(_schema):
             _schema["minLength"] = 1
         return _schema
@@ -3904,33 +3900,32 @@ def _negative_enum(
     )
     # Entries contradicting `type` never appear as positives, so emit them as negatives to keep the keyword covered.
     allowed_types = set(get_types(schema))
-    if allowed_types:
-        reads_as_valid = _reads_as_valid_check(ctx, schema)
-        for entry in value:
-            entry_type = to_json_type_name(entry)
-            if entry_type in allowed_types:
-                continue
-            # Integer values satisfy `type: number` in JSON Schema.
-            if entry_type == "integer" and "number" in allowed_types:
-                continue
-            # Draft 6 and later read whole floats like `1.0` as integers.
-            if (
-                entry_type == "number"
-                and "integer" in allowed_types
-                and make_validator({"type": "integer"}, ctx.validator_cls).is_valid(entry)
-            ):
-                continue
-            # A parameter entry is sent as text the server may read as valid, e.g. `"1"` as `true`.
-            if reads_as_valid(entry):
-                continue
-            if not ctx.wire.representable(entry) or not seen.insert(entry):
-                continue
-            yield NegativeValue(
-                entry,
-                scenario=CoverageScenario.INCORRECT_TYPE,
-                description="Enum value with type mismatching the declared 'type'",
-                location=ctx.current_path,
-            )
+    reads_as_valid = _reads_as_valid_check(ctx, schema)
+    for entry in value:
+        entry_type = to_json_type_name(entry)
+        if entry_type in allowed_types:
+            continue
+        # Integer values satisfy `type: number` in JSON Schema.
+        if entry_type == "integer" and "number" in allowed_types:
+            continue
+        # Draft 6 and later read whole floats like `1.0` as integers.
+        if (
+            entry_type == "number"
+            and "integer" in allowed_types
+            and make_validator({"type": "integer"}, ctx.validator_cls).is_valid(entry)
+        ):
+            continue
+        # A parameter entry is sent as text the server may read as valid, e.g. `"1"` as `true`.
+        if reads_as_valid(entry):
+            continue
+        if not ctx.wire.representable(entry) or not seen.insert(entry):
+            continue
+        yield NegativeValue(
+            entry,
+            scenario=CoverageScenario.INCORRECT_TYPE,
+            description="Enum value with type mismatching the declared 'type'",
+            location=ctx.current_path,
+        )
     inferred = _inferred_value_types(schema)
     if inferred:
         yield from _negative_type(ctx, schema, inferred, seen)

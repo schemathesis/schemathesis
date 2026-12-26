@@ -21,7 +21,6 @@ from schemathesis.core.errors import (
     AuthenticationError,
     DictionaryLoadingError,
     HookExecutionError,
-    InvalidTransition,
     SerializationNotPossible,
     TooDeeplyNested,
     UnexpectedExit,
@@ -89,9 +88,6 @@ class EngineErrorInfo:
     def title(self) -> str:
         """A general error description."""
         import requests
-
-        if isinstance(self._error, InvalidTransition):
-            return "Invalid Link Definition"
 
         if isinstance(self._error, UnhealthyAPIError):
             return "Unhealthy API"
@@ -258,11 +254,7 @@ class EngineErrorInfo:
         replay: str | None = None,
     ) -> str:
         """Format error message with optional styling and traceback."""
-        message = []
-
-        title = self.title
-        if title:
-            message.append(f"{title}\n")
+        message = [f"{self.title}\n"]
 
         # Main message
         body = self.message or str(self._error)

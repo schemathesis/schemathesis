@@ -371,7 +371,8 @@ class PropertyAdjustment(ABC):
         return schema
 
     @abstractmethod
-    def adjust(self, prop: dict[str, Any], payload: ObservationPayload, operation: OpenApiOperation) -> None: ...
+    def adjust(self, prop: dict[str, Any], payload: ObservationPayload, operation: OpenApiOperation) -> None:
+        raise NotImplementedError
 
 
 @ADJUSTMENTS.register

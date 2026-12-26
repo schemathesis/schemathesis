@@ -295,6 +295,7 @@ from schemathesis.core.jsonschema.patterns import (
         ("^(?:ab|abcd)+$", None, 4096, "^(?:ab(?:|cd)){1,2048}$"),
         ("^(?:.+){2}0{2}(?:.+a{1,3})+?$", 2, 5, "^(?:.+){2}0{2}(?:.+a{1,3})+?$"),
         ("^(?=a)", 1, 3, "^(?=a)"),
+        ("^a{0,9}(?:b|cc)*$", None, 4, "^a{0,9}(?:b|cc)*$"),
         # Every slot keeps every count some string within the bounds needs, e.g. `geo:abcdef` and `a0000`.
         (r"^geo:\w*\*?$", None, 10, r"^geo:\w{0,6}\*{0,1}$"),
         (r"^[a-z]{1,3}[0-9]+$", 5, 10, r"^[a-z]{1,3}[0-9]{2,9}$"),

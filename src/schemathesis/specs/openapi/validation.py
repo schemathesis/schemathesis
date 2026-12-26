@@ -106,7 +106,6 @@ def validate_documented_response(
         except ValueError as exc:
             location = SchemaLocation.response_schema(schema.specification.version)
             raise _invalid_response_schema(operation, exc, location, resolved.name_to_uri) from exc
-        assert validator is not None
 
     if resolved_content_type is None:
         formatted_content_types = [f"\n- `{content_type}`" for content_type in documented_media_types]

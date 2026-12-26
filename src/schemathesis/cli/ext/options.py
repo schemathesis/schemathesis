@@ -15,9 +15,6 @@ class CustomHelpMessageChoice(click.Choice):
         super().__init__(*args, **kwargs)
         self.choices_repr = choices_repr
 
-    def get_metavar(self, param: click.Parameter, ctx: click.Context | None = None) -> str:
-        return self.choices_repr
-
     def get_invalid_choice_message(self, value: Any, ctx: click.Context | None) -> str:
         return f"{value!r} is not one of {self.choices_repr}."
 

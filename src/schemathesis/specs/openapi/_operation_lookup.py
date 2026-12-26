@@ -67,8 +67,7 @@ class OperationLookup:
             except SCHEMA_PARSING_ERRORS:
                 # The path itself is reported as a schema error; links between other operations still work
                 continue
-            if not isinstance(resolved_path_item, dict):
-                continue
+            assert isinstance(resolved_path_item, dict)
             for method, definition in iter_path_item_operations(resolved_path_item):
                 if not is_parsable_operation(definition):
                     continue

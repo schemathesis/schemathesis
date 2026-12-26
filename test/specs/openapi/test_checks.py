@@ -5100,6 +5100,20 @@ def test_negative_data_rejection_checks_every_path_parameter_beside_container(
     )
 
 
+@pytest.mark.parametrize(("sent", "reported"), [("1,2", False), ("1,abc", True)], ids=["valid-array", "invalid-array"])
+def test_negative_data_rejection_ignores_undeclared_path_value_beside_container(ctx, response_factory, sent, reported):
+    # Hooks may add path values that the schema does not declare.
+    parameter = {"name": "ids", "in": "path", "required": True, "schema": NON_EMPTY_ARRAY_PARAMETER}
+    _assert_path_rejection(
+        ctx,
+        response_factory,
+        "/items/{ids}",
+        [parameter],
+        {"tenant": "acme", "ids": EncodedPath(sent)},
+        reported=reported,
+    )
+
+
 def test_negative_data_rejection_path_string_numeric_serialization_with_other_negation(ctx, response_factory):
     operation = ctx.openapi.load_operation(
         "POST /api/run/{id}",

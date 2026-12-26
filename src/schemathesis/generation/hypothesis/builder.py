@@ -51,7 +51,7 @@ class HypothesisTestMode(StrEnum):
 class HypothesisTestConfig:
     project: ProjectConfig
     modes: list[HypothesisTestMode]
-    settings: hypothesis.settings | None = None
+    settings: hypothesis.settings
     explicit_settings: hypothesis.settings | None = None
     # Hypothesis settings the Schemathesis config sets explicitly, even to their default values.
     explicit_setting_names: set[str] = field(default_factory=set)
@@ -176,9 +176,6 @@ def _resolve_settings(
     assert default is not None
     if user_settings.verbosity == default.verbosity:
         user_settings = hypothesis.settings(user_settings, verbosity=Verbosity.quiet)
-
-    if config.settings is None:
-        return user_settings
 
     # Built-in defaults, unaffected by loaded profiles
     hypothesis_defaults = hypothesis.settings.get_profile("default")
