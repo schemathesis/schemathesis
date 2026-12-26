@@ -46,7 +46,7 @@ from schemathesis.generation.case import Case
 from schemathesis.generation.coverage import GenerationSession
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.hypothesis.given import GivenInput, given_proxy
-from schemathesis.generation.meta import CaseMetadata, TestPhase
+from schemathesis.generation.meta import REQUEST_SHAPE_PROBES, CaseMetadata, TestPhase, coverage_scenario
 from schemathesis.generation.suggestions import Suggestions
 from schemathesis.hooks import HookDispatcherMark, dispatch_classify_call_outcome
 from schemathesis.python.application import application_roots
@@ -677,7 +677,13 @@ class BaseSchema(Mapping):
     def shows_failure_is_fixed(
         self, check_name: str, case: Case, response: Response, scenario: RecordedScenario
     ) -> bool:
-        """Whether a pass of the check on `response` means that its failure is gone. Default: every pass does."""
+        """Whether a pass of the check on `response` means that its failure is gone."""
+        if check_name in ("not_a_server_error", "negative_data_rejection"):
+            # Refused credentials, methods and media types hide how the operation handles the data.
+            return (
+                coverage_scenario(case) not in REQUEST_SHAPE_PROBES
+                and not self.classify_status(self.response_status_code(response)).is_auth_failure
+            )
         return True
 
     def parse_rejection(self, operation: APIOperation, case: Case, response: Response) -> tuple[Observation, ...]:

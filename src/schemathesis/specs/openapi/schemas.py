@@ -890,7 +890,9 @@ class OpenApiSchema(BaseSchema):
     def shows_failure_is_fixed(
         self, check_name: str, case: Case, response: Response, scenario: RecordedScenario
     ) -> bool:
-        return checks.shows_failure_is_fixed(check_name, case, response, scenario)
+        return super().shows_failure_is_fixed(check_name, case, response, scenario) and checks.shows_failure_is_fixed(
+            check_name, case, response, scenario
+        )
 
     @override
     def evaluate_auth(self, ctx: CheckContext, response: Response, case: Case) -> bool | None:

@@ -16,6 +16,7 @@ from schemathesis.core.failures import Failure
 from schemathesis.core.parameters import RAW_QUERY_STRING_KEY
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.reporting.crashes import MANIFEST_FILENAME
+from test.apps.catalog.graphql import bookstore
 from test.apps.catalog.openapi import sign_up
 from test.utils import crash_cache_dir
 
@@ -396,6 +397,14 @@ def _fail():
     return {}, 503
 
 
+def _refuse_access():
+    return {}, 403
+
+
+def _refuse_credentials_of_declared_method():
+    return ({}, 401) if request.method == "GET" else ({}, 405, {"Allow": "GET"})
+
+
 def _refuse_all_but_owner():
     return ({}, 200) if request.headers.get("Authorization") == "Bearer owner" else ({}, 401)
 
@@ -427,6 +436,18 @@ def _allow_declared_method():
         ("allow_header_conformance", _allow_undeclared_method, _allow_undeclared_method, POSITIVE_FUZZING, True),
         ("allow_header_conformance", _allow_undeclared_method, _accept_everything, COVERAGE, True),
         ("allow_header_conformance", _allow_undeclared_method, _allow_declared_method, COVERAGE, False),
+        ("not_a_server_error", _fail, _refuse_credentials, COVERAGE, True),
+        ("not_a_server_error", _fail, _refuse_access, COVERAGE, True),
+        ("not_a_server_error", _fail, _refuse_credentials_of_declared_method, COVERAGE, True),
+        ("not_a_server_error", _fail, _reject_everything, COVERAGE, False),
+        (
+            "not_a_server_error",
+            _fail,
+            _refuse_all_but_owner,
+            (*COVERAGE, "--header=Authorization: Bearer owner"),
+            False,
+        ),
+        ("negative_data_rejection", _accept_everything, _refuse_credentials, COVERAGE, True),
     ],
     ids=[
         "valid-data-unauthorized",
@@ -439,6 +460,12 @@ def _allow_declared_method():
         "allow-header-not-requested",
         "allow-header-absent",
         "allow-header-fixed",
+        "server-error-hidden-by-unauthorized",
+        "server-error-hidden-by-forbidden",
+        "server-error-not-checked-by-undeclared-method",
+        "server-error-fixed",
+        "server-error-fixed-with-valid-credentials",
+        "invalid-data-unauthorized",
     ],
 )
 def test_crash_file_is_kept_when_response_does_not_show_a_fix(
@@ -470,6 +497,44 @@ def test_crash_file_is_kept_when_response_does_not_show_a_fix(
 
     servers.append(server)
     cli.main(arguments[0], url, f"--checks={check}", *arguments[1:])
+
+    assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])
+
+
+def _refuse_credentials_in_graphql_error():
+    return {"data": None, "errors": [{"message": "Log in", "extensions": {"code": "UNAUTHENTICATED"}}]}, 200
+
+
+def _return_graphql_data():
+    return {"data": {"getBooks": []}}, 200
+
+
+@pytest.mark.parametrize(
+    ("server", "is_kept"),
+    [(_refuse_credentials, True), (_refuse_credentials_in_graphql_error, True), (_return_graphql_data, False)],
+    ids=["unauthorized", "unauthorized-in-body", "fixed"],
+)
+def test_graphql_crash_file_is_kept_when_credentials_are_refused(cli, ctx, tmp_path, server, is_kept):
+    api = bookstore.books()
+    servers = [_fail]
+
+    @api.server.before_request
+    def respond():
+        if b"__schema" not in request.get_data():
+            return servers[-1]()
+
+    arguments = [
+        ctx.graphql.serve(api).schema_url,
+        "--checks=not_a_server_error",
+        "--include-name=Query.getBooks",
+        *POSITIVE_FUZZING[1:],
+    ]
+    cli.run(*arguments)
+    recorded = _crash_files(crash_cache_dir(tmp_path))
+    assert recorded
+
+    servers.append(server)
+    cli.run(*arguments)
 
     assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])
 
