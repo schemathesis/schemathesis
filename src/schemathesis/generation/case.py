@@ -314,7 +314,7 @@ class Case(Generic[OperationT]):
             self._meta._initial_hashes[location] = hash_value
             # Wire-form values, so revalidation can spot per key what a hook overwrote and validate the live value
             if isinstance(value, Mapping):
-                self._meta._initial_containers[location] = dict(value)
+                self._meta._initial_containers.setdefault(location, dict(value))
 
     def _sync_validated_hashes(self) -> None:
         """Take the current containers as the modification baseline for the generated components."""

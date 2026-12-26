@@ -524,6 +524,23 @@ def test_derived_case_revalidation_leaves_original_metadata_intact(header_operat
     assert not meta.is_dirty()
 
 
+def test_derived_case_keeps_mode_of_value_changed_by_hook(ctx):
+    operation = ctx.openapi.load_operation(
+        "GET /items",
+        {"parameters": [ctx.openapi.parameter("query", "limit", {"type": "integer", "minimum": 5}, required=True)]},
+    )
+    case = next(
+        operation.schema.iter_coverage_cases(
+            operation,
+            generation_modes=[GenerationMode.POSITIVE],
+            generation_config=operation.schema.config.generation,
+        )
+    )
+    case.query["limit"] = "1"
+    assert case.meta.generation.mode == GenerationMode.NEGATIVE
+    assert case.derive().meta.generation.mode == GenerationMode.NEGATIVE
+
+
 @pytest.fixture
 def json_body_operation(ctx):
     operation = ctx.openapi.load_operation(

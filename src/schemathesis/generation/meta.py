@@ -264,6 +264,7 @@ class CaseMetadata:
             raw_containers=dict(self.raw_containers),
         )
         copied._initial_hashes = dict(self._initial_hashes)
+        copied._initial_containers = dict(self._initial_containers)
         copied._left_out_value = self._left_out_value
         return copied
 
