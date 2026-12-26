@@ -1126,6 +1126,7 @@ def test_nested_path_shared_parameter_propagation(cli, ctx, snapshot_cli, phase)
             app,
             f"--phases={phase}",
             "--max-examples=50",
+            "--seed=1",
             "-c not_a_server_error",
             "--mode=positive",
         )
