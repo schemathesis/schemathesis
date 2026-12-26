@@ -403,6 +403,10 @@ SHAPES = """<wsdl:definitions name="Shapes" targetNamespace="urn:shapes" xmlns:t
       <xs:element name="shape" type="tns:Shape" minOccurs="0" maxOccurs="9"/>
       <xs:element name="kind" type="xs:QName" minOccurs="0"/>
       <xs:element name="icon" type="xs:base64Binary" minOccurs="0"/>
+      <xs:element name="area" type="xs:decimal" minOccurs="0"/>
+      <xs:element name="share" minOccurs="0"><xs:simpleType>
+        <xs:restriction base="xs:decimal"><xs:maxInclusive value="1"/></xs:restriction>
+      </xs:simpleType></xs:element>
       <xs:element name="any" minOccurs="0"><xs:complexType>
         <xs:sequence><xs:any namespace="##other" minOccurs="0" maxOccurs="9"/></xs:sequence>
         <xs:anyAttribute namespace="##other"/>
@@ -431,6 +435,10 @@ ICON = '<icon><xop:Include xmlns:xop="http://www.w3.org/2004/08/xop/include" hre
 WIDE = '<shape xsi:type="s:Circle" radius="wide"/>'
 
 
+# More than a 64-bit float can hold.
+LARGE = "9" * 320
+
+
 def got(content, declarations=""):
     return envelope(f'<s:Got xmlns:s="urn:shapes" {XSI} {declarations}>{content}</s:Got>')
 
@@ -456,6 +464,7 @@ def violations(operation, response):
         got('<shape xmlns:p="urn:shapes" xsi:type="p:Circle" radius="1"/>', 'xmlns:p="urn:other"'),
         got('<kind xmlns:own="urn:shapes">own:circle</kind>'),
         got(ICON),
+        got(f"<area>{LARGE}.5</area>"),
         # Nothing tells how elements and attributes the WSDL does not declare should look.
         got('<any app:x="1" xmlns:app="urn:app"><app:y/></any>'),
         got('<any xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="own"/>'),
@@ -467,6 +476,7 @@ def violations(operation, response):
         "redefined-prefix",
         "qualified-name",
         "attachment",
+        "large-decimal",
         "wildcard",
         "wildcard-with-a-well-known-namespace",
     ],
@@ -488,6 +498,8 @@ def test_response_that_follows_the_schema(respond, content):
         (got("<other/>"), "other"),
         (got('<any plain="1"/>'), "plain"),
         (got("<any><plain/></any>"), "plain"),
+        (got(f"<share>{LARGE}</share>"), "/Got/share: value has to be less than or equal"),
+        (got("<area>1e400</area>"), "/Got/area: "),
     ],
     ids=[
         "attribute",
@@ -500,6 +512,8 @@ def test_response_that_follows_the_schema(respond, content):
         "undeclared-element",
         "attribute-outside-of-wildcard",
         "element-outside-of-wildcard",
+        "large-decimal-above-its-limit",
+        "decimal-with-an-exponent",
     ],
 )
 def test_response_that_breaks_the_schema(respond, content, expected):
