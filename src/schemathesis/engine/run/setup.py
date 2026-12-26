@@ -33,9 +33,9 @@ def execute(ctx: EngineContext, phase: Phase) -> EventGenerator:
     from schemathesis.engine.run import analysis, auth_bootstrap, dictionary_loading, probes
 
     specification = ctx.schema.specification
-    payload = SetupPayload(probes=probes.probe(ctx), cache=ctx.cache.run())
-    hook_failed = False
     # A run that has to stop, e.g. because probing spent the time budget, skips the remaining steps.
+    payload = SetupPayload(probes=[] if ctx.has_to_stop else probes.probe(ctx), cache=ctx.cache.run())
+    hook_failed = False
     if specification.supports_feature(SpecificationFeature.SCHEMA_ANALYSIS) and not ctx.has_to_stop:
         hook_failed = yield from analysis.analyze(ctx, phase)
     if specification.supports_feature(SpecificationFeature.AUTH_BOOTSTRAP) and not ctx.has_to_stop:

@@ -181,7 +181,7 @@
 - `st fuzz` using only the first user when the WFC auth document lists several.
 - Internal error and missing WFC report in `st fuzz` runs with failures.
 - `max-time` under `[project.fuzz]` ignored by `st fuzz`.
-- `setup` hooks skipped in `st fuzz` when API probing uses up `--max-time`.
+- `setup` hooks skipped in `st fuzz` when `--max-time` runs out before testing starts.
 - `--origin` rejected by `st fuzz`.
 - Sporadic runtime error in `st fuzz` with multiple workers when hooks call `context.suggest`.
 - `warnings` under `[[project]]` ignored by `st fuzz`.
