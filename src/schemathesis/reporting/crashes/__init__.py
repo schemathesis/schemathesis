@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import parse_qsl, urlsplit
 
 import schemathesis
-from schemathesis.core import NOT_SET
+from schemathesis.core import NOT_SET, SpecificationKind
 from schemathesis.core.failures import Failure, is_reproducible_failure
 from schemathesis.core.fs import file_exists
 from schemathesis.core.output.sanitization import (
@@ -539,7 +539,11 @@ def build_crashes_from_recorder(
         case_body = case.body
         # A JSON body can be rooted at a dict or a list; both may contain sensitive values.
         if isinstance(case_body, (dict, list)):
-            case_body = sanitized_copy(case_body, config=sanitization) if enabled else deepclone(case_body)
+            # The command in the same file has the SOAP envelope unmasked, and replay needs its credentials.
+            is_soap = case.operation.schema.specification.kind is SpecificationKind.SOAP
+            case_body = (
+                sanitized_copy(case_body, config=sanitization) if enabled and not is_soap else deepclone(case_body)
+            )
 
         base_sequence.append(
             CrashStep(

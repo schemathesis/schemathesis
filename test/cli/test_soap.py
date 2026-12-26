@@ -296,3 +296,66 @@ def never_refused(ctx, response, case):
     assert "Custom check failed: `never_refused`" in result.stdout
     result = cli.main("replay", hooks=module)
     assert "x FAILED" in result.stdout
+
+
+SESSION = (
+    '<xs:complexType><xs:sequence><xs:element name="token" type="xs:string"/></xs:sequence></xs:complexType>',
+    {"token": "abc"},
+)
+
+
+@pytest.mark.parametrize(
+    ("header_type", "header", "fault", "expected"),
+    [
+        (*SESSION, "s:Server", "x FAILED Calculator.Add"),
+        ('<xs:simpleType><xs:restriction base="xs:string"/></xs:simpleType>', "abc", "s:Server", "x FAILED"),
+        (*SESSION, None, "+ FIXED  Calculator.Add"),
+        # The recorded token may have expired, so a refusal does not show that the bug is fixed.
+        (*SESSION, "s:Client", "recorded credentials may have expired"),
+        (*SESSION, "s:FailedAuthentication", "does not show whether the failure is fixed"),
+    ],
+    ids=["object", "string", "fixed", "refused", "not-authenticated"],
+)
+def test_soap_replay_sends_recorded_credentials(ctx, cli, header_type, header, fault, expected):
+    app = Flask("calculator")
+    current = ["s:Server"]
+
+    @app.route("/soap", methods=["GET", "POST"])
+    def soap():
+        if request.method == "GET":
+            document = orders.calculator_wsdl(request.base_url)
+            for old, new in (
+                ("</xs:schema>", f'<xs:element name="Session">{header_type}</xs:element></xs:schema>'),
+                (
+                    '<wsdl:message name="AddIn">',
+                    '<wsdl:message name="Login"><wsdl:part name="session" element="tns:Session"/></wsdl:message>'
+                    '<wsdl:message name="AddIn">',
+                ),
+                ("<wsdl:input>", '<wsdl:input><soap:header message="tns:Login" part="session" use="literal"/>'),
+            ):
+                document = document.replace(old, new)
+            return Response(document, content_type="text/xml")
+        code = current[0] if b">abc<" in request.get_data() else "s:Client"
+        body = '<c:AddResponse xmlns:c="urn:calculator"><result>1</result></c:AddResponse>'
+        if code is not None:
+            body = f"<s:Fault><faultcode>{code}</faultcode><faultstring>Failed</faultstring></s:Fault>"
+        return Response(
+            f'<s:Envelope xmlns:s="{orders.ENVELOPES["1.1"]}"><s:Body>{body}</s:Body></s:Envelope>',
+            content_type="text/xml",
+            status=500 if code is not None else 200,
+        )
+
+    server = ctx.soap.serve(SoapApp(server=app))
+    module = ctx.write_pymodule(
+        f"""
+@schemathesis.hook
+def map_body(context, body):
+    body["$header"] = {{"Session": {header!r}}}
+    return body
+"""
+    )
+    result = cli.run(server.wsdl_url, *RUN, "--checks=not_a_server_error", hooks=module)
+    assert "SOAP fault `Server`: Failed" in result.stdout, result.stdout
+    current[0] = fault
+    result = cli.main("replay")
+    assert expected in result.stdout, result.stdout

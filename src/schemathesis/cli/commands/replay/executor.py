@@ -8,15 +8,16 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, unquote_plus, urljoin, urlsplit
 
-from schemathesis.core import NOT_SET
+from schemathesis.core import NOT_SET, SpecificationKind
 from schemathesis.core.curl import get_excluded_headers
 from schemathesis.core.errors import get_request_error_extras
 from schemathesis.core.failures import Failure, LabeledResponse, labeled_command
 from schemathesis.core.media_types import is_json, is_multipart
+from schemathesis.core.output.sanitization import sanitized_copy
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE, iter_decoded_pointer_segments
-from schemathesis.core.transport import Response, find_header, status_label
+from schemathesis.core.transport import CallOutcome, Response, find_header, status_label
 from schemathesis.reporting.crashes import NETWORK_ERROR, CrashCheck, CrashFile, CrashLink, CrashStep
 
 if TYPE_CHECKING:
@@ -102,6 +103,8 @@ class ReplayOutcome:
     code_sample: str = ""
     unreplaced_masked: list[tuple[ParameterLocation, str]] = field(default_factory=list)
     rejected: RejectedStep | None = None
+    # Whether the service refused a request with credentials recorded in its body.
+    recorded_credentials_refused: bool = False
 
 
 def replay_crash_file(
@@ -200,6 +203,12 @@ def _mark_unproven_fixes_errored(outcome: ReplayOutcome, *, unrestorable: bool) 
     elif outcome.rejected is not None:
         message = _rejected_credentials_message(outcome.rejected, steps=len(outcome.step_outcomes))
         note = f"replay was not authenticated ({outcome.rejected.status})"
+    elif outcome.recorded_credentials_refused:
+        message = (
+            "the service refused a request with credentials from the crash file; "
+            "the recorded credentials may have expired, so run the tests again to check the fix"
+        )
+        note = "recorded credentials may have expired"
     elif unrestorable:
         message = (
             "the crash file has masked values that replay cannot restore; "
@@ -291,6 +300,7 @@ def _replay_sequence(
     unreplaced: list[tuple[ParameterLocation, str]] = []
     # The first step the API rejected for authentication where the recorded request was accepted.
     rejected: RejectedStep | None = None
+    recorded_credentials_refused = False
 
     identities = escalating_provider(schema)
     for index, step in enumerate(sequence):
@@ -403,6 +413,9 @@ def _replay_sequence(
                     recorded_status=recorded_status,
                 )
 
+        if _has_recorded_credentials(case, step):
+            recorded_credentials_refused |= schema.classify_call_outcome(case, response) is not CallOutcome.ACCEPTED
+
         for parameter in _masked_parameters(step, replacement):
             if parameter not in unreplaced and _sent_value(response.request, *parameter) in (None, replacement):
                 unreplaced.append(parameter)
@@ -470,6 +483,7 @@ def _replay_sequence(
         sent_responses=sent_responses,
         code_sample="\n".join(curls),
         unreplaced_masked=unreplaced,
+        recorded_credentials_refused=recorded_credentials_refused,
         rejected=rejected,
     )
 
@@ -731,6 +745,16 @@ def _build_case(operation: APIOperation, step: CrashStep) -> Case:
         case._meta = CaseMetadata.from_dict(step.meta)
     case.freeze_metadata()
     return case
+
+
+def _has_recorded_credentials(case: Case, step: CrashStep) -> bool:
+    """Whether the recorded body has credentials; crash files keep them only for SOAP."""
+    schema = case.operation.schema
+    return (
+        schema.specification.kind is SpecificationKind.SOAP
+        and isinstance(step.case_body, dict)
+        and sanitized_copy(step.case_body, config=schema.config.output.sanitization) != step.case_body
+    )
 
 
 def _is_masked(value: object, replacement: str) -> bool:
