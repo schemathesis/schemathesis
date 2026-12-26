@@ -51,6 +51,7 @@ from schemathesis.generation.body_cases import body_cases
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.jsonschema.context import Alphabet
 from schemathesis.generation.meta import TestPhase
+from schemathesis.generation.stateful.links import usable_links
 from schemathesis.grpc.checks import MalformedGrpcMessage, UndeclaredGrpcFields, UndecodableGrpcRequest
 from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, OperationDefinition, UndeclaredResponses
 from schemathesis.specs.grpc import coverage, error_feedback
@@ -601,7 +602,8 @@ class GrpcSchema(BaseSchema):
 
     @override
     def apply_stateful_inference(self, observations: Observations | None) -> StatefulInference:
-        count = len(infer_links(self._iter_operations()))
+        operations = {operation.label: operation for operation in self._iter_operations()}
+        count = len(usable_links(operations, infer_links(operations.values())))
         return StatefulInference(inferred=count, total=count, selected=count)
 
     @cached_property

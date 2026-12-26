@@ -8,6 +8,7 @@ from schemathesis.core.failures import FailureGroup, ServerError
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import UNRESOLVABLE
 from schemathesis.engine import Status, events, from_schema
+from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.stateful.links import BodyLink
 from schemathesis.generation.stateful.state_machine import StepOutput
@@ -255,6 +256,13 @@ def test_body_that_a_hook_serialized_is_sent_unchanged(ctx):
 def test_links_follow_filters():
     schema = load().exclude(name=CLOSE)
     with pytest.raises(NoLinksFound, match="excluded by filters"):
+        schema.as_state_machine()
+
+
+def test_links_need_valid_requests():
+    schema = load()
+    schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
+    with pytest.raises(NoLinksFound, match="Stateful testing sends only valid requests to SOAP operations"):
         schema.as_state_machine()
 
 

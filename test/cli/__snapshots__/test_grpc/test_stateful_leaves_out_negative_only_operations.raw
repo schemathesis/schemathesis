@@ -1,0 +1,31 @@
+Exit code: 2
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ✅  Loaded specification from grpc://127.0.0.1 (in 0.00s)
+
+     Base URL:         grpc://127.0.0.1
+     Specification:    gRPC
+     Operations:       3 selected / 3 total
+
+=================================== SUMMARY ====================================
+
+API Operations:
+  Selected: 3/3
+  Tested: 0
+  Skipped: 3
+
+Test Phases:
+  ⏭  Examples (not supported)
+  ⏭  Coverage (disabled)
+  ⏭  Fuzzing (disabled)
+  ⏭  Stateful (not applicable)
+
+Test cases:
+  No test cases were generated
+
+Seed: 42
+
+======================== No links for stateful testing =========================
