@@ -21,9 +21,9 @@ from schemathesis.core.errors import (
     unresolvable_reference,
 )
 from schemathesis.core.jsonschema import (
-    example_is_valid,
     is_valid,
     make_validator_for,
+    passes_validator,
     schema_with_bundle,
 )
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
@@ -247,7 +247,7 @@ def _with_pool_values(operation: OpenApiOperation, combo: dict[str, Any], pool_c
         example_body = result.get("body")
         body: dict[str, Any] = deepclone(example_body) if isinstance(example_body, dict) else {}
         _deep_merge_overlay(body, pool_body)
-        if example_is_valid(body, _make_example_validator(_body_schema(operation, pool_combo["media_type"]))):
+        if passes_validator(body, _make_example_validator(_body_schema(operation, pool_combo["media_type"]))):
             pool_combo = {**pool_combo, "body": body}
         else:
             # The captured fields cannot make a conforming body here, so the example's body goes as is.
@@ -269,12 +269,12 @@ def _with_complete_pool_body(operation: OpenApiOperation, combo: dict[str, Any])
         return result
     schema = _body_schema(operation, combo["media_type"])
     validator = _make_example_validator(schema)
-    if example_is_valid(pool_body, validator):
+    if passes_validator(pool_body, validator):
         return result
     drawn = _draw_object(schema, operation) if isinstance(schema, dict) else None
     if drawn is not None:
         _deep_merge_overlay(drawn, pool_body)
-        if example_is_valid(drawn, validator):
+        if passes_validator(drawn, validator):
             result["body"] = drawn
             return result
     # Generation fills the body when the captured fields cannot make one that conforms.
@@ -320,7 +320,7 @@ def _iter_parameter_defaults(operation: OpenApiOperation) -> Generator[tuple[Ope
         if (
             isinstance(schema, dict)
             and "default" in schema
-            and example_is_valid(schema["default"], _make_example_validator(schema))
+            and passes_validator(schema["default"], _make_example_validator(schema))
         ):
             yield parameter, schema["default"]
 
@@ -339,7 +339,7 @@ def extract_top_level(
     operation: OpenApiOperation,
 ) -> Generator[Example, None, None]:
     """Extract top-level parameter examples from `examples` & `example` fields."""
-    merge_ref_siblings = operation.schema.adapter.ref_siblings
+    merge_ref_siblings = operation.schema.adapter.ref_siblings_apply
     responses = list(operation.responses.iter_examples())
     for parameter in operation.iter_parameters():
         expanded = _expanded_definitions(parameter.definition, merge_ref_siblings=merge_ref_siblings)
@@ -356,7 +356,7 @@ def extract_top_level(
             for example_keyword in dict.fromkeys((parameter.adapter.example_keyword, "example", "x-example")):
                 if isinstance(definition, dict) and example_keyword in definition:
                     value = definition[example_keyword]
-                    if example_is_valid(value, validator):
+                    if passes_validator(value, validator):
                         yield ParameterExample(
                             container=parameter.location.container_name,
                             name=parameter.name,
@@ -368,7 +368,7 @@ def extract_top_level(
                 for example_name, value in extract_named_inner_examples(
                     parameter.definition[container_keyword], parameter.resolver or operation.schema.root_resolver
                 ):
-                    if example_is_valid(value, param_validator):
+                    if passes_validator(value, param_validator):
                         yield ParameterExample(
                             container=parameter.location.container_name,
                             name=parameter.name,
@@ -382,14 +382,14 @@ def extract_top_level(
             expanded_validator = _make_example_validator(expanded_schema)
             for container_keyword in container_keywords:
                 for value in _iter_schema_examples(expanded_schema.get(container_keyword), scope.resolver):
-                    if example_is_valid(value, expanded_validator) and _example_survives_float32(
+                    if passes_validator(value, expanded_validator) and _example_survives_float32(
                         value, expanded_schema
                     ):
                         yield ParameterExample(
                             container=parameter.location.container_name, name=parameter.name, value=value
                         )
         for value in find_matching_in_responses(responses, parameter.name):
-            if example_is_valid(value, param_validator):
+            if passes_validator(value, param_validator):
                 yield ParameterExample(container=parameter.location.container_name, name=parameter.name, value=value)
     for alternative in operation.body:
         body = cast(OpenApiBody, alternative)
@@ -407,9 +407,9 @@ def extract_top_level(
                 if isinstance(definition, dict) and example_keyword in definition:
                     value = definition[example_keyword]
                     is_valid = (
-                        example_is_valid(value, body_validator)
+                        passes_validator(value, body_validator)
                         if definition is body.definition
-                        else example_is_valid(value, declared_validator)
+                        else passes_validator(value, declared_validator)
                         and _example_survives_float32(value, definition)
                     )
                     yield from _body_example(value, body, declared_validator, operation, is_valid=is_valid)
@@ -419,13 +419,13 @@ def extract_top_level(
                 body.resolver or operation.schema.root_resolver,
                 media_type=body.media_type,
             ):
-                is_valid = example_is_valid(value, body_validator)
+                is_valid = passes_validator(value, body_validator)
                 yield from _body_example(value, body, declared_validator, operation, is_valid=is_valid)
         for expanded_schema, scope in expanded:
             if isinstance(expanded_schema, dict):
                 container = expanded_schema.get(body.adapter.examples_container_keyword)
                 for value in _iter_schema_examples(container, scope.resolver):
-                    is_valid = example_is_valid(value, declared_validator) and _example_survives_float32(
+                    is_valid = passes_validator(value, declared_validator) and _example_survives_float32(
                         value, expanded_schema
                     )
                     yield from _body_example(value, body, declared_validator, operation, is_valid=is_valid)
@@ -693,7 +693,7 @@ def _iter_accepted_examples(
         return
     # A value built from deeper examples goes on the wire as a whole, so the whole schema checks it.
     validator = _make_example_validator(schema, snap_float32=False)
-    scope = Scope(make_root_resolver(schema), (), operation.schema.adapter.ref_siblings)
+    scope = Scope(make_root_resolver(schema), (), operation.schema.adapter.ref_siblings_apply)
     for example_keyword, examples_container_keyword in (("example", "examples"), ("x-example", "x-examples")):
         keys = (example_keyword, examples_container_keyword, *(("default",) if defaults_as_examples else ()))
         if not _mentions_any_key(schema, keys):
@@ -706,7 +706,7 @@ def _iter_accepted_examples(
             defaults_as_examples=defaults_as_examples,
         )
         for value in extract_from_schema(walk, schema, scope):
-            if example_is_valid(value, validator):
+            if passes_validator(value, validator):
                 yield value
 
 
@@ -738,7 +738,7 @@ def _example_survives_float32(value: object, schema: Any) -> bool:
         declared_validator = make_validator_for(schema)
     except jsonschema_rs.ValidationError:
         return True
-    return example_is_valid(value, snapped_validator) or not example_is_valid(value, declared_validator)
+    return passes_validator(value, snapped_validator) or not passes_validator(value, declared_validator)
 
 
 def _deep_merge(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
@@ -774,7 +774,7 @@ def _completed_body_example(
     if generated is None:
         return None
     merged = _deep_merge(generated, value)
-    return merged if example_is_valid(merged, validator) else None
+    return merged if passes_validator(merged, validator) else None
 
 
 def _draw_object(validation_schema: dict[str, Any], operation: APIOperation) -> dict[str, Any] | None:

@@ -25,7 +25,7 @@ def _context(custom_formats):
     )
 
 
-CONTEXTS = [_context({}).with_positive(), _context({}).with_negative()]
+CONTEXTS = [_context({}).positive_only(), _context({}).negative_only()]
 
 BASIC_TYPES = [
     {"type": "string"},
@@ -54,7 +54,7 @@ PATTERN_WITH_LENGTH_CONSTRAINTS = [
 ]
 
 # The built-in generators, so the length windows below are measured against a real format driver.
-FORMAT_CONTEXT = _context(get_default_format_strategies()).with_positive()
+FORMAT_CONTEXT = _context(get_default_format_strategies()).positive_only()
 
 FORMAT_WITH_LENGTH_CONSTRAINTS = [
     {"type": "string", "format": "uuid", "minLength": 1},

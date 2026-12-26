@@ -28,7 +28,7 @@ from schemathesis.specs.openapi.coverage._schema import (
     OVERSIZED_STRING_LENGTH,
     CoverageContext,
     CoverageScenario,
-    GeneratedValue,
+    CoverageValue,
     _cover_positive_for_type,
     _negative_format,
     _positive_number,
@@ -51,7 +51,7 @@ def cover_schema(ctx: CoverageContext, schema: dict) -> list:
 def assert_unique(values: list):
     seen = set()
     for value in values:
-        if isinstance(value, GeneratedValue):
+        if isinstance(value, CoverageValue):
             value = value.value
         if isinstance(value, ((dict, list))):
             try:
@@ -72,7 +72,7 @@ def assert_conform(values: list, schema: dict):
         # Schema itself is invalid (e.g., pattern: 0.0), skip validation
         return
     for value in values:
-        if isinstance(value, GeneratedValue):
+        if isinstance(value, CoverageValue):
             value = value.value
         validator.validate(value)
 
@@ -5615,7 +5615,7 @@ def test_one_of_negative_is_not_valid_for_a_sibling_under_a_newer_draft(ctx_fact
 def test_body_negative_accepted_as_an_integer_by_a_newer_draft_is_dropped(ctx_factory):
     schema = {"type": "integer"}
     ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.NEGATIVE], root_schema=schema)
-    generated = GeneratedValue.with_negative(
+    generated = CoverageValue.with_negative(
         2.0,
         scenario=CoverageScenario.INCORRECT_TYPE,
         description="Incorrect type",
@@ -5632,7 +5632,7 @@ def test_body_binary_negative_reaching_a_validator_is_kept(ctx_factory):
         "required": ["file"],
     }
     ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.NEGATIVE], root_schema=schema)
-    generated = GeneratedValue.with_negative(
+    generated = CoverageValue.with_negative(
         {"file": b"content"},
         scenario=CoverageScenario.INCORRECT_TYPE,
         description="Incorrect type",

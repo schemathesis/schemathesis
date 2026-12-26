@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 from hypothesis.strategies._internal.featureflags import FeatureFlags, FeatureStrategy
 
 from schemathesis.core.error_feedback.store import ParameterPath
-from schemathesis.core.jsonschema import ALL_KEYWORDS, BUNDLE_STORAGE_KEY, bundled_name, get_type, require_property
+from schemathesis.core.jsonschema import ALL_KEYWORDS, BUNDLE_STORAGE_KEY, bundled_name, get_types, require_property
 from schemathesis.core.jsonschema.bundler import REFERENCE_TO_BUNDLE_PREFIX, definition_location
 from schemathesis.core.jsonschema.types import JsonSchemaObject, JsonValue
 from schemathesis.core.media_types import is_form_urlencoded, is_xml
@@ -503,7 +503,7 @@ class MutationContext:
         # Empty arrays and objects may still match the original schema; require at least one element
         not_schema = new_schema.get("not")
         if (
-            "array" in get_type(new_schema)
+            "array" in get_types(new_schema)
             and new_schema.get("items")
             and (not isinstance(not_schema, dict) or "minItems" not in not_schema)
         ):
@@ -511,7 +511,7 @@ class MutationContext:
         # A negated `required` already rules the empty object out, and requiring a property on top of it
         # asks a closed object for a key it does not allow.
         if (
-            "object" in get_type(new_schema)
+            "object" in get_types(new_schema)
             and new_schema.get("properties")
             and (not isinstance(not_schema, dict) or "minProperties" not in not_schema)
             and (not isinstance(not_schema, dict) or "required" not in not_schema)
@@ -549,7 +549,7 @@ class MutationContext:
 
 def remove_required_property(ctx: MutationContext, draw: Draw, schema: Schema) -> Mutation | None:
     required = schema.get("required")
-    if not required or "object" not in get_type(schema):
+    if not required or "object" not in get_types(schema):
         return None
     if len(required) == 1:
         property_name = draw(st.sampled_from(sorted(required)))
@@ -589,7 +589,7 @@ def change_type(ctx: MutationContext, draw: Draw, schema: JsonSchemaObject) -> M
     if is_form_urlencoded(ctx.media_type):
         # Form data must stay object-shaped.
         return None
-    old_types = get_type(schema)
+    old_types = get_types(schema)
     # Parameters, XML and binary bodies reach the server as strings, which a `string` schema accepts anyway
     if "string" in old_types and (
         ctx.location.is_in_header
@@ -601,7 +601,7 @@ def change_type(ctx: MutationContext, draw: Draw, schema: JsonSchemaObject) -> M
         )
     ):
         return None
-    candidates = _get_type_candidates_with_weights(ctx, schema, draw)
+    candidates = _draw_type_candidates(ctx, schema, draw)
     if not candidates:
         return None
     if len(candidates) == 1:
@@ -684,7 +684,7 @@ def _ensure_number_not_whole(schema: Schema, old_types: list[str]) -> None:
 
 
 def _get_type_candidates(ctx: MutationContext, schema: Schema) -> set[str]:
-    types = set(get_type(schema))
+    types = set(get_types(schema))
     if ctx.is_path_location:
         # Null and boolean path values rarely find bugs; they get added back at a low rate
         candidates = {"string", "integer", "number"} - types
@@ -705,11 +705,11 @@ def _get_type_candidates(ctx: MutationContext, schema: Schema) -> set[str]:
 PATH_NULL_BOOLEAN_PROBABILITY = 0.25
 
 
-def _get_type_candidates_with_weights(ctx: MutationContext, schema: Schema, draw: Draw) -> set[str]:
+def _draw_type_candidates(ctx: MutationContext, schema: Schema, draw: Draw) -> set[str]:
     """Path-aware candidate set: re-introduces null/boolean at low probability."""
     candidates = _get_type_candidates(ctx, schema)
     if ctx.is_path_location:
-        types = set(get_type(schema))
+        types = set(get_types(schema))
         random = draw(uniform_randoms())
         if "null" not in types and random.random() < PATH_NULL_BOOLEAN_PROBABILITY:
             candidates.add("null")
@@ -720,15 +720,15 @@ def _get_type_candidates_with_weights(ctx: MutationContext, schema: Schema, draw
 
 def prevent_unsatisfiable_schema(schema: Schema, new_type: str) -> None:
     """Drop keywords that would conflict with `new_type` in the schema and its `not` branch."""
-    drop_not_type_specific_keywords(schema, new_type)
+    drop_keywords_of_other_types(schema, new_type)
     not_schema = schema.get("not")
     if isinstance(not_schema, dict):
-        drop_not_type_specific_keywords(not_schema, new_type)
+        drop_keywords_of_other_types(not_schema, new_type)
         if not not_schema:
             del schema["not"]
 
 
-def drop_not_type_specific_keywords(schema: Schema, new_type: str) -> None:
+def drop_keywords_of_other_types(schema: Schema, new_type: str) -> None:
     """Remove keywords that are not applicable to the defined type."""
     keywords = TYPE_SPECIFIC_KEYS.get(new_type, ())
     for keyword in tuple(schema):
@@ -742,7 +742,7 @@ def _accepts_every_string(schema: JsonValue) -> bool:
     return (
         isinstance(schema, dict)
         and {keyword for keyword in schema if keyword in ALL_KEYWORDS} <= {"type"}
-        and "string" in get_type(schema)
+        and "string" in get_types(schema)
     )
 
 
@@ -786,7 +786,7 @@ def has_negatable_target(
     if not isinstance(schema, dict) or depth > MAX_WALK_DEPTH:
         return False
     # `change_type` only declines where the value serializes to a string anyway.
-    types = get_type(schema)
+    types = get_types(schema)
     if "type" in schema and "string" not in types:
         return True
     applicable = {keyword for name in types for keyword in TYPE_SPECIFIC_KEYS.get(name, ())}

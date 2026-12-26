@@ -27,7 +27,7 @@ from schemathesis.specs.openapi.adapter.v3_1 import (
     links_keyword,
     nullable_keyword,
     prepare_multipart,
-    ref_siblings,
+    ref_siblings_apply,
     resolve_response_media_type,
 )
 
@@ -70,7 +70,7 @@ __all__ = [
     "links_keyword",
     "nullable_keyword",
     "prepare_multipart",
-    "ref_siblings",
+    "ref_siblings_apply",
     "resolve_response_media_type",
     "validate_schema",
 ]

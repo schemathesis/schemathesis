@@ -164,7 +164,7 @@ class OpenApiSchema(BaseSchema):
         self._initialize_adapter()
         super().__post_init__()
         self.analysis = OpenAPIAnalysis(self)
-        self._bundler = Bundler(ref_siblings=self.adapter.ref_siblings)
+        self._bundler = Bundler(ref_siblings_apply=self.adapter.ref_siblings_apply)
         self._bundle_cache: BundleCache = {}
         self.response_schema_cache = ResponseSchemaCache()
         self.request_body_schema_cache = RequestBodySchemaCache()

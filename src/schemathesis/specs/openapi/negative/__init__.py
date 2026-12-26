@@ -188,15 +188,15 @@ def _always_invalid(value: object) -> bool:
     return False
 
 
-# Open API formats the validator ignores; unless they fail, every value passes and gets filtered out.
-_ALWAYS_INVALID_FORMATS = frozenset({"binary", "byte"})
+# Open API formats the validator does not check, so every value passes.
+_UNCHECKED_FORMATS = frozenset({"binary", "byte"})
 
 
 def _is_unconstrained_binary_schema(schema: JsonSchema) -> bool:
     """Whether the schema is `binary`/`byte` without `type`, so it accepts any JSON value."""
     if not isinstance(schema, dict):
         return False
-    return schema.get("format") in _ALWAYS_INVALID_FORMATS and "type" not in schema
+    return schema.get("format") in _UNCHECKED_FORMATS and "type" not in schema
 
 
 @lru_cache
@@ -205,11 +205,11 @@ def _standard_format_check(name: str) -> Callable[[str], bool]:
 
 
 @lru_cache
-def get_validator(cache_key: CacheKey) -> jsonschema_rs.Validator:
+def get_validator_rejecting_custom_formats(cache_key: CacheKey) -> jsonschema_rs.Validator:
     """Check standard formats for real and fail the rest (enables format-violating fuzzing); skip `binary`/`byte`."""
     formats: dict[str, Any] = dict(supplemental_formats(cache_key.validator_cls) or {})
     natively_validated = VALIDATED_FORMATS_BY_DRAFT.get(cache_key.validator_cls, frozenset())
-    for name in cache_key.custom_format_names - _ALWAYS_INVALID_FORMATS - natively_validated - formats.keys():
+    for name in cache_key.custom_format_names - _UNCHECKED_FORMATS - natively_validated - formats.keys():
         formats[name] = _standard_format_check(name) if name in STANDARD_FORMATS else _always_invalid
     return cache_key.validator_cls(
         cache_key.schema,
@@ -224,7 +224,7 @@ def _negates_format(metadata: MutationMetadata) -> bool:
 
 
 @lru_cache
-def get_real_validator(cache_key: CacheKey) -> jsonschema_rs.Validator:
+def get_validator_ignoring_custom_formats(cache_key: CacheKey) -> jsonschema_rs.Validator:
     """A validator without the always-invalid format hook.
 
     The value channel confirms a body breaks the original schema, so a still-valid sibling format must pass.
@@ -295,7 +295,7 @@ def _object_reads_as_valid(item: object, is_valid: Callable[[object], bool]) -> 
     return (text == "" and is_valid({})) or is_valid({"": text})
 
 
-def negative_schema(
+def negative_strategy(
     schema: JsonSchema,
     operation_name: str,
     location: ParameterLocation,
@@ -323,7 +323,7 @@ def negative_schema(
         else CacheKey(operation_name, location, validation_schema, validator_cls, frozenset(custom_formats))
     )
     try:
-        validator = get_validator(validator_cache_key)
+        validator = get_validator_rejecting_custom_formats(validator_cache_key)
     except jsonschema_rs.ValidationError:
         raise
     except ValueError as exc:
@@ -459,10 +459,12 @@ def negative_schema(
         # Failing every format on principle only speaks for a negated `format`; elsewhere it hides
         # that the mutation left the value conforming.
         negates_format = _negates_format(metadata)
-        chosen = validator if negates_format else get_real_validator(validator_cache_key)
+        chosen = validator if negates_format else get_validator_ignoring_custom_formats(validator_cache_key)
         if is_sent_as_text:
             parameter_validator = (
-                get_validator(parameter_cache_key) if negates_format else get_real_validator(parameter_cache_key)
+                get_validator_rejecting_custom_formats(parameter_cache_key)
+                if negates_format
+                else get_validator_ignoring_custom_formats(parameter_cache_key)
             )
             strategy = strategy.filter(
                 lambda value: (
@@ -528,7 +530,7 @@ def negative_schema(
             container = cast("dict[str, Any]", value)
             name = mutation.path[0]
             return name not in container or not parameter_reads_as_valid(
-                name, container[name], get_real_validator(parameter_cache_key)
+                name, container[name], get_validator_ignoring_custom_formats(parameter_cache_key)
             )
 
         # Failing every format would pass an unchanged valid value with a format field as negative data
@@ -536,7 +538,7 @@ def negative_schema(
             mutated_strategy,
             positive_strategy,
             value_schema,
-            get_real_validator(validator_cache_key),
+            get_validator_ignoring_custom_formats(validator_cache_key),
             location,
             name_to_uri,
             is_visible_to_server,

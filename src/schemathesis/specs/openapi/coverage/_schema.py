@@ -38,7 +38,7 @@ from schemathesis.core.jsonschema import (
     is_valid,
     make_validator,
     make_validator_for,
-    make_validator_with_seed,
+    make_validator_with_key,
     matches_pattern,
     property_schemas,
     schema_with_bundle,
@@ -74,7 +74,7 @@ from schemathesis.core.jsonschema.types import (
     JsonValue,
     declared_types,
     declares_type,
-    get_type,
+    get_types,
     intersect_types,
     iter_objects,
     to_json_type_name,
@@ -124,7 +124,7 @@ def conforms_to_format(
 def _remove_examples(session: GenerationSession, schema: dict[str, Any]) -> dict[str, Any]:
     """Drop `examples` at every level, for jsonschema-rs compatibility."""
     # `$ref` targets are shared dict instances, so caching by `id` skips rewalking them.
-    cached = session.removed_examples.get(id(schema))
+    cached = session.schemas_without_examples.get(id(schema))
     if cached is not MISSING:
         return cached[0]
     result: dict[str, Any] = {}
@@ -138,11 +138,11 @@ def _remove_examples(session: GenerationSession, schema: dict[str, Any]) -> dict
         else:
             result[key] = value
     # The second element pins `schema`, so its `id` cannot be recycled into a stale hit.
-    session.removed_examples[id(schema)] = (result, schema)
+    session.schemas_without_examples[id(schema)] = (result, schema)
     return result
 
 
-def _replace_zero_with_nonzero(x: float) -> float:
+def _without_negative_zero(x: float) -> float:
     return x or 0.0
 
 
@@ -256,7 +256,7 @@ NEGATIVE_MODE_MAX_ITEMS = 15
 SHARED_BASE_REUSE_LIMIT = 3
 # Largest object still drawn whole; free values past this overrun the buffer before `minProperties` is reached.
 MAX_DRAWN_OBJECT_PROPERTIES = 64
-FLOAT_STRATEGY: st.SearchStrategy = st.floats(allow_nan=False, allow_infinity=False).map(_replace_zero_with_nonzero)
+FLOAT_STRATEGY: st.SearchStrategy = st.floats(allow_nan=False, allow_infinity=False).map(_without_negative_zero)
 NUMERIC_STRATEGY: st.SearchStrategy = st.integers() | FLOAT_STRATEGY
 JSON_STRATEGY: st.SearchStrategy = st.recursive(
     st.none() | st.booleans() | NUMERIC_STRATEGY | st.text(max_size=16),
@@ -339,7 +339,7 @@ def _unexpected_property_key(schema: dict, existing_keys: set[str]) -> str | Non
 
 
 @dataclass(slots=True)
-class GeneratedValue:
+class CoverageValue:
     value: Any
     generation_mode: GenerationMode
     scenario: CoverageScenario
@@ -359,7 +359,7 @@ class GeneratedValue:
         description: str,
         deduplication_key: tuple | None = None,
         canonical: str | None = None,
-    ) -> GeneratedValue:
+    ) -> CoverageValue:
         return cls(
             value=value,
             generation_mode=GenerationMode.POSITIVE,
@@ -380,7 +380,7 @@ class GeneratedValue:
         description: str,
         location: str | None,
         parameter: str | None = None,
-    ) -> GeneratedValue:
+    ) -> CoverageValue:
         return cls(
             value=value,
             generation_mode=GenerationMode.NEGATIVE,
@@ -391,8 +391,8 @@ class GeneratedValue:
         )
 
 
-PositiveValue = GeneratedValue.with_positive
-NegativeValue = GeneratedValue.with_negative
+PositiveValue = CoverageValue.with_positive
+NegativeValue = CoverageValue.with_negative
 
 
 def cached_draw(session: GenerationSession, strategy: st.SearchStrategy) -> Any:
@@ -520,7 +520,7 @@ class CoverageContext:
         "alphabet",
         "_resolver",
         "_root_token_cell",
-        "_leaf_reference_cache",
+        "_target_has_no_references_cache",
         "session",
         "wire",
         "allow_extra_parameters",
@@ -556,8 +556,8 @@ class CoverageContext:
         self._resolver: Resolver | None = None
         # Shared with derived contexts: every context over this document returns the same token.
         self._root_token_cell: list[object] = [None]
-        # Also shared: which references name a schema that points nowhere, computed once per document.
-        self._leaf_reference_cache: dict[str, bool] = {}
+        # Also shared: whether the target of a reference has no references of its own, computed once per document.
+        self._target_has_no_references_cache: dict[str, bool] = {}
         self.allow_extra_parameters = allow_extra_parameters
         self.wire = WireSemantics(
             location=location,
@@ -609,7 +609,9 @@ class CoverageContext:
         return self._root_token_cell[0]
 
     @contextmanager
-    def expand(self, reference: str, *, counters: dict[str, int] | None = None) -> Generator[None, None, None]:
+    def inside_reference(
+        self, reference: str, *, counters: dict[str, int] | None = None
+    ) -> Generator[None, None, None]:
         """Go into a reference, counting how many times this one is already open."""
         counters = self.expanding if counters is None else counters
         counters[reference] = counters.get(reference, 0) + 1
@@ -623,8 +625,8 @@ class CoverageContext:
                 del counters[reference]
 
     def draw_inside(
-        self, references: tuple[str, ...], values: Iterator[GeneratedValue]
-    ) -> Generator[GeneratedValue, None, None]:
+        self, references: tuple[str, ...], values: Iterator[CoverageValue]
+    ) -> Generator[CoverageValue, None, None]:
         """`values`, with `references` open only while each one is drawn.
 
         A walk paused at a value, or left early and not yet garbage collected, then keeps no reference open.
@@ -632,7 +634,7 @@ class CoverageContext:
         while True:
             with ExitStack() as stack:
                 for reference in references:
-                    stack.enter_context(self.expand(reference))
+                    stack.enter_context(self.inside_reference(reference))
                 value = next(values, None)
             if value is None:
                 return
@@ -648,17 +650,17 @@ class CoverageContext:
         depth = counters.get(reference, 0)
         if depth < 1 or not any(other >= 2 for other in counters.values()):
             return False
-        return depth >= SHARED_BASE_REUSE_LIMIT or not self._points_nowhere(reference)
+        return depth >= SHARED_BASE_REUSE_LIMIT or not self._target_has_no_references(reference)
 
-    def _points_nowhere(self, reference: str) -> bool:
+    def _target_has_no_references(self, reference: str) -> bool:
         """Whether the target of this reference contains no reference of its own."""
-        cached = self._leaf_reference_cache.get(reference)
+        cached = self._target_has_no_references_cache.get(reference)
         if cached is None:
             try:
                 cached = not _reads_references(self.resolve_ref(reference))
             except RefResolutionError:
                 cached = False
-            self._leaf_reference_cache[reference] = cached
+            self._target_has_no_references_cache[reference] = cached
         return cached
 
     def at(self, key: str | int) -> CoverageContext:
@@ -666,10 +668,10 @@ class CoverageContext:
         parent = "" if self.current_path == "/" else self.current_path
         return self._derived(self.generation_modes, f"{parent}/{key}")
 
-    def with_positive(self) -> CoverageContext:
+    def positive_only(self) -> CoverageContext:
         return self._derived([GenerationMode.POSITIVE], self.current_path)
 
-    def with_negative(self) -> CoverageContext:
+    def negative_only(self) -> CoverageContext:
         return self._derived([GenerationMode.NEGATIVE], self.current_path)
 
     def _derived(self, generation_modes: list[GenerationMode], current_path: str) -> CoverageContext:
@@ -687,7 +689,7 @@ class CoverageContext:
         child.alphabet = self.alphabet
         child._resolver = self._resolver
         child._root_token_cell = self._root_token_cell
-        child._leaf_reference_cache = self._leaf_reference_cache
+        child._target_has_no_references_cache = self._target_has_no_references_cache
         child.session = self.session
         child.wire = self.wire
         child.allow_extra_parameters = self.allow_extra_parameters
@@ -852,7 +854,7 @@ class CoverageContext:
             if self.is_exhausted(reference, counters=self.generating):
                 # No finite value exists here; an optional property drops out, a required one fails the whole value.
                 raise Unsatisfiable
-            with self.expand(reference, counters=self.generating):
+            with self.inside_reference(reference, counters=self.generating):
                 # Avoid circular references in Python objects.
                 resolved = deepclone(self.resolve_ref(reference))
                 rest = {key: value for key, value in schema.items() if key != "$ref"}
@@ -935,14 +937,14 @@ class CoverageContext:
     def _reject_unreachable_sizes(self, schema: JsonSchemaObject, keys: list[str]) -> None:
         # Past the generation buffer there is no container worth building, whatever else the schema says.
         min_properties = schema.get("minProperties")
-        if isinstance(min_properties, int) and min_properties > INTERNAL_BUFFER_SIZE and "object" in get_type(schema):
+        if isinstance(min_properties, int) and min_properties > INTERNAL_BUFFER_SIZE and "object" in get_types(schema):
             raise Unsatisfiable
         min_items = schema.get("minItems")
-        if isinstance(min_items, int) and min_items > INTERNAL_BUFFER_SIZE and "array" in get_type(schema):
+        if isinstance(min_items, int) and min_items > INTERNAL_BUFFER_SIZE and "array" in get_types(schema):
             raise Unsatisfiable
         # A format generator cannot target a length, so a window outside the lengths it reaches has no value.
         fmt = schema.get("format")
-        if isinstance(fmt, str) and get_type(schema) == ["string"] and set(keys) <= _FORMAT_WITH_LENGTH_KEYS:
+        if isinstance(fmt, str) and get_types(schema) == ["string"] and set(keys) <= _FORMAT_WITH_LENGTH_KEYS:
             bounds = format_length_bounds(fmt, self.custom_formats.get(fmt))
             if bounds is not None:
                 shortest, longest = bounds
@@ -955,7 +957,7 @@ class CoverageContext:
 
     def _try_large_array(self, schema: JsonSchemaObject) -> Any:
         min_items = schema.get("minItems")
-        if not (isinstance(min_items, int) and min_items > MAX_DRAWN_ARRAY_ITEMS and "array" in get_type(schema)):
+        if not (isinstance(min_items, int) and min_items > MAX_DRAWN_ARRAY_ITEMS and "array" in get_types(schema)):
             return NOT_SET
         items = schema.get("items", True)
         max_items = schema.get("maxItems")
@@ -1013,7 +1015,7 @@ class CoverageContext:
             if (
                 isinstance(sub_schema, dict)
                 and "const" in sub_schema
-                and _is_valid_with_formats(sub_schema["const"], sub_schema, self)
+                and _is_accepted_or_unchecked(sub_schema["const"], sub_schema, self)
             ):
                 obj[key] = sub_schema["const"]
             else:
@@ -1041,7 +1043,7 @@ class CoverageContext:
         return cached_draw(self.session, st.sampled_from(enum_values))
 
     def _try_pattern(self, schema: JsonSchemaObject) -> Any:
-        if not ("pattern" in schema and "string" in get_type(schema)):
+        if not ("pattern" in schema and "string" in get_types(schema)):
             return NOT_SET
         pattern = schema["pattern"]
         fmt = schema.get("format")
@@ -1114,7 +1116,7 @@ class CoverageContext:
         if not (
             isinstance(min_properties, int)
             and min_properties > MAX_DRAWN_OBJECT_PROPERTIES
-            and "object" in get_type(schema)
+            and "object" in get_types(schema)
         ):
             return NOT_SET
         # Synthesized names need any name allowed with one value schema, and `maxProperties` >= `minProperties`.
@@ -1136,7 +1138,7 @@ class CoverageContext:
         if not (
             (keys == ["items", "type"] or keys == ["items", "minItems", "type"])
             and isinstance(schema["items"], dict)
-            and "array" in get_type(schema)
+            and "array" in get_types(schema)
         ):
             return NOT_SET
         items = schema["items"]
@@ -1186,7 +1188,7 @@ class CoverageContext:
                 # Inlined branches leave no reference to count, so keep them open while building, or a cycle never ends.
                 with ExitStack() as stack:
                     for reference in inlined_references:
-                        stack.enter_context(self.expand(reference, counters=self.generating))
+                        stack.enter_context(self.inside_reference(reference, counters=self.generating))
                     return self.generate_from_schema(merged)
             schema = inlined
         pinned = self._with_spec_values_pinned(schema)
@@ -1360,7 +1362,7 @@ def _canonical_json(value: object) -> str | None:
         return None
 
 
-def _canonical_json_of(generated: GeneratedValue) -> str | None:
+def _canonical_json_of(generated: CoverageValue) -> str | None:
     return generated.canonical if generated.canonical is not None else _canonical_json(generated.value)
 
 
@@ -1806,14 +1808,14 @@ def _generate_oversized_string(ctx: CoverageContext, new_schema: dict[str, Any],
         return None
 
 
-def _not_read_as_valid(
+def _text_not_read_as_valid(
     ctx: CoverageContext, schema: dict, replacement_schema: dict[str, Any], value: str
 ) -> str | None:
     """`value`, or a string valid for `replacement_schema` when a server reads `value` as valid for `schema`."""
     # A missing `type` or one besides `string` gives the server another way to read the text.
     if ctx.location == ParameterLocation.BODY or schema.get("type") == "string":
         return value
-    reads_as_valid = _reads_as_valid(ctx, schema)
+    reads_as_valid = _reads_as_valid_check(ctx, schema)
     if not reads_as_valid(value):
         return value
     # Parameter text has no type, so e.g. `0` breaks a string length limit yet reads as a valid `false` or `0`.
@@ -1952,7 +1954,7 @@ def _open_branch(ctx: CoverageContext, branch: JsonSchema, siblings: list) -> tu
 
 def _positive_for_leaves(
     ctx: CoverageContext, schema: JsonSchemaObject, leaves: list[_Leaf], allow_negative_fallback: bool
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     one_of = schema.get("oneOf")
     exclusivity = None
     if isinstance(one_of, list):
@@ -1993,7 +1995,7 @@ def _positive_for_leaves(
         yield from _exclusive_positive(ctx, schema)
 
 
-def _exclusive_positive(ctx: CoverageContext, schema: JsonSchemaObject) -> Generator[GeneratedValue, None, None]:
+def _exclusive_positive(ctx: CoverageContext, schema: JsonSchemaObject) -> Generator[CoverageValue, None, None]:
     """One value the whole node accepts, found among values that break a single `oneOf` branch."""
     validators = _draft_validators(schema, ctx)
     if not validators:
@@ -2025,7 +2027,7 @@ def _exclusive_positive(ctx: CoverageContext, schema: JsonSchemaObject) -> Gener
 def _search_exclusive(
     ctx: CoverageContext, schema: JsonSchemaObject, validators: list[jsonschema_rs.Validator]
 ) -> object:
-    negative = ctx.with_negative()
+    negative = ctx.negative_only()
     for branch in schema["oneOf"]:
         # A value that breaks one branch can still satisfy exactly one sibling.
         for generated in cover_schema_iter(negative, branch):
@@ -2049,7 +2051,7 @@ def _matches_another_branch(value: Any, index: int, branches: list[list[jsonsche
     return False
 
 
-def _drawn_positive(ctx: CoverageContext, schema: JsonSchemaObject) -> Generator[GeneratedValue, None, None]:
+def _drawn_positive(ctx: CoverageContext, schema: JsonSchemaObject) -> Generator[CoverageValue, None, None]:
     try:
         yield PositiveValue(
             ctx.generate_from_schema(schema), scenario=CoverageScenario.DEFAULT_POSITIVE_TEST, description="Valid value"
@@ -2088,7 +2090,7 @@ def _merge_pattern_properties_into_declared(schema: JsonSchemaObject) -> JsonSch
 
 def _cover_positive_for_type(
     ctx: CoverageContext, schema: JsonSchemaObject, ty: str | None
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     # Negative-only mode yields nothing here, so skip the costly template generation.
     if GenerationMode.POSITIVE not in ctx.generation_modes:
         return
@@ -2105,7 +2107,7 @@ def _cover_positive_for_type(
     else:
         # Another type's values need no container template, and one that cannot be built must not take them along.
         template = None
-    ctx = ctx.with_positive()
+    ctx = ctx.positive_only()
     enum = schema.get("enum", NOT_SET)
     const = schema.get("const", NOT_SET)
     if enum is not NOT_SET:
@@ -2114,15 +2116,15 @@ def _cover_positive_for_type(
             if (is_valid_value is None or is_valid_value(value)) and _is_representable(value, ctx, declared=True):
                 yield PositiveValue(value, scenario=CoverageScenario.ENUM_VALUE, description="Enum value")
     elif const is not NOT_SET:
-        if _is_valid_with_formats(const, schema, ctx) and _is_representable(const, ctx, declared=True):
+        if _is_accepted_or_unchecked(const, schema, ctx) and _is_representable(const, ctx, declared=True):
             yield PositiveValue(const, scenario=CoverageScenario.CONST_VALUE, description="Const value")
     elif ty is not None or _implies_object_type(schema) or _implies_array_type(schema):
         yield from _positive_for_describing_keywords(ctx, schema, ty, template)
     if "not" in schema and isinstance(schema["not"], (dict, bool)):
         # A value breaking the `not` subschema is positive only if it satisfies the outer schema's other keywords.
-        nctx = ctx.with_negative()
+        nctx = ctx.negative_only()
         for generated in cover_schema_iter(nctx, schema["not"]):
-            if _is_valid_with_formats(generated.value, schema, ctx):
+            if _is_accepted_or_unchecked(generated.value, schema, ctx):
                 yield PositiveValue(
                     generated.value,
                     scenario=CoverageScenario.DEFAULT_POSITIVE_TEST,
@@ -2229,7 +2231,7 @@ def _negation_ignored_by_dialect(ctx: CoverageContext, keyword: str) -> bool:
 
 def _negative_format_for_declared_types(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     declared = schema.get("type", [])
     types = declared if isinstance(declared, list) else [declared]
     if ("string" in types or not types) and value not in ("binary", "byte"):
@@ -2238,13 +2240,13 @@ def _negative_format_for_declared_types(
 
 
 def _allows_number(schema: dict) -> bool:
-    types = get_type(schema)
+    types = get_types(schema)
     return "number" in types or "integer" in types
 
 
 def _negative_maximum(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     # Numeric bounds constrain nothing when the schema allows no number.
     if not _allows_number(schema):
         return
@@ -2265,7 +2267,7 @@ def _negative_maximum(
 
 def _negative_minimum(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     if not _allows_number(schema):
         return
     # A bound the schema declares beyond the width of its integer format is still the bound to step past.
@@ -2285,7 +2287,7 @@ def _negative_minimum(
 
 def _negative_exclusive_maximum(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     if isinstance(value, bool) or not _allows_number(schema):
         return
     if isinstance(value, int):
@@ -2300,7 +2302,7 @@ def _negative_exclusive_maximum(
 
 def _negative_exclusive_minimum(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     if not seen.insert(value):
         return
     if isinstance(value, bool) or not _allows_number(schema):
@@ -2317,17 +2319,17 @@ def _negative_exclusive_minimum(
 
 def _negative_min_length(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     if not 0 < value < INTERNAL_BUFFER_SIZE:
         return
     # `minLength` constrains only strings.
-    if "string" not in get_type(schema):
+    if "string" not in get_types(schema):
         return
     if value == 1:
         # Only "" is shorter; it may also break `pattern`, which a negative case can afford.
         value = ""
         # A server may read a blank parameter as null, which is valid for a nullable one.
-        if ctx.wire.representable(value) and not _reads_as_valid(ctx, schema)(value) and seen.insert(value):
+        if ctx.wire.representable(value) and not _reads_as_valid_check(ctx, schema)(value) and seen.insert(value):
             yield NegativeValue(
                 value,
                 scenario=CoverageScenario.STRING_BELOW_MIN_LENGTH,
@@ -2353,7 +2355,7 @@ def _negative_min_length(
                     value = ctx.generate_from_schema(fallback)
                 else:
                     raise
-            value = _not_read_as_valid(ctx, schema, new_schema, value)
+            value = _text_not_read_as_valid(ctx, schema, new_schema, value)
             if value is not None and ctx.wire.representable(value) and seen.insert(value):
                 yield NegativeValue(
                     value,
@@ -2367,8 +2369,8 @@ def _negative_min_length(
 
 def _negative_max_length(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
-    if not (isinstance(value, int) and value < MAX_STRING_LENGTH and "string" in get_type(schema)):
+) -> Generator[CoverageValue, None, None]:
+    if not (isinstance(value, int) and value < MAX_STRING_LENGTH and "string" in get_types(schema)):
         return
     try:
         target_length = value + 1
@@ -2380,7 +2382,7 @@ def _negative_max_length(
             new_schema = _with_exact_length(schema, target_length)
             new_value = _generate_oversized_string(ctx, new_schema, target_length)
             if new_value is not None:
-                new_value = _not_read_as_valid(ctx, schema, new_schema, new_value)
+                new_value = _text_not_read_as_valid(ctx, schema, new_schema, new_value)
         if new_value is not None and seen.insert(new_value):
             yield NegativeValue(
                 new_value,
@@ -2394,7 +2396,7 @@ def _negative_max_length(
 
 def _negative_max_items(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     if not (isinstance(value, int) and value < INTERNAL_BUFFER_SIZE):
         return
     if value > NEGATIVE_MODE_MAX_ITEMS:
@@ -2411,7 +2413,7 @@ def _negative_max_items(
             negative = [case.value for case in islice(cover_schema_iter(ctx, schema["items"]), NEGATIVE_MODE_MAX_ITEMS)]
             positive = [
                 case.value
-                for case in islice(cover_schema_iter(ctx.with_positive(), schema["items"]), NEGATIVE_MODE_MAX_ITEMS)
+                for case in islice(cover_schema_iter(ctx.positive_only(), schema["items"]), NEGATIVE_MODE_MAX_ITEMS)
             ]
             # Interleave positives and negatives; empty when either list is, falling back to direct generation below.
             array_value = [value for pair in zip(positive, negative, strict=False) for value in pair][
@@ -2480,7 +2482,7 @@ def _negative_max_items(
 
 def _negative_min_items(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     if not (isinstance(value, int) and value > 0):
         return
     if value == 1:
@@ -2511,7 +2513,7 @@ def _negative_min_items(
 
 def _negative_min_properties(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     if not (isinstance(value, int) and value > 0):
         return
     try:
@@ -2539,8 +2541,8 @@ def _negative_min_properties(
 
 def _negative_all_of(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
-    nctx = ctx.with_negative()
+) -> Generator[CoverageValue, None, None]:
+    nctx = ctx.negative_only()
     if len(value) == 1:
         yield from cover_schema_iter(nctx.at(0), value[0], seen)
     else:
@@ -2563,12 +2565,12 @@ def _branches_to_negate(branches: list[JsonSchema]) -> list[tuple[int, JsonSchem
 
 def _negative_any_of(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
-    nctx = ctx.with_negative()
+) -> Generator[CoverageValue, None, None]:
+    nctx = ctx.negative_only()
     resolved_schemas = [ctx.resolve_ref(s["$ref"]) if isinstance(s, dict) and "$ref" in s else s for s in value]
     validators = _make_branch_validators(value, ctx)
     # Only form bodies count as stringified: servers parse parameter text back to its declared type.
-    stringify_body_fields = ctx.wire.form_body()
+    stringify_body_fields = ctx.wire.is_form_body()
     types = parameter_types(schema)
 
     def is_valid(instance: Any) -> bool:
@@ -2592,8 +2594,8 @@ def _negative_any_of(
 
 def _negative_one_of(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
-    nctx = ctx.with_negative()
+) -> Generator[CoverageValue, None, None]:
+    nctx = ctx.negative_only()
     # Validators resolve `$ref` themselves, so keywords beside it count as the operation's draft reads them.
     validators = _make_branch_validators(value, ctx)
     types = parameter_types(schema)
@@ -2617,14 +2619,14 @@ def _negative_one_of(
 
 def _negative_not(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     if not isinstance(value, (dict, bool)):
         return
     # Values valid for the inner schema are invalid for the outer one, and are reported by the `not` they violate.
-    pctx = ctx.with_positive()
+    pctx = ctx.positive_only()
     # A `not` allowing everything rejects every value, so the description mentions no match.
     description = "Value is not allowed" if value == {} or value is True else "Value matches the 'not' schema"
-    reads_as_valid = _reads_as_valid(ctx, schema)
+    reads_as_valid = _reads_as_valid_check(ctx, schema)
     for generated in cover_schema_iter(pctx, value, seen):
         # A parameter value is sent as text the server may read as valid, e.g. `null` as the string "null".
         if reads_as_valid(generated.value):
@@ -2667,7 +2669,7 @@ def _with_exact_length(schema: JsonSchemaObject, length: int) -> JsonSchemaObjec
 
 def cover_schema_iter(
     ctx: CoverageContext, schema: JsonSchema, seen: HashSet | None = None
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     if seen is None:
         seen = HashSet()
 
@@ -2720,8 +2722,8 @@ def cover_schema_iter(
     elif not any(k in ALL_KEYWORDS for k in schema) or (
         GenerationMode.POSITIVE in ctx.generation_modes
         and ctx.location == ParameterLocation.BODY
-        and not ctx.wire.form_body()
-        and not ctx.wire.xml_body()
+        and not ctx.wire.is_form_body()
+        and not ctx.wire.is_xml_body()
         and _allows_every_type(schema)
     ):
         types = list(_ALL_TYPES)
@@ -2735,7 +2737,7 @@ def cover_schema_iter(
         allow_negative_fallback = GenerationMode.NEGATIVE in ctx.generation_modes
         with _ignore_unfixable():
             yield from _filter_against_conditionals(
-                _positive_for_leaves(ctx.with_positive(), schema, leaves, allow_negative_fallback), schema, ctx
+                _positive_for_leaves(ctx.positive_only(), schema, leaves, allow_negative_fallback), schema, ctx
             )
     elif not types:
         with _ignore_unfixable():
@@ -2798,7 +2800,7 @@ def cover_schema_iter(
                         additional_key = _pick_property_name(schema, existing_keys, ctx)
                         if additional_key is None:
                             continue
-                        for invalid in cover_schema_iter(ctx.with_negative().at(additional_key), value):
+                        for invalid in cover_schema_iter(ctx.negative_only().at(additional_key), value):
                             yield NegativeValue(
                                 {**template, additional_key: invalid.value},
                                 scenario=invalid.scenario,
@@ -2891,7 +2893,7 @@ def is_invalid_for_oneOf(value: object, idx: int, validators: list[jsonschema_rs
 
 def _positive_for_describing_keywords(
     ctx: CoverageContext, schema: JsonSchemaObject, ty: str | None, template: object
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     """Positive values built from the describing keywords alone (type, bounds, `items`, `properties`, ...)."""
     if ty == "null":
         yield PositiveValue(None, scenario=CoverageScenario.NULL_VALUE, description="Valid null value")
@@ -2922,8 +2924,8 @@ def _is_representable(value: Any, ctx: CoverageContext, *, declared: bool = Fals
 
 
 def _drop_invalid_for_location(
-    cases: Generator[GeneratedValue, None, None], ctx: CoverageContext
-) -> Generator[GeneratedValue, None, None]:
+    cases: Generator[CoverageValue, None, None], ctx: CoverageContext
+) -> Generator[CoverageValue, None, None]:
     """Drop containers the location cannot hold, e.g. ones whose rendering blanks a path segment."""
     for case in cases:
         if _is_representable(case.value, ctx):
@@ -2931,18 +2933,18 @@ def _drop_invalid_for_location(
 
 
 def _filter_against_conditionals(
-    cases: Generator[GeneratedValue, None, None], schema: JsonSchema, ctx: CoverageContext
-) -> Generator[GeneratedValue, None, None]:
+    cases: Generator[CoverageValue, None, None], schema: JsonSchema, ctx: CoverageContext
+) -> Generator[CoverageValue, None, None]:
     """Drop positive values a sibling `not` or `if` rules out; generation reads the describing keywords alone."""
     if not isinstance(schema, dict) or not (isinstance(schema.get("not"), (dict, bool)) or "if" in schema):
         yield from cases
         return
     for case in cases:
-        if case.generation_mode == GenerationMode.NEGATIVE or _is_valid_with_formats(case.value, schema, ctx):
+        if case.generation_mode == GenerationMode.NEGATIVE or _is_accepted_or_unchecked(case.value, schema, ctx):
             yield case
 
 
-def _is_valid_with_formats(value: object, schema: JsonSchemaObject, ctx: CoverageContext) -> bool:
+def _is_accepted_or_unchecked(value: object, schema: JsonSchemaObject, ctx: CoverageContext) -> bool:
     """Whether the schema accepts the value, passing a value nothing can check."""
     return _is_accepted(value, schema, ctx, when_unchecked=True)
 
@@ -2963,12 +2965,12 @@ def _make_branch_validators(
 
 
 def drop_negatives_any_draft_accepts(
-    ctx: CoverageContext, schema: JsonSchema, values: Iterator[GeneratedValue]
-) -> Generator[GeneratedValue, None, None]:
+    ctx: CoverageContext, schema: JsonSchema, values: Iterator[CoverageValue]
+) -> Generator[CoverageValue, None, None]:
     """Negatives a validator of any draft rejects; a value one draft accepts is a valid request under it."""
     validators = [validator for (validator,) in _make_branch_validators([schema], ctx, strict=False)]
-    is_sent_as_sequence = ctx.wire.json_sequence_body()
-    is_sent_as_xml = ctx.wire.xml_body()
+    is_sent_as_sequence = ctx.wire.is_json_sequence_body()
+    is_sent_as_xml = ctx.wire.is_xml_body()
     for value in values:
         if value.generation_mode == GenerationMode.NEGATIVE and (
             any(_accepted_by_any(validators, reading) for reading in json_sequence_readings(value.value))
@@ -3050,19 +3052,19 @@ def _static_dynamic_refs(schema: Any, anchors: dict[str, str]) -> Any:
     return schema
 
 
-def _get_properties(schema: JsonSchema, ctx: CoverageContext) -> JsonSchema:
+def _property_template_schema(schema: JsonSchema, ctx: CoverageContext) -> JsonSchema:
     if isinstance(schema, dict):
         # Pin with `enum`: Draft 4 ignores `const`, which would leave the property free.
         if "example" in schema:
             example = schema["example"]
-            if _is_valid_with_formats(example, schema, ctx):
+            if _is_accepted_or_unchecked(example, schema, ctx):
                 return {"enum": [example]}
         if "default" in schema:
             default = schema["default"]
-            if _is_valid_with_formats(default, schema, ctx):
+            if _is_accepted_or_unchecked(default, schema, ctx):
                 return {"enum": [default]}
         if schema.get("examples"):
-            valid = [ex for ex in schema["examples"] if _is_valid_with_formats(ex, schema, ctx)]
+            valid = [ex for ex in schema["examples"] if _is_accepted_or_unchecked(ex, schema, ctx)]
             if valid:
                 return {"enum": valid}
         if schema.get("type") == "object":
@@ -3089,18 +3091,18 @@ def _get_properties(schema: JsonSchema, ctx: CoverageContext) -> JsonSchema:
             )
             reference = schema.get("$ref")
             # Count this reference as open so a cyclic template stops nesting.
-            with ctx.expand(reference) if isinstance(reference, str) else nullcontext():
+            with ctx.inside_reference(reference) if isinstance(reference, str) else nullcontext():
                 return _get_template_schema({**implied, "required": inflated_required}, "object", ctx)
         _schema = deepclone(schema)
         if ctx.update_pattern is not None:
             _update_schema_pattern(_schema, ctx.update_pattern)
         # Drop hints their own `format` rejects, so none of them seeds a value the schema rules out.
-        if "default" in _schema and not _is_valid_with_formats(_schema["default"], _schema, ctx):
+        if "default" in _schema and not _is_accepted_or_unchecked(_schema["default"], _schema, ctx):
             del _schema["default"]
-        if "example" in _schema and not _is_valid_with_formats(_schema["example"], _schema, ctx):
+        if "example" in _schema and not _is_accepted_or_unchecked(_schema["example"], _schema, ctx):
             del _schema["example"]
         if "examples" in _schema:
-            valid_examples = [ex for ex in _schema["examples"] if _is_valid_with_formats(ex, _schema, ctx)]
+            valid_examples = [ex for ex in _schema["examples"] if _is_accepted_or_unchecked(ex, _schema, ctx)]
             if valid_examples:
                 _schema["examples"] = valid_examples
             else:
@@ -3153,7 +3155,7 @@ def _type_excludes_object(schema: JsonSchemaObject) -> bool:
 
 def _ensure_object_template_with_baseline(
     ctx: CoverageContext, schema: JsonSchemaObject, template: Any, baseline_emitted: bool
-) -> Generator[GeneratedValue, None, Any]:
+) -> Generator[CoverageValue, None, Any]:
     # Outer type excludes object: emit one all-valid object as a negative baseline; per-property negatives never do.
     if template is None:
         template = _generate_container_template(ctx, schema, "object")
@@ -3184,7 +3186,7 @@ def _get_template_schema(schema: JsonSchemaObject, ty: str, ctx: CoverageContext
             else:
                 extra = {}
             all_properties = {
-                **{k: _get_properties(v, ctx) for k, v in properties.items()},
+                **{k: _property_template_schema(v, ctx) for k, v in properties.items()},
                 **extra,
             }
             # The fast path keeps `required`, so an unsatisfiable optional cannot abort it; others require all.
@@ -3218,7 +3220,7 @@ LARGE_NUMBER = 2**63
 
 def _spec_hint_values(
     schema: JsonSchemaObject, accepts: Callable[[Any], bool], seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     """The `example`, `examples` and `default` values `accepts` allows, each one not yet in `seen`."""
     # A sentinel keeps falsy and `null` hints distinct from absent keys.
     example = schema.get("example", NOT_SET)
@@ -3240,7 +3242,7 @@ def _spec_hint_values(
         yield PositiveValue(default, scenario=CoverageScenario.DEFAULT_VALUE, description="Default value")
 
 
-def _positive_string(ctx: CoverageContext, schema: JsonSchemaObject) -> Generator[GeneratedValue, None, None]:
+def _positive_string(ctx: CoverageContext, schema: JsonSchemaObject) -> Generator[CoverageValue, None, None]:
     # Other types in a union get their own pass; without the pin, a draw may pick `null` and skip the length cases.
     schema = {**schema, "type": "string"}
     min_length = schema.get("minLength")
@@ -3272,7 +3274,7 @@ def _positive_string(ctx: CoverageContext, schema: JsonSchemaObject) -> Generato
     if not _SPEC_HINT_KEYS.isdisjoint(schema):
         yield from _spec_hint_values(
             schema,
-            lambda value: _is_valid_with_formats(value, declared, ctx) and ctx.wire.representable(value),
+            lambda value: _is_accepted_or_unchecked(value, declared, ctx) and ctx.wire.representable(value),
             seen_values,
         )
     if not seen_values and (not min_length and not max_length or "pattern" in schema):
@@ -3283,7 +3285,7 @@ def _positive_string(ctx: CoverageContext, schema: JsonSchemaObject) -> Generato
 
     def with_exact_length(
         length: int, narrowed: JsonSchemaObject, scenario: CoverageScenario, description: str
-    ) -> Generator[GeneratedValue, None, None]:
+    ) -> Generator[CoverageValue, None, None]:
         key = (length, length)
         if length >= INTERNAL_BUFFER_SIZE or key in seen_constraints:
             return
@@ -3293,7 +3295,7 @@ def _positive_string(ctx: CoverageContext, schema: JsonSchemaObject) -> Generato
             if seen_values.insert(value):
                 yield PositiveValue(value, scenario=scenario, description=description)
 
-    def near_boundary(length: int) -> Generator[GeneratedValue, None, None]:
+    def near_boundary(length: int) -> Generator[CoverageValue, None, None]:
         return with_exact_length(
             length,
             {**schema, "minLength": length, "maxLength": length},
@@ -3339,7 +3341,7 @@ def _positive_string(ctx: CoverageContext, schema: JsonSchemaObject) -> Generato
         and "const" not in schema
         and (
             all(key == "type" or key in ANNOTATION_KEYWORDS for key in declared)
-            or _is_valid_with_formats(OVERSIZED_STRING, declared, ctx)
+            or _is_accepted_or_unchecked(OVERSIZED_STRING, declared, ctx)
         )
     ):
         yield PositiveValue(
@@ -3375,7 +3377,7 @@ def _float_exact_multiple(candidate: Fraction, step: Fraction, *, going_up: bool
     return integer_candidate
 
 
-def closest_multiple_greater_than(y: int | float, x: int | float) -> int | float | None:
+def smallest_multiple_at_or_above(y: int | float, x: int | float) -> int | float | None:
     if isinstance(y, int) and isinstance(x, int):
         return y if y % x == 0 else y + x - y % x
     step = json_number(x)
@@ -3444,7 +3446,7 @@ def _just_past(schema: JsonSchemaObject, bound: int | float, *, going_up: bool) 
     return None if stepped in (inf, -inf) else stepped
 
 
-def _positive_number(ctx: CoverageContext, schema: JsonSchemaObject) -> Generator[GeneratedValue, None, None]:
+def _positive_number(ctx: CoverageContext, schema: JsonSchemaObject) -> Generator[CoverageValue, None, None]:
     # Other types in a union get their own pass; without the pin, a draw may miss the numeric type.
     pinned = "integer" if declares_type(schema, "integer") else "number"
     schema = {**schema, "type": pinned}
@@ -3481,7 +3483,7 @@ def _positive_number(ctx: CoverageContext, schema: JsonSchemaObject) -> Generato
 
     if not _SPEC_HINT_KEYS.isdisjoint(schema):
         yield from _spec_hint_values(
-            schema, lambda value: _is_valid_with_formats(value, schema, ctx) and _within_adjusted_bounds(value), seen
+            schema, lambda value: _is_accepted_or_unchecked(value, schema, ctx) and _within_adjusted_bounds(value), seen
         )
     if not seen and minimum is None and maximum is None:
         value = ctx.generate_from_schema(schema)
@@ -3490,7 +3492,7 @@ def _positive_number(ctx: CoverageContext, schema: JsonSchemaObject) -> Generato
 
     if minimum is not None:
         if multiple_of is not None:
-            smallest = closest_multiple_greater_than(minimum, multiple_of)
+            smallest = smallest_multiple_at_or_above(minimum, multiple_of)
         else:
             smallest = minimum
         if smallest is not None and _within_adjusted_bounds(smallest) and seen.insert(smallest):
@@ -3523,11 +3525,11 @@ def _positive_number(ctx: CoverageContext, schema: JsonSchemaObject) -> Generato
             )
     else:
         # Past both 32- and 64-bit integer ranges, so a narrower server-side type overflows.
-        large = LARGE_NUMBER if multiple_of is None else closest_multiple_greater_than(LARGE_NUMBER, multiple_of)
+        large = LARGE_NUMBER if multiple_of is None else smallest_multiple_at_or_above(LARGE_NUMBER, multiple_of)
         if (
             large is not None
             and _within_adjusted_bounds(large)
-            and _is_valid_with_formats(large, schema, ctx)
+            and _is_accepted_or_unchecked(large, schema, ctx)
             and seen.insert(large)
         ):
             yield PositiveValue(
@@ -3559,7 +3561,7 @@ def _fits_array_length(schema: JsonSchemaObject, length: int) -> bool:
 
 def _positive_array(
     ctx: CoverageContext, schema: JsonSchemaObject, template: list
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     # `items` values sit behind values that fill the `prefixItems` positions.
     prefix_values = _tuple_prefix_values(ctx, schema)
 
@@ -3567,7 +3569,7 @@ def _positive_array(
     seen_constraints: set[tuple] = set()
 
     if not _SPEC_HINT_KEYS.isdisjoint(schema):
-        yield from _spec_hint_values(schema, lambda value: _is_valid_with_formats(value, schema, ctx), seen)
+        yield from _spec_hint_values(schema, lambda value: _is_accepted_or_unchecked(value, schema, ctx), seen)
     # Rejected annotations must not suppress the generated baseline.
     if not seen:
         # An empty template exercises no `items` keyword, so yield a non-empty baseline first unless `maxItems` is 0.
@@ -3694,33 +3696,33 @@ def _holds_oversized_string(value: Any) -> bool:
     return False
 
 
-def _nested_scenario(nested: GeneratedValue, container: CoverageScenario) -> CoverageScenario:
+def _nested_scenario(nested: CoverageValue, container: CoverageScenario) -> CoverageScenario:
     # Keep oversized strings recognizable once wrapped, so their cases stay out of the resource pool.
     return nested.scenario if nested.scenario is CoverageScenario.OVERSIZED_STRING else container
 
 
 def _positive_object(
     ctx: CoverageContext, schema: JsonSchemaObject, template: dict
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     # Property combinations ignore dependency keywords, so drop any the full schema rejects.
     enforce_dependencies = any(key in schema for key in ("dependentRequired", "dependencies", "dependentSchemas"))
     for generated in _iter_positive_object(ctx, schema, template):
-        if not enforce_dependencies or _is_valid_with_formats(generated.value, schema, ctx):
+        if not enforce_dependencies or _is_accepted_or_unchecked(generated.value, schema, ctx):
             yield generated
 
 
 def _accept_object_hint(value: Any, schema: JsonSchemaObject, ctx: CoverageContext) -> Any:
-    if _is_valid_with_formats(value, schema, ctx):
+    if _is_accepted_or_unchecked(value, schema, ctx):
         return value
     cleaned = _without_forbidden_keys(value, schema)
-    if cleaned is not NOT_SET and _is_valid_with_formats(cleaned, schema, ctx):
+    if cleaned is not NOT_SET and _is_accepted_or_unchecked(cleaned, schema, ctx):
         return cleaned
     return NOT_SET
 
 
 def _iter_positive_object(
     ctx: CoverageContext, schema: JsonSchemaObject, template: dict
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     example = schema.get("example", NOT_SET)
     examples = schema.get("examples")
     default = schema.get("default", NOT_SET)
@@ -3749,7 +3751,7 @@ def _iter_positive_object(
             hint_accepted = True
             yield PositiveValue(accepted, scenario=CoverageScenario.DEFAULT_VALUE, description="Default value")
     # Rejected annotations must not suppress the generated baseline.
-    if not hint_accepted and template_complete and (template or not ctx.wire.required_form_body()):
+    if not hint_accepted and template_complete and (template or not ctx.wire.is_required_form_body()):
         outer_seen.insert(template)
         yield PositiveValue(template, scenario=CoverageScenario.VALID_OBJECT, description="Valid object")
 
@@ -3776,7 +3778,7 @@ def _iter_positive_object(
         only_required = {k: v for k, v in template.items() if k in required}
         if (
             (min_props is None or len(only_required) >= min_props)
-            and (only_required or not ctx.wire.required_form_body())
+            and (only_required or not ctx.wire.is_required_form_body())
             and outer_seen.insert(only_required)
         ):
             yield PositiveValue(
@@ -3821,9 +3823,7 @@ def _iter_positive_object(
             )
 
 
-def _iter_unseen(
-    ctx: CoverageContext, schema: JsonSchema, seen: HashSet
-) -> Iterator[tuple[GeneratedValue, str | None]]:
+def _iter_unseen(ctx: CoverageContext, schema: JsonSchema, seen: HashSet) -> Iterator[tuple[CoverageValue, str | None]]:
     """Values for `schema` that `seen` lacks, with their canonical JSON."""
     for generated in cover_schema_iter(ctx, schema):
         canonical = _canonical_json_of(generated)
@@ -3851,7 +3851,7 @@ def _inferred_value_types(schema: dict) -> list[str] | None:
 
 def _negative_const(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     yield from _negative_enum(ctx, schema, [value], seen)
 
 
@@ -3876,7 +3876,7 @@ def _invalid_enum_candidates() -> tuple[Any, ...]:
 
 def _negative_enum(
     ctx: CoverageContext, schema: dict, value: list, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     def is_not_in_value(x: Any) -> bool:
         if x in value or not ctx.wire.representable(x):
             return False
@@ -3892,9 +3892,9 @@ def _negative_enum(
         location=ctx.current_path,
     )
     # Entries contradicting `type` never appear as positives, so emit them as negatives to keep the keyword covered.
-    allowed_types = set(get_type(schema))
+    allowed_types = set(get_types(schema))
     if allowed_types:
-        reads_as_valid = _reads_as_valid(ctx, schema)
+        reads_as_valid = _reads_as_valid_check(ctx, schema)
         for entry in value:
             entry_type = to_json_type_name(entry)
             if entry_type in allowed_types:
@@ -3935,10 +3935,10 @@ def _sent_like_valid_form_field(validator: jsonschema_rs.Validator, value: Any) 
 
 def _negative_properties(
     ctx: CoverageContext, template: dict, properties: dict
-) -> Generator[GeneratedValue, None, None]:
-    nctx = ctx.with_negative()
-    is_form = ctx.wire.form_body()
-    is_xml = ctx.wire.xml_body()
+) -> Generator[CoverageValue, None, None]:
+    nctx = ctx.negative_only()
+    is_form = ctx.wire.is_form_body()
+    is_xml = ctx.wire.is_xml_body()
     bundle = ctx.root_schema.get(BUNDLE_STORAGE_KEY) if isinstance(ctx.root_schema, dict) else None
     for key, sub_schema in properties.items():
         validator: jsonschema_rs.Validator | None = None
@@ -3950,10 +3950,10 @@ def _negative_properties(
 
             keep_alive: tuple[Any, ...] = (sub_schema,) if bundle is None else (sub_schema, bundle)
             try:
-                validator = make_validator_with_seed(
+                validator = make_validator_with_key(
                     schema_builder=_builder,
                     validator_cls=ctx.validator_cls,
-                    seed=(id(sub_schema), id(bundle)),
+                    key=(id(sub_schema), id(bundle)),
                     keep_alive=keep_alive,
                 )
             except Exception:
@@ -3983,9 +3983,9 @@ def _negative_properties(
 
 def _negative_property_names(
     ctx: CoverageContext, template: dict, property_names_schema: dict
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     """Objects with an extra key violating the `propertyNames` sub-schema."""
-    nctx = ctx.with_negative()
+    nctx = ctx.negative_only()
     for value in cover_schema_iter(nctx, property_names_schema):
         bad_key = value.value
         # JSON object keys are always strings; non-string negatives can't be sent on the wire.
@@ -4002,8 +4002,8 @@ def _negative_property_names(
 
 def _negative_pattern_properties(
     ctx: CoverageContext, template: dict, pattern_properties: dict
-) -> Generator[GeneratedValue, None, None]:
-    nctx = ctx.with_negative()
+) -> Generator[CoverageValue, None, None]:
+    nctx = ctx.negative_only()
     for pattern, sub_schema in pattern_properties.items():
         compiled = compile_ecma_pattern(pattern)
         if compiled is None:
@@ -4020,11 +4020,11 @@ def _negative_pattern_properties(
 
 def _negative_array_for_conflicting_type(
     ctx: CoverageContext, schema: JsonSchemaObject
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     # Arrays break a non-array `type` beside `items` yet exercise it; forcing `type: array` keeps non-array hints out.
     array_schema = {**schema, "type": "array"}
-    reads_as_valid = _reads_as_valid(ctx, schema)
-    for value in _cover_positive_for_type(ctx.with_positive(), array_schema, "array"):
+    reads_as_valid = _reads_as_valid_check(ctx, schema)
+    for value in _cover_positive_for_type(ctx.positive_only(), array_schema, "array"):
         # A parameter array is sent as text the server may read as valid, e.g. `[""]` as an empty header.
         if reads_as_valid(value.value):
             continue
@@ -4039,7 +4039,7 @@ def _negative_array_for_conflicting_type(
 
 def _negative_items(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     if isinstance(value, dict):
         parent_min_items = schema.get("minItems")
         min_items = parent_min_items if isinstance(parent_min_items, int) else 0
@@ -4058,22 +4058,22 @@ def _negative_items(
 
 def _negative_tuple_items(
     ctx: CoverageContext, schema: dict, value: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     if isinstance(value, list):
         yield from _negative_prefix_items(ctx, value)
 
 
 def _negative_array_items(
     ctx: CoverageContext, schema: JsonSchema, *, prefix: list, min_items: int = 0
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     """Arrays not matching the schema, with `prefix` filling the positions `prefixItems` owns."""
-    nctx = ctx.with_negative()
+    nctx = ctx.negative_only()
     filler: object = NOT_SET
     padding = min_items - len(prefix) - 1
     # Cap padding so a huge `minItems` cannot exhaust memory; above the cap, arrays stay unpadded.
     if padding > 0 and min_items <= NEGATIVE_MODE_MAX_ITEMS:
         try:
-            filler = ctx.with_positive().generate_from_schema(schema)
+            filler = ctx.positive_only().generate_from_schema(schema)
         except (InvalidArgument, Unsatisfiable):
             # Without a valid filler, emit unpadded arrays.
             pass
@@ -4094,18 +4094,18 @@ def _negative_array_items(
 
 def _negative_prefix_items(
     ctx: CoverageContext, item_schemas: list[JsonSchema]
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     """Arrays with invalid items at specific positions (tuple validation)."""
     if not item_schemas:
         return
-    pctx = ctx.with_positive()
+    pctx = ctx.positive_only()
     valid_items = []
     for item_schema in item_schemas:
         try:
             valid_items.append(pctx.generate_from_schema(item_schema))
         except (InvalidArgument, Unsatisfiable):
             return
-    nctx = ctx.with_negative()
+    nctx = ctx.negative_only()
     for idx, item_schema in enumerate(item_schemas):
         for neg_value in cover_schema_iter(nctx.at(idx), item_schema):
             items = valid_items.copy()
@@ -4125,7 +4125,7 @@ def _not_matching_pattern(value: str, pattern: re.Pattern) -> bool:
 
 def _negative_pattern(
     ctx: CoverageContext, schema: dict, pattern: str, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     min_length = schema.get("minLength")
     max_length = schema.get("maxLength")
     try:
@@ -4166,7 +4166,7 @@ def _negative_pattern(
             raise
         ctx.session.values[cache_key] = value
     length = {key: schema[key] for key in ("minLength", "maxLength") if key in schema}
-    value = _not_read_as_valid(ctx, schema, {"type": "string", **length, "not": {"pattern": pattern}}, value)
+    value = _text_not_read_as_valid(ctx, schema, {"type": "string", **length, "not": {"pattern": pattern}}, value)
     if value is None:
         return
     yield NegativeValue(
@@ -4194,9 +4194,9 @@ def _reads_as_multiple_past_safe_range(value: int | float, multiple_of: int | fl
 
 def _negative_multiple_of(
     ctx: CoverageContext, schema: dict, multiple_of: int | float, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     # Only numbers violate `multipleOf`; pin the numeric type so a sibling like `pattern` cannot affect the draw.
-    types = get_type(schema)
+    types = get_types(schema)
     pinned = "number" if "number" in types else "integer" if "integer" in types else None
     if pinned is None:
         return
@@ -4219,10 +4219,10 @@ def _sent_text_check(ctx: CoverageContext, schema: JsonSchemaObject) -> Callable
     # A body array stays an array, and a query array travels as repeated parameters the server reads as one list.
     if ctx.location in (ParameterLocation.BODY, ParameterLocation.QUERY):
         return lambda value: False
-    return _reads_as_valid(ctx, schema)
+    return _reads_as_valid_check(ctx, schema)
 
 
-def _reads_as_valid(ctx: CoverageContext, schema: JsonSchema) -> Callable[[Any], bool]:
+def _reads_as_valid_check(ctx: CoverageContext, schema: JsonSchema) -> Callable[[Any], bool]:
     """Whether a server reads one of a value's wire texts as valid under any draft that reads the schema."""
     validators = [validator for (validator,) in _make_branch_validators([schema], ctx, strict=False)]
     types = parameter_types(schema)
@@ -4240,7 +4240,7 @@ def _sent_as_valid(ctx: CoverageContext, value: object, is_valid: Callable[[obje
 
 def _negative_unique_items(
     ctx: CoverageContext, schema: JsonSchemaObject, unique_items: Any, seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     if not unique_items:
         return
     reads_back_valid = _sent_text_check(ctx, schema)
@@ -4255,7 +4255,7 @@ def _negative_unique_items(
             location=ctx.current_path,
         )
     # A non-array `type` also gets a two-item unique array, the valid side of `uniqueItems`; positives cover arrays.
-    if "array" not in get_type(schema):
+    if "array" not in get_types(schema):
         # Scalar items survive repeated parameter values; nested containers would collapse into one slot.
         pair_schema = {
             **schema,
@@ -4280,7 +4280,7 @@ def _negative_unique_items(
 
 def _negative_required(
     ctx: CoverageContext, template: dict, required: list[str]
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     for key in required:
         yield NegativeValue(
             {k: v for k, v in template.items() if k != key},
@@ -4349,7 +4349,7 @@ def _pattern_implies_format(pattern: str, format: str) -> bool:
 
 def _negative_format(
     ctx: CoverageContext, schema: JsonSchemaObject, format: str
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     # Only standard formats validate; others like "password" accept any string.
     if format not in STANDARD_FORMATS:
         return
@@ -4392,7 +4392,7 @@ def _negative_format(
             raise
         if cache_key is not None:
             ctx.session.values[cache_key] = value
-    sent = _not_read_as_valid(ctx, schema, {**without_format, "not": {"format": format}}, value)
+    sent = _text_not_read_as_valid(ctx, schema, {**without_format, "not": {"format": format}}, value)
     if sent is None:
         return
     yield NegativeValue(
@@ -4473,7 +4473,7 @@ def _stringified_type_violations(
 
 def _negative_type(
     ctx: CoverageContext, schema: dict[str, Any], ty: str | list[str], seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     if isinstance(ty, str):
         types = [ty]
     else:
@@ -4489,10 +4489,10 @@ def _negative_type(
     ):
         return
     # Form bodies of the wrong type serialize to nothing or zero-part multipart, which lenient servers accept.
-    if "object" in types and ctx.wire.form_body():
+    if "object" in types and ctx.wire.is_form_body():
         return
     # Form parts send every value as text, so non-strings read as valid strings.
-    if "string" in types and ctx.wire.form_body():
+    if "string" in types and ctx.wire.is_form_body():
         return
     # Parameter shapes recur across operations; the key omits the path, which only labels yielded values.
     try:
@@ -4540,23 +4540,23 @@ def _negative_type(
         strategies["number"] = FLOAT_STRATEGY
         restrict("number", _is_non_integer_float)
     # In a URL, "9" and 9 serialize identically, so numeric strings would be false positives.
-    if ctx.wire.url_part() and ("integer" in types or "number" in types) and "string" in strategies:
+    if ctx.wire.is_in_url() and ("integer" in types or "number" in types) and "string" in strategies:
         restrict("string", _is_not_numeric_string)
     # In a URL, lenient parsers read 0/1/true/false as booleans.
-    if ctx.wire.url_part() and "boolean" in types:
+    if ctx.wire.is_in_url() and "boolean" in types:
         for ty in ("integer", "number", "string"):
             if ty in strategies:
                 restrict(ty, _is_not_boolean_coercible)
     # An object's text always contains `{`, which no path segment may hold, so the path filter rejects every one.
-    if ctx.wire.url_part() or ctx.location == ParameterLocation.PATH:
+    if ctx.wire.is_in_url() or ctx.location == ParameterLocation.PATH:
         strategies.pop("object", None)
     # In urlencoded forms, null, arrays and objects serialize to nothing.
-    if ctx.wire.urlencoded_body():
+    if ctx.wire.is_urlencoded_body():
         strategies.pop("null", None)
         strategies.pop("array", None)
         strategies.pop("object", None)
     # In XML, null and "" serialize to an empty element, which a server may read as an empty object.
-    if "object" in types and ctx.wire.xml_body():
+    if "object" in types and ctx.wire.is_xml_body():
         strategies.pop("null", None)
         strategies.pop("string", None)
     if filter_func is not None:
@@ -4596,7 +4596,7 @@ def _negative_type(
             return not any(_server_accepts(item) for item in value)
         return not _server_accepts(value)
 
-    if ctx.wire.url_part():
+    if ctx.wire.is_in_url():
         for ty, strategy in strategies.items():
             strategies[ty] = strategy.map(ctx.wire.rendered)
 
@@ -4617,7 +4617,7 @@ def _negative_type(
                 break
     # Spring reads a blank numeric parameter as null; a path segment stays non-empty with a single space.
     if (
-        ctx.wire.url_part()
+        ctx.wire.is_in_url()
         and ctx.current_path == "/type"
         and {"integer", "number"} & set(types)
         and {"string", "null"} <= strategies.keys()
@@ -4632,7 +4632,7 @@ def _negative_type(
 
 def _incorrect_type_values(
     ctx: CoverageContext, values: Iterable[Any], seen: HashSet
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     for value in values:
         if seen.insert(value) and ctx.wire.representable(value):
             yield NegativeValue(
@@ -4665,9 +4665,7 @@ def push_examples_to_properties(schema: JsonSchemaObject) -> JsonSchemaObject:
 
 
 # Keywords whose negatives need no shared object template; object keywords are handled inline in the walk.
-_NEGATIVE_HANDLERS: dict[
-    str, Callable[[CoverageContext, dict, Any, HashSet], Generator[GeneratedValue, None, None]]
-] = {
+_NEGATIVE_HANDLERS: dict[str, Callable[[CoverageContext, dict, Any, HashSet], Generator[CoverageValue, None, None]]] = {
     "enum": _negative_enum,
     "const": _negative_const,
     "type": _negative_type,

@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
-from schemathesis.core.jsonschema import get_type, resolve_with_root_bundle
+from schemathesis.core.jsonschema import get_types, resolve_with_root_bundle
 from schemathesis.core.jsonschema.types import JsonSchemaObject
 from schemathesis.core.transforms import in_content_order
 from schemathesis.specs.openapi.formats import HEADER_FORMAT
@@ -245,10 +245,10 @@ def resolve_combinator(
 
 
 def _normalize_type(schema: JsonSchemaObject) -> str | None:
-    # `None` covers a missing or malformed `type`; `get_type` accepts only a string or a list.
+    # `None` covers a missing or malformed `type`; `get_types` accepts only a string or a list.
     if not isinstance(schema.get("type"), (str, list)):
         return None
-    return next((t for t in get_type(schema) if t != "null"), None)
+    return next((t for t in get_types(schema) if t != "null"), None)
 
 
 def _is_primitive_value(value: object, type_token: str) -> bool:

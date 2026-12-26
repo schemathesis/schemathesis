@@ -401,22 +401,22 @@ def test_clear_all_drains_known_caches(ctx):
     audit_schema(raw, api="t", corpus="external", phase=PhaseName.FUZZING)
     populated_caches = [
         len(coverage_internals.DEFAULT_GENERATION_SESSION.format_validators),
-        len(coverage_internals.DEFAULT_GENERATION_SESSION.removed_examples._data),
+        len(coverage_internals.DEFAULT_GENERATION_SESSION.schemas_without_examples._data),
         len(coverage_internals.DEFAULT_GENERATION_SESSION.values._data),
         len(hypothesis_internals.canonical_strategy_cache._data),
     ]
     assert any(populated_caches), populated_caches
     assert strategy._anything_for.cache_info().currsize > 0
-    assert negative.get_validator.cache_info().currsize > 0
+    assert negative.get_validator_rejecting_custom_formats.cache_info().currsize > 0
     clear_all()
     assert coverage_internals.DEFAULT_GENERATION_SESSION.format_validators == {}
-    assert coverage_internals.DEFAULT_GENERATION_SESSION.removed_examples._data == {}
+    assert coverage_internals.DEFAULT_GENERATION_SESSION.schemas_without_examples._data == {}
     assert coverage_internals.DEFAULT_GENERATION_SESSION.values._data == {}
     assert hypothesis_internals.custom_formats_cache._data == {}
     assert hypothesis_internals.canonical_strategy_cache._data == {}
     assert hypothesis_internals._first_param_cache._data == {}
     assert strategy._anything_for.cache_info().currsize == 0
-    assert negative.get_validator.cache_info().currsize == 0
+    assert negative.get_validator_rejecting_custom_formats.cache_info().currsize == 0
 
 
 def test_audit_schema_records_unknown_unsupported(ctx):

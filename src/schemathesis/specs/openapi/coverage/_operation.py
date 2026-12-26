@@ -62,7 +62,7 @@ from schemathesis.specs.openapi.adapter.parameters import (
 from schemathesis.specs.openapi.checks import parameter_reads_as_valid
 from schemathesis.specs.openapi.coverage._schema import (
     CoverageContext,
-    GeneratedValue,
+    CoverageValue,
     HashSet,
     _to_hashable_key_with_json_parts,
     cover_schema_iter,
@@ -175,7 +175,7 @@ class Template:
     def get(self, key: str, default: Any = None) -> dict:
         return self._template.get(key, default)
 
-    def add_parameter(self, location: ParameterLocation, name: str, value: GeneratedValue) -> None:
+    def add_parameter(self, location: ParameterLocation, name: str, value: CoverageValue) -> None:
         container = self._template.setdefault(location.container_name, {})
         container[name] = value.value
         self._parameter_modes.setdefault(location, {})[name] = value.generation_mode
@@ -202,7 +202,7 @@ class Template:
         return {**headers, name: media_type}
 
     def set_body(
-        self, body: GeneratedValue, media_type: str, multipart_content_types: dict[str, str] | None = None
+        self, body: CoverageValue, media_type: str, multipart_content_types: dict[str, str] | None = None
     ) -> None:
         self._template["body"] = body.value
         self._template["media_type"] = media_type
@@ -272,7 +272,7 @@ class Template:
         return TemplateValue(kwargs=kwargs, raw=raw, components=components)
 
     def with_body(
-        self, *, media_type: str, value: GeneratedValue, multipart_content_types: dict[str, str] | None = None
+        self, *, media_type: str, value: CoverageValue, multipart_content_types: dict[str, str] | None = None
     ) -> TemplateValue:
         raw = {**self._template, "media_type": media_type, "body": value.value}
         _set_multipart_content_types(raw, multipart_content_types)
@@ -295,7 +295,7 @@ class Template:
         kwargs = self._serialize(raw, components)
         return TemplateValue(kwargs=kwargs, raw=raw, components=components)
 
-    def with_parameter(self, *, location: ParameterLocation, name: str, value: GeneratedValue) -> TemplateValue:
+    def with_parameter(self, *, location: ParameterLocation, name: str, value: CoverageValue) -> TemplateValue:
         container = self._template.get(location.container_name, {})
         return self.with_location(
             location=location,
@@ -520,8 +520,8 @@ def _wire_kwargs(case: Case) -> dict[str, Any]:
 
 
 def _replay(
-    first: GeneratedValue, rest: Generator[GeneratedValue, None, None] | None = None
-) -> Generator[GeneratedValue, None, None]:
+    first: CoverageValue, rest: Generator[CoverageValue, None, None] | None = None
+) -> Generator[CoverageValue, None, None]:
     """Hand a value back to the front of the generator it came off."""
     yield first
     if rest is not None:
@@ -574,13 +574,13 @@ def _with_captured_value_first(
 
 
 def _with_body_pool_values(
-    schema: dict[str, Any], correlated: dict[tuple[ParameterLocation, str], Any], validator_cls: type
+    schema: dict[str, Any], provided_values: dict[tuple[ParameterLocation, str], Any], validator_cls: type
 ) -> dict[str, Any]:
     """Lead body fields the pool can fill with captured values, through objects, array items and `$ref`."""
     bundled = schema.get(BUNDLE_STORAGE_KEY)
     # Shallower fields first, so a captured whole object wins over captured fields inside it.
     fields = sorted(
-        ((name, value) for (location, name), value in correlated.items() if location == ParameterLocation.BODY),
+        ((name, value) for (location, name), value in provided_values.items() if location == ParameterLocation.BODY),
         key=lambda item: item[0].count("/"),
     )
     filled: set[str] = set()
@@ -652,13 +652,13 @@ def _inline_ref(node: dict[str, Any], bundled: object) -> dict[str, Any] | None:
 
 def _generate_coverage_values_from_custom_strategy(
     media_type: str,
-) -> Generator[tuple[str, GeneratedValue], None, None]:
+) -> Generator[tuple[str, CoverageValue], None, None]:
     """Generate coverage values from a custom media type strategy."""
     for resolved_media_type, strategy in iter_matching_media_type_strategies(media_type):
         value: str | bytes = examples.generate_one(strategy)
         yield (
             resolved_media_type,
-            GeneratedValue.with_positive(
+            CoverageValue.with_positive(
                 value=value,
                 scenario=CoverageScenario.EXAMPLE_VALUE,
                 description=f"Custom media type: {resolved_media_type}",
@@ -666,7 +666,7 @@ def _generate_coverage_values_from_custom_strategy(
         )
 
 
-def _generate_raw_body_coverage_values(body: OpenApiBody) -> list[tuple[str, GeneratedValue]]:
+def _generate_raw_body_coverage_values(body: OpenApiBody) -> list[tuple[str, CoverageValue]]:
     """Values from a custom media type strategy, or a file sample when the media type is a file format."""
     values = list(_generate_coverage_values_from_custom_strategy(body.media_type))
     if values:
@@ -674,7 +674,7 @@ def _generate_raw_body_coverage_values(body: OpenApiBody) -> list[tuple[str, Gen
     return [
         (
             media_type,
-            GeneratedValue.with_positive(
+            CoverageValue.with_positive(
                 value=Binary(sample),
                 scenario=CoverageScenario.EXAMPLE_VALUE,
                 description=f"File sample: {media_type}",
@@ -807,7 +807,7 @@ class CoverageRun:
     operation: APIOperation
     template: Template
     emitter: CaseEmitter
-    generators: dict[tuple[ParameterLocation, str], Generator[GeneratedValue, None, None]]
+    generators: dict[tuple[ParameterLocation, str], Generator[CoverageValue, None, None]]
     generation_modes: list[GenerationMode]
     generation_config: GenerationConfig
     custom_formats: dict[str, SearchStrategy]
@@ -815,8 +815,8 @@ class CoverageRun:
     update_pattern: Callable[[str, int | None, int | None], str] | None
     session: GenerationSession | None
     error_feedback: ErrorFeedbackStore | None
-    responses: list[tuple[str, object]]
-    correlated: dict[tuple[ParameterLocation, str], Any]
+    response_examples: list[tuple[str, object]]
+    provided_values: dict[tuple[ParameterLocation, str], Any]
     # Config values that spread into one key per property; generated values would leave stray keys beside them.
     overridden: frozenset[tuple[ParameterLocation, str]]
 
@@ -862,7 +862,7 @@ def _first_positive_value(
     *,
     is_required: bool,
     media_type: tuple[str, str] | None = None,
-) -> GeneratedValue | None:
+) -> CoverageValue | None:
     """The first value the positive coverage walk yields, or None when the schema accepts none."""
     context = _coverage_context(
         run, schema, location, [GenerationMode.POSITIVE], is_required=is_required, media_type=media_type
@@ -871,8 +871,8 @@ def _first_positive_value(
 
 
 def _representable_values(
-    context: CoverageContext, values: Generator[GeneratedValue, None, None]
-) -> Generator[GeneratedValue, None, None]:
+    context: CoverageContext, values: Generator[CoverageValue, None, None]
+) -> Generator[CoverageValue, None, None]:
     """Header values without characters the user excluded; other locations as they are."""
     if context.location != ParameterLocation.HEADER:
         return values
@@ -881,7 +881,7 @@ def _representable_values(
 
 def _parameter_values(
     run: CoverageRun, parameter: OpenApiParameter, schema: JsonSchemaObject
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     """Values of one parameter, valid ones first."""
     declared = parameter.without_default_type(schema)
     if declared is schema:
@@ -941,8 +941,8 @@ def _seed_parameters(run: CoverageRun) -> None:
     generation_modes = run.generation_modes
     validator_cls = run.validator_cls
     error_feedback = run.error_feedback
-    responses = run.responses
-    correlated = run.correlated
+    response_examples = run.response_examples
+    provided_values = run.provided_values
     instant = Instant()
     inferred_properties_per_location: dict[ParameterLocation, dict[str, Any] | None] = {}
 
@@ -986,12 +986,12 @@ def _seed_parameters(run: CoverageRun) -> None:
                 schema = dict(schema)
                 schema_is_clone = True
             schema["examples"] = examples
-        for value in find_matching_in_responses(responses, parameter.name):
+        for value in find_matching_in_responses(response_examples, parameter.name):
             if not schema_is_clone:
                 schema = dict(schema)
                 schema_is_clone = True
             schema.setdefault("examples", []).append(value)
-        pool_value = correlated.get((location, name))
+        pool_value = provided_values.get((location, name))
         if pool_value is not None:
             schema = _with_captured_value_first(schema, pool_value, validator_cls)
         gen = _parameter_values(run, parameter, schema)
@@ -1018,7 +1018,7 @@ def _seed_parameters(run: CoverageRun) -> None:
             ]
             if accepted:
                 template.pin_content_type(name, frozenset(accepted))
-                value = GeneratedValue.with_positive(
+                value = CoverageValue.with_positive(
                     value=accepted[0],
                     scenario=CoverageScenario.VALID_STRING,
                     description="Valid Content-Type pinned to body media type",
@@ -1035,7 +1035,7 @@ def _seed_parameters(run: CoverageRun) -> None:
             # those cases would fail on the omission instead of the mutation they target.
             fallback = _first_positive_value(run, schema, parameter.location, is_required=parameter.is_required)
             if fallback is None and location == ParameterLocation.PATH:
-                fallback = GeneratedValue(
+                fallback = CoverageValue(
                     "value",
                     generation_mode=GenerationMode.NEGATIVE,
                     scenario=CoverageScenario.UNSUPPORTED_PATH_PATTERN,
@@ -1072,7 +1072,7 @@ def _seed_parameters(run: CoverageRun) -> None:
     template.has_required_body = bool(operation.body and any(b.is_required for b in operation.body))
 
 
-def _is_invalid_positive(template: Template, value: GeneratedValue) -> bool:
+def _is_invalid_positive(template: Template, value: CoverageValue) -> bool:
     """Whether a required parameter without a positive value already invalidates this body case."""
     return value.generation_mode == GenerationMode.POSITIVE and template.unsatisfiable_required_parameter
 
@@ -1093,10 +1093,10 @@ def _container_without_wire_bounds(
 
 
 def _drop_negatives_the_schema_accepts(
-    values: Generator[GeneratedValue, None, None],
+    values: Generator[CoverageValue, None, None],
     schema: JsonSchemaObject,
     validator_cls: type[jsonschema_rs.Validator],
-) -> Generator[GeneratedValue, None, None]:
+) -> Generator[CoverageValue, None, None]:
     """Keep only the negatives the API contract actually rejects."""
     try:
         validator = make_validator(schema, validator_cls)
@@ -1117,19 +1117,19 @@ def _body_cases(run: CoverageRun) -> Generator[Case, None, None]:
     generation_modes = run.generation_modes
     validator_cls = run.validator_cls
     error_feedback = run.error_feedback
-    correlated = run.correlated
+    provided_values = run.provided_values
     for body in operation.body:
         instant = Instant()
 
         multipart = _generate_multipart_body_from_custom_strategies(run, body)
-        custom_values: list[tuple[str, dict[str, str] | None, GeneratedValue]]
+        custom_values: list[tuple[str, dict[str, str] | None, CoverageValue]]
         if multipart is not None:
             multipart_body, part_content_types = multipart
             custom_values = [
                 (
                     body.media_type,
                     part_content_types,
-                    GeneratedValue.with_positive(
+                    CoverageValue.with_positive(
                         value=multipart_body,
                         scenario=CoverageScenario.EXAMPLE_VALUE,
                         description="Multipart body with custom encoding",
@@ -1191,7 +1191,7 @@ def _body_cases(run: CoverageRun) -> Generator[Case, None, None]:
             if not schema_is_clone:
                 schema = dict(schema)
             schema["examples"] = examples
-        schema = _with_body_pool_values(schema, correlated, validator_cls)
+        schema = _with_body_pool_values(schema, provided_values, validator_cls)
         try:
             media_type = media_types.parse(body.media_type)
         except MalformedMediaType as exc:
@@ -1246,7 +1246,7 @@ def _body_cases(run: CoverageRun) -> Generator[Case, None, None]:
                 break
 
 
-def _emit_body_case(run: CoverageRun, value: GeneratedValue, media_type: str, elapsed: float) -> Case | None:
+def _emit_body_case(run: CoverageRun, value: CoverageValue, media_type: str, elapsed: float) -> Case | None:
     data = run.template.with_body(value=value, media_type=media_type)
     # The known JSON text describes the generated value, not one the wire serialization replaced.
     body_canonical = value.canonical if data.kwargs.get("body") is value.value else None
@@ -1330,7 +1330,7 @@ def _parameter_mutations(run: CoverageRun) -> Generator[Case, None, None]:
                 yield case
 
 
-def _unexpected_methods(
+def _unexpected_method_cases(
     run: CoverageRun, unexpected_methods: set[str], unexpected_methods_seen: set[tuple[str, str]] | None
 ) -> Generator[Case, None, None]:
     operation = run.operation
@@ -1688,7 +1688,7 @@ def iter_coverage_cases(
     session: GenerationSession | None = None,
     overridden: frozenset[tuple[ParameterLocation, str]] = frozenset(),
 ) -> Generator[Case, None, None]:
-    generators: dict[tuple[ParameterLocation, str], Generator[GeneratedValue, None, None]] = {}
+    generators: dict[tuple[ParameterLocation, str], Generator[CoverageValue, None, None]] = {}
     serializers = operation.get_parameter_serializers()
     template = Template(
         serializers,
@@ -1707,7 +1707,7 @@ def iter_coverage_cases(
         },
     )
 
-    responses = list(operation.responses.iter_examples())
+    response_examples = list(operation.responses.iter_examples())
     custom_formats = _build_custom_formats(generation_config, GenerationMode.POSITIVE)
     validator_cls = operation.schema.adapter.jsonschema_validator_cls
     update_pattern = update_quantifier
@@ -1747,9 +1747,9 @@ def iter_coverage_cases(
         update_pattern=update_pattern,
         session=session,
         error_feedback=error_feedback,
-        responses=responses,
+        response_examples=response_examples,
         # A value the user bound to a parameter leads over one the API returned.
-        correlated={**pool_pick.values, **dictionary_values},
+        provided_values={**pool_pick.values, **dictionary_values},
         overridden=overridden,
     )
     for parameter_set in (operation.path_parameters, operation.headers, operation.cookies, operation.query):
@@ -1773,7 +1773,7 @@ def iter_coverage_cases(
         # mix two negatives in one case.
         return
     if GenerationMode.NEGATIVE in generation_modes:
-        yield from _unexpected_methods(run, unexpected_methods, unexpected_methods_seen)
+        yield from _unexpected_method_cases(run, unexpected_methods, unexpected_methods_seen)
         yield from _content_type_probes(run)
         yield from _duplicate_query(run, generate_duplicate_query_parameters)
         yield from _missing_required(run)

@@ -22,7 +22,7 @@ def iter_objects(value: object) -> Iterator[dict[str, Any]]:
             stack.extend(node)
 
 
-def get_type(schema: JsonSchema) -> list[str]:
+def get_types(schema: JsonSchema) -> list[str]:
     if isinstance(schema, bool):
         return ANY_TYPE
     ty = schema.get("type", ANY_TYPE)

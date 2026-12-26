@@ -19,7 +19,7 @@ from schemathesis.core.jsonschema.bundler import (
     unbundle_path,
 )
 from schemathesis.core.jsonschema.keywords import ALL_KEYWORDS
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, get_type
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, get_types
 
 T = TypeVar("T")
 
@@ -203,7 +203,7 @@ VALIDATED_FORMATS_BY_DRAFT: dict[type[jsonschema_rs.Validator], frozenset[str]] 
 
 validator_cache: BoundedCache = BoundedCache(maxsize=1024)
 _validator_failure_cache: BoundedCache = BoundedCache(maxsize=1024)
-_seeded_validator_cache: BoundedCache = BoundedCache(maxsize=16)
+_validator_cache_by_key: BoundedCache = BoundedCache(maxsize=16)
 # Entries pin the bundle whose `id()` is part of the key so GC can't reuse the id.
 _bundle_registry_cache: BoundedCache = BoundedCache(maxsize=16)
 _bundle_uri_counter = count()
@@ -328,7 +328,7 @@ def try_make_validator(schema: JsonSchema, validator_cls: type) -> jsonschema_rs
         return None
 
 
-def example_is_valid(value: object, validator: jsonschema_rs.Validator | None) -> bool:
+def passes_validator(value: object, validator: jsonschema_rs.Validator | None) -> bool:
     if validator is None:
         return True
     try:
@@ -337,20 +337,20 @@ def example_is_valid(value: object, validator: jsonschema_rs.Validator | None) -
         return True
 
 
-def make_validator_with_seed(
+def make_validator_with_key(
     schema_builder: Callable[[], JsonSchema],
     validator_cls: type,
-    seed: tuple[Any, ...],
+    key: tuple[Any, ...],
     keep_alive: tuple[Any, ...] = (),
 ) -> jsonschema_rs.Validator:
-    """Cache a validator by `seed` directly, skipping canonical-JSON serialization."""
-    cache_key = (seed, validator_cls)
-    cached = _seeded_validator_cache.get(cache_key)
+    """Cache a validator by `key` directly, skipping canonical-JSON serialization."""
+    cache_key = (key, validator_cls)
+    cached = _validator_cache_by_key.get(cache_key)
     if cached is not MISSING:
         return cached[0]
     schema, registry = _split_bundle(schema_builder(), validator_cls)
     validator = _build_validator(schema, validator_cls, registry)
-    _seeded_validator_cache[cache_key] = (validator, keep_alive)
+    _validator_cache_by_key[cache_key] = (validator, keep_alive)
     return validator
 
 
@@ -519,7 +519,7 @@ __all__ = [
     "schema_with_bundle",
     "REFERENCE_TO_BUNDLE_PREFIX",
     "BUNDLE_STORAGE_KEY",
-    "get_type",
+    "get_types",
     "unbundle",
     "unbundle_path",
 ]

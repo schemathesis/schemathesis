@@ -7,7 +7,7 @@ from typing import Any, TypeAlias
 from schemathesis.core.jsonschema import ALL_KEYWORDS
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY, bundle
 from schemathesis.core.jsonschema.resolver import Resolver
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, get_type
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, get_types
 from schemathesis.core.text import to_snake_case
 from schemathesis.core.transforms import encode_pointer
 from schemathesis.specs.openapi.adapter.parameters import resource_name_from_ref
@@ -513,7 +513,7 @@ def _detect_externally_tagged_pattern(
         if name.lower() not in possible_names:
             continue
 
-        if isinstance(subschema, dict) and "object" in get_type(subschema) and not _is_map(subschema, resolver):
+        if isinstance(subschema, dict) and "object" in get_types(subschema) and not _is_map(subschema, resolver):
             return name, name.lower() in parent_names
 
     return None

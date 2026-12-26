@@ -68,7 +68,7 @@ class SchemaVocabulary(Protocol):
     # `x-nullable` in Open API 2.0, `nullable` in 3.x
     nullable_keyword: str
     # True in Open API 3.1+, which allows keywords next to `$ref`
-    ref_siblings: bool
+    ref_siblings_apply: bool
 
     # Read-only, so an adapter may pin one draft's validator class.
     @property
