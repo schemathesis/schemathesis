@@ -12,4 +12,4 @@ own reflected descriptors lack, so the reflection data is stale or the response
 is built from a different message.
 
 `--exclude-checks response_schema_conformance` turns it off, along with ST109,
-ST110, ST111, ST114, ST115, ST116, ST117, ST120.
+ST110, ST111, ST114, ST115, ST116, ST117, ST120, ST122.

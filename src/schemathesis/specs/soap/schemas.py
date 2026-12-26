@@ -35,6 +35,7 @@ from schemathesis.specs.soap.envelope import InvalidValue, add_headers, write_en
 from schemathesis.specs.soap.faults import FaultKind
 from schemathesis.specs.soap.formats import alphabet, message_values
 from schemathesis.specs.soap.responses import read_fault, validate_envelope
+from schemathesis.specs.soap.validation import validate_message
 from schemathesis.specs.soap.wsdl import (
     Definitions,
     Operation,
@@ -88,6 +89,10 @@ class SoapSchema(BaseSchema):
             if names[label] > 1 and operation.port is not None:
                 label = f"{operation.owner}.{operation.port}.{operation.name}"
             self.operations.setdefault(label, operation)
+        # Elements in the details of declared faults.
+        self._declared_faults = {
+            element.name for operation in operations for element in operation.faults.values() if element is not None
+        }
 
     @override
     def clone(self, *, test_function: Callable | NotSet = NOT_SET, filter_set: FilterSet | NotSet = NOT_SET) -> Self:
@@ -372,29 +377,38 @@ class SoapSchema(BaseSchema):
         reason = "No value satisfies the schema of its request message"
         return f"Cannot generate test data for `{operation.label}`\n\n{reason}" if is_unsatisfiable else None
 
-    @override
-    def default_call_outcome(self, case: Case, response: Response) -> CallOutcome:
+    def _fault_kind(self, response: Response) -> FaultKind | None:
         fault = read_fault(response)
         if fault is None:
+            return None
+        # Some toolkits send every fault an operation declares with the code for server errors.
+        if fault.kind is FaultKind.SERVER_ERROR and any(item.tag in self._declared_faults for item in fault.detail):
+            return FaultKind.UNKNOWN
+        return fault.kind
+
+    @override
+    def default_call_outcome(self, case: Case, response: Response) -> CallOutcome:
+        kind = self._fault_kind(response)
+        if kind is None:
             return super().default_call_outcome(case, response)
-        return CallOutcome.REJECTED if fault.kind is FaultKind.REJECTION else CallOutcome.UNINFORMATIVE
+        return CallOutcome.REJECTED if kind is FaultKind.REJECTION else CallOutcome.UNINFORMATIVE
 
     @override
     def response_status_code(self, response: Response) -> int:
-        fault = read_fault(response)
-        if fault is not None and fault.kind is FaultKind.SERVER_ERROR:
+        kind = self._fault_kind(response)
+        if kind is FaultKind.SERVER_ERROR:
             return SERVER_ERROR_STATUS
-        if fault is not None and fault.kind is FaultKind.REJECTION and response.status_code not in ACCESS_STATUSES:
+        if kind is FaultKind.REJECTION and response.status_code not in ACCESS_STATUSES:
             return REJECTION_STATUS
         return response.status_code
 
     @override
     def is_response_status_expected(self, response: Response, expected_statuses: list[str]) -> bool:
         is_expected = super().is_response_status_expected(response, expected_statuses)
-        fault = read_fault(response)
-        if fault is None:
+        kind = self._fault_kind(response)
+        if kind is None:
             return is_expected
-        if fault.kind is not FaultKind.SERVER_ERROR:
+        if kind is not FaultKind.SERVER_ERROR:
             return True
         # An expected successful status does not make the fault in the response expected.
         return SERVER_ERROR_STATUS in expand_status_codes(expected_statuses) or (
@@ -415,7 +429,10 @@ class SoapSchema(BaseSchema):
 
     @override
     def validate_response(self, operation: APIOperation, response: Response, *, case: Case | None = None) -> None:
-        validate_envelope(operation.label, operation.definition.raw, response)
+        raw: Operation = operation.definition.raw
+        message = validate_envelope(operation.label, raw, response)
+        if message is not None:
+            validate_message(operation.label, raw, message)
 
     @override
     def iter_coverage_cases(

@@ -1,0 +1,16 @@
+Exit code: 0
+---
+Stdout:
+ST122  Response violates the WSDL schema
+checks response_schema_conformance
+
+SOAP response whose message does not match what the WSDL declares for the
+operation.
+
+`Body` holds another element than the output message declares, or the element
+does not match its XML Schema type: a required element is missing, or a value
+has the wrong type. The detail of a declared fault is checked too. Fix the
+response, or the WSDL if the response is right.
+
+`--exclude-checks response_schema_conformance` turns it off, along with ST109,
+ST110, ST111, ST114, ST115, ST116, ST117, ST118, ST120.

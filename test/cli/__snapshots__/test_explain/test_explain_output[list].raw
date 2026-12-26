@@ -59,6 +59,9 @@ Response validation (ST1xx)
          5xx for a request with an unparsable `Accept` header or one naming a
          media type the operation does not produce, while the same request
          without it succeeds.
+  ST122  Response violates the WSDL schema
+         SOAP response whose message does not match what the WSDL declares for
+         the operation.
 
 Input handling (ST2xx)
   ST201  Schema-violating request accepted

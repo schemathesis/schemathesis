@@ -162,6 +162,14 @@ EXPLANATIONS: dict[str, Explanation] = {
             parse or satisfy, or reject it with `400` or `406`.
         """,
     ),
+    "ST122": Explanation(
+        summary="SOAP response whose message does not match what the WSDL declares for the operation.",
+        notes="""
+            `Body` holds another element than the output message declares, or the element does not match its XML
+            Schema type: a required element is missing, or a value has the wrong type. The detail of a declared fault
+            is checked too. Fix the response, or the WSDL if the response is right.
+        """,
+    ),
     "ST201": Explanation(
         summary="Schema-violating request accepted.",
         notes="""

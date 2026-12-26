@@ -5,7 +5,7 @@ import schemathesis.soap
 from schemathesis.checks import CHECKS, load_all_checks, not_a_server_error
 from schemathesis.core.failures import FailureGroup, ServerError
 from schemathesis.core.transport import CallOutcome
-from schemathesis.soap.checks import MalformedSoapEnvelope
+from schemathesis.soap.checks import MalformedSoapEnvelope, SoapSchemaViolation
 from schemathesis.specs.openapi.checks import response_schema_conformance
 from test.apps.catalog.soap import orders
 from test.utils import run_given
@@ -32,6 +32,7 @@ def fault_12(code, subcode=""):
 
 DISPATCHER = 'xmlns:a="http://schemas.microsoft.com/net/2005/12/windowscommunicationfoundation/dispatcher"'
 CUSTOM = 'xmlns:app="urn:app"'
+NOT_FOUND = '<detail><OrderNotFound xmlns="urn:orders"><id>7</id></OrderNotFound></detail>'
 CANCELLED = '<CancelOrderResponse xmlns="urn:orders"><cancelled>true</cancelled></CancelOrderResponse>'
 TIMEOUT = '<detail><Timeout xmlns="urn:app"/></detail>'
 TIMEOUT_SUBCODE = f"<soap:Subcode><soap:Value {CUSTOM}>app:Timeout</soap:Value></soap:Subcode>"
@@ -88,6 +89,8 @@ def test_service_that_follows_its_wsdl_passes_all_checks(ctx):
         # A code that does not say who is at fault gives no verdict, whatever the status.
         (fault("app:Custom", prefixes=CUSTOM), 500),
         (fault("soap:Unknown"), 500),
+        # Some toolkits send every declared fault with the code for server errors.
+        (fault("soap:Server", detail=NOT_FOUND), 500),
     ],
     ids=[
         "success",
@@ -99,6 +102,7 @@ def test_service_that_follows_its_wsdl_passes_all_checks(ctx):
         "vendor-rejection",
         "vendor-code",
         "unknown-code",
+        "declared-fault",
     ],
 )
 def test_response_is_not_a_server_error(operation, respond, content, status_code):
@@ -164,6 +168,8 @@ def test_server_fault_with_configured_statuses(operation, respond, status_code, 
         *((fault("soap:Client"), status, 400) for status in (200, 400, 404, 500)),
         *((fault("soap:Client"), status, status) for status in (401, 403, 429)),
         (fault("soap:Server"), 200, 500),
+        (fault("soap:Server", detail=NOT_FOUND), 500, 500),
+        (fault("soap:Client", detail=NOT_FOUND), 500, 400),
         *((fault("app:Custom", prefixes=CUSTOM), status, status) for status in (200, 400, 500)),
         (envelope(CANCELLED), 200, 200),
     ],
@@ -380,3 +386,340 @@ def test_response_its_encoding_cannot_read(operation, respond, declaration, cont
     response = respond(declaration.encode() + b"<a>\xfd\xff</a>", content_type=content_type)
     (failure,) = failures_of(operation, response, response_schema_conformance)
     assert failure.message.startswith("Cannot read the response as XML: ")
+
+
+SHAPES = """<wsdl:definitions name="Shapes" targetNamespace="urn:shapes" xmlns:tns="urn:shapes"
+    xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/">
+  <wsdl:types><xs:schema targetNamespace="urn:shapes">
+    <xs:complexType name="Shape" abstract="true"><xs:sequence>
+      <xs:element name="inside" type="tns:Shape" minOccurs="0"/>
+    </xs:sequence></xs:complexType>
+    <xs:complexType name="Circle"><xs:complexContent><xs:extension base="tns:Shape">
+      <xs:attribute name="radius" type="xs:int"/>
+    </xs:extension></xs:complexContent></xs:complexType>
+    <xs:element name="Get"><xs:complexType/></xs:element>
+    <xs:element name="Got"><xs:complexType><xs:sequence>
+      <xs:element name="shape" type="tns:Shape" minOccurs="0" maxOccurs="9"/>
+      <xs:element name="kind" type="xs:QName" minOccurs="0"/>
+      <xs:element name="icon" type="xs:base64Binary" minOccurs="0"/>
+      <xs:element name="any" minOccurs="0"><xs:complexType>
+        <xs:sequence><xs:any namespace="##other" minOccurs="0" maxOccurs="9"/></xs:sequence>
+        <xs:anyAttribute namespace="##other"/>
+      </xs:complexType></xs:element>
+    </xs:sequence></xs:complexType></xs:element>
+  </xs:schema></wsdl:types>
+  <wsdl:message name="In"><wsdl:part name="body" element="tns:Get"/></wsdl:message>
+  <wsdl:message name="Out"><wsdl:part name="body" element="tns:Got"/></wsdl:message>
+  <wsdl:portType name="Port"><wsdl:operation name="Get">
+    <wsdl:input message="tns:In"/><wsdl:output message="tns:Out"/>
+  </wsdl:operation></wsdl:portType>
+  <wsdl:binding name="Binding" type="tns:Port">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="Get"><soap:operation soapAction=""/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+  <wsdl:service name="Shapes">
+    <wsdl:port name="Port" binding="tns:Binding"><soap:address location="http://127.0.0.1:1/soap"/></wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>"""
+XSI = 'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"'
+CIRCLE = '<shape xsi:type="s:Circle" radius="1"/>'
+ICON = '<icon><xop:Include xmlns:xop="http://www.w3.org/2004/08/xop/include" href="cid:image"/></icon>'
+WIDE = '<shape xsi:type="s:Circle" radius="wide"/>'
+
+
+def got(content, declarations=""):
+    return envelope(f'<s:Got xmlns:s="urn:shapes" {XSI} {declarations}>{content}</s:Got>')
+
+
+def get_shape(old="", new=""):
+    assert old in SHAPES
+    return schemathesis.soap.from_file(SHAPES.replace(old, new))["Shapes"]["Get"]
+
+
+def violations(operation, response):
+    failures = failures_of(operation, response, response_schema_conformance)
+    assert all(type(failure) is SoapSchemaViolation for failure in failures), failures
+    return [failure.message for failure in failures]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        got(""),
+        got(CIRCLE),
+        got('<shape xmlns:own="urn:shapes" xsi:type="own:Circle" radius="1"/>'),
+        # The same prefix has another meaning on the outer element.
+        got('<shape xmlns:p="urn:shapes" xsi:type="p:Circle" radius="1"/>', 'xmlns:p="urn:other"'),
+        got('<kind xmlns:own="urn:shapes">own:circle</kind>'),
+        got(ICON),
+        # Nothing tells how elements and attributes the WSDL does not declare should look.
+        got('<any app:x="1" xmlns:app="urn:app"><app:y/></any>'),
+        got('<any xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="own"/>'),
+    ],
+    ids=[
+        "empty",
+        "derived-type",
+        "own-prefix",
+        "redefined-prefix",
+        "qualified-name",
+        "attachment",
+        "wildcard",
+        "wildcard-with-a-well-known-namespace",
+    ],
+)
+def test_response_that_follows_the_schema(respond, content):
+    assert violations(get_shape(), respond(content)) == []
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (got(WIDE), "/Got/shape: attribute radius='wide': invalid literal for int() with base 10: 'wide'"),
+        (got(CIRCLE + WIDE), "/Got/shape[2]: attribute radius='wide': invalid literal for int() with base 10: 'wide'"),
+        (got('<shape xsi:type="s:Square"/>'), "Square"),
+        (got('<shape xsi:type="unbound:Circle"/>'), "Circle"),
+        (got('<shape xsi:type="Circle"/>'), "Circle"),
+        (got('<shape xsi:type=":"/>'), "/Got: "),
+        (got("<shape/>"), "is abstract"),
+        (got("<other/>"), "other"),
+        (got('<any plain="1"/>'), "plain"),
+        (got("<any><plain/></any>"), "plain"),
+    ],
+    ids=[
+        "attribute",
+        "second-item",
+        "unknown-type",
+        "unbound-prefix",
+        "type-without-a-prefix",
+        "malformed-type",
+        "abstract-type",
+        "undeclared-element",
+        "attribute-outside-of-wildcard",
+        "element-outside-of-wildcard",
+    ],
+)
+def test_response_that_breaks_the_schema(respond, content, expected):
+    (message,) = violations(get_shape(), respond(content))
+    assert expected in message
+
+
+def test_schema_embedded_in_a_response(respond):
+    data = '<xs:any namespace="##other" minOccurs="0" maxOccurs="9"/>'
+    operation = get_shape(data, '<xs:element ref="xs:schema"/><xs:any/>')
+    embedded = (
+        '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:data="urn:data" id="Rows">'
+        '<xs:element name="Rows" type="xs:string" data:row="1"/></xs:schema>'
+    )
+    content = got(f'<any>{embedded}<d:diff xmlns:d="urn:data"><Rows xmlns="">text</Rows></d:diff></any>')
+    assert violations(operation, respond(content)) == []
+
+
+def test_attachment_reference_declared_in_the_wsdl(respond):
+    document = SHAPES.replace(
+        '<xs:element name="icon" type="xs:base64Binary" minOccurs="0"/>',
+        '<xs:element name="icon"><xs:complexType><xs:sequence><xs:element ref="xop:Include"/></xs:sequence>'
+        "</xs:complexType></xs:element>",
+    ).replace(
+        '<wsdl:types><xs:schema targetNamespace="urn:shapes">',
+        '<wsdl:types><xs:schema targetNamespace="http://www.w3.org/2004/08/xop/include"><xs:element name="Include">'
+        '<xs:complexType><xs:attribute name="href" type="xs:anyURI"/></xs:complexType></xs:element></xs:schema>'
+        '<xs:schema targetNamespace="urn:shapes" xmlns:xop="http://www.w3.org/2004/08/xop/include">'
+        '<xs:import namespace="http://www.w3.org/2004/08/xop/include"/>',
+    )
+    operation = schemathesis.soap.from_file(document)["Shapes"]["Get"]
+    assert violations(operation, respond(got(ICON))) == []
+    assert len(violations(operation, respond(got("<icon/>")))) == 1
+
+
+def test_deeply_nested_response(respond):
+    def nested(depth, item):
+        opening, closing = '<inside xsi:type="s:Circle">' * depth, "</inside>" * depth
+        return got(f'<shape xsi:type="s:Circle">{opening}{item}{closing}</shape>')
+
+    assert violations(get_shape(), respond(nested(900, ""))) == []
+    assert len(violations(get_shape(), respond(nested(50, "<other/>")))) == 1
+
+
+def test_same_violation_in_different_places_is_one_failure(respond):
+    def violation(content):
+        (failure,) = failures_of(get_shape(), respond(content), response_schema_conformance)
+        return failure
+
+    first = violation(got(CIRCLE + WIDE))
+    assert first == violation(got(CIRCLE * 2 + WIDE))
+    assert first == violation(envelope(f'<x:Got xmlns:x="urn:shapes" xmlns:s="urn:shapes" {XSI}>{WIDE}</x:Got>'))
+    assert first != violation(got("<icon>?</icon>"))
+
+
+def test_long_violations_are_cut(respond):
+    (message,) = violations(get_shape(), respond(got(WIDE.replace("wide", "x" * 5000) * 5)))
+    assert message.count("/Got/shape") == 3
+    assert len(message) < 1000
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("", "The response has nothing in its body, the output message declares `{urn:orders}CancelOrderResponse`"),
+        (
+            CANCELLED.replace("CancelOrderResponse", "GetOrderResponse"),
+            "The response has `{urn:orders}GetOrderResponse` in its body, "
+            "the output message declares `{urn:orders}CancelOrderResponse`",
+        ),
+        (
+            CANCELLED * 2,
+            "The response has `{urn:orders}CancelOrderResponse`, `{urn:orders}CancelOrderResponse` in its body, "
+            "the output message declares `{urn:orders}CancelOrderResponse`",
+        ),
+    ],
+    ids=["empty", "other", "repeated"],
+)
+def test_response_with_another_body(operation, respond, body, expected):
+    assert violations(operation, respond(envelope(body))) == [expected]
+
+
+OUTPUT = '<wsdl:output><soap:body use="literal"/>'
+OUT_PART = '<wsdl:part name="body" element="tns:Got"/>'
+HEADER_PART = '<wsdl:part name="session" element="tns:Get"/>'
+
+
+def test_response_to_an_operation_with_an_empty_output(respond):
+    operation = get_shape(OUT_PART, "")
+    assert violations(operation, respond(envelope(""))) == []
+    assert violations(operation, respond(got(""))) == [
+        "The response has `{urn:shapes}Got` in its body, the output message declares nothing"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (OUTPUT, OUTPUT.replace("literal", "encoded")),
+        ('message="tns:Out"', 'message="tns:Missing"'),
+        (OUT_PART, OUT_PART + HEADER_PART),
+        (OUT_PART, '<wsdl:part name="body" type="tns:Circle"/>'),
+        ('<wsdl:output message="tns:Out"/>', ""),
+    ],
+    ids=["encoded", "undeclared", "several-parts", "type", "one-way"],
+)
+def test_output_message_that_does_not_say_what_the_body_is(respond, old, new):
+    assert violations(get_shape(old, new), respond(envelope("<any/><other/>"))) == []
+
+
+def test_header_declared_in_the_output_message_is_not_a_part_of_the_body(respond):
+    document = SHAPES.replace(OUT_PART, OUT_PART + HEADER_PART).replace(
+        OUTPUT, f'{OUTPUT}<soap:header message="tns:Out" part="session" use="literal"/>'
+    )
+    operation = schemathesis.soap.from_file(document)["Shapes"]["Get"]
+    assert violations(operation, respond(got(""))) == []
+    assert len(violations(operation, respond(got("<other/>")))) == 1
+
+
+@pytest.mark.parametrize(
+    ("operation_name", "detail"),
+    [
+        ("CancelOrder", NOT_FOUND),
+        ("CancelOrder", "<detail>text</detail>"),
+        # Services can have faults the WSDL does not mention.
+        ("CancelOrder", TIMEOUT),
+        ("GetOrder", TIMEOUT),
+    ],
+    ids=["declared", "text", "undeclared", "no-declared-faults"],
+)
+def test_fault_with_a_valid_detail(operation, respond, operation_name, detail):
+    operation = operation.schema["Orders"][operation_name]
+    assert violations(operation, respond(fault("soap:Client", detail=detail), 500)) == []
+
+
+def test_fault_with_an_invalid_detail(operation, respond):
+    detail = NOT_FOUND.replace("<id>7</id>", "<id>seven</id>")
+    (message,) = violations(operation, respond(fault("soap:Client", detail=detail), 500))
+    assert "/OrderNotFound/id: " in message
+
+
+def test_fault_declared_without_its_element(respond):
+    document = orders.orders_wsdl("http://127.0.0.1:1/soap").replace(
+        '<wsdl:part name="fault" element="tns:OrderNotFound"/>', '<wsdl:part name="fault" type="tns:OrderId"/>'
+    )
+    operation = schemathesis.soap.from_file(document)["Orders"]["CancelOrder"]
+    assert violations(operation, respond(fault("soap:Client", detail=NOT_FOUND), 500)) == []
+
+
+def calculator(old="", new=""):
+    document = orders.calculator_wsdl("http://127.0.0.1:1/soap")
+    assert old in document
+    return schemathesis.soap.from_file(document.replace(old, new))["Calculator"]["Add"]
+
+
+def answer(content, name="m:AddResponse"):
+    return envelope(f'<{name} xmlns:m="urn:calculator" {XSI}>{content}</{name}>')
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (answer("<result>3</result>"), []),
+        (answer("<result>3</result>", "m:Add"), ["`{urn:calculator}Add` in its body"]),
+        (answer("<result>3</result>", "AddResponse"), ["`AddResponse` in its body"]),
+        (answer(""), ["The response lacks the `result` part of the output message"]),
+        (answer("<m:result>3</m:result>"), ["The response lacks the `result` part of the output message"]),
+        (answer("<result>three</result>"), ["/result: "]),
+    ],
+    ids=["valid", "other-wrapper", "wrapper-without-a-namespace", "missing", "qualified", "invalid"],
+)
+def test_rpc_response(respond, content, expected):
+    messages = violations(calculator(), respond(content))
+    assert len(messages) == len(expected)
+    assert all(text in message for text, message in zip(expected, messages, strict=True))
+
+
+def test_rpc_response_when_the_binding_gives_no_namespace(respond):
+    operation = calculator(' namespace="urn:calculator"/>', "/>")
+    for name in ("AddResponse", "m:AddResponse"):
+        assert violations(operation, respond(answer("<result>3</result>", name))) == []
+
+
+def test_rpc_response_with_a_derived_type(respond):
+    document = orders.calculator_wsdl("http://127.0.0.1:1/soap").replace(
+        '<wsdl:part name="result" type="xs:long"/>', '<wsdl:part name="result" type="tns:Pair"/>'
+    )
+    extended = (
+        '<xs:complexType name="Named"><xs:complexContent><xs:extension base="tns:Pair"><xs:sequence>'
+        '<xs:element name="name" type="xs:int"/></xs:sequence></xs:extension></xs:complexContent></xs:complexType>'
+    )
+    document = document.replace("</xs:schema>", f"{extended}</xs:schema>")
+    operation = schemathesis.soap.from_file(document)["Calculator"]["Add"]
+
+    def validate(content, type_name="Named"):
+        return violations(operation, respond(answer(f'<result xsi:type="m:{type_name}">{content}</result>')))
+
+    pair = "<left>1</left><right>2</right>"
+    assert validate(f"{pair}<name>3</name>") == []
+    (message,) = validate(f"{pair}<name>three</name>")
+    assert "/result/name: " in message
+    (message,) = validate(pair, "Other")
+    assert "Other" in message
+
+
+def test_rpc_response_with_a_part_declared_with_element(respond):
+    document = orders.calculator_wsdl("http://127.0.0.1:1/soap").replace(
+        '<wsdl:part name="result" type="xs:long"/>', '<wsdl:part name="result" element="tns:Sum"/>'
+    )
+    document = document.replace("</xs:schema>", '<xs:element name="Sum" type="xs:long"/></xs:schema>')
+    operation = schemathesis.soap.from_file(document)["Calculator"]["Add"]
+    assert violations(operation, respond(answer("<result><other/></result>"))) == []
+    assert len(violations(operation, respond(answer("")))) == 1
+
+
+def test_response_with_attachments_declared_in_the_wsdl(respond):
+    operation = get_shape(
+        OUTPUT,
+        '<wsdl:output><mime:multipartRelated xmlns:mime="http://schemas.xmlsoap.org/wsdl/mime/">'
+        '<mime:part><soap:body use="literal"/></mime:part>'
+        '<mime:part><mime:content part="image" type="image/png"/></mime:part></mime:multipartRelated>',
+    )
+    assert violations(operation, respond(got("<other/>"))) == []

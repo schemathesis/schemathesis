@@ -246,6 +246,10 @@ class _SchemaLoader(xmlschema.SchemaLoader):
         schema.validation = "strict"
         super().load_declared_schemas(schema, other_sources)
 
+    def load_namespace(self, namespace: str, build: bool = True) -> bool:
+        # Elements in responses can have any namespace, and nothing is downloaded for them.
+        return namespace in self.maps.namespaces
+
 
 def read(
     source: io.StringIO | io.BytesIO | Path | RemoteDocument, *, fetch: Callable[[str], RemoteDocument]

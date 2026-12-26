@@ -13,4 +13,4 @@ count too: SOAP forbids them. Error pages with a non-2xx status are not
 reported.
 
 `--exclude-checks response_schema_conformance` turns it off, along with ST109,
-ST110, ST111, ST114, ST115, ST116, ST117, ST118.
+ST110, ST111, ST114, ST115, ST116, ST117, ST118, ST122.

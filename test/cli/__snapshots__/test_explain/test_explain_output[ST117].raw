@@ -13,4 +13,4 @@ checked as strict protobuf runtimes check them. Regenerate the descriptor set if
 the server's protos changed.
 
 `--exclude-checks response_schema_conformance` turns it off, along with ST109,
-ST110, ST111, ST114, ST115, ST116, ST118, ST120.
+ST110, ST111, ST114, ST115, ST116, ST118, ST120, ST122.
