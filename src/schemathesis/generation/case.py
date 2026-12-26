@@ -123,8 +123,10 @@ class Case(Generic[OperationT]):
     _auth_identity: str | None
     # Credentials to replace when another WFC auth entry takes over: set by the current one, or generated without one.
     _replaceable_credentials: list[tuple[ParameterLocation, str, Any]]
-    # Lower-case names of headers that hooks set or removed; configured values do not replace them.
+    # Lower-case names of headers that data generation hooks set or removed; configured values do not replace them.
     _hook_headers: frozenset[str]
+    # The same for `before_call` hooks; headers passed to `call` do not replace them either.
+    _before_call_headers: frozenset[str]
     # Base URL the latest `call` sent this case to; `None` means the operation's own.
     _base_url: str | None
     # Credentials generated for security requirements that explicit ones may make unused.
@@ -156,6 +158,7 @@ class Case(Generic[OperationT]):
         "_auth_identity",
         "_replaceable_credentials",
         "_hook_headers",
+        "_before_call_headers",
         "_base_url",
         "_generated_credentials",
         "_unhooked_credentials",
@@ -202,6 +205,7 @@ class Case(Generic[OperationT]):
         object.__setattr__(self, "_auth_identity", None)
         object.__setattr__(self, "_replaceable_credentials", [])
         object.__setattr__(self, "_hook_headers", frozenset())
+        object.__setattr__(self, "_before_call_headers", frozenset())
         object.__setattr__(self, "_base_url", None)
         object.__setattr__(self, "_generated_credentials", [])
         object.__setattr__(self, "_unhooked_credentials", [])
@@ -326,11 +330,20 @@ class Case(Generic[OperationT]):
         return CaseInsensitiveDict(self.headers).get(name)
 
     def _record_hook_headers(self, before: Mapping[str, Any]) -> None:
-        """Remember the headers that a hook changed, given the ones the case had `before` it."""
-        after = dict(self.headers)
-        changed = {name.lower() for name in {*before, *after} if before.get(name, NOT_SET) != after.get(name, NOT_SET)}
-        if changed:
-            self._hook_headers |= changed
+        """Remember the headers that a data generation hook changed, given the ones the case had `before` it."""
+        self._hook_headers |= changed_headers(before, self.headers)
+
+    def _without_hook_headers(self, headers: Mapping[str, Any]) -> dict[str, Any]:
+        """Session or passed `headers` that hooks leave in effect."""
+        if not self._hook_headers and not self._before_call_headers:
+            return dict(headers)
+        configured = self.operation.schema.config.headers_for(operation=self.operation)
+        return {
+            name: value
+            for name, value in headers.items()
+            if name.lower() not in self._before_call_headers
+            and (name.lower() not in self._hook_headers or configured.get(name) != value)
+        }
 
     @property
     def _left_out_header(self) -> str | None:
@@ -479,6 +492,7 @@ class Case(Generic[OperationT]):
             meta=meta.copy() if meta is not None else None,
         )
         derived._hook_headers = self._hook_headers
+        derived._before_call_headers = self._before_call_headers
         if keep_auth:
             derived._auth = self._auth
             derived._has_explicit_auth = self._has_explicit_auth
@@ -591,9 +605,9 @@ class Case(Generic[OperationT]):
         self._sync_validated_hashes()
         before = dict(self.headers)
         dispatch_before_call(GLOBAL_HOOK_DISPATCHER, context=hook_context, case=self, kwargs=kwargs)
-        self._record_hook_headers(before)
+        self._before_call_headers |= changed_headers(before, self.headers)
         if headers:
-            headers = {name: value for name, value in headers.items() if name.lower() not in self._hook_headers}
+            headers = self._without_hook_headers(headers)
 
         session = kwargs.pop("session", session)
         base_url = kwargs.pop("base_url", base_url)
@@ -854,6 +868,12 @@ def _sent_base_url(
     if request_url is None:
         return None
     return base_url_from_request_url(case, str(request_url))
+
+
+def changed_headers(before: Mapping[str, Any], after: Mapping[str, Any]) -> set[str]:
+    """Lower-case names of headers that were added, replaced or removed."""
+    after = dict(after)
+    return {name.lower() for name in {*before, *after} if before.get(name, NOT_SET) != after.get(name, NOT_SET)}
 
 
 def adjust_urlencoded_payload(case: Case) -> None:

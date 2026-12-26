@@ -342,7 +342,7 @@ class HookDispatcher:
             if _filters_by_generation_mode(hook):
                 strategy = strategy.flatmap(partial(_flatmap_case, hook, context))
             elif not _should_skip_hook(hook, context):
-                strategy = strategy.flatmap(partial(hook, context))
+                strategy = strategy.flatmap(partial(_call_flatmap_case, hook, context))
         return strategy
 
     def unregister(self, hook: Callable) -> None:
@@ -401,7 +401,21 @@ def _flatmap_case(hook: Callable, context: HookContext, case: Case) -> st.Search
         from hypothesis import strategies as st
 
         return st.just(case)
-    return hook(context, case)
+    return _call_flatmap_case(hook, context, case)
+
+
+def _call_flatmap_case(hook: Callable, context: HookContext, case: Case) -> st.SearchStrategy[Case]:
+    from hypothesis import strategies as st
+
+    before = dict(case.headers)
+
+    def record(mapped: Case) -> Case:
+        mapped._record_hook_headers(before)
+        return mapped
+
+    strategy = hook(context, case)
+    # Hypothesis explains what is wrong when the hook returns something else.
+    return strategy.map(record) if isinstance(strategy, st.SearchStrategy) else strategy
 
 
 def _dispatch_to_all(

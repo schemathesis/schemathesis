@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection, Container, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
@@ -43,6 +43,7 @@ from schemathesis.core.transforms import deepclone, jsonify_python_specific_type
 from schemathesis.core.transport import prepare_urlencoded
 from schemathesis.generation import GenerationMode
 from schemathesis.generation._hooks import case_hook_dispatchers
+from schemathesis.generation.case import changed_headers
 from schemathesis.generation.dictionaries import (
     PairedDictionaries,
     PairedEntries,
@@ -138,6 +139,10 @@ class CaseRun:
     mix_examples: bool
     # Values that belong together; negative cases use them only for the locations they keep valid.
     paired: PairedEntries | None
+    # Headers as they were before hooks.
+    drawn_headers: dict[str, Any] = field(default_factory=dict)
+    # Lower-case names of headers that hooks set or removed.
+    hook_headers: frozenset[str] = frozenset()
 
 
 @st.composite
@@ -283,6 +288,7 @@ def openapi_cases(
             constants_draws=constants_draws,
         ),
     )
+    instance._hook_headers = run.hook_headers
     auth_context = auths.AuthContext(
         operation=operation,
         app=operation.app,
@@ -750,15 +756,39 @@ def get_parameters_value(
         # Negative cases want values that break the schema, not pairs that belong together.
         paired=run.paired if generation_mode.is_positive else None,
     )
+    has_header_hooks = location == ParameterLocation.HEADER and _has_container_hooks(run.operation, run.hooks, location)
+    if has_header_hooks:
+        strategy = strategy.map(partial(_remember_headers, run))
     strategy = apply_hooks(run.operation, run.ctx, run.hooks, strategy, location, generation_mode)
     # Negative strategies return `GeneratedValue`, positive ones a plain value
     generated = as_generated_value(_draw(run.draw, strategy, run.operation))
+    if has_header_hooks:
+        value = _apply_hook_headers(run, value, changed_headers(run.drawn_headers, generated.value or {}))
     if value is None:
         return generated
     # Explicit values win over anything hooks put into the generated part
     return generated.map_value(
         lambda new: value if new is None else {**value, **{key: item for key, item in new.items() if key not in value}}
     )
+
+
+def _remember_headers(run: CaseRun, drawn: Any) -> Any:
+    run.drawn_headers = dict(as_generated_value(drawn).value or {})
+    return drawn
+
+
+def _apply_hook_headers(run: CaseRun, explicit: dict[str, Any] | None, changed: set[str]) -> dict[str, Any] | None:
+    """Drop configured headers that hooks `changed` from `explicit`; ones from links and examples stay."""
+    if explicit is not None:
+        configured = run.operation.schema.config.headers_for(operation=run.operation)
+        explicit = {
+            name: value
+            for name, value in explicit.items()
+            if name.lower() not in changed or configured.get(name) != value
+        }
+        changed = changed.difference(name.lower() for name in explicit)
+    run.hook_headers = frozenset(changed)
+    return explicit
 
 
 @dataclass(slots=True)

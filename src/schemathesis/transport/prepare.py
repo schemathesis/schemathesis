@@ -241,9 +241,8 @@ def get_session_headers(case: Case, session: requests.Session) -> Mapping[str, A
     defaults = default_headers().items()
     return {
         name: value
-        for name, value in session.headers.items()
-        if name.lower() not in case._hook_headers
-        and (name.lower() not in own or (name.lower() not in invalid and (name, value) not in defaults))
+        for name, value in case._without_hook_headers(session.headers).items()
+        if name.lower() not in own or (name.lower() not in invalid and (name, value) not in defaults)
     }
 
 

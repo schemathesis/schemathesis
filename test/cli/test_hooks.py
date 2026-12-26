@@ -63,6 +63,36 @@ def test_hook_changes_configured_header(ctx, cli, phase, hook, expected):
     assert {request.headers.get("X-Run") for request in api.requests if request.path == "/api/success"} == {expected}
 
 
+@pytest.mark.parametrize(
+    "hook",
+    [
+        "map_headers(context, headers):\n    return {**(headers or {}), 'x-run': 'hook'}",
+        "flatmap_headers(context, headers):\n    return st.just({**(headers or {}), 'x-run': 'hook'})",
+        "before_generate_headers(context, strategy):\n    return st.just({'x-run': 'hook'})",
+        "flatmap_case(context, case):\n    case.headers['x-run'] = 'hook'\n    return st.just(case)",
+    ],
+    ids=["map_headers", "flatmap_headers", "before_generate_headers", "flatmap_case"],
+)
+def test_data_generation_hook_changes_configured_header(ctx, cli, hook):
+    api = ctx.openapi.apps.success()
+    module = ctx.write_pymodule(f"from hypothesis import strategies as st\n\n@schemathesis.hook\ndef {hook}\n")
+    cli.run(
+        api.schema_url,
+        "--phases=fuzzing",
+        "--max-examples=3",
+        "-H",
+        "X-Run: configured",
+        "-H",
+        "X-Kept: configured",
+        hooks=module,
+    )
+    assert {
+        (request.headers["X-Run"], request.headers["X-Kept"])
+        for request in api.requests
+        if request.path == "/api/success"
+    } == {("hook", "configured")}
+
+
 def test_checks_use_header_set_by_hook_over_configured_one(ctx, cli):
     app = ctx.openapi.make_flask_app(
         {
