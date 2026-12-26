@@ -1011,6 +1011,29 @@ def test_json_sequence_body_is_negatable_only_with_violations_on_the_wire(ctx, v
     assert [body.is_negatable for body in operation.body] == [expected]
 
 
+@pytest.mark.parametrize(
+    ("schema", "expected"),
+    [
+        ({"type": "string"}, False),
+        ({"type": ["string", "null"]}, False),
+        ({"$ref": "#/components/schemas/Text"}, False),
+        ({"type": "string", "minLength": 1}, True),
+        ({"$ref": "#/components/schemas/Code"}, True),
+        ({"type": "object"}, True),
+    ],
+    ids=["string", "nullable-string", "referenced-string", "min-length", "referenced-min-length", "object"],
+)
+def test_urlencoded_string_body_is_negatable_only_by_its_constraints(ctx, schema, expected):
+    # Any form body is text, so it always matches a schema that only asks for a string.
+    operation = ctx.openapi.load_operation(
+        "POST /token",
+        {"requestBody": ctx.openapi.request_body(schema, media_type="application/x-www-form-urlencoded")},
+        components={"schemas": {"Text": {"type": "string"}, "Code": {"type": "string", "minLength": 1}}},
+        version="3.1.0",
+    )
+    assert [body.is_negatable for body in operation.body] == [expected]
+
+
 @pytest.mark.hypothesis_nested
 def test_optional_query_param_negation(ctx):
     operation = ctx.openapi.load_operation(

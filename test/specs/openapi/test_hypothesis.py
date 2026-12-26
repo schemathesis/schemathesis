@@ -1036,6 +1036,38 @@ def test_filter_urlencoded(ctx):
 
 
 @pytest.mark.parametrize(
+    ("schema", "generation_mode"),
+    [
+        ({"type": "string", "minLength": 1}, GenerationMode.POSITIVE),
+        ({"type": "string", "enum": ["grant_type=password"]}, GenerationMode.POSITIVE),
+        ({"type": "string", "maxLength": 3}, GenerationMode.NEGATIVE),
+    ],
+    ids=["positive", "positive-enum", "negative"],
+)
+def test_urlencoded_string_body_is_sent_as_is(ctx, schema, generation_mode):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/token": {
+                "post": {
+                    "requestBody": ctx.openapi.request_body(schema, media_type="application/x-www-form-urlencoded")
+                }
+            }
+        }
+    )
+
+    @app.route("/token", methods=["POST"])
+    def token():
+        return request.get_data()
+
+    operation = ctx.openapi.load_app_schema(app)["/token"]["POST"]
+
+    @run_given(case=operation.as_strategy(generation_mode=generation_mode), max_examples=10)
+    def test(case):
+        assert case.body
+        assert case.call().content == case.body.encode()
+
+
+@pytest.mark.parametrize(
     ("value", "expected"),
     [
         ("foo", True),

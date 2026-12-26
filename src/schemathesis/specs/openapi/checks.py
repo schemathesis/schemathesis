@@ -618,7 +618,7 @@ def _form_body_is_valid_as_sent(response: Response, case: Case, media_type: str)
     is_urlencoded = media_types.is_form_urlencoded(media_type)
     if not isinstance(body, dict):
         # A non-object urlencoded body goes out as text a server reads as fields, e.g. `[]` as one empty field.
-        if not (is_urlencoded and _is_unnamed_form_body(case)):
+        if not is_urlencoded or not (isinstance(body, str) or _is_unnamed_form_body(case)):
             return False
         body = {}
     fields = _sent_form_fields(response, media_type)
@@ -692,6 +692,9 @@ def _has_errors_at(validator: jsonschema_rs.Validator, instance: dict[str, objec
 def _sent_form_fields(response: Response, media_type: str) -> Mapping[str, Sequence[str | None]] | None:
     """Field values in the sent form body; `None` marks a typed value, sent neither as plain text nor as a file."""
     content = response.request.body
+    if content is None and media_types.is_form_urlencoded(media_type):
+        # A form without fields is sent as an empty body.
+        return {}
     if isinstance(content, str):
         content = content.encode()
     if not isinstance(content, bytes):

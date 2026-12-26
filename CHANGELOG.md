@@ -46,6 +46,7 @@
 
 - Operations with failures reported as skipped in negative mode when a hook drops generated values.
 - Header changes in `before_call`, `map_*` and `flatmap_*` hooks ignored for headers set via `--header` or config.
+- `filter_too_much` errors and always-empty request bodies for `application/x-www-form-urlencoded` with a `string` schema.
 - Operations skipped in negative mode when a hook drops one of several parameter locations.
 - Required headers set by hooks missing from a coverage-phase request when their value is invalid.
 
