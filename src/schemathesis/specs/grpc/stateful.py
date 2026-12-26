@@ -10,7 +10,12 @@ from google.protobuf import message, message_factory
 from google.protobuf.descriptor import FieldDescriptor
 
 from schemathesis.core.errors import NoLinksFound
-from schemathesis.generation.stateful.links import BodyLink, create_linked_body_state_machine, link_candidate
+from schemathesis.generation.stateful.links import (
+    BodyLink,
+    LinkedField,
+    create_linked_body_state_machine,
+    link_candidate,
+)
 from schemathesis.specs.grpc.converter import decode_body, json_fields
 from schemathesis.specs.grpc.status import OK, starts_with_verb
 
@@ -132,7 +137,8 @@ def link_candidates(
         field = json_fields(target.definition.raw.input_type)[target_field]
         # A page token is only valid with the arguments of the request that got it.
         body = with_value(target, case.body, field, value) if link.source == link.target else LinkedValue(field, value)
-        candidates.append(link_candidate(link, target, parent=case, body=body, values={target_field: value}))
+        linked = {target_field: LinkedField(source_field, value)}
+        candidates.append(link_candidate(link, target, parent=case, body=body, linked=linked))
     return candidates
 
 

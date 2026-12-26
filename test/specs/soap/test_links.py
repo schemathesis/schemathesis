@@ -65,13 +65,16 @@ def test_values_reach_operations_that_take_them(ctx):
     assert [(type(failure), failure.operation) for failure in exc.value.exceptions] == [(ServerError, RECEIPT)]
 
 
-def test_attributes_reach_operations_that_take_them(ctx):
-    schema = schemathesis.soap.from_url(ctx.soap.serve(tickets.folders()).wsdl_url)
+@pytest.mark.parametrize(
+    ("service", "operation"),
+    [(tickets.folders, "Tickets.RenameFolder"), (tickets.ticket_list, CLOSE)],
+    ids=["attributes", "last-item-of-a-list"],
+)
+def test_values_of_other_kinds_reach_operations_that_take_them(ctx, service, operation):
+    schema = schemathesis.soap.from_url(ctx.soap.serve(service()).wsdl_url)
     with pytest.raises(FailureGroup) as exc:
         schema.as_state_machine().run()
-    assert [(type(failure), failure.operation) for failure in exc.value.exceptions] == [
-        (ServerError, "Tickets.RenameFolder")
-    ]
+    assert [(type(failure), failure.operation) for failure in exc.value.exceptions] == [(ServerError, operation)]
 
 
 SUBJECT = element("subject", "xs:string")
@@ -269,6 +272,9 @@ FAULT = "<soap:Fault><faultcode>soap:Client</faultcode><faultstring>No</faultstr
         ("item/ticket", returned("").replace(b"</OpenTicketResponse>", b"").replace(b"<Open", b"<!--"), UNRESOLVABLE),
         ("item/ticket", b"not xml", UNRESOLVABLE),
         ("unknown", returned("<unknown>1</unknown>"), UNRESOLVABLE),
+        ("item[2]/ticket", returned(item(FIRST, 1) + item(SECOND, 2)), SECOND),
+        ("item[7]/ticket", returned(item(FIRST, 1) + item(SECOND, 2)), SECOND),
+        ("item[2]/ticket", returned(item(FIRST, 1) + "<item><queue>2</queue></item>"), UNRESOLVABLE),
     ],
     ids=[
         "first-of-several",
@@ -281,6 +287,9 @@ FAULT = "<soap:Fault><faultcode>soap:Client</faultcode><faultstring>No</faultstr
         "malformed",
         "not-xml",
         "undeclared",
+        "second-item",
+        "shorter-list",
+        "absent-in-the-item",
     ],
 )
 def test_value_from_a_response(resolve, path, content, expected):
@@ -429,11 +438,31 @@ def test_linked_operations_in_the_engine(ctx, mode):
     [
         ({OPEN, CLOSE}, set(), item(FIRST, 7), [(CLOSE, {"ticket": FIRST, "queue": 7})]),
         ({OPEN, CLOSE}, set(), f"<item><ticket>{FIRST}</ticket></item>", [(CLOSE, {"ticket": FIRST})]),
+        (
+            {OPEN, CLOSE},
+            set(),
+            # An item without values is passed over.
+            f"{item(FIRST, 7)}<item/><item><ticket/><queue>9</queue></item>{item(SECOND, 8)}",
+            [
+                (CLOSE, {"ticket": FIRST, "queue": 7}),
+                (CLOSE, {"queue": 9}),
+                (CLOSE, {"ticket": SECOND, "queue": 8}),
+            ],
+        ),
         ({OPEN, CLOSE}, set(), "<total>0</total>", []),
+        ({OPEN, CLOSE}, set(), "<", []),
         ({OPEN}, set(), item(FIRST, 7), []),
         ({OPEN, CLOSE}, {CLOSE}, item(FIRST, 7), []),
     ],
-    ids=["linked", "one-of-the-values", "no-values", "target-not-fuzzed", "target-excluded"],
+    ids=[
+        "linked",
+        "one-of-the-values",
+        "several-items",
+        "no-values",
+        "not-xml",
+        "target-not-fuzzed",
+        "target-excluded",
+    ],
 )
 def test_link_candidates(response_factory, fuzzed, excluded, content, expected):
     schema = load()
@@ -453,6 +482,57 @@ def test_link_candidates(response_factory, fuzzed, excluded, content, expected):
     for (_, body), (_, values) in zip(bodies, expected, strict=True):
         assert body.items() >= values.items()
         assert body.keys() >= {"ticket", "queue"}
+
+
+def test_link_candidates_from_several_lists(response_factory):
+    queue = object_type("Queue", content=element("queue", "xs:int") + element("ticket", "tns:Code", maxOccurs="9"))
+    schema = load(
+        types=tickets.TYPES + queue,
+        OpenTicket=(
+            SUBJECT,
+            element("list", "tns:Queue", maxOccurs="9") + element("comment", "xs:string", maxOccurs="9"),
+        ),
+    )
+    codes = [f"T-00000000000{index}" for index in range(4)]
+    content = (
+        f"<list><queue>1</queue><ticket>{codes[0]}</ticket><ticket>{codes[1]}</ticket></list>"
+        f"<list><queue>2</queue><ticket>{codes[2]}</ticket><ticket>{codes[3]}</ticket></list>"
+        "<comment>a</comment><comment>b</comment>"
+    )
+    operations = {label: schema["Tickets"][label.partition(".")[2]] for label in (OPEN, CLOSE)}
+    candidates = schema.iter_link_candidates(
+        operation=operations[OPEN],
+        case=operations[OPEN].Case(body={"subject": ""}),
+        response=response_factory.core(content=returned(content), content_type="text/xml"),
+        operations_by_label=operations,
+        excluded_labels=set(),
+    )
+    assert [candidate.overrides["body"].values for candidate in candidates] == [
+        {"queue": 1, "ticket": codes[0], "comment": "a"},
+        {"queue": 1, "ticket": codes[1], "comment": "b"},
+        {"queue": 2, "ticket": codes[2], "comment": "a"},
+        {"queue": 2, "ticket": codes[3], "comment": "b"},
+    ]
+    assert {name: param.definition for name, param in candidates[3].transition.parameters["body"].items()} == {
+        "queue": "list[2]/queue",
+        "ticket": "list[2]/ticket[2]",
+        "comment": "comment[2]",
+    }
+
+
+def test_link_candidates_from_a_long_list(response_factory):
+    schema = load()
+    operations = {label: schema["Tickets"][label.partition(".")[2]] for label in (OPEN, CLOSE)}
+    candidates = schema.iter_link_candidates(
+        operation=operations[OPEN],
+        case=operations[OPEN].Case(body={"subject": ""}),
+        response=response_factory.core(
+            content=returned("".join(item(FIRST, queue) for queue in range(100))), content_type="text/xml"
+        ),
+        operations_by_label=operations,
+        excluded_labels=set(),
+    )
+    assert [candidate.overrides["body"].values["queue"] for candidate in candidates] == list(range(10))
 
 
 def test_linked_values_win_over_configured_ones():

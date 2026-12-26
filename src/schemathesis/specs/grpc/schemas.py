@@ -51,7 +51,7 @@ from schemathesis.generation.body_cases import body_cases
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.jsonschema.context import Alphabet
 from schemathesis.generation.meta import TestPhase
-from schemathesis.generation.stateful.links import usable_links
+from schemathesis.generation.stateful.links import LinkedField, usable_links
 from schemathesis.grpc.checks import MalformedGrpcMessage, UndeclaredGrpcFields, UndecodableGrpcRequest
 from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, OperationDefinition, UndeclaredResponses
 from schemathesis.specs.grpc import coverage, error_feedback
@@ -626,6 +626,15 @@ class GrpcSchema(BaseSchema):
         return link_candidates(
             self._links_by_source.get(operation.label, []), case, response, operations_by_label, excluded_labels
         )
+
+    @override
+    def linked_items(self, fields: Mapping[str, str], output: StepOutput) -> list[dict[str, LinkedField]]:
+        linked = {
+            name: LinkedField(field, value)
+            for name, field in fields.items()
+            if (value := response_value(output.case.operation, output.response, field))
+        }
+        return [linked] if linked else []
 
     @override
     def resolve_link_value(self, definition: object, output: StepOutput, recorded: object) -> object:

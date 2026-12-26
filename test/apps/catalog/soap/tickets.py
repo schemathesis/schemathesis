@@ -191,6 +191,29 @@ def folders() -> SoapApp:
     return SoapApp(server=app)
 
 
+def ticket_list() -> SoapApp:
+    """Service that opens three tickets at once and fails to close the last one, which needs its own queue."""
+    app = Flask("ticket-list")
+    last: set[tuple[str | None, str | None]] = set()
+
+    @app.route("/soap", methods=["GET", "POST"])
+    def soap() -> Response:
+        if request.method == "GET":
+            return Response(tickets_wsdl(request.base_url), content_type="text/xml")
+        payload = ElementTree.fromstring(request.get_data())[-1][0]
+        operation = payload.tag.rpartition("}")[2]
+        if operation == "OpenTicket":
+            codes = [uuid.uuid4().hex[:12] for _ in range(3)]
+            opened = [(f"T-{code}", str(int(code[:6], 16))) for code in codes]
+            last.add(opened[-1])
+            items = "".join(f"<item><ticket>{ticket}</ticket><queue>{queue}</queue></item>" for ticket, queue in opened)
+            return _answer(operation, f"<total>3</total>{items}", "Client")
+        closed = (payload.findtext("{urn:tickets}ticket"), payload.findtext("{urn:tickets}queue"))
+        return _answer(operation, None, "Server" if closed in last else "Client")
+
+    return SoapApp(server=app)
+
+
 def failing_tickets() -> SoapApp:
     """Service that answers every call with the same server fault, at an address with a query string."""
     app = Flask("failing-tickets")

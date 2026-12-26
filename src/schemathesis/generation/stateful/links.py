@@ -13,7 +13,6 @@ from schemathesis.core import NOT_SET
 from schemathesis.core.errors import NoLinksFound
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.result import Ok
-from schemathesis.core.transforms import UNRESOLVABLE
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis import add_database_key
 from schemathesis.generation.meta import TestPhase
@@ -34,7 +33,7 @@ from schemathesis.generation.stateful.state_machine import (
 )
 
 if TYPE_CHECKING:
-    from schemathesis.core import Body, NotSet
+    from schemathesis.core.jsonschema.types import JsonValue
     from schemathesis.generation.case import Case
     from schemathesis.generation.feedback import FeedbackSources
     from schemathesis.generation.stateful.state_machine import StepOutput
@@ -53,51 +52,48 @@ class BodyLink:
 
 
 @dataclass(frozen=True, slots=True)
-class ProducedValues:
-    """Values a call returned for later steps, with the request that got them."""
+class LinkedField:
+    """Value a link takes from a response."""
 
-    case_id: str
-    body: Body | NotSet
-    # Source field -> value.
-    values: dict[str, object]
+    # Where the response has it, as `resolve_link_value` reads it, so replay can take it again.
+    definition: str
+    value: JsonValue
+
+
+# Links take values from this many first items of a returned list.
+MAX_LINKED_ITEMS = 10
+# The range is fixed, as a repeated scenario can return lists of other lengths.
+_ITEM_POSITIONS = st.integers(min_value=0, max_value=MAX_LINKED_ITEMS - 1)
 
 
 def link_candidate(
-    link: BodyLink, target: APIOperation, *, parent: Case, body: Any, values: Mapping[str, object]
+    link: BodyLink, target: APIOperation, *, parent: Case, body: Any, linked: Mapping[str, LinkedField]
 ) -> LinkCandidate:
-    """Request that follows `link` with `body`, where `values` come from the response to `parent`."""
+    """Request that follows `link` with `body`, which has `linked` values from the response to `parent`."""
     transition = Transition(
         id=f"{link.source} -> {link.target}",
         parent_id=parent.id,
         is_inferred=False,
-        parameters={"body": _extracted_fields(link, values)},
+        parameters={"body": _extracted_fields(linked)},
         request_body=None,
     )
     return LinkCandidate(target=target, overrides={"body": body}, transition=transition)
 
 
-def _extracted_fields(link: BodyLink, values: Mapping[str, object]) -> dict[str, ExtractedParam]:
-    """`values` with their places in the parent's response, so replay can take them again."""
+def _extracted_fields(linked: Mapping[str, LinkedField]) -> dict[str, ExtractedParam]:
     return {
-        name: ExtractedParam(definition=link.fields[name], value=Ok(value), is_required=True)
-        for name, value in values.items()
+        name: ExtractedParam(definition=field.definition, value=Ok(field.value), is_required=True)
+        for name, field in linked.items()
     }
 
 
 class LinkedBodyStateMachine(BundleStateMachine):
     """State machine whose steps follow `BodyLink`s."""
 
-    def _produce(self, output: StepOutput | None, fields: tuple[str, ...]) -> MultipleResults[ProducedValues]:
-        if output is None:
+    def _produce(self, output: StepOutput | None, fields: tuple[str, ...]) -> MultipleResults[StepOutput]:
+        if output is None or not self.schema.linked_items({field: field for field in fields}, output):
             return multiple()
-        values = {
-            field: value
-            for field in fields
-            if (value := self.schema.resolve_link_value(field, output, NOT_SET)) is not UNRESOLVABLE
-        }
-        if not values:
-            return multiple()
-        return multiple(ProducedValues(case_id=output.case.id, body=output.case.body, values=values))
+        return multiple(output)
 
 
 def usable_links(operations: Mapping[str, APIOperation], links: Sequence[BodyLink]) -> list[BodyLink]:
@@ -166,11 +162,11 @@ def _case_strategy(operation: APIOperation, feedback: FeedbackSources | None) ->
 
 def _root_rule(
     rule_name: str, operation: APIOperation, fields: tuple[str, ...], target: Bundle, feedback: FeedbackSources | None
-) -> Callable[..., MultipleResults[ProducedValues]]:
+) -> Callable[..., MultipleResults[StepOutput]]:
     label = operation.label
     strategy = _case_strategy(operation, feedback)
 
-    def body(self: LinkedBodyStateMachine, data: st.DataObject) -> MultipleResults[ProducedValues]:
+    def body(self: LinkedBodyStateMachine, data: st.DataObject) -> MultipleResults[StepOutput]:
         case = draw_step_case(data.draw, strategy, operation, self)
         output = self._run_case(case, rule_name=rule_name, parent_id=None)
         result = self._produce(output, fields)
@@ -193,38 +189,36 @@ def _link_rule(
     target: Bundle | None,
     source_fields: dict[str, tuple[str, ...]],
     feedback: FeedbackSources | None,
-) -> Callable[..., MultipleResults[ProducedValues] | None]:
+) -> Callable[..., MultipleResults[StepOutput] | None]:
     strategy = _case_strategy(operation, feedback)
     # E.g. a page token is only valid with the arguments of the request that got it.
     repeats_request = link.source == link.target
 
-    def call(self: LinkedBodyStateMachine, data: st.DataObject, parent: ProducedValues) -> StepOutput | None:
-        values = {name: parent.values[field] for name, field in link.fields.items() if field in parent.values}
-        if not values:
+    def call(self: LinkedBodyStateMachine, data: st.DataObject, parent: StepOutput) -> StepOutput | None:
+        position = data.draw(_ITEM_POSITIONS)
+        items = self.schema.linked_items(link.fields, parent)
+        if not items:
             return None
+        linked = items[position % len(items)]
         case = draw_step_case(data.draw, strategy, operation, self)
         if repeats_request:
-            case.body = parent.body
-        for name, value in values.items():
-            self.schema.write_link_value(case, ParameterLocation.BODY, name, NOT_SET, value)
-        return self._run_case(
-            case, rule_name=rule_name, parent_id=parent.case_id, linked=_extracted_fields(link, values)
-        )
+            case.body = parent.case.body
+        for name, field in linked.items():
+            self.schema.write_link_value(case, ParameterLocation.BODY, name, NOT_SET, field.value)
+        return self._run_case(case, rule_name=rule_name, parent_id=parent.case.id, linked=_extracted_fields(linked))
 
     def allowed(self: LinkedBodyStateMachine) -> bool:
         return self.control.allow_transition(link.source, link.target)
 
     if target is None:
 
-        def consume(self: LinkedBodyStateMachine, data: st.DataObject, parent: ProducedValues) -> None:
+        def consume(self: LinkedBodyStateMachine, data: st.DataObject, parent: StepOutput) -> None:
             call(self, data, parent)
 
         consume.__name__ = rule_name
         return precondition(allowed)(rule(data=st.data(), parent=source)(consume))
 
-    def forward(
-        self: LinkedBodyStateMachine, data: st.DataObject, parent: ProducedValues
-    ) -> MultipleResults[ProducedValues]:
+    def forward(self: LinkedBodyStateMachine, data: st.DataObject, parent: StepOutput) -> MultipleResults[StepOutput]:
         return self._produce(call(self, data, parent), source_fields[link.target])
 
     forward.__name__ = rule_name
