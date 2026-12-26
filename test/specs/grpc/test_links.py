@@ -16,8 +16,8 @@ from test.utils import saved_example_keys
 
 pytest.importorskip("grpc", reason="grpcio has no free-threaded build")
 
-NAME_LINK = BodyLink("library.Library/CreateBook", "library.Library/GetBook", "name", "name")
-PAGE_LINK = BodyLink("library.Library/ListBooks", "library.Library/ListBooks", "next_page_token", "pageToken")
+NAME_LINK = BodyLink("library.Library/CreateBook", "library.Library/GetBook", {"name": "name"})
+PAGE_LINK = BodyLink("library.Library/ListBooks", "library.Library/ListBooks", {"pageToken": "next_page_token"})
 CREATE_BOOK = "library.Library/CreateBook"
 GET_BOOK = "library.Library/GetBook"
 
