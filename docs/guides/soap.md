@@ -41,24 +41,11 @@ uvx --from 'schemathesis[soap]' schemathesis run 'http://localhost:8080/orders?w
     --header 'Authorization: Bearer token'
 ```
 
-If the WSDL declares a SOAP header for them, set it in a [`map_body`](extending.md) hook:
+If the WSDL declares a SOAP header for them, set it in `schemathesis.toml`:
 
-```python
-# hooks.py
-import os
-
-import schemathesis
-
-
-@schemathesis.hook
-def map_body(context, body):
-    body["$header"] = {"Session": {"token": os.environ["SESSION_TOKEN"]}}
-    return body
-```
-
-```bash
-export SCHEMATHESIS_HOOKS=hooks
-uvx --from 'schemathesis[soap]' schemathesis run 'http://localhost:8080/orders?wsdl'
+```toml
+[parameters]
+"body.$header.Session.token" = "${TOKEN}"
 ```
 
 Credentials in SOAP messages are not masked in output and reports.
@@ -88,17 +75,15 @@ checks.not_a_server_error.expected-statuses = ["2XX", "3XX", "4XX", 500]
 
 ## Changing generated messages
 
-A [`map_body`](extending.md) hook receives the message as a dictionary. Set values the service knows, such as an existing customer:
+Set values the service knows, such as an existing customer, in `schemathesis.toml`:
 
-```python
-import schemathesis
-
-
-@schemathesis.hook.apply_to(name="Orders.CreateOrder")
-def map_body(context, body):
-    body["customer"] = "C-1001"
-    return body
+```toml
+[[operations]]
+include-name = "Orders.CreateOrder"
+parameters = { "body.customer" = "C-1001", "body.item[*].@currency" = "EUR" }
 ```
+
+Keys start with `body.` and name each element on the way to the value; `[*]` stands for every item of a repeated element:
 
 | XML | Key |
 |---|---|
@@ -106,6 +91,20 @@ def map_body(context, body):
 | Attribute `currency` | `@currency` |
 | Text of an element with attributes | `$value` |
 | SOAP headers | `$header` |
+
+Use the global `[parameters]` table for a value that several operations take.
+
+For values that depend on the rest of the message, write a [`map_body`](extending.md) hook. It receives the message as a dictionary with the same keys:
+
+```python
+import schemathesis
+
+
+@schemathesis.hook.apply_to(name="Orders.CreateOrder")
+def map_body(context, body):
+    body["reference"] = f"{body['customer']}-1"
+    return body
+```
 
 `None` sends an element with `xsi:nil="true"`, and a list sends a repeated element.
 
@@ -132,7 +131,7 @@ For services in the same process, use [`from_wsgi` and `from_asgi`](../reference
 - Operations with attachments or `use="encoded"` messages are reported as errors and not tested.
 - Optional elements and attributes of unsupported types are left out of requests and reported as [`unsupported_field`](../reference/warnings.md#unsupported_field) warnings.
 - WS-Security and WS-Addressing headers are sent only if the WSDL declares them as SOAP headers. Add others with a [`requests` auth class](auth.md#third-party-authentication), which receives the whole envelope as `request.body`.
-- [Fuzz dictionaries](fuzz-dictionary.md) and `[parameters]` do not apply. Use a `map_body` hook.
+- [Fuzz dictionaries](fuzz-dictionary.md) do not apply. Set fixed values or use a `map_body` hook.
 - [`before_load_schema`](extending.md) hooks cannot change a WSDL.
 - WSDL 2.0 is not supported.
 - The GitHub Action does not include the `soap` extra. Use a Docker image, `uvx --from 'schemathesis[soap]' schemathesis ...` or `pip install 'schemathesis[soap]'`.

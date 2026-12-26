@@ -12,7 +12,7 @@ from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.stateful.links import BodyLink
 from schemathesis.generation.stateful.state_machine import StepOutput
-from schemathesis.specs.soap.stateful import infer_links
+from schemathesis.specs.soap.stateful import LinkedValues, infer_links
 from test.apps.catalog.soap import orders, tickets
 
 OPEN, CLOSE, RECEIPT = "Tickets.OpenTicket", "Tickets.CloseTicket", "Tickets.GetReceipt"
@@ -327,3 +327,12 @@ def test_link_candidates(response_factory, fuzzed, excluded, content, expected):
     for (_, body), (_, values) in zip(bodies, expected, strict=True):
         assert body.items() >= values.items()
         assert body.keys() >= {"ticket", "queue"}
+
+
+def test_linked_values_win_over_configured_ones():
+    parameters = {"body.ticket": SECOND, "body.comment": "fixed"}
+    schema = schemathesis.soap.from_file(
+        tickets.tickets_wsdl(), config=schemathesis.Config.from_dict({"parameters": parameters})
+    )
+    strategy = schema["Tickets"]["CloseTicket"].as_strategy(body=LinkedValues({"ticket": FIRST}))
+    assert {(case.body["ticket"], case.body["comment"]) for case in generate_many(strategy, 5)} == {(FIRST, "fixed")}

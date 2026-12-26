@@ -30,6 +30,25 @@ def test_api(case):
     )
 
 
+def test_soap_configured_values_are_sent(testdir, ctx):
+    server = ctx.soap.serve(tickets.tickets(session_token="S-1"))
+    testdir.makepyfile(
+        f"""
+import schemathesis
+from hypothesis import settings
+
+config = schemathesis.Config.from_dict({{"parameters": {{"body.$header.Session.token": "S-1"}}}})
+schema = schemathesis.soap.from_url("{server.wsdl_url}", config=config)
+
+@schema.include(name="Tickets.OpenTicket").parametrize()
+@settings(max_examples=5, database=None)
+def test_api(case):
+    assert case.call().status_code == 200
+"""
+    )
+    testdir.runpytest().assert_outcomes(passed=1)
+
+
 def test_soap_state_machine(testdir, ctx):
     server = ctx.soap.serve(tickets.tickets())
     testdir.makepyfile(

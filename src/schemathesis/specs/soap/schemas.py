@@ -28,11 +28,13 @@ from schemathesis.core.transport import CallOutcome, Response, expand_status_cod
 from schemathesis.filters import FilterUsage, OperationContext
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.body_cases import body_cases
+from schemathesis.generation.body_overrides import configured_body_values
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
 from schemathesis.generation.meta import TestPhase
 from schemathesis.generation.stateful.links import link_candidate, usable_links
 from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, OperationDefinition, UndeclaredResponses
+from schemathesis.specs.soap.configuration import with_fixed_values
 from schemathesis.specs.soap.converter import RequestSchema, request_schema
 from schemathesis.specs.soap.envelope import InvalidValue, add_headers, write_envelope
 from schemathesis.specs.soap.faults import Fault, FaultKind
@@ -384,7 +386,7 @@ class SoapSchema(BaseSchema):
         generation = self.config.generation_for(operation=operation, phase=phase.value)
         bodies: SearchStrategy[Body]
         if isinstance(body, (NotSet, LinkedValues)):
-            schema = self._supported_schema(operation.label)
+            schema = with_fixed_values(self._supported_schema(operation.label), configured_body_values(operation))
             if schema.schema is None:
                 # An empty value makes the transport send the envelope.
                 bodies = st.just({})

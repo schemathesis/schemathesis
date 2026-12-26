@@ -79,8 +79,26 @@ def tickets_wsdl(
 </wsdl:definitions>"""
 
 
-def tickets() -> SoapApp:
-    """Service that fails to find the receipt of a closed ticket; closing one takes both values that opening returns."""
+def tickets_wsdl_with_session(address: str) -> str:
+    """WSDL of the service with an optional SOAP header in every request."""
+    document = tickets_wsdl(
+        address,
+        types=f"""{TYPES}<xs:element name="Session"><xs:complexType><xs:sequence>
+    <xs:element name="token" type="xs:string"/><xs:element name="retries" type="xs:int"/>
+  </xs:sequence></xs:complexType></xs:element>""",
+    )
+    message = '<wsdl:message name="Session"><wsdl:part name="session" element="tns:Session"/></wsdl:message>'
+    header = '<soap:header message="tns:Session" part="session" use="literal"/>'
+    return document.replace("<wsdl:portType", f"{message}<wsdl:portType").replace(
+        "<wsdl:input><soap:body", f"<wsdl:input>{header}<soap:body"
+    )
+
+
+def tickets(session_token: str | None = None) -> SoapApp:
+    """Service that fails to find the receipt of a closed ticket; closing one takes both values that opening returns.
+
+    With a session token, it refuses requests without a SOAP header that has it.
+    """
     app = Flask("tickets")
     opened: dict[str, str] = {}
     receipts: set[str] = set()
@@ -91,13 +109,19 @@ def tickets() -> SoapApp:
     @app.route("/soap", methods=["GET", "POST"])
     def soap() -> Response:
         if request.method == "GET":
-            return Response(tickets_wsdl(request.base_url), content_type="text/xml")
-        payload = ElementTree.fromstring(request.get_data())[0][0]
+            wsdl = tickets_wsdl if session_token is None else tickets_wsdl_with_session
+            return Response(wsdl(request.base_url), content_type="text/xml")
+        envelope = ElementTree.fromstring(request.get_data())
+        payload = envelope[-1][0]
         operation = payload.tag.rpartition("}")[2]
         code = uuid.uuid4().hex[:12]
         content = None
         fault = "Client"
-        if operation == "OpenTicket":
+        # A header is valid only with all of its elements.
+        session = [element.text for element in envelope.findall(".//{urn:tickets}Session/*")]
+        if session_token is not None and (len(session) != 2 or session[0] != session_token):
+            operation = "session"
+        elif operation == "OpenTicket":
             ticket, queue = f"T-{code}", str(int(code[:6], 16))
             opened[ticket] = queue
             content = f"<total>1</total><item><ticket>{ticket}</ticket><queue>{queue}</queue></item>"

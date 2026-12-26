@@ -1107,6 +1107,224 @@ def test_unsupported_headers_are_left_out_and_reported(part, header, name, reaso
     assert {tuple(case.body) for case in generate_many(operation.as_strategy(), 10)} == {("x",)}
 
 
+CONFIGURED_TYPES = request_with(
+    sequence(
+        '<xs:element name="customer" type="xs:string"/>',
+        '<xs:element name="note" type="xs:string" minOccurs="0"/>',
+        '<xs:element name="amount" type="tns:Amount"/>',
+        '<xs:element name="item" type="tns:Item" maxOccurs="3"/>',
+        '<xs:element name="extra" type="tns:Item" minOccurs="0" maxOccurs="3"/>',
+        '<xs:element name="address" type="tns:Address\u8ba1" minOccurs="0" nillable="true"/>',
+        '<xs:element name="unit" type="tns:Unit" fixed="kg"/>',
+        f'<xs:sequence minOccurs="0">{numbers("low", "high")}</xs:sequence>',
+        choice(
+            '<xs:element name="card" type="xs:string"/>',
+            f"<xs:sequence>{numbers('bank', 'account')}</xs:sequence>",
+            f'<xs:sequence>{numbers("voucher")}<xs:element name="code" type="xs:int" maxOccurs="2"/></xs:sequence>',
+        ),
+    ),
+    complex_type(
+        "Item", '<xs:element name="sku" type="xs:string"/>', '<xs:element name="parent" type="tns:Item" minOccurs="0"/>'
+    )
+    + complex_type("Address\u8ba1", numbers("house"), '<xs:element name="city" type="xs:string"/>')
+    + simple_content("Amount", "extension", "xs:int", '<xs:attribute name="currency" type="xs:string"/>')
+    + simple_content("Unit", "extension", "xs:string", '<xs:attribute name="system" type="xs:string"/>'),
+)
+
+
+def load_with_parameters(document, parameters, **config):
+    return schemathesis.soap.from_file(
+        document, config=schemathesis.Config.from_dict({"parameters": parameters, **config})
+    )["Probe"]["Call"]
+
+
+def sent_bodies(operation):
+    bodies = []
+    for case in generate_many(operation.as_strategy(), 5):
+        if case.body not in bodies:
+            bodies.append(case.body)
+    return bodies
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "read"),
+    [
+        ("customer", "C-1001", lambda body: [body["customer"]]),
+        ("note", "fixed", lambda body: [body["note"]]),
+        ("amount.$value", 7, lambda body: [body["amount"]["$value"]]),
+        ("amount.@currency", "EUR", lambda body: [body["amount"]["@currency"]]),
+        ("item[*].sku", "S-1", lambda body: [item["sku"] for item in body["item"]]),
+        ("item[*].parent.sku", "S-1", lambda body: [item["parent"]["sku"] for item in body["item"]]),
+        ("item", [{"sku": "S-1"}, {"sku": "S-2"}], lambda body: [body["item"]]),
+        ("address.city", "Brno", lambda body: [body["address"]["city"]]),
+        ("unit.@system", "SI", lambda body: [body["unit"]["@system"]]),
+        ("low", 3, lambda body: [body["low"]]),
+        ("card", "4111", lambda body: [body["card"]]),
+        ("account", 5, lambda body: [body["account"]]),
+        ("voucher", 5, lambda body: [body["voucher"]]),
+    ],
+)
+def test_configured_values_are_sent_in_valid_messages(key, value, read):
+    operation = load_with_parameters(wsdl_with(CONFIGURED_TYPES), {f"body.{key}": value})
+    for case in generate_many(operation.as_strategy(), 10):
+        values = read(case.body)
+        assert values == [value] * len(values)
+    valid_payloads(operation)
+
+
+@pytest.mark.parametrize("name", ["extra[*].sku", "code[*]"], ids=["optional-list", "list-in-a-choice"])
+def test_configured_list_items_do_not_add_the_list(name):
+    key = name.partition("[")[0]
+    operation = load_with_parameters(wsdl_with(CONFIGURED_TYPES), {f"body.{name}": 5})
+    bodies = [case.body for case in generate_many(operation.as_strategy(), 40)]
+    assert {key in body for body in bodies} == {True, False}
+    items = [item for body in bodies for item in body.get(key, [])]
+    assert items == [5 if key == "code" else {**item, "sku": 5} for item in items]
+
+
+@pytest.mark.parametrize(
+    "key", ["absent", "customer.name", "customer[*]", "amount.absent", "item.sku", "$group7", "$header.Session.x"]
+)
+def test_configured_value_without_a_place_in_the_message_is_not_sent(key):
+    operation = load_with_parameters(wsdl_with(CONFIGURED_TYPES), {f"body.{key}": "fixed"})
+    valid_payloads(operation)
+    assert not any(b"fixed" in case.as_transport_kwargs()["data"] for case in generate_many(operation.as_strategy(), 5))
+
+
+def test_configured_value_is_sent_even_if_its_type_does_not_allow_it():
+    operation = load_with_parameters(wsdl_with(request_with(sequence(NUMBER))), {"body.x": "many"})
+    assert {sent_payload(case)[0].text for case in generate_many(operation.as_strategy(), 3)} == {"many"}
+
+
+def test_configured_value_of_an_operation_wins_over_the_global_one():
+    operation = load_with_parameters(
+        wsdl_with(request_with(sequence(NUMBER, OPTIONAL_NUMBER.replace('"x"', '"z"')))),
+        {"body.x": 1, "body.z": 2},
+        operations=[{"include-name": "Probe.Call", "parameters": {"body.x": 3}}],
+    )
+    assert sent_bodies(operation) == [{"x": 3, "z": 2}]
+
+
+def test_hooks_receive_configured_values():
+    operation = load_with_parameters(wsdl_with(request_with(sequence(NUMBER))), {"body.x": 1})
+
+    @operation.schema.hook
+    def map_body(context, body):
+        return {"x": body["x"] + 1}
+
+    assert sent_bodies(operation) == [{"x": 2}]
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        request_with(sequence(NUMBER)),
+        '<xs:element name="Request" type="xs:int"/>',
+        '<xs:element name="Request" nillable="true"><xs:complexType/></xs:element>',
+        simple_content("Amount", "extension", "xs:int") + '<xs:element name="Request" type="tns:Amount"/>',
+    ],
+    ids=["object", "simple-type", "nil", "simple-content"],
+)
+def test_configured_header_is_sent_with_any_kind_of_body(request_type):
+    session = f'<xs:element name="Session"><xs:complexType>{sequence(NUMBER, DATE)}</xs:complexType></xs:element>'
+    document = wsdl_with_headers(request_type + session + LIMIT, 'element="tns:Session"', 'element="tns:Limit"')
+    operation = load_with_parameters(document, {"body.$header.Session.x": 7})
+    declarations = operation.definition.raw.input.parts[0].element.maps.elements
+    for case in generate_many(operation.as_strategy(), 10):
+        session, *_ = sent_headers(case)
+        assert session[0].text == "7"
+        payload = ElementTree.fromstring(case.as_transport_kwargs()["data"])[1][0]
+        for element in (session, payload):
+            assert [str(error.reason) for error in declarations[element.tag].iter_errors(element)] == []
+
+
+def test_configured_header_of_an_operation_with_an_empty_body():
+    document = wsdl_with_headers(SESSION, 'element="tns:Session"')
+    document = document.replace('<wsdl:part name="parameters" element="tns:Request"/>', "")
+    operation = load_with_parameters(document, {"body.$header.Session": {"x": 7}})
+    assert sent_bodies(operation) == [{"$header": {"Session": {"x": 7}}}]
+
+
+HEADERS_HINT = "Set message values with `body.<path>` keys and HTTP headers with `headers`"
+TYPE_DICTIONARY = {"generation": {"dictionaries": {"string": {"dictionary": "names", "probability": 0.5}}}}
+
+
+@pytest.mark.parametrize("is_operation", [False, True], ids=["project", "operation"])
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        *(
+            ({"parameters": {key: 1}}, f"`{key}` in `[parameters]` has no effect on SOAP operations. {HEADERS_HINT}")
+            for key in ("path.id", "query.limit", "cookie.sid", "header.X-Tenant", "customer")
+        ),
+        (
+            {"parameters": {"body.x": {"dictionary": "names"}}},
+            "Dictionaries have no effect on SOAP operations. Set `body.x` to a fixed value",
+        ),
+        *(
+            (settings, "Dictionaries have no effect on SOAP operations. Remove `generation.dictionaries`")
+            for settings in (
+                TYPE_DICTIONARY,
+                {"phases": {"fuzzing": TYPE_DICTIONARY}},
+                {"phases": {"stateful": TYPE_DICTIONARY}},
+            )
+        ),
+    ],
+    ids=[
+        "path",
+        "query",
+        "cookie",
+        "header",
+        "bare",
+        "dictionary",
+        "type-wide",
+        "type-wide-fuzzing",
+        "type-wide-stateful",
+    ],
+)
+def test_settings_without_effect_are_an_error(settings, message, is_operation):
+    if is_operation:
+        settings = {"operations": [{"include-name": "Probe.Call", **settings}]}
+    config = schemathesis.Config.from_dict({"dictionaries": {"names": {"values": ["a"]}}, **settings})
+    with pytest.raises(IncorrectUsage) as exc:
+        schemathesis.soap.from_file(wsdl_with(request_with(sequence(NUMBER))), config=config)
+    assert str(exc.value) == message
+
+
+OPENAPI_AUTH = {"openapi": {"Token": {"bearer": "secret"}}}
+DYNAMIC_AUTH = {"dynamic": {"openapi": {"Token": {"path": "/login", "extract_selector": "/token"}}}}
+
+
+@pytest.mark.parametrize("auth", [OPENAPI_AUTH, DYNAMIC_AUTH], ids=["static", "dynamic"])
+def test_open_api_credentials_are_an_error(auth):
+    with pytest.raises(IncorrectUsage) as exc:
+        schemathesis.soap.from_file(
+            wsdl_with(request_with(sequence(NUMBER))), config=schemathesis.Config.from_dict({"auth": auth})
+        )
+    assert str(exc.value) == (
+        "`[auth.openapi]` and `[auth.dynamic.openapi]` have no effect on SOAP operations. "
+        "Set credentials with `headers`, `[auth.basic]` or a `body.$header.<path>` key in `[parameters]`"
+    )
+
+
+def test_config_shared_with_other_projects():
+    shared = {
+        "auth": OPENAPI_AUTH,
+        "parameters": {"query.limit": 1},
+        "operations": [{"include-path": "/users", "parameters": {"path.id": 1}}],
+    }
+    document = wsdl_with(request_with(sequence(NUMBER)))
+
+    def load(title, parameters):
+        config = {**shared, "project": [{"title": title, "parameters": parameters}]}
+        return schemathesis.soap.from_file(document, config=schemathesis.Config.from_dict(config))["Probe"]["Call"]
+
+    assert sent_bodies(load("Probe", {"body.x": 7})) == [{"x": 7}]
+    assert sent_bodies(load("Users API", {"path.id": 7}))
+    with pytest.raises(IncorrectUsage, match="`path.id` in `\\[parameters\\]` has no effect on SOAP operations"):
+        load("Probe", {"path.id": 7})
+
+
 def test_shrinks_to_minimal_request():
     operation = load_operation(request_with(sequence('<xs:element name="tag" type="xs:int" maxOccurs="9"/>', DATE)))
     found = []

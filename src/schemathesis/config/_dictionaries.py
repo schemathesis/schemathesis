@@ -91,7 +91,8 @@ def _parse_path_segments(parts: list[str], expr: str, is_valid: Callable[[str], 
 def _is_valid_body_segment(name: str) -> bool:
     if not name:
         return False
-    return all(c.isalnum() or c in "_-" for c in name)
+    # SOAP messages have `$header`, `@attribute` and `name#2` keys.
+    return all(c.isalnum() or c in "_-$@#" for c in name)
 
 
 def _is_valid_graphql_name(name: str) -> bool:
