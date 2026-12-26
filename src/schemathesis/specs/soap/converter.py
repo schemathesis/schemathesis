@@ -17,11 +17,12 @@ from xmlschema.validators import (
 )
 
 from schemathesis.specs.soap.content import GROUP_KEY, Group, Member, members_of, read_content, read_headers
+from schemathesis.specs.soap.derived_types import TYPE_KEY, concrete_types
 from schemathesis.specs.soap.simple_types import simple_type
 from schemathesis.specs.soap.wsdl import XSD, UnsupportedMessage, request_message
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Set
 
     from xmlschema.validators import XsdType
 
@@ -37,6 +38,8 @@ ATTRIBUTE_PREFIX = "@"
 TEXT_KEY = "$value"
 # Property of a request body with the SOAP headers. Bodies that are not objects go next to it as the text content.
 HEADERS_KEY = "$header"
+# Kinds of derivation that a declaration can block.
+DERIVATIONS = frozenset({"extension", "restriction"})
 
 
 @dataclass(slots=True)
@@ -70,7 +73,8 @@ def request_schema(operation: Operation) -> RequestSchema:
         elif message.parts[0].element is None:
             raise UnsupportedMessage("document-style message part declared with `type`")
         else:
-            schema = converter.convert(partial(converter.element, message.parts[0].element))
+            # Linked values and hooks set elements of the declared type, which a restricted one may not have.
+            schema = converter.convert(partial(converter.element, message.parts[0].element, blocked={"restriction"}))
     return RequestSchema(
         schema=_with_definitions(schema, converter, omitted) if schema is not None else None,
         headers=_with_definitions(headers, converter, omitted) if headers["properties"] else None,
@@ -90,7 +94,7 @@ def _with_definitions(schema: JsonSchemaObject, converter: Converter, omitted: d
     # Types that only unsupported parts of the message refer to are not needed.
     referenced = sorted(_referenced_names(schema, converter.definitions))
     for name in referenced:
-        omitted.update({f"{name}.{member}": reason for member, reason in converter.omitted[name].items()})
+        omitted.update(converter.omitted[name])
     return {**schema, "$defs": {name: converter.definitions[name] for name in referenced}} if referenced else schema
 
 
@@ -117,21 +121,30 @@ def _referenced_names(schema: JsonSchemaObject, definitions: dict[str, JsonSchem
     return names
 
 
+@dataclass(slots=True, frozen=True)
+class _Source:
+    """What a definition describes: a type, or the choice between it and the types derived from it."""
+
+    type: XsdComplexType
+    # Kinds of derivation that the choice leaves out; `None` for the type alone.
+    blocked: Set[str] | None = None
+
+
 class Converter:
     """Converts the components of one message, keeping its complex types as shared definitions."""
 
     def __init__(self) -> None:
         self.definitions: dict[str, JsonSchemaObject] = {}
-        self._names: dict[int, str] = {}
-        # Why optional members of each definition are never generated.
+        self._names: dict[_Source, str] = {}
+        # Why optional parts of each definition are never generated.
         self.omitted: dict[str, dict[str, str]] = {}
-        # Why a type cannot be generated, by its identity.
-        self._failed: dict[int, UnsupportedMessage] = {}
-        # Types to convert. Nested calls would exceed the recursion limit on long chains of types.
-        self._pending: list[XsdComplexType] = []
-        self._current: XsdComplexType | None = None
-        # Types that refer to a type, by its identity.
-        self._dependents: dict[int, dict[int, XsdComplexType]] = {}
+        # Why a type cannot be generated.
+        self._failed: dict[_Source, UnsupportedMessage] = {}
+        # Definitions to write. Nested calls would exceed the recursion limit on long chains of types.
+        self._pending: list[_Source] = []
+        self._current: _Source | None = None
+        # Definitions that refer to a definition.
+        self._dependents: dict[_Source, dict[_Source, None]] = {}
 
     def convert(self, build: Callable[[], JsonSchemaObject]) -> JsonSchemaObject:
         """Result of `build` with every type it refers to converted."""
@@ -141,22 +154,27 @@ class Converter:
         # Some of the types may have turned out to be unsupported.
         return build()
 
-    def _define(self, type_: XsdComplexType) -> None:
-        if id(type_) in self._failed:
+    def _define(self, source: _Source) -> None:
+        if source in self._failed:
             return
-        name = self._names[id(type_)]
-        self._current = type_
-        self.omitted[name] = {}
+        name = self._names[source]
+        self._current = source
         try:
-            self.definitions[name] = self._complex(type_, self.omitted[name])
+            if source.blocked is None:
+                members: dict[str, str] = {}
+                self.definitions[name] = self._complex(source.type, members)
+                self.omitted[name] = {f"{name}.{member}": reason for member, reason in members.items()}
+            else:
+                self.definitions[name], reason = self._choice_of_types(source.type, source.blocked)
+                self.omitted[name] = {name: reason} if reason is not None else {}
         except UnsupportedMessage as exc:
-            self._failed[id(type_)] = exc
-            # Types that refer to this one need another form.
-            self._pending.extend(self._dependents.get(id(type_), {}).values())
+            self._failed[source] = exc
+            # Definitions that refer to this one need another form.
+            self._pending.extend(self._dependents.get(source, ()))
         finally:
             self._current = None
 
-    def element(self, element: XsdElement) -> JsonSchemaObject:
+    def element(self, element: XsdElement, blocked: Set[str] = frozenset()) -> JsonSchemaObject:
         if element.abstract:
             raise UnsupportedMessage("abstract element")
         if element.identities:
@@ -171,40 +189,80 @@ class Converter:
             # An empty element, which is how `xs:anyType` is sent, takes the fixed value.
             if isinstance(type_, XsdComplexType) and type_.name != ANY_TYPE and isinstance(type_.content, XsdGroup):
                 raise UnsupportedMessage("fixed value of mixed content")
-            return {"allOf": [self.of_type(type_), {"properties": {TEXT_KEY: fixed}}]}
-        schema = self.of_type(element.type)
-        # An element without content still needs its required attributes, which `null` has no place for.
-        if element.nillable and not any(attribute.use == "required" for attribute in element.attributes.values()):
+            # The fixed value may not be valid for a derived type.
+            return {"allOf": [self.of_type(type_, DERIVATIONS), {"properties": {TEXT_KEY: fixed}}]}
+        schema = self.of_type(element.type, blocked | set(element.block.split()))
+        # An element without content still needs its required attributes and the name of a type if the declared one is
+        # abstract, which `null` has no place for.
+        if (
+            element.nillable
+            and not element.type.abstract
+            and not any(attribute.use == "required" for attribute in element.attributes.values())
+        ):
             return {"anyOf": [schema, {"type": "null"}]}
         return schema
 
-    def of_type(self, type_: XsdType) -> JsonSchemaObject:
+    def of_type(self, type_: XsdType, blocked: Set[str] = frozenset()) -> JsonSchemaObject:
+        """Schema of the values of a type and the types derived from it, without the `blocked` kinds of derivation."""
         if isinstance(type_, XsdSimpleType):
             return simple_type(type_)
         assert isinstance(type_, XsdComplexType)
         if type_.name == ANY_TYPE:
             # Sent as an empty element.
             return _object({}, [])
-        return self._reference(type_)
+        blocked = DERIVATIONS & {*blocked, *type_.block.split()}
+        has_derived = any(allowed is not type_ for allowed in _allowed_types(type_, blocked).values())
+        return self._reference(_Source(type_, blocked if has_derived else None))
 
-    def _reference(self, type_: XsdComplexType) -> JsonSchemaObject:
+    def _reference(self, source: _Source) -> JsonSchemaObject:
         if self._current is not None:
-            self._dependents.setdefault(id(type_), {})[id(self._current)] = self._current
-        if id(type_) in self._failed:
-            raise self._failed[id(type_)]
-        name = self._names.get(id(type_))
+            self._dependents.setdefault(source, {})[self._current] = None
+        if source in self._failed:
+            raise self._failed[source]
+        name = self._names.get(source)
         if name is None:
+            type_ = source.type
             # An anonymous type goes by the element that declares it.
             named = type_ if type_.local_name or type_.parent is None else type_.parent
-            base = name = named.local_name or "Anonymous"
+            base = named.local_name or "Anonymous"
+            if source.blocked is not None:
+                base = f"{base}.{TYPE_KEY}"
+            name = base
             suffix = 1
             while name in self.definitions:
                 suffix += 1
                 name = f"{base}{suffix}"
-            self._names[id(type_)] = name
+            self._names[source] = name
             self.definitions[name] = {}
-            self._pending.append(type_)
+            self._pending.append(source)
         return {"$ref": f"{DEFINITIONS}{quote(name)}"}
+
+    def _choice_of_types(self, declared: XsdComplexType, blocked: Set[str]) -> tuple[JsonSchemaObject, str | None]:
+        """Schema of the values of the declared type and the types derived from it, and why some are never generated."""
+        own: JsonSchemaObject | None = None
+        derived: list[JsonSchemaObject] = []
+        failures: list[str] = []
+        for name, type_ in _allowed_types(declared, blocked).items():
+            try:
+                members = self._reference(_Source(type_))
+            except UnsupportedMessage as exc:
+                failures.append(f"{exc.reason} in type `{name}`")
+                continue
+            if type_ is declared:
+                own = members
+            else:
+                derived.append(_object({TYPE_KEY: {"const": name}, GROUP_KEY: members}, [TYPE_KEY, GROUP_KEY]))
+        if own is None and not derived:
+            # The error for the declared type, which this raises now or after converting it, is the one to report.
+            own = self._reference(_Source(declared))
+        # One reason stands for all of them, as hundreds of types can have the same problem.
+        others = f" (and {len(failures) - 1} more)" if len(failures) > 1 else ""
+        reason = f"{failures[0]}{others}" if failures else None
+        branches = derived
+        if own is not None:
+            # A group with all derived types keeps the declared one as frequent as all of them together.
+            branches = [own, *([_object({GROUP_KEY: {"anyOf": derived}}, [GROUP_KEY])] if derived else [])]
+        return {"anyOf": branches}, reason
 
     def _complex(self, type_: XsdComplexType, omitted: dict[str, str]) -> JsonSchemaObject:
         if type_.abstract:
@@ -285,6 +343,15 @@ class Converter:
         if member.max_occurs is not None:
             array["maxItems"] = member.max_occurs
         return array
+
+
+def _allowed_types(declared: XsdComplexType, blocked: Set[str]) -> dict[str, XsdComplexType]:
+    """Types that an element can have, by the name in generated values."""
+    return {
+        name: type_
+        for name, type_ in concrete_types(declared).items()
+        if type_ is declared or not any(type_.is_derived(declared, kind) for kind in blocked)
+    }
 
 
 def _omit(particle: Particle, exc: UnsupportedMessage, omitted: dict[str, str]) -> None:

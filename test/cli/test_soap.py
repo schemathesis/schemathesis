@@ -2,6 +2,7 @@ import itertools
 import json
 import subprocess
 import sys
+from xml.etree import ElementTree
 
 import pytest
 from flask import Flask, Response, request
@@ -154,6 +155,39 @@ app = orders.calculator().server
     path = tmp_path / "calculator.wsdl"
     path.write_text(orders.calculator_wsdl("http://localhost/soap"))
     assert cli.run("/soap?wsdl" if location == "url" else str(path), f"--app={module}:app", *RUN) == snapshot_cli
+
+
+def test_soap_run_finds_failure_in_a_derived_type(ctx, cli, snapshot_cli):
+    types = """<xs:complexType name="Contact" abstract="true"><xs:sequence>
+        <xs:element name="name" type="xs:string"/></xs:sequence></xs:complexType>
+      <xs:complexType name="Email"><xs:complexContent><xs:extension base="tns:Contact"/></xs:complexContent>
+      </xs:complexType>
+      <xs:complexType name="Phone"><xs:complexContent><xs:extension base="tns:Contact"><xs:sequence>
+        <xs:element name="number" type="xs:int"/></xs:sequence></xs:extension></xs:complexContent></xs:complexType>"""
+    operations = {"OpenTicket": ('<xs:element name="contact" type="tns:Contact"/>', "")}
+    app = Flask("tickets")
+
+    @app.route("/soap", methods=["GET", "POST"])
+    def soap():
+        if request.method == "GET":
+            document = tickets.tickets_wsdl(request.base_url, operations, types)
+            return Response(document, content_type="text/xml")
+        contact = ElementTree.fromstring(request.get_data()).find(".//{urn:tickets}contact")
+        type_name = contact.get("{http://www.w3.org/2001/XMLSchema-instance}type", "").rpartition(":")[2]
+        fault = "<soap:Fault><faultcode>soap:{}</faultcode><faultstring>{}</faultstring></soap:Fault>"
+        if type_name not in ("Email", "Phone"):
+            body = fault.format("Client", "Contact is abstract")
+        elif contact.find("{urn:tickets}number") is not None:
+            body = fault.format("Server", "Out of memory")
+        else:
+            body = '<OpenTicketResponse xmlns="urn:tickets"/>'
+        envelope = (
+            f'<soap:Envelope xmlns:soap="{orders.ENVELOPES["1.1"]}"><soap:Body>{body}</soap:Body></soap:Envelope>'
+        )
+        return Response(envelope, status=500 if "Fault" in body else 200, content_type="text/xml")
+
+    server = ctx.soap.serve(SoapApp(server=app))
+    assert cli.run(server.wsdl_url, *RUN) == snapshot_cli
 
 
 def test_soap_invalid_wsdl(cli, snapshot_cli, tmp_path):

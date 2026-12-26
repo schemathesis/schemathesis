@@ -102,6 +102,7 @@ Keys start with `body.` and name each element on the way to the value; `[*]` sta
 | Attribute `currency` | `@currency` |
 | Text of an element with attributes | `$value` |
 | SOAP headers | `$header` |
+| Name of the type (`xsi:type`), if it is not the declared one | `@xsi:type` |
 
 Use the global `[parameters]` table for a value that several operations take.
 

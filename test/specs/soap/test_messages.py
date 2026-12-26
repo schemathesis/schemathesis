@@ -6,6 +6,7 @@ from decimal import Decimal
 from xml.etree import ElementTree
 
 import pytest
+import xmlschema
 from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse
 from flask import Flask, Response, request
@@ -36,6 +37,7 @@ from test.utils import run_given
 
 ADDRESS = "http://127.0.0.1:1/soap"
 XSI_NIL = "{http://www.w3.org/2001/XMLSchema-instance}nil"
+XSI_TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type"
 
 
 def wsdl_with(types, version="1.1"):
@@ -99,11 +101,15 @@ def sent_payload(case, version="1.1"):
 
 def valid_payloads(operation, count=10):
     declaration = operation.definition.raw.input.parts[0].element
-    payloads = [sent_payload(case) for case in generate_many(operation.as_strategy(), count)]
+    payloads = []
+    for case in generate_many(operation.as_strategy(), count):
+        payload = sent_payload(case)
+        # The parsed payload does not keep the prefixes that names of types use.
+        document = xmlschema.XMLResource(case.as_transport_kwargs()["data"].decode())
+        errors = declaration.iter_errors(payload, namespaces=document.get_namespaces(root_only=False))
+        assert [str(error.reason) for error in errors] == [], ElementTree.tostring(payload)
+        payloads.append(payload)
     assert payloads
-    for payload in payloads:
-        errors = [str(error.reason) for error in declaration.iter_errors(payload)]
-        assert errors == [], ElementTree.tostring(payload)
     return payloads
 
 
@@ -177,11 +183,14 @@ BUILTIN_TYPES = [
 
 
 def test_schema_without_a_namespace():
-    document = wsdl_with(request_with(sequence(NUMBER)))
+    document = wsdl_with(request_with(SHAPE, POINT + CIRCLE))
     document = document.replace('<xs:schema targetNamespace="urn:probe"', "<xs:schema")
-    document = document.replace('element="tns:Request"', 'element="Request"')
-    payloads = valid_payloads(schemathesis.soap.from_file(document)["Probe"]["Call"])
-    assert {payload.tag for payload in payloads} == {"Request"}
+    document = document.replace('"tns:Request"', '"Request"').replace('"tns:Shape"', '"Shape"')
+    payloads = valid_payloads(schemathesis.soap.from_file(document)["Probe"]["Call"], 30)
+    assert {(payload.tag, payload[0].get(XSI_TYPE)) for payload in payloads} == {
+        ("Request", None),
+        ("Request", "Circle"),
+    }
 
 
 @pytest.mark.parametrize("name", BUILTIN_TYPES)
@@ -578,6 +587,210 @@ def test_unbounded_element_is_repeated():
     assert max(lengths) > 2
 
 
+def derived_type(name, base, content="", derivation="extension", **attributes):
+    extra = "".join(f' {key}="{value}"' for key, value in attributes.items())
+    return (
+        f'<xs:complexType name="{name}"{extra}><xs:complexContent><xs:{derivation} base="{base}">{content}'
+        f"</xs:{derivation}></xs:complexContent></xs:complexType>"
+    )
+
+
+def types_of(cases, key="shape"):
+    return {case.body[key].get("@xsi:type") for case in cases if case.body.get(key) is not None}
+
+
+POINT = complex_type("Shape", NUMBER)
+REFERENCE = '<xs:attribute name="target" type="xs:IDREF" use="required"/>'
+CIRCLE = derived_type("Circle", "tns:Shape", sequence(DATE))
+# Concrete types derived from an abstract one, which is derived itself.
+ROUND = derived_type("Round", "tns:Shape", abstract="true") + derived_type("Dot", "tns:Round", sequence(DATE))
+WITHOUT_X = derived_type("Empty", "tns:Shape", "<xs:sequence/>", "restriction")
+OPTIONAL_POINT = complex_type("Shape", OPTIONAL_NUMBER)
+SHAPE = sequence(ELEMENT_OF_AN_ABSTRACT_TYPE)
+
+
+@pytest.mark.parametrize(
+    ("content", "types", "expected"),
+    [
+        (SHAPE, POINT + CIRCLE + ROUND, {None, "Circle", "Dot"}),
+        (SHAPE, ABSTRACT + CIRCLE + ROUND, {"Circle", "Dot"}),
+        (SHAPE, ABSTRACT + CIRCLE, {"Circle"}),
+        (SHAPE, OPTIONAL_POINT + CIRCLE + WITHOUT_X, {None, "Circle", "Empty"}),
+        (
+            sequence('<xs:element name="shape" type="tns:Shape" block="extension"/>'),
+            OPTIONAL_POINT + CIRCLE + WITHOUT_X + derived_type("Late", "tns:Empty", sequence(DATE)),
+            {None, "Empty"},
+        ),
+        (
+            sequence('<xs:element name="shape" type="tns:Shape" block="extension"/>'),
+            OPTIONAL_POINT.replace("<xs:complexType", '<xs:complexType block="restriction"') + CIRCLE + WITHOUT_X,
+            {None},
+        ),
+        (sequence('<xs:element name="shape" type="tns:Shape" block="#all"/>'), POINT + CIRCLE, {None}),
+        (SHAPE, POINT + CIRCLE + derived_type("Link", "tns:Shape", REFERENCE), {None, "Circle"}),
+        (SHAPE, POINT + derived_type("Link", "tns:Shape", REFERENCE), {None}),
+        # `Outer` needs `Inner`, which refers back to it and needs a type that cannot be generated.
+        (
+            SHAPE,
+            POINT
+            + CIRCLE
+            + derived_type("Outer", "tns:Shape", sequence('<xs:element name="inner" type="tns:Inner"/>'))
+            + derived_type(
+                "Inner",
+                "tns:Shape",
+                sequence(
+                    '<xs:element name="outer" type="tns:Outer" minOccurs="0"/>'
+                    '<xs:element name="reference" type="xs:IDREF"/>'
+                ),
+            ),
+            {None, "Circle"},
+        ),
+        # The declared type cannot be generated, a type that restricts it can.
+        (
+            SHAPE,
+            complex_type("Shape", '<xs:element name="x" type="tns:Late"/>')
+            + simple_type("Late", restriction("xs:date", ("minInclusive", "2020-01-01")))
+            + simple_type("Listed", restriction("tns:Late", ("enumeration", "2020-01-02")))
+            + derived_type("Circle", "tns:Shape", sequence('<xs:element name="x" type="tns:Listed"/>'), "restriction"),
+            {"Circle"},
+        ),
+        # A value of the abstract type needs another one inside, so only one of the types ends.
+        (
+            SHAPE,
+            ABSTRACT + CIRCLE + derived_type("Frame", "tns:Shape", sequence(ELEMENT_OF_AN_ABSTRACT_TYPE)),
+            {"Circle", "Frame"},
+        ),
+        (
+            SHAPE,
+            simple_content("Shape", "extension", "xs:int")
+            + simple_content("Circle", "extension", "tns:Shape", '<xs:attribute name="unit" use="required"/>'),
+            {None, "Circle"},
+        ),
+        # An element is nil as the type it declares, which an abstract one does not allow.
+        (sequence('<xs:element name="shape" type="tns:Shape" nillable="true"/>'), ABSTRACT + CIRCLE, {"Circle"}),
+        (sequence('<xs:element name="shape" type="tns:Shape" nillable="true"/>'), POINT + CIRCLE, {None, "Circle"}),
+        (
+            sequence('<xs:element name="shape" type="tns:Shape" fixed="a"/>'),
+            simple_content("Shape", "extension", "xs:string")
+            + simple_content("Circle", "extension", "tns:Shape", '<xs:attribute name="unit" use="required"/>'),
+            {None},
+        ),
+    ],
+    ids=[
+        "concrete",
+        "abstract",
+        "single",
+        "restriction",
+        "blocked-extension",
+        "blocked-by-element-and-type",
+        "blocked",
+        "unsupported",
+        "only-unsupported",
+        "unsupported-behind-linked-types",
+        "unsupported-declared-type",
+        "recursive",
+        "simple-content",
+        "nillable-abstract",
+        "nillable",
+        "fixed",
+    ],
+)
+def test_elements_are_sent_with_derived_types(content, types, expected):
+    operation = load_operation(request_with(content, types))
+    # Every type is expected.
+    assert types_of(generate_many(operation.as_strategy(), 50)) == expected
+    payloads = valid_payloads(operation, 30)
+    assert any(payload[0].get(XSI_TYPE) for payload in payloads) is (expected != {None})
+
+
+def test_declared_type_is_as_frequent_as_all_types_derived_from_it():
+    types = "".join(derived_type(f"Type{index}", "tns:Shape", sequence(DATE)) for index in range(200))
+    operation = load_operation(request_with(SHAPE, POINT + types))
+    # Enough cases for a share near a half to stay within the bounds.
+    declared = [case for case in generate_many(operation.as_strategy(), 100) if "@xsi:type" not in case.body["shape"]]
+    assert 20 < len(declared) < 80
+
+
+def test_types_that_contain_each_other():
+    # Each of the types can have a value of any other in it, twice.
+    children = '<xs:element name="child" type="tns:Shape" minOccurs="0" maxOccurs="unbounded"/>'
+    types = "".join(derived_type(f"Type{index}", "tns:Shape", sequence(children)) for index in range(20))
+    operation = load_operation(request_with(SHAPE, complex_type("Shape", children) + types))
+    cases = generate_many(operation.as_strategy(), 50)
+    assert len(cases) == 50
+    assert any(child for case in cases for child in case.body["shape"].get("child", ()))
+    valid_payloads(operation, 30)
+
+
+@pytest.mark.parametrize(
+    ("namespace", "other"), [("urn:other", "{urn:other}Circle"), ("", "Circle")], ids=["namespace", "no-namespace"]
+)
+def test_derived_types_with_the_same_name(namespace, other):
+    target = f' targetNamespace="{namespace}"' if namespace else ""
+    circle = derived_type("Circle", "tns:Shape", sequence(numbers("y")))
+    document = wsdl_with(request_with(SHAPE, POINT + CIRCLE)).replace(
+        "</wsdl:types>", f'<xs:schema{target}><xs:import namespace="urn:probe"/>{circle}</xs:schema></wsdl:types>'
+    )
+    operation = schemathesis.soap.from_file(document)["Probe"]["Call"]
+    assert types_of(generate_many(operation.as_strategy(), 50)) == {None, other, "{urn:probe}Circle"}
+    valid_payloads(operation, 30)
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"), [(["Link"], ""), (["Link", "Hint", "Mark"], " (and 2 more)")], ids=["one", "several"]
+)
+def test_unsupported_derived_types_are_one_warning(names, expected):
+    links = "".join(derived_type(name, "tns:Shape", REFERENCE) for name in names)
+    schema = load_operation(request_with(SHAPE, POINT + CIRCLE + links)).schema
+    assert [warning.message for warning in schema.iter_schema_warnings()] == [
+        f"`Shape.@xsi:type` - `xs:IDREF` in type `Link`{expected} is not supported"
+    ]
+
+
+def test_derived_type_given_by_the_user():
+    operation = load_operation(request_with(SHAPE, ABSTRACT + CIRCLE + ROUND))
+    (shape,) = sent_payload(operation.Case(body={"shape": {"y": "2026-01-01", "@xsi:type": "Circle"}}))
+    assert shape.get(XSI_TYPE) == "type:Circle"
+    assert [(child.tag, child.text) for child in shape] == [("{urn:probe}y", "2026-01-01")]
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ({"@xsi:type": "Circel"}, "`Circel` type not found. Did you mean `Circle`?"),
+        # A value cannot have an abstract type.
+        ({"@xsi:type": "Round"}, "`Round` type not found"),
+        ({"@xsi:type": 1}, "`1` type not found"),
+        ({"@xsi:type": "Circle", "z": 1}, "`z` is not a member of `shape`, which has ['y']"),
+    ],
+    ids=["unknown", "abstract", "not-a-name", "unknown-member"],
+)
+def test_derived_type_that_does_not_fit(body, message):
+    case = load_operation(request_with(SHAPE, ABSTRACT + CIRCLE + ROUND)).Case(body={"shape": body})
+    with pytest.raises(SerializationError) as exc:
+        case.as_transport_kwargs()
+    assert str(exc.value) == f"Cannot write the request body of `Probe.Call`: {message}"
+
+
+def test_message_part_with_a_derived_type():
+    named = derived_type("Named", "tns:Pair", sequence('<xs:element name="name" type="xs:string"/>'))
+    document = calculator_wsdl(ADDRESS).replace("</xs:schema>", f"{named}</xs:schema>")
+    operation = schemathesis.soap.from_file(document)["Calculator"]["Add"]
+    cases = generate_many(operation.as_strategy(), 30)
+    assert types_of(cases, "pair") == {None, "Named"}
+    for case in cases:
+        pair = sent_payload(case).find("pair")
+        assert (pair.get(XSI_TYPE), len(pair)) == (("type:Named", 3) if "@xsi:type" in case.body["pair"] else (None, 2))
+
+
+def test_message_with_a_derived_type():
+    # Linked values and hooks set elements of the declared type, which a restricted one may not have.
+    types = OPTIONAL_POINT + CIRCLE + WITHOUT_X + '<xs:element name="Request" type="tns:Shape"/>'
+    operation = load_operation(types)
+    assert {case.body.get("@xsi:type") for case in generate_many(operation.as_strategy(), 50)} == {None, "Circle"}
+    valid_payloads(operation)
+
+
 def test_operation_with_an_empty_body():
     document = wsdl_with("").replace('<wsdl:part name="parameters" element="tns:Request"/>', "")
     (case,) = generate_many(schemathesis.soap.from_file(document)["Probe"]["Call"].as_strategy(), 1)
@@ -840,6 +1053,15 @@ WORDS = simple_type("Words", restriction("xs:string", ("enumeration", "one")))
             ),
             "abstract type",
         ),
+        (
+            request_with(
+                SHAPE,
+                ABSTRACT
+                + derived_type("Link", "tns:Shape", REFERENCE)
+                + derived_type("Round", "tns:Shape", abstract="true"),
+            ),
+            "abstract type",
+        ),
     ],
     ids=[
         "empty-choice",
@@ -873,6 +1095,7 @@ WORDS = simple_type("Words", restriction("xs:string", ("enumeration", "one")))
         "type-alternatives",
         "fixed-mixed-content",
         "behind-linked-types",
+        "abstract-type-without-a-supported-derived-one",
     ],
 )
 def test_unsupported_message_is_an_operation_error(types, reason):
@@ -1577,3 +1800,25 @@ def test_ws_security_header_with_a_configured_value_is_kept(login, declared_secu
     for case in generate_many(operation.as_strategy(), 5):
         (security,) = (header for header in sent_headers(case) if header.tag == f"{{{WSSE}}}Security")
         assert (security.attrib, len(security)) == ({"actor": "me"}, 0)
+
+
+def test_shrinks_to_the_simplest_type_that_fails():
+    types = "".join(derived_type(name, "tns:Shape", sequence(numbers(*name))) for name in ("wyz", "y", "yz"))
+    operation = load_operation(request_with(SHAPE, POINT + types))
+
+    def shrunk(fails):
+        found = []
+        with pytest.raises(AssertionError):
+
+            @run_given(
+                operation.as_strategy(), max_examples=50, derandomize=True, phases=[Phase.generate, Phase.shrink]
+            )
+            def check(case):
+                if fails(case.body["shape"]):
+                    found.append(case.body)
+                    raise AssertionError
+
+        return found[-1]
+
+    assert shrunk(lambda shape: shape["x"] >= 0) == {"shape": {"x": 0}}
+    assert shrunk(lambda shape: "y" in shape) == {"shape": {"@xsi:type": "y", "x": 0, "y": 0}}
