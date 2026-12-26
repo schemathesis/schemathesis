@@ -8,8 +8,10 @@ from typing import TYPE_CHECKING
 
 from xmlschema.validators import XsdAtomic, XsdAttribute, XsdComplexType, XsdGroup, XsdSimpleType
 
+from schemathesis.core.errors import not_found_message
 from schemathesis.specs.soap.content import Member, members_of, read_content, read_headers
 from schemathesis.specs.soap.converter import ANY_TYPE, ATTRIBUTE_PREFIX, HEADERS_KEY, TEXT_KEY
+from schemathesis.specs.soap.derived_types import TYPE_KEY, concrete_types
 from schemathesis.specs.soap.simple_types import item_type
 from schemathesis.specs.soap.wsdl import local_name, namespace_of
 from schemathesis.transport.serialization import XML_SCHEMA_INSTANCE_NAMESPACE, escape_xml, escape_xml_attribute
@@ -106,8 +108,35 @@ def _write(name: str, namespace: str, type_: XsdType, value: object, scope: str)
         return f"{opening}/>"
     if not isinstance(type_, XsdComplexType):
         return f"{opening}>{escape_xml(_value_text(type_, value))}</{name}>"
+    if isinstance(value, Mapping) and TYPE_KEY in value:
+        return _write_derived(name, namespace, type_, value, opening)
     attributes, content = _attributes_and_content(name, type_, value, namespace)
     return f"{opening}{attributes}>{content}</{name}>"
+
+
+def _write_derived(
+    name: str, namespace: str, declared: XsdComplexType, value: Mapping[str, object], opening: str
+) -> str:
+    """XML of an element whose value names a type derived from the declared one."""
+    types = concrete_types(declared)
+    key = value[TYPE_KEY]
+    type_ = types.get(key) if isinstance(key, str) else None
+    if type_ is None:
+        raise InvalidValue(not_found_message(str(key), "type", types))
+    qualified = type_.name or ""
+    tag, local, type_namespace = name, local_name(qualified), namespace_of(qualified)
+    if type_namespace:
+        type_name = f'xmlns:type="{escape_xml_attribute(type_namespace)}" xsi:type="type:{local}"'
+    else:
+        type_name = f'xsi:type="{local}"'
+        if namespace:
+            # A name without a prefix is in the default namespace, so the element cannot use that for its own.
+            tag = f"element:{name}"
+            opening = f'<{tag} xmlns:element="{escape_xml_attribute(namespace)}" xmlns=""'
+            namespace = ""
+    members = {member: item for member, item in value.items() if member != TYPE_KEY}
+    attributes, content = _attributes_and_content(name, type_, members, namespace)
+    return f'{opening} xmlns:xsi="{XML_SCHEMA_INSTANCE_NAMESPACE}" {type_name}{attributes}>{content}</{tag}>'
 
 
 def _attributes_and_content(name: str, type_: XsdComplexType, value: object, scope: str) -> tuple[str, str]:
