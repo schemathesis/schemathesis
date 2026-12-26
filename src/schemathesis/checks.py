@@ -108,6 +108,10 @@ class CheckInternals:
         finally:
             self.sent = []
 
+    @property
+    def has_concurrent_scenarios(self) -> bool:
+        return self.recorder is not None and self.recorder.has_concurrent_scenarios
+
     def find_parent(self, *, case_id: str) -> Case | None:
         if self.recorder is not None:
             return self.recorder.find_parent(case_id=case_id)
@@ -117,9 +121,9 @@ class CheckInternals:
         if self.recorder is not None:
             yield from self.recorder.find_related(case_id=case_id)
 
-    def find_all_cases(self) -> Iterator[Case]:
+    def find_earlier_cases(self, *, case_id: str) -> Iterator[Case]:
         if self.recorder is not None:
-            yield from self.recorder.find_all_cases()
+            yield from self.recorder.find_earlier_cases(case_id=case_id)
 
     def find_response(self, *, case_id: str) -> Response | None:
         if self.recorder is not None:

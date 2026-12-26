@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from schemathesis.generation.case import Case
     from schemathesis.generation.feedback import FeedbackSources
     from schemathesis.generation.meta import CaseMetadata, TestPhase
-    from schemathesis.generation.stateful.state_machine import APIStateMachine, StepInput
+    from schemathesis.generation.stateful.state_machine import APIStateMachine, LinkCandidate, StepInput
     from schemathesis.generation.suggestions import Suggestions
     from schemathesis.hooks import HookDispatcher
     from schemathesis.resources import ExtraDataSource, ResourcePool
@@ -195,7 +195,7 @@ class ApiSchema(SchemaMetadata, Protocol):
         response: Response,
         operations_by_label: dict[str, APIOperation],
         excluded_labels: set[str],
-    ) -> list[tuple[APIOperation, dict[str, Any]]]: ...  # pragma: no cover
+    ) -> list[LinkCandidate]: ...  # pragma: no cover
 
     def label_link_values(self, case: Case, overrides: dict[str, Any]) -> None: ...  # pragma: no cover
 

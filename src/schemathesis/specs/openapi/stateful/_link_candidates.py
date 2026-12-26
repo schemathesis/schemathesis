@@ -5,12 +5,14 @@ from typing import TYPE_CHECKING, Any
 from schemathesis.core import NOT_SET
 from schemathesis.core.result import Ok
 from schemathesis.core.transforms import Unresolvable
-from schemathesis.generation.stateful.state_machine import StepOutput
+from schemathesis.generation.stateful.state_machine import LinkCandidate, StepOutput
 from schemathesis.specs.openapi.stateful import LinkedBody
 from schemathesis.specs.openapi.stateful.link_values import count_matches, select_match, with_body_fields
 from schemathesis.specs.openapi.stateful.links import OpenApiLink
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from schemathesis.core.transport import Response
     from schemathesis.generation.case import Case
     from schemathesis.schemas import APIOperation
@@ -23,9 +25,9 @@ def collect_link_candidates(
     response: Response,
     operations_by_label: dict[str, APIOperation],
     excluded_labels: set[str],
-) -> list[tuple[APIOperation, dict[str, Any]]]:
-    """Return resolvable (target, overrides) candidates for Links from this response."""
-    candidates: list[tuple[APIOperation, dict[str, Any]]] = []
+) -> list[LinkCandidate]:
+    """Requests that links of this response make possible; links with values it does not have are left out."""
+    candidates: list[LinkCandidate] = []
     response_def = operation.responses.find_by_status_code(response.status_code)
     if response_def is None:
         return candidates
@@ -61,29 +63,24 @@ def collect_link_candidates(
             if request_body is _FAILED_EXTRACTION:
                 continue
         candidates.extend(
-            _candidates_per_match(
-                operations_by_label[target_label], overrides, request_body, merge_body=link.merge_body
-            )
+            LinkCandidate(target=operations_by_label[target_label], overrides=selected, transition=transition)
+            for selected in _overrides_per_match(overrides, request_body, merge_body=link.merge_body)
         )
     return candidates
 
 
-def _candidates_per_match(
-    target: APIOperation, overrides: dict[str, Any], request_body: Any, *, merge_body: bool
-) -> list[tuple[APIOperation, dict[str, Any]]]:
-    """One candidate per value a wildcard link matched; linked body values keep the other generated fields."""
+def _overrides_per_match(overrides: dict[str, Any], request_body: Any, *, merge_body: bool) -> Iterator[dict[str, Any]]:
+    """Overrides for each value a wildcard link matched; linked body values keep the other generated fields."""
     body = with_body_fields(request_body, overrides.pop("body", {}))
     if body is not NOT_SET:
         overrides["body"] = body
     # Only a linked request body can replace the generated one
     merge_body = merge_body or request_body is NOT_SET
-    candidates: list[tuple[APIOperation, dict[str, Any]]] = []
     for index in range(count_matches(overrides)):
         selected = select_match(overrides, index)
         if merge_body and "body" in selected:
             selected["body"] = LinkedBody(selected["body"])
-        candidates.append((target, selected))
-    return candidates
+        yield selected
 
 
 _FAILED_EXTRACTION: Any = object()

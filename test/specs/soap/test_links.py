@@ -320,7 +320,8 @@ def test_link_candidates(response_factory, fuzzed, excluded, content, expected):
         excluded_labels=excluded,
     )
     bodies = [
-        (target.label, generate_many(target.as_strategy(**overrides), 1)[0].body) for target, overrides in candidates
+        (candidate.target.label, generate_many(candidate.target.as_strategy(**candidate.overrides), 1)[0].body)
+        for candidate in candidates
     ]
     assert [label for label, _ in bodies] == [label for label, _ in expected]
     for (_, body), (_, values) in zip(bodies, expected, strict=True):

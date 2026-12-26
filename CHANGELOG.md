@@ -5,6 +5,7 @@
 ### :rocket: Added
 
 - Testing SOAP 1.1 and 1.2 services described by WSDL 1.1, with the `soap` extra or Docker images.
+- `use_after_free`, `ensure_resource_availability` and `object_level_authorization` checks in `st fuzz`.
 - `ctx.fail_run` for extensions to fail a run, with reasons in the JSON report's `exit_reasons`. [#6564](https://github.com/schemathesis/schemathesis/issues/6564)
 - Replaying requests that make the server drop the connection, with `st replay`.
 
@@ -174,6 +175,7 @@
 - Known failures reported as new in `st fuzz` when the baseline is set under `[[project]]`.
 - Runtime errors in `st fuzz` when hooks suggest values with `context.suggest`.
 - Unreported failures and test cases in `st fuzz` when a scenario ends early.
+- Failures that need earlier requests reported by `st fuzz` without them and replayed as fixed.
 - Unreported failures and test cases in `st fuzz` runs stopped with Ctrl-C.
 - `st fuzz` ending without a report when a custom format calls `sys.exit()`.
 - `st fuzz` using only the first user when the WFC auth document lists several.

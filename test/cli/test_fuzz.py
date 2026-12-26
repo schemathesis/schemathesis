@@ -32,6 +32,11 @@ from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.engine.run import PhaseName
 from schemathesis.engine.statistic import Statistic
 from schemathesis.engine.summary import SummaryData, WarningData
+from test.apps.catalog.openapi.modifiers.stateful import (
+    EnsureResourceAvailability,
+    ReuseDeletedIds,
+    UseAfterFree,
+)
 from test.apps.fragments import handlers
 from test.apps.fragments.handlers import null_name_lookup
 from test.apps.fragments.schemas import linked_users, null_name_response, null_name_responses
@@ -837,6 +842,38 @@ def test_fuzz_chains_post_with_get_via_link(cli, app_runner, ctx, snapshot_cli):
         )
         == snapshot_cli
     )
+
+
+@pytest.mark.parametrize(
+    ("check", "modifier", "title", "earlier"),
+    [
+        ("use_after_free", UseAfterFree(), "Deleted resource still available", ["DELETE"]),
+        ("ensure_resource_availability", EnsureResourceAvailability(), "Created resource not found", ["POST"]),
+    ],
+    ids=["deleted", "created"],
+)
+def test_fuzz_checks_resources_changed_by_earlier_requests(cli, ctx, check, modifier, title, earlier):
+    api = ctx.openapi.apps.stateful_users(modifier)
+    # The run ends at the first failure; the time limit only stops a regression from hanging the test.
+    result = cli.main("fuzz", api.schema_url, "--max-time=60", "--mode=positive", f"--checks={check}")
+    assert title in result.stdout, result.stdout
+    methods = re.findall(r"^    curl -X (\w+)", result.stdout, re.MULTILINE)
+    assert set(earlier) <= set(methods[:-1]), result.stdout
+
+
+# Another worker can delete a resource or create a new one under the same id.
+@pytest.mark.parametrize("workers", [1, 8])
+def test_fuzz_service_that_deletes_resources_has_no_failures(cli, ctx, workers):
+    api = ctx.openapi.apps.stateful_users(ReuseDeletedIds())
+    result = cli.main(
+        "fuzz",
+        api.schema_url,
+        "--max-time=3",
+        f"--workers={workers}",
+        "--mode=positive",
+        "--checks=use_after_free,ensure_resource_availability",
+    )
+    assert "No issues found" in result.stdout, result.stdout
 
 
 def test_fuzz_chains_via_request_body_link(cli, app_runner, ctx, snapshot_cli):

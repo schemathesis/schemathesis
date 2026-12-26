@@ -103,7 +103,7 @@ if TYPE_CHECKING:
     from schemathesis.generation.case import Case
     from schemathesis.generation.coverage import GenerationSession
     from schemathesis.generation.stateful.links import BodyLink
-    from schemathesis.generation.stateful.state_machine import APIStateMachine, StepOutput
+    from schemathesis.generation.stateful.state_machine import APIStateMachine, LinkCandidate, StepOutput
     from schemathesis.hooks import HookDispatcher
     from schemathesis.resources import ResourcePool
     from schemathesis.transport.grpc import GrpcTransport
@@ -622,7 +622,7 @@ class GrpcSchema(BaseSchema):
         response: Response,
         operations_by_label: dict[str, APIOperation],
         excluded_labels: set[str],
-    ) -> list[tuple[APIOperation, dict[str, Body | LinkedValue]]]:
+    ) -> list[LinkCandidate]:
         return link_candidates(
             self._links_by_source.get(operation.label, []), case, response, operations_by_label, excluded_labels
         )

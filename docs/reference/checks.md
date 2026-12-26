@@ -318,7 +318,7 @@ List exactly the methods this resource supports in `Allow`
 
 These checks verify API behavior across sequences of operations. They only trigger when links between operations are available. See the [stateful testing guide](../guides/stateful-testing.md) for details.
 
-They need a multi-step scenario, so they run under `st run`'s stateful phase and under `schema.as_state_machine()`. A single `case.call_and_validate()` has no scenario history, so these two never fire there.
+They need a multi-step scenario, so they run under `st run`'s stateful phase, `st fuzz` and `schema.as_state_machine()`. A single `case.call_and_validate()` has no scenario history, so these two never fire there. `st fuzz` skips them with more than one worker, since workers change each other's resources.
 
 ### `use_after_free`
 
