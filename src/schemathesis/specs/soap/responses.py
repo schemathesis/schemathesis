@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from email import message_from_bytes
 from email.message import Message
 from functools import lru_cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeAlias
 from xml.etree.ElementTree import ParseError
 
 import xmlschema
@@ -18,6 +18,7 @@ from schemathesis.soap.checks import MalformedSoapEnvelope
 from schemathesis.specs.soap.envelope import ENVELOPE_NAMESPACES
 from schemathesis.specs.soap.faults import Fault
 from schemathesis.specs.soap.wsdl import local_name, namespace_of, to_utf8
+from schemathesis.transport.serialization import XML_SCHEMA_INSTANCE_NAMESPACE
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -26,6 +27,8 @@ if TYPE_CHECKING:
     from schemathesis.core.transport import Response
     from schemathesis.specs.soap.wsdl import Operation
 
+NamespaceLookup: TypeAlias = "Callable[[Element], dict[str, str] | None]"
+XSI_TYPE = f"{{{XML_SCHEMA_INSTANCE_NAMESPACE}}}type"
 VERSIONS = {namespace: version for version, namespace in ENVELOPE_NAMESPACES.items()}
 
 
@@ -41,19 +44,23 @@ class MalformedEnvelope(Exception):
 @dataclass(slots=True)
 class SoapMessage:
     version: str
+    # Children of `Body`.
+    payloads: list[Element]
     fault: Fault | None
+    # Namespaces of the prefixes in the values of the body.
+    namespaces: dict[str, str]
 
 
-def validate_envelope(label: str, operation: Operation, response: Response) -> None:
-    """Raise a failure if the response breaks the rules of SOAP envelopes."""
+def validate_envelope(label: str, operation: Operation, response: Response) -> SoapMessage | None:
+    """The SOAP message of a response, or `None` if it has none for a good reason. Otherwise raises a failure."""
     message = read_message(response)
     if isinstance(message, MalformedEnvelope):
         is_success = 200 <= response.status_code < 300
         # Errors without an envelope come from in front of the service.
         if not is_success and message.rule in ("empty", "not-xml", "root"):
-            return
+            return None
         if operation.output is None and message.rule == "empty":
-            return
+            return None
         raise MalformedSoapEnvelope(operation=label, rule=message.rule, message=message.message)
     # A service refuses a request of a version it does not support in its own version.
     if message.version != operation.soap_version and message.fault is None:
@@ -63,6 +70,7 @@ def validate_envelope(label: str, operation: Operation, response: Response) -> N
             message=f"The response is a SOAP {message.version} envelope, "
             f"the binding declares SOAP {operation.soap_version}",
         )
+    return message
 
 
 def read_fault(response: Response) -> Fault | None:
@@ -81,7 +89,9 @@ def _read_message(content: bytes, content_type: str) -> SoapMessage | MalformedE
     try:
         document = _load(content, content_type)
         version, body = _open_envelope(document.root)
-        return SoapMessage(version=version, fault=_find_fault(version, body, document.get_nsmap))
+        fault = _find_fault(version, body, document.get_nsmap)
+        namespaces = _collect_namespaces(body, document.get_nsmap)
+        return SoapMessage(version=version, payloads=list(body), fault=fault, namespaces=namespaces)
     except MalformedEnvelope as exc:
         return exc.with_traceback(None)
 
@@ -151,7 +161,29 @@ def _open_envelope(root: Element) -> tuple[str, Element]:
     return version, root[index]
 
 
-def _find_fault(version: str, body: Element, namespaces_of: Callable[[Element], dict[str, str] | None]) -> Fault | None:
+def _collect_namespaces(body: Element, namespaces_of: NamespaceLookup) -> dict[str, str]:
+    """Namespaces of all prefixes in the body.
+
+    A prefix can mean different things in different elements, so types named in the body get prefixes of their own.
+    """
+    namespaces: dict[str, str] = {}
+    types: dict[str, str] = {}
+    for element in body.iter():
+        scope = namespaces_of(element) or {}
+        for prefix, namespace in scope.items():
+            # Only names of types depend on the default namespace.
+            if prefix:
+                namespaces.setdefault(prefix, namespace)
+        name = element.get(XSI_TYPE)
+        if name is not None:
+            prefix, _, local = name.strip().rpartition(":")
+            if scope.get(prefix):
+                own = types.setdefault(scope[prefix], f"type{len(types)}")
+                element.set(XSI_TYPE, f"{own}:{local}")
+    return {**namespaces, **{prefix: namespace for namespace, prefix in types.items()}}
+
+
+def _find_fault(version: str, body: Element, namespaces_of: NamespaceLookup) -> Fault | None:
     soap = f"{{{ENVELOPE_NAMESPACES[version]}}}"
     fault = body.find(f"{soap}Fault")
     if fault is None:
@@ -174,5 +206,5 @@ def _find_fault(version: str, body: Element, namespaces_of: Callable[[Element], 
         namespace=(namespaces_of(code) or {}).get(prefix, ""),
         codes=codes,
         reason=(reason.text or "").strip(),
-        detail=[local_name(element.tag) for element in detail] if detail is not None else [],
+        detail=list(detail) if detail is not None else [],
     )

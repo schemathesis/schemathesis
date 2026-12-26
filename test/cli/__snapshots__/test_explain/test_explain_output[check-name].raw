@@ -13,5 +13,6 @@ Stdout:
   ST117  Response does not decode as the declared message
   ST118  Response has fields the schema does not declare
   ST120  Response is not a valid SOAP envelope
+  ST122  Response violates the WSDL schema
 
 Run `st explain <code>` for details.

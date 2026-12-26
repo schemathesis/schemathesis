@@ -5,8 +5,13 @@ from __future__ import annotations
 import enum
 import re
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from schemathesis.specs.soap.envelope import ENVELOPE_NAMESPACES
+from schemathesis.specs.soap.wsdl import local_name
+
+if TYPE_CHECKING:
+    from xml.etree.ElementTree import Element
 
 # Codes some servers write in place of the standard ones, with their namespace.
 DISPATCHER_NAMESPACE = "http://schemas.microsoft.com/net/2005/12/windowscommunicationfoundation/dispatcher"
@@ -52,8 +57,8 @@ class Fault:
     # Local name of the code, then of its subcodes.
     codes: list[str]
     reason: str
-    # Local names of the elements in the detail.
-    detail: list[str]
+    # Elements in the detail.
+    detail: list[Element]
 
     @property
     def kind(self) -> FaultKind:
@@ -67,6 +72,6 @@ class Fault:
     def origin(self) -> str:
         """What tells this fault apart from other faults of the same operation."""
         if self.detail:
-            return f"{self.code} [{', '.join(self.detail)}]"
+            return f"{self.code} [{', '.join(local_name(element.tag) for element in self.detail)}]"
         # Values echoed from the request would make every response a different fault.
         return f"{self.code}: {_VARIABLE.sub('?', self.reason)[:_MAX_REASON_LENGTH]}"
