@@ -269,6 +269,10 @@ NAMESAKES = "".join(
         ),
         request_with(f'<xs:sequence>{NUMBER}<xs:any minOccurs="0" processContents="lax"/></xs:sequence>'),
         request_with(sequence(NUMBER, '<xs:element name="old" type="xs:int" minOccurs="0" maxOccurs="0"/>')),
+        request_with(
+            sequence('<xs:element name="old" type="tns:Color"/><xs:element name="new" type="tns:Color"/>'),
+            simple_type("Color", restriction("xs:string", ("enumeration", "red"), ("enumeration", "blue"))),
+        ),
     ],
     ids=[
         "restricted-simple-content",
@@ -288,6 +292,7 @@ NAMESAKES = "".join(
         "nested-sequences",
         "optional-wildcard",
         "removed-element",
+        "shared-enumeration",
     ],
 )
 def test_generated_requests_are_valid_for_the_schema(types):
