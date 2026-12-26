@@ -20,13 +20,14 @@ from test.utils import crash_cache_dir, refusing_url
 pytest.importorskip("grpc", reason="grpcio has no free-threaded build")
 
 
-def pinned_user(ctx, user_id: int, extra: str = "") -> str:
+def pinned_user(ctx, user_id: int, extra: str = "", *, filename: str = "module") -> str:
     return ctx.write_pymodule(
         f"""
 @schemathesis.hook
 def map_body(context, body):
     return {{"userId": {user_id}}}
-{extra}"""
+{extra}""",
+        filename=filename,
     )
 
 
@@ -160,6 +161,25 @@ def test_ignored_auth_replay(ctx, cli, tmp_path, snapshot_cli):
     crash_file.write_text(json.dumps(crash))
     assert cli.main("replay") == snapshot_cli
     assert sorted(crash_cache_dir(tmp_path).rglob("*.json")) == crash_files
+
+
+@pytest.mark.parametrize(("user_id", "is_kept"), [(401, True), (1, False)], ids=["unauthenticated", "fixed"])
+def test_crash_file_is_kept_when_credentials_are_refused(ctx, cli, tmp_path, user_id, is_kept):
+    server = ctx.grpc.apps.users()
+    arguments = [
+        server.target,
+        "--include-name=pkg.Users/GetUser",
+        "--max-examples=1",
+        "--phases=fuzzing",
+        "--checks=not_a_server_error",
+    ]
+    cli.run(*arguments, hooks=pinned_user(ctx, -1))
+    crash_files = sorted(crash_cache_dir(tmp_path).rglob("pkg*.json"))
+    assert crash_files
+
+    cli.run(*arguments, hooks=pinned_user(ctx, user_id, filename="later_module"))
+
+    assert sorted(crash_cache_dir(tmp_path).rglob("pkg*.json")) == (crash_files if is_kept else [])
 
 
 @pytest.mark.parametrize(

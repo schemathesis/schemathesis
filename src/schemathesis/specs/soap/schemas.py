@@ -482,7 +482,9 @@ class SoapSchema(BaseSchema):
     def shows_failure_is_fixed(
         self, check_name: str, case: Case, response: Response, scenario: RecordedScenario
     ) -> bool:
-        return self.documents_checked_part(check_name, case.operation, response)
+        return super().shows_failure_is_fixed(check_name, case, response, scenario) and self.documents_checked_part(
+            check_name, case.operation, response
+        )
 
     @override
     def server_error(self, case: Case, response: Response) -> ServerError:
