@@ -19,7 +19,8 @@ from schemathesis.core.errors import (
     SerializationError,
     not_found_message,
 )
-from schemathesis.core.failures import ServerError
+from schemathesis.core.failures import AcceptedNegativeData, ServerError
+from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.result import Err, Ok, Result
 from schemathesis.core.schema_analysis import SchemaWarning, UnsupportedFieldWarning
 from schemathesis.core.statistic import ApiStatistic, StatefulInference
@@ -28,21 +29,23 @@ from schemathesis.core.transport import CallOutcome, Response, expand_status_cod
 from schemathesis.filters import FilterUsage, OperationContext
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.body_cases import body_cases
-from schemathesis.generation.body_overrides import configured_body_values
+from schemathesis.generation.body_overrides import build_body_override_overlay_strategy, configured_body_values
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
-from schemathesis.generation.meta import TestPhase
+from schemathesis.generation.meta import ComponentInfo, TestPhase
 from schemathesis.generation.stateful.links import link_candidate, usable_links
 from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, OperationDefinition, UndeclaredResponses
-from schemathesis.specs.soap.configuration import with_fixed_values
+from schemathesis.specs.soap.configuration import fixed_body_values, with_fixed_values
 from schemathesis.specs.soap.content import members_of, read_headers
 from schemathesis.specs.soap.converter import HEADERS_KEY, RequestSchema, request_schema
 from schemathesis.specs.soap.envelope import InvalidValue, add_headers, write_envelope
 from schemathesis.specs.soap.faults import Fault, FaultKind
 from schemathesis.specs.soap.formats import alphabet, message_values
+from schemathesis.specs.soap.negative import invalid_bodies, negative_cases
 from schemathesis.specs.soap.responses import (
     MalformedEnvelope,
     is_sent_before_service,
+    read_envelope,
     read_fault,
     read_message,
     validate_envelope,
@@ -58,7 +61,7 @@ from schemathesis.specs.soap.stateful import (
     value_in_request,
     with_values,
 )
-from schemathesis.specs.soap.validation import has_declared_detail, validate_message
+from schemathesis.specs.soap.validation import describe_violations, has_declared_detail, validate_message
 from schemathesis.specs.soap.wsdl import (
     Definitions,
     Operation,
@@ -66,6 +69,7 @@ from schemathesis.specs.soap.wsdl import (
     UnsupportedMessage,
     tested_operations,
 )
+from schemathesis.transport.prepare import replaces_body
 
 if TYPE_CHECKING:
     from xml.etree.ElementTree import Element
@@ -74,10 +78,11 @@ if TYPE_CHECKING:
     from xmlschema.validators import XsdElement, XsdType
 
     from schemathesis.auths import AuthContext, AuthStorage
+    from schemathesis.checks import CheckContext
     from schemathesis.config import GenerationConfig
     from schemathesis.core.error_feedback import ErrorFeedbackStore
     from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue
-    from schemathesis.core.parameters import ParameterLocation
+    from schemathesis.core.parameters import ContainerName
     from schemathesis.core.spec import ApiSchema
     from schemathesis.engine.link_calibration import LinkCalibrationState
     from schemathesis.engine.observations import Observations
@@ -85,8 +90,10 @@ if TYPE_CHECKING:
     from schemathesis.filters import FilterSet
     from schemathesis.generation.case import Case
     from schemathesis.generation.coverage import GenerationSession
+    from schemathesis.generation.jsonschema.context import Alphabet
     from schemathesis.generation.stateful.links import BodyLink, LinkedField
     from schemathesis.generation.stateful.state_machine import APIStateMachine, LinkCandidate, StepOutput
+    from schemathesis.generation.value import GeneratedValue
     from schemathesis.hooks import HookDispatcher
     from schemathesis.resources import ResourcePool
 
@@ -103,6 +110,8 @@ class SoapSchema(BaseSchema):
     definitions: Definitions = field(default_factory=lambda: Definitions(name="", operations=[]))
     # Request schemas by operation label, or why there is none.
     _request_schemas: dict[str, RequestSchema | UnsupportedMessage] = field(default_factory=dict)
+    # Request bodies that break the schema of an operation, by its label and the options they depend on.
+    _invalid_values: dict[tuple[str, Alphabet, bool], SearchStrategy[GeneratedValue]] = field(default_factory=dict)
     # Types of the response values links can read, by operation label and path.
     _response_types: dict[str, dict[str, XsdType]] = field(default_factory=dict)
 
@@ -137,6 +146,7 @@ class SoapSchema(BaseSchema):
         cloned.definitions = self.definitions
         cloned.operations = self.operations
         cloned._request_schemas = self._request_schemas
+        cloned._invalid_values = self._invalid_values
         cloned._response_types = self._response_types
         return cloned
 
@@ -364,11 +374,39 @@ class SoapSchema(BaseSchema):
 
     def _write_envelope(self, case: Case, login: str = "") -> bytes:
         label = case.operation.label
+        # Reading `Case.meta` would revalidate the case. A body made to break the message can lose its violation
+        # to a hook or a link and still have values the message has no place for.
+        is_strict = case._meta is None or not case._meta.phase.data.mutations
         self._supported_schema(label)
         try:
-            return write_envelope(self.operations[label], case.body, login)
+            return write_envelope(self.operations[label], case.body, login, is_strict=is_strict)
         except InvalidValue as exc:
             raise SerializationError(f"Cannot write the request body of `{label}`: {exc}") from None
+
+    def _describe_violations(self, label: str, body: Body) -> str | None:
+        """How the XML of a request body breaks the WSDL, or `None` if it does not."""
+        if isinstance(body, NotSet):
+            return None
+        # A hook may have serialized the message already.
+        content = body if isinstance(body, bytes) else write_envelope(self.operations[label], body, is_strict=False)
+        message = read_envelope(content)
+        if isinstance(message, MalformedEnvelope):
+            return None
+        return describe_violations(self.operations[label], message)
+
+    @override
+    def revalidate_case_metadata(self, case: Case) -> None:
+        meta = case._meta
+        assert meta is not None
+        if ParameterLocation.BODY in meta._dirty and meta.generation.mode.is_negative:
+            description = self._describe_violations(case.operation.label, case.body)
+            if description is None:
+                meta.generation.mode = GenerationMode.POSITIVE
+                meta.components = dict.fromkeys(meta.components, ComponentInfo(mode=GenerationMode.POSITIVE))
+            else:
+                meta.phase.data.description = description
+            meta.update_validated_hash(ParameterLocation.BODY, case._hash_container(case.body))
+        super().revalidate_case_metadata(case)
 
     @override
     def body_with_credentials(self, case: Case) -> bytes | None:
@@ -408,6 +446,19 @@ class SoapSchema(BaseSchema):
             if value:
                 raise IncorrectUsage(f"`{name}` is not supported for SOAP operations")
         generation = self.config.generation_for(operation=operation, phase=phase.value)
+        # A WSDL declares neither cookies nor a query, so only hooks set them.
+        parameters: dict[ContainerName, dict[str, Any] | None] = {"headers": headers, "cookies": None, "query": None}
+        if generation_mode.is_negative:
+            return negative_cases(
+                operation=operation,
+                bodies=self._invalid_bodies(operation, body, generation),
+                describe=partial(self._describe_violations, operation.label),
+                parameters=parameters,
+                hooks=hooks,
+                auth_storage=auth_storage,
+                generation=generation,
+                phase=phase,
+            )
         bodies: SearchStrategy[Body]
         if isinstance(body, (NotSet, LinkedValues)):
             schema = with_fixed_values(self._supported_schema(operation.label), configured_body_values(operation))
@@ -416,14 +467,9 @@ class SoapSchema(BaseSchema):
                 bodies = st.just({})
             else:
                 bodies = _message_values(schema.schema, generation)
-            soap_headers = schema.headers
-            if soap_headers is not None and self.config.ws_security_for(operation=operation) is not None:
-                security = _security_header(self.operations[operation.label])
-                # Random values would replace the configured login. Only a fixed value makes a header required.
-                if security not in soap_headers["required"]:
-                    soap_headers = _without_property(soap_headers, security)
-            if soap_headers is not None and bodies is not EMPTY_STRATEGY:
-                bodies = st.builds(add_headers, bodies, _message_values(soap_headers, generation))
+            headers_schema = self._generated_headers(operation, schema)
+            if headers_schema is not None and bodies is not EMPTY_STRATEGY:
+                bodies = st.builds(add_headers, bodies, _message_values(headers_schema, generation))
             if isinstance(body, LinkedValues):
                 bodies = bodies.map(partial(with_values, values=body.values))
         else:
@@ -431,13 +477,50 @@ class SoapSchema(BaseSchema):
         return body_cases(
             operation=operation,
             bodies=bodies,
-            # A WSDL declares neither cookies nor a query, so only hooks set them.
-            parameters={"headers": headers, "cookies": None, "query": None},
+            parameters=parameters,
             hooks=hooks,
             auth_storage=auth_storage,
             phase=phase,
-            skip=generation_mode.is_negative and generation.modes == [GenerationMode.NEGATIVE],
+            skip=False,
         )
+
+    def _generated_headers(self, operation: APIOperation, schema: RequestSchema) -> JsonSchemaObject | None:
+        """Schema of the SOAP headers that get generated values."""
+        headers = schema.headers
+        if headers is not None and self.config.ws_security_for(operation=operation) is not None:
+            security = _security_header(self.operations[operation.label])
+            # Random values would replace the configured login. Only a fixed value makes a header required.
+            if security not in headers["required"]:
+                return _without_property(headers, security)
+        return headers
+
+    def _invalid_bodies(
+        self, operation: APIOperation, body: Body | LinkedValues, generation: GenerationConfig
+    ) -> SearchStrategy[GeneratedValue] | None:
+        """Request bodies that break the types of the message, or `None` if there is nothing to break."""
+        label = operation.label
+        schema = self._supported_schema(label)
+        if schema.schema is None or not isinstance(body, (NotSet, LinkedValues)):
+            return None
+        characters = _alphabet(generation)
+        key = (label, characters, generation.allow_extra_parameters)
+        if key not in self._invalid_values:
+            self._invalid_values[key] = invalid_bodies(schema.schema, label, characters, generation)
+        bodies = self._invalid_values[key]
+        fixed = fixed_body_values(schema, configured_body_values(operation))
+        if fixed:
+            bodies = build_body_override_overlay_strategy(bodies, overrides=fixed, validator=None)
+        headers = self._generated_headers(operation, with_fixed_values(schema, configured_body_values(operation)))
+        if headers is not None:
+            bodies = st.builds(
+                lambda generated, headers: generated.map_value(partial(add_headers, headers=headers)),
+                bodies,
+                _message_values(headers, generation),
+            )
+        if isinstance(body, LinkedValues):
+            fill = partial(with_values, values=body.values)
+            bodies = bodies.map(lambda generated: generated.map_value(fill))
+        return bodies
 
     @override
     def describe_unsatisfiable_operation(self, operation: APIOperation) -> str | None:
@@ -528,6 +611,26 @@ class SoapSchema(BaseSchema):
             status_code=response.status_code,
             message=f"SOAP fault `{fault.code}`: {fault.reason}",
             origin=fault.origin,
+        )
+
+    @override
+    def evaluate_negative_data(self, ctx: CheckContext, response: Response, case: Case) -> bool | None:
+        meta = case.meta
+        expected_statuses = ctx.config.negative_data_rejection.expected_statuses
+        if (
+            meta is None
+            or meta.generation.mode.is_positive
+            or replaces_body(ctx.internals.transport_kwargs or {})
+            # Only an envelope tells that the service processed the request.
+            or isinstance(read_message(response), MalformedEnvelope)
+            or self.is_response_status_expected(response, expected_statuses)
+        ):
+            return None
+        raise AcceptedNegativeData(
+            operation=case.operation.label,
+            message=f"The service accepted a request that does not match the WSDL:\n\n{meta.phase.data.description}",
+            status_code=response.status_code,
+            expected_statuses=expected_statuses,
         )
 
     @override
@@ -641,7 +744,11 @@ def _without_property(schema: JsonSchemaObject, name: str | None) -> JsonSchemaO
 
 
 def _message_values(schema: JsonSchema, generation: GenerationConfig) -> SearchStrategy[JsonValue]:
-    return message_values(schema, alphabet(allow_x00=generation.allow_x00, codec=generation.codec))
+    return message_values(schema, _alphabet(generation))
+
+
+def _alphabet(generation: GenerationConfig) -> Alphabet:
+    return alphabet(allow_x00=generation.allow_x00, codec=generation.codec)
 
 
 def _host(address: SplitResult) -> tuple[str | None, int | None] | None:

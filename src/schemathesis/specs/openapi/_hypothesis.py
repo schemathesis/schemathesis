@@ -4,7 +4,7 @@ import re
 from collections.abc import Collection, Container, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, NoReturn, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import jsonschema_rs
 from hypothesis import event, note, reject
@@ -15,7 +15,6 @@ from schemathesis import auths
 from schemathesis.config import GenerationConfig
 from schemathesis.core import NOT_SET, media_types
 from schemathesis.core.cache import MISSING
-from schemathesis.core.control import SkipTest
 from schemathesis.core.error_feedback import ErrorFeedbackStore, ObservationKind
 from schemathesis.core.errors import (
     SERIALIZERS_SUGGESTION_MESSAGE,
@@ -94,6 +93,7 @@ from schemathesis.specs.openapi.formats import (
 from schemathesis.specs.openapi.headers import PLAIN_HEADER_FORMATS, get_header_format_strategies
 from schemathesis.specs.openapi.negative import (
     negative_strategy,
+    reject_without_negated_values,
     wrap_before_generate_hook_for_generated_value,
     wrap_filter_hook_for_generated_value,
     wrap_flatmap_hook_for_generated_value,
@@ -191,7 +191,7 @@ def openapi_cases(
     )
     if generation_mode.is_negative and negated is None and phase != TestPhase.STATEFUL:
         # No location can hold a negated value, so reject the case, or skip the test in negative-only mode.
-        _reject_without_negated_values(generation_config)
+        reject_without_negated_values(generation_config)
 
     pairs = _dictionary_pairs(operation, generation_config)
     entries = draw_paired_entries(draw(uniform_randoms()), pairs) if pairs else {}
@@ -309,12 +309,6 @@ def openapi_cases(
         written = {name for name in declared if name in after and after[name] is not before[name]}
         log.record(operation.label, written=written, kept=set(declared) - written)
     return instance
-
-
-def _reject_without_negated_values(generation_config: GenerationConfig) -> NoReturn:
-    if generation_config.modes == [GenerationMode.NEGATIVE]:
-        raise SkipTest("Impossible to generate negative test cases")
-    reject()
 
 
 def _mode_for(

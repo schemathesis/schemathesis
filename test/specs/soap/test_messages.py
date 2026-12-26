@@ -15,6 +15,7 @@ from hypothesis.errors import Unsatisfiable
 
 import schemathesis
 import schemathesis.soap
+from schemathesis.core import NOT_SET
 from schemathesis.core.control import SkipTest
 from schemathesis.core.errors import IncorrectUsage, InvalidSchema, SerializationError
 from schemathesis.generation import GenerationMode
@@ -943,12 +944,205 @@ def test_invalid_web_fuzzing_commons_auth(wfc_config):
         schemathesis.soap.from_file(calculator_wsdl(ADDRESS), config=wfc_config({}))
 
 
-def test_negative_test_cases_are_skipped():
-    config = schemathesis.Config.from_dict({"generation": {"mode": "negative"}})
-    schema = schemathesis.soap.from_file(calculator_wsdl(ADDRESS), config=config)
-    strategy = schema["Calculator"]["Add"].as_strategy(generation_mode=GenerationMode.NEGATIVE)
-    with pytest.raises(SkipTest, match="Negative test cases are not available for SOAP operations"):
+def negative_cases(operation, count=10, **kwargs):
+    cases = generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE, **kwargs), count)
+    assert cases
+    return cases
+
+
+# Definitions that all refer to each other have more paths between them than can be listed.
+CONNECTED = "".join(
+    complex_type(
+        f"Node{source}",
+        *(f'<xs:element name="to{target}" type="tns:Node{target}" minOccurs="0"/>' for target in range(14)),
+        VALUE.format(restriction("xs:int", ("minInclusive", source))),
+    )
+    for source in range(14)
+)
+
+
+@pytest.mark.parametrize(
+    ("types", "version"),
+    [
+        (request_with(sequence(NUMBER, DATE)), "1.1"),
+        (request_with(sequence(NUMBER, DATE)), "1.2"),
+        ('<xs:element name="Request" type="xs:int"/>', "1.1"),
+        (
+            simple_content("Tag", "extension", "xs:date")
+            + request_with('<xs:sequence><xs:element name="t" type="tns:Tag"/></xs:sequence>'),
+            "1.1",
+        ),
+        (
+            request_with(
+                sequence(NUMBER.replace("/>", ' maxOccurs="3"/>')) + '<xs:attribute name="on" type="xs:boolean"/>'
+            ),
+            "1.1",
+        ),
+        (request_with(choice(NUMBER, DATE)), "1.1"),
+        (request_with(sequence(NUMBER)).replace("<xs:complexType>", '<xs:complexType mixed="true">'), "1.1"),
+        (
+            complex_type("Gr\xf6\xdfe", NUMBER)
+            + request_with(sequence('<xs:element name="size" type="tns:Gr\xf6\xdfe"/>')),
+            "1.1",
+        ),
+        (CONNECTED + request_with(sequence('<xs:element name="node" type="tns:Node0"/>')), "1.1"),
+    ],
+    ids=[
+        "elements",
+        "soap-1.2",
+        "simple-element",
+        "simple-content",
+        "list-and-attribute",
+        "choice",
+        "mixed",
+        "non-ascii-type-name",
+        "connected-types",
+    ],
+)
+def test_negative_requests_break_the_declared_types(types, version):
+    operation = load_operation(types, version=version)
+    declaration = operation.definition.raw.input.parts[0].element
+    for case in negative_cases(operation, 20):
+        assert isinstance(case.body, dict)
+        assert case.meta.generation.mode.is_negative
+        assert not declaration.is_valid(sent_payload(case, version)), case.body
+
+
+def test_negative_requests_break_every_kind_of_rule():
+    code = restriction("xs:string", ("pattern", "[A-Z]{2}"))
+    color = restriction("xs:string", ("enumeration", "red"))
+    types = request_with(sequence(NUMBER, VALUE.format(code), VALUE.format(color).replace('"value"', '"color"', 1)))
+    # Each case breaks one or two rules, and some rules are broken rarely.
+    text = "\n".join(case.meta.phase.data.description for case in negative_cases(load_operation(types), 200))
+    for expected in (
+        r"- /Request: Unexpected child with tag '\{urn:probe\}\w+'",
+        "- /Request: .* Tag 'tns:x' expected",
+        "- /Request: character data between child elements not allowed",
+        "- /Request/x: element is not nillable",
+        "- /Request/x: invalid literal for int",
+        "- /Request/value: value doesn't match any pattern of",
+        r"- /Request/color: value must be one of \['red'\]",
+    ):
+        assert re.search(expected, text), text
+
+
+def test_negative_rpc_requests_break_the_declared_parts():
+    schema = schemathesis.soap.from_file(calculator_wsdl(ADDRESS))
+    cases = negative_cases(schema["Calculator"]["Add"], 50)
+    text = "\n".join(case.meta.phase.data.description for case in cases)
+    for expected in (
+        "- /scale: value must be -2^15 <= x < 2^15",
+        "- /pair: The part is missing",
+        ": The message has no such part",
+        "- /pair: Unexpected child with tag 'right'",
+    ):
+        assert expected in text, text
+
+
+def test_negative_requests_keep_declared_headers_valid():
+    document = wsdl_with_headers(request_with(sequence(NUMBER)) + SESSION, 'element="tns:Session"')
+    operation = schemathesis.soap.from_file(document)["Probe"]["Call"]
+    headers = [header for case in negative_cases(operation, 20) for header in sent_headers(case)]
+    assert headers
+    for header in headers:
+        assert re.fullmatch(r"-?\d+", header.findtext("{urn:probe}x"))
+
+
+@pytest.mark.parametrize("mode", ["negative", "all"])
+@pytest.mark.parametrize(
+    ("parts", "kwargs"),
+    [("", {}), ('<wsdl:part name="parameters" element="tns:Request"/>', {"body": {"x": 1}})],
+    ids=["empty-message", "explicit-body"],
+)
+def test_nothing_to_negate(mode, parts, kwargs):
+    config = schemathesis.Config.from_dict({"generation": {"mode": mode}})
+    document = wsdl_with(request_with(sequence(NUMBER)))
+    document = document.replace('<wsdl:part name="parameters" element="tns:Request"/>', parts)
+    operation = schemathesis.soap.from_file(document, config=config)["Probe"]["Call"]
+    strategy = operation.as_strategy(generation_mode=GenerationMode.NEGATIVE, **kwargs)
+    error, message = {
+        "negative": (SkipTest, "Impossible to generate negative test cases"),
+        "all": (Unsatisfiable, "Unable to satisfy assumptions"),
+    }[mode]
+    with pytest.raises(error, match=message):
         generate_many(strategy, 1)
+
+
+def test_negative_requests_name_unknown_derived_types():
+    types = POINT + derived_type("Circle", "tns:Shape", sequence(DATE))
+    # Most cases break something else.
+    cases = negative_cases(load_operation(request_with(SHAPE, types)), 100)
+    text = "\n".join(case.meta.phase.data.description for case in cases)
+    assert re.search("global component '.*' not found", text), text
+
+
+@pytest.mark.parametrize(
+    ("key", "read"),
+    [
+        ("customer", lambda body: [body["customer"]]),
+        ("amount.@currency", lambda body: [body["amount"]["@currency"]]),
+        ("item[*].sku", lambda body: [item["sku"] for item in body.get("item") or () if isinstance(item, dict)]),
+    ],
+    ids=["element", "attribute", "list-item"],
+)
+def test_configured_values_are_sent_in_negative_requests(key, read):
+    operation = load_with_parameters(wsdl_with(CONFIGURED_TYPES), {f"body.{key}": "EUR", "body.absent": 1})
+    for case in negative_cases(operation, 20):
+        values = read(case.body)
+        assert values == ["EUR"] * len(values)
+        assert "absent" not in case.body
+
+
+def test_configured_header_is_sent_in_negative_requests():
+    document = wsdl_with_headers(request_with(sequence(NUMBER)) + SESSION, 'element="tns:Session"')
+    operation = load_with_parameters(document, {"body.$header.Session": {"x": 7}})
+    for case in negative_cases(operation):
+        (session,) = sent_headers(case)
+        assert session.findtext("{urn:probe}x") == "7"
+
+
+def test_hooks_see_negative_bodies():
+    operation = load_operation(request_with(sequence(NUMBER, OPTIONAL_NUMBER.replace('"x"', '"y"'))))
+
+    @operation.schema.hook
+    def map_body(context, body):
+        return {**body, "x": 1}
+
+    cases = negative_cases(operation)
+    # What the hook repaired is not sent.
+    assert {case.body["x"] for case in cases} == {1}
+    assert not any("/Request/x" in case.meta.phase.data.description for case in cases)
+
+
+def test_negative_case_changed_after_generation():
+    repeated = '<xs:element name="tag" type="xs:int" minOccurs="0" maxOccurs="2"/>'
+    operation = load_operation(request_with(sequence(NUMBER, repeated)))
+    (case, *_) = negative_cases(operation)
+    case.body = {"x": "word", "y": [{"z": 1}, None]}
+    assert case.meta.phase.data.description == (
+        "- /Request/x: invalid literal for int() with base 10: 'word'\n"
+        "- /Request: Unexpected child with tag '{urn:probe}y' at position 2."
+    )
+    assert sent_payload(case).findtext("{urn:probe}y/{urn:probe}z") == "1"
+    # A list in place of one element and one value in place of a list, which XML does not tell apart.
+    case.body = {"x": [1], "tag": 2}
+    assert case.meta.generation.mode.is_positive
+    payload = sent_payload(case)
+    assert (payload.findtext("{urn:probe}x"), payload.findtext("{urn:probe}tag")) == ("1", "2")
+
+
+def test_negative_case_with_a_serialized_body():
+    operation = load_operation(request_with(sequence(NUMBER)))
+    (case, *_) = negative_cases(operation)
+    case.body = b"not XML"
+    assert case.meta.generation.mode.is_positive
+    assert case.as_transport_kwargs()["data"] == b"not XML"
+
+
+def test_negative_case_without_a_body():
+    (case, *_) = negative_cases(load_operation(request_with(sequence(NUMBER))))
+    case.body = NOT_SET
+    assert case.meta.generation.mode.is_positive
 
 
 @pytest.mark.parametrize("headers", [(), ('element="tns:Session"',)], ids=["body", "body-and-header"])
@@ -1766,9 +1960,10 @@ def declared_security():
     return document.replace("<wsdl:definitions ", f'<wsdl:definitions xmlns:wsse="{WSSE}" ')
 
 
-def test_ws_security_login_replaces_generated_values_of_the_declared_header(login, declared_security):
+@pytest.mark.parametrize("mode", list(GenerationMode))
+def test_ws_security_login_replaces_generated_values_of_the_declared_header(login, declared_security, mode):
     operation = load_with_login(login, declared_security)["Probe"]["Call"]
-    cases = generate_many(operation.as_strategy(), 30)
+    cases = generate_many(operation.as_strategy(generation_mode=mode), 30)
     keys = {key for case in cases for key in case.body.get("$header", {})}
     assert keys == {"Security", "Session"}
     for case in cases:

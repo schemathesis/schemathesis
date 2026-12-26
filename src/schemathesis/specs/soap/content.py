@@ -75,8 +75,9 @@ def merge_groups(value: JsonValue) -> JsonValue:
     merged = {}
     for key, item in value.items():
         item = merge_groups(item)
-        if key.startswith(GROUP_KEY) and isinstance(item, dict):
-            merged.update(item)
+        if key.startswith(GROUP_KEY):
+            # A group has no element of its own, so another kind of value in its place has nowhere to go.
+            merged.update(item if isinstance(item, dict) else {})
         else:
             merged[key] = item
     return merged

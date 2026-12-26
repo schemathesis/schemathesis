@@ -1021,7 +1021,9 @@ def _soap_fault(code, detail=""):
 )
 def test_soap_replay_is_fixed_only_when_the_response_shows_it(cli, ctx, tmp_path, recorded, replayed, expected):
     server = ctx.soap.serve(orders.orders_with_response(lambda: recorded))
-    cli.run(server.wsdl_url, "--max-examples=1", "--phases=fuzzing", "--include-name=Orders.CancelOrder")
+    cli.run(
+        server.wsdl_url, "--mode=positive", "--max-examples=1", "--phases=fuzzing", "--include-name=Orders.CancelOrder"
+    )
     (crash_file,) = _list_crash_files(crash_cache_dir(tmp_path))
 
     responding_again = ctx.soap.serve(orders.orders_with_response(lambda: replayed))
@@ -1031,7 +1033,15 @@ def test_soap_replay_is_fixed_only_when_the_response_shows_it(cli, ctx, tmp_path
     assert (outcomes, crash_file.exists()) == ([expected], expected == "ERROR"), result.output
 
 
-@pytest.mark.parametrize("command", [("run", "--phases=stateful"), ("fuzz", "--max-time=20")], ids=["run", "fuzz"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("run", "--phases=stateful"),
+        ("fuzz", "--max-time=20", "--mode=positive"),
+        ("fuzz", "--max-time=20", "--mode=negative", "--exclude-checks=negative_data_rejection"),
+    ],
+    ids=["run", "fuzz", "fuzz-with-invalid-requests"],
+)
 @pytest.mark.parametrize(
     ("service", "value"),
     [(tickets.folders, "target/@id"), (tickets.ticket_list, "ticket")],
@@ -1049,6 +1059,36 @@ def test_soap_replay_takes_linked_values_from_new_responses(cli, ctx, tmp_path, 
     outcomes = re.findall(r"^  [+x!] ([A-Z]+)", result.stdout, re.MULTILINE)
     assert (outcomes, crash_file.exists()) == (["FAILED"], True), result.output
     assert re.search(rf'{value} = "[^"]+" \(was "[^"]+", from step 1\)', result.stdout), result.output
+
+
+def test_soap_replay_of_an_accepted_invalid_request(cli, ctx, tmp_path):
+    responses = [(ORDER_CANCELLED, 200)]
+    bodies = []
+    service = orders.orders_with_response(lambda: responses[-1])
+
+    @service.server.before_request
+    def record():
+        if request.method == "POST":
+            bodies.append(request.get_data())
+
+    server = ctx.soap.serve(service)
+    cli.run(
+        server.wsdl_url, "--max-examples=1", "--mode=negative", "--phases=fuzzing", "--include-name=Orders.CancelOrder"
+    )
+    (crash_file,) = _list_crash_files(crash_cache_dir(tmp_path))
+    sent = set(bodies)
+    bodies.clear()
+
+    result = cli.main("replay")
+    assert "x FAILED" in result.stdout, result.stdout
+    assert "The service accepted a request that does not match the WSDL" in result.stdout
+    assert set(bodies) <= sent
+    assert crash_file.exists()
+
+    responses.append(_soap_fault("Client"))
+    result = cli.main("replay")
+    assert "+ FIXED" in result.stdout, result.stdout
+    assert not crash_file.exists()
 
 
 def test_openapi_crash_url_template_keeps_path_placeholders(cli, app_runner, ctx, tmp_path):

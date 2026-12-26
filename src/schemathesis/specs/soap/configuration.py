@@ -63,6 +63,15 @@ def with_fixed_values(request: RequestSchema, values: Iterable[tuple[str, JsonVa
     return replace(request, schema=schema, headers=headers)
 
 
+def fixed_body_values(request: RequestSchema, values: Iterable[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
+    """The `values` that the message has a place for outside its headers, by path."""
+    return {
+        path: value
+        for path, value in values
+        if with_fixed_values(request, [(path, value)]).schema is not request.schema
+    }
+
+
 def _with_value_at(schema: JsonSchemaObject, segments: list[str], value: JsonValue) -> JsonSchemaObject:
     definitions = schema.get("$defs", {})
     fixed = _with_fixed_value(schema, segments, value, definitions)

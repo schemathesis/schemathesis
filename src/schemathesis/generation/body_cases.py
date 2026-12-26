@@ -14,7 +14,7 @@ from schemathesis.core.timing import Instant
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema, unsatisfiable_cause
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
-from schemathesis.generation.meta import PhaseInfo, TestPhase, build_phase_data, uniform_metadata
+from schemathesis.generation.meta import PhaseData, PhaseInfo, TestPhase, build_phase_data, uniform_metadata
 from schemathesis.hooks import HookContext, apply_container_hooks
 
 if TYPE_CHECKING:
@@ -49,6 +49,8 @@ def draw_case(
     media_type: str | None = None,
     constants_draws: tuple[ConstantDraw, ...] = (),
     dictionary_draws: tuple[DictionaryDraw, ...] = (),
+    # What makes the case valid or invalid, if there is more to say than its mode.
+    phase_data: PhaseData | None = None,
 ) -> Case:
     """A case with `body` and the parameters the schema does not describe, after hooks and auth."""
     containers: dict[ContainerName, dict[str, Any] | None] = {}
@@ -66,7 +68,7 @@ def draw_case(
         media_type=media_type,
         _meta=uniform_metadata(
             mode=mode,
-            phase=PhaseInfo(name=phase, data=build_phase_data(phase, description)),
+            phase=PhaseInfo(name=phase, data=phase_data or build_phase_data(phase, description)),
             generation_time=started_at.elapsed,
             constants_draws=constants_draws,
             dictionary_draws=dictionary_draws,
