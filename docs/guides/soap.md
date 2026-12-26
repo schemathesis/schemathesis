@@ -2,7 +2,7 @@
 
 Schemathesis tests SOAP 1.1 and 1.2 services described by WSDL 1.1: it generates request messages from the XML Schema types, sends them and checks the responses.
 
-You need the `soap` extra (`schemathesis[soap]`).
+You need the `soap` extra (`schemathesis[soap]`). The official [Docker images](docker.md) include it.
 
 ## Testing a running service
 
@@ -135,4 +135,4 @@ For services in the same process, use [`from_wsgi` and `from_asgi`](../reference
 - [Fuzz dictionaries](fuzz-dictionary.md) and `[parameters]` do not apply. Use a `map_body` hook.
 - [`before_load_schema`](extending.md) hooks cannot change a WSDL.
 - WSDL 2.0 is not supported.
-- Official Docker images and the GitHub Action do not include the `soap` extra. Use `uvx --from 'schemathesis[soap]' schemathesis ...` or `pip install 'schemathesis[soap]'`.
+- The GitHub Action does not include the `soap` extra. Use a Docker image, `uvx --from 'schemathesis[soap]' schemathesis ...` or `pip install 'schemathesis[soap]'`.

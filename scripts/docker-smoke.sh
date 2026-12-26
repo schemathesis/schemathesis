@@ -18,6 +18,8 @@ cd /app
 location=$(python -c "import schemathesis; print(schemathesis.__file__)")
 case "$location" in /opt/venv/*) ;; *) fail "schemathesis imported from $location" ;; esac
 
+python -c "import xmlschema" || fail "the soap extra is missing"
+
 schemathesis --version | grep -qx "schemathesis, version $EXPECTED_VERSION" || fail "version is not $EXPECTED_VERSION"
 
 mkdir -p /tmp/api && cd /tmp/api

@@ -82,7 +82,7 @@ RUN mkdir -p src/schemathesis && \
     touch src/schemathesis/__init__.py
 
 RUN /opt/venv/bin/pip install --no-cache-dir --upgrade pip && \
-    /opt/venv/bin/pip install --no-cache-dir ".[allure]"
+    /opt/venv/bin/pip install --no-cache-dir ".[allure,soap]"
 
 COPY src ./src
 
