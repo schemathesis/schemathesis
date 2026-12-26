@@ -42,6 +42,8 @@ class SpecificationFeature(enum.StrEnum):
     AUTH_BOOTSTRAP = "auth_bootstrap"
     # Telling served requests from refused ones by the response status code.
     STATUS_CODE_ANALYSIS = "status_code_analysis"
+    # Telling requests refused for their data from requests for resources that do not exist.
+    REJECTION_REASONS = "rejection_reasons"
     # Probing how the server handles HTTP edge cases (null bytes in headers, encoded path separators).
     HTTP_PROBES = "http_probes"
     # Filling dictionaries from API responses before testing starts.
@@ -105,6 +107,7 @@ _DISPLAY_NAMES: dict[SpecificationKind, str] = {
 _FEATURES: dict[SpecificationKind, frozenset[SpecificationFeature]] = {
     SpecificationKind.OPENAPI: frozenset(
         {
+            SpecificationFeature.REJECTION_REASONS,
             SpecificationFeature.SCHEMA_ANALYSIS,
             SpecificationFeature.STATEFUL_TESTING,
             SpecificationFeature.COVERAGE,
@@ -121,6 +124,7 @@ _FEATURES: dict[SpecificationKind, frozenset[SpecificationFeature]] = {
     ),
     SpecificationKind.GRAPHQL: frozenset(
         {
+            SpecificationFeature.REJECTION_REASONS,
             SpecificationFeature.STATEFUL_TESTING,
             SpecificationFeature.COVERAGE,
             SpecificationFeature.HTTP_PROBES,
@@ -132,6 +136,7 @@ _FEATURES: dict[SpecificationKind, frozenset[SpecificationFeature]] = {
     ),
     SpecificationKind.GRPC: frozenset(
         {
+            SpecificationFeature.REJECTION_REASONS,
             SpecificationFeature.STATUS_CODE_ANALYSIS,
             SpecificationFeature.SCHEMA_ANALYSIS,
             SpecificationFeature.STATEFUL_TESTING,

@@ -119,6 +119,10 @@ OTHER_CLIENT_ERRORS_THRESHOLD = 0.1
 MIN_CALLS_FOR_VALID_RATE = 10
 
 
+def tells_rejection_reasons(operation: APIOperation | None) -> bool:
+    return operation is None or operation.schema.specification.supports_feature(SpecificationFeature.REJECTION_REASONS)
+
+
 def auth_error_codes(statistic: StatusCodeStatistic, recorder: RecordedScenario) -> tuple[int, ...]:
     """Auth status codes that dominate the scenario."""
     cases = list(recorder.cases.values())
@@ -434,7 +438,11 @@ class WarningCollector:
                 self._handle_warning(
                     SchemathesisWarning.BASE_URL_MISMATCH, partial(self.data.base_url_mismatch.add, label), warnings
                 )
-        if not responses.failed and positive.should_warn_about_validation_mismatch():
+        if (
+            not responses.failed
+            and tells_rejection_reasons(operation)
+            and positive.should_warn_about_validation_mismatch()
+        ):
             self._handle_warning(
                 SchemathesisWarning.VALIDATION_MISMATCH, partial(self.data.validation_mismatch.add, label), warnings
             )
@@ -482,6 +490,8 @@ class WarningCollector:
             kind = max(rejections, key=rejections.__getitem__)
             if not rejections[kind]:
                 continue
+            if kind is SchemathesisWarning.VALIDATION_MISMATCH and not tells_rejection_reasons(operation):
+                kind = SchemathesisWarning.MISSING_TEST_DATA
             if kind is SchemathesisWarning.MISSING_AUTH:
                 self._record_missing_auth(label, auth_codes, operation, warnings)
             elif kind is SchemathesisWarning.RATE_LIMITED:
