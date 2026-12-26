@@ -454,7 +454,7 @@ def _validate_scenario(
     ctx: EngineContext,
     recorder: ScenarioRecorder,
     *,
-    rate_limited_by_case: dict[str, list[Response]],
+    responses_by_case: dict[str, list[Response]],
     check_context_cache: CheckContextCache,
     continue_on_failure_by_label: dict[str, bool],
 ) -> Status:
@@ -463,9 +463,11 @@ def _validate_scenario(
     first_failure: FailureGroup | None = None
     # Checks record their probe requests into the same scenario.
     for case_id, node in list(recorder.cases.items()):
-        interaction = recorder.interactions.get(case_id)
-        if interaction is None or interaction.response is None:
+        # Taken out, so large bodies are freed as soon as they are checked.
+        responses = responses_by_case.pop(case_id, None)
+        if responses is None:
             continue
+        *rate_limited, response = responses
         case = node.value
         check_ctx = check_context_cache.get_or_create(operation=case.operation, ctx=ctx, phase=None).to_check_context(
             ctx, recorder=recorder, phase=None
@@ -476,8 +478,8 @@ def _validate_scenario(
                 recorder,
                 case=case,
                 check_ctx=check_ctx,
-                rate_limited=rate_limited_by_case.get(case_id, []),
-                response=interaction.response,
+                rate_limited=rate_limited,
+                response=response,
                 continue_on_failure=continue_on_failure_by_label[case.operation.label],
             )
         except FailureGroup as exc:
@@ -617,7 +619,7 @@ def _run_forever_thread(
     # Set once a scenario is rejected because every input in it was already sent.
     rejected_duplicates = False
 
-    def send_steps(draw: DrawFn, recorder: ScenarioRecorder, rate_limited_by_case: dict[str, list[Response]]) -> None:
+    def send_steps(draw: DrawFn, recorder: ScenarioRecorder, responses_by_case: dict[str, list[Response]]) -> None:
         """Compose a scenario: weighted-random producers, then link-biased follow-ups."""
         nonlocal rejected_duplicates
         excluded_operations: set[str] = set()
@@ -668,9 +670,8 @@ def _run_forever_thread(
             if sent is None:
                 continue
             rate_limited, response = sent
-            if rate_limited:
-                rate_limited_by_case[case.id] = rate_limited
             recorder.record_response(case_id=case.id, response=response)
+            responses_by_case[case.id] = [*rate_limited, response]
             record_auth_outcome(case, response.status_code)
             last_step = (operation, case, response)
 
@@ -693,10 +694,10 @@ def _run_forever_thread(
         # Capture timing before any draws so elapsed_time covers HTTP calls made in the strategy.
         scenario_started_at = time.monotonic()
         recorder = ScenarioRecorder(label=FUZZ_TESTS_LABEL, config=ctx.config.output)
-        # 429s each step waited out before its final response; they get the same checks.
-        rate_limited_by_case: dict[str, list[Response]] = {}
+        # Full responses to each step, as the recorder may cut large bodies: 429s it waited out, then the final one.
+        responses_by_case: dict[str, list[Response]] = {}
         try:
-            send_steps(draw, recorder, rate_limited_by_case)
+            send_steps(draw, recorder, responses_by_case)
         except UnsatisfiedAssumption:
             if not recorder.interactions:
                 raise
@@ -706,7 +707,7 @@ def _run_forever_thread(
                 scenario_started.set()
                 start_scenario(scenario_started_at)
                 try:
-                    fuzz_test((recorder, rate_limited_by_case))
+                    fuzz_test((recorder, responses_by_case))
                 except Exception:
                     # Already kept for the report. Hypothesis may ignore it here, which would keep the worker running.
                     raise _StopFuzzing from None
@@ -717,7 +718,7 @@ def _run_forever_thread(
             # The run stopped before any request got a response, so there is no scenario to report.
             raise _StopFuzzing
         start_scenario(scenario_started_at)
-        return recorder, rate_limited_by_case
+        return recorder, responses_by_case
 
     # Any seed takes precedence over `derandomize`, so deterministic mode skips a generated one.
     seed = derive_worker_seed(
@@ -726,7 +727,7 @@ def _run_forever_thread(
 
     def fuzz_test(scenario: tuple[ScenarioRecorder, dict[str, list[Response]]]) -> None:
         """Validate all responses in the drawn scenario and emit FuzzScenarioFinished."""
-        recorder, rate_limited_by_case = scenario
+        recorder, responses_by_case = scenario
         active = scenario_cell.value
         assert active is not None
         status = Status.SUCCESS
@@ -734,7 +735,7 @@ def _run_forever_thread(
             status = _validate_scenario(
                 ctx,
                 recorder,
-                rate_limited_by_case=rate_limited_by_case,
+                responses_by_case=responses_by_case,
                 check_context_cache=check_context_cache,
                 continue_on_failure_by_label=continue_on_failure_by_label,
             )
