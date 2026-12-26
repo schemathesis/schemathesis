@@ -147,13 +147,11 @@ class GraphQLSchema(BaseSchema):
 
     @override
     def find_operation_by_label(self, label: str) -> APIOperation | None:
-        if label.startswith(("Query.", "Mutation.")):
-            type_name, field_name = label.split(".", maxsplit=1)
-            try:
-                return self[type_name][field_name]
-            except KeyError:
-                return None
-        return None
+        type_name, _, field_name = label.partition(".")
+        try:
+            return self[type_name][field_name]
+        except LookupError:
+            return None
 
     @override
     def on_missing_operation(self, item: str, exc: KeyError) -> NoReturn:

@@ -862,8 +862,9 @@ def test_replay_reproduces_recorded_unit_failures(cli, ctx, tmp_path, snapshot_c
     assert "ERROR" not in result.output
 
 
-def test_replay_graphql_crash(cli, ctx, tmp_path):
-    @strawberry.type
+@pytest.mark.parametrize("root_type", ["Query", "RootQuery"])
+def test_replay_graphql_crash(cli, ctx, tmp_path, root_type):
+    @strawberry.type(name=root_type)
     class Query:
         @strawberry.field
         def boom(self) -> str:
@@ -881,7 +882,7 @@ def test_replay_graphql_crash(cli, ctx, tmp_path):
         re.findall(r"^_+ (.+?) _+$", run.stdout, re.MULTILINE),
         re.findall(r"^_+ (.+?) _+$", result.stdout, re.MULTILINE),
         re.findall(r"^  x FAILED (.+)$", result.stdout, re.MULTILINE),
-    ) == (["Query.boom"], ["Query.boom"], ["Query.boom"]), result.output
+    ) == ([f"{root_type}.boom"],) * 3, result.output
 
 
 def test_replay_graphql_stateful_crash(cli, ctx, tmp_path):
