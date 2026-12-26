@@ -141,6 +141,7 @@
 - Generated login cookies sent despite a login kept in the session or test client.
 - Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.
 - Unmasked secrets in crash files and NDJSON reports for Open API 3.2 `in: querystring` parameters.
+- Wrong generation mode in reports for authentication probes with parameters changed by hooks.
 - Traceback on report paths in directories without access on Python 3.13 and older.
 - `success` scan status in GitLab reports of runs cut short by an error or Ctrl-C.
 - Missing failures in Allure reports when pytest tests send the same request but fail differently.
