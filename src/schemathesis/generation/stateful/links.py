@@ -27,6 +27,7 @@ from schemathesis.generation.stateful.state_machine import (
     ExtractedParam,
     LinkCandidate,
     Transition,
+    cases_in_modes,
     draw_step_case,
     normalize_name,
     unique_rule_name,
@@ -96,15 +97,18 @@ class LinkedBodyStateMachine(BundleStateMachine):
         return multiple(output)
 
 
-def usable_links(operations: Mapping[str, APIOperation], links: Sequence[BodyLink]) -> list[BodyLink]:
-    """Links between operations that take valid requests in the stateful phase, the only ones it can send to them."""
-    usable = {label for label, operation in operations.items() if not _is_negative_only(operation)}
+def usable_links(
+    operations: Mapping[str, APIOperation], links: Sequence[BodyLink], *, allows_negative: bool
+) -> list[BodyLink]:
+    """Links between operations that the stateful phase can send requests to."""
+    usable = {label for label, operation in operations.items() if _modes_for(operation, allows_negative)}
     return [link for link in links if link.source in usable and link.target in usable]
 
 
-def _is_negative_only(operation: APIOperation) -> bool:
+def _modes_for(operation: APIOperation, allows_negative: bool) -> list[GenerationMode]:
+    """Modes of the requests to `operation`; none if only negative ones are configured and there are none to send."""
     generation = operation.schema.config.generation_for(operation=operation, phase=TestPhase.STATEFUL.value)
-    return generation.modes == [GenerationMode.NEGATIVE]
+    return [mode for mode in generation.modes if mode.is_positive or allows_negative]
 
 
 def create_linked_body_state_machine(
@@ -112,9 +116,12 @@ def create_linked_body_state_machine(
     operations: Mapping[str, APIOperation],
     links: Sequence[BodyLink],
     feedback: FeedbackSources | None,
+    *,
+    # Whether the specification has requests that break the schema.
+    allows_negative: bool,
 ) -> type[LinkedBodyStateMachine]:
     """State machine with a rule for each source operation and for each link; `operations` are keyed by label."""
-    links = usable_links(operations, links)
+    links = usable_links(operations, links, allows_negative=allows_negative)
     if not links:
         raise NoLinksFound(
             f"Stateful testing sends only valid requests to {schema.specification.name} operations",
@@ -135,11 +142,15 @@ def create_linked_body_state_machine(
         "_transitions": transitions,
         "_root_labels": frozenset(source_fields),
     }
+    strategies = {
+        label: _case_strategy(operation, _modes_for(operation, allows_negative), feedback)
+        for label, operation in operations.items()
+    }
     root_rules = []
     for label, fields in source_fields.items():
         attrs[bundles[label].name] = bundles[label]
         name = unique_rule_name(normalize_name(label), attrs)
-        attrs[name] = _root_rule(name, operations[label], fields, bundles[label], feedback)
+        attrs[name] = _root_rule(name, operations[label], fields, bundles[label], strategies[label])
         root_rules.append(name)
     attrs["root_rules"] = frozenset(root_rules)
     for link in links:
@@ -148,23 +159,41 @@ def create_linked_body_state_machine(
         transitions.operations[link.target].incoming.append(edge)
         name = unique_rule_name(normalize_name(f"{link.source}_to_{link.target}"), attrs)
         attrs[name] = _link_rule(
-            name, link, operations[link.target], bundles[link.source], bundles.get(link.target), source_fields, feedback
+            name,
+            link,
+            operations[link.target],
+            bundles[link.source],
+            bundles.get(link.target),
+            source_fields,
+            strategies[link.target],
         )
     machine = type(LinkedBodyStateMachine.__name__, (LinkedBodyStateMachine,), attrs)
     add_database_key(machine, "\n".join(attrs))
     return machine
 
 
-def _case_strategy(operation: APIOperation, feedback: FeedbackSources | None) -> st.SearchStrategy[Case]:
+def _case_strategy(
+    operation: APIOperation, modes: list[GenerationMode], feedback: FeedbackSources | None
+) -> st.SearchStrategy[Case]:
     # Built on the first draw, so an operation whose schema is invalid does not affect the others.
-    return st.deferred(lambda: operation.as_strategy(phase=TestPhase.STATEFUL, feedback=feedback))
+    return st.deferred(
+        lambda: cases_in_modes(
+            {
+                mode: operation.as_strategy(generation_mode=mode, phase=TestPhase.STATEFUL, feedback=feedback)
+                for mode in modes
+            }
+        )
+    )
 
 
 def _root_rule(
-    rule_name: str, operation: APIOperation, fields: tuple[str, ...], target: Bundle, feedback: FeedbackSources | None
+    rule_name: str,
+    operation: APIOperation,
+    fields: tuple[str, ...],
+    target: Bundle,
+    strategy: st.SearchStrategy[Case],
 ) -> Callable[..., MultipleResults[StepOutput]]:
     label = operation.label
-    strategy = _case_strategy(operation, feedback)
 
     def body(self: LinkedBodyStateMachine, data: st.DataObject) -> MultipleResults[StepOutput]:
         case = draw_step_case(data.draw, strategy, operation, self)
@@ -188,9 +217,8 @@ def _link_rule(
     source: Bundle,
     target: Bundle | None,
     source_fields: dict[str, tuple[str, ...]],
-    feedback: FeedbackSources | None,
+    strategy: st.SearchStrategy[Case],
 ) -> Callable[..., MultipleResults[StepOutput] | None]:
-    strategy = _case_strategy(operation, feedback)
     # E.g. a page token is only valid with the arguments of the request that got it.
     repeats_request = link.source == link.target
 

@@ -54,8 +54,10 @@ def test_soap_state_machine(testdir, ctx):
     testdir.makepyfile(
         f"""
 import schemathesis
+from schemathesis import GenerationMode
 
 schema = schemathesis.soap.from_url("{server.wsdl_url}")
+schema.config.generation.update(modes=[GenerationMode.POSITIVE])
 TestTickets = schema.as_state_machine().TestCase
 """
     )

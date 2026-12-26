@@ -82,7 +82,7 @@ Runs when Schemathesis knows how operations connect: OpenAPI links and inferred 
 
 ## Generation Modes
 
-For OpenAPI and GraphQL, the Coverage, Fuzzing, and Stateful phases generate both valid and invalid data by default, which is why some requests are deliberately wrong. The Examples phase is positive-only. gRPC supports positive generation in the Coverage, Fuzzing, and Stateful phases; selecting negative-only mode skips its operations. SOAP sends invalid data only in the Fuzzing phase.
+For OpenAPI, GraphQL, and SOAP, the Coverage, Fuzzing, and Stateful phases generate both valid and invalid data by default, which is why some requests are deliberately wrong. The Examples phase is positive-only, and SOAP has no Coverage phase. gRPC supports positive generation in the Coverage, Fuzzing, and Stateful phases; selecting negative-only mode skips its operations.
 
 | Mode | Generates |
 |------|-----------|

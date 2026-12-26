@@ -147,7 +147,7 @@ def create_state_machine(schema: GrpcSchema, feedback: FeedbackSources | None = 
     links = infer_links(operations.values())
     if not links:
         raise _no_links(schema)
-    return create_linked_body_state_machine(schema, operations, links, feedback)
+    return create_linked_body_state_machine(schema, operations, links, feedback, allows_negative=False)
 
 
 def _no_links(schema: GrpcSchema) -> NoLinksFound:

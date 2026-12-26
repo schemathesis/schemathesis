@@ -23,20 +23,17 @@ schemathesis(sys.argv[1:])
 
 def test_soap_run_finds_failure_in_linked_operations(ctx, cli, snapshot_cli):
     server = ctx.soap.serve(tickets.tickets())
-    assert cli.run(server.wsdl_url, "--phases=stateful", "--seed=1") == snapshot_cli
+    assert cli.run(server.wsdl_url, "--mode=positive", "--phases=stateful", "--seed=1") == snapshot_cli
 
 
-@pytest.mark.parametrize(
-    "config",
-    [
-        {"generation": {"mode": "negative"}},
-        {"operations": [{"include-name": "Tickets.GetReceipt", "generation": {"mode": "negative"}}]},
-    ],
-    ids=["all-operations", "link-target"],
-)
-def test_soap_stateful_leaves_out_negative_only_operations(ctx, cli, snapshot_cli, config):
+def test_soap_run_finds_accepted_invalid_requests_in_linked_operations(ctx, cli):
     server = ctx.soap.serve(tickets.tickets())
-    assert cli.run(server.wsdl_url, "--phases=stateful", "--seed=1", config=config) == snapshot_cli
+    result = cli.run(server.wsdl_url, "--phases=stateful", "--seed=1")
+    # The service closes a ticket only by the values from the response that opened it.
+    assert re.search(
+        r"The service accepted a request that does not match the WSDL:\n\n    - /CloseTicket: ", result.stdout
+    ), result.stdout
+    assert "SOAP fault `Server`: No GetReceipt" in result.stdout
 
 
 CANCELLED = '<CancelOrderResponse xmlns="urn:orders"><cancelled>true</cancelled></CancelOrderResponse>'
@@ -484,7 +481,7 @@ def login_is_required(ctx, response, case):
 """
     )
     config = {"auth": login.config}
-    result = cli.run(server.wsdl_url, "--phases=stateful", "--seed=1", config=config)
+    result = cli.run(server.wsdl_url, "--mode=positive", "--phases=stateful", "--seed=1", config=config)
     assert "SOAP fault `Server`: No GetReceipt" in result.stdout
     assert set(login.outcomes) == {"accepted"}
 

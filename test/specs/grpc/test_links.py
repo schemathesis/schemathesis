@@ -6,6 +6,7 @@ from schemathesis.core.error_feedback import ErrorFeedbackStore, Observation, Ob
 from schemathesis.core.errors import NoLinksFound
 from schemathesis.core.failures import FailureGroup, ServerError
 from schemathesis.core.parameters import ParameterLocation
+from schemathesis.generation import GenerationMode
 from schemathesis.generation.feedback import FeedbackSources
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema
@@ -338,3 +339,10 @@ def test_no_links(tmp_path, mutate, exclude, expected):
     with pytest.raises(NoLinksFound) as exc:
         schema.as_state_machine()
     assert str(exc.value) == expected
+
+
+def test_links_need_valid_requests(tmp_path):
+    schema = load(tmp_path)
+    schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
+    with pytest.raises(NoLinksFound, match="Stateful testing sends only valid requests to gRPC operations"):
+        schema.as_state_machine()

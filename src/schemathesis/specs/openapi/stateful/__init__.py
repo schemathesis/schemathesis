@@ -30,6 +30,7 @@ from schemathesis.generation.stateful.state_machine import (
     StepInput,
     StepOutput,
     Transition,
+    cases_in_modes,
     draw_step_case,
     normalize_name,
     unique_rule_name,
@@ -77,10 +78,6 @@ def _extracts_value(transition: Transition) -> bool:
         values.append(transition.request_body.value)
     # A link without parameters or body needs no data to be followed
     return not values or any(isinstance(value, Ok) and value.ok() not in (None, UNRESOLVABLE) for value in values)
-
-
-# Percentage of negative cases per step
-NEGATIVE_CASES_PERCENT = 10
 
 
 @dataclass
@@ -155,13 +152,6 @@ def collect_transitions(operations: list[APIOperation]) -> ApiTransitions:
     return transitions
 
 
-@st.composite
-def _mixed_mode_case(draw: st.DrawFn, strategies: dict[GenerationMode, st.SearchStrategy]) -> Case:
-    if draw(st.integers(min_value=0, max_value=99)) < NEGATIVE_CASES_PERCENT:
-        return draw(strategies[GenerationMode.NEGATIVE])
-    return draw(strategies[GenerationMode.POSITIVE])
-
-
 def _step_case_strategy(
     target: APIOperation,
     modes: list[GenerationMode],
@@ -186,9 +176,7 @@ def _step_case_strategy(
         )
         for mode in modes
     }
-    if len(modes) == 1:
-        return strategies[modes[0]]
-    return _mixed_mode_case(strategies)
+    return cases_in_modes(strategies)
 
 
 @st.composite

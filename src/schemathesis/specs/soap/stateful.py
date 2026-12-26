@@ -376,7 +376,7 @@ def create_state_machine(schema: SoapSchema, feedback: FeedbackSources | None = 
     }
     if not schema.links:
         raise _no_links(schema)
-    return create_linked_body_state_machine(schema, operations, schema.links, feedback)
+    return create_linked_body_state_machine(schema, operations, schema.links, feedback, allows_negative=True)
 
 
 def _no_links(schema: SoapSchema) -> NoLinksFound:
