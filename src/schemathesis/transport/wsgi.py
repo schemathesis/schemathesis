@@ -57,24 +57,37 @@ def _is_raw_multipart(media_type: str, payload: object) -> bool:
     return media_types.is_multipart(media_type) and isinstance(payload, (str, bytes))
 
 
-def _auth_headers(
+def _authenticate(
     case: Case,
-    session_auth: Callable[[requests.PreparedRequest], requests.PreparedRequest] | tuple[str, str] | None,
+    auth: Callable[[requests.PreparedRequest], requests.PreparedRequest] | tuple[str, str],
     data: dict[str, Any],
-) -> dict[str, str]:
-    """Headers a `requests` auth sets on a request; handshake auths need a network round-trip and set none."""
-    import requests
+) -> requests.PreparedRequest:
+    """Apply a `requests` auth to the request in `data`; handshake auths need a network round-trip and change nothing.
 
-    # Auth set on the case takes precedence over the session's, as it does for network calls.
-    auth = case._auth or session_auth
-    if auth is None:
-        return {}
+    Returns the request as the auth left it.
+    """
+    import requests
+    from werkzeug.test import EnvironBuilder
+
+    # Auths read the body as it is sent, so it is encoded before them.
+    body = {name: data.pop(name) for name in ("data", "json", "content_type") if name in data}
+    environ = EnvironBuilder(method=case.method, headers=data["headers"], **body).get_environ()
 
     prepared = requests.PreparedRequest()
-    prepared.prepare(method=case.method, url=data.get("base_url", f"http://{wsgi.HOST}") + data["path"])
-    before = dict(prepared.headers)
+    url = data.get("base_url", f"http://{wsgi.HOST}") + data["path"]
+    prepared.prepare(method=case.method, url=url, params=data["query_string"])
+    prepared.headers = requests.structures.CaseInsensitiveDict(data["headers"])
+    if "CONTENT_TYPE" in environ:
+        prepared.headers["Content-Type"] = environ["CONTENT_TYPE"]
+    prepared.body = environ["wsgi.input"].read() or None
+    original_url = prepared.url
     prepared.prepare_auth(auth)
-    return {name: value for name, value in prepared.headers.items() if before.get(name) != value}
+
+    data["headers"] = dict(prepared.headers)
+    data["data"] = prepared.body
+    if prepared.url != original_url:
+        data["query_string"] = urlsplit(cast("str", prepared.url)).query
+    return prepared
 
 
 def _prepend_query(url_query: str, params: Any) -> str:
@@ -236,8 +249,9 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             name: value for name, value in data["headers"].items() if not has_header(removed_headers, name)
         }
         is_authorization_excluded = has_header(removed_headers, "Authorization")
-        if not is_authorization_excluded:
-            data["headers"].update(_auth_headers(case, auth, data))
+        # Auth set on the case takes precedence over the session's, as it does for network calls.
+        applied_auth = None if is_authorization_excluded else case._auth or auth
+        authenticated = _authenticate(case, applied_auth, data) if applied_auth is not None else None
 
         client = session or wsgi.get_client(application)
         raise_app_exceptions = case.operation.schema.raise_app_exceptions
@@ -291,6 +305,15 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         # The reported request is the one sent, with the caller's body rather than the generated one.
         requests_kwargs.update(body)
         requests_kwargs["headers"] = _without_none(requests_kwargs["headers"])
+        if authenticated is not None:
+            # Auths can add a new token each time, so the one that was sent is reported.
+            requests_kwargs = {
+                "method": case.method,
+                "url": authenticated.url,
+                "headers": authenticated.headers,
+                "cookies": requests_kwargs["cookies"],
+                "data": authenticated.body,
+            }
 
         response_headers: dict[str, list[str]] = {}
         for name, value in response.headers:

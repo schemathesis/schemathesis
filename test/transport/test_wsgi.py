@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import subprocess
 import sys
 import threading
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from unittest.mock import ANY
@@ -14,6 +16,7 @@ from werkzeug import Client
 from werkzeug.exceptions import HTTPException
 
 import schemathesis
+from schemathesis.core import NOT_SET
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import to_wire_string
 from schemathesis.generation import GenerationMode
@@ -416,6 +419,65 @@ def test_session_auth_reaches_the_app(ctx, base_url):
     response = operation.Case(body={"id": 1}).call(app=app, session=session, base_url=base_url)
     url = f"{base_url or 'http://localhost'}/items"
     assert response.json() == {"signature": f"POST {url}", "body": {"id": 1}}
+
+
+def add_token(request):
+    # A new token for each call, a signature of everything else, and a change to every part of the request.
+    body = request.body.encode() if isinstance(request.body, str) else request.body or b""
+    request.headers["X-Token"] = uuid.uuid4().hex
+    request.headers["X-Signature"] = hashlib.sha256(body).hexdigest() + request.headers["X-Id"] + request.url
+    request.prepare_url(request.url, {"key": "1"})
+    request.body = body + b" "
+    return request
+
+
+@pytest.mark.parametrize("is_session_auth", [True, False], ids=["session", "case"])
+@pytest.mark.parametrize(
+    ("media_type", "body"),
+    [
+        ("application/json", {"id": "1"}),
+        ("application/x-www-form-urlencoded", {"id": "1"}),
+        ("multipart/form-data", {"id": "1"}),
+        ("application/json", NOT_SET),
+    ],
+    ids=["json", "form", "multipart", "absent"],
+)
+def test_auth_reads_and_changes_the_whole_request(ctx, media_type, body, is_session_auth):
+    app = Flask(__name__)
+    received = {}
+
+    @app.route("/items", methods=["POST"])
+    def items():
+        received.update(
+            body=request.get_data(),
+            url=request.url,
+            content_type=request.content_type,
+            token=request.headers["X-Token"],
+            signature=request.headers["X-Signature"],
+        )
+        return jsonify({})
+
+    operation = ctx.openapi.load_operation(
+        "POST /items", {"requestBody": {"content": {media_type: {"schema": {"type": "object"}}}}}
+    )
+    case = operation.Case(body=body, media_type=media_type, query={"q": "a b"}, headers={"X-Id": "7"})
+    session = requests.Session()
+    if is_session_auth:
+        session.auth = add_token
+    else:
+        case._auth = add_token
+    sent = case.call(app=app, session=session).request
+    assert received["body"].endswith(b" ")
+    assert received["url"] == "http://localhost/items?q=a+b&key=1"
+    signature = hashlib.sha256(received["body"][:-1]).hexdigest() + "7http://localhost/items?q=a+b"
+    assert received["signature"] == signature
+    assert received == {
+        "body": sent.body,
+        "url": sent.url,
+        "content_type": sent.headers.get("Content-Type"),
+        "token": sent.headers["X-Token"],
+        "signature": sent.headers["X-Signature"],
+    }
 
 
 @pytest.mark.hypothesis_nested
