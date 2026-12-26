@@ -1663,10 +1663,12 @@ class OpenApiBody(OpenApiComponent):
             elif isinstance(schema, dict) and schema.get("type") == "array" and is_json_sequence(self.media_type):
                 # A non-array value goes out as one record, which may read as a valid one-item array.
                 schema = {key: value for key, value in schema.items() if key != "type"}
-            elif isinstance(schema, dict) and media_types.is_form_urlencoded(self.media_type):
+            elif isinstance(schema, dict) and (
+                media_types.is_form_urlencoded(self.media_type) or media_types.is_xml_lenient(self.media_type)
+            ):
                 resolved = resolve_ref_keeping_bundle(schema)
                 if "string" in get_types(resolved):
-                    # Any form is text, so only constraints other than `type` can be violated on the wire.
+                    # Any form or XML content is text, so only constraints other than `type` can be violated on the wire.
                     schema = {key: value for key, value in resolved.items() if key != "type"}
             self._is_negatable = isinstance(schema, dict) and can_negate(schema)
         assert not isinstance(self._is_negatable, NotSet)
