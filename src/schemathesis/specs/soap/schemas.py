@@ -50,8 +50,9 @@ from schemathesis.specs.soap.stateful import (
     LinkedValues,
     create_state_machine,
     infer_links,
-    response_elements,
+    response_types,
     response_value,
+    value_in_request,
     with_values,
 )
 from schemathesis.specs.soap.validation import has_declared_detail, validate_message
@@ -67,7 +68,7 @@ if TYPE_CHECKING:
     from xml.etree.ElementTree import Element
 
     from hypothesis.strategies import SearchStrategy
-    from xmlschema.validators import XsdElement, XsdSimpleType
+    from xmlschema.validators import XsdElement, XsdType
 
     from schemathesis.auths import AuthContext, AuthStorage
     from schemathesis.config import GenerationConfig
@@ -85,6 +86,7 @@ if TYPE_CHECKING:
     from schemathesis.generation.stateful.state_machine import APIStateMachine, LinkCandidate, StepOutput
     from schemathesis.hooks import HookDispatcher
     from schemathesis.resources import ResourcePool
+    from schemathesis.specs.soap.stateful import LinkValue
 
 MEDIA_TYPES = {"1.1": "text/xml; charset=utf-8", "1.2": "application/soap+xml; charset=utf-8"}
 # Statuses that stand for what a fault says. HTTP bindings send most faults with status 500.
@@ -99,8 +101,8 @@ class SoapSchema(BaseSchema):
     definitions: Definitions = field(default_factory=lambda: Definitions(name="", operations=[]))
     # Request schemas by operation label, or why there is none.
     _request_schemas: dict[str, RequestSchema | UnsupportedMessage] = field(default_factory=dict)
-    # Types of the response elements links can read, by operation label and path.
-    _response_elements: dict[str, dict[str, XsdSimpleType]] = field(default_factory=dict)
+    # Types of the response values links can read, by operation label and path.
+    _response_types: dict[str, dict[str, XsdType]] = field(default_factory=dict)
 
     def __repr__(self) -> str:
         return f"<{self.__class__.__name__}>"
@@ -133,7 +135,7 @@ class SoapSchema(BaseSchema):
         cloned.definitions = self.definitions
         cloned.operations = self.operations
         cloned._request_schemas = self._request_schemas
-        cloned._response_elements = self._response_elements
+        cloned._response_types = self._response_types
         return cloned
 
     @property
@@ -573,10 +575,10 @@ class SoapSchema(BaseSchema):
                 candidates.append(link_candidate(link, target, parent=case, body=LinkedValues(values), values=values))
         return candidates
 
-    def _response_value(self, label: str, response: Response, path: str) -> str | int | None:
-        if label not in self._response_elements:
-            self._response_elements[label] = response_elements(self.operations[label])
-        type_ = self._response_elements[label].get(path)
+    def _response_value(self, label: str, response: Response, path: str) -> LinkValue | None:
+        if label not in self._response_types:
+            self._response_types[label] = response_types(self.operations[label])
+        type_ = self._response_types[label].get(path)
         return response_value(response, path, type_) if type_ is not None else None
 
     @override
@@ -586,10 +588,16 @@ class SoapSchema(BaseSchema):
         return UNRESOLVABLE if value is None else value
 
     @override
+    def read_link_value(
+        self, case: Case, location: ParameterLocation, name: str, definition: object, parent_body: str
+    ) -> object:
+        return value_in_request(case.body, name)
+
+    @override
     def write_link_value(
         self, case: Case, location: ParameterLocation, name: str, recorded: object, value: object
     ) -> None:
-        assert isinstance(value, (str, int))
+        assert isinstance(value, (str, int, dict))
         case.body = with_values(case.body, {name: value})
 
 

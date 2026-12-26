@@ -1031,6 +1031,21 @@ def test_soap_replay_is_fixed_only_when_the_response_shows_it(cli, ctx, tmp_path
     assert (outcomes, crash_file.exists()) == ([expected], expected == "ERROR"), result.output
 
 
+@pytest.mark.parametrize("command", [("run", "--phases=stateful"), ("fuzz", "--max-time=20")], ids=["run", "fuzz"])
+def test_soap_replay_takes_attributes_from_new_responses(cli, ctx, tmp_path, command):
+    name, *options = command
+    cli.main(name, ctx.soap.serve(tickets.folders()).wsdl_url, "--seed=1", "--max-failures=1", *options)
+    (crash_file,) = _list_crash_files(crash_cache_dir(tmp_path))
+
+    # Values the recorded responses had are unknown to a service that starts again.
+    started_again = ctx.soap.serve(tickets.folders())
+    result = cli.main("replay", f"--url={started_again.base_url}/soap")
+
+    outcomes = re.findall(r"^  [+x!] ([A-Z]+)", result.stdout, re.MULTILINE)
+    assert (outcomes, crash_file.exists()) == (["FAILED"], True), result.output
+    assert re.search(r'target/@id = "\w+ \.\.\." \(was "\w+ \.\.\.", from step 1\)', result.stdout), result.output
+
+
 def test_openapi_crash_url_template_keeps_path_placeholders(cli, app_runner, ctx, tmp_path):
     app = ctx.openapi.make_flask_app(
         {
