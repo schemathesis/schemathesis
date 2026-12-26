@@ -473,9 +473,12 @@ class WarningCollector:
             | self.data.method_not_allowed
         )
         for label, statistic in statuses.items():
-            if label in failed or label in explained or not statistic.counts:
+            if label in explained or not statistic.counts:
                 continue
             operation = sources[label].operation
+            # Where servers say why they reject a request, the failures cover valid requests they reject.
+            if label in failed and tells_rejection_reasons(operation):
+                continue
             warnings = sources[label].warnings
             # Rejections add up per warning kind: 401 and 403 together, and every other 4xx together.
             auth_codes = statistic.codes_of(StatusClass.UNAUTHENTICATED) + statistic.codes_of(StatusClass.FORBIDDEN)
