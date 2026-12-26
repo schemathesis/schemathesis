@@ -369,6 +369,16 @@ RESTRICTED_TYPES = {
         simple_type("Code", restriction("xs:string", ("minLength", 20))),
     ),
     "pattern-with-length": (restriction("xs:string", ("pattern", r"\w+"), ("maxLength", 3)), ""),
+    # How .NET services declare `TimeSpan`.
+    "duration-with-wide-limits": (
+        restriction(
+            "xs:duration",
+            ("pattern", r"\-?P(\d*D)?(T(\d*H)?(\d*M)?(\d*(\.\d*)?S)?)?"),
+            ("minInclusive", "-P10675199DT2H48M5.4775808S"),
+            ("maxInclusive", "P10675199DT2H48M5.4775807S"),
+        ),
+        "",
+    ),
 }
 
 
@@ -741,6 +751,7 @@ WORDS = simple_type("Words", restriction("xs:string", ("enumeration", "one")))
         (request_with_value(restriction("xs:ID", ("enumeration", "a"))), "`enumeration` on `xs:ID`"),
         (request_with_value(restriction("xs:QName", ("enumeration", "xs:int"))), "`enumeration` on `xs:QName`"),
         (request_with_value(restriction("xs:date", ("minInclusive", "2020-01-01"))), "`minInclusive` on `xs:date`"),
+        (request_with_value(restriction("xs:duration", ("maxInclusive", "P1D"))), "`maxInclusive` on `xs:duration`"),
         (request_with_value(restriction("xs:ID", ("maxLength", "20"))), "`maxLength` on `xs:ID`"),
         (
             request_with(
@@ -825,6 +836,7 @@ WORDS = simple_type("Words", restriction("xs:string", ("enumeration", "one")))
         "identifier-enumeration",
         "qualified-name-enumeration",
         "date-range",
+        "duration-range",
         "identifier-length",
         "inherited-restriction",
         "list-pattern",

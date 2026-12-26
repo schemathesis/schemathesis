@@ -69,6 +69,9 @@ def simple_type(type_: XsdSimpleType) -> JsonSchemaObject:
     primitive = local_name(type_.primitive_type.name or "") if isinstance(type_, XsdAtomic) else builtin
     if "enumeration" in facets and not _CONTEXTUAL_TYPES & {builtin, primitive}:
         return _enumeration(type_)
+    # Limits that allow both ends of the generated durations allow the rest of them.
+    if builtin == "duration" and all(type_.is_valid(value) for value in formats.DURATION_LIMITS):
+        return _duration(facets)
     _refuse_other(
         facets, _SUPPORTED_FACETS.get(builtin, _SUPPORTED_FACETS.get(primitive, frozenset())), f"`xs:{builtin}`"
     )
@@ -163,6 +166,15 @@ def _string(type_: XsdSimpleType, builtin: str, facets: dict[str, list[Any]]) ->
         if format_name is None:
             raise UnsupportedMessage(f"`xs:{builtin}`")
         schema["format"] = format_name
+    return schema
+
+
+def _duration(facets: dict[str, list[Any]]) -> JsonSchemaObject:
+    """Durations that match the declared patterns; the limits are not a part of the schema."""
+    _refuse_other(facets, _LIMITS | {"pattern"}, "`xs:duration`")
+    schema: JsonSchemaObject = {"type": "string", "format": formats.name_for("duration")}
+    if "pattern" in facets:
+        schema["allOf"] = [{"pattern": _pattern(facet)} for facet in facets["pattern"]]
     return schema
 
 
