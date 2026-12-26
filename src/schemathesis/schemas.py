@@ -88,7 +88,7 @@ if TYPE_CHECKING:
     from schemathesis.engine.observations import Observations
     from schemathesis.engine.recorder import RecordedScenario, ScenarioRecorder
     from schemathesis.generation.hypothesis.reporting import FilterCaseTracker, UnhealthyParameter
-    from schemathesis.generation.stateful.state_machine import APIStateMachine, StepInput, StepOutput
+    from schemathesis.generation.stateful.state_machine import APIStateMachine, LinkCandidate, StepInput, StepOutput
     from schemathesis.python._constants.pool import ConstantsPool
     from schemathesis.resources import ExtraDataSource, ResourcePool
 
@@ -742,8 +742,8 @@ class BaseSchema(Mapping):
         response: Response,
         operations_by_label: dict[str, APIOperation],
         excluded_labels: set[str],
-    ) -> list[tuple[APIOperation, dict[str, Any]]]:
-        """Return resolvable (target, overrides) link candidates from a response; empty for specs without links."""
+    ) -> list[LinkCandidate]:
+        """Requests that links make possible with values from `response`; empty for specs without links."""
         return []
 
     def label_link_values(self, case: Case, overrides: dict[str, Any]) -> None:

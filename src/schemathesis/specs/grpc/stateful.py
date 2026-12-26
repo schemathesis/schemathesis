@@ -10,7 +10,7 @@ from google.protobuf import message, message_factory
 from google.protobuf.descriptor import FieldDescriptor
 
 from schemathesis.core.errors import NoLinksFound
-from schemathesis.generation.stateful.links import BodyLink, create_linked_body_state_machine
+from schemathesis.generation.stateful.links import BodyLink, create_linked_body_state_machine, link_candidate
 from schemathesis.specs.grpc.converter import decode_body, json_fields
 from schemathesis.specs.grpc.status import OK, starts_with_verb
 
@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from schemathesis.generation.case import Case
     from schemathesis.generation.feedback import FeedbackSources
     from schemathesis.generation.stateful.links import LinkedBodyStateMachine
+    from schemathesis.generation.stateful.state_machine import LinkCandidate
     from schemathesis.schemas import APIOperation
     from schemathesis.specs.grpc.schemas import GrpcSchema
 
@@ -116,9 +117,9 @@ def link_candidates(
     response: Response,
     operations_by_label: dict[str, APIOperation],
     excluded_labels: set[str],
-) -> list[tuple[APIOperation, dict[str, Body | LinkedValue]]]:
-    """Methods that `links` lead to from the response of `case`, each with a body containing the linked value."""
-    candidates: list[tuple[APIOperation, dict[str, Body | LinkedValue]]] = []
+) -> list[LinkCandidate]:
+    """Calls that `links` make possible from the response of `case`, each with a body containing the linked value."""
+    candidates: list[LinkCandidate] = []
     for link in links:
         target = operations_by_label.get(link.target)
         if target is None or link.target in excluded_labels:
@@ -131,7 +132,7 @@ def link_candidates(
         field = json_fields(target.definition.raw.input_type)[target_field]
         # A page token is only valid with the arguments of the request that got it.
         body = with_value(target, case.body, field, value) if link.source == link.target else LinkedValue(field, value)
-        candidates.append((target, {"body": body}))
+        candidates.append(link_candidate(link, target, parent=case, body=body, values={target_field: value}))
     return candidates
 
 

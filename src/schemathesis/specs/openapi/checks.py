@@ -2263,14 +2263,12 @@ def _resource_recreated_after_delete(
     Covers every recorded case in order, so circular links (DELETE then POST) and root POSTs reusing an id count.
     """
     found_delete = False
-    for case in ctx.internals.find_all_cases():
+    for case in ctx.internals.find_earlier_cases(case_id=current_case_id):
         if case.id == delete_case_id:
             found_delete = True
             continue
         if not found_delete:
             continue
-        if case.id == current_case_id:
-            return False
         response = ctx.internals.find_response(case_id=case.id)
         if (
             case.operation.method.lower() not in _NON_CREATION_METHODS
@@ -2341,6 +2339,10 @@ def _stale_cache_hint(response: Response) -> str:
 @requires_openapi_schema
 @skips_request_shape_probes
 def use_after_free(ctx: CheckContext, response: Response, case: Case) -> bool | None:
+    # Another scenario may have created the resource again under the same id
+    if ctx.internals.has_concurrent_scenarios:
+        return None
+
     # Only 2xx and 3xx show a successful read; other statuses are request issues or server errors
     if not (200 <= response.status_code < 400):
         return None
@@ -2406,6 +2408,10 @@ def use_after_free(ctx: CheckContext, response: Response, case: Case) -> bool | 
 @requires_openapi_schema
 @skips_request_shape_probes
 def ensure_resource_availability(ctx: CheckContext, response: Response, case: Case) -> bool | None:
+    # Another scenario may have deleted the resource
+    if ctx.internals.has_concurrent_scenarios:
+        return None
+
     # Only 404 signals a missing resource; 400/422 are validation, 401/403 auth and 409 conflict errors
     if response.status_code != 404:
         return None
@@ -2674,8 +2680,8 @@ def resource_was_deleted(recorder: RecordedScenario, case: Case, *, created_by: 
     A DELETE covers paths below its target; other unsafe verbs count only on the resource URI, never its creator.
     """
     case_path = ResourcePath(case.path, case.path_parameters or {})
-    for prior_case in recorder.find_all_cases():
-        if prior_case.id in (case.id, created_by):
+    for prior_case in recorder.find_earlier_cases(case_id=case.id):
+        if prior_case.id == created_by:
             continue
         method = prior_case.operation.method.upper()
         if method in SAFE_METHODS:

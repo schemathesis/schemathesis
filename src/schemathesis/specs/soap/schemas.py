@@ -31,7 +31,7 @@ from schemathesis.generation.body_cases import body_cases
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
 from schemathesis.generation.meta import TestPhase
-from schemathesis.generation.stateful.links import usable_links
+from schemathesis.generation.stateful.links import link_candidate, usable_links
 from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, OperationDefinition, UndeclaredResponses
 from schemathesis.specs.soap.converter import RequestSchema, request_schema
 from schemathesis.specs.soap.envelope import InvalidValue, add_headers, write_envelope
@@ -80,7 +80,7 @@ if TYPE_CHECKING:
     from schemathesis.generation.case import Case
     from schemathesis.generation.coverage import GenerationSession
     from schemathesis.generation.stateful.links import BodyLink
-    from schemathesis.generation.stateful.state_machine import APIStateMachine, StepOutput
+    from schemathesis.generation.stateful.state_machine import APIStateMachine, LinkCandidate, StepOutput
     from schemathesis.hooks import HookDispatcher
     from schemathesis.resources import ResourcePool
 
@@ -556,7 +556,7 @@ class SoapSchema(BaseSchema):
         response: Response,
         operations_by_label: dict[str, APIOperation],
         excluded_labels: set[str],
-    ) -> list[tuple[APIOperation, dict[str, LinkedValues]]]:
+    ) -> list[LinkCandidate]:
         candidates = []
         for link in self._links_by_source.get(operation.label, []):
             if link.target not in operations_by_label or link.target in excluded_labels:
@@ -567,7 +567,8 @@ class SoapSchema(BaseSchema):
                 if (value := self._response_value(operation.label, response, path)) is not None
             }
             if values:
-                candidates.append((operations_by_label[link.target], {"body": LinkedValues(values)}))
+                target = operations_by_label[link.target]
+                candidates.append(link_candidate(link, target, parent=case, body=LinkedValues(values), values=values))
         return candidates
 
     def _response_value(self, label: str, response: Response, path: str) -> str | int | None:

@@ -270,6 +270,14 @@ def test_soap_replay_with_another_address_than_the_wsdl_declares(ctx, cli, app_r
     assert ("SOAP fault `Server`: No GetReceipt" in result.stdout) is (url_source == "run")
 
 
+@pytest.mark.parametrize("command", [("run", "--phases=stateful"), ("fuzz", "--max-time=60")], ids=["run", "fuzz"])
+def test_soap_replay_on_a_service_without_the_recorded_values(ctx, cli, command):
+    cli.main(command[0], ctx.soap.serve(tickets.tickets()).wsdl_url, *command[1:], "--seed=1")
+    restarted = ctx.soap.serve(tickets.tickets())
+    result = cli.main("replay", f"--url={restarted.base_url}/soap")
+    assert "SOAP fault `Server`: No GetReceipt" in result.stdout, result.output
+
+
 def test_soap_replay_of_a_linked_call_with_a_serialized_body(ctx, cli):
     server = ctx.soap.serve(tickets.tickets())
     module = ctx.write_pymodule(

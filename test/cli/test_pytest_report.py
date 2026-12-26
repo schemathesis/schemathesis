@@ -398,10 +398,10 @@ PEERS = [
 
 
 @pytest.mark.parametrize(
-    ("phases", "comments", "statuses"),
+    ("command", "comments", "statuses"),
     [
         (
-            "fuzzing",
+            ("run", "--phases=fuzzing", "--max-examples=10"),
             [
                 "# Needs the `Order` that `POST /api/orders` returned to `alice`",
                 "# as alice (owner)",
@@ -409,19 +409,23 @@ PEERS = [
             ],
             ["200", "200"],
         ),
-        ("stateful", ["# as alice (owner)", "# as alice (owner)", "# as bob (peer)"], ["201", "200", "200"]),
+        *(
+            (command, ["# as alice (owner)", "# as alice (owner)", "# as bob (peer)"], ["201", "200", "200"])
+            for command in (("run", "--phases=stateful", "--max-examples=10"), ("fuzz", "--max-time=60"))
+        ),
     ],
+    ids=["fuzzing", "stateful", "fuzz"],
 )
-def test_object_level_authorization_replays_each_identity(ctx, cli, tmp_path, pytester, phases, comments, statuses):
+def test_object_level_authorization_replays_each_identity(ctx, cli, tmp_path, pytester, command, comments, statuses):
     api = ctx.openapi.apps.wfc_owned_orders("vulnerable")
     auth = tmp_path / "auth.json"
     auth.write_text(json.dumps({"auth": PEERS}))
     path = tmp_path / "test_regressions.py"
-    cli.run(
+    cli.main(
+        command[0],
         api.schema_url,
         f"--report-pytest-path={path}",
-        "--max-examples=10",
-        f"--phases={phases}",
+        *command[1:],
         "--checks=object_level_authorization",
         config={"auth": {"wfc": {"path": str(auth), "peers": ["alice", "bob"]}}},
     )

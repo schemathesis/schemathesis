@@ -142,6 +142,16 @@ class ExtractedParam:
     __slots__ = ("definition", "value", "is_required")
 
 
+@dataclass(frozen=True, slots=True)
+class LinkCandidate:
+    """Request that a link makes possible with values from an earlier response."""
+
+    target: APIOperation
+    # Strategy arguments with the linked values.
+    overrides: dict[str, Any]
+    transition: Transition
+
+
 @dataclass
 class ExtractionFailure:
     # e.g., "GetUser"

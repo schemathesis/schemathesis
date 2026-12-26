@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from schemathesis.engine.events import EventGenerator
     from schemathesis.generation.case import Case
     from schemathesis.generation.feedback import FeedbackSources
+    from schemathesis.generation.stateful.state_machine import LinkCandidate
     from schemathesis.schemas import APIOperation
 
 FUZZ_TESTS_LABEL = "Fuzz tests"
@@ -349,9 +350,9 @@ def _draw_operation(
     weighted_operations: list[APIOperation],
     operations_by_label: dict[str, APIOperation],
     excluded_operations: set[str],
-) -> tuple[APIOperation, dict[str, Any]]:
+) -> tuple[APIOperation, LinkCandidate | None]:
     """Mostly follow a link from the previous step, otherwise pick a weighted-random operation."""
-    candidates: list[tuple[APIOperation, dict[str, Any]]] = []
+    candidates: list[LinkCandidate] = []
     if last_step is not None:
         previous_operation, previous_case, previous_response = last_step
         candidates = ctx.schema.iter_link_candidates(
@@ -362,8 +363,9 @@ def _draw_operation(
             excluded_labels=excluded_operations,
         )
     if candidates and bool(draw(sampled_from(_LINK_BIAS_CHOICES))):
-        return draw(sampled_from(candidates))
-    return draw(sampled_from(weighted_operations)), {}
+        link = draw(sampled_from(candidates))
+        return link.target, link
+    return draw(sampled_from(weighted_operations)), None
 
 
 def _draw_case(
@@ -640,7 +642,7 @@ def _run_forever_thread(
             if step > 0 and ctx.has_to_stop:
                 # Outer `except Flaky` swallows any data-tree fallout from this mid-draw break.
                 break
-            operation, link_overrides = _draw_operation(
+            operation, link = _draw_operation(
                 draw,
                 ctx,
                 last_step=last_step,
@@ -652,7 +654,7 @@ def _run_forever_thread(
                 draw,
                 operation,
                 strategy_kwargs=strategy_kwargs_by_label[operation.label],
-                link_overrides=link_overrides,
+                link_overrides=link.overrides if link is not None else {},
                 feedback=feedback_by_label[operation.label],
                 generation_modes=generation_modes_by_label[operation.label],
                 excluded_operations=excluded_operations,
@@ -661,13 +663,18 @@ def _run_forever_thread(
             )
             if case is None:
                 continue
-            if link_overrides:
-                ctx.schema.label_link_values(case, link_overrides)
+            if link is not None:
+                ctx.schema.label_link_values(case, link.overrides)
             if plan.unique_inputs_by_label[operation.label] and not _mark_input_sent(ctx, case):
                 # A failure is reported once, with the scenario that first sent the input.
                 skipped_duplicate = True
                 continue
-            recorder.record_case(case=case)
+            recorder.record_case(
+                case=case,
+                parent_id=link.transition.parent_id if link is not None else None,
+                transition=link.transition if link is not None else None,
+                is_transition_applied=link is not None,
+            )
             sent = _send_step(
                 ctx,
                 case,
@@ -703,6 +710,7 @@ def _run_forever_thread(
         # Capture timing before any draws so elapsed_time covers HTTP calls made in the strategy.
         scenario_started_at = time.monotonic()
         recorder = ScenarioRecorder(label=FUZZ_TESTS_LABEL, config=ctx.config.output)
+        recorder.has_concurrent_scenarios = ctx.config.workers > 1
         # Full responses to each step, as the recorder may cut large bodies: 429s it waited out, then the final one.
         responses_by_case: dict[str, list[Response]] = {}
         try:

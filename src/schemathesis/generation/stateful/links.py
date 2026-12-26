@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from hypothesis import strategies as st
 from hypothesis.stateful import Bundle, MultipleResults, multiple, precondition, rule
@@ -26,6 +26,8 @@ from schemathesis.generation.stateful.control import (
 from schemathesis.generation.stateful.state_machine import (
     BundleStateMachine,
     ExtractedParam,
+    LinkCandidate,
+    Transition,
     draw_step_case,
     normalize_name,
     unique_rule_name,
@@ -58,6 +60,28 @@ class ProducedValues:
     body: Body | NotSet
     # Source field -> value.
     values: dict[str, object]
+
+
+def link_candidate(
+    link: BodyLink, target: APIOperation, *, parent: Case, body: Any, values: Mapping[str, object]
+) -> LinkCandidate:
+    """Request that follows `link` with `body`, where `values` come from the response to `parent`."""
+    transition = Transition(
+        id=f"{link.source} -> {link.target}",
+        parent_id=parent.id,
+        is_inferred=False,
+        parameters={"body": _extracted_fields(link, values)},
+        request_body=None,
+    )
+    return LinkCandidate(target=target, overrides={"body": body}, transition=transition)
+
+
+def _extracted_fields(link: BodyLink, values: Mapping[str, object]) -> dict[str, ExtractedParam]:
+    """`values` with their places in the parent's response, so replay can take them again."""
+    return {
+        name: ExtractedParam(definition=link.fields[name], value=Ok(value), is_required=True)
+        for name, value in values.items()
+    }
 
 
 class LinkedBodyStateMachine(BundleStateMachine):
@@ -183,12 +207,9 @@ def _link_rule(
             case.body = parent.body
         for name, value in values.items():
             self.schema.write_link_value(case, ParameterLocation.BODY, name, NOT_SET, value)
-        # Replay takes the values again from the same fields of the parent's response.
-        linked = {
-            name: ExtractedParam(definition=link.fields[name], value=Ok(value), is_required=True)
-            for name, value in values.items()
-        }
-        return self._run_case(case, rule_name=rule_name, parent_id=parent.case_id, linked=linked)
+        return self._run_case(
+            case, rule_name=rule_name, parent_id=parent.case_id, linked=_extracted_fields(link, values)
+        )
 
     def allowed(self: LinkedBodyStateMachine) -> bool:
         return self.control.allow_transition(link.source, link.target)

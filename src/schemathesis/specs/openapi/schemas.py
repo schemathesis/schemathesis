@@ -115,7 +115,7 @@ if TYPE_CHECKING:
     from schemathesis.generation.dictionaries import PairedDictionaries
     from schemathesis.generation.hypothesis.reporting import UnhealthyParameter
     from schemathesis.generation.stateful import APIStateMachine
-    from schemathesis.generation.stateful.state_machine import StepInput, StepOutput
+    from schemathesis.generation.stateful.state_machine import LinkCandidate, StepInput, StepOutput
     from schemathesis.specs.openapi.adapter import OpenApiResponses
     from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
     from schemathesis.specs.openapi.adapter.security import OpenApiSecurityParameters, SecurityRequirements
@@ -544,7 +544,7 @@ class OpenApiSchema(BaseSchema):
         response: Response,
         operations_by_label: dict[str, APIOperation],
         excluded_labels: set[str],
-    ) -> list[tuple[APIOperation, dict[str, Any]]]:
+    ) -> list[LinkCandidate]:
         from schemathesis.specs.openapi.stateful._link_candidates import collect_link_candidates
 
         return collect_link_candidates(

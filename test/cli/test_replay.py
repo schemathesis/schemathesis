@@ -2070,11 +2070,16 @@ def test_replay_fixed_when_link_value_was_missing_from_recorded_response(cli, ct
     ) == (["+ FIXED"], 0), result.output
 
 
+@pytest.mark.parametrize(
+    "command",
+    [("run", "--phases=stateful", "--max-examples=10"), ("fuzz", "--max-time=60", "--mode=positive")],
+    ids=["run", "fuzz"],
+)
 @pytest.mark.parametrize("consumer", ["path", "body"])
 @pytest.mark.parametrize("fresh_ids", [[1, 2], [3, 4]], ids=["recorded-match", "first-match"])
-def test_replay_inferred_list_link_uses_live_wildcard_match(cli, ctx, tmp_path, fresh_ids, consumer):
+def test_replay_inferred_list_link_uses_live_wildcard_match(cli, ctx, tmp_path, fresh_ids, consumer, command):
     api = ctx.openapi.serve(stateful.replay_inferred_list_link(item_ids=[1, 2], failing=True, consumer=consumer))
-    cli.run(api.schema_url, "--phases=stateful", "--max-examples=10", "--seed=1")
+    cli.main(command[0], api.schema_url, *command[1:], "--seed=1")
     crash_dir = crash_cache_dir(tmp_path)
     [crash_file] = _list_crash_files(crash_dir)
     crash = json.loads(crash_file.read_text())

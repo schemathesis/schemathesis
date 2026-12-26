@@ -578,15 +578,20 @@ def test_fuzz_follows_links(ctx, cli, snapshot_cli, include):
     assert cli.main("fuzz", server.target, "--max-time=60", *include) == snapshot_cli
 
 
+@pytest.mark.parametrize(
+    "command",
+    [("run", "--phases=stateful", "--max-examples=10"), ("fuzz", "--max-time=60")],
+    ids=["run", "fuzz"],
+)
 @pytest.mark.parametrize(("fixed", "expected"), [(False, "x FAILED"), (True, "+ FIXED")], ids=["buggy", "fixed"])
-def test_replay_reextracts_created_names_on_fresh_server(ctx, cli, tmp_path, fixed, expected):
+def test_replay_reextracts_created_names_on_fresh_server(ctx, cli, tmp_path, fixed, expected, command):
     server = ctx.grpc.apps.library()
-    cli.run(
+    cli.main(
+        command[0],
         server.target,
         "--include-name=library.Library/CreateBook",
         "--include-name=library.Library/GetBook",
-        "--phases=stateful",
-        "--max-examples=10",
+        *command[1:],
         "--seed=1",
     )
     crash_files = sorted(crash_cache_dir(tmp_path).rglob("library*.json"))

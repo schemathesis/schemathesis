@@ -193,7 +193,8 @@ def test_link_candidates(tmp_path, response_factory, fuzzed, excluded, mutate_fi
         excluded_labels=excluded,
     )
     assert [
-        (target.label, generate_many(target.as_strategy(**overrides), 1)[0].body) for target, overrides in candidates
+        (candidate.target.label, generate_many(candidate.target.as_strategy(**candidate.overrides), 1)[0].body)
+        for candidate in candidates
     ] == expected
 
 

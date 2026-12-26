@@ -59,7 +59,7 @@ class RecordedScenario(Protocol):
 
     def find_related(self, *, case_id: str) -> Iterator[Case]: ...  # pragma: no cover
 
-    def find_all_cases(self) -> Iterator[Case]: ...  # pragma: no cover
+    def find_earlier_cases(self, *, case_id: str) -> Iterator[Case]: ...  # pragma: no cover
 
     def find_response(self, *, case_id: str) -> Response | None: ...  # pragma: no cover
 
@@ -91,6 +91,8 @@ class ScenarioRecorder:
     _seen_outcome_keys: set[int]
     # Whether a failure repeats only while Hypothesis shrinks it, so its latest case is the minimal one
     shrinks_failures: bool
+    # Other scenarios send requests to the API at the same time and can change its resources.
+    has_concurrent_scenarios: bool
     __slots__ = (
         "label",
         "cases",
@@ -100,6 +102,7 @@ class ScenarioRecorder:
         "cached_outcomes",
         "_seen_outcome_keys",
         "shrinks_failures",
+        "has_concurrent_scenarios",
         "max_recorded_payload_size",
     )
 
@@ -112,6 +115,7 @@ class ScenarioRecorder:
         self.cached_outcomes = []
         self._seen_outcome_keys = set()
         self.shrinks_failures = False
+        self.has_concurrent_scenarios = False
         self.max_recorded_payload_size = (
             config.truncation.max_recorded_payload_size if config is not None else MAX_RECORDED_PAYLOAD_SIZE
         )
@@ -298,11 +302,24 @@ class ScenarioRecorder:
         ]
 
     def iter_failure_cases(self, *, case_id: str, failure: Failure) -> Iterator[Case]:
-        """The failing case and the cases `failure` references, such as the owner's read for an authorization bypass."""
-        wanted = {case_id, *failure.related_case_ids()}
+        """The failing case and the cases `failure` references, such as the owner's read for an authorization bypass.
+
+        If one of them follows a link, the requests that led to it are included.
+        """
+        related_case_ids = failure.related_case_ids()
+        wanted = {case_id, *related_case_ids}
+        if any(self._follows_link(node_id) for node_id in wanted):
+            yield from self.iter_chain_cases(case_id=case_id, related_case_ids=related_case_ids)
+            return
         for node_id, node in self.cases.items():
             if node_id in wanted:
                 yield node.value
+
+    def _follows_link(self, case_id: str) -> bool:
+        node = self.cases[case_id]
+        if node.is_probe and node.parent_id is not None:
+            node = self.cases[node.parent_id]
+        return node.transition is not None
 
     def find_parent(self, *, case_id: str) -> Case | None:
         case = self.cases.get(case_id)
@@ -313,7 +330,7 @@ class ScenarioRecorder:
         return None
 
     def find_related(self, *, case_id: str) -> Iterator[Case]:
-        """Iterate over all cases in the tree, starting from the root."""
+        """Iterate over cases in the tree sent before `case_id`, starting from the root."""
         seen = {case_id}
 
         current_id = case_id
@@ -326,7 +343,7 @@ class ScenarioRecorder:
 
         # Index children by parent so traversal does not rescan every case per node
         children: dict[str, list[str]] = defaultdict(list)
-        for child_id, node in self.cases.items():
+        for child_id, node in self._iter_nodes_before(case_id):
             if node.parent_id is not None:
                 children[node.parent_id].append(child_id)
 
@@ -343,10 +360,13 @@ class ScenarioRecorder:
             yield root_node.value
         yield from traverse(root_id)
 
-    def find_all_cases(self) -> Iterator[Case]:
-        """Iterate over all recorded cases in execution order."""
-        for node in self.cases.values():
+    def find_earlier_cases(self, *, case_id: str) -> Iterator[Case]:
+        """Iterate over cases sent before `case_id`, in execution order."""
+        for _, node in self._iter_nodes_before(case_id):
             yield node.value
+
+    def _iter_nodes_before(self, case_id: str) -> Iterator[tuple[str, CaseNode]]:
+        return itertools.takewhile(lambda item: item[0] != case_id, self.cases.items())
 
     def find_response(self, *, case_id: str) -> Response | None:
         interaction = self.interactions.get(case_id)
@@ -375,10 +395,9 @@ class ScenarioRecorder:
         for related_id in related_case_ids:
             walk(related_id)
 
-        earlier = itertools.takewhile(lambda item: item[0] != case_id, self.cases.items())
         siblings = [
             node_id
-            for node_id, node in earlier
+            for node_id, node in self._iter_nodes_before(case_id)
             if node.parent_id in interesting
             and node.is_transition_applied
             and not node.is_probe

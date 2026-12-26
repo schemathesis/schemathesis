@@ -1153,10 +1153,9 @@ def test_collect_link_candidates(ctx, active, exclude_get, body, expected_overri
     if expected_overrides is None:
         assert candidates == []
     else:
-        assert len(candidates) == 1
-        target, overrides = candidates[0]
-        assert target.label == get_operation.label
-        assert overrides == expected_overrides
+        [candidate] = candidates
+        assert candidate.target.label == get_operation.label
+        assert candidate.overrides == expected_overrides
 
 
 @pytest.mark.parametrize("other", ["default", "2XX"], ids=["default", "range"])
@@ -1205,7 +1204,9 @@ def test_collect_link_candidates_from_most_specific_response(ctx, case_factory, 
         operations_by_label={operation.label: operation for operation in operations},
         excluded_labels=set(),
     )
-    assert candidates == [(get_item, {"path_parameters": {"id": "x1"}})]
+    assert [(candidate.target, candidate.overrides) for candidate in candidates] == [
+        (get_item, {"path_parameters": {"id": "x1"}})
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1342,7 +1343,7 @@ def test_link_candidate_body_merging(ctx, case_factory, response_factory, link_v
         response_factory.requests(status_code=201, content=json.dumps({"productId": "abc"}).encode()),
         verify=True,
     )
-    [(operation, overrides)] = schema.iter_link_candidates(
+    [candidate] = schema.iter_link_candidates(
         operation=source,
         case=case_factory(operation=source),
         response=response,
@@ -1351,7 +1352,7 @@ def test_link_candidate_body_merging(ctx, case_factory, response_factory, link_v
     )
     bodies = []
 
-    @run_given(operation.as_strategy(**overrides), max_examples=5)
+    @run_given(candidate.target.as_strategy(**candidate.overrides), max_examples=5)
     def collect(case):
         bodies.append(case.body)
 
