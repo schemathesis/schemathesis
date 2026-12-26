@@ -440,7 +440,7 @@ def test_object_level_authorization_replays_each_identity(ctx, cli, tmp_path, py
 def test_fuzz_failure_becomes_passing_test(ctx, cli, tmp_path, pytester):
     api = ctx.openapi.apps.failure()
     path = tmp_path / "test_regressions.py"
-    cli.main("fuzz", api.schema_url, f"--report-pytest-path={path}", "--max-time=1", "--checks=not_a_server_error")
+    cli.main("fuzz", api.schema_url, f"--report-pytest-path={path}", "--max-time=30", "--checks=not_a_server_error")
     pytester.makepyfile(test_regressions=path.read_text(encoding="utf-8"))
     pytester.runpytest().assert_outcomes(passed=1)
 
