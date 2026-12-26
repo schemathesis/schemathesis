@@ -86,7 +86,7 @@ if TYPE_CHECKING:
     from schemathesis.core.spec import AuthFlow
     from schemathesis.engine.link_calibration import LinkCalibrationState
     from schemathesis.engine.observations import Observations
-    from schemathesis.engine.recorder import ScenarioRecorder
+    from schemathesis.engine.recorder import RecordedScenario, ScenarioRecorder
     from schemathesis.generation.hypothesis.reporting import FilterCaseTracker, UnhealthyParameter
     from schemathesis.generation.stateful.state_machine import APIStateMachine, StepInput, StepOutput
     from schemathesis.python._constants.pool import ConstantsPool
@@ -672,6 +672,12 @@ class BaseSchema(Mapping):
 
     def documents_checked_part(self, check_name: str, operation: APIOperation, response: Response) -> bool:
         """Whether the schema documents what a check compares `response` with. Default: every check judges it."""
+        return True
+
+    def shows_failure_is_fixed(
+        self, check_name: str, case: Case, response: Response, scenario: RecordedScenario
+    ) -> bool:
+        """Whether a pass of the check on `response` means that its failure is gone. Default: every pass does."""
         return True
 
     def parse_rejection(self, operation: APIOperation, case: Case, response: Response) -> tuple[Observation, ...]:
