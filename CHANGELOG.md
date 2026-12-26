@@ -138,6 +138,7 @@
 - `No issues found` or `Warnings fail the run` shown for runs failed by an extension. [#6564](https://github.com/schemathesis/schemathesis/issues/6564)
 - `Errored` in the HTML report of runs stopped with Ctrl-C while the schema loads.
 - Missing timeline in HTML reports of runs that finish within milliseconds on Windows.
+- Broken `curl` commands for long values with non-printable characters.
 - Generated login cookies sent despite a login kept in the session or test client.
 - Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.
 - Unmasked secrets in crash files and NDJSON reports for Open API 3.2 `in: querystring` parameters.

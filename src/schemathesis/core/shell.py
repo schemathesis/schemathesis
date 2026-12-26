@@ -117,7 +117,8 @@ def escape_for_shell(value: str, shell: ShellType | None = None) -> EscapeResult
             original_bytes=None,
         )
 
-    suffix = _truncated_marker(full_size) if truncated else ""
+    # Quoted, so the shell does not read `<` and `>` as redirects
+    suffix = quote(_truncated_marker(full_size)) if truncated else ""
     # An unknown shell gets bash-style quoting with a warning
     is_unknown = shell == ShellType.UNKNOWN
     escaped = _escape_with_hex(value) if shell == ShellType.FISH else f"$'{_escape_with_ansi_c(value)}'"
