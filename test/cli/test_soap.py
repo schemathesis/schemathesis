@@ -245,6 +245,39 @@ def map_body(context, body):
     )
 
 
+SESSION_PARAMETERS = {"parameters": {"body.$header.Session.token": "${SESSION_TOKEN}"}}
+
+
+@pytest.fixture
+def service_with_sessions(ctx, monkeypatch):
+    monkeypatch.setenv("SESSION_TOKEN", "S-1")
+    return ctx.soap.serve(tickets.tickets(session_token="S-1"))
+
+
+@pytest.mark.parametrize("config", [{}, SESSION_PARAMETERS], ids=["default", "configured"])
+def test_soap_service_that_needs_a_header_value(cli, snapshot_cli, service_with_sessions, config):
+    result = cli.run(
+        service_with_sessions.wsdl_url, "--phases=fuzzing,stateful", "--max-examples=10", "--seed=1", config=config
+    )
+    assert result == snapshot_cli
+
+
+def test_soap_replay_sends_the_configured_header_value(cli, service_with_sessions):
+    cli.run(service_with_sessions.wsdl_url, "--phases=stateful", "--seed=1", config=SESSION_PARAMETERS)
+    result = cli.main("replay", config=SESSION_PARAMETERS)
+    assert "SOAP fault `Server`: No GetReceipt" in result.stdout
+
+
+def test_soap_fuzz_sends_the_configured_header_value(cli, service_with_sessions):
+    result = cli.main("fuzz", service_with_sessions.wsdl_url, "--max-time=60", config=SESSION_PARAMETERS)
+    assert "SOAP fault `Server`: No GetReceipt" in result.stdout
+
+
+def test_soap_settings_without_effect_are_an_error(ctx, cli, snapshot_cli):
+    server = ctx.soap.serve(tickets.tickets())
+    assert cli.run(server.wsdl_url, config={"parameters": {"query.limit": 1}}) == snapshot_cli
+
+
 @pytest.mark.parametrize("url_source", ["run", "replay"])
 def test_soap_replay_with_another_address_than_the_wsdl_declares(ctx, cli, app_runner, tmp_path, url_source):
     service = tickets.tickets()

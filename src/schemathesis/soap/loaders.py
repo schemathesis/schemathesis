@@ -235,6 +235,7 @@ def _load(
 ) -> SoapSchema:
     require_extra()
     from schemathesis.specs.soap import wsdl
+    from schemathesis.specs.soap.configuration import refuse_settings_without_effect
     from schemathesis.specs.soap.schemas import SoapSchema
 
     if config is None:
@@ -254,6 +255,7 @@ def _load(
         raise LoaderError(
             LoaderErrorKind.WSDL_INVALID_DOCUMENT, "The WSDL document has no SOAP 1.1 or SOAP 1.2 binding over HTTP"
         )
+    refuse_settings_without_effect(config.projects, definitions.name)
     services: dict[str, list[str]] = {}
     for operation in wsdl.tested_operations(definitions):
         services.setdefault(operation.owner, []).append(operation.name)

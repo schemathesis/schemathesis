@@ -12,21 +12,27 @@ from schemathesis.generation.value import GeneratedValue
 from schemathesis.transport.serialization import contains_binary
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     import jsonschema_rs
 
     from schemathesis.schemas import APIOperation
 
 
-def resolve_body_overrides(*, operation: APIOperation, body_schema: JsonSchema) -> dict[str, JsonValue]:
+def configured_body_values(operation: APIOperation) -> Iterator[tuple[str, JsonValue]]:
+    """Paths in request bodies with their fixed values, the ones of the operation first."""
     config = operation.schema.config
     operation_config = config.operations.get_for_operation(operation)
     # An operation's entry vetoes the global one under the same key, whatever its form.
     parameters = {**operation_config.parameters, **config.parameters, **operation_config.parameters}
-    resolved: dict[str, JsonValue] = {}
     for key, value in parameters.items():
-        if not key.startswith(BODY_PREFIX) or isinstance(value, ParameterDictionaryBinding):
-            continue
-        pointer = parse_body_path(key)
+        if key.startswith(BODY_PREFIX) and not isinstance(value, ParameterDictionaryBinding):
+            yield parse_body_path(key), value
+
+
+def resolve_body_overrides(*, operation: APIOperation, body_schema: JsonSchema) -> dict[str, JsonValue]:
+    resolved: dict[str, JsonValue] = {}
+    for pointer, value in configured_body_values(operation):
         if resolve_body_leaf_schema(body_schema, pointer) is not None:
             resolved.setdefault(pointer, value)
     return resolved

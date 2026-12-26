@@ -180,6 +180,7 @@ def test_coerce_entries_for_type_edges(values, ty, expected):
         ("body.[*]", "/*"),
         ("body.deeply.nested.field", "/deeply/nested/field"),
         ("body.with-dash.under_score", "/with-dash/under_score"),
+        ("body.$header.Session#2.@id", "/$header/Session#2/@id"),
     ],
     ids=lambda v: v if isinstance(v, str) else "",
 )
@@ -197,8 +198,8 @@ def test_parse_body_path_valid(expr, expected):
         ("body.x[a]", "Only `[*]` is supported in paths (got `[a]` in `body.x[a]`)"),
         ("body.x[*][*]", "Only `[*]` is supported in paths (got `[*][*]` in `body.x[*][*]`)"),
         ("body.x[**]", "Only `[*]` is supported in paths (got `[**]` in `body.x[**]`)"),
-        ("body.@invalid", "Invalid segment `@invalid` in path: `body.@invalid`"),
-        ("body.@bad[*]", "Invalid segment `@bad` in path: `body.@bad[*]`"),
+        ("body.!invalid", "Invalid segment `!invalid` in path: `body.!invalid`"),
+        ("body.!bad[*]", "Invalid segment `!bad` in path: `body.!bad[*]`"),
         ("body.[a]", "Invalid segment `` in path: `body.[a]`"),
         ("body.x.", "Empty segment in path: `body.x.`"),
     ],
