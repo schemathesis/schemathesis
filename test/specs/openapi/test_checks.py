@@ -3804,6 +3804,10 @@ PROFILE = {"type": "object", "properties": {"name": {"type": "string"}, "extensi
         (PROFILE, URLENCODED, URLENCODED, 5138, False),
         ({**PROFILE, "required": ["name"]}, URLENCODED, URLENCODED, [("", "arbitrary-value")], True),
         ({**PROFILE, "additionalProperties": False}, URLENCODED, URLENCODED, [("", "arbitrary-value")], True),
+        (PROFILE, URLENCODED, URLENCODED, "", False),
+        (PROFILE, URLENCODED, URLENCODED, "K", False),
+        ({**PROFILE, "required": ["name"]}, URLENCODED, URLENCODED, "K", True),
+        ({"type": "string", "minLength": 3}, URLENCODED, URLENCODED, "ab", True),
     ],
     ids=[
         "array",
@@ -3818,6 +3822,10 @@ PROFILE = {"type": "object", "properties": {"name": {"type": "string"}, "extensi
         "urlencoded-integer",
         "urlencoded-required-field",
         "urlencoded-closed-object",
+        "urlencoded-empty-text",
+        "urlencoded-text",
+        "urlencoded-text-required-field",
+        "urlencoded-short-text",
     ],
 )
 def test_negative_data_rejection_reads_non_object_form_body_as_sent(

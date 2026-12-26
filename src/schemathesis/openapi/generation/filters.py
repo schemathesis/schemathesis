@@ -81,6 +81,9 @@ def is_valid_query(query: dict[str, object]) -> bool:
 def is_valid_urlencoded(data: object) -> bool:
     if data is NOT_SET or isinstance(data, Mapping):
         return True
+    if isinstance(data, str):
+        # Text goes out verbatim as an encoded form.
+        return not string_or_list_contains_lone_surrogate(data)
 
     if hasattr(data, "__iter__"):
         try:
