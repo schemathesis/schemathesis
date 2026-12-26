@@ -1241,8 +1241,18 @@ def test_not_a_server_error_graphql_bad_charset(ctx, response_factory, charset):
         (b'{"data": {"getBooks": []}, "errors": []}', CallOutcome.ACCEPTED),
         (b"INTERNAL SERVER ERROR", CallOutcome.UNINFORMATIVE),
         (b"[]", CallOutcome.UNINFORMATIVE),
+        (b'{"data": null, "errors": 1}', CallOutcome.REJECTED),
     ],
-    ids=["data", "errors", "partial-data", "null-data", "empty-errors", "not-a-graphql-response", "non-object"],
+    ids=[
+        "data",
+        "errors",
+        "partial-data",
+        "null-data",
+        "empty-errors",
+        "not-a-graphql-response",
+        "non-object",
+        "malformed-errors",
+    ],
 )
 def test_classify_call_outcome(ctx, response_factory, content, expected):
     case = _books_schema(ctx)["Query"]["getBooks"].Case()
