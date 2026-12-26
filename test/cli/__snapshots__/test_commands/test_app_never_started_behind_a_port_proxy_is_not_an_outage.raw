@@ -34,6 +34,8 @@ Connection failed
 Reproduce with:
 
     <PLACEHOLDER>
+
+    st replay <PLACEHOLDER>
 __________________________________ GET /reset __________________________________
 Network Error
 
@@ -44,6 +46,8 @@ Connection failed
 Reproduce with:
 
     <PLACEHOLDER>
+
+    st replay <PLACEHOLDER>
 
 Need more help?
     Join our Discord server: https://discord.gg/R9ASRAmHnA

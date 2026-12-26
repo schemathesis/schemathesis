@@ -1,0 +1,11 @@
+Exit code: 1
+---
+Stdout:
+
+Replaying 1 case from /tmp/.schemathesis/default/cache/crashes/<SCHEMA>/GET_unstable_network_error_bca69355.json
+
+  x FAILED GET /unstable
+
+    x network_error  Connection aborted. Remote end closed connection without response
+
+============================== 1 failed in 1.00s ===============================

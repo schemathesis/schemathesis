@@ -430,6 +430,18 @@ def _request(
     session: requests.Session, data: dict[str, Any], max_stream_events: int, sanitization: SanitizationConfig
 ) -> requests.Response:
     response = session.request(**{**data, "stream": True})
+    try:
+        _read_response(response, data, max_stream_events, sanitization)
+    except requests.exceptions.RequestException as exc:
+        # `requests` leaves the request out of errors raised while reading the body.
+        exc.request = exc.request or response.request
+        raise
+    return response
+
+
+def _read_response(
+    response: requests.Response, data: dict[str, Any], max_stream_events: int, sanitization: SanitizationConfig
+) -> None:
     if media_types.is_sse(response.headers.get("Content-Type")):
         # An event stream may never end; stop reading once the request timeout passes in total.
         response._content, cut_short = read_event_stream(
@@ -442,7 +454,6 @@ def _request(
     else:
         # Read the body here, so network errors while reading it are retried like before.
         _read_body(response, data["timeout"], sanitization)
-    return response
 
 
 def _read_body(response: requests.Response, timeout: float | int, sanitization: SanitizationConfig) -> None:

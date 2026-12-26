@@ -184,7 +184,7 @@ def _as_unrecoverable_network_error(
 ) -> UnrecoverableNetworkError | None:
     if is_unrecoverable_transport_error(exc):
         code_sample = build_code_sample(case, exc.request, transport_kwargs)
-        return UnrecoverableNetworkError(error=exc, code_sample=code_sample)
+        return UnrecoverableNetworkError(error=exc, code_sample=code_sample, case=case)
     return None
 
 

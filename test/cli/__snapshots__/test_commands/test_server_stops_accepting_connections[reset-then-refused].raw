@@ -34,6 +34,8 @@ Connection failed
 Reproduce with:
 
     curl -X POST -H 'Content-Type: application/json' -d '{"size": 100000}' http://127.0.0.1/collections
+
+    st replay <PLACEHOLDER>
 ____________________________________ Server ____________________________________
 Server Unavailable
 

@@ -18,6 +18,7 @@ from schemathesis.engine.errors import (
     ServerUnavailable,
     build_code_sample,
     is_connection_refused,
+    is_dropped_connection,
     is_unrecoverable_network_error,
     server_address,
 )
@@ -163,7 +164,7 @@ class ServerMonitor:
             sent.request = request
             sent.reached_server = reached_server
             sent.responded = responded
-            sent.reset = error is not None and _is_reset(error)
+            sent.reset = error is not None and is_dropped_connection(error)
             sent.error = error
             sent.finished = self._clock
 
@@ -174,7 +175,7 @@ class ServerMonitor:
         if not isinstance(exc, requests.ConnectionError):
             return False
         refused = is_connection_refused(exc)
-        if not self._recent or exc.request is None or not (refused or _is_reset(exc)):
+        if not self._recent or exc.request is None or not (refused or is_dropped_connection(exc)):
             return False
         url = str(exc.request.url)
         # An unparsable address matches nothing, since every tracked request has one.
@@ -251,13 +252,6 @@ def _render_outage(address: str, candidates: list[SentRequest]) -> str:
     noun = "request" if len(listed) == 1 else "requests"
     commands = "\n\n".join(textwrap.indent(command, "    ") for command in listed)
     return f"{address} stopped responding. Last {noun} before it went away:\n\n{commands}"
-
-
-def _is_reset(exc: requests.RequestException) -> bool:
-    # A port proxy (e.g. `docker run -p`) in front of a dead process resets connections instead of refusing them.
-    import requests
-
-    return not isinstance(exc, requests.Timeout) and is_unrecoverable_network_error(exc)
 
 
 def _is_sent_through_proxy(sent: SentRequest, url: str) -> bool:
