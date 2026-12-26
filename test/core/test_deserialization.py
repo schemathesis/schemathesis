@@ -14,6 +14,9 @@ from schemathesis.core.transport import Response as TransportResponse
         ("on: off", {"on": "off"}),
         ("yes: no", {"yes": "no"}),
         ("true: false", {"true": False}),
+        ("start: 12:30", {"start": "12:30"}),
+        ("start: 12:30:45.5", {"start": "12:30:45.5"}),
+        ("[10, -5, 0x1F, 1.5, 1e3]", [10, -5, 31, 1.5, 1000.0]),
     ],
     ids=[
         "string-key-string-value",
@@ -22,6 +25,9 @@ from schemathesis.core.transport import Response as TransportResponse
         "yaml-1.1-bool-key-and-value",
         "yaml-1.1-bool-word-key-and-value",
         "bool-key-bool-value",
+        "yaml-1.1-base-60-integer",
+        "yaml-1.1-base-60-float",
+        "numbers",
     ],
 )
 def test_deserialize_yaml(value, expected):
