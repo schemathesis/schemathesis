@@ -1,3 +1,4 @@
+import itertools
 import json
 import subprocess
 import sys
@@ -33,6 +34,27 @@ def test_soap_run_finds_failure_in_linked_operations(ctx, cli, snapshot_cli):
 def test_soap_stateful_leaves_out_negative_only_operations(ctx, cli, snapshot_cli, config):
     server = ctx.soap.serve(tickets.tickets())
     assert cli.run(server.wsdl_url, "--phases=stateful", "--seed=1", config=config) == snapshot_cli
+
+
+def test_soap_operation_that_fails_and_accepts_nothing_warns_about_missing_test_data(ctx, cli, snapshot_cli):
+    app = Flask("tickets")
+    codes = itertools.chain(["Server"], itertools.repeat("Client"))
+
+    @app.route("/soap", methods=["GET", "POST"])
+    def soap():
+        if request.method == "GET":
+            return Response(tickets.tickets_wsdl(request.base_url), content_type="text/xml")
+        fault = (
+            f"<soap:Fault><faultcode>soap:{next(codes)}</faultcode><faultstring>No ticket</faultstring></soap:Fault>"
+        )
+        envelope = (
+            f'<soap:Envelope xmlns:soap="{orders.ENVELOPES["1.1"]}"><soap:Body>{fault}</soap:Body></soap:Envelope>'
+        )
+        return Response(envelope, status=500, content_type="text/xml")
+
+    server = ctx.soap.serve(SoapApp(server=app))
+    result = cli.run(server.wsdl_url, *RUN, "--include-name=Tickets.CloseTicket", "--continue-on-failure")
+    assert result == snapshot_cli
 
 
 def test_soap_fuzz_finds_failure_in_linked_operations(ctx, cli):
