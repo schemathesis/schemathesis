@@ -44,7 +44,7 @@ from test.apps.catalog.openapi.modifiers.under_declared_security import (
     RespondWithStatus,
     RotateTokenOnLogin,
 )
-from test.apps.catalog.soap import tickets
+from test.apps.catalog.soap import orders, tickets
 from test.apps.runtime import GraphQLApp
 from test.fixtures.crashes import FailingCheck, Link, LinkParameter, Step
 from test.utils import crash_cache_dir
@@ -979,6 +979,55 @@ def test_soap_crash_url_template_is_endpoint_url(cli, ctx, tmp_path):
 
     url = f"{server.base_url}/soap?v=2"
     assert (step["url"], step["url_template"]) == (url, url)
+
+
+ORDER_NOT_FOUND = '<detail><OrderNotFound xmlns="urn:orders"><id>7</id></OrderNotFound></detail>'
+ORDER_CANCELLED = '<CancelOrderResponse xmlns="urn:orders"><cancelled>true</cancelled></CancelOrderResponse>'
+INVALID_ORDER = ORDER_CANCELLED.replace("true", "maybe")
+
+
+def _soap_fault(code, detail=""):
+    return (
+        f"<soap:Fault><faultcode>soap:{code}</faultcode><faultstring>Failed</faultstring>{detail}</soap:Fault>",
+        500,
+    )
+
+
+@pytest.mark.parametrize(
+    ("recorded", "replayed", "expected"),
+    [
+        (_soap_fault("Server"), ("Not found", 404), "ERROR"),
+        (_soap_fault("Server"), _soap_fault("Server", ORDER_NOT_FOUND), "ERROR"),
+        (_soap_fault("Server"), _soap_fault("Client"), "FIXED"),
+        (_soap_fault("Server"), (ORDER_CANCELLED, 200), "FIXED"),
+        ((INVALID_ORDER, 200), _soap_fault("Client"), "ERROR"),
+        ((INVALID_ORDER, 200), ("Not found", 404), "ERROR"),
+        ((INVALID_ORDER, 200), (ORDER_CANCELLED, 200), "FIXED"),
+        (("not XML", 200), ("Not found", 404), "ERROR"),
+        (("not XML", 200), (ORDER_CANCELLED, 200), "FIXED"),
+    ],
+    ids=[
+        "server-fault-then-no-envelope",
+        "server-fault-then-declared-fault",
+        "server-fault-then-rejection",
+        "server-fault-then-success",
+        "invalid-message-then-rejection",
+        "invalid-message-then-no-envelope",
+        "invalid-message-then-valid-message",
+        "malformed-envelope-then-no-envelope",
+        "malformed-envelope-then-valid-message",
+    ],
+)
+def test_soap_replay_is_fixed_only_when_the_response_shows_it(cli, ctx, tmp_path, recorded, replayed, expected):
+    server = ctx.soap.serve(orders.orders_with_response(lambda: recorded))
+    cli.run(server.wsdl_url, "--max-examples=1", "--phases=fuzzing", "--include-name=Orders.CancelOrder")
+    (crash_file,) = _list_crash_files(crash_cache_dir(tmp_path))
+
+    responding_again = ctx.soap.serve(orders.orders_with_response(lambda: replayed))
+    result = cli.main("replay", f"--url={responding_again.base_url}/soap")
+
+    outcomes = re.findall(r"^  [+x!] ([A-Z]+)", result.stdout, re.MULTILINE)
+    assert (outcomes, crash_file.exists()) == ([expected], expected == "ERROR"), result.output
 
 
 def test_openapi_crash_url_template_keeps_path_placeholders(cli, app_runner, ctx, tmp_path):

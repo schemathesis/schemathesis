@@ -37,7 +37,13 @@ from schemathesis.specs.soap.converter import RequestSchema, request_schema
 from schemathesis.specs.soap.envelope import InvalidValue, add_headers, write_envelope
 from schemathesis.specs.soap.faults import FaultKind
 from schemathesis.specs.soap.formats import alphabet, message_values
-from schemathesis.specs.soap.responses import read_fault, validate_envelope
+from schemathesis.specs.soap.responses import (
+    MalformedEnvelope,
+    is_sent_before_service,
+    read_fault,
+    read_message,
+    validate_envelope,
+)
 from schemathesis.specs.soap.stateful import (
     LinkedValues,
     create_state_machine,
@@ -46,7 +52,7 @@ from schemathesis.specs.soap.stateful import (
     response_value,
     with_values,
 )
-from schemathesis.specs.soap.validation import validate_message
+from schemathesis.specs.soap.validation import has_declared_detail, validate_message
 from schemathesis.specs.soap.wsdl import (
     Definitions,
     Operation,
@@ -67,6 +73,7 @@ if TYPE_CHECKING:
     from schemathesis.core.spec import ApiSchema
     from schemathesis.engine.link_calibration import LinkCalibrationState
     from schemathesis.engine.observations import Observations
+    from schemathesis.engine.recorder import RecordedScenario
     from schemathesis.filters import FilterSet
     from schemathesis.generation.case import Case
     from schemathesis.generation.coverage import GenerationSession
@@ -440,6 +447,23 @@ class SoapSchema(BaseSchema):
         return SERVER_ERROR_STATUS in expand_status_codes(expected_statuses) or (
             is_expected and response.status_code >= 500
         )
+
+    @override
+    def documents_checked_part(self, check_name: str, operation: APIOperation, response: Response) -> bool:
+        if check_name not in ("not_a_server_error", "response_schema_conformance"):
+            return True
+        message = read_message(response)
+        if isinstance(message, MalformedEnvelope):
+            return not is_sent_before_service(message, response)
+        if check_name == "not_a_server_error":
+            return self._fault_kind(response) is not FaultKind.UNKNOWN
+        return message.fault is None or has_declared_detail(operation.definition.raw, message.fault)
+
+    @override
+    def shows_failure_is_fixed(
+        self, check_name: str, case: Case, response: Response, scenario: RecordedScenario
+    ) -> bool:
+        return self.documents_checked_part(check_name, case.operation, response)
 
     @override
     def server_error(self, case: Case, response: Response) -> ServerError:
