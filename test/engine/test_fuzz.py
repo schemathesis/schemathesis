@@ -8,6 +8,7 @@ import time
 import uuid
 from queue import Queue
 
+import flask
 import pytest
 import requests
 from flask import jsonify, request
@@ -445,6 +446,33 @@ def test_fuzz_reports_every_received_request_once(ctx, ending):
         for event in finished
         for case_id in event.recorder.cases
     ] == [(case_id, ["not_a_server_error"]) for case_id in received]
+
+
+def test_fuzz_checks_see_full_body_when_recorded_copy_is_truncated(ctx):
+    body = json.dumps({"padding": "x" * 2000, "marker": "tail"}).encode()
+    definition = {
+        "type": "object",
+        "required": ["marker"],
+        "properties": {"marker": {"enum": ["tail"]}},
+    }
+    app = ctx.openapi.make_flask_app({"/large": {"get": {"responses": {"200": ctx.openapi.response(definition)}}}})
+
+    @app.route("/large")
+    def large():
+        return flask.Response(body, content_type="application/json")
+
+    schema = ctx.openapi.load_app_schema(app)
+    schema.config.output.truncation.max_recorded_payload_size = 64
+    schema.config.checks.update(included_check_names=["response_schema_conformance"])
+
+    finished = _finished_scenarios(_fuzz_scenarios(schema, count=1))
+
+    assert {event.status for event in finished} == {Status.SUCCESS}
+    assert {
+        (interaction.response.content, interaction.response.body_size)
+        for event in finished
+        for interaction in event.recorder.interactions.values()
+    } == {(body[:64], len(body))}
 
 
 def test_fuzz_max_time_stop_reason(ctx):
