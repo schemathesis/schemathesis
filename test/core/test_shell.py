@@ -231,7 +231,7 @@ def test_escape_for_shell_truncates_lone_surrogates_by_utf8_bytes():
     result = escape_for_shell(value, ShellType.BASH)
     total_bytes = len(value.encode("utf-8", "surrogatepass"))
     assert result.needs_warning is True
-    assert result.escaped_value.endswith(f"<...truncated, {total_bytes} bytes total>")
+    assert result.escaped_value.endswith(f"' <...truncated, {total_bytes} bytes total>'")
 
 
 def test_escape_for_shell_below_cap_unchanged():
@@ -265,3 +265,16 @@ def test_escaped_value_round_trips_through_shell(shell, value):
     printed = subprocess.run([executable, "-c", f"printf %s {escaped}"], capture_output=True, check=False)
     assert printed.stderr == b""
     assert printed.stdout == value.encode("utf-8", "surrogatepass")
+
+
+@pytest.mark.parametrize("shell", list(SHELL_EXECUTABLES), ids=lambda shell: shell.value)
+def test_truncated_non_printable_value_is_one_argument(shell):
+    executable = shutil.which(SHELL_EXECUTABLES[shell])
+    if executable is None:
+        pytest.skip(f"{shell.value} is not installed")
+    value = "\x01" + "x" * MAX_SHELL_SCAN_BYTES
+    escaped = escape_for_shell(value, shell).escaped_value
+    # Longer than the Windows command line limit, so the script goes through stdin.
+    printed = subprocess.run([executable], input=f"printf '[%s]' {escaped}".encode(), capture_output=True, check=False)
+    assert printed.stderr == b""
+    assert printed.stdout == f"[{value[:-1]} <...truncated, {len(value)} bytes total>]".encode()
