@@ -169,6 +169,8 @@ def _replay_directory(
         return False, True, False
 
     project_config = ctx.obj.projects.get(schema.raw_schema)
+    if effective_base_url:
+        schema.config.base_url = effective_base_url
     if schema.config.auth.is_defined:
         from schemathesis import auths
 

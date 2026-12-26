@@ -205,6 +205,11 @@ def _status_codes_are_uninformative(ctx: ExecutionContext) -> bool:
     )
 
 
+def _has_dictionaries(ctx: ExecutionContext) -> bool:
+    assert ctx.specification is not None
+    return ctx.specification.supports_feature(SpecificationFeature.OPERATION_DICTIONARIES)
+
+
 # Methods that most often create a resource, in the order they are preferred when several
 # operations could produce the same one.
 _CREATING_METHODS = ("post", "put", "patch")
@@ -350,11 +355,15 @@ def _missing_test_data_block(ctx: ExecutionContext) -> WarningBlock:
     """Operations nothing ever served, grouped by what would make them reachable."""
     missing = ctx.warnings.missing_test_data
     if _status_codes_are_uninformative(ctx):
+        if _has_dictionaries(ctx):
+            tip = "Provide argument values via a fuzz dictionary so queries can return data"
+        else:
+            tip = "Check the URL and credentials, or set values that exist on the server with a `map_body` hook"
         return list_block(
             "Missing test data",
             missing,
             " never returned data, preventing tests from reaching your API's core logic",
-            ["Provide argument values via a fuzz dictionary so queries can return data"],
+            [tip],
             short_suffix="never returned data",
             affects_verdict=True,
         )
@@ -420,10 +429,13 @@ def _low_valid_rate_block(ctx: ExecutionContext) -> WarningBlock:
                     )
                 )
     if _status_codes_are_uninformative(ctx):
-        tip = "Most requests came back with errors; provide argument values via a fuzz dictionary"
+        if _has_dictionaries(ctx):
+            advice = "provide argument values via a fuzz dictionary"
+        else:
+            advice = "set values that the server accepts with a `map_body` hook"
+        tip = f"Most requests came back with errors; {advice}"
     elif unreachable_dominates:
-        assert ctx.specification is not None
-        if ctx.specification.supports_feature(SpecificationFeature.OPERATION_DICTIONARIES):
+        if _has_dictionaries(ctx):
             advice = "provide identifiers via examples or a dictionary"
         else:
             advice = "set values that exist on the server with a `map_body` hook, or `before_call` for coverage cases"

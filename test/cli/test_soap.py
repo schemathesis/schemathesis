@@ -3,9 +3,10 @@ import subprocess
 import sys
 
 import pytest
-from flask import request
+from flask import Flask, Response, request
 
 from test.apps.catalog.soap import orders, tickets
+from test.apps.runtime import SoapApp
 
 RUN = ("--max-examples=10", "--phases=fuzzing", "--seed=1")
 BLOCK_MODULE_AND_RUN = """
@@ -51,20 +52,42 @@ def test_soap_file_without_url(cli, snapshot_cli, tmp_path):
     assert cli.run(str(path), *RUN) == snapshot_cli
 
 
-def test_soap_origin_keeps_the_path_and_query_of_every_address(ctx, cli, tmp_path):
-    service = orders.calculator()
-    urls = set()
+# A WSDL file with two operations at different addresses of one host, and a server that fails at the second.
+@pytest.fixture
+def two_addresses(ctx, tmp_path):
+    app = Flask("two-addresses")
+    paths = []
 
-    @service.server.before_request
-    def record():
-        if request.method == "POST":
-            urls.add(request.full_path.removesuffix("?"))
+    @app.route("/<name>", methods=["POST"])
+    def soap(name):
+        paths.append(request.full_path.removesuffix("?"))
+        if name == "second":
+            body = "<soap:Fault><faultcode>soap:Server</faultcode><faultstring>Out of memory</faultstring></soap:Fault>"
+        else:
+            body = '<c:AddResponse xmlns:c="urn:calculator"><result>1</result></c:AddResponse>'
+        return Response(
+            f'<s:Envelope xmlns:s="{orders.ENVELOPES["1.1"]}" xmlns:soap="{orders.ENVELOPES["1.1"]}">'
+            f"<s:Body>{body}</s:Body></s:Envelope>",
+            content_type="text/xml",
+            status=500 if name == "second" else 200,
+        )
 
-    server = ctx.soap.serve(service)
     path = tmp_path / "calculator.wsdl"
     path.write_text(orders.two_port_calculator_wsdl("http://production/first", "http://production/second?v=2"))
-    cli.run(str(path), f"--origin={server.base_url}", "--max-examples=1", "--phases=fuzzing")
-    assert urls == {"/first", "/second?v=2"}
+    return str(path), ctx.soap.serve(SoapApp(server=app)).base_url, paths
+
+
+@pytest.mark.parametrize(
+    ("option", "slash"), [("--origin", ""), ("--url", ""), ("--url", "/")], ids=["origin", "url", "trailing-slash"]
+)
+def test_soap_base_url_without_a_path_replaces_only_the_host(cli, two_addresses, option, slash):
+    wsdl, base_url, paths = two_addresses
+    cli.run(wsdl, f"{option}={base_url}{slash}", "--max-examples=1", "--phases=fuzzing")
+    assert set(paths) == {"/first", "/second?v=2"}
+    paths.clear()
+    result = cli.main("replay")
+    assert "x FAILED Calculator.SecondPort.Add" in result.stdout
+    assert set(paths) == {"/second?v=2"}
 
 
 def test_soap_unsupported_messages_are_reported(ctx, cli, snapshot_cli, tmp_path):
@@ -139,3 +162,94 @@ def test_soap_operations_are_separate_findings_in_gitlab_report(ctx, cli, tmp_pa
         "Tickets.GetReceipt",
         "Tickets.OpenTicket",
     ]
+
+
+def test_soap_refused_requests_are_reported(ctx, cli, snapshot_cli):
+    server = ctx.soap.serve(tickets.tickets())
+    assert cli.run(server.wsdl_url, *RUN) == snapshot_cli
+
+
+def test_soap_refused_requests_are_not_a_schema_mismatch(ctx, cli):
+    server = ctx.soap.serve(tickets.tickets())
+    result = cli.run(server.wsdl_url, *RUN, "--warnings=validation_mismatch")
+    assert "WARNINGS" not in result.stdout
+
+
+def test_soap_operation_that_refuses_most_requests_is_reported(ctx, cli, snapshot_cli):
+    server = ctx.soap.serve(tickets.tickets())
+    module = ctx.write_pymodule(
+        """
+import itertools
+import re
+
+calls = itertools.count()
+ticket = {}
+
+@schemathesis.hook
+def after_call(context, case, response):
+    if case.operation.label == "Tickets.OpenTicket":
+        ticket["ticket"] = re.search("<ticket>(.+)</ticket>", response.text).group(1)
+        ticket["queue"] = int(re.search("<queue>(.+)</queue>", response.text).group(1))
+
+@schemathesis.hook
+def map_body(context, body):
+    return {**body, **ticket} if "ticket" in body and next(calls) % 10 == 0 else body
+"""
+    )
+    assert (
+        cli.run(
+            server.wsdl_url,
+            "--exclude-name=Tickets.GetReceipt",
+            "--warnings=low_valid_rate",
+            "--max-examples=20",
+            "--phases=fuzzing",
+            "--seed=1",
+            hooks=module,
+        )
+        == snapshot_cli
+    )
+
+
+@pytest.mark.parametrize("url_source", ["run", "replay"])
+def test_soap_replay_with_another_address_than_the_wsdl_declares(ctx, cli, app_runner, tmp_path, url_source):
+    service = tickets.tickets()
+    paths = []
+
+    @service.server.before_request
+    def record():
+        if request.method == "POST":
+            paths.append(request.path)
+
+    server = ctx.soap.serve(service)
+    documents = Flask("documents")
+
+    @documents.route("/service")
+    def wsdl():
+        return Response(tickets.tickets_wsdl("http://production/v1"), content_type="text/xml")
+
+    location = app_runner.openapi_url(documents, path="/service?wsdl")
+    cli.run(location, f"--url={server.base_url}/soap", "--phases=stateful", "--seed=1")
+    paths.clear()
+    result = cli.main("replay", *([f"--url={server.base_url}/other"] if url_source == "replay" else []))
+    assert set(paths) == {"/other" if url_source == "replay" else "/soap"}
+    assert ("SOAP fault `Server`: No GetReceipt" in result.stdout) is (url_source == "run")
+
+
+def test_soap_replay_of_a_linked_call_with_a_serialized_body(ctx, cli):
+    server = ctx.soap.serve(tickets.tickets())
+    module = ctx.write_pymodule(
+        """
+@schemathesis.hook
+def map_case(context, case):
+    case.body = case.operation.schema.prepare_request_body(case)
+    return case
+
+@schemathesis.check
+def never_refused(ctx, response, case):
+    assert case.operation.label != "Tickets.CloseTicket" or response.status_code == 200
+"""
+    )
+    result = cli.run(server.wsdl_url, "--phases=stateful", "--seed=1", "--checks=never_refused", hooks=module)
+    assert "Custom check failed: `never_refused`" in result.stdout
+    result = cli.main("replay", hooks=module)
+    assert "x FAILED" in result.stdout

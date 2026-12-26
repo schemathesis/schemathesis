@@ -758,8 +758,8 @@ class BaseSchema(Mapping):
     ) -> object:
         """The value a link put at `name` in the recorded `case`, or `NOT_SET`; `parent_body` is the recorded parent response."""
         container = case.get_container(location)
-        assert isinstance(container, MutableMapping)
-        return container.get(name, NOT_SET)
+        # A hook may have serialized the body already.
+        return container.get(name, NOT_SET) if isinstance(container, MutableMapping) else NOT_SET
 
     def write_link_value(
         self, case: Case, location: ParameterLocation, name: str, recorded: object, value: object

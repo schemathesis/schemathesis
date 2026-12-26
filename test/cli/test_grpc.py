@@ -576,6 +576,31 @@ def test_replay_reextracts_created_names_on_fresh_server(ctx, cli, tmp_path, fix
     ) == ([expected], [not fixed]), result.output
 
 
+def test_replay_of_a_linked_call_with_a_serialized_message(ctx, cli):
+    module = ctx.write_pymodule(
+        """
+from schemathesis.specs.grpc.schemas import request_payload
+
+@schemathesis.hook
+def map_case(context, case):
+    case.body = request_payload(case)
+    return case
+"""
+    )
+    cli.run(
+        ctx.grpc.apps.library().target,
+        "--include-name=library.Library/CreateBook",
+        "--include-name=library.Library/GetBook",
+        "--phases=stateful",
+        "--max-examples=10",
+        "--seed=1",
+        hooks=module,
+    )
+    # A fresh server knows none of the recorded names, so only a name taken from its own response reaches the bug.
+    result = cli.main("replay", f"--url={ctx.grpc.apps.library().target}", hooks=module)
+    assert re.findall(r"^  ([+x!] [A-Z]+)", result.stdout, re.MULTILINE) == ["x FAILED"], result.output
+
+
 def test_unique_inputs_send_a_repeated_message_once(ctx, cli):
     server = ctx.grpc.apps.users()
     # The hook changes every case the same way after the run decides whether it was already sent.

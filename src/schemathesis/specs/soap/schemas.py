@@ -169,7 +169,8 @@ class SoapSchema(BaseSchema):
 
     @override
     def declared_base_path(self) -> str:
-        return next((urlsplit(address).path for address in self._declared_addresses()), "")
+        # Every operation has its own address with a full path.
+        return ""
 
     def _declared_addresses(self) -> list[str]:
         return list(dict.fromkeys(operation.address for operation in self.operations.values() if operation.address))
@@ -209,21 +210,12 @@ class SoapSchema(BaseSchema):
         return urlunsplit((base_url.scheme, base_url.netloc, "", "", ""))
 
     def _is_endpoint_configured(self) -> bool:
-        """Whether the base URL stands for the whole address of every operation.
-
-        One built from an origin replaces only the host of the declared addresses.
-        """
-        base_url, origin = self.config.base_url, self.config.origin
-        if not base_url:
-            return False
-        return origin is None or base_url != origin.rstrip("/") + self.declared_base_path().rstrip("/")
+        """Whether the base URL is the whole address of every operation; without a path, it replaces only their host."""
+        return bool(urlsplit(self.config.base_url or "").path.strip("/"))
 
     def _path_of(self, operation: Operation) -> str:
-        if self.config.base_url and self._is_endpoint_configured():
-            address = self.config.base_url
-        else:
-            address = operation.address or ""
-        return urlsplit(address).path or "/"
+        address = self.config.base_url if self._is_endpoint_configured() else operation.address
+        return urlsplit(address or "").path or "/"
 
     @override
     def build_request_url(self, case: Case, base_url: str) -> str:
@@ -237,6 +229,10 @@ class SoapSchema(BaseSchema):
     @override
     def build_url_template(self, case: Case, base_url: str) -> str:
         return self.build_request_url(case, base_url)
+
+    @override
+    def operation_label_for_display(self, operation_label: str | None) -> str | None:
+        return operation_label
 
     @override
     def get_tags(self, operation: APIOperation) -> list[str] | None:
