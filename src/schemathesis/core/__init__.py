@@ -138,7 +138,13 @@ _FEATURES: dict[SpecificationKind, frozenset[SpecificationFeature]] = {
             SpecificationFeature.COVERAGE,
         }
     ),
-    SpecificationKind.SOAP: frozenset({SpecificationFeature.STATEFUL_TESTING}),
+    SpecificationKind.SOAP: frozenset(
+        {
+            SpecificationFeature.SCHEMA_ANALYSIS,
+            SpecificationFeature.STATEFUL_TESTING,
+            SpecificationFeature.HTTP_REPORTS,
+        }
+    ),
 }
 
 

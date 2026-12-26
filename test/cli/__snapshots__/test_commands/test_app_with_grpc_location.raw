@@ -4,4 +4,4 @@ Stdout:
 Usage: schemathesis run [OPTIONS] LOCATION
 Try 'schemathesis run --help' for help.
 
-Error: `--app` works with Open API and GraphQL schemas, not with gRPC
+Error: `--app` works with Open API, GraphQL and SOAP schemas, not with gRPC

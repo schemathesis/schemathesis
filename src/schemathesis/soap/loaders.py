@@ -89,11 +89,15 @@ def from_path(path: PathLike | str, *, config: SchemathesisConfig | None = None)
         ```
 
     """
+    return _from_path(path, config=config)
+
+
+def _from_path(path: PathLike | str, *, config: SchemathesisConfig | None, app: Any = None) -> SoapSchema:
     source = Path(path).absolute()
     # An unreadable file is not an invalid document.
     with source.open("rb"):
         pass
-    return _load(source, config=config, location=source.as_uri())
+    return _load(source, config=config, location=source.as_uri(), app=app)
 
 
 def from_file(file: IO[str] | IO[bytes] | str | bytes, *, config: SchemathesisConfig | None = None) -> SoapSchema:

@@ -61,6 +61,7 @@ class GraphQLServer:
 @dataclass(slots=True)
 class SoapServer:
     wsdl_url: str
+    base_url: str
 
 
 @dataclass(slots=True)
@@ -69,7 +70,8 @@ class SoapApp:
     kind: Literal["flask"] = "flask"
 
     def make_server(self, port: int) -> SoapServer:
-        return SoapServer(wsdl_url=f"http://127.0.0.1:{port}/soap?wsdl")
+        base_url = f"http://127.0.0.1:{port}"
+        return SoapServer(wsdl_url=f"{base_url}/soap?wsdl", base_url=base_url)
 
 
 @dataclass(slots=True)

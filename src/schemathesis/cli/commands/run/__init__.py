@@ -253,6 +253,7 @@ def run(
         - OpenAPI URL: https://api.example.com/openapi.json
         - GraphQL URL: https://api.example.com/graphql/
         - gRPC target: grpc://localhost:50051
+        - WSDL URL: http://localhost:8080/orders?wsdl
     """  # noqa: D301
     if no_color and force_color:
         raise click.UsageError(COLOR_OPTIONS_INVALID_USAGE_MESSAGE)

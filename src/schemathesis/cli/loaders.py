@@ -1,4 +1,4 @@
-"""Automatic detection and loading of OpenAPI, GraphQL and gRPC schemas."""
+"""Automatic detection and loading of OpenAPI, GraphQL, gRPC and SOAP schemas."""
 
 from __future__ import annotations
 
@@ -8,13 +8,15 @@ import os
 import re
 import sys
 import warnings
+from codecs import BOM_UTF8
 from collections.abc import Callable, Iterable
 from json import JSONDecodeError
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qsl
 
 import click
 
-from schemathesis import auths, graphql, grpc, openapi
+from schemathesis import auths, graphql, grpc, openapi, soap
 from schemathesis.cli.constants import MISSING_BASE_URL_MESSAGE
 from schemathesis.cli.events import LoadingFinished, LoadingStarted
 from schemathesis.cli.ext.fs import describe_path_error
@@ -33,7 +35,7 @@ from schemathesis.core.errors import (
 )
 from schemathesis.core.fs import file_exists
 from schemathesis.engine.events import EventGenerator, FatalError, Interrupted
-from schemathesis.grpc.loaders import BUILD_HINT, require_extra
+from schemathesis.grpc.loaders import BUILD_HINT
 from schemathesis.wfc.errors import WFCError
 
 if TYPE_CHECKING:
@@ -48,7 +50,7 @@ GRPC_HTTP_REPORTS_MESSAGE = (
 GRPC_WFC_AUTH_MESSAGE = (
     "Web Fuzzing Commons authentication (`--auth-wfc`, `[auth.wfc]`) is not available for gRPC targets"
 )
-GRPC_APP_MESSAGE = "`--app` works with Open API and GraphQL schemas, not with gRPC"
+GRPC_APP_MESSAGE = "`--app` works with Open API, GraphQL and SOAP schemas, not with gRPC"
 GRPC_REQUESTS_AUTH_MESSAGE = (
     "`requests` auth objects are not supported for gRPC targets; "
     "pass credentials as headers, basic auth or an `@schemathesis.auth()` class"
@@ -65,6 +67,9 @@ _REPORT_FEATURES: tuple[tuple[SpecificationFeature, tuple[ReportFormat, ...], st
 )
 GRPC_DESCRIPTOR_SET_EXTENSIONS = (".binpb", ".pb", ".protoset")
 TEXT_SCHEMA_EXTENSIONS = (".json", ".yaml", ".yml")
+# Query parameters SOAP servers publish their WSDL under.
+WSDL_PARAMETERS = ("wsdl", "singlewsdl")
+WSDL_NAMESPACE = b"http://schemas.xmlsoap.org/wsdl/"
 # The version key of an Open API document. An indented one without quotes could be a GraphQL field.
 OPENAPI_VERSION_KEY_RE = re.compile(r"""^(?:openapi|swagger)\s*:|["'](?:openapi|swagger)["']\s*:""", re.MULTILINE)
 PROTO_FILE_MESSAGE = f"Schemathesis reads descriptor sets, not `.proto` files. {BUILD_HINT} and run `schemathesis run api.binpb --url URL`"
@@ -79,7 +84,10 @@ def into_event_stream(
 ) -> EventGenerator:
     validate_tls_verify(config.tls_verify)
     # Checked before any report handler creates its file.
-    if is_grpc_location(location):
+    modules = _candidate_modules(location)
+    if modules == (soap,):
+        _require_extra(soap.loaders.require_extra)
+    elif modules == (grpc,):
         if config.app is not None:
             raise click.UsageError(GRPC_APP_MESSAGE)
         _refuse_unsupported_reports(config, Specification.grpc(version=""))
@@ -90,13 +98,17 @@ def into_event_stream(
             for provider in auths.GLOBAL_AUTH_STORAGE.providers
         ):
             raise click.UsageError(GRPC_REQUESTS_AUTH_MESSAGE)
-        try:
-            require_extra()
-        except ImportError as exc:
-            raise click.ClickException(str(exc)) from None
+        _require_extra(grpc.loaders.require_extra)
     if location.endswith(".proto") and file_exists(location):
         raise click.UsageError(PROTO_FILE_MESSAGE)
     return _event_stream(location=location, config=config, filter_set=filter_set, engine_callback=engine_callback)
+
+
+def _require_extra(check: Callable[[], None]) -> None:
+    try:
+        check()
+    except ImportError as exc:
+        raise click.ClickException(str(exc)) from None
 
 
 def _refuse_unsupported_reports(config: ProjectConfig, specification: Specification) -> None:
@@ -237,6 +249,9 @@ def _is_factory(app: object) -> bool:
 
 def _candidate_modules(location: str) -> tuple[ModuleType, ...]:
     """Loader modules to try for `location`, most likely first."""
+    # Before gRPC, as a WSDL file in another encoding than UTF-8 looks like a binary one.
+    if is_wsdl_location(location):
+        return (soap,)
     if is_grpc_location(location):
         return (grpc,)
     if is_openapi_file(location):
@@ -314,11 +329,13 @@ def _try_load_schema(
 
 
 def _load_schema(location: str, config: ProjectConfig, module: Any, app: object = None) -> BaseSchema:
-    """Unified schema loader for OpenAPI, GraphQL, and gRPC."""
+    """Unified schema loader for all specifications."""
     if app is not None:
         if file_exists(location):
             if module is graphql:
                 raise click.UsageError("A GraphQL `--app` needs the path it serves GraphQL at, e.g. `/graphql`")
+            if module is soap:
+                return soap.loaders._from_path(location, config=config._parent, app=app)
             return openapi.loaders._from_path(location, config=config._parent, app=app)
         from schemathesis.transport import is_asgi_app
 
@@ -356,6 +373,26 @@ def is_specific_exception(exc: Exception) -> bool:
 def is_probably_graphql(location: str) -> bool:
     """Detect whether it is likely that the given location is a GraphQL endpoint."""
     return location.endswith(("/graphql", "/graphql/", ".graphql", ".gql"))
+
+
+def is_wsdl_location(location: str) -> bool:
+    path, _, query = location.partition("?")
+    if path.lower().endswith(".wsdl"):
+        return True
+    if file_exists(location):
+        return not location.lower().endswith(TEXT_SCHEMA_EXTENSIONS) and _is_wsdl_file(location)
+    return any(name.lower() in WSDL_PARAMETERS for name, _ in parse_qsl(query, keep_blank_values=True))
+
+
+def _is_wsdl_file(location: str) -> bool:
+    try:
+        with open(location, "rb") as file:
+            data = file.read()
+    except OSError:
+        # Loading the schema reports why the file is unreadable.
+        return False
+    # Schemas in other formats can mention the namespace, but only XML starts with a tag.
+    return data.removeprefix(BOM_UTF8).lstrip().startswith(b"<") and WSDL_NAMESPACE in data
 
 
 def is_grpc_location(location: str) -> bool:
