@@ -715,9 +715,11 @@ def teardown(context, schema):
 
 # `st fuzz` tests at least one scenario even when no time is left, `st run` tests nothing.
 @pytest.mark.parametrize(
-    ("command", "expected"), [("run", ["teardown"]), ("fuzz", ["setup", "test", "teardown"])], ids=["run", "fuzz"]
+    ("command", "max_time", "expected"),
+    [("run", 1, ["teardown"]), ("fuzz", 1, ["setup", "test", "teardown"]), ("fuzz", 0, ["setup", "test", "teardown"])],
+    ids=["run", "fuzz", "fuzz-before-probing"],
 )
-def test_setup_hook_runs_only_before_tests_when_probing_spends_time_budget(ctx, cli, command, expected):
+def test_setup_hook_runs_only_before_tests_when_time_runs_out(ctx, cli, command, max_time, expected):
     calls = []
     app = _lifecycle_app(ctx, calls)
 
@@ -727,7 +729,7 @@ def test_setup_hook_runs_only_before_tests_when_probing_spends_time_budget(ctx, 
         return ""
 
     url = ctx.openapi.serve(app).schema_url
-    cli.main(command, url, "--max-time=1", hooks=ctx.write_pymodule(LIFECYCLE_HOOKS))
+    cli.main(command, url, f"--max-time={max_time}", hooks=ctx.write_pymodule(LIFECYCLE_HOOKS))
     assert [call for call, _ in groupby(calls)] == expected
 
 

@@ -97,11 +97,7 @@ class Phase:
 
     def should_execute(self, ctx: EngineContext) -> bool:
         """Determine if phase should run based on context & configuration."""
-        if not self.is_enabled:
-            return False
-        if self.name is PhaseName.CONTINUOUS_FUZZING:
-            return ctx.control.can_start_testing
-        return not ctx.has_to_stop
+        return self.is_enabled and ctx.control.can_start_testing
 
     def enable(self) -> None:
         """Enable this test phase."""
