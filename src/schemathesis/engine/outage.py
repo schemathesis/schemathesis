@@ -10,6 +10,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import Enum, auto
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
 
     from schemathesis.core.transport import Response
     from schemathesis.engine.context import TransportKwargs
+    from schemathesis.engine.control import ExecutionControl
     from schemathesis.engine.run import PhaseName
     from schemathesis.generation.case import Case
 
@@ -36,12 +38,23 @@ SERVER_LABEL = "Server"
 CONFIRMATION_ATTEMPTS = 3
 CONFIRMATION_INTERVAL = 0.5
 CONFIRMATION_TIMEOUT = 1.0
+# Seconds a crashed server gets to start again before the run gives up on it.
+RESTART_TIMEOUT = 10.0
 # Enough to cover every worker's last few requests without pinning their payloads for the whole run.
 RECENT_LIMIT = 50
 # A crash can lag behind the request that caused it; anything older is only in `--report=har`.
 REPORTED_REQUESTS = 5
 
 Address = tuple[str, int]
+
+
+class ServerStatus(Enum):
+    """What a failed request says about the server."""
+
+    RESPONDING = auto()
+    # A request crashed it, and it responds again.
+    RESTARTED = auto()
+    DOWN = auto()
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +98,8 @@ class SentRequest:
     started: int = 0
     finished: int = 0
     error: requests.RequestException | None = None
+    # The server still responded after this request failed.
+    survived: bool = False
 
     def as_reproduction_command(self) -> str:
         return build_code_sample(self.case, self.request, self.transport_kwargs)
@@ -101,11 +116,15 @@ class ServerMonitor:
         "_recordable",
         "_culprit_error",
         "_health",
+        "_control",
         "_clock",
+        "_restarted_at",
     )
 
-    def __init__(self, health: HealthState | None = None) -> None:
+    def __init__(self, health: HealthState | None = None, control: ExecutionControl | None = None) -> None:
         self._health = health if health is not None else HealthState()
+        # Tells when the run stops, so that waiting for a restart does not outlast it.
+        self._control = control
         # In send order, so the newest entries are the last ones a dying server saw.
         self._recent: deque[SentRequest] = deque(maxlen=RECENT_LIMIT)
         self._lock = threading.Lock()
@@ -114,6 +133,8 @@ class ServerMonitor:
         self._recordable = True
         self._culprit_error: requests.RequestException | None = None
         self._clock = 0
+        # Position of the last restart; failures of requests sent before it are settled.
+        self._restarted_at = 0
 
     def track(self, case: Case, send: Callable[[], Response], *, transport_kwargs: TransportKwargs) -> Response:
         """Send a request, remembering it for as long as it could explain an outage."""
@@ -168,47 +189,69 @@ class ServerMonitor:
             sent.error = error
             sent.finished = self._clock
 
-    def is_down(self, exc: Exception) -> bool:
-        """Whether a refused or reset connection means the server is gone for the rest of the run."""
+    def check_status(self, exc: Exception) -> ServerStatus:
+        """Tell whether a refused or reset connection means the server went down, giving it time to restart."""
         import requests
 
         if not isinstance(exc, requests.ConnectionError):
-            return False
+            return ServerStatus.RESPONDING
         refused = is_connection_refused(exc)
         if not self._recent or exc.request is None or not (refused or is_dropped_connection(exc)):
-            return False
+            return ServerStatus.RESPONDING
         url = str(exc.request.url)
         # An unparsable address matches nothing, since every tracked request has one.
         address = _address(url)
         with self._lock:
             recent = [item for item in self._recent if item.address == address]
+            sent = next((item for item in recent if item.error is exc), None)
+            # Requests that checks send themselves are not remembered.
+            started = sent.started if sent is not None else self._clock
         newest = list(reversed(recent))
         # A proxy may be the one resetting, and a probe cannot reach the server past it.
         if not refused and newest and _is_sent_through_proxy(newest[0], url):
-            return False
+            return ServerStatus.RESPONDING
         responded = [item for item in newest if item.responded]
         # A server that never responded was not running to begin with; that stays a per-operation error. A refusal
         # rules out a proxy in front, so an earlier reset proves the server ran; after a reset only a response does.
         if not (responded or (refused and any(item.reached_server for item in newest))):
-            return False
+            return ServerStatus.RESPONDING
+
+        def is_alive() -> bool:
+            return is_responding(newest[0].address, https=_scheme(url).tls)
+
+        def settle_restart() -> bool:
+            """Record the request that crashed the server, if there is one."""
+            cut_off, _ = self._split_by_crash(recent)
+            # A dropped request of a check is not remembered, but it is the only one that could crash the server.
+            culprit = cut_off[0].error if cut_off else None if refused else exc
+            if culprit is None:
+                return False
+            self._culprit_error = culprit
+            with self._lock:
+                self._clock += 1
+                self._restarted_at = self._clock
+            return True
+
         # Workers refused meanwhile wait here for one verdict instead of probing the server in parallel.
         with self._confirmation_lock:
             if self._message is not None:
-                return True
-            if refused:
-                alive = accepts_connections(newest[0].address)
-            else:
-                alive = responds_after_reset(newest[0].address, https=_scheme(url).tls)
-            if alive:
-                return False
-            # A crash breaks every request the server was handling, so any reset since its last response may be the
-            # cause. The first one marks the crash: of the requests sent before it, the newest is the likeliest
-            # cause, since the server survived the older ones for longer. Later resets come from a proxy left behind.
+                return ServerStatus.DOWN
+            if started < self._restarted_at:
+                return ServerStatus.RESTARTED
+            if sent is not None and sent.survived:
+                return ServerStatus.RESPONDING
+            for attempt in range(CONFIRMATION_ATTEMPTS):
+                if attempt:
+                    time.sleep(CONFIRMATION_INTERVAL)
+                if not is_alive():
+                    continue
+                if attempt and settle_restart():
+                    return ServerStatus.RESTARTED
+                if sent is not None:
+                    sent.survived = True
+                return ServerStatus.RESPONDING
+            cut_off, after_crash = self._split_by_crash(recent)
             last_response = max((item.finished for item in responded), default=0)
-            resets = [item for item in recent if item.reset and item.finished > last_response]
-            crashed_at = min((item.finished for item in resets), default=0)
-            cut_off = [item for item in reversed(resets) if item.started < crashed_at]
-            after_crash = [item for item in resets if item.started > crashed_at]
             # Without a reset, a request still in flight is the likeliest culprit. List only one, so workers left
             # hanging by the same outage do not crowd out the payload that caused it.
             in_flight = [item for item in newest if item.reached_server is None][:1]
@@ -221,15 +264,44 @@ class ServerMonitor:
             ][:1]
             # Masked like the reproduction commands listed under it.
             sanitization = newest[0].case.operation.schema.config.output.sanitization
-            self._message = _render_outage(
+            # Kept from before the wait, as requests still in flight fail during it and drop out of the candidates.
+            message = _render_outage(
                 server_address(url, sanitization), cut_off + in_flight + timed_out + after_crash + responded
             )
+            culprit_error = next((item.error for item in cut_off + timed_out), None)
+            # A server that crashed after responding would go on crashing, as nothing tells which operation to stop.
+            may_know_culprit = bool(cut_off or in_flight) or not refused
+            if may_know_culprit and self._wait_for_restart(is_alive) and settle_restart():
+                return ServerStatus.RESTARTED
+            self._message = message
             self._recordable = _scheme(url).recordable
-            self._culprit_error = next((item.error for item in cut_off + timed_out), None)
-        return True
+            self._culprit_error = culprit_error
+        return ServerStatus.DOWN
+
+    def _split_by_crash(self, recent: list[SentRequest]) -> tuple[list[SentRequest], list[SentRequest]]:
+        """Requests cut off by the crash, the likeliest cause first, and those dropped after it.
+
+        A crash breaks every request the server was handling. The first one to fail marks the crash: of the requests
+        sent before it, the newest is the likeliest cause, since the server survived the older ones for longer.
+        Later resets come from a proxy left behind.
+        """
+        resets = [item for item in recent if item.reset and not item.survived and item.started > self._restarted_at]
+        crashed_at = min((item.finished for item in resets), default=0)
+        cut_off = [item for item in reversed(resets) if item.started < crashed_at]
+        return cut_off, [item for item in resets if item.started > crashed_at]
+
+    def _wait_for_restart(self, is_alive: Callable[[], bool]) -> bool:
+        deadline = time.monotonic() + RESTART_TIMEOUT
+        while time.monotonic() < deadline:
+            if self._control is not None and self._control.is_stopped:
+                return False
+            time.sleep(CONFIRMATION_INTERVAL)
+            if is_alive():
+                return True
+        return False
 
     def is_after_outage(self, exc: Exception) -> bool:
-        """Whether this error is a consequence of the outage; only the likeliest culprit's own drop is not."""
+        """Whether this error is a consequence of the last outage; only the likeliest culprit's own drop is not."""
         return not (is_unrecoverable_network_error(exc) and exc is self._culprit_error)
 
     def outage_error(self, phase: PhaseName | None) -> events.NonFatalError | None:
@@ -266,46 +338,29 @@ def _is_sent_through_proxy(sent: SentRequest, url: str) -> bool:
     return bool(sent.transport_kwargs.get("proxies")) or bool(requests.utils.get_environ_proxies(url))
 
 
-def accepts_connections(address: Address) -> bool:
-    for attempt in range(CONFIRMATION_ATTEMPTS):
-        if attempt:
-            time.sleep(CONFIRMATION_INTERVAL)
-        try:
-            socket.create_connection(address, timeout=CONFIRMATION_TIMEOUT).close()
-        except OSError:
-            continue
-        return True
-    return False
-
-
-def responds_after_reset(address: Address, *, https: bool) -> bool:
+def is_responding(address: Address, *, https: bool) -> bool:
     """Whether something behind the accepted connection is alive, since a port proxy accepts it either way."""
-    for attempt in range(CONFIRMATION_ATTEMPTS):
-        if attempt:
-            time.sleep(CONFIRMATION_INTERVAL)
+    try:
+        sock = socket.create_connection(address, timeout=CONFIRMATION_TIMEOUT)
+    except OSError:
+        return False
+    with sock:
         try:
-            sock = socket.create_connection(address, timeout=CONFIRMATION_TIMEOUT)
-        except OSError:
-            continue
-        with sock:
-            try:
-                if https:
-                    import ssl
+            if https:
+                import ssl
 
-                    context = ssl.create_default_context()
-                    context.check_hostname = False
-                    context.verify_mode = ssl.CERT_NONE
-                    context.wrap_socket(sock, server_hostname=address[0]).close()
-                    return True
-                sock.sendall(b"HEAD / HTTP/1.0\r\n\r\n")
-                if sock.recv(1):
-                    return True
-            except TimeoutError:
-                # Holding the connection open without a word is a busy server; a proxy with nothing behind resets.
+                context = ssl.create_default_context()
+                context.check_hostname = False
+                context.verify_mode = ssl.CERT_NONE
+                context.wrap_socket(sock, server_hostname=address[0]).close()
                 return True
-            except OSError:
-                pass
-    return False
+            sock.sendall(b"HEAD / HTTP/1.0\r\n\r\n")
+            return bool(sock.recv(1))
+        except TimeoutError:
+            # Holding the connection open without a word is a busy server; a proxy with nothing behind resets.
+            return True
+        except OSError:
+            return False
 
 
 def _address(url: str) -> Address | None:

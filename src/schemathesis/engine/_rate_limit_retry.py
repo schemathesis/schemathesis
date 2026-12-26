@@ -19,6 +19,7 @@ from schemathesis.engine import events
 from schemathesis.engine._validate import validate_response
 from schemathesis.engine.control import BudgetExpired
 from schemathesis.engine.errors import is_unrecoverable_network_error
+from schemathesis.engine.outage import ServerStatus
 
 if TYPE_CHECKING:
     from schemathesis.checks import CheckContext
@@ -105,15 +106,22 @@ def send_tracked(
     call = send or (lambda kwargs: case.call(**kwargs))
 
     def call_fn() -> Response:
-        kwargs, is_shortened = _limit_timeout_to_remaining_time(ctx, transport_kwargs)
-        try:
-            response = ctx.server.track(case, lambda: call(kwargs), transport_kwargs=kwargs)
-        except requests.Timeout:
-            if is_shortened:
-                # The clock may still show a few milliseconds left; every later check must agree the run is over.
-                ctx.control.spend_time_budget()
-                raise BudgetExpired from None
-            raise
+        while True:
+            kwargs, is_shortened = _limit_timeout_to_remaining_time(ctx, transport_kwargs)
+            try:
+                response = ctx.server.track(case, lambda: call(kwargs), transport_kwargs=kwargs)  # noqa: B023
+                break
+            except requests.Timeout:
+                if is_shortened:
+                    # The clock may still show a few milliseconds left; every later check must agree the run is over.
+                    ctx.control.spend_time_budget()
+                    raise BudgetExpired from None
+                raise
+            except requests.ConnectionError as exc:
+                # Another request crashed the server, so this one is sent again once the server is back.
+                if ctx.check_server_status(exc) is ServerStatus.RESTARTED and ctx.server.is_after_outage(exc):
+                    continue
+                raise
         if after_response is not None:
             after_response(response)
         return response

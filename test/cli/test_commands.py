@@ -21,6 +21,7 @@ from urllib.parse import urljoin
 
 import hypothesis
 import pytest
+import requests
 import strawberry
 import trustme
 import yaml
@@ -5034,6 +5035,7 @@ ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
     ids=["refused", "reset-then-refused", "back-after-refusal", "reset-by-proxy"],
 )
 @pytest.mark.snapshot(replace_reproduce_with=False)
+@pytest.mark.usefixtures("short_restart_timeout")
 def test_server_stops_accepting_connections(ctx, subprocess_runner, cli, snapshot_cli, tmp_path, mode):
     marker = tmp_path / "refused"
     module = ctx.write_pymodule(
@@ -5062,6 +5064,7 @@ def after_network_error(context, case, request):
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
 @pytest.mark.snapshot(replace_phase_statistic=True)
 @pytest.mark.parametrize("phase", ["fuzzing", "stateful"])
+@pytest.mark.usefixtures("short_restart_timeout")
 def test_server_stops_accepting_connections_in_generated_phases(subprocess_runner, cli, snapshot_cli, phase):
     port = subprocess_runner.run_app(CRASHING_SERVER, env={"CRASH_MODE": "refuse", "CRASH_AFTER": "5"})
     result = cli.run(
@@ -5079,8 +5082,208 @@ def test_server_stops_accepting_connections_in_generated_phases(subprocess_runne
     assert int(re.findall(r"""'\{"size": (\d+)\}'""", result.stdout.split("before it went away:")[1])[0]) > 50000
 
 
+RESTARTING_SERVER = (
+    STOP_LISTENING
+    + """
+import json
+import os
+import struct
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ADDRESS = ("127.0.0.1", int(os.environ["PORT"]))
+RESTART_DELAY = float(os.environ.get("RESTART_DELAY", "2"))
+# Responds to the crashing request before going down, so the next request is refused instead of dropped.
+RESPONDS_FIRST = "RESPONDS_FIRST" in os.environ
+# Adds slow operations that run at the same time; the first one crashes the server while the others are running.
+REPORTS = int(os.environ.get("REPORTS", "0"))
+ID = {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}
+SIZE = {
+    "type": "object",
+    "properties": {"size": {"type": "integer", "minimum": 0, "maximum": 100000}},
+    "required": ["size"],
+    "additionalProperties": False,
+}
+OK = {"200": {"description": "OK"}}
+LINKS = {
+    name: {"operationId": name, "parameters": {"id": "$response.body#/id"}}
+    for name in ("resizeCollection", "getCollection")
+}
+SCHEMA = {
+    "openapi": "3.0.0",
+    "info": {"title": "Restarting server", "version": "1.0.0"},
+    "paths": {
+        "/collections": {"post": {"responses": {"201": {"description": "Created", "links": LINKS}}}},
+        "/collections/{id}": {
+            "put": {
+                "operationId": "resizeCollection",
+                "parameters": [ID],
+                "requestBody": {"required": True, "content": {"application/json": {"schema": SIZE}}},
+                "responses": OK,
+            },
+            "get": {"operationId": "getCollection", "parameters": [ID], "responses": OK},
+        },
+        **{
+            f"/reports/{index}": {
+                "get": {
+                    "parameters": [{"name": "page", "in": "query", "schema": {"type": "integer"}}],
+                    "responses": OK,
+                }
+            }
+            for index in range(REPORTS)
+        },
+    },
+}
+crashes = 0
+reports_sent = 0
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        global reports_sent
+        if self.path == "/openapi.json":
+            self.send_json(200, SCHEMA)
+        elif self.path == "/crashes":
+            self.send_json(200, crashes)
+        elif self.path == "/reports":
+            self.send_json(200, reports_sent)
+        elif self.path.startswith("/reports/"):
+            time.sleep(0.05)
+            reports_sent += 1
+            if self.path.startswith("/reports/0") and reports_sent > 10 and not crashes:
+                self.crash()
+            else:
+                self.send_json(200, {})
+        else:
+            # Broken only after a restart, so finding it proves that testing went on.
+            self.send_json(500 if crashes else 200, {})
+
+    def do_HEAD(self):
+        self.send_json(200, None)
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.send_json(201, {"id": 1})
+
+    def do_PUT(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        if body["size"] <= 100:
+            self.send_json(200, {})
+        else:
+            self.crash()
+
+    def crash(self):
+        global crashes
+        crashes += 1
+        stop_listening(self.server)
+        if RESPONDS_FIRST:
+            self.send_json(200, {})
+        else:
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            self.connection.close()
+        threading.Thread(target=self.server.shutdown).start()
+
+    def finish(self):
+        try:
+            super().finish()
+        except OSError:
+            pass
+
+    def send_json(self, status, payload):
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+while True:
+    server = ThreadingHTTPServer(ADDRESS, Handler)
+    server.serve_forever()
+    server.server_close()
+    time.sleep(RESTART_DELAY)
+"""
+)
+
+
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
 @pytest.mark.snapshot(replace_phase_statistic=True)
+@pytest.mark.parametrize("phase", ["fuzzing", "stateful"])
+def test_run_goes_on_after_a_crashed_server_restarts(subprocess_runner, cli, snapshot_cli, phase):
+    port = subprocess_runner.run_app(RESTARTING_SERVER)
+    assert (
+        cli.run(
+            f"http://127.0.0.1:{port}/openapi.json",
+            f"--phases={phase}",
+            "--checks=not_a_server_error",
+            "--mode=positive",
+            "--max-examples=50",
+            "--seed=1",
+        )
+        == snapshot_cli
+    )
+    assert requests.get(f"http://127.0.0.1:{port}/crashes").json() == 1
+
+
+@pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
+@pytest.mark.snapshot(replace_phase_statistic=True)
+def test_run_ends_when_a_server_crashes_after_responding(subprocess_runner, cli, snapshot_cli):
+    # Nothing tells which operation to stop testing, so going on would crash the server again and again.
+    port = subprocess_runner.run_app(RESTARTING_SERVER, env={"RESPONDS_FIRST": "1"})
+    assert (
+        cli.run(
+            f"http://127.0.0.1:{port}/openapi.json",
+            "--phases=stateful",
+            "--checks=not_a_server_error",
+            "--mode=positive",
+            "--max-examples=50",
+            "--seed=1",
+        )
+        == snapshot_cli
+    )
+
+
+@pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
+def test_requests_refused_during_a_restart_are_sent_again(subprocess_runner, cli):
+    port = subprocess_runner.run_app(RESTARTING_SERVER, env={"REPORTS": "3"})
+    result = cli.run(
+        f"http://127.0.0.1:{port}/openapi.json",
+        "--phases=fuzzing",
+        "--checks=not_a_server_error",
+        "--mode=positive",
+        "--max-examples=30",
+        "--workers=3",
+        "--include-path-regex=^/reports/",
+    )
+    assert "Network Error: 1" in result.stdout, result.stdout
+    assert " GET /reports/0 _" in result.stdout, result.stdout
+    assert requests.get(f"http://127.0.0.1:{port}/crashes").json() == 1
+    # The other two operations are still tested in full.
+    assert requests.get(f"http://127.0.0.1:{port}/reports").json() >= 60
+
+
+@pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
+def test_fuzz_goes_on_after_a_crashed_server_restarts(subprocess_runner, cli):
+    port = subprocess_runner.run_app(RESTARTING_SERVER)
+    result = cli.main(
+        "fuzz",
+        f"http://127.0.0.1:{port}/openapi.json",
+        "--checks=not_a_server_error",
+        "--mode=positive",
+        "--max-time=30",
+    )
+    assert "Server error: 1" in result.stdout, result.stdout
+    assert "stopped responding" not in result.stdout, result.stdout
+
+
+@pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
+@pytest.mark.snapshot(replace_phase_statistic=True)
+@pytest.mark.usefixtures("short_restart_timeout")
 def test_crash_found_before_the_outage_is_still_reported_per_operation(subprocess_runner, cli, snapshot_cli):
     # The reset that killed the server is this operation's finding; the refusals that follow are the run's.
     port = subprocess_runner.run_app(CRASHING_SERVER, env={"CRASH_MODE": "reset", "CRASH_AFTER": "5"})
@@ -5105,6 +5308,7 @@ def test_crash_found_before_the_outage_is_still_reported_per_operation(subproces
     ],
     ids=["refused", "reset-then-refused"],
 )
+@pytest.mark.usefixtures("short_restart_timeout")
 def test_fuzz_stops_when_server_stops_accepting_connections(
     subprocess_runner, cli, mode, crasher_position, errors, cases
 ):
@@ -5168,6 +5372,7 @@ threading.Event().wait()
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
+@pytest.mark.usefixtures("short_restart_timeout")
 def test_fuzz_reports_failure_received_right_before_the_server_went_away(subprocess_runner, cli):
     port = subprocess_runner.run_app(ERROR_THEN_GONE_SERVER)
     result = cli.main(
@@ -5235,6 +5440,7 @@ threading.Event().wait()
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
 @pytest.mark.snapshot(replace_reproduce_with=False)
+@pytest.mark.usefixtures("short_restart_timeout")
 def test_case_with_response_survives_a_refused_check_request(subprocess_runner, cli, snapshot_cli):
     # `ignored_auth` sends its own request after the case gets a response; a refusal there must not drop the operation.
     port = subprocess_runner.run_app(ONE_SHOT_SERVER)
@@ -5303,6 +5509,7 @@ ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
+@pytest.mark.usefixtures("short_restart_timeout")
 def test_operation_refused_on_its_first_request_is_skipped(subprocess_runner, cli, snapshot_cli):
     port = subprocess_runner.run_app(DIES_AFTER_FIRST_OPERATION_SERVER)
     assert (
@@ -5409,6 +5616,7 @@ threading.Event().wait()
     [("fuzzing", ("--mode=positive", "--max-examples=5")), ("coverage", ())],
     ids=["fuzzing", "coverage"],
 )
+@pytest.mark.usefixtures("short_restart_timeout")
 def test_workers_share_one_outage_verdict(subprocess_runner, cli, snapshot_cli, phase, extra):
     # The worker still waiting on a response stops with the run instead of reporting its own refusal.
     port = subprocess_runner.run_app(SLOW_AND_DYING_SERVER)
@@ -5426,6 +5634,7 @@ def test_workers_share_one_outage_verdict(subprocess_runner, cli, snapshot_cli, 
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
+@pytest.mark.usefixtures("short_restart_timeout")
 def test_workers_reset_after_the_outage_report_no_error_of_their_own(subprocess_runner, cli, snapshot_cli):
     port = subprocess_runner.run_app(SLOW_AND_DYING_SERVER, env={"PROXY": "1"})
     assert (
@@ -5586,6 +5795,7 @@ def test_app_never_started_behind_a_port_proxy_is_not_an_outage(ctx, subprocess_
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
+@pytest.mark.usefixtures("short_restart_timeout")
 def test_server_killed_by_its_first_request_is_an_outage(subprocess_runner, cli, snapshot_cli):
     port = run_resetting_server(subprocess_runner, "kill")
     result = cli.run(f"http://127.0.0.1:{port}/openapi.json", "--phases=examples,fuzzing")
@@ -5595,6 +5805,7 @@ def test_server_killed_by_its_first_request_is_an_outage(subprocess_runner, cli,
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
 @pytest.mark.snapshot(replace_reproduce_with=False, replace_traceback=True)
+@pytest.mark.usefixtures("short_restart_timeout")
 def test_operation_keeps_its_own_error_when_the_server_goes_away(ctx, subprocess_runner, cli, snapshot_cli):
     port = subprocess_runner.run_app(ONE_SHOT_SERVER)
     module = ctx.write_pymodule(
@@ -5654,6 +5865,7 @@ if __name__ == "__main__":
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
 @pytest.mark.snapshot(replace_reproduce_with=False)
+@pytest.mark.usefixtures("short_restart_timeout")
 def test_partial_response(subprocess_runner, cli, snapshot_cli):
     app = """
 import os
@@ -5695,6 +5907,7 @@ if __name__ == "__main__":
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
 @pytest.mark.snapshot(replace_reproduce_with=False, replace_phase_statistic=True)
+@pytest.mark.usefixtures("short_restart_timeout")
 def test_stateful_crash(subprocess_runner, cli, snapshot_cli):
     app = """
 import os

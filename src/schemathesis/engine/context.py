@@ -18,7 +18,7 @@ from schemathesis.engine.control import ExecutionControl
 from schemathesis.engine.health import HealthState
 from schemathesis.engine.link_calibration import LinkCalibrationState
 from schemathesis.engine.observations import Observations
-from schemathesis.engine.outage import ServerMonitor
+from schemathesis.engine.outage import ServerMonitor, ServerStatus
 from schemathesis.engine.run import PhaseName
 from schemathesis.engine.run.cache import Cache
 from schemathesis.engine.supervisor import Supervisor
@@ -156,7 +156,7 @@ class EngineContext:
         )
         self.outcome_cache = {}
         self.health = HealthState()
-        self.server = ServerMonitor(health=self.health)
+        self.server = ServerMonitor(health=self.health, control=self.control)
         self.behaviors = BehaviorStore(sources=schema.behavior_sources)
         self.link_calibration = LinkCalibrationState() if schema.config.phases.stateful.link_calibration else None
         self.observations = observations
@@ -300,12 +300,12 @@ class EngineContext:
     def stop(self) -> None:
         self.control.stop()
 
-    def detect_server_outage(self, exc: Exception) -> bool:
-        """Stop the run when a refused or reset connection means the server went away."""
-        if not self.server.is_down(exc):
-            return False
-        self.control.is_server_unavailable = True
-        return True
+    def check_server_status(self, exc: Exception) -> ServerStatus:
+        """Stop the run when a refused or reset connection means the server went away for good."""
+        status = self.server.check_status(exc)
+        if status is ServerStatus.DOWN:
+            self.control.is_server_unavailable = True
+        return status
 
     def cache_outcome(self, key: int, error: BaseException | None, *, response: ResponseOutcome | None = None) -> None:
         # Keep the first traceback so every replay reports it once instead of stacking frames on it.

@@ -26,6 +26,7 @@ from werkzeug.test import TestResponse
 # Import eagerly: otherwise `pytester` drops and re-imports them around in-process runs. Generated data shifts, and
 # reports compare statuses from two copies of the same enum.
 import schemathesis.cli.loaders
+import schemathesis.engine.outage
 import schemathesis.reporting.html
 import schemathesis.specs.openapi.schemas  # noqa: F401
 from schemathesis.cli.commands.run.handlers import output
@@ -89,6 +90,12 @@ def hypothesis_ci_profile():
 @pytest.fixture
 def book_id_scalar():
     schemathesis.graphql.scalar("BookID", st.uuids().map(str).map(nodes.String))
+
+
+@pytest.fixture
+def short_restart_timeout(monkeypatch):
+    """Give up on a crashed server right away, for tests where it never comes back."""
+    monkeypatch.setattr("schemathesis.engine.outage.RESTART_TIMEOUT", 0)
 
 
 @pytest.fixture(autouse=True)
