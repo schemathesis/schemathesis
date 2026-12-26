@@ -74,7 +74,9 @@ def _call_with_retry(
     return rate_limited, response
 
 
-def _within_time_budget(ctx: EngineContext, transport_kwargs: TransportKwargs) -> tuple[TransportKwargs, bool]:
+def _limit_timeout_to_remaining_time(
+    ctx: EngineContext, transport_kwargs: TransportKwargs
+) -> tuple[TransportKwargs, bool]:
     """Shorten the request timeout to the time the run has left; also tells whether it was shortened."""
     remaining = ctx.control.remaining_time
     # A budget spent before the first request still lets it through, under the usual timeout.
@@ -103,7 +105,7 @@ def send_tracked(
     call = send or (lambda kwargs: case.call(**kwargs))
 
     def call_fn() -> Response:
-        kwargs, is_shortened = _within_time_budget(ctx, transport_kwargs)
+        kwargs, is_shortened = _limit_timeout_to_remaining_time(ctx, transport_kwargs)
         try:
             response = ctx.server.track(case, lambda: call(kwargs), transport_kwargs=kwargs)
         except requests.Timeout:

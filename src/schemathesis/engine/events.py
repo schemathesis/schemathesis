@@ -232,7 +232,7 @@ class ScenarioFinished(ScenarioEvent):
 
 
 def put_skipped_scenario(
-    events_queue: Queue[EngineEvent],
+    event_queue: Queue[EngineEvent],
     label: str,
     phase: PhaseName,
     suite_id: uuid.UUID,
@@ -242,7 +242,7 @@ def put_skipped_scenario(
 ) -> None:
     """Report an operation that is not tested in this phase as a scenario that started and was skipped."""
     for event in iter_skipped_scenario(label, phase, suite_id, skip_reason=skip_reason, skip_warning=skip_warning):
-        events_queue.put(event)
+        event_queue.put(event)
 
 
 def iter_skipped_scenario(
@@ -405,7 +405,7 @@ class CacheRunMetrics:
     """End-of-run cache-effectiveness metrics, surfaced for downstream analysis tooling."""
 
     # Denominator for "share of signal recovered from cache": distinct error-feedback
-    # observations the store accumulated this run (live discovery + cache hydration).
+    # observations the store accumulated this run (live discovery + entries restored from cache).
     observations_total: int = 0
 
 

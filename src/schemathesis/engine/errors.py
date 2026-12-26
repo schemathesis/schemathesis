@@ -131,7 +131,7 @@ class EngineErrorInfo:
         return {
             RuntimeErrorKind.SCHEMA_NO_LINKS_FOUND: "Missing Open API links",
             RuntimeErrorKind.SCHEMA_INVALID_STATE_MACHINE: "Invalid OpenAPI Links Definition",
-            RuntimeErrorKind.SERIALIZATION_UNBOUNDED_PREFIX: "XML serialization error",
+            RuntimeErrorKind.SERIALIZATION_UNBOUND_PREFIX: "XML serialization error",
             RuntimeErrorKind.SERIALIZATION_NOT_POSSIBLE: "Serialization not possible",
             RuntimeErrorKind.AUTHENTICATION_ERROR: "Authentication Error",
             RuntimeErrorKind.CONFIG_ERROR: "Configuration Error",
@@ -362,7 +362,7 @@ class RuntimeErrorKind(enum.StrEnum):
     HOOK_EXECUTION_ERROR = "hook_execution_error"
 
     SERIALIZATION_NOT_POSSIBLE = "serialization_not_possible"
-    SERIALIZATION_UNBOUNDED_PREFIX = "serialization_unbounded_prefix"
+    SERIALIZATION_UNBOUND_PREFIX = "serialization_unbound_prefix"
 
     UNCLASSIFIED = "unclassified"
 
@@ -435,7 +435,7 @@ def _classify(*, error: Exception) -> RuntimeErrorKind:
         return RuntimeErrorKind.SCHEMA_INVALID_UNRESOLVABLE_REFERENCE
     if isinstance(error, errors.SerializationError):
         if isinstance(error, errors.UnboundPrefix):
-            return RuntimeErrorKind.SERIALIZATION_UNBOUNDED_PREFIX
+            return RuntimeErrorKind.SERIALIZATION_UNBOUND_PREFIX
         return RuntimeErrorKind.SERIALIZATION_NOT_POSSIBLE
     return RuntimeErrorKind.UNCLASSIFIED
 
@@ -473,7 +473,7 @@ def canonicalize_error_message(error: Exception) -> str:
     return URL_IN_ERROR_MESSAGE_RE.sub("", message)
 
 
-def clear_hypothesis_notes(exc: BaseException) -> None:
+def drop_unhelpful_hypothesis_notes(exc: BaseException) -> None:
     notes = getattr(exc, "__notes__", [])
     if not notes:
         return

@@ -91,7 +91,7 @@ class ReplayOutcome:
     step_outcomes: list[StepOutcome] = field(default_factory=list)
     check_outcomes: list[CheckOutcome] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
-    transport_response: Response | None = None
+    terminal_response: Response | None = None
     # Responses to requests the re-run checks sent for their failures, oldest first.
     sent_responses: list[LabeledResponse] = field(default_factory=list)
     # Commands reproducing the requests this replay sent; empty when it stopped before the terminal step.
@@ -173,13 +173,13 @@ def _replay_with_retries(
             for check in reported.check_outcomes
         ]
     rejected = rejected_attempt.rejected if rejected_attempt is not None else None
-    return _unverified_without_recorded_values(
+    return _mark_unproven_fixes_errored(
         replace(reported, status=_case_status(check_outcomes), check_outcomes=check_outcomes, rejected=rejected),
         unrestorable=has_unrestorable_masked_values(crash, schema.config.output.sanitization.replacement),
     )
 
 
-def _unverified_without_recorded_values(outcome: ReplayOutcome, *, unrestorable: bool) -> ReplayOutcome:
+def _mark_unproven_fixes_errored(outcome: ReplayOutcome, *, unrestorable: bool) -> ReplayOutcome:
     """A pass without the values the recorded request contained, or with stale linked values, never counts as fixed."""
     stale = next(
         (
@@ -324,7 +324,7 @@ def _replay_sequence(
             and step.auth_identity is not None
             and case.auth_identity not in (None, step.auth_identity)
         ):
-            _send_as(case, identities, step.auth_identity)
+            _apply_identity(case, identities, step.auth_identity)
 
         # A link extracts from its recorded parent step, not always the previous one (older crashes lack it).
         parent_output: StepOutput | None = None
@@ -342,7 +342,7 @@ def _replay_sequence(
             and (step.link.parameters or step.link.request_body is not None)
         ):
             try:
-                links = _apply_link_parameters(case, step.link, parent_output, sequence[parent_index].response_body)
+                links = _apply_link(case, step.link, parent_output, sequence[parent_index].response_body)
             except (KeyError, ValueError) as exc:
                 return _errored_outcome(
                     f"extraction failed at step {index + 1} - {exc}",
@@ -436,7 +436,7 @@ def _replay_sequence(
         step_outcomes=step_outcomes,
         check_outcomes=check_outcomes,
         failures=check_failures,
-        transport_response=terminal_response,
+        terminal_response=terminal_response,
         sent_responses=sent_responses,
         code_sample="\n".join(curls),
         unreplaced_masked=unreplaced,
@@ -493,7 +493,7 @@ def _checked_index(sequence: list[CrashStep]) -> int:
     return len(sequence) - 1
 
 
-def _send_as(case: Case, identities: EscalatingAuthProvider, name: str) -> None:
+def _apply_identity(case: Case, identities: EscalatingAuthProvider, name: str) -> None:
     """Replace the credentials on `case` with the ones `name` sends."""
     from schemathesis.specs.openapi.object_authorization import apply_as
 
@@ -502,19 +502,17 @@ def _send_as(case: Case, identities: EscalatingAuthProvider, name: str) -> None:
     case._auth_identity = name
 
 
-def _apply_link_parameters(
-    case: Case, link: CrashLink, previous_step_output: StepOutput, parent_body: str
-) -> list[LinkedValue]:
+def _apply_link(case: Case, link: CrashLink, parent_output: StepOutput, parent_body: str) -> list[LinkedValue]:
     from schemathesis.specs.openapi.expressions import body_pointers
     from schemathesis.specs.openapi.stateful import merge_link_body
 
     schema = case.operation.schema
     linked: list[LinkedValue] = []
-    # Re-extract each link parameter from the previous response into its container.
+    # Re-extract each link parameter from the parent response into its container.
     for key, expression in link.parameters.items():
         location, _, name = key.partition(".")
         recorded = schema.read_link_value(case, ParameterLocation(location), name, expression, parent_body)
-        value = schema.resolve_link_value(expression, previous_step_output, recorded)
+        value = schema.resolve_link_value(expression, parent_output, recorded)
         linked.append(
             LinkedValue(
                 location=location,
@@ -530,8 +528,8 @@ def _apply_link_parameters(
         schema.write_link_value(case, ParameterLocation(location), name, recorded, value)
 
     if link.request_body is not None:
-        # Re-extract the body from the previous response, merging into the recorded one.
-        body = schema.resolve_link_value(link.request_body, previous_step_output, case.body)
+        # Re-extract the body from the parent response, merging into the recorded one.
+        body = schema.resolve_link_value(link.request_body, parent_output, case.body)
         if isinstance(body, dict) and isinstance(case.body, dict) and isinstance(link.request_body, dict):
             recorded_body = case.body
             linked.extend(
@@ -572,16 +570,16 @@ def _evaluate_checks(
     from schemathesis.checks import (
         CHECKS,
         build_response_checks,
+        class_based_checks_for,
         is_check_class,
         load_all_checks,
         run_checks,
-        run_checks_for,
     )
 
     # Re-run exactly the recorded checks; function checks ignore the enabled set, run-level checks are unavailable.
     load_all_checks()
     registry = {check.__name__: check for check in CHECKS.get_all() if not is_check_class(check)}
-    response_checks = build_response_checks(run_checks_for(case.operation.schema).for_responses())
+    response_checks = build_response_checks(class_based_checks_for(case.operation.schema).for_responses())
     registry.update({check.__name__: check for check in response_checks})
     check_context = _make_check_context(case.operation, recorder, transport_kwargs)
 
@@ -809,12 +807,12 @@ def bodies_equal(
     actual: str,
     *,
     content_type: str,
-    masked_pointers: list[str] | None = None,
+    ignored_pointers: list[str] | None = None,
     linked: list[LinkedValue] | None = None,
 ) -> bool:
     """Whether a replayed body matches the recorded one, ignoring values links re-extracted.
 
-    `masked_pointers` locate values later steps extract from; `linked` values are ignored where their links extract them.
+    `ignored_pointers` locate values later steps extract from; `linked` values where their links extract them.
     """
     if recorded == actual:
         return True
@@ -823,15 +821,15 @@ def bodies_equal(
             recorded_document, actual_document = json.loads(recorded), json.loads(actual)
         except (ValueError, TypeError):
             return False
-        for pointer in masked_pointers or ():
-            recorded_document, actual_document = _mask(
+        for pointer in ignored_pointers or ():
+            recorded_document, actual_document = _replace_ignored(
                 recorded_document, actual_document, list(iter_decoded_pointer_segments(pointer))
             )
         for value in linked or ():
             if value.fresh is UNRESOLVABLE:
                 continue
             for pointer in value.pointers:
-                recorded_document, actual_document = _mask(
+                recorded_document, actual_document = _replace_ignored(
                     recorded_document,
                     actual_document,
                     list(iter_decoded_pointer_segments(pointer)),
@@ -841,14 +839,14 @@ def bodies_equal(
     return False
 
 
-class _Masked:
+class _Ignored:
     """Placeholder for a value both bodies hold but that is expected to differ between them."""
 
 
-_MASKED = _Masked()
+_IGNORED = _Ignored()
 
 
-def _mask(
+def _replace_ignored(
     recorded: object, actual: object, segments: list[str], expected: tuple[object, object] | None = None
 ) -> tuple[object, object]:
     """Replace the scalars at `segments` in both documents with a placeholder.
@@ -860,15 +858,15 @@ def _mask(
             matches = _is_scalar(recorded) and type(recorded) is type(actual)
         else:
             matches = _is_exactly(recorded, expected[0]) and _is_exactly(actual, expected[1])
-        return (_MASKED, _MASKED) if matches else (recorded, actual)
+        return (_IGNORED, _IGNORED) if matches else (recorded, actual)
     head, rest = segments[0], segments[1:]
     if isinstance(recorded, dict) and isinstance(actual, dict) and head in recorded and head in actual:
-        left, right = _mask(recorded[head], actual[head], rest, expected)
+        left, right = _replace_ignored(recorded[head], actual[head], rest, expected)
         return {**recorded, head: left}, {**actual, head: right}
     if isinstance(recorded, list) and isinstance(actual, list) and head.isdigit():
         index = int(head)
         if index < len(recorded) and index < len(actual):
-            left, right = _mask(recorded[index], actual[index], rest, expected)
+            left, right = _replace_ignored(recorded[index], actual[index], rest, expected)
             return [*recorded[:index], left, *recorded[index + 1 :]], [*actual[:index], right, *actual[index + 1 :]]
     return recorded, actual
 

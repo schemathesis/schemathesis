@@ -133,7 +133,7 @@ class ResourceRepository:
             # Only strings and integers are tracked.
             return isinstance(value, (str, int)) and (resource_name, resource_field, value) in self._existing
 
-    def _track_origin(self, instance: ResourceInstance, resource_name: str) -> None:
+    def _record_origin(self, instance: ResourceInstance, resource_name: str) -> None:
         if instance.from_example:
             return
         for resource_field in self._origin_fields.get(resource_name, ()):
@@ -338,7 +338,7 @@ class ResourceRepository:
         )
 
         with self._lock:
-            self._track_origin(instance, resource_name)
+            self._record_origin(instance, resource_name)
             if origin_only:
                 return
             context_buckets = self._resource_buckets.get(resource_name)

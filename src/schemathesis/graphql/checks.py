@@ -59,7 +59,7 @@ class GraphQLClientError(Failure):
     @property
     def _unique_key(self) -> str:
         if self._unique_key_cache is None:
-            self._unique_key_cache = _group_graphql_errors(self.errors)
+            self._unique_key_cache = _graphql_errors_key(self.errors)
         return self._unique_key_cache
 
 
@@ -88,7 +88,7 @@ class GraphQLServerError(Failure):
     @property
     def _unique_key(self) -> str:
         if self._unique_key_cache is None:
-            self._unique_key_cache = _group_graphql_errors(self.errors)
+            self._unique_key_cache = _graphql_errors_key(self.errors)
         return self._unique_key_cache
 
 
@@ -117,7 +117,7 @@ class GraphQLSchemaViolation(Failure):
     @property
     def _unique_key(self) -> str:
         if self._unique_key_cache is None:
-            self._unique_key_cache = _group_graphql_errors(self.errors)
+            self._unique_key_cache = _graphql_errors_key(self.errors)
         return self._unique_key_cache
 
 
@@ -148,7 +148,7 @@ class GraphQLDataMismatch(Failure):
         return "\n".join(sorted(self.locations))
 
 
-def _group_graphql_errors(errors: list[GraphQLFormattedError]) -> str:
+def _graphql_errors_key(errors: list[GraphQLFormattedError]) -> str:
     entries = []
     for error in errors:
         message = error["message"]

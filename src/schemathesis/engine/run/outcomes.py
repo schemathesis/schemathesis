@@ -76,7 +76,7 @@ def positive_call_outcomes(recorder: RecordedScenario) -> ValidRate:
     return outcomes
 
 
-def _is_not_a_refusal(status_class: StatusClass, call_outcome: CallOutcome) -> bool:
+def _is_inconclusive_client_error(status_class: StatusClass, call_outcome: CallOutcome) -> bool:
     """Whether a client error leaves the data unchecked, e.g. a cancelled gRPC call or a conflict told by the body."""
     if not status_class.is_client_error:
         return False
@@ -103,7 +103,7 @@ def aggregate_status_codes(
         status_class = classify_status(status)
         if keep_auth_and_rate_limits and (status_class.is_auth_failure or status_class is StatusClass.RATE_LIMITED):
             return False
-        return _is_not_a_refusal(status_class, call_outcome)
+        return _is_inconclusive_client_error(status_class, call_outcome)
 
     for case_id, interaction in recorder.interactions.items():
         case = recorder.cases.get(case_id)

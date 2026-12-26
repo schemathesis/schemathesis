@@ -21,8 +21,8 @@ def strip_version_prefix(path: str) -> str:
     # Skip the empty segment before the leading `/`
     start = 1
     while start < len(segments):
-        seg = segments[start]
-        if seg == "api" or _is_version_segment(seg):
+        segment = segments[start]
+        if segment == "api" or _is_version_segment(segment):
             start += 1
         else:
             break
@@ -128,12 +128,14 @@ _SEPARATED_ID_SUFFIXES = (
 
 
 @lru_cache(maxsize=2048)
-def from_parameter(parameter: str, path: str, *, body_field: bool = False, query: bool = False) -> str | None:
+def resource_name_from_parameter(
+    parameter: str, path: str, *, body_field: bool = False, query: bool = False
+) -> str | None:
     parameter = parameter.strip()
     lower = parameter.lower()
 
     if lower in ("id", "ids"):
-        return from_path(path, parameter_name=parameter)
+        return resource_name_from_path(path, parameter_name=parameter)
 
     # Query `projectName` -> `Project`. Path parameters and body fields keep the rules below.
     if query and parameter.endswith("Name") and len(parameter) >= 6:
@@ -146,7 +148,7 @@ def from_parameter(parameter: str, path: str, *, body_field: bool = False, query
                 if len(prefix) >= 2:
                     # A generic prefix (`itemId`) on a path parameter takes the resource from the path
                     if prefix.lower() in GENERIC_PREFIXES and f"{{{parameter}}}" in path:
-                        return from_path(path, parameter_name=parameter)
+                        return resource_name_from_path(path, parameter_name=parameter)
                     return to_pascal_case(prefix)
 
     # Case-sensitive `Sid` suffix
@@ -173,19 +175,19 @@ def from_parameter(parameter: str, path: str, *, body_field: bool = False, query
         "arn",
     )
     if lower in BARE_IDENTIFIER_NAMES and f"{{{parameter}}}" in path:
-        return from_path(strip_version_prefix(path), parameter_name=parameter)
+        return resource_name_from_path(strip_version_prefix(path), parameter_name=parameter)
 
     # `userid` splits only when its prefix refers to the path's resource; body fields need no `{parameter}` in the path
     if body_field or f"{{{parameter}}}" in path:
         prefix_lower = _concatenated_prefix(parameter, path, body_field=body_field)
         if prefix_lower is not None:
-            path_resource = from_path(strip_version_prefix(path), parameter_name=parameter)
+            path_resource = resource_name_from_path(strip_version_prefix(path), parameter_name=parameter)
             if path_resource is not None and path_resource.lower() == prefix_lower:
                 return path_resource
 
     # `/sessions/{session}` -> `Session` when the name equals the singular owning segment, unlike `/users/{session}`
     if f"{{{parameter}}}" in path:
-        path_resource = from_path(strip_version_prefix(path), parameter_name=parameter)
+        path_resource = resource_name_from_path(strip_version_prefix(path), parameter_name=parameter)
         if path_resource is not None and normalize_for_matching(path_resource) == normalize_for_matching(parameter):
             return path_resource
 
@@ -209,7 +211,7 @@ def is_concatenated_primary_key(parameter: str) -> bool:
 
 
 @lru_cache(maxsize=512)
-def from_path(path: str, parameter_name: str | None = None) -> str | None:
+def resource_name_from_path(path: str, parameter_name: str | None = None) -> str | None:
     """Resource owning `{parameter_name}`, else the singular last static segment (`/users/me` -> `User`)."""
     segments = _resource_segments(path)
 
@@ -491,7 +493,7 @@ IRREGULAR_TO_PLURAL = {
     "vie": "vies",
 }
 IRREGULAR_TO_SINGULAR = {v: k for k, v in IRREGULAR_TO_PLURAL.items()}
-UNCOUNTABLE = frozenset(
+UNCOUNTABLE_NOUNS = frozenset(
     [
         "access",
         "address",
@@ -625,7 +627,7 @@ def _is_word_like(s: str) -> bool:
 def to_singular(word: str) -> str:
     if not _is_word_like(word):
         return word
-    if word.lower() in UNCOUNTABLE:
+    if word.lower() in UNCOUNTABLE_NOUNS:
         return word
     known_lower = IRREGULAR_TO_SINGULAR.get(word.lower())
     if known_lower is not None:
@@ -652,7 +654,7 @@ def to_singular(word: str) -> str:
 def to_plural(word: str) -> str:
     if not _is_word_like(word):
         return word
-    if word.lower() in UNCOUNTABLE:
+    if word.lower() in UNCOUNTABLE_NOUNS:
         return word
     known_lower = IRREGULAR_TO_PLURAL.get(word.lower())
     if known_lower is not None:

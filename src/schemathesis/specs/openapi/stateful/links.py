@@ -16,7 +16,7 @@ from schemathesis.core.errors import (
 )
 from schemathesis.core.jsonschema.types import to_json_type_name
 from schemathesis.core.output import escape_surrogates
-from schemathesis.core.parameters import CONCRETE_LOCATIONS, ContainerName, ParameterLocation
+from schemathesis.core.parameters import NAMED_PARAMETER_LOCATIONS, ContainerName, ParameterLocation
 from schemathesis.core.result import Err, Ok, Result
 from schemathesis.core.validation import contains_lone_surrogate
 from schemathesis.generation.stateful.state_machine import ExtractedParam, StepOutput, Transition
@@ -216,7 +216,7 @@ class OpenApiLink:
             if target_operation is None:
                 continue
             if "." in name and (
-                location not in CONCRETE_LOCATIONS
+                location not in NAMED_PARAMETER_LOCATIONS
                 or any(param.name == parameter for param in target_operation.iter_parameters())
             ):
                 # The whole key is a name, e.g. a query parameter declared as `body.user.id`

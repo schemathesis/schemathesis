@@ -6798,7 +6798,7 @@ def test_map_case_hook_body_mutation_revalidates_coverage_metadata(ctx, mutate, 
 
     assert cases
     for case in cases:
-        case._check_modifications()
+        case._mark_modified_containers()
     assert {case._meta.is_dirty() for case in cases} == {mutate}
     assert {case.meta.components[ParameterLocation.BODY].mode for case in cases} == {expected}
 
@@ -7805,7 +7805,7 @@ def test_negative_data_rejection_no_false_positive_for_nullable_binary_multipart
     # `nullable: true` on a binary field converts to anyOf[{string/binary}, {null}].
     # Negating the null branch generates type mutations (dict, int, bool, etc.) that get
     # serialized to strings in multipart (str({}) -> "{}"), making them valid for the binary
-    # field. is_valid_for_others must account for wire serialization so these aren't yielded.
+    # field. is_valid_for_another_branch must account for wire serialization so these aren't yielded.
     operation = body_operation(ctx, NULLABLE_BINARY_MULTIPART_SCHEMA, media_type="multipart/form-data", path="/upload")
 
     cases = iter_cases(operation, GenerationMode.NEGATIVE)

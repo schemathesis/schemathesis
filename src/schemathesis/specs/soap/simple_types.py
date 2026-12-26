@@ -25,7 +25,7 @@ _DIGITS = frozenset({"totalDigits", "fractionDigits"})
 _LENGTHS = frozenset({"length", "minLength", "maxLength"})
 _TEXT = _LENGTHS | {"pattern"}
 # Restrictions that generated values follow, by the built-in type they are on or the primitive type it comes from.
-_SUPPORTED = {
+_SUPPORTED_FACETS = {
     "decimal": _LIMITS | _DIGITS,
     "float": _LIMITS,
     "double": _LIMITS,
@@ -38,10 +38,10 @@ _SUPPORTED = {
     "ENTITY": frozenset(),
 }
 # Types whose values are unique or refer to other parts of the document, so a listed value is not valid everywhere.
-_CONTEXTUAL = frozenset({"ID", "IDREF", "ENTITY", "QName", "NOTATION"})
+_CONTEXTUAL_TYPES = frozenset({"ID", "IDREF", "ENTITY", "QName", "NOTATION"})
 _NOT_WHITESPACE = r"[^\s\u0085]"
 # Values without leading, trailing or repeated whitespace, which the receiver would otherwise remove.
-_COLLAPSED = f"^(?:{_NOT_WHITESPACE}+(?: {_NOT_WHITESPACE}+)*)?$"
+_COLLAPSED_PATTERN = f"^(?:{_NOT_WHITESPACE}+(?: {_NOT_WHITESPACE}+)*)?$"
 # The schema library ends patterns with it for Python, where `$` alone also matches before a trailing line feed.
 _LINE_END = r"(?!\n\Z)"
 # Escapes that regular expression engines read differently, as characters that all of them agree on.
@@ -67,9 +67,11 @@ def simple_type(type_: XsdSimpleType) -> JsonSchemaObject:
         return _union(type_, facets)
     builtin = _builtin_name(type_)
     primitive = local_name(type_.primitive_type.name or "") if isinstance(type_, XsdAtomic) else builtin
-    if "enumeration" in facets and not _CONTEXTUAL & {builtin, primitive}:
+    if "enumeration" in facets and not _CONTEXTUAL_TYPES & {builtin, primitive}:
         return _enumeration(type_)
-    _refuse_other(facets, _SUPPORTED.get(builtin, _SUPPORTED.get(primitive, frozenset())), f"`xs:{builtin}`")
+    _refuse_other(
+        facets, _SUPPORTED_FACETS.get(builtin, _SUPPORTED_FACETS.get(primitive, frozenset())), f"`xs:{builtin}`"
+    )
     if builtin == "boolean":
         return {"type": "boolean"}
     if primitive in ("decimal", "float", "double"):
@@ -153,7 +155,7 @@ def _string(type_: XsdSimpleType, builtin: str, facets: dict[str, list[Any]]) ->
     if facets and builtin in formats.LEXICAL_PATTERNS:
         patterns.append(formats.LEXICAL_PATTERNS[builtin])
     elif patterns and type_.white_space != "preserve":
-        patterns.append(_COLLAPSED)
+        patterns.append(_COLLAPSED_PATTERN)
     if patterns:
         schema["allOf"] = [{"pattern": pattern} for pattern in patterns]
     elif builtin != "string":

@@ -16,7 +16,7 @@ from schemathesis.cli.validation import validate_auth_overlap, validate_wfc_user
 from schemathesis.core import storage
 from schemathesis.core.app_output import hidden_application_output
 from schemathesis.core.fs import path_exists
-from schemathesis.core.output.sanitization import sanitized
+from schemathesis.core.output.sanitization import url_or_path_for_output
 from schemathesis.core.timing import Instant
 
 if TYPE_CHECKING:
@@ -67,20 +67,20 @@ def replay(
     )
     try:
         if path is None:
-            units = _units_in(_all_crash_dirs(ctx))
+            directories = _directories_with_crash_files(_all_crash_dirs(ctx))
         else:
             target = Path(path)
             exists = path_exists(target)
             if exists and target.is_file():
-                units = [(target.parent, [target], str(target))]
+                directories = [(target.parent, [target], str(target))]
             elif exists and target.is_dir():
-                units = _units_in(_with_schema_directories(target))
+                directories = _directories_with_crash_files(_with_schema_directories(target))
             elif not target.suffix:
                 found = _find_by_case_id(ctx, path)
                 if found is None:
                     click.echo(f"Error: no crash file found for case ID: {path}", err=True)
                     sys.exit(ExitCode.ERROR)
-                units = [(found[0], found[1], str(target))]
+                directories = [(found[0], found[1], str(target))]
             else:
                 click.echo(f"Error: path not found: {target}", err=True)
                 sys.exit(ExitCode.ERROR)
@@ -90,14 +90,14 @@ def replay(
             ctx=ctx,
             param_hint="'[PATH]'" if path is not None else None,
         ) from exc
-    if not units:
+    if not directories:
         click.echo("No crash files found.")
         return
 
     console = make_console()
     has_failing_or_changed = False
     has_error = False
-    for crash_dir, crash_files, source in units:
+    for crash_dir, crash_files, source in directories:
         failing, error, interrupted = _replay_directory(
             ctx,
             crash_dir,
@@ -164,7 +164,7 @@ def _replay_directory(
 
     schema = _load_schema(ctx, effective_schema_location)
     if schema is None:
-        location = sanitized(effective_schema_location, ctx.obj.output.sanitization)
+        location = url_or_path_for_output(effective_schema_location, ctx.obj.output.sanitization)
         click.echo(f"Error: failed to load schema from {location}", err=True)
         return False, True, False
 
@@ -276,7 +276,7 @@ def _with_schema_directories(crashes_directory: Path) -> list[Path]:
     return [crashes_directory, *sorted(p for p in crashes_directory.iterdir() if path_exists(p) and p.is_dir())]
 
 
-def _units_in(directories: list[Path]) -> list[tuple[Path, list[Path], str]]:
+def _directories_with_crash_files(directories: list[Path]) -> list[tuple[Path, list[Path], str]]:
     return [(directory, files, str(directory)) for directory in directories if (files := _crash_files_in(directory))]
 
 

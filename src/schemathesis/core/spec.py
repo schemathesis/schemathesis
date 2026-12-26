@@ -95,14 +95,14 @@ class AuthFlow(Protocol):
     @property
     def spec(self) -> AuthFlowSteps: ...  # pragma: no cover
 
-    def is_provided(self) -> bool: ...  # pragma: no cover
+    def is_auth_provided(self) -> bool: ...  # pragma: no cover
 
     # `schemathesis.toml` lines that authenticate through this flow.
     def config_lines(self) -> list[str]: ...  # pragma: no cover
 
     def sign_up_body(self, operation: APIOperation) -> tuple[dict[str, JsonValue], str] | None: ...  # pragma: no cover
 
-    def authenticate(
+    def use_signed_up_account(
         self, sign_up_body: dict[str, JsonValue], sign_up_media_type: str, credentials: dict[str, JsonValue], token: str
     ) -> None: ...  # pragma: no cover
 

@@ -45,7 +45,7 @@ class EscalatingAuthProvider:
         "_decided_labels",
         "_accounts_proven",
         "_refused_early",
-        "_checks_credentials",
+        "_credential_checking_labels",
         "_lock",
         "peers",
         "_pinned",
@@ -72,7 +72,7 @@ class EscalatingAuthProvider:
         # Earliest identity each operation refused with a 401 before then.
         self._refused_early: dict[str, int] = {}
         # Operations that responded with a 401, so a success on them means the credentials were checked.
-        self._checks_credentials: set[str] = set()
+        self._credential_checking_labels: set[str] = set()
         self._lock = threading.Lock()
         # Identities that must not see each other's objects.
         self.peers = peers
@@ -130,13 +130,13 @@ class EscalatingAuthProvider:
         sent = self.names.index(identity if identity is not None else ANONYMOUS)
         with self._lock:
             if status_code == 401:
-                self._checks_credentials.add(label)
+                self._credential_checking_labels.add(label)
             # A 403 accepted the credentials and refused only the role. A success proves nothing on an
             # operation that may never look at credentials.
             if (
                 not self._accounts_proven
                 and self.names[sent] != ANONYMOUS
-                and (status_code == 403 or (_is_accepted(status_code) and label in self._checks_credentials))
+                and (status_code == 403 or (_is_accepted(status_code) and label in self._credential_checking_labels))
             ):
                 self._accounts_proven = True
                 self._retry_refused_early()

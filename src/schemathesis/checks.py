@@ -365,10 +365,10 @@ CHECKS = Registry[CheckFunction | CheckClass]()
 def _instantiate_check(cls: CheckClass, config_kwargs: dict[str, Any]) -> CheckInstance:
     if not config_kwargs:
         return cls()
-    sig = inspect.signature(cls)
-    params = sig.parameters
-    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
-    if has_var_kw:
+    signature = inspect.signature(cls)
+    params = signature.parameters
+    has_var_keyword = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    if has_var_keyword:
         return cls(**config_kwargs)
     known = set(params)
     unknown = set(config_kwargs) - known
@@ -383,7 +383,7 @@ def _instantiate_check(cls: CheckClass, config_kwargs: dict[str, Any]) -> CheckI
 
 
 @dataclass(slots=True)
-class RunChecks:
+class ClassBasedChecks:
     """Class-based check instances, built once per run and shared across all worker threads."""
 
     instances: dict[str, CheckInstance]
@@ -393,7 +393,7 @@ class RunChecks:
     auth_enforced_operations: set[str] = field(default_factory=set)
 
     @classmethod
-    def from_registry(cls, config: ChecksConfig) -> RunChecks:
+    def from_registry(cls, config: ChecksConfig) -> ClassBasedChecks:
         # A configured section for an unknown name is a typo; CLI-selected checks have no settings.
         registered = set(CHECKS.get_all_names())
         unknown = sorted(name for name in config.custom_kwargs if name not in registered)
@@ -434,18 +434,18 @@ class RunChecks:
         ]
 
 
-_RUN_CHECKS_LOCK = threading.Lock()
+_CLASS_BASED_CHECKS_LOCK = threading.Lock()
 
 
-def run_checks_for(schema: BaseSchema) -> RunChecks:
+def class_based_checks_for(schema: BaseSchema) -> ClassBasedChecks:
     # Cached per schema outside the engine and built once under a lock, so `after_response` and `after_run` share it.
-    cached = schema._run_checks
+    cached = schema._class_based_checks
     if cached is None:
-        with _RUN_CHECKS_LOCK:
-            cached = schema._run_checks
+        with _CLASS_BASED_CHECKS_LOCK:
+            cached = schema._class_based_checks
             if cached is None:
-                cached = RunChecks.from_registry(config=schema.config.checks_config_for())
-                schema._run_checks = cached
+                cached = ClassBasedChecks.from_registry(config=schema.config.checks_config_for())
+                schema._class_based_checks = cached
     return cached
 
 
@@ -760,11 +760,11 @@ def validate(
 
 def collect_after_run_failures(
     config: ProjectConfig,
-    run_checks: RunChecks,
+    class_based_checks: ClassBasedChecks,
     transport_kwargs: dict[str, Any] | None = None,
 ) -> list[Failure]:
     """Run each class-based check's `after_run` once the run has completed and collect their failures."""
-    checks = run_checks.for_run()
+    checks = class_based_checks.for_run()
     if not checks:
         return []
     from requests.structures import CaseInsensitiveDict

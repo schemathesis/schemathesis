@@ -201,7 +201,7 @@ def close_writers(writers: list[ReportWriter], *, completed: bool) -> None:
             writer.close()
 
 
-class PytestReportDispatcher:
+class PytestCallRecorder:
     """Records the calls each parametrized test makes into one `ScenarioRecorder` per test.
 
     Hooks into the recorded schemas only; the plugin owns the writers and calls `pop_recorder` at teardown.

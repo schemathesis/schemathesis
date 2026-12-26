@@ -127,7 +127,7 @@ class StoredValue:
     is_generated: bool
 
 
-def store_original_state(value: Any) -> Any:
+def copy_if_mapping(value: Any) -> Any:
     if isinstance(value, Mapping):
         return dict(value)
     return value
@@ -146,10 +146,10 @@ def get_component_diff(stored: StoredValue, current: Any) -> dict[str, Any]:
     return {}
 
 
-def store_components(case: Case) -> dict[ParameterLocation, StoredValue]:
+def snapshot_components(case: Case) -> dict[ParameterLocation, StoredValue]:
     return {
         kind: StoredValue(
-            value=store_original_state(case.get_container(kind)),
+            value=copy_if_mapping(case.get_container(kind)),
             is_generated=bool(case._meta and kind in case._meta.components),
         )
         for kind in PARAMETER_LOCATIONS

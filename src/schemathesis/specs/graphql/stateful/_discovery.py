@@ -4,8 +4,8 @@ from typing import TYPE_CHECKING
 
 import graphql
 
-from schemathesis.specs.graphql._helpers import _unwrap, resource_type
-from schemathesis.specs.graphql.bundles import collect_id_typed_object_types
+from schemathesis.specs.graphql._helpers import _unwrap, record_type_and_path
+from schemathesis.specs.graphql.bundles import object_types_with_id_field
 from schemathesis.specs.graphql.handles import Handle, SchemaIndex
 from schemathesis.specs.graphql.substitution import argument_handles
 
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 def discover_handles(schema: graphql.GraphQLSchema, index: SchemaIndex) -> set[Handle]:
     """Active producer-consumer handles: all id handles plus wanted, producible, seedable non-id handles."""
     id_handles = {
-        Handle(name, "id") for name in collect_id_typed_object_types(schema) if index.envelope_resource(name) is None
+        Handle(name, "id") for name in object_types_with_id_field(schema) if index.envelope_resource(name) is None
     }
 
     wanted: set[Handle] = set()
@@ -45,7 +45,7 @@ def _root_fields(schema: graphql.GraphQLSchema) -> Iterator[tuple[graphql.GraphQ
 
 
 def _return_object_name(field_def: graphql.GraphQLField) -> str | None:
-    return_type, _ = resource_type(_unwrap(field_def.type))
+    return_type, _ = record_type_and_path(_unwrap(field_def.type))
     return return_type.name if isinstance(return_type, graphql.GraphQLObjectType) else None
 
 

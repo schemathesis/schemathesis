@@ -183,7 +183,7 @@ class ServerMonitor:
             recent = [item for item in self._recent if item.address == address]
         newest = list(reversed(recent))
         # A proxy may be the one resetting, and a probe cannot reach the server past it.
-        if not refused and newest and _through_proxy(newest[0], url):
+        if not refused and newest and _is_sent_through_proxy(newest[0], url):
             return False
         responded = [item for item in newest if item.responded]
         # A server that never responded was not running to begin with; that stays a per-operation error. A refusal
@@ -231,7 +231,7 @@ class ServerMonitor:
         """Whether this error is a consequence of the outage; only the likeliest culprit's own drop is not."""
         return not (is_unrecoverable_network_error(exc) and exc is self._culprit_error)
 
-    def take_report(self, phase: PhaseName | None) -> events.NonFatalError | None:
+    def outage_error(self, phase: PhaseName | None) -> events.NonFatalError | None:
         """The outage error, or nothing while the server is still responding."""
         if self._message is None:
             return None
@@ -260,7 +260,7 @@ def _is_reset(exc: requests.RequestException) -> bool:
     return not isinstance(exc, requests.Timeout) and is_unrecoverable_network_error(exc)
 
 
-def _through_proxy(sent: SentRequest, url: str) -> bool:
+def _is_sent_through_proxy(sent: SentRequest, url: str) -> bool:
     import requests
 
     proxy_variables = _scheme(url).proxy_variables

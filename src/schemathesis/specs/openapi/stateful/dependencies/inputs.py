@@ -36,10 +36,10 @@ from schemathesis.specs.openapi.stateful.dependencies.models import (
     OutputSlot,
     ResourceDefinition,
     ResourceMap,
+    any_holds_only_arrays,
     field_value_types,
     find_input,
     holds_only_array_values,
-    holds_only_arrays,
     infer_fk_target,
     iter_all_of_chain,
     iter_array_items,
@@ -47,7 +47,7 @@ from schemathesis.specs.openapi.stateful.dependencies.models import (
 from schemathesis.specs.openapi.stateful.dependencies.resources import (
     InferenceState,
     allowed_values,
-    cached_resources_from_responses,
+    cached_outputs_from_responses,
     contains_value,
     declared_field_values,
     write_only_fields,
@@ -141,7 +141,7 @@ def _resolve_parameter_dependency(
     Lookup order: a schema-defined resource, this operation's responses, a resource sharing the suffix, a placeholder.
     """
     parameter_name = parameter.name
-    resource_name = naming.from_parameter(
+    resource_name = naming.resource_name_from_parameter(
         parameter=parameter_name, path=operation.path, query=parameter.location == ParameterLocation.QUERY
     )
 
@@ -207,7 +207,7 @@ def _find_resource_in_responses(
     state: InferenceState,
 ) -> ResourceDefinition | None:
     """`resource_name` as this operation's responses define it."""
-    for output in cached_resources_from_responses(operation=operation, state=state):
+    for output in cached_outputs_from_responses(operation=operation, state=state):
         if output.resource.name == resource_name:
             return output.resource
 
@@ -221,7 +221,7 @@ def _suffix_match_candidates(parameter_name: str, operation: APIOperation, state
         return state.resources
     returned: ResourceMap = {}
     statuses = set()
-    for output in cached_resources_from_responses(operation=operation, state=state):
+    for output in cached_outputs_from_responses(operation=operation, state=state):
         # Each response yields the resource it describes before the resources nested in it.
         if output.status_code not in statuses and output.cardinality == Cardinality.ONE:
             returned[output.resource.name] = output.resource
@@ -343,7 +343,7 @@ def assigns_identifier(operation: APIOperation, resource_name: str) -> bool:
             lower = name.lower()
             if (
                 (lower == "id" or lower.endswith(("_id", "-id")) or name.endswith(("Id", "ID")))
-                and naming.from_parameter(name, operation.path, body_field=True) == resource_name
+                and naming.resource_name_from_parameter(name, operation.path, body_field=True) == resource_name
                 and is_read_only(subschema, bundled)
             ):
                 return True
@@ -416,7 +416,7 @@ def _resolve_body_dependencies(
     # An array body sends the resource as its first item
     items = _array_items(resolved, bundled)
     if isinstance(items, dict):
-        resource_name = body.resource_name or naming.from_path(operation.path)
+        resource_name = body.resource_name or naming.resource_name_from_path(operation.path)
 
         if isinstance(items.get("$ref"), str):
             schema_key = items["$ref"].split("/")[-1]
@@ -447,7 +447,7 @@ def _resolve_body_dependencies(
         deferred.writable_body_fields[property_name] = schema_with_bundle(subschema, schema)
         if property_name in required and _is_scalar(subschema):
             deferred.body_fields.append((property_name, subschema))
-        resource_name = naming.from_parameter(property_name, path, body_field=True)
+        resource_name = naming.resource_name_from_parameter(property_name, path, body_field=True)
         # `_name` fields are usually attributes: only a name a path segment or component schema backs gets a resource.
         # Other `_name` fields may still bind to a known parent resource below.
         gated = (
@@ -457,7 +457,7 @@ def _resolve_body_dependencies(
             and resource_name not in state.candidate_resource_names
         )
         if resource_name is not None and not gated:
-            plural = _names_identifier_array(property_name, subschema, bundled)
+            plural = _is_plural_identifier_array(property_name, subschema, bundled)
             if plural is False:
                 deferred.identifier_array_fields.add(property_name)
             resource = resources.get(resource_name)
@@ -488,7 +488,9 @@ def _resolve_body_dependencies(
             continue
 
         candidates = [
-            resources[dep] for dep in known_dependencies if dep in resources and property_name in resources[dep].fields
+            resources[dependency]
+            for dependency in known_dependencies
+            if dependency in resources and property_name in resources[dependency].fields
         ]
 
         if len(candidates) > 1:
@@ -638,7 +640,7 @@ def _array_fk_fields(
     # Each followed reference spends depth, so an array whose items point back at it terminates.
     candidates = [(target, max_depth - 1), (schema, max_depth)] if target is not schema else [(schema, max_depth)]
     for node, depth in candidates:
-        if holds_only_arrays((node,)):
+        if any_holds_only_arrays((node,)):
             items = node.get("items")
             if depth < 1 or not isinstance(items, dict):
                 return []
@@ -660,7 +662,7 @@ def _array_branch_fk_fields(
         entry
         for node in iter_all_of_chain(schema, scan.bundled)
         for branch in iter_branches(node, ("anyOf", "oneOf"))
-        if isinstance(branch, dict) and holds_only_arrays(iter_all_of_chain(branch, scan.bundled))
+        if isinstance(branch, dict) and any_holds_only_arrays(iter_all_of_chain(branch, scan.bundled))
         for entry in _container_fk_fields(branch, scan, max_depth)
     ]
 
@@ -690,7 +692,7 @@ def _takes_array(schema: JsonSchema) -> bool:
     return False
 
 
-def _names_identifier_array(name: str, schema: JsonSchema, bundled: dict[str, Any]) -> bool | None:
+def _is_plural_identifier_array(name: str, schema: JsonSchema, bundled: dict[str, Any]) -> bool | None:
     """For a field named after identifiers and holding only arrays, whether the name is plural (`customer_ids`).
 
     A plural name takes identifiers as array items, a singular one (`customer_id`) takes none; other fields give `None`.
@@ -714,7 +716,7 @@ def _array_items(schema: dict[str, Any], bundled: dict[str, Any]) -> dict[str, A
             chains = [list(iter_all_of_chain(branch, bundled)) for branch in branches]
             # Alternatives of different array shapes describe different requests, so only one array may remain.
             others = [chain for chain in chains if NULL_ONLY not in map(declared_types, chain)]
-            if len(others) == 1 and holds_only_arrays(others[0]):
+            if len(others) == 1 and any_holds_only_arrays(others[0]):
                 return next((node["items"] for node in others[0] if isinstance(node.get("items"), dict)), None)
     return None
 
@@ -735,7 +737,7 @@ def unbind_single_values_from_array_fields(operations: OperationMap, deferred: d
         ]
 
 
-def unbind_mistyped_values(
+def fit_inputs_to_value_types(
     schema: OpenApiSchema, operations: OperationMap, deferred: dict[str, DeferredBindings]
 ) -> None:
     """Unbind values a request slot rejects: one identifier for an array field, a non-string for a UUID parameter."""
@@ -897,7 +899,7 @@ def rebind_inherited_suffix_matches(operations: OperationMap, resources: Resourc
                 or input_slot.resource_field not in input_slot.resource.inherited_fields
             ):
                 continue
-            resource_name = naming.from_parameter(parameter=parameter_name, path=operation.path)
+            resource_name = naming.resource_name_from_parameter(parameter=parameter_name, path=operation.path)
             if resource_name is None or resource_name.lower() == input_slot.resource.name.lower():
                 continue
             named = resources.get(resource_name)
@@ -924,7 +926,7 @@ def rebind_suffix_matches_to_other_resources(
     `runner_id` finds no `Runner`; `runner-groups-enterprise` starts with it, but `/runner-groups/{runner_group_id}`
     serves it, so its `id` keys a runner group and the slot takes a resource the API serves as a runner.
     """
-    served = _Served.from_operations(operations, item_collections)
+    served = _ServedResources.from_operations(operations, item_collections)
     for operation in operations.values():
         for input_slot in operation.inputs:
             if not input_slot.is_suffix_matched or not isinstance(input_slot.parameter_name, str):
@@ -958,14 +960,14 @@ def rebind_suffix_matches_to_other_resources(
 
 
 @dataclass
-class _Served:
+class _ServedResources:
     """Where the API serves each object from, and the single object each path returns."""
 
     # `runnergroup` for what `/runner-groups/{runner_group_id}` returns, `share` and `download` for
     # `/shares/downloads/{share_id}`
     collections: dict[str, set[str]]
     # A list under `/users/{id}/offline-sessions/{clientId}` holds sessions, not the client its path keys
-    items: dict[str, set[str]]
+    single_objects_by_path: dict[str, set[str]]
     # Collections the API keys items of: `run` for `/runs/{run_id}`
     keyed: frozenset[str]
     item_collections: frozenset[str]
@@ -973,7 +975,7 @@ class _Served:
     scopes: dict[tuple[str, str], set[str | None]]
 
     @classmethod
-    def from_operations(cls, operations: OperationMap, item_collections: frozenset[str]) -> _Served:
+    def from_operations(cls, operations: OperationMap, item_collections: frozenset[str]) -> _ServedResources:
         collections: dict[str, set[str]] = {}
         for path, names in _returned_by_path(operations).items():
             words = naming.collection_words(path, item_collections)
@@ -981,7 +983,7 @@ class _Served:
                 collections.setdefault(name, set()).update(words)
         return cls(
             collections=collections,
-            items=_returned_by_path(operations, single=True),
+            single_objects_by_path=_returned_by_path(operations, single=True),
             keyed=frozenset(
                 naming.normalize_for_matching(naming.to_singular(collection.rsplit("/", 1)[-1]))
                 for collection in item_collections
@@ -1003,7 +1005,7 @@ class _Served:
             for key, scope in _collection_keys(parents)
         )
 
-    def as_other_resource(self, candidate: str, field: str | None, resource_name: str, accepted: set[str]) -> bool:
+    def is_served_as_other(self, candidate: str, field: str | None, resource_name: str, accepted: set[str]) -> bool:
         """Whether `field` is the identifier of an object the API serves as another resource.
 
         `party-role` from `/roles/{roleId}` is a role; `runner` from `/runners/{runner_id}` is not a run when the API
@@ -1027,7 +1029,7 @@ class _Served:
             )
         )
 
-    def as_resource(self, candidate: str, resource_name: str, accepted: set[str], item_returns: set[str]) -> bool:
+    def is_served_as(self, candidate: str, resource_name: str, accepted: set[str], item_returns: set[str]) -> bool:
         """Whether the API serves `candidate` as the parameter's resource: by its item path, name or collection."""
         if item_returns:
             return candidate in item_returns
@@ -1056,10 +1058,14 @@ def _collection_keys(segments: list[str]) -> Iterator[tuple[tuple[str, str], str
 
 
 def _replacement_for_other_resource(
-    operation: OperationNode, input_slot: InputSlot, parameter_name: str, resources: ResourceMap, served: _Served
+    operation: OperationNode,
+    input_slot: InputSlot,
+    parameter_name: str,
+    resources: ResourceMap,
+    served: _ServedResources,
 ) -> tuple[ResourceDefinition, str, bool] | None:
     """What a slot suffix-matched to another resource takes instead, with whether that is still a suffix match."""
-    resource_name = naming.from_parameter(
+    resource_name = naming.resource_name_from_parameter(
         parameter=parameter_name,
         path=operation.path,
         query=input_slot.parameter_location == ParameterLocation.QUERY,
@@ -1072,10 +1078,10 @@ def _replacement_for_other_resource(
     if input_slot.parameter_location == ParameterLocation.PATH:
         placeholder = f"{{{parameter_name}}}"
         item_path = operation.path[: operation.path.find(placeholder) + len(placeholder)]
-        item_returns = served.items.get(item_path, set())
+        item_returns = served.single_objects_by_path.get(item_path, set())
         # `runner` keys `/actions/runners/{runner_id}`; `actions` refers to no item
         accepted.update(naming.collection_words(item_path, served.item_collections)[:1])
-    if not served.as_other_resource(input_slot.resource.name, input_slot.resource_field, resource_name, accepted):
+    if not served.is_served_as_other(input_slot.resource.name, input_slot.resource_field, resource_name, accepted):
         return None
     nested_items = _nested_items(parameter_name, resource_name, operation.path, served.item_collections)
     for candidate, field in _iter_suffix_matches(
@@ -1083,8 +1089,8 @@ def _replacement_for_other_resource(
     ):
         if (
             not naming.normalize_for_matching(candidate.name).endswith(nested_items)
-            and not served.as_other_resource(candidate.name, field, resource_name, accepted)
-            and served.as_resource(candidate.name, resource_name, accepted, item_returns)
+            and not served.is_served_as_other(candidate.name, field, resource_name, accepted)
+            and served.is_served_as(candidate.name, resource_name, accepted, item_returns)
         ):
             return candidate, field, True
     if item_returns:
@@ -1164,14 +1170,16 @@ def update_input_field_bindings(resource_names: set[str], operations: OperationM
                 input_slot.resource_field = new_field
 
 
-def merge_related_resources(operations: OperationMap, resources: ResourceMap, item_collections: frozenset[str]) -> None:
-    """Merge parameter-inferred resources with schema-defined resources from related operations."""
+def rebind_inputs_to_producer_resources(
+    operations: OperationMap, resources: ResourceMap, item_collections: frozenset[str]
+) -> None:
+    """Rebind inputs from parameter-inferred resources to the ones related operations return."""
     candidates = find_producer_consumer_candidates(operations)
     returned_by: dict[tuple[str, str], set[str]] = {}
     for label, node in operations.items():
-        base_path = _extract_base_path(node.path)
+        path_without_parameters = _path_without_parameters(node.path)
         for output in node.outputs:
-            returned_by.setdefault((base_path, output.resource.name), set()).add(label)
+            returned_by.setdefault((path_without_parameters, output.resource.name), set()).add(label)
 
     for producer_name, consumer_name in candidates:
         producer = operations[producer_name]
@@ -1180,10 +1188,10 @@ def merge_related_resources(operations: OperationMap, resources: ResourceMap, it
         for input_slot in consumer.inputs:
             # A fieldless resource its own collection returns is real (a polymorphic listing), not a path-named stub.
             if input_slot.resource.source == DefinitionSource.SCHEMA_WITHOUT_PROPERTIES and returned_by.get(
-                (_extract_base_path(consumer.path), input_slot.resource.name), set()
+                (_path_without_parameters(consumer.path), input_slot.resource.name), set()
             ) - {consumer_name}:
                 continue
-            result = try_merge_input_resource(input_slot, producer.outputs, resources)
+            result = find_producer_binding(input_slot, producer.outputs, resources)
 
             if result is not None:
                 new_resource_name, new_field_name = result
@@ -1375,15 +1383,15 @@ def _has_resource_prefix(field: str, resource_name: str) -> bool:
     return boundary in "_-" or boundary.isupper()
 
 
-def rebind_orphan_synthetics(operations: OperationMap, resources: ResourceMap) -> None:
-    """Rebind body and query slots from producer-less synthetics to a same-operation parent.
+def rebind_unproduced_inputs_to_path_resource(operations: OperationMap, resources: ResourceMap) -> None:
+    """Rebind body and query slots whose resource nothing produces to a same-operation parent.
 
     A `<word>_id` resource nothing backs (no path, schema or producer) is a self-FK when the path's resource has that
     field: `spouse_id` on `POST /contacts`, `?sequence_id=` on `GET /events`.
     """
     producer_resources = _produced_resource_names(operations)
     for operation in operations.values():
-        parent_name = naming.from_path(operation.path)
+        parent_name = naming.resource_name_from_path(operation.path)
         if parent_name is None:
             continue
         parent = resources.get(parent_name)
@@ -1466,17 +1474,17 @@ def disambiguate_path_suffix_matches(operations: OperationMap, resources: Resour
             continue
         own_output_names = {output.resource.name for output in operation.outputs}
         # Only the trailing parameter: `/images/{imageId}/regionproposals` keeps `{imageId}` on `Image`.
-        leaf_param = naming.trailing_path_parameter(operation.path)
+        item_parameter = naming.trailing_path_parameter(operation.path)
         for input_slot in operation.inputs:
             if input_slot.parameter_location != ParameterLocation.PATH:
                 continue
-            if input_slot.parameter_name != leaf_param:
+            if input_slot.parameter_name != item_parameter:
                 continue
             modules = producer_modules.get(input_slot.resource.name)
             if not modules or consumer_module in modules:
                 continue
             # Anchor the lookup on the segment owning this path parameter.
-            path_name = naming.from_path(operation.path, parameter_name=leaf_param)
+            path_name = naming.resource_name_from_path(operation.path, parameter_name=item_parameter)
             if not path_name:
                 continue
             path_name_lower = path_name.lower()
@@ -1512,7 +1520,7 @@ def bind_item_parameters_to_collections(
     # Collection paths each resource is listed under; `/apis/{api}/comments` and `/domains/{domain}/comments` differ
     listed_at: dict[str, set[str]] = {}
     producers: dict[str, list[tuple[OperationNode, OutputSlot]]] = {}
-    fed = _fed_identifiers(operations)
+    foreign_key_targets = _foreign_key_targets(operations)
     for operation in operations.values():
         for output in operation.outputs:
             producers.setdefault(output.resource.name, []).append((operation, output))
@@ -1581,7 +1589,7 @@ def bind_item_parameters_to_collections(
                 )
                 continue
             current = input_slot.resource.name
-            if input_slot.resource_field is not None and (current, input_slot.resource_field) in fed:
+            if input_slot.resource_field is not None and (current, input_slot.resource_field) in foreign_key_targets:
                 continue
             # Only a binding whose every producer needs this very value is replaced; others may get values elsewhere.
             current_producers = producers.get(current, [])
@@ -1608,14 +1616,14 @@ def bind_item_parameters_to_collections(
         operation.inputs.append(slot)
 
 
-def _fed_identifiers(operations: OperationMap) -> set[tuple[str, str]]:
+def _foreign_key_targets(operations: OperationMap) -> set[tuple[str, str]]:
     # `(resource, field)` pairs that `*_id` fields of produced resources point to
-    fed: set[tuple[str, str]] = set()
+    foreign_key_targets: set[tuple[str, str]] = set()
     for operation in operations.values():
         for output in operation.outputs:
-            fed.update((fk.target_resource, fk.target_field) for fk in output.resource.fk_fields)
-            fed.update((fk.target_resource, fk.target_field) for fk in output.resource.nested_fk_fields)
-    return fed
+            foreign_key_targets.update((fk.target_resource, fk.target_field) for fk in output.resource.fk_fields)
+            foreign_key_targets.update((fk.target_resource, fk.target_field) for fk in output.resource.nested_fk_fields)
+    return foreign_key_targets
 
 
 def _listed_field(
@@ -1769,10 +1777,10 @@ def bind_parent_ids_to_parent_items(operations: OperationMap) -> None:
     """Give a bare `{id}` nothing names in `/options/{id}/entry` what `/options/{id}` takes."""
     parents = _unambiguous_parents(_item_slots(operations))
     produced = _produced_resource_names(operations)
-    fed = _fed_identifiers(operations)
+    foreign_key_targets = _foreign_key_targets(operations)
     for operation in operations.values():
         for input_slot in operation.inputs:
-            parent = _parent_item(input_slot, operation.path, parents, produced, fed)
+            parent = _parent_item(input_slot, operation.path, parents, produced, foreign_key_targets)
             if parent:
                 input_slot.resource = parent.resource
                 input_slot.resource_field = parent.resource_field
@@ -1808,7 +1816,7 @@ def _parent_item(
     path: str,
     parents: dict[str, InputSlot],
     produced: set[str],
-    fed: set[tuple[str, str]],
+    foreign_key_targets: set[tuple[str, str]],
 ) -> InputSlot | None:
     # Only a bare `{id}` no link reaches yet: nothing produces its placeholder and no field refers to it.
     parameter_name = input_slot.parameter_name
@@ -1816,7 +1824,7 @@ def _parent_item(
         input_slot.parameter_location != ParameterLocation.PATH
         or input_slot.resource.source != DefinitionSource.PARAMETER_INFERENCE
         or input_slot.resource.name in produced
-        or (input_slot.resource.name, input_slot.resource_field) in fed
+        or (input_slot.resource.name, input_slot.resource_field) in foreign_key_targets
         or not isinstance(parameter_name, str)
         or parameter_name.lower() not in _BARE_KEYS
     ):
@@ -1919,7 +1927,7 @@ def _strip_trailing_digits(name: str) -> str:
     return name[:end] or name
 
 
-def try_merge_input_resource(
+def find_producer_binding(
     input_slot: InputSlot,
     producer_outputs: list[OutputSlot],
     resources: ResourceMap,
@@ -1963,8 +1971,8 @@ def find_producer_consumer_candidates(operations: OperationMap) -> list[tuple[st
     # Group by base path to reduce comparisons
     paths: dict[str, list[str]] = {}
     for name, node in operations.items():
-        base = _extract_base_path(node.path)
-        paths.setdefault(base, []).append(name)
+        without_parameters = _path_without_parameters(node.path)
+        paths.setdefault(without_parameters, []).append(name)
 
     for names in paths.values():
         for producer_name in names:
@@ -1982,7 +1990,7 @@ def find_producer_consumer_candidates(operations: OperationMap) -> list[tuple[st
     return candidates
 
 
-def _extract_base_path(path: str) -> str:
+def _path_without_parameters(path: str) -> str:
     """`/blog/posts/{id}` -> `/blog/posts`, dropping every parameter segment."""
     parts = [p for p in path.split("/") if not p.startswith("{")]
     return "/".join(parts).rstrip("/")

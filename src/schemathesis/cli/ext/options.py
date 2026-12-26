@@ -51,7 +51,7 @@ class CsvChoice(BaseCsvChoice):
 class CsvEnumChoice(BaseCsvChoice):
     def __init__(self, choices: type[Enum], case_sensitive: bool = False):
         self.enum = choices
-        super().__init__(tuple(el.name.lower() for el in choices), case_sensitive=case_sensitive)
+        super().__init__(tuple(choice.name.lower() for choice in choices), case_sensitive=case_sensitive)
 
     def convert(self, value: str, param: click.core.Parameter | None, ctx: click.core.Context | None) -> list[Enum]:
         selected, invalid_options = self.parse_value(value)

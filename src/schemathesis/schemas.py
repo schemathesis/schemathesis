@@ -33,7 +33,7 @@ from schemathesis.core.transport import (
     HTTP_STATUS_CODES_BY_CLASS,
     CallOutcome,
     HttpMethod,
-    HttpMethodSchema,
+    LowercaseHttpMethod,
     Response,
     StatusClass,
     expand_status_code,
@@ -62,7 +62,7 @@ from .filters import (
 from .hooks import (
     HookDispatcher,
     HookScope,
-    to_filterable_hook,
+    hook_decorator_for,
 )
 
 if TYPE_CHECKING:
@@ -77,7 +77,7 @@ if TYPE_CHECKING:
     from werkzeug.test import TestResponse
 
     from schemathesis.auths import AuthContext, AuthProvider
-    from schemathesis.checks import CheckContext, RunChecks
+    from schemathesis.checks import CheckContext, ClassBasedChecks
     from schemathesis.core import Specification
     from schemathesis.core.cache import CacheWriter
     from schemathesis.core.error_feedback import ErrorFeedbackStore
@@ -87,7 +87,7 @@ if TYPE_CHECKING:
     from schemathesis.engine.link_calibration import LinkCalibrationState
     from schemathesis.engine.observations import Observations
     from schemathesis.engine.recorder import ScenarioRecorder
-    from schemathesis.generation.hypothesis.reporting import FilterCaseTracker, SlowParameter
+    from schemathesis.generation.hypothesis.reporting import FilterCaseTracker, UnhealthyParameter
     from schemathesis.generation.stateful.state_machine import APIStateMachine, StepInput, StepOutput
     from schemathesis.python._constants.pool import ConstantsPool
     from schemathesis.resources import ExtraDataSource, ResourcePool
@@ -142,12 +142,12 @@ class BaseSchema(Mapping):
         init=False, default=None, repr=False, compare=False
     )
     # Check instances outside the engine; clones build their own, so `after_run` fires once per test function.
-    _run_checks: RunChecks | None = field(init=False, default=None, repr=False, compare=False)
+    _class_based_checks: ClassBasedChecks | None = field(init=False, default=None, repr=False, compare=False)
     # Whether an exception from an in-process app propagates to the caller; the engine reports it as a failure.
     raise_app_exceptions: bool = field(init=False, default=True, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        self.hook = to_filterable_hook(self.hooks)  # type: ignore[method-assign]
+        self.hook = hook_decorator_for(self.hooks)  # type: ignore[method-assign]
         # Engine probes update this state across the phases of one run; spec schemas may extend it.
         self._probe_state = RuntimeProbeState()
 
@@ -721,7 +721,7 @@ class BaseSchema(Mapping):
 
     def compute_fuzz_operation_weights(self, operations: list[APIOperation]) -> dict[str, int]:
         """Return per-operation sampling weights for the fuzz phase; default is uniform."""
-        return {op.label: 1 for op in operations}
+        return {operation.label: 1 for operation in operations}
 
     def iter_link_candidates(
         self,
@@ -777,7 +777,7 @@ class BaseSchema(Mapping):
         """Return the error message naming the part of `operation` that accepts no value, if the spec can tell."""
         return None
 
-    def find_slow_parameter(self, operation: APIOperation, reason: HealthCheck) -> SlowParameter | None:
+    def find_unhealthy_parameter(self, operation: APIOperation, reason: HealthCheck) -> UnhealthyParameter | None:
         """Return the first parameter of `operation` that fails the `reason` health check, if the spec can tell."""
         return None
 
@@ -1125,7 +1125,7 @@ class APIOperation(Generic[P, R, S, SchemaT]):
 
     # Excludes `basePath`: in `<scheme>://<host>/<basePath>/users`, `path` is `/users`.
     path: str
-    method: HttpMethodSchema
+    method: LowercaseHttpMethod
     definition: OperationDefinition = field(repr=False)
     schema: SchemaT
     responses: R

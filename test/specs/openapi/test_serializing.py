@@ -20,9 +20,9 @@ from schemathesis.specs.openapi.serialization import (
     comma_delimited_object,
     conversion,
     deep_object,
-    delimited,
-    delimited_encoded,
-    delimited_nested,
+    delimited_array,
+    delimited_encoded_array,
+    delimited_nested_array,
     delimited_object,
     extracted_object,
     label_array,
@@ -451,7 +451,7 @@ def test_query_serialization_styles_swagger2(ctx, collection_format, expected):
     ids=["csv-of-pipes", "pipes-of-csv", "ssv-of-tsv"],
 )
 def test_swagger2_nested_collection_format_converter(outer, inner, expected):
-    converter = delimited_nested("connections", outer=outer, inner=inner)
+    converter = delimited_nested_array("connections", outer=outer, inner=inner)
     item = {"connections": [[30000142, 30000144], [50000001, 50000002]]}
     assert converter(item) == {"connections": expected}
 
@@ -1157,7 +1157,7 @@ def test_delimited_form_items_use_json_wire_form(ctx):
     ],
 )
 def test_delimited_encoded_item_rendering(value, expected):
-    assert delimited_encoded("color", delimiter="|")({"color": value})["color"] == expected
+    assert delimited_encoded_array("color", delimiter="|")({"color": value})["color"] == expected
 
 
 _RESERVED_VALUE = "a/b?c:d@e!$'()*,;[]&=+# %é%41"
@@ -1460,7 +1460,7 @@ def test_non_string_serialization(ctx, parameter, expected):
 @pytest.mark.parametrize(
     ("func", "kwargs"),
     [
-        (delimited, {"delimiter": ","}),
+        (delimited_array, {"delimiter": ","}),
         (deep_object, {}),
         (comma_delimited_object, {}),
         (delimited_object, {}),
@@ -1529,7 +1529,7 @@ def test_exploded_object_key_does_not_overwrite_declared_query_parameter(ctx):
     [
         (comma_delimited_object, {}, {"a": True, "b": None}, "a,true,b,null"),
         (delimited_object, {}, {"a": True, "b": None}, "a=true,b=null"),
-        (delimited_nested, {"outer": "|", "inner": ","}, [[True, None], [False]], "true,null|false"),
+        (delimited_nested_array, {"outer": "|", "inner": ","}, [[True, None], [False]], "true,null|false"),
         (label_primitive, {}, True, ".true"),
         (label_array, {"explode": True}, [True, None], ".true.null"),
         (label_array, {"explode": False}, [True, None], ".true,null"),

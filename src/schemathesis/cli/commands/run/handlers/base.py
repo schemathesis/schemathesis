@@ -13,7 +13,7 @@ import click
 from schemathesis.cli.events import LoadingStarted
 from schemathesis.cli.output import Indent, LoadingProgressManager, display_fatal_error, display_reports
 from schemathesis.core.errors import HookExecutionError, LoaderError
-from schemathesis.core.output.sanitization import sanitized
+from schemathesis.core.output.sanitization import url_or_path_for_output
 from schemathesis.engine import events
 from schemathesis.engine.recorder import RecordedScenario
 
@@ -45,7 +45,7 @@ class BaseOutputHandler(EventHandler[T]):
     loading_manager: LoadingProgressManager | None
 
     def _on_loading_started(self, ctx: T, event: LoadingStarted) -> None:
-        location = sanitized(event.location, ctx.config.output.sanitization)
+        location = url_or_path_for_output(event.location, ctx.config.output.sanitization)
         assert location is not None
         self.loading_manager = LoadingProgressManager(console=self.console, location=location)
         self.loading_manager.start()

@@ -82,10 +82,10 @@ class UnbuildableOperationFound(KeyboardInterrupt):
     """Ends the suite once an operation whose data cannot be generated is left out, so later suites never draw it."""
 
 
-# Enough to catch double-click issues
-MAX_OPERATIONS_PER_SOURCE_CAP = 2
-# Concurrent root sources, e.g. active users in the system
-MAX_ROOT_SOURCES = 2
+# Never limit a source to fewer calls: two are enough to catch double-click issues
+MIN_OPERATIONS_PER_SOURCE_LIMIT = 2
+# A root is always allowed up to this many calls, e.g. active users in the system
+UNCONDITIONAL_CALLS_PER_ROOT = 2
 
 
 def _scenario_step_count() -> int:
@@ -104,9 +104,9 @@ def _get_max_operations_per_source(transitions: Transitions) -> int:
     sources = len(transitions.operations)
 
     if sources == 0:
-        return MAX_OPERATIONS_PER_SOURCE_CAP
+        return MIN_OPERATIONS_PER_SOURCE_LIMIT
 
-    return max(MAX_OPERATIONS_PER_SOURCE_CAP, _scenario_step_count() // sources)
+    return max(MIN_OPERATIONS_PER_SOURCE_LIMIT, _scenario_step_count() // sources)
 
 
 @dataclass
@@ -181,7 +181,7 @@ class TransitionController:
     ) -> bool:
         if self._is_skipped(source):
             return False
-        if self._root_calls(source) < MAX_ROOT_SOURCES:
+        if self._root_calls(source) < UNCONDITIONAL_CALLS_PER_ROOT:
             return True
 
         # If all non-root operations are blocked, then allow root ones to make progress
@@ -195,7 +195,7 @@ class TransitionController:
             for incoming in transitions.incoming
         )
         available = [root for root in self.roots if not self._is_skipped(root)]
-        has_new_root = any(self._root_calls(root) < MAX_ROOT_SOURCES for root in available)
+        has_new_root = any(self._root_calls(root) < UNCONDITIONAL_CALLS_PER_ROOT for root in available)
         # An open transition may still be impossible, e.g. if it also needs a value that no response has returned
         if has_open_transition and (has_new_root or has_dependent_step()):
             return False

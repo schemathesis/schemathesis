@@ -109,7 +109,7 @@ def _drawable_size(bound: int | None) -> int | None:
 
 
 # Errors raised when a schema has no supported strategy; callers may try another branch.
-DECLINED = (UnsupportedSchema, UnsupportedRegexPattern)
+UNSUPPORTED_SCHEMA_ERRORS = (UnsupportedSchema, UnsupportedRegexPattern)
 
 
 class _Unrepresentable:
@@ -235,7 +235,7 @@ def _any_of(view: jsonschema_rs.canonical.AnyOfView, ctx: StrategyContext) -> Se
     for branch in view.branches:
         try:
             strategies.append(from_schema(branch, ctx))
-        except DECLINED as exc:
+        except UNSUPPORTED_SCHEMA_ERRORS as exc:
             # An unsupported branch removes one option; the other branches still work.
             declined = exc
     if not strategies:
@@ -509,7 +509,7 @@ def _array(
     all_distinct = view.distinctness is canonical.Distinctness.ALL_DISTINCT
     try:
         element = _element(view.items, ctx)
-    except DECLINED:
+    except UNSUPPORTED_SCHEMA_ERRORS:
         # No value fits an item, but an empty array is still valid.
         if view.min_items:
             raise
@@ -907,13 +907,13 @@ def _matching_values(
             return from_schema(outside_avoid, ctx), True
         except UnsupportedRegexPattern as exc:
             declined = exc
-        except DECLINED:
+        except UNSUPPORTED_SCHEMA_ERRORS:
             pass
     try:
         return from_schema(schema, ctx), exact_counts
     except UnsupportedRegexPattern as exc:
         declined = exc
-    except DECLINED:
+    except UNSUPPORTED_SCHEMA_ERRORS:
         pass
     if declined is not None:
         # No generated value can match the rule, so a filter for it would never pass.

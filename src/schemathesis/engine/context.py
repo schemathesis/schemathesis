@@ -6,9 +6,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from schemathesis.auths import ReauthState
-from schemathesis.checks import RunChecks
+from schemathesis.checks import ClassBasedChecks
 from schemathesis.config import CoveragePhaseConfig, ExamplesPhaseConfig, FuzzingPhaseConfig, ProjectConfig
-from schemathesis.core.behaviors import BehaviorCensus, Exchange
+from schemathesis.core.behaviors import BehaviorStore, Exchange
 from schemathesis.core.error_feedback import ErrorFeedbackStore
 from schemathesis.core.error_feedback.collector import record_observations
 from schemathesis.core.failures import Failure
@@ -77,7 +77,7 @@ class TransportKwargs(TypedDict, total=False):
 
 
 @dataclass(slots=True)
-class SentInput:
+class SendOutcome:
     """What the first send of an input produced; later copies of the input repeat it."""
 
     error: BaseException | None
@@ -89,11 +89,11 @@ class SentInput:
 class EngineContext:
     schema: ApiSchema
     control: ExecutionControl
-    outcome_cache: dict[int, SentInput]
+    outcome_cache: dict[int, SendOutcome]
     start_time: float
     observations: Observations | None
     link_calibration: LinkCalibrationState | None
-    behaviors: BehaviorCensus
+    behaviors: BehaviorStore
 
     __slots__ = (
         "schema",
@@ -121,15 +121,15 @@ class EngineContext:
         "_cache_lock",
         "_checks",
         "_checks_lock",
-        "_constants_extraction",
-        "_constants_extraction_lock",
+        "_constants_pool",
+        "_constants_pool_lock",
         "coverage_session",
         "held_back_cases",
         "failed_operations",
         "stateful_failures",
-        "known_behaviors",
+        "known_behavior_counts",
         "stale_passes",
-        "held_back_stale",
+        "has_skipped_stale_operation",
         "valid_only",
         "auth_header_log",
         "reauth",
@@ -157,7 +157,7 @@ class EngineContext:
         self.outcome_cache = {}
         self.health = HealthState()
         self.server = ServerMonitor(health=self.health)
-        self.behaviors = BehaviorCensus(sources=schema.behavior_sources)
+        self.behaviors = BehaviorStore(sources=schema.behavior_sources)
         self.link_calibration = LinkCalibrationState() if schema.config.phases.stateful.link_calibration else None
         self.observations = observations
         self._thread_local = threading.local()
@@ -176,8 +176,8 @@ class EngineContext:
         self._cache_lock = threading.Lock()
         self._checks = LazyInit.UNSET
         self._checks_lock = threading.Lock()
-        self._constants_extraction = LazyInit.UNSET
-        self._constants_extraction_lock = threading.Lock()
+        self._constants_pool = LazyInit.UNSET
+        self._constants_pool_lock = threading.Lock()
         self.reauth = ReauthState(retry_on_statuses=schema.reauth_retry_statuses)
         # Coverage generation state lives and dies with the run.
         self.coverage_session = GenerationSession()
@@ -188,10 +188,10 @@ class EngineContext:
         # Failures stateful testing reported, kept across its turns so later turns skip them.
         self.stateful_failures: set[Failure] = set()
         # Distinct behaviors each operation had shown by its last fuzzing pass, and its passes in a row without a new one.
-        self.known_behaviors: dict[str, int] = {}
+        self.known_behavior_counts: dict[str, int] = {}
         self.stale_passes: dict[str, int] = {}
         # Whether the current cycle held an operation back for showing nothing new.
-        self.held_back_stale = False
+        self.has_skipped_stale_operation = False
         # Whether fuzzing sends only valid requests, to reach operations that have not accepted one yet.
         self.valid_only = False
         self.auth_header_log = AuthHeaderLog()
@@ -293,9 +293,9 @@ class EngineContext:
 
     def constants_value_source(self) -> ConstantsPool | None:
         # The pool is read-only during draws and values are picked with randomness drawn through Hypothesis, so strategies stay reproducible.
-        if self.constants_extraction.is_empty():
+        if self.constants_pool.is_empty():
             return None
-        return self.constants_extraction
+        return self.constants_pool
 
     def stop(self) -> None:
         self.control.stop()
@@ -307,14 +307,12 @@ class EngineContext:
         self.control.is_server_unavailable = True
         return True
 
-    def cache_outcome(
-        self, key: int, outcome: BaseException | None, *, response: ResponseOutcome | None = None
-    ) -> None:
+    def cache_outcome(self, key: int, error: BaseException | None, *, response: ResponseOutcome | None = None) -> None:
         # Keep the first traceback so every replay reports it once instead of stacking frames on it.
-        traceback = None if outcome is None else outcome.__traceback__
-        self.outcome_cache[key] = SentInput(error=outcome, traceback=traceback, response=response)
+        traceback = None if error is None else error.__traceback__
+        self.outcome_cache[key] = SendOutcome(error=error, traceback=traceback, response=response)
 
-    def get_cached_outcome(self, key: int) -> SentInput | None:
+    def get_cached_outcome(self, key: int) -> SendOutcome | None:
         return self.outcome_cache.get(key)
 
     def get_session(self) -> requests.Session:
@@ -354,7 +352,7 @@ class EngineContext:
         """Hold back part of the budget so a later phase is not starved by the ones before it."""
         self._reserved_time = seconds
 
-    def start_unit_phase(self, total_operations: int) -> None:
+    def reset_operation_slices(self, total_operations: int) -> None:
         """Reset the per-operation time share at the start of a unit phase."""
         self._slice_budget = _SliceBudget(total_operations)
 
@@ -367,7 +365,7 @@ class EngineContext:
             return
         self._thread_local.slice_deadline = budget.take(deadline - self._reserved_time)
 
-    def release_operation_slice(self) -> None:
+    def clear_operation_slice(self) -> None:
         """Let this worker finish the operation it holds without the deadline of its share."""
         self._thread_local.slice_deadline = None
 
@@ -418,10 +416,12 @@ class EngineContext:
     cache: LazyInit[Cache] = LazyInit(lambda ctx: Cache(ctx))
 
     # Per-run class-based check instances, shared across worker threads.
-    checks: LazyInit[RunChecks] = LazyInit(lambda ctx: RunChecks.from_registry(config=ctx.config.checks_config_for()))
+    checks: LazyInit[ClassBasedChecks] = LazyInit(
+        lambda ctx: ClassBasedChecks.from_registry(config=ctx.config.checks_config_for())
+    )
 
     # Constants from user-defined sources and the loaded app, extracted once per run.
-    constants_extraction: LazyInit[ConstantsPool] = LazyInit(lambda ctx: build_constants_pool(ctx.schema))
+    constants_pool: LazyInit[ConstantsPool] = LazyInit(lambda ctx: build_constants_pool(ctx.schema))
 
 
 def make_session(config: ProjectConfig, *, operation: APIOperation | None = None) -> requests.Session:

@@ -120,24 +120,24 @@ def test_calibration_state_begin_iteration_merges_write_to_read():
     state.record("t1", success=True)
     state.record("t1", success=True)
     state.record("t1", success=False)
-    state.begin_iteration()
-    assert state.read["t1"] == TransitionScore(successes=2, failures=1)
+    state.begin_suite()
+    assert state.frozen_scores["t1"] == TransitionScore(successes=2, failures=1)
 
 
 def test_calibration_state_begin_iteration_clears_write():
     state = LinkCalibrationState()
     state.record("t1", success=True)
-    state.begin_iteration()
-    assert "t1" not in state.write
+    state.begin_suite()
+    assert "t1" not in state.pending_scores
 
 
 def test_calibration_state_begin_iteration_accumulates_across_iterations():
     state = LinkCalibrationState()
     state.record("t1", success=True)
-    state.begin_iteration()
+    state.begin_suite()
     state.record("t1", success=False)
-    state.begin_iteration()
-    assert state.read["t1"] == TransitionScore(successes=1, failures=1)
+    state.begin_suite()
+    assert state.frozen_scores["t1"] == TransitionScore(successes=1, failures=1)
 
 
 def test_calibration_state_use_probability_unknown_transition():
@@ -148,19 +148,19 @@ def test_calibration_state_use_probability_after_data():
     state = LinkCalibrationState()
     for _ in range(MIN_SAMPLES):
         state.record("t1", success=True)
-    state.begin_iteration()
+    state.begin_suite()
     assert state.use_probability("t1") == pytest.approx(1.0)
 
 
 def test_calibration_read_state_frozen_during_run():
     state = LinkCalibrationState()
     state.record("t1", success=True)
-    state.begin_iteration()
-    snapshot = state.read["t1"]
+    state.begin_suite()
+    snapshot = state.frozen_scores["t1"]
     state.record("t1", success=False)
     state.record("t1", success=False)
-    assert state.read["t1"] == snapshot
-    assert state.write["t1"] == TransitionScore(successes=0, failures=2)
+    assert state.frozen_scores["t1"] == snapshot
+    assert state.pending_scores["t1"] == TransitionScore(successes=0, failures=2)
 
 
 @pytest.mark.parametrize(
@@ -184,7 +184,7 @@ def test_record_link_outcome_status_codes(status_code, expected_recorded, positi
     record_link_outcome(
         state, response_factory.requests(status_code=status_code), (), _step_input(positive_case), recorder
     )
-    assert bool(state.write) == expected_recorded
+    assert bool(state.pending_scores) == expected_recorded
 
 
 def test_record_link_outcome_no_transition(positive_case, response_factory, recorder):
@@ -196,20 +196,20 @@ def test_record_link_outcome_no_transition(positive_case, response_factory, reco
         _step_input(positive_case, has_transition=False),
         recorder,
     )
-    assert not state.write
+    assert not state.pending_scores
 
 
 def test_record_link_outcome_not_applied(positive_case, response_factory, recorder):
     state = LinkCalibrationState()
     inp = StepInput(case=positive_case, transition=_make_transition(with_parameters=True), applied_parameters=[])
     record_link_outcome(state, response_factory.requests(status_code=200), (), inp, recorder)
-    assert not state.write
+    assert not state.pending_scores
 
 
 def test_record_link_outcome_negative_generation(negative_case, response_factory, recorder):
     state = LinkCalibrationState()
     record_link_outcome(state, response_factory.requests(status_code=400), (), _step_input(negative_case), recorder)
-    assert not state.write
+    assert not state.pending_scores
 
 
 @pytest.mark.parametrize(
@@ -226,7 +226,7 @@ def test_record_link_outcome_records_success_or_failure(
     record_link_outcome(
         state, response_factory.requests(status_code=status_code), (), _step_input(positive_case), recorder
     )
-    assert state.write["t1"] == expected
+    assert state.pending_scores["t1"] == expected
 
 
 _PATH_USERID = _observation(location=ParameterLocation.PATH, parameter_path=("userId",))
@@ -268,7 +268,7 @@ def test_record_link_outcome_attribution(
     state = LinkCalibrationState()
     step_input = StepInput(case=positive_case, transition=_make_transition(), applied_parameters=applied)
     record_link_outcome(state, response_factory.requests(status_code=status_code), observations, step_input, recorder)
-    assert bool(state.write) is expected_recorded
+    assert bool(state.pending_scores) is expected_recorded
 
 
 @pytest.mark.parametrize(
@@ -288,7 +288,7 @@ def test_record_link_outcome_ignores_unattributed_observations(
     state = LinkCalibrationState()
     step_input = StepInput(case=positive_case, transition=_make_transition(), applied_parameters=applied)
     record_link_outcome(state, response_factory.requests(status_code=400), observations, step_input, recorder)
-    assert state.write == {}
+    assert state.pending_scores == {}
 
 
 @pytest.mark.parametrize(
@@ -310,16 +310,16 @@ def test_calibration_attribution_e2e(
     calibration_engine_factory, scenario_modifier: Modifier, expected_score_drops: bool
 ):
     observer = calibration_engine_factory(SingleLink(), scenario_modifier, max_examples=50)
-    observer.begin_iteration()
+    observer.begin_suite()
     name = type(scenario_modifier).__name__
     if expected_score_drops:
-        assert observer.read, f"{name}: link expected to be penalized but no failures recorded"
-        transition_id, score = next(iter(observer.read.items()))
+        assert observer.frozen_scores, f"{name}: link expected to be penalized but no failures recorded"
+        transition_id, score = next(iter(observer.frozen_scores.items()))
         assert observer.is_calibrated(transition_id), f"{name}: insufficient samples ({score!r})"
         assert score.use_probability < DEFAULT_USE_PROBABILITY, f"{name}: probability not dropped ({score!r})"
     else:
         assert observer.target_request_count >= MIN_SAMPLES, (
             f"{name}: link target hit only {observer.target_request_count} times — engine did not exercise the link"
         )
-        for transition_id, score in observer.read.items():
+        for transition_id, score in observer.frozen_scores.items():
             assert score.use_probability >= DEFAULT_USE_PROBABILITY, f"{transition_id!r} ({name}): demoted ({score!r})"

@@ -20,7 +20,7 @@ from schemathesis.generation.stateful.state_machine import (
     RecordingStateMachine,
     draw_step_case,
 )
-from schemathesis.specs.graphql._helpers import _unwrap, replace_node, replace_selections, resource_type
+from schemathesis.specs.graphql._helpers import _unwrap, record_type_and_path, replace_node, replace_selections
 from schemathesis.specs.graphql.handles import Handle, SchemaIndex, bundle_name, deleted_bundle_name
 from schemathesis.specs.graphql.inference import OperationRole, RootType, classify_operation
 from schemathesis.specs.graphql.schemas import graphql_cases
@@ -40,12 +40,12 @@ if TYPE_CHECKING:
 class _OperationSummary:
     label: str
     role: OperationRole
-    return_type_name: str | None
+    identifiable_type_name: str | None
     consumed: dict[str, Handle]
     field_name: str
     root_type: RootType
     # Object return type name (the node type for Relay connections, the record type for mutation payloads).
-    unwrapped_return_name: str | None
+    return_object_name: str | None
     # Selection path from the operation field to the returned records, used for capture and field injection.
     record_path: tuple[str, ...]
 
@@ -77,9 +77,9 @@ def iter_operation_summaries(
         field_name = definition.field_name
         root_type = definition.root_type
         role = classify_operation(field_name=field_name, root_type=root_type)
-        return_object, record_path = resource_type(_unwrap(field_def.type))
-        unwrapped_return_name = return_object.name if isinstance(return_object, graphql.GraphQLObjectType) else None
-        return_type_name: str | None = return_object.name if return_object.name in id_types else None
+        return_object, record_path = record_type_and_path(_unwrap(field_def.type))
+        return_object_name = return_object.name if isinstance(return_object, graphql.GraphQLObjectType) else None
+        identifiable_type_name: str | None = return_object.name if return_object.name in id_types else None
 
         owner = argument_owner(field_name, field_def, is_mutation=root_type == RootType.MUTATION, index=index)
         consumed = {
@@ -91,11 +91,11 @@ def iter_operation_summaries(
         yield _OperationSummary(
             label=operation.label,
             role=role,
-            return_type_name=return_type_name,
+            identifiable_type_name=identifiable_type_name,
             consumed=consumed,
             field_name=field_name,
             root_type=root_type,
-            unwrapped_return_name=unwrapped_return_name,
+            return_object_name=return_object_name,
             record_path=record_path,
         )
 
@@ -113,13 +113,12 @@ def producers_by_handle(
     non_id_handles = {handle for handle in handles if handle.field_name != "id"}
     result: dict[Handle, list[str]] = {}
     for summary in summaries:
-        if summary.role == OperationRole.PRODUCER and summary.return_type_name is not None:
-            result.setdefault(Handle(summary.return_type_name, "id"), []).append(summary.label)
-        if summary.unwrapped_return_name is not None:
+        if summary.role == OperationRole.PRODUCER and summary.identifiable_type_name is not None:
+            result.setdefault(Handle(summary.identifiable_type_name, "id"), []).append(summary.label)
+        if summary.return_object_name is not None:
             for handle in non_id_handles:
-                if (
-                    handle.type_name == summary.unwrapped_return_name
-                    and handle.field_name in index.leaf_string_id_fields(handle.type_name)
+                if handle.type_name == summary.return_object_name and handle.field_name in index.string_or_id_fields(
+                    handle.type_name
                 ):
                     result.setdefault(handle, []).append(summary.label)
     return result
@@ -147,18 +146,18 @@ def generate_rules_for(
     producer_names: list[str] = []
     root_labels: list[str] = []
     for summary in summaries:
-        root_label = summary.label.split(".", 1)[0]
-        if summary.role == OperationRole.PRODUCER and summary.return_type_name is not None:
-            entry = _make_producer_rule(
+        operation_type_name = summary.label.split(".", 1)[0]
+        if summary.role == OperationRole.PRODUCER and summary.identifiable_type_name is not None:
+            entry = _make_id_producer_rule(
                 field_name=summary.field_name,
-                return_type_name=summary.return_type_name,
-                root_label=root_label,
+                identifiable_type_name=summary.identifiable_type_name,
+                operation_type_name=operation_type_name,
                 attrs=attrs,
                 record_path=summary.record_path,
             )
             generated.append(entry)
             producer_names.append(entry[0])
-            root_labels.append(f"{root_label}.{summary.field_name}")
+            root_labels.append(f"{operation_type_name}.{summary.field_name}")
         elif summary.consumed:
             primary_handle = next(iter(summary.consumed.values()))
             # A cleanup op keyed on a non-id handle has no deleted bundle, so it acts as a plain consumer.
@@ -167,7 +166,7 @@ def generate_rules_for(
                     _make_lifecycle_rule(
                         field_name=summary.field_name,
                         consumed=summary.consumed,
-                        root_label=root_label,
+                        operation_type_name=operation_type_name,
                         attrs=attrs,
                         rule_name_suffix="",
                         primary_source=consumes(attrs[bundle_name(primary_handle)]),
@@ -179,7 +178,7 @@ def generate_rules_for(
                     _make_lifecycle_rule(
                         field_name=summary.field_name,
                         consumed=summary.consumed,
-                        root_label=root_label,
+                        operation_type_name=operation_type_name,
                         attrs=attrs,
                         rule_name_suffix="_double",
                         primary_source=consumes(attrs[deleted_bundle_name(primary_handle)]),
@@ -191,7 +190,7 @@ def generate_rules_for(
                     _make_consumer_rule(
                         field_name=summary.field_name,
                         consumed=summary.consumed,
-                        root_label=root_label,
+                        operation_type_name=operation_type_name,
                         attrs=attrs,
                         producers_by_handle=producers,
                     )
@@ -202,7 +201,7 @@ def generate_rules_for(
                         _make_lifecycle_rule(
                             field_name=summary.field_name,
                             consumed=summary.consumed,
-                            root_label=root_label,
+                            operation_type_name=operation_type_name,
                             attrs=attrs,
                             rule_name_suffix="_on_deleted",
                             primary_source=attrs[deleted_bundle_name(primary_handle)],
@@ -215,10 +214,10 @@ def generate_rules_for(
             continue
         for label in labels:
             summary = summary_by_label[label]
-            entry = _make_handle_producer_rule(
+            entry = _make_non_id_producer_rule(
                 field_name=summary.field_name,
                 handle=handle,
-                root_label=label.split(".", 1)[0],
+                operation_type_name=label.split(".", 1)[0],
                 attrs=attrs,
                 record_path=summary.record_path,
             )
@@ -276,19 +275,21 @@ def _unless_unbuildable(label: str) -> Callable[[RecordingStateMachine], bool]:
     return allowed
 
 
-def _linked_ids(
+def _linked_arguments(
     machine: Any, consumed: dict[str, Handle], bundle_args: dict[str, Any], sent: set[Handle], parent_id: str | None
 ) -> dict[str, ExtractedParam]:
     """Arguments holding an id from the parent step's response, with where in that response it is."""
     linked = {}
     for argument, value in bundle_args.items():
         key = (consumed[argument], value)
-        if consumed[argument] in sent and parent_id is not None and machine._id_origins.get(key) == parent_id:
-            linked[argument] = ExtractedParam(definition=machine._id_pointers[key], value=Ok(value), is_required=True)
+        if consumed[argument] in sent and parent_id is not None and machine._value_origins.get(key) == parent_id:
+            linked[argument] = ExtractedParam(
+                definition=machine._value_pointers[key], value=Ok(value), is_required=True
+            )
     return linked
 
 
-def _capture_ids(
+def _capture_handle_values(
     machine: Any, case: Case, response: Response, field_name: str, handle: Handle, record_path: tuple[str, ...]
 ) -> list[str]:
     """Values of `handle` in the response, remembered with the case and the place they came from."""
@@ -297,32 +298,32 @@ def _capture_ids(
         response.content, field_name=field_name, handle_field=handle.field_name, path=record_path
     ):
         values.append(value)
-        machine._id_origins[(handle, value)] = case.id
-        machine._id_pointers[(handle, value)] = pointer
+        machine._value_origins[(handle, value)] = case.id
+        machine._value_pointers[(handle, value)] = pointer
     return values
 
 
-def _make_producer_rule(
+def _make_id_producer_rule(
     *,
     field_name: str,
-    return_type_name: str,
-    root_label: str,
+    identifiable_type_name: str,
+    operation_type_name: str,
     attrs: dict[str, Any],
     record_path: tuple[str, ...],
 ) -> tuple[str, Callable]:
-    rule_name = f"{root_label}_{field_name}"
-    producer_label = f"{root_label}.{field_name}"
-    handle = Handle(return_type_name, "id")
+    rule_name = f"{operation_type_name}_{field_name}"
+    producer_label = f"{operation_type_name}.{field_name}"
+    handle = Handle(identifiable_type_name, "id")
     target_bundle = attrs[bundle_name(handle)]
 
     def body(self: Any, data: st.DataObject) -> Any:
-        operation = self.schema[root_label][field_name]
+        operation = self.schema[operation_type_name][field_name]
 
         case = _draw_case(self, data, operation, _inject_field(field_name, (*record_path, "id")))
         output = self._run_case(case, rule_name=rule_name, parent_id=None)
         if output is None:
             return multiple()
-        values = _capture_ids(self, case, output.response, field_name, handle, record_path)
+        values = _capture_handle_values(self, case, output.response, field_name, handle, record_path)
         if not values:
             return multiple()
         self.control.record_productive_root(producer_label)
@@ -385,42 +386,42 @@ def _ensure_selection_path(selection_set: graphql.SelectionSetNode, path: tuple[
     return replace_selections(selection_set, selections)
 
 
-def _make_handle_producer_rule(
+def _make_non_id_producer_rule(
     *,
     field_name: str,
     handle: Handle,
-    root_label: str,
+    operation_type_name: str,
     attrs: dict[str, Any],
     record_path: tuple[str, ...],
 ) -> tuple[str, Callable]:
-    rule_name = f"{root_label}_{field_name}__{handle.field_name}"
+    rule_name = f"{operation_type_name}_{field_name}__{handle.field_name}"
     target_bundle = attrs[bundle_name(handle)]
 
     def body(self: Any, data: st.DataObject) -> Any:
-        operation = self.schema[root_label][field_name]
+        operation = self.schema[operation_type_name][field_name]
 
         case = _draw_case(self, data, operation, _inject_field(field_name, (*record_path, handle.field_name)))
         output = self._run_case(case, rule_name=rule_name, parent_id=None)
         if output is None:
             return multiple()
-        return multiple(*_capture_ids(self, case, output.response, field_name, handle, record_path))
+        return multiple(*_capture_handle_values(self, case, output.response, field_name, handle, record_path))
 
     body.__name__ = rule_name
     # Hypothesis' rule wrapper is not annotated.
     decorated = rule(target=target_bundle, data=st.data())(body)  # type: ignore[no-untyped-call]
-    return rule_name, precondition(_unless_unbuildable(f"{root_label}.{field_name}"))(decorated)
+    return rule_name, precondition(_unless_unbuildable(f"{operation_type_name}.{field_name}"))(decorated)
 
 
 def _make_consumer_rule(
     *,
     field_name: str,
     consumed: dict[str, Handle],
-    root_label: str,
+    operation_type_name: str,
     attrs: dict[str, Any],
     producers_by_handle: dict[Handle, list[str]],
 ) -> tuple[str, Callable]:
-    rule_name = f"{root_label}_{field_name}"
-    consumer_label = f"{root_label}.{field_name}"
+    rule_name = f"{operation_type_name}_{field_name}"
+    consumer_label = f"{operation_type_name}.{field_name}"
     bundle_kwargs: dict[str, Bundle] = {
         argument_name: attrs[bundle_name(handle)] for argument_name, handle in consumed.items()
     }
@@ -432,7 +433,7 @@ def _make_consumer_rule(
 
     def body(self: Any, data: st.DataObject, **bundle_args: Any) -> None:
 
-        operation = self.schema[root_label][field_name]
+        operation = self.schema[operation_type_name][field_name]
         sent: set[Handle] = set()
         case = _draw_case(
             self,
@@ -440,13 +441,13 @@ def _make_consumer_rule(
             operation,
             _bundle_substituter(self.schema, consumed, bundle_args, exploration_rate=BASE_EXPLORATION_RATE, sent=sent),
         )
-        parent_id = self._id_origins.get((parent_handle, bundle_args[primary_argument]))
+        parent_id = self._value_origins.get((parent_handle, bundle_args[primary_argument]))
         self._run_case(
             case,
             rule_name=rule_name,
             parent_id=parent_id,
             applied_parameters=[(ParameterLocation.BODY, name) for name in bundle_args],
-            linked=_linked_ids(self, consumed, bundle_args, sent, parent_id),
+            linked=_linked_arguments(self, consumed, bundle_args, sent, parent_id),
         )
 
     def _consumer_precondition(
@@ -467,7 +468,7 @@ def _make_consumer_rule(
 def _make_lifecycle_rule(
     *,
     field_name: str,
-    root_label: str,
+    operation_type_name: str,
     consumed: dict[str, Handle],
     attrs: dict[str, Any],
     rule_name_suffix: str,
@@ -478,8 +479,8 @@ def _make_lifecycle_rule(
 
     Cleanup consumes alive and emits deleted; double-cleanup consumes deleted; use-after-delete reads deleted.
     """
-    rule_name = f"{root_label}_{field_name}{rule_name_suffix}"
-    is_cleanup = target_bundle is not None
+    rule_name = f"{operation_type_name}_{field_name}{rule_name_suffix}"
+    is_first_cleanup = target_bundle is not None
     primary_argument = next(iter(consumed))
     primary_handle = consumed[primary_argument]
 
@@ -491,7 +492,7 @@ def _make_lifecycle_rule(
 
     def body(self: Any, data: st.DataObject, **bundle_args: Any) -> Any:
 
-        operation = self.schema[root_label][field_name]
+        operation = self.schema[operation_type_name][field_name]
         sent: set[Handle] = set()
         case = _draw_case(
             self,
@@ -500,18 +501,18 @@ def _make_lifecycle_rule(
             _bundle_substituter(self.schema, consumed, bundle_args, exploration_rate=0.0, sent=sent),
         )
         primary_id = bundle_args[primary_argument]
-        origins = self._id_origins if is_cleanup else self._deleted_id_origins
+        origins = self._value_origins if is_first_cleanup else self._deleted_value_origins
         parent_id = origins.get((primary_handle, primary_id))
         self._run_case(
             case,
             rule_name=rule_name,
             parent_id=parent_id,
             applied_parameters=[(ParameterLocation.BODY, name) for name in bundle_args],
-            linked=_linked_ids(self, consumed, bundle_args, sent, parent_id),
+            linked=_linked_arguments(self, consumed, bundle_args, sent, parent_id),
         )
-        if is_cleanup:
+        if is_first_cleanup:
             # Track the deleted id's origin so use-after-delete probes can stitch parentage.
-            self._deleted_id_origins[(primary_handle, primary_id)] = case.id
+            self._deleted_value_origins[(primary_handle, primary_id)] = case.id
             return primary_id
         return None
 
@@ -522,4 +523,4 @@ def _make_lifecycle_rule(
     else:
         # Hypothesis' rule wrapper is not annotated.
         decorated = rule(data=st.data(), **bundle_kwargs)(body)  # type: ignore[no-untyped-call]
-    return rule_name, precondition(_unless_unbuildable(f"{root_label}.{field_name}"))(decorated)
+    return rule_name, precondition(_unless_unbuildable(f"{operation_type_name}.{field_name}"))(decorated)

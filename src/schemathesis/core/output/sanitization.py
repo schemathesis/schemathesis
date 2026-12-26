@@ -278,11 +278,11 @@ def sanitize_text(text: str, *, config: SanitizationConfig) -> str:
     return _URL_IN_TEXT.sub(lambda match: sanitize_url(match.group(), config=config), text)
 
 
-def sanitized(url: str | None, sanitization_config: SanitizationConfig) -> str | None:
+def url_or_path_for_output(url: str | None, config: SanitizationConfig) -> str | None:
     # The schema location may be a file path; only URLs can contain credentials.
-    if url is None or not sanitization_config.enabled or not url.startswith(("http://", "https://")):
+    if url is None or not config.enabled or not url.startswith(("http://", "https://")):
         return url
-    return sanitize_url(url, config=sanitization_config)
+    return sanitize_url(url, config=config)
 
 
 @lru_cache(maxsize=512)

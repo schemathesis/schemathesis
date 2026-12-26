@@ -148,21 +148,21 @@ def _descend(node: JsonSchemaObject, keyword: PathKeyword, selector: PathSelecto
             return node["patternProperties"][selector]
 
 
-def _materialize_one(
+def _resolve_target(
     new_schema: JsonSchemaObject,
     descriptor: MutationTargetDescriptor,
     bundle_map: JsonSchemaObject,
-    owned: set[str],
+    copied_definitions: set[str],
 ) -> MutationTarget | None:
     """Replay one descriptor against `new_schema`; `None` when error feedback reshaped the schema off its walk.
 
-    `owned` lists the bundle entries this case already copied for its own walks.
+    `copied_definitions` lists the bundle entries this case already copied for its own walks.
     """
     steps: list[PathStep] = []
     current: JsonSchemaObject = new_schema
     for hop in descriptor.walk:
         if hop.keyword == "$ref":
-            target = _own_reference(current, bundle_map, owned)
+            target = _copy_referenced_definition(current, bundle_map, copied_definitions)
             if target is None:
                 return None
             current = target
@@ -177,7 +177,9 @@ def _materialize_one(
     return MutationTarget(schema=current, path=tuple(steps))
 
 
-def _own_reference(node: JsonSchemaObject, bundle_map: JsonSchemaObject, owned: set[str]) -> JsonSchemaObject | None:
+def _copy_referenced_definition(
+    node: JsonSchemaObject, bundle_map: JsonSchemaObject, copied_definitions: set[str]
+) -> JsonSchemaObject | None:
     # Other places may reference the same definition, so mutate a copy to keep the change at the recorded path.
     name = bundled_name(node.get("$ref"))
     if name is None:
@@ -185,12 +187,12 @@ def _own_reference(node: JsonSchemaObject, bundle_map: JsonSchemaObject, owned: 
     target = bundle_map.get(name)
     if not isinstance(target, dict):
         return None
-    if name in owned:
+    if name in copied_definitions:
         return target
     copy_name = f"{name}-{len(bundle_map)}"
     copy = deepclone(target)
     bundle_map[copy_name] = copy
-    owned.add(copy_name)
+    copied_definitions.add(copy_name)
     node["$ref"] = f"{REFERENCE_TO_BUNDLE_PREFIX}/{copy_name}"
     return copy
 
@@ -266,7 +268,7 @@ def _disjoint_descriptor_pool(
     return [candidate for candidate in candidates if keep(candidate)]
 
 
-def _absolutize(
+def _with_path_from_root(
     target: MutationTarget, descriptor: MutationTargetDescriptor, local: Mutation, name_to_uri: dict[str, str]
 ) -> Mutation:
     """Prefix a local mutation's path and schema pointer with the target's path from the root.
@@ -445,8 +447,8 @@ class MutationContext:
         # Uniform sampling over every reachable target keeps deep leaves from drawing exponentially less weight
         # than the root (Regehr, blog.regehr.org/archives/1700)
         primary_descriptor = draw(st.sampled_from(descriptors)) if len(descriptors) > 1 else descriptors[0]
-        owned: set[str] = set()
-        primary = _materialize_one(new_schema, primary_descriptor, bundle_map, owned)
+        copied_definitions: set[str] = set()
+        primary = _resolve_target(new_schema, primary_descriptor, bundle_map, copied_definitions)
         if primary is None:
             reject()
         assert primary is not None
@@ -464,7 +466,7 @@ class MutationContext:
             if not pool:
                 break
             secondary_descriptor = draw(st.sampled_from(pool)) if len(pool) > 1 else pool[0]
-            secondary = _materialize_one(new_schema, secondary_descriptor, bundle_map, owned)
+            secondary = _resolve_target(new_schema, secondary_descriptor, bundle_map, copied_definitions)
             if secondary is None:
                 continue
             chosen_descriptors.append(secondary_descriptor)
@@ -475,7 +477,7 @@ class MutationContext:
             mutation = self._apply_one_at_target(draw, target, applicable, enabled_operators)
             if mutation is None:
                 continue
-            mutations.append(_absolutize(target, descriptor, mutation, self.name_to_uri))
+            mutations.append(_with_path_from_root(target, descriptor, mutation, self.name_to_uri))
             _propagate_required_path(target.path)
 
         if not mutations:
@@ -838,7 +840,7 @@ def negate_constraints(ctx: MutationContext, draw: Draw, schema: Schema) -> Muta
         # Pin one keyword as required-to-negate so the case isn't all-pass at low feature mask.
         candidate = draw(st.sampled_from(mutation_candidates))
         candidates.append(candidate)
-        candidates.extend(DEPENDENCIES.get(candidate, ()))
+        candidates.extend(COMPANION_KEYWORDS.get(candidate, ()))
     for key, value in copied.items():
         if is_mutation_candidate(key, value):
             if key in candidates or enabled_keywords.is_enabled(key):
@@ -849,9 +851,9 @@ def negate_constraints(ctx: MutationContext, draw: Draw, schema: Schema) -> Muta
                 if key != "format":
                     negated = schema.setdefault("not", {})
                     negated[key] = value
-                    for dependency in DEPENDENCIES.get(key, ()):
-                        if dependency not in negated and dependency in copied:
-                            negated[dependency] = copied[dependency]
+                    for companion in COMPANION_KEYWORDS.get(key, ()):
+                        if companion not in negated and companion in copied:
+                            negated[companion] = copied[companion]
         else:
             schema[key] = value
     if is_negated:
@@ -884,7 +886,7 @@ def negate_constraints(ctx: MutationContext, draw: Draw, schema: Schema) -> Muta
 
 # Keywords whose meaning depends on siblings, which must travel into `not` alongside them.
 # Stripped of `properties`/`patternProperties`, `additionalProperties` reads as "no properties at all".
-DEPENDENCIES = {
+COMPANION_KEYWORDS = {
     "exclusiveMaximum": ("maximum",),
     "exclusiveMinimum": ("minimum",),
     "additionalProperties": ("properties", "patternProperties"),

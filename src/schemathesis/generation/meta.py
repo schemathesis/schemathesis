@@ -322,7 +322,7 @@ class CaseMetadata:
                 "time": self.generation.time,
                 "mode": self.generation.mode.value,
             },
-            "components": {loc.name: info.mode.value for loc, info in self.components.items()},
+            "components": {location.name: info.mode.value for location, info in self.components.items()},
             "phase": {
                 "name": self.phase.name.value,
                 "data": phase_data_dict,
@@ -345,7 +345,7 @@ class CaseMetadata:
                 }
                 for draw in self.constants_draws
             ],
-            "raw_containers": {loc.name: value for loc, value in self.raw_containers.items()},
+            "raw_containers": {location.name: value for location, value in self.raw_containers.items()},
         }
 
     @classmethod
@@ -356,8 +356,8 @@ class CaseMetadata:
             mode=GenerationMode(data["generation"]["mode"]),
         )
         components = {
-            ParameterLocation[loc_name]: ComponentInfo(mode=GenerationMode(mode_val))
-            for loc_name, mode_val in data["components"].items()
+            ParameterLocation[location_name]: ComponentInfo(mode=GenerationMode(mode_value))
+            for location_name, mode_value in data["components"].items()
         }
         pool_draws = tuple(PoolDraw(**draw) for draw in data.get("pool_draws", []))
         pool_misses = tuple((miss[0], miss[1]) for miss in data.get("pool_misses", []))
@@ -365,8 +365,8 @@ class CaseMetadata:
             SemanticDraw(**{**draw, "path": tuple(draw["path"])}) for draw in data.get("semantic_draws", [])
         )
         phase_data_raw = data["phase"]["data"]
-        param_loc_name = phase_data_raw["parameter_location"]
-        param_loc = ParameterLocation[param_loc_name] if param_loc_name is not None else None
+        parameter_location_name = phase_data_raw["parameter_location"]
+        parameter_location = ParameterLocation[parameter_location_name] if parameter_location_name is not None else None
         phase_data_type = phase_data_raw["type"]
         phase_data: CoveragePhaseData | FuzzingPhaseData | StatefulPhaseData | ExamplesPhaseData
         if phase_data_type == "CoveragePhaseData":
@@ -375,20 +375,20 @@ class CaseMetadata:
                 description=phase_data_raw["description"],
                 location=phase_data_raw["location"],
                 parameter=phase_data_raw["parameter"],
-                parameter_location=param_loc,
+                parameter_location=parameter_location,
             )
         else:
             phase_data_cls = _PHASE_DATA_TYPES_BY_NAME.get(phase_data_type, ExamplesPhaseData)
             phase_data = phase_data_cls(
                 description=phase_data_raw["description"],
                 parameter=phase_data_raw["parameter"],
-                parameter_location=param_loc,
+                parameter_location=parameter_location,
                 location=phase_data_raw["location"],
                 mutations=_load_mutations(phase_data_raw),
             )
         phase = PhaseInfo(name=TestPhase(data["phase"]["name"]), data=phase_data)
         raw_containers = {
-            ParameterLocation[loc_name]: value for loc_name, value in data.get("raw_containers", {}).items()
+            ParameterLocation[location_name]: value for location_name, value in data.get("raw_containers", {}).items()
         }
         from schemathesis.generation.dictionaries import DictionaryDraw
 

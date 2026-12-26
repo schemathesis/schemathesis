@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from schemathesis.core import media_types
-from schemathesis.core.transforms import encode_pointer
+from schemathesis.core.transforms import encode_pointer_segment
 from schemathesis.core.transport import Response, load_json, response_content_type
 from schemathesis.engine.recorder import RecordedScenario
 from schemathesis.schemas import APIOperation
@@ -120,7 +120,7 @@ def _iter_strings(document: object) -> Iterator[tuple[str, str]]:
             for key, item in value.items():
                 # `}` closes an embedded runtime expression, so such keys can't be addressed in a link
                 if "}" not in key:
-                    stack.append((f"{pointer}/{encode_pointer(key)}", item))
+                    stack.append((f"{pointer}/{encode_pointer_segment(key)}", item))
         elif isinstance(value, list) and value:
             # Items of a collection share a shape; the first one is enough to learn the link
             stack.append((f"{pointer}/0", value[0]))

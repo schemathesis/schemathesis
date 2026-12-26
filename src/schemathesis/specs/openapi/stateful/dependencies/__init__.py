@@ -29,12 +29,12 @@ from schemathesis.specs.openapi.stateful.dependencies.inputs import (
     disambiguate_path_suffix_matches,
     extract_inputs,
     fit_body_fields_to_read_values,
-    merge_related_resources,
+    fit_inputs_to_value_types,
     rebind_body_fields_to_unique_producers,
     rebind_inherited_suffix_matches,
-    rebind_orphan_synthetics,
+    rebind_inputs_to_producer_resources,
     rebind_suffix_matches_to_other_resources,
-    unbind_mistyped_values,
+    rebind_unproduced_inputs_to_path_resource,
     update_input_field_bindings,
 )
 from schemathesis.specs.openapi.stateful.dependencies.models import (
@@ -229,14 +229,14 @@ def analyze(schema: OpenApiSchema) -> DependencyGraph:
     # Refresh bindings with resource fields found later in the scan (`User.userId` -> `User.id`)
     update_input_field_bindings(state.updated_resources, operations)
 
-    # Merge parameter-inferred resources with schema-defined ones
-    merge_related_resources(operations, resources, state.item_collections)
+    # Point inputs at resources a producer returns, not at the ones inferred from parameter names
+    rebind_inputs_to_producer_resources(operations, resources, state.item_collections)
 
     # Bind required body fields to a producer only when the response field identifies it uniquely.
     rebind_body_fields_to_unique_producers(operations, deferred)
 
-    # Rebind orphan synthetics (e.g. `Spouse` from `spouse_id`) to the path-derived parent.
-    rebind_orphan_synthetics(operations, resources)
+    # Rebind inputs whose resource nothing produces (e.g. `Spouse` from `spouse_id`) to the path-derived parent.
+    rebind_unproduced_inputs_to_path_resource(operations, resources)
 
     # Prefer same-module variants for spec-suffixed duplicates (`Group` / `Group1`).
     disambiguate_module_variants(operations, resources)
@@ -262,8 +262,8 @@ def analyze(schema: OpenApiSchema) -> DependencyGraph:
     # Bind update fields to values only the item `GET` returns (`version`); unbind those whose `enum` rejects them
     fit_body_fields_to_read_values(schema, operations, deferred)
 
-    # Unbind single values from id arrays (`customer_id: [1, 2]`) and non-string fields from UUID parameters
-    unbind_mistyped_values(schema, operations, deferred)
+    # Keep links to values of the declared types: unbind single values from id arrays (`customer_id: [1, 2]`) and non-string fields from UUID parameters
+    fit_inputs_to_value_types(schema, operations, deferred)
 
     remove_unused_resources(operations, resources)
 

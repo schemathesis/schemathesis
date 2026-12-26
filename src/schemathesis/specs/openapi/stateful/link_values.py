@@ -26,7 +26,7 @@ class LinkPlan:
     # Linked request body sent instead of a generated one; `NOT_SET` generates one
     body: Any
     # Linked values applied on top of the request body; `NOT_SET` keeps it as is
-    merged_body: Any
+    body_to_merge: Any
     applied_parameters: list[tuple[ParameterLocation, str | None]]
 
 
@@ -64,14 +64,14 @@ def plan_link_values(
     request_body = _linked_request_body(transition, index)
     if merge_body:
         body = NOT_SET
-        merged_body, applied_body = _plan_merged_body(request_body, use_probability, random)
+        body_to_merge, applied_body = _plan_body_to_merge(request_body, use_probability, random)
     else:
         body, applied_body = _plan_body(request_body, use_probability, random)
-        merged_body = NOT_SET
+        body_to_merge = NOT_SET
     return LinkPlan(
         overrides=overrides,
         body=body,
-        merged_body=with_body_fields(merged_body, fields),
+        body_to_merge=with_body_fields(body_to_merge, fields),
         applied_parameters=applied_parameters + applied_body,
     )
 
@@ -160,7 +160,7 @@ def _plan_body(
     return request_body, [(ParameterLocation.BODY, None)]
 
 
-def _plan_merged_body(
+def _plan_body_to_merge(
     request_body: Any, use_probability: float, random: Random
 ) -> tuple[Any, list[tuple[ParameterLocation, str | None]]]:
     """Linked values applied on top of the generated body, with the body fields they set."""

@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
 from typing import TYPE_CHECKING, TypeGuard
 
 from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
+    DictHandler,
     enum_from_values,
     location_for_parameter,
     named_format,
@@ -30,8 +30,6 @@ from schemathesis.core.parameters import ParameterLocation
 if TYPE_CHECKING:
     from schemathesis.generation.case import Case
     from schemathesis.schemas import APIOperation
-
-CodeHandler = Callable[[dict], tuple[ClassificationResult, ...]]
 
 _STRING_VALIDATION_FORMATS: dict[str, str] = {
     "email": "email",
@@ -97,7 +95,7 @@ def _extract_path(issue: dict) -> ParameterPath | None:
     return tuple(raw)
 
 
-def _bound_classifier(value_key: str, direction: BoundDirection) -> CodeHandler:
+def _bound_handler(value_key: str, direction: BoundDirection) -> DictHandler:
     """Build a handler for `too_small` (`minimum`/MIN) or `too_big` (`maximum`/MAX)."""
 
     def handler(issue: dict) -> tuple[ClassificationResult, ...]:
@@ -162,10 +160,10 @@ def _classify_invalid_date(issue: dict) -> tuple[ClassificationResult, ...]:
     return (named_format("date-time"),)
 
 
-_CODE_HANDLERS: dict[str, CodeHandler] = {
+_CODE_HANDLERS: dict[str, DictHandler] = {
     "invalid_string": _classify_invalid_string,
-    "too_small": _bound_classifier("minimum", BoundDirection.MIN),
-    "too_big": _bound_classifier("maximum", BoundDirection.MAX),
+    "too_small": _bound_handler("minimum", BoundDirection.MIN),
+    "too_big": _bound_handler("maximum", BoundDirection.MAX),
     "invalid_type": _classify_invalid_type,
     "invalid_enum_value": _classify_invalid_enum_value,
     "invalid_date": _classify_invalid_date,

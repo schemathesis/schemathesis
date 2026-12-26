@@ -292,7 +292,7 @@ def _from_descriptor_set(
     # The pool takes a file only after everything it imports.
     def add(file: descriptor_pb2.FileDescriptorProto) -> None:
         if file.name in pending:
-            raise _does_not_load(f"`{file.name}` imports itself through its imports")
+            raise _descriptor_set_error(f"`{file.name}` imports itself through its imports")
         if file.name not in added:
             pending.add(file.name)
             for dependency in file.dependency:
@@ -328,9 +328,9 @@ def _from_descriptor_set(
                         if is_imported(file):
                             imported_services.add(service.full_name)
     except TypeError as exc:
-        raise _does_not_load(str(exc).removeprefix("Couldn't build proto file into descriptor pool: ")) from exc
+        raise _descriptor_set_error(str(exc).removeprefix("Couldn't build proto file into descriptor pool: ")) from exc
     except KeyError as exc:
-        raise _does_not_load(f"couldn't resolve name {exc}") from exc
+        raise _descriptor_set_error(f"couldn't resolve name {exc}") from exc
     raw_schema = json_format.MessageToDict(descriptor_set)
     schema = load_with_hooks(
         raw_schema,
@@ -370,5 +370,5 @@ def _marked_as_import(file: descriptor_pb2.FileDescriptorProto) -> bool | None:
     )
 
 
-def _does_not_load(detail: str) -> LoaderError:
+def _descriptor_set_error(detail: str) -> LoaderError:
     return LoaderError(LoaderErrorKind.GRPC_INVALID_DESCRIPTOR_SET, f"The descriptor set does not load: {detail}")

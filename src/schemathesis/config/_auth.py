@@ -112,7 +112,7 @@ class OpenAPIDynamicAuthConfig(DiffBase):
     schemes: dict[str, DynamicTokenAuthConfig]
 
     def __init__(self, *, schemes: dict[str, dict[str, Any]] | None = None) -> None:
-        self.schemes = {name: DynamicTokenAuthConfig(**cfg) for name, cfg in (schemes or {}).items()}
+        self.schemes = {name: DynamicTokenAuthConfig(**config) for name, config in (schemes or {}).items()}
 
     @property
     def is_defined(self) -> bool:

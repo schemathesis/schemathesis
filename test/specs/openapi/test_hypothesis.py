@@ -40,7 +40,7 @@ from schemathesis.specs.openapi.adapter.parameters import (
     OpenApiParameter,
     OpenApiParameterSet,
 )
-from schemathesis.specs.openapi.diagnostics import find_slow_parameter, find_unsatisfiable_parameter
+from schemathesis.specs.openapi.diagnostics import find_unhealthy_parameter, find_unsatisfiable_parameter
 from schemathesis.transport.serialization import Binary, quote_all
 from test.utils import (
     assert_requests_call,
@@ -1438,8 +1438,8 @@ def test_uuid_format_is_rfc4122(data):
     ],
     ids=["backslash", "control-and-del", "safe-string", "literal-percent", "non-string"],
 )
-def test_strip_path_decoder_unsafe(raw, expected):
-    assert _hypothesis._strip_path_decoder_unsafe(raw) == expected
+def test_replace_unsafe_path_escapes(raw, expected):
+    assert _hypothesis._replace_unsafe_path_escapes(raw) == expected
 
 
 @pytest.mark.hypothesis_nested
@@ -1740,7 +1740,7 @@ def test_unsatisfiable_parameter_is_the_one_the_engine_cannot_draw(ctx):
 
 @pytest.mark.parametrize(
     "probe",
-    [lambda operation: find_slow_parameter(operation, HealthCheck.too_slow), find_unsatisfiable_parameter],
+    [lambda operation: find_unhealthy_parameter(operation, HealthCheck.too_slow), find_unsatisfiable_parameter],
     ids=["slow-parameter", "unsatisfiable"],
 )
 def test_probe_survives_a_parameter_that_cannot_build(ctx, probe):

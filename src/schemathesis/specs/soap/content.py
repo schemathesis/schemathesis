@@ -37,7 +37,7 @@ class Group:
     # Whether it repeats elements, so that each of them is a list.
     has_lists: bool
     # Whether different elements can come together in a choice.
-    is_mixed: bool
+    combines_elements: bool
 
 
 Particle: TypeAlias = Member | XsdAnyElement | Group
@@ -117,6 +117,6 @@ def _read(group: XsdGroup, used: Counter[str], *, in_choice: bool) -> list[Parti
             min_occurs=group.min_occurs,
             particles=particles,
             has_lists=has_lists,
-            is_mixed=has_lists and group.max_occurs is None,
+            combines_elements=has_lists and group.max_occurs is None,
         )
     ]

@@ -119,7 +119,7 @@ def test_unreachable_api_does_not_narrow_generation(ctx, unreachable_url):
     setup = stream.find(events.PhaseFinished, phase=lambda phase: phase.name == PhaseName.SETUP)
     assert [(type(run.probe), run.outcome) for run in setup.payload.probes] == [
         (probes.NullByteInHeader, probes.ProbeOutcome.SKIP),
-        (probes.UnsafePathDecoder, probes.ProbeOutcome.SKIP),
+        (probes.UnsafeCharactersInPath, probes.ProbeOutcome.SKIP),
     ]
     operation = schema["/items/{name}"]["GET"]
 
@@ -133,7 +133,7 @@ def test_reset_after_connecting_is_a_failure(engine_ctx, app_runner):
     engine_ctx.schema.config.update(base_url=f"http://127.0.0.1:{app_runner.run_resetting_server()}/")
     assert [(type(run.probe), run.outcome) for run in probes.run(engine_ctx)] == [
         (probes.NullByteInHeader, probes.ProbeOutcome.FAILURE),
-        (probes.UnsafePathDecoder, probes.ProbeOutcome.FAILURE),
+        (probes.UnsafeCharactersInPath, probes.ProbeOutcome.FAILURE),
     ]
 
 
@@ -159,9 +159,9 @@ def test_detect_unsafe_path_decoder_failure(engine_ctx, app_runner, rejection):
     url = _make_strict_server(app_runner, lambda: rejection if _unsafe_path() else None)
     engine_ctx.schema.config.update(base_url=url)
     results = probes.run(engine_ctx)
-    path_result = next(r for r in results if isinstance(r.probe, probes.UnsafePathDecoder))
+    path_result = next(r for r in results if isinstance(r.probe, probes.UnsafeCharactersInPath))
     assert path_result == probes.ProbeRun(
-        probe=probes.UnsafePathDecoder(),
+        probe=probes.UnsafeCharactersInPath(),
         outcome=probes.ProbeOutcome.FAILURE,
         request=ANY,
         response=ANY,
@@ -173,7 +173,7 @@ def test_detect_unsafe_path_decoder_success(engine_ctx, null_byte_strict_url):
     # Same fixture as the null-byte test: tolerates `\` and control chars in path; only headers strict.
     engine_ctx.schema.config.update(base_url=null_byte_strict_url)
     results = probes.run(engine_ctx)
-    path_result = next(r for r in results if isinstance(r.probe, probes.UnsafePathDecoder))
+    path_result = next(r for r in results if isinstance(r.probe, probes.UnsafeCharactersInPath))
     assert path_result.outcome == probes.ProbeOutcome.SUCCESS
 
 

@@ -48,12 +48,12 @@ def http_date_values() -> st.SearchStrategy[str]:
 def _range_spec() -> st.SearchStrategy[str]:
     from hypothesis import strategies as st
 
-    non_neg = st.integers(min_value=0, max_value=10_000)
-    int_range = non_neg.flatmap(
+    non_negative = st.integers(min_value=0, max_value=10_000)
+    int_range = non_negative.flatmap(
         lambda first: st.integers(min_value=first, max_value=first + 10_000).map(lambda last: f"{first}-{last}")
     )
     suffix_range = st.integers(min_value=1, max_value=10_000).map(lambda n: f"-{n}")
-    open_ended = non_neg.map(lambda first: f"{first}-")
+    open_ended = non_negative.map(lambda first: f"{first}-")
     return st.one_of(int_range, suffix_range, open_ended)
 
 
@@ -68,17 +68,17 @@ def range_values() -> st.SearchStrategy[str]:
 def range_slightly_invalid_values() -> st.SearchStrategy[str]:
     from hypothesis import strategies as st
 
-    non_neg = st.integers(min_value=0, max_value=10_000)
+    non_negative = st.integers(min_value=0, max_value=10_000)
 
-    inverted = non_neg.flatmap(
+    inverted = non_negative.flatmap(
         lambda last: st.integers(min_value=last + 1, max_value=last + 10_000).map(lambda first: f"bytes={first}-{last}")
     )
     # Negative first byte position
-    neg_first = non_neg.map(lambda n: f"bytes=-1-{n}")
+    negative_start = non_negative.map(lambda n: f"bytes=-1-{n}")
     # Non-bytes unit and empty range-set
     constants = st.sampled_from(["invalid=0-100", "bytes="])
 
-    return st.one_of(inverted, neg_first, constants)
+    return st.one_of(inverted, negative_start, constants)
 
 
 def get_header_format_strategies(

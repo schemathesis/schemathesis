@@ -244,7 +244,7 @@ def resolve_combinator(
     return schema
 
 
-def _normalize_type(schema: JsonSchemaObject) -> str | None:
+def _first_non_null_type(schema: JsonSchemaObject) -> str | None:
     # `None` covers a missing or malformed `type`; `get_types` accepts only a string or a list.
     if not isinstance(schema.get("type"), (str, list)):
         return None
@@ -315,7 +315,7 @@ def _walk_ingestion(
     if isinstance(schema, dict):
         schema = resolve_with_root_bundle(schema, walk.root)
         schema = resolve_combinator(schema, walk.root)
-        type_token = _normalize_type(schema)
+        type_token = _first_non_null_type(schema)
         if type_token == "object" or (type_token is None and isinstance(body, dict)):
             properties = schema.get("properties")
             if not isinstance(properties, dict) or not isinstance(body, dict):
@@ -333,7 +333,7 @@ def _walk_ingestion(
             if not isinstance(items, dict) or not isinstance(body, list):
                 return
             items = resolve_combinator(resolve_with_root_bundle(items, walk.root), walk.root)
-            if _normalize_type(items) == "object" or "properties" in items:
+            if _first_non_null_type(items) == "object" or "properties" in items:
                 element_name = name
             elif name is not None:
                 # A list of scalars is named for its collection; consumers write it in the singular.
@@ -418,7 +418,7 @@ def _walk_consumer(
         return
     schema = resolve_with_root_bundle(schema, walk.root)
     schema = resolve_combinator(schema, walk.root)
-    type_token = _normalize_type(schema)
+    type_token = _first_non_null_type(schema)
     properties = schema.get("properties")
     if type_token == "object" or (type_token is None and isinstance(properties, dict)):
         if not isinstance(properties, dict):

@@ -26,7 +26,7 @@ from schemathesis.cli.output import (
 from schemathesis.core import NOT_SET
 from schemathesis.core.failures import LabeledResponse, case_header, format_failures
 from schemathesis.core.output import pluralize, truncate_text
-from schemathesis.core.output.sanitization import sanitized
+from schemathesis.core.output.sanitization import url_or_path_for_output
 from schemathesis.core.transforms import UNRESOLVABLE
 from schemathesis.core.transport import StatusClass, status_label
 from schemathesis.generation.meta import report_label
@@ -70,8 +70,8 @@ METHOD_STYLES = {
     "OPTIONS": "bold white",
 }
 
-STEP_PATH_MAX = 60
-LINKED_VALUE_MAX = 16
+STEP_PATH_MAX_WIDTH = 60
+LINKED_VALUE_MAX_WIDTH = 16
 LINKED_VALUES_MAX = 3
 BADGE_WIDTH = max(len(b.glyph) + 1 + len(b.label) for b in BADGES.values())
 
@@ -93,7 +93,10 @@ def render_replay(
     if console is None:
         console = make_console()
     _print_run_header(
-        console, count=len(crashes), source=source, base_url=sanitized(base_url, output_config.sanitization)
+        console,
+        count=len(crashes),
+        source=source,
+        base_url=url_or_path_for_output(base_url, output_config.sanitization),
     )
 
     # One rollup line per case; multi-line entries set themselves off with a trailing blank.
@@ -106,7 +109,7 @@ def render_replay(
 
     failures: dict[str, list[tuple[CrashFile, ReplayOutcome]]] = {}
     for crash, outcome in zip(crashes, outcomes, strict=True):
-        if outcome.failures and outcome.transport_response is not None:
+        if outcome.failures and outcome.terminal_response is not None:
             failures.setdefault(_operation_label(crash), []).append((crash, outcome))
 
     if failures:
@@ -122,8 +125,8 @@ def render_replay(
                     console.print()
                 case_id = case_header(index, crash.case_id) if crash.case_id else None
                 reproduce = append_replay_command(outcome.code_sample, crash.case_id)
-                assert outcome.transport_response is not None
-                responses = [LabeledResponse(outcome.transport_response), *outcome.sent_responses]
+                assert outcome.terminal_response is not None
+                responses = [LabeledResponse(outcome.terminal_response), *outcome.sent_responses]
                 click.echo(
                     format_failures(
                         case_id=case_id,
@@ -244,7 +247,7 @@ def _print_step_chain(
     failing_index = len(sequence) - 1
     step_outcomes = outcome.step_outcomes
     # Size columns to the content present, with paths capped by terminal width, so short ones leave no wide gap.
-    path_limit = min(STEP_PATH_MAX, max(20, get_terminal_width() - 36))
+    path_limit = min(STEP_PATH_MAX_WIDTH, max(20, get_terminal_width() - 36))
     paths = [truncate_text(_step_path(step), path_limit) for step in sequence]
     operation_labels: list[str | None] = []
     for step in sequence:
@@ -252,7 +255,7 @@ def _print_step_chain(
         operation_labels.append(truncate_text(label, path_limit) if label is not None else None)
     method_column = max(len(step.method) for step in sequence)
     path_column = max(len(label or path) for label, path in zip(operation_labels, paths, strict=True))
-    masked_pointers = _link_source_pointers(sequence)
+    ignored_pointers = _link_source_pointers(sequence)
 
     rows: list[tuple[Text, str]] = []
     for index, step in enumerate(sequence, start=1):
@@ -261,7 +264,7 @@ def _print_step_chain(
         method = step.method
         path = paths[index - 1]
         operation_label = operation_labels[index - 1]
-        delta = _step_delta(
+        change_style = _change_style(
             index=index - 1,
             failing_index=failing_index,
             original_status=step.response_status,
@@ -269,7 +272,7 @@ def _print_step_chain(
             original_body=step.response_body,
             actual_body=actual.body,
             content_type=step.response_headers.get("content-type", ""),
-            masked_pointers=masked_pointers[index - 1],
+            ignored_pointers=ignored_pointers[index - 1],
             # Values re-extracted by this step or its ancestors may be echoed back in its body.
             linked=[value for ancestor in _lineage(sequence, index - 1) for value in step_outcomes[ancestor].links],
         )
@@ -296,9 +299,9 @@ def _print_step_chain(
                 status_label(actual.status_code, schema.status_name_for_code),
                 style=_status_style(schema, actual.status_code),
             )
-        if delta is not None:
+        if change_style is not None:
             row.append("  ")
-            row.append(GLYPH_CHANGED, style=delta)
+            row.append(GLYPH_CHANGED, style=change_style)
         parent = _parent(sequence, index - 1)
         # Only a step with a parent has linked values.
         links = _format_linked_values(actual.links, source=parent + 1) if parent is not None else ""
@@ -337,8 +340,8 @@ def _format_linked_value(value: LinkedValue, *, source: int) -> str:
 
 def _format_value(value: object) -> str:
     if isinstance(value, str):
-        return json.dumps(truncate_text(value, LINKED_VALUE_MAX))
-    return truncate_text(json.dumps(value, default=str), LINKED_VALUE_MAX)
+        return json.dumps(truncate_text(value, LINKED_VALUE_MAX_WIDTH))
+    return truncate_text(json.dumps(value, default=str), LINKED_VALUE_MAX_WIDTH)
 
 
 def _parent(sequence: list[CrashStep], index: int) -> int | None:
@@ -440,7 +443,7 @@ def _status_style(schema: BaseSchema, status_code: int) -> str:
     return "white"
 
 
-def _step_delta(
+def _change_style(
     *,
     index: int,
     failing_index: int,
@@ -449,12 +452,12 @@ def _step_delta(
     original_body: str,
     actual_body: str,
     content_type: str,
-    masked_pointers: list[str],
+    ignored_pointers: list[str],
     linked: list[LinkedValue],
 ) -> str | None:
     """Style for the change glyph on a step row, or `None` when the step reproduced unchanged."""
     changed = original_status != actual_status or not bodies_equal(
-        original_body, actual_body, content_type=content_type, masked_pointers=masked_pointers, linked=linked
+        original_body, actual_body, content_type=content_type, ignored_pointers=ignored_pointers, linked=linked
     )
     if not changed:
         return None

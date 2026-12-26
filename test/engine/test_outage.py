@@ -70,7 +70,7 @@ def test_outage_lists_the_newest_requests_in_send_order(operation):
 
     assert monitor.is_down(refusal(operation.base_url))
 
-    report = monitor.take_report(PhaseName.FUZZING)
+    report = monitor.outage_error(PhaseName.FUZZING)
     assert (report.label, report.related_to_operation, report.info.title) == (SERVER_LABEL, False, "Server Unavailable")
     assert report.info.message == expected_message(operation, list(reversed(cases))[:REPORTED_REQUESTS])
 
@@ -93,7 +93,7 @@ def test_outage_masks_credentials_in_the_server_address(ctx, sanitization, crede
         monitor.track(case, lambda: respond(case), transport_kwargs={})
 
         assert monitor.is_down(refusal(base_url))
-        assert monitor.take_report(PhaseName.FUZZING).info.message == (
+        assert monitor.outage_error(PhaseName.FUZZING).info.message == (
             f"{url.replace('http://', f'http://{credentials}@')} stopped responding. "
             f"Last request before it went away:\n\n    {case.as_curl_command(headers={}, verify=True)}"
         )
@@ -107,7 +107,7 @@ def test_outage_lists_a_request_sent_several_times_once(operation):
         monitor.track(case, lambda case=case: respond(case), transport_kwargs={})
 
     assert monitor.is_down(refusal(operation.base_url))
-    assert monitor.take_report(PhaseName.FUZZING).info.message == expected_message(operation, [repeated, first])
+    assert monitor.outage_error(PhaseName.FUZZING).info.message == expected_message(operation, [repeated, first])
 
 
 def test_outage_lists_a_request_that_never_came_back(operation):
@@ -120,7 +120,7 @@ def test_outage_lists_a_request_that_never_came_back(operation):
     worker = hang(monitor, hanging, release)
     try:
         assert monitor.is_down(refusal(operation.base_url))
-        assert monitor.take_report(PhaseName.FUZZING).info.message == expected_message(operation, [hanging, responded])
+        assert monitor.outage_error(PhaseName.FUZZING).info.message == expected_message(operation, [hanging, responded])
     finally:
         release.set()
         worker.join()
@@ -136,7 +136,7 @@ def test_workers_left_hanging_by_the_outage_do_not_hide_the_culprit_with_a_respo
     workers = [hang(monitor, case, release) for case in hanging]
     try:
         assert monitor.is_down(refusal(operation.base_url))
-        assert monitor.take_report(PhaseName.FUZZING).info.message == expected_message(
+        assert monitor.outage_error(PhaseName.FUZZING).info.message == expected_message(
             operation, [hanging[-1], culprit]
         )
     finally:
@@ -159,7 +159,7 @@ def test_first_request_to_time_out_after_the_last_response_leads_the_outage(oper
             monitor.track(case, lambda case=case: time_out(case), transport_kwargs={})
 
     assert monitor.is_down(refusal(operation.base_url))
-    info = monitor.take_report(PhaseName.FUZZING).info
+    info = monitor.outage_error(PhaseName.FUZZING).info
     # The culprit is listed, so no tip points to older requests.
     assert (info.message, info.suggestion()) == (expected_message(operation, [timed_out[0], responded]), None)
 
@@ -188,7 +188,7 @@ def test_call_dropped_by_the_crash_leads_calls_left_hanging_timed_out_and_droppe
             monitor.track(later, lambda: drop(later), transport_kwargs={})
 
         assert monitor.is_down(exc_info.value)
-        assert monitor.take_report(PhaseName.FUZZING).info.message == expected_message(
+        assert monitor.outage_error(PhaseName.FUZZING).info.message == expected_message(
             operation, [crash, hanging, timed_out, later, responded]
         )
     finally:
@@ -209,7 +209,7 @@ def test_workers_refused_after_the_verdict_reuse_it_instead_of_probing_again(ope
     assert monitor.is_down(refused_again)
 
     assert time.monotonic() - started < CONFIRMATION_INTERVAL
-    assert monitor.take_report(PhaseName.FUZZING).info.message == expected_message(operation, [first])
+    assert monitor.outage_error(PhaseName.FUZZING).info.message == expected_message(operation, [first])
 
 
 def test_refusal_from_another_address_is_not_an_outage(operation):
@@ -218,7 +218,7 @@ def test_refusal_from_another_address_is_not_an_outage(operation):
     monitor.track(case, lambda: respond(case), transport_kwargs={})
 
     assert not monitor.is_down(refusal("http://127.0.0.1:2"))
-    assert monitor.take_report(PhaseName.FUZZING) is None
+    assert monitor.outage_error(PhaseName.FUZZING) is None
 
 
 def test_requests_to_an_app_are_never_tracked(ctx):
@@ -280,7 +280,7 @@ def test_grpc_server_that_stops_is_an_outage(ctx, app_runner, tls, proxied):
         monitor.track(case, case.call, transport_kwargs={})
 
     assert monitor.is_down(exc_info.value)
-    info = monitor.take_report(PhaseName.FUZZING).info
+    info = monitor.outage_error(PhaseName.FUZZING).info
     # A cached channel or a port proxy can cut off or reset the call; that call is the culprit, so no tip follows.
     tip = (
         # HAR reports do not record gRPC calls.
@@ -323,7 +323,7 @@ def test_grpc_call_that_crashes_the_server_is_listed_in_the_outage(ctx, how):
         monitor.track(crash, crash.call, transport_kwargs={})
 
     assert monitor.is_down(exc_info.value)
-    info = monitor.take_report(PhaseName.FUZZING).info
+    info = monitor.outage_error(PhaseName.FUZZING).info
     assert (info.message, info.suggestion()) == (grpc_message(server, [crash, responded]), None)
 
 
@@ -338,7 +338,7 @@ def test_grpc_call_that_timed_out_before_the_crash_is_listed_after_the_call_it_d
 
     assert monitor.is_down(exc_info.value)
     assert monitor.is_after_outage(exc_info.value) is False
-    assert monitor.take_report(PhaseName.FUZZING).info.message == grpc_message(server, [crash, slow, responded])
+    assert monitor.outage_error(PhaseName.FUZZING).info.message == grpc_message(server, [crash, slow, responded])
 
 
 # The call only cut off by the crash confirms the outage first, yet the culprit alone is an error of its own.
@@ -362,7 +362,7 @@ def test_grpc_calls_dropped_together_by_a_crash_list_the_latest_first_and_only_i
     assert monitor.is_down(slow_errors[0])
     assert monitor.is_down(exc_info.value)
     assert (monitor.is_after_outage(slow_errors[0]), monitor.is_after_outage(exc_info.value)) == (True, False)
-    assert monitor.take_report(PhaseName.FUZZING).info.message == grpc_message(server, [crash, slow, responded])
+    assert monitor.outage_error(PhaseName.FUZZING).info.message == grpc_message(server, [crash, slow, responded])
 
 
 @pytest.mark.parametrize("tls", [False, True], ids=["plaintext", "tls"])

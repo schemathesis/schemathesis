@@ -31,7 +31,7 @@ from schemathesis.core.transforms import deepclone, query_value_as_sent, to_wire
 from schemathesis.generation.hypothesis import uniform_randoms
 from schemathesis.generation.jsonschema.builder import build, unreadable_schema_error
 from schemathesis.generation.jsonschema.context import Alphabet, FormatLengths
-from schemathesis.generation.jsonschema.strategy import DECLINED
+from schemathesis.generation.jsonschema.strategy import UNSUPPORTED_SCHEMA_ERRORS
 from schemathesis.generation.value import GeneratedValue
 from schemathesis.specs.openapi.adapter.parameters import _constant_values_at_draws, _prune_modified_constants
 from schemathesis.specs.openapi.formats import HEADER_FORMAT, alphabet_for, format_lengths_for
@@ -174,14 +174,14 @@ def _rewrap(source: GeneratedValue, previous_constants: tuple[object, ...], valu
 class CacheKey:
     """Cache key for an operation and location; the schema rides along but stays out of the hash."""
 
-    operation_name: str
+    operation_label: str
     location: str
     schema: JsonSchema
     validator_cls: type[jsonschema_rs.Validator]
     custom_format_names: frozenset[str]
 
     def __hash__(self) -> int:
-        return hash((self.operation_name, self.location, self.custom_format_names))
+        return hash((self.operation_label, self.location, self.custom_format_names))
 
 
 def _always_invalid(value: object) -> bool:
@@ -297,7 +297,7 @@ def _object_reads_as_valid(item: object, is_valid: Callable[[object], bool]) -> 
 
 def negative_strategy(
     schema: JsonSchema,
-    operation_name: str,
+    operation_label: str,
     location: ParameterLocation,
     media_type: str | None,
     generation_config: GenerationConfig,
@@ -315,12 +315,12 @@ def negative_strategy(
     `parameters` tell how the server splits a value sent for an array or object parameter.
     """
     # Draws from the mutated schema are filtered against the original one
-    cache_key = CacheKey(operation_name, location, schema, validator_cls, frozenset(custom_formats))
+    cache_key = CacheKey(operation_label, location, schema, validator_cls, frozenset(custom_formats))
     # Build the validator from the form with `prefixItems` intact so meta-validation accepts it.
     validator_cache_key = (
         cache_key
         if validation_schema is None or validation_schema is schema
-        else CacheKey(operation_name, location, validation_schema, validator_cls, frozenset(custom_formats))
+        else CacheKey(operation_label, location, validation_schema, validator_cls, frozenset(custom_formats))
     )
     try:
         validator = get_validator_rejecting_custom_formats(validator_cache_key)
@@ -357,7 +357,7 @@ def negative_strategy(
         assert isinstance(container, dict)
         # Without `required`, a single parameter is checked against its own schema.
         parameter_cache_key = CacheKey(
-            operation_name,
+            operation_label,
             location,
             {key: value for key, value in container.items() if key != "required"},
             validator_cls,
@@ -453,7 +453,7 @@ def negative_strategy(
                 format_lengths=format_lengths,
                 alphabet=alphabet,
             )
-        except DECLINED:
+        except UNSUPPORTED_SCHEMA_ERRORS:
             # This mutation's negated form can't be drawn from; decline it like any other branch.
             return st.nothing()
         # Failing every format on principle only speaks for a negated `format`; elsewhere it hides
@@ -493,7 +493,7 @@ def negative_strategy(
     if target_descriptors is None:
         target_descriptors = compute_mutation_targets(schema)
 
-    mutated_strategy = mutated(
+    mutated_strategy = mutated_schemas(
         keywords=keywords,
         non_keywords=non_keywords,
         location=location,
@@ -673,7 +673,7 @@ def is_non_empty_query(query: dict[str, Any]) -> bool:
 
 
 @st.composite
-def mutated(
+def mutated_schemas(
     draw: Draw,
     *,
     keywords: Schema,

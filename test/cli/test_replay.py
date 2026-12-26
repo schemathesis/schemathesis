@@ -1419,7 +1419,7 @@ def test_linked_value_leads_with_the_sent_value(value, expected):
 
 
 @pytest.mark.parametrize(
-    ("recorded", "actual", "masked_pointers", "expected"),
+    ("recorded", "actual", "ignored_pointers", "expected"),
     [
         ('{"id": 7, "name": "x"}', '{"id": 100, "name": "x"}', [], True),
         ('{"id": 7, "name": "x"}', '{"id": 100, "name": "y"}', [], False),
@@ -1439,11 +1439,13 @@ def test_linked_value_leads_with_the_sent_value(value, expected):
         "extraction-source-becomes-null",
     ],
 )
-def test_link_derived_values_are_not_body_changes(recorded, actual, masked_pointers, expected):
+def test_link_derived_values_are_not_body_changes(recorded, actual, ignored_pointers, expected):
     linked = [LinkedValue(location="path", name="item_id", recorded=7, fresh=100, pointers=["/id"])]
 
     assert (
-        bodies_equal(recorded, actual, content_type="application/json", masked_pointers=masked_pointers, linked=linked)
+        bodies_equal(
+            recorded, actual, content_type="application/json", ignored_pointers=ignored_pointers, linked=linked
+        )
         is expected
     )
 
@@ -1621,7 +1623,7 @@ def test_render_step_chain(ctx, snapshot, crash_factory, response_factory):
             status=ReplayStatus.FAILED,
             duration_ms=120,
             failures=[ServerError(operation="GET /c", status_code=503)],
-            transport_response=response,
+            terminal_response=response,
             code_sample="curl http://127.0.0.1",
             step_outcomes=[
                 StepOutcome(302, '{"ok": 1}'),

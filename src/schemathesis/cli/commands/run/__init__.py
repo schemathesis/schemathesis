@@ -7,7 +7,7 @@ import click
 from click.core import ParameterSource
 
 from schemathesis.checks import load_all_checks
-from schemathesis.cli.commands._options import apply_project_options, apply_report_options, build_filter_set
+from schemathesis.cli.commands._options import apply_project_options, apply_report_options, get_filter_options
 from schemathesis.cli.commands.run.filters import with_filters
 from schemathesis.cli.constants import COLOR_OPTIONS_INVALID_USAGE_MESSAGE
 from schemathesis.cli.core import ensure_color, resolve_color
@@ -291,7 +291,7 @@ def run(
     ):
         validate_baseline_flags(config.projects.get_default().baseline, update=baseline_update, prune=baseline_prune)
 
-    filter_set = build_filter_set(ctx.params)
+    filter_options = get_filter_options(ctx.params)
     if ctx.get_parameter_source("phases") is not ParameterSource.DEFAULT:
         config.projects.override.phases.update(phases=phases)
     config.projects.override.checks.update(
@@ -317,7 +317,7 @@ def run(
 
     executor.execute(
         location=location,
-        filter_set=filter_set,
+        filter_options=filter_options,
         # The project is not known yet, so pass the default config
         config=config.projects.get_default(),
         args=ctx.args,

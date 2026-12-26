@@ -468,7 +468,7 @@ class GrpcSchema(BaseSchema):
                         streaming_selected = True
                 # A filter naming a streaming method matched something, even though it is not tested.
                 usage.record(OperationContext(operation=operation))
-        statistic.unmatched_filters = usage.results()
+        statistic.unmatched_filters = usage.unmatched_filters()
         if streaming_selected and statistic.operations.selected == 0:
             statistic.unsupported_selection = "Only streaming methods are selected; streaming is not supported"
         return statistic

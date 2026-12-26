@@ -41,7 +41,7 @@ _TOPIC_NAME_FIELD: ParameterPath = ("topic_name",)
 _DATA_FIELD: ParameterPath = ("data",)
 
 
-def _is_confluent_envelope(body: object) -> tuple[int, str] | None:
+def _extract_envelope(body: object) -> tuple[int, str] | None:
     if not isinstance(body, dict):
         return None
     error_code = body.get("error_code")
@@ -96,13 +96,13 @@ class ConfluentParser:
     priority = 5
 
     def can_parse(self, *, body: object) -> bool:
-        envelope = _is_confluent_envelope(body)
+        envelope = _extract_envelope(body)
         if envelope is None:
             return False
         return _message_recognized(envelope[1])
 
     def parse(self, *, operation: APIOperation, body: object, case: Case) -> tuple[Observation, ...]:
-        envelope = _is_confluent_envelope(body)
+        envelope = _extract_envelope(body)
         if envelope is None:
             return ()
         _, message = envelope

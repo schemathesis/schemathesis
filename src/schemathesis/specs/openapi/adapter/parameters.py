@@ -726,15 +726,15 @@ def _with_dictionary_values(
     paired: PairedEntries | None,
 ) -> st.SearchStrategy:
     from schemathesis.generation.dictionaries import (
-        build_body_dictionary_overlay_strategy,
         build_dictionary_overlay_strategy,
+        build_pointer_dictionary_overlay_strategy,
         resolve_item_bindings,
         resolve_parameter_bindings,
     )
 
     properties = property_schemas(schema)
     validator_cls = operation.schema.adapter.jsonschema_validator_cls
-    schema_values = _schema_values(operation, location, generation_config)
+    build_schema_strategy = _schema_strategy_builder(operation, location, generation_config)
     bindings = resolve_parameter_bindings(
         operation=operation, location=location, properties=properties, generation_config=generation_config
     )
@@ -747,24 +747,24 @@ def _with_dictionary_values(
             schema_properties=properties,
             validator_cls=validator_cls,
             generation_mode=generation_mode,
-            schema_values=schema_values,
+            build_schema_strategy=build_schema_strategy,
             paired=paired,
         )
     item_bindings = resolve_item_bindings(operation=operation, location=location, schema=schema)
     if item_bindings:
-        strategy = build_body_dictionary_overlay_strategy(
+        strategy = build_pointer_dictionary_overlay_strategy(
             strategy,
             bindings=item_bindings,
             operation_label=operation.label,
             container_schema=schema,
             validator_cls=validator_cls,
             generation_mode=generation_mode,
-            schema_values=schema_values,
+            build_schema_strategy=build_schema_strategy,
         )
     return strategy
 
 
-def _schema_values(
+def _schema_strategy_builder(
     operation: APIOperation, location: ParameterLocation, generation_config: GenerationConfig
 ) -> Callable[[JsonSchemaObject], st.SearchStrategy]:
     """Strategies for suggested schemas, built like the ones for the schemas the API declares at that location."""
@@ -1901,12 +1901,12 @@ class OpenApiBody(OpenApiComponent):
 
         Examples mix in first; constants run before semantic and captured values, so response-derived values win.
         """
-        from schemathesis.specs.openapi._hypothesis import GENERATOR_MODE_TO_STRATEGY_FACTORY
+        from schemathesis.specs.openapi._hypothesis import GENERATION_MODE_TO_STRATEGY_FACTORY
 
         operation = request.operation
         is_negative = request.generation_mode.is_negative
         validator_cls = operation.schema.adapter.jsonschema_validator_cls
-        strategy = GENERATOR_MODE_TO_STRATEGY_FACTORY[request.generation_mode](
+        strategy = GENERATION_MODE_TO_STRATEGY_FACTORY[request.generation_mode](
             schema,
             operation.label,
             ParameterLocation.BODY,
@@ -1965,21 +1965,23 @@ class OpenApiBody(OpenApiComponent):
             resolve_body_overrides,
         )
         from schemathesis.generation.dictionaries import (
-            build_body_dictionary_overlay_strategy,
+            build_pointer_dictionary_overlay_strategy,
             resolve_body_bindings,
         )
 
         operation = request.operation
         body_bindings = resolve_body_bindings(operation=operation, body_schema=schema)
         if body_bindings:
-            strategy = build_body_dictionary_overlay_strategy(
+            strategy = build_pointer_dictionary_overlay_strategy(
                 strategy,
                 bindings=body_bindings,
                 operation_label=operation.label,
                 container_schema=schema,
                 validator_cls=operation.schema.adapter.jsonschema_validator_cls,
                 generation_mode=request.generation_mode,
-                schema_values=_schema_values(operation, ParameterLocation.BODY, request.generation_config),
+                build_schema_strategy=_schema_strategy_builder(
+                    operation, ParameterLocation.BODY, request.generation_config
+                ),
                 paired=request.paired,
             )
         body_overrides = resolve_body_overrides(operation=operation, body_schema=schema)
@@ -2638,7 +2640,7 @@ class OpenApiParameterSet(ParameterSet):
                 return reused.strategy
         source = captured
         if captured is not None and self.location == ParameterLocation.PATH:
-            captured = self._fit_for_path(*captured)
+            captured = self._variants_fitting_path(*captured)
         request = StrategyRequest(operation, generation_config, generation_mode, feedback, mix_examples, paired)
         if captured is not None and generation_mode.is_negative:
             # Mostly reuse captured values to reach deeper application logic, with occasional negative cases.
@@ -2656,7 +2658,7 @@ class OpenApiParameterSet(ParameterSet):
             )
         return strategy
 
-    def _fit_for_path(
+    def _variants_fitting_path(
         self, variants: list[CapturedVariant], usage_tracker: VariantUsageTracker
     ) -> tuple[list[CapturedVariant], VariantUsageTracker]:
         """Drop captured values that a path segment can't hold, e.g. ids holding a `/`."""
@@ -2717,7 +2719,7 @@ class OpenApiParameterSet(ParameterSet):
         self, request: StrategyRequest, schema: JsonSchemaObject, exclude_key: frozenset[str]
     ) -> st.SearchStrategy:
         """Generate parameter values with every overlay except dictionaries and captured values."""
-        from schemathesis.specs.openapi._hypothesis import GENERATOR_MODE_TO_STRATEGY_FACTORY
+        from schemathesis.specs.openapi._hypothesis import GENERATION_MODE_TO_STRATEGY_FACTORY
 
         operation, generation_mode = request.operation, request.generation_mode
         validator_cls = operation.schema.adapter.jsonschema_validator_cls
@@ -2727,7 +2729,7 @@ class OpenApiParameterSet(ParameterSet):
             if generation_mode.is_negative
             else None
         )
-        strategy = GENERATOR_MODE_TO_STRATEGY_FACTORY[generation_mode](
+        strategy = GENERATION_MODE_TO_STRATEGY_FACTORY[generation_mode](
             schema,
             operation.label,
             self.location,

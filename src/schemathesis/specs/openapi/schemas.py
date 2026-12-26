@@ -40,8 +40,8 @@ from schemathesis.core.result import Ok, Result
 from schemathesis.core.statistic import ApiStatistic, StatefulInference
 from schemathesis.core.transforms import jsonify_python_specific_types
 from schemathesis.core.transport import (
-    HTTP_METHODS_SCHEMA,
-    HttpMethodSchema,
+    LOWERCASE_HTTP_METHODS,
+    LowercaseHttpMethod,
     Response,
     restful_method_priority,
 )
@@ -113,7 +113,7 @@ if TYPE_CHECKING:
     from schemathesis.filters import FilterSet
     from schemathesis.generation.coverage import GenerationSession
     from schemathesis.generation.dictionaries import PairedDictionaries
-    from schemathesis.generation.hypothesis.reporting import SlowParameter
+    from schemathesis.generation.hypothesis.reporting import UnhealthyParameter
     from schemathesis.generation.stateful import APIStateMachine
     from schemathesis.generation.stateful.state_machine import StepInput, StepOutput
     from schemathesis.specs.openapi.adapter import OpenApiResponses
@@ -228,10 +228,10 @@ class OpenApiSchema(BaseSchema):
         return None if unsatisfiable is None else unsatisfiable.get_error_message(self.config.output)
 
     @override
-    def find_slow_parameter(self, operation: APIOperation, reason: HealthCheck) -> SlowParameter | None:
-        from schemathesis.specs.openapi.diagnostics import find_slow_parameter
+    def find_unhealthy_parameter(self, operation: APIOperation, reason: HealthCheck) -> UnhealthyParameter | None:
+        from schemathesis.specs.openapi.diagnostics import find_unhealthy_parameter
 
-        return find_slow_parameter(operation, reason)
+        return find_unhealthy_parameter(operation, reason)
 
     @override
     def auth_flow(self) -> OpenApiAuthFlow | None:
@@ -394,10 +394,10 @@ class OpenApiSchema(BaseSchema):
                 is_valid = False
             else:
                 try:
-                    is_valid = case._validate_component(location, validation_value, validator_cls)
+                    is_valid = case._is_valid_component(location, validation_value, validator_cls)
                     if not is_valid and location != ParameterLocation.BODY and isinstance(validation_value, Mapping):
                         # Parameters are sent as text, so `"5"` for an integer parameter reaches the server as `5`.
-                        is_valid = case._validate_component(
+                        is_valid = case._is_valid_component(
                             location, read_from_wire(case.operation, location, validation_value), validator_cls
                         )
                 except jsonschema_rs.ValidationError:
@@ -546,7 +546,7 @@ class OpenApiSchema(BaseSchema):
         operations_by_label: dict[str, APIOperation],
         excluded_labels: set[str],
     ) -> list[tuple[APIOperation, dict[str, Any]]]:
-        from schemathesis.specs.openapi.stateful._link_chooser import collect_link_candidates
+        from schemathesis.specs.openapi.stateful._link_candidates import collect_link_candidates
 
         return collect_link_candidates(
             operation=operation,
@@ -918,7 +918,7 @@ class MethodMap(Mapping):
     def __iter__(self) -> Iterator[str]:
         return (method for method, _ in iter_path_item_operations(self._raw_path_item))
 
-    def _find_additional_operation(self, method: str) -> tuple[HttpMethodSchema, OperationObject]:
+    def _find_additional_operation(self, method: str) -> tuple[LowercaseHttpMethod, OperationObject]:
         for declared, definition in iter_path_item_operations(self._raw_path_item):
             if declared.lower() == method:
                 return declared, definition
@@ -926,7 +926,7 @@ class MethodMap(Mapping):
 
     def _init_operation(self, method: str) -> APIOperation:
         method = method.lower()
-        if method in HTTP_METHODS_SCHEMA:
+        if method in LOWERCASE_HTTP_METHODS:
             operation = self._path_item[method]
         else:
             method, operation = self._find_additional_operation(method)

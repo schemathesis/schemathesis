@@ -9,9 +9,9 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     RegexHandler,
     match_message,
     named_format,
-    numeric_bound,
+    numeric_bound_handler,
     observe,
-    size_bound,
+    size_bound_handler,
     type_mismatch,
 )
 from schemathesis.core.error_feedback.store import (
@@ -51,33 +51,33 @@ _NUMBER = r"-?\d+(?:\.\d+)?"
 _BOUND_HANDLERS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     (
         re.compile(rf"^.+ is less than the minimum of ({_NUMBER})$"),
-        numeric_bound(direction=BoundDirection.MIN, exclusive=False),
+        numeric_bound_handler(direction=BoundDirection.MIN, exclusive=False),
     ),
     (
         re.compile(rf"^.+ is greater than the maximum of ({_NUMBER})$"),
-        numeric_bound(direction=BoundDirection.MAX, exclusive=False),
+        numeric_bound_handler(direction=BoundDirection.MAX, exclusive=False),
     ),
     (
         re.compile(rf"^.+ is less than or equal to the minimum of ({_NUMBER})$"),
-        numeric_bound(direction=BoundDirection.MIN, exclusive=True),
+        numeric_bound_handler(direction=BoundDirection.MIN, exclusive=True),
     ),
     (
         re.compile(rf"^.+ is greater than or equal to the maximum of ({_NUMBER})$"),
-        numeric_bound(direction=BoundDirection.MAX, exclusive=True),
+        numeric_bound_handler(direction=BoundDirection.MAX, exclusive=True),
     ),
     # rs-only size messages; py's bare "is too short"/"is too long" include no threshold.
     (
         re.compile(rf"^{_QUOTE}[^'\"]*{_QUOTE} is shorter than (\d+) characters?$"),
-        size_bound(direction=BoundDirection.MIN),
+        size_bound_handler(direction=BoundDirection.MIN),
     ),
     (
         re.compile(rf"^{_QUOTE}[^'\"]*{_QUOTE} is longer than (\d+) characters?$"),
-        size_bound(direction=BoundDirection.MAX),
+        size_bound_handler(direction=BoundDirection.MAX),
     ),
-    (re.compile(r"^.+ has less than (\d+) items?$"), size_bound(direction=BoundDirection.MIN)),
-    (re.compile(r"^.+ has more than (\d+) items?$"), size_bound(direction=BoundDirection.MAX)),
-    (re.compile(r"^.+ has less than (\d+) (?:property|properties)$"), size_bound(direction=BoundDirection.MIN)),
-    (re.compile(r"^.+ has more than (\d+) (?:property|properties)$"), size_bound(direction=BoundDirection.MAX)),
+    (re.compile(r"^.+ has less than (\d+) items?$"), size_bound_handler(direction=BoundDirection.MIN)),
+    (re.compile(r"^.+ has more than (\d+) items?$"), size_bound_handler(direction=BoundDirection.MAX)),
+    (re.compile(r"^.+ has less than (\d+) (?:property|properties)$"), size_bound_handler(direction=BoundDirection.MIN)),
+    (re.compile(r"^.+ has more than (\d+) (?:property|properties)$"), size_bound_handler(direction=BoundDirection.MAX)),
 )
 
 

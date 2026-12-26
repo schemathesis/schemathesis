@@ -15,7 +15,7 @@ _IDENTIFIER = frozenset(
     }
 )
 _EMAIL = frozenset({"email", "mail", "emailaddress"})
-_PRIVILEGED = frozenset({"admin", "administrator", "superadmin", "superuser", "root", "owner"})
+_PRIVILEGED_ROLES = frozenset({"admin", "administrator", "superadmin", "superuser", "root", "owner"})
 
 
 def is_secret(name: str) -> bool:
@@ -34,5 +34,6 @@ def is_credential(name: str) -> bool:
 def privileged_value(values: list[object]) -> object | None:
     """The value granting the most access, such as `ADMIN` among the roles a sign-up offers."""
     return next(
-        (value for value in values if isinstance(value, str) and normalize_for_matching(value) in _PRIVILEGED), None
+        (value for value in values if isinstance(value, str) and normalize_for_matching(value) in _PRIVILEGED_ROLES),
+        None,
     )

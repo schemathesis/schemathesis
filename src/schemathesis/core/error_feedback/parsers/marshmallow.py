@@ -8,15 +8,15 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
+    exact_size_handler,
     location_for_parameter,
     match_message,
     named_format,
     number_limit,
-    numeric_bound,
+    numeric_bound_handler,
     observe_at,
     parse_number,
-    size_bound,
-    size_bound_exact,
+    size_bound_handler,
     size_range_from_match,
     type_mismatch,
     unknown_property,
@@ -76,24 +76,24 @@ _RANGE_BETWEEN = re.compile(
 )
 
 _REGEX_HANDLERS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
-    (re.compile(r"^Shorter than minimum length (\d+)\.$"), size_bound(direction=BoundDirection.MIN)),
-    (re.compile(r"^Longer than maximum length (\d+)\.$"), size_bound(direction=BoundDirection.MAX)),
-    (re.compile(r"^Length must be (\d+)\.$"), size_bound_exact()),
+    (re.compile(r"^Shorter than minimum length (\d+)\.$"), size_bound_handler(direction=BoundDirection.MIN)),
+    (re.compile(r"^Longer than maximum length (\d+)\.$"), size_bound_handler(direction=BoundDirection.MAX)),
+    (re.compile(r"^Length must be (\d+)\.$"), exact_size_handler()),
     (
         re.compile(r"^Must be greater than or equal to (-?\d+(?:\.\d+)?)\.$"),
-        numeric_bound(direction=BoundDirection.MIN, exclusive=False),
+        numeric_bound_handler(direction=BoundDirection.MIN, exclusive=False),
     ),
     (
         re.compile(r"^Must be less than or equal to (-?\d+(?:\.\d+)?)\.$"),
-        numeric_bound(direction=BoundDirection.MAX, exclusive=False),
+        numeric_bound_handler(direction=BoundDirection.MAX, exclusive=False),
     ),
     (
         re.compile(r"^Must be greater than (-?\d+(?:\.\d+)?)\.$"),
-        numeric_bound(direction=BoundDirection.MIN, exclusive=True),
+        numeric_bound_handler(direction=BoundDirection.MIN, exclusive=True),
     ),
     (
         re.compile(r"^Must be less than (-?\d+(?:\.\d+)?)\.$"),
-        numeric_bound(direction=BoundDirection.MAX, exclusive=True),
+        numeric_bound_handler(direction=BoundDirection.MAX, exclusive=True),
     ),
 )
 

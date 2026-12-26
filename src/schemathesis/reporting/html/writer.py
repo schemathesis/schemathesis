@@ -7,17 +7,17 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from schemathesis.core.failures import Failure
-from schemathesis.core.output.sanitization import sanitized
+from schemathesis.core.output.sanitization import url_or_path_for_output
 from schemathesis.core.transport import StatusClass, http_status_class
 from schemathesis.engine import Status, StopReason
 from schemathesis.engine.statistic import GroupedFailures, Statistic
 from schemathesis.engine.summary import (
-    ErrorGroup,
+    ErrorSummary,
     OperationsSummary,
     SummaryData,
     WarningData,
-    reduce_failures,
-    reduce_test_cases,
+    summarize_failures,
+    summarize_test_cases,
 )
 from schemathesis.generation.case import Case
 from schemathesis.reporting.html import write_report
@@ -112,8 +112,8 @@ class HtmlWriter:
         data = ReportData(
             meta=ReportMeta(
                 generated_at=datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d %H:%M:%S UTC"),
-                location=sanitized(self._location, sanitization),
-                base_url=sanitized(self._base_url, sanitization),
+                location=url_or_path_for_output(self._location, sanitization),
+                base_url=url_or_path_for_output(self._base_url, sanitization),
                 command=self._command,
                 seed=self._seed,
             ),
@@ -130,9 +130,9 @@ class HtmlWriter:
                 ),
                 # pytest runs Hypothesis phases, not Schemathesis ones.
                 phases={},
-                test_cases=reduce_test_cases(self._statistic),
-                failures=reduce_failures(self._statistic),
-                errors=[ErrorGroup(title=title, count=count) for title, count in sorted(error_titles.items())],
+                test_cases=summarize_test_cases(self._statistic),
+                failures=summarize_failures(self._statistic),
+                errors=[ErrorSummary(title=title, count=count) for title, count in sorted(error_titles.items())],
                 warnings=WarningData(),
                 baseline=None,
                 filtered=0,

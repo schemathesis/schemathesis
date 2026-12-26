@@ -26,8 +26,8 @@ from schemathesis.core.timing import Instant
 from schemathesis.engine import Status
 from schemathesis.engine.summary import (
     BaselineSummary,
-    ErrorGroup,
-    FailureGroup,
+    ErrorSummary,
+    FailureSummary,
     OperationsSummary,
     SummaryData,
     TestCasesSummary,
@@ -423,7 +423,7 @@ def display_api_operations(operations: OperationsSummary) -> None:
     click.echo()
 
 
-def display_failures_summary(failures: list[FailureGroup]) -> None:
+def display_failures_summary(failures: list[FailureSummary]) -> None:
     click.echo(style("Failures:", bold=True))
     for group in failures:
         click.echo(style(f"  ❌ {group.code} {group.title}: "), nl=False)
@@ -516,7 +516,7 @@ def display_errors(
     click.echo()
 
 
-def display_errors_summary(errors: list[ErrorGroup]) -> None:
+def display_errors_summary(errors: list[ErrorSummary]) -> None:
     click.echo(style("Errors:", bold=True))
     for group in errors:
         click.echo(style(f"  🚫 {group.title}: "), nl=False)

@@ -10,7 +10,7 @@ from schemathesis.engine import StopReason
 from schemathesis.engine.run import PhaseName
 
 if TYPE_CHECKING:
-    from schemathesis.engine.summary import FailureGroup, SummaryData, WarningBlock
+    from schemathesis.engine.summary import FailureSummary, SummaryData, WarningBlock
 
 
 # The phase name for failures from checks that run once after all phases.
@@ -240,7 +240,7 @@ class ReportData:
         return [row.label for row in self.operations if row.status is OperationStatus.FAILED]
 
     @property
-    def top_failures(self) -> list[FailureGroup]:
+    def top_failures(self) -> list[FailureSummary]:
         return sorted(self.summary.failures, key=lambda group: (-group.count, group.title))
 
     @property

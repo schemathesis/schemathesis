@@ -102,8 +102,8 @@ def test_dependency_graph(corpus, filename, snapshot_json):
     graph = dependencies.analyze(schema)
     serialized = graph.serialize()
 
-    graph.assert_fieldless_resources(filename, KNOWN_FIELDLESS_RESOURCES)
-    graph.assert_incorrect_field_mappings(filename, KNOWN_INCORRECT_FIELD_MAPPINGS)
+    graph.assert_no_fieldless_resources(filename, KNOWN_FIELDLESS_RESOURCES)
+    graph.assert_no_incorrect_field_mappings(filename, KNOWN_INCORRECT_FIELD_MAPPINGS)
 
     assert serialized == snapshot_json
 

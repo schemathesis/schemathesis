@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from schemathesis.schemas import APIOperation
 
 
-class _Dispatched(threading.local):
+class _DispatchedOperation(threading.local):
     """Whether the calling worker holds an operation from the current layer."""
 
     active = False
@@ -35,7 +35,7 @@ class LayeredScheduler:
         self.lock = threading.Condition()
         # Operations dispatched from the current layer that are still running
         self.in_flight = 0
-        self._dispatched = _Dispatched()
+        self._dispatched_operation = _DispatchedOperation()
         self.errors = iter(errors or [])
 
     def next_operation(self) -> Result[APIOperation, InvalidSchema] | None:
@@ -53,7 +53,7 @@ class LayeredScheduler:
                     self._advance_layer()
                     continue
                 self.in_flight += 1
-                self._dispatched.active = True
+                self._dispatched_operation.active = True
                 return Ok(operation)
             error = next(self.errors, None)
             return Err(error) if error is not None else None
@@ -77,8 +77,8 @@ class LayeredScheduler:
             self._release()
 
     def _release(self) -> None:
-        if self._dispatched.active:
-            self._dispatched.active = False
+        if self._dispatched_operation.active:
+            self._dispatched_operation.active = False
             self.in_flight -= 1
             if not self.in_flight:
                 self.lock.notify_all()

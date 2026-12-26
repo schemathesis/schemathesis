@@ -8,7 +8,7 @@ from schemathesis.core.warnings import SchemathesisWarning
 from schemathesis.engine import Status, events
 from schemathesis.engine.run import PhaseName
 from schemathesis.engine.supervisor import (
-    METHOD_NOT_ALLOWED_THRESHOLD,
+    SKIP_AFTER_UNSERVED_RESPONSES,
     SchedulingDirective,
     Supervisor,
 )
@@ -25,29 +25,29 @@ from test.utils import EventStream
     [
         ((), SchedulingDirective.RUN, None),
         (
-            tuple((405, False) for _ in range(METHOD_NOT_ALLOWED_THRESHOLD)),
+            tuple((405, False) for _ in range(SKIP_AFTER_UNSERVED_RESPONSES)),
             SchedulingDirective.SKIP,
             SchemathesisWarning.METHOD_NOT_ALLOWED,
         ),
         (
-            tuple((405, False) for _ in range(METHOD_NOT_ALLOWED_THRESHOLD - 1)),
+            tuple((405, False) for _ in range(SKIP_AFTER_UNSERVED_RESPONSES - 1)),
             SchedulingDirective.RUN,
             None,
         ),
         # One non-405 response cancels the streak for good, so operations returning 400 on some inputs stay queued.
         (
-            ((200, False), *((405, False) for _ in range(METHOD_NOT_ALLOWED_THRESHOLD * 5))),
+            ((200, False), *((405, False) for _ in range(SKIP_AFTER_UNSERVED_RESPONSES * 5))),
             SchedulingDirective.RUN,
             None,
         ),
         (
-            ((400, False), *((405, False) for _ in range(METHOD_NOT_ALLOWED_THRESHOLD * 5))),
+            ((400, False), *((405, False) for _ in range(SKIP_AFTER_UNSERVED_RESPONSES * 5))),
             SchedulingDirective.RUN,
             None,
         ),
         (tuple((200, False) for _ in range(10)), SchedulingDirective.RUN, None),
         (
-            tuple((405, True) for _ in range(METHOD_NOT_ALLOWED_THRESHOLD * 5)),
+            tuple((405, True) for _ in range(SKIP_AFTER_UNSERVED_RESPONSES * 5)),
             SchedulingDirective.RUN,
             None,
         ),
@@ -78,10 +78,10 @@ def test_verdict(recorded, expected_directive, expected_warning):
 
 def test_verdict_keeps_the_count_it_was_issued_at():
     supervisor = Supervisor()
-    for _ in range(METHOD_NOT_ALLOWED_THRESHOLD + 2):
+    for _ in range(SKIP_AFTER_UNSERVED_RESPONSES + 2):
         supervisor.record_response(operation_label="POST /missing", status_code=405)
     assert supervisor.verdict("POST /missing").reason == (
-        f"Skipped after {METHOD_NOT_ALLOWED_THRESHOLD} consecutive `405 Method Not Allowed` responses"
+        f"Skipped after {SKIP_AFTER_UNSERVED_RESPONSES} consecutive `405 Method Not Allowed` responses"
     )
 
 
@@ -89,7 +89,7 @@ def test_verdict_keeps_the_count_it_was_issued_at():
     ("recorded", "expected"),
     [
         (1, "+ consecutive `405 Method Not Allowed` responses (restored from cache)"),
-        (METHOD_NOT_ALLOWED_THRESHOLD, " consecutive `405 Method Not Allowed` responses"),
+        (SKIP_AFTER_UNSERVED_RESPONSES, " consecutive `405 Method Not Allowed` responses"),
     ],
     ids=["below-threshold", "already-skipped"],
 )
@@ -97,13 +97,13 @@ def test_cached_skip_applies_unless_the_run_already_decided(recorded, expected):
     supervisor = Supervisor()
     for _ in range(recorded):
         supervisor.record_response(operation_label="POST /missing", status_code=405)
-    supervisor.hydrate_method_not_allowed_skip("POST /missing")
-    assert supervisor.verdict("POST /missing").reason == f"Skipped after {METHOD_NOT_ALLOWED_THRESHOLD}{expected}"
+    supervisor.restore_method_not_allowed_skip("POST /missing")
+    assert supervisor.verdict("POST /missing").reason == f"Skipped after {SKIP_AFTER_UNSERVED_RESPONSES}{expected}"
 
 
 def test_each_operation_tracked_independently():
     supervisor = Supervisor()
-    for _ in range(METHOD_NOT_ALLOWED_THRESHOLD):
+    for _ in range(SKIP_AFTER_UNSERVED_RESPONSES):
         supervisor.record_response(operation_label="POST /missing", status_code=405)
     supervisor.record_response(operation_label="GET /items", status_code=200)
     assert supervisor.verdict("POST /missing").directive is SchedulingDirective.SKIP
@@ -112,7 +112,7 @@ def test_each_operation_tracked_independently():
 
 def _supervisor_with_skipped(label: str) -> Supervisor:
     supervisor = Supervisor()
-    for _ in range(METHOD_NOT_ALLOWED_THRESHOLD):
+    for _ in range(SKIP_AFTER_UNSERVED_RESPONSES):
         supervisor.record_response(operation_label=label, status_code=405)
     assert supervisor.verdict(label).directive is SchedulingDirective.SKIP
     return supervisor
@@ -142,7 +142,7 @@ def test_controller_without_supervisor_allows_everything():
 def test_controller_supervisor_does_not_block_run_verdicts():
     controller = TransitionController(ApiTransitions(), roots=frozenset())
     supervisor = Supervisor()
-    for _ in range(METHOD_NOT_ALLOWED_THRESHOLD - 1):
+    for _ in range(SKIP_AFTER_UNSERVED_RESPONSES - 1):
         supervisor.record_response(operation_label="POST /seen", status_code=405)
     assert supervisor.verdict("POST /seen").directive is SchedulingDirective.RUN
     controller.supervisor = supervisor
@@ -214,7 +214,7 @@ def test_unserved_operation_skipped_in_later_phases(ctx, load_schema, missing, s
     assert fuzzing_missing_skipped >= 1, f"Expected at least one synthetic SKIP event for {missing} in fuzzing"
     assert fuzzing_served_ran > 0, f"Expected {served} fuzzing to run normally, got {fuzzing_served_ran}"
     assert missing_outcomes[-1] == (Status.SKIP, warning)
-    assert skip_reasons == {missing: f"Skipped after {METHOD_NOT_ALLOWED_THRESHOLD} consecutive `{status}` responses"}
+    assert skip_reasons == {missing: f"Skipped after {SKIP_AFTER_UNSERVED_RESPONSES} consecutive `{status}` responses"}
 
 
 def test_baked_cases_short_circuit_after_supervisor_fires(ctx):
@@ -226,11 +226,11 @@ def test_baked_cases_short_circuit_after_supervisor_fires(ctx):
         schema, phases=[PhaseName.COVERAGE, PhaseName.FUZZING], modes=[GenerationMode.POSITIVE], max_examples=50
     ).execute()
 
-    assert store.hits["missing"] >= METHOD_NOT_ALLOWED_THRESHOLD, (
+    assert store.hits["missing"] >= SKIP_AFTER_UNSERVED_RESPONSES, (
         f"streak threshold should have been reached; got {store.hits['missing']} hits"
     )
     # Without the short-circuit: 50 Fuzzing examples + Coverage mutations would all run.
-    assert store.hits["missing"] <= METHOD_NOT_ALLOWED_THRESHOLD + 5, (
+    assert store.hits["missing"] <= SKIP_AFTER_UNSERVED_RESPONSES + 5, (
         f"Expected server calls bounded after supervisor fires; got {store.hits['missing']} hits"
     )
     assert store.hits["items"] > 0, "GET /items should still be exercised"
@@ -257,7 +257,7 @@ def test_stateful_skips_supervisor_blocked_operations(ctx):
             saw_stateful_finish = True
 
     assert saw_stateful_finish, "Stateful phase did not run"
-    assert missing_hits_pre_stateful >= METHOD_NOT_ALLOWED_THRESHOLD, (
+    assert missing_hits_pre_stateful >= SKIP_AFTER_UNSERVED_RESPONSES, (
         f"streak should have triggered before Stateful started; got {missing_hits_pre_stateful} pre-Stateful hits"
     )
     stateful_missing_hits = store.hits["missing"] - missing_hits_pre_stateful
@@ -317,7 +317,7 @@ def test_stateful_only_run_stops_calling_persistently_405_operations(ctx):
     schema = ctx.openapi.load_app_schema(app)
     EventStream(schema, phases=[PhaseName.STATEFUL_TESTING], modes=[GenerationMode.POSITIVE], max_examples=50).execute()
 
-    assert hits["delete"] == METHOD_NOT_ALLOWED_THRESHOLD
+    assert hits["delete"] == SKIP_AFTER_UNSERVED_RESPONSES
 
 
 def test_operation_showing_nothing_new_is_held_back_once_it_was_accepted(ctx):

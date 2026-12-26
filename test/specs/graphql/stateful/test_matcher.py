@@ -59,18 +59,10 @@ def index():
     ],
 )
 def test_candidate_handle(index, scalar, argument, enclosing, expected):
-    assert (
-        candidate_handle(scalar_name=scalar, argument_name=argument, enclosing_field_type=enclosing, index=index)
-        == expected
-    )
+    assert candidate_handle(scalar_name=scalar, argument_name=argument, owner=enclosing, index=index) == expected
 
 
 def test_id_fast_paths_unchanged_without_index():
     # Without an index only the id fast paths run.
-    assert candidate_handle(scalar_name="ID", argument_name="ownerId", enclosing_field_type=None, index=None) == Handle(
-        "Owner", "id"
-    )
-    assert (
-        candidate_handle(scalar_name="String", argument_name="projectPath", enclosing_field_type=None, index=None)
-        is None
-    )
+    assert candidate_handle(scalar_name="ID", argument_name="ownerId", owner=None, index=None) == Handle("Owner", "id")
+    assert candidate_handle(scalar_name="String", argument_name="projectPath", owner=None, index=None) is None

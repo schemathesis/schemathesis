@@ -22,7 +22,7 @@ from schemathesis.engine.run.unit._errors import (
     translate_iteration_exception,
 )
 from schemathesis.engine.run.unit._scenario import finish_scenario, iter_closing_events, start_scenario
-from schemathesis.generation.drivers import Controller
+from schemathesis.generation.drivers import GenerationProblems
 from schemathesis.generation.hypothesis.reporting import ignore_hypothesis_output
 from schemathesis.generation.meta import (
     MEDIA_TYPE_PROBES,
@@ -53,7 +53,7 @@ def _collect_within_budget(generator: CaseGenerator, ctx: EngineContext) -> list
             break
         if ctx.is_operation_slice_expired:
             # Generating used up the share; the cases already paid for still get sent
-            ctx.release_operation_slice()
+            ctx.clear_operation_slice()
             break
     return cases
 
@@ -64,7 +64,7 @@ class HeldBackCases:
 
     operation: APIOperation
     cases: list[Case]
-    controller: Controller = field(default_factory=Controller)
+    problems: GenerationProblems = field(default_factory=GenerationProblems)
 
     def __iter__(self) -> Iterator[Case]:
         return iter(self.cases)
@@ -176,8 +176,8 @@ def run_driver(
     if status == Status.SUCCESS and continue_on_failure and has_new_failures(recorder, ctx.config.load_baseline()):
         status = Status.FAILURE
 
-    # Errors stashed on the controller during pre-iteration setup.
-    for deferred_error in generator.controller.deferred_errors:
+    # Errors recorded during pre-iteration setup.
+    for deferred_error in generator.problems.deferred_errors:
         status = Status.ERROR
         yield non_fatal_error(deferred_error)
 

@@ -79,7 +79,7 @@ def into_event_stream(
     *,
     location: str,
     config: ProjectConfig,
-    filter_set: dict[str, Any],
+    filter_options: dict[str, Any],
     engine_callback: Callable[[BaseSchema], Iterable[events.EngineEvent]],
 ) -> EventGenerator:
     validate_tls_verify(config.tls_verify)
@@ -101,7 +101,9 @@ def into_event_stream(
         _require_extra(grpc.loaders.require_extra)
     if location.endswith(".proto") and file_exists(location):
         raise click.UsageError(PROTO_FILE_MESSAGE)
-    return _event_stream(location=location, config=config, filter_set=filter_set, engine_callback=engine_callback)
+    return _event_stream(
+        location=location, config=config, filter_options=filter_options, engine_callback=engine_callback
+    )
 
 
 def _require_extra(check: Callable[[], None]) -> None:
@@ -123,7 +125,7 @@ def _event_stream(
     *,
     location: str,
     config: ProjectConfig,
-    filter_set: dict[str, Any],
+    filter_options: dict[str, Any],
     engine_callback: Callable[[BaseSchema], Iterable[events.EngineEvent]],
 ) -> EventGenerator:
     # The engine talks to handlers through events, so schema loading emits its own events too.
@@ -137,7 +139,7 @@ def _event_stream(
         if schema.config.origin is not None and schema.config.base_url is None:
             schema.config.base_url = schema.config.origin.rstrip("/") + schema.base_path.rstrip("/")
         # Schemas select operations through a `FilterSet` combining config file filters and CLI options, not the config.
-        schema.filter_set = schema.config.operations.create_filter_set(**filter_set)
+        schema.filter_set = schema.config.operations.create_filter_set(**filter_options)
         if file_exists(location) and schema.config.base_url is None and schema.app is None:
             message = MISSING_BASE_URL_MESSAGE
             declared = schema.declared_base_url

@@ -123,7 +123,7 @@ def record_interaction(source: ResourceRecorder, case: Case, response: Response)
         source.record_request(operation=operation, case=case, status_code=response.status_code)
 
 
-def record_delete_attempt(source: ResourceRecorder, case: Case, status_code: int) -> None:
+def record_delete_if_successful(source: ResourceRecorder, case: Case, status_code: int) -> None:
     """Record a DELETE that succeeded, so later draws stop reusing the deleted resource."""
     if is_success_status(status_code):
         source.record_successful_delete(operation=case.operation, case=case)

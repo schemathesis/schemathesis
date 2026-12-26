@@ -21,8 +21,8 @@ from schemathesis.core.jsonschema import bundle, is_valid
 from schemathesis.core.jsonschema.resolver import Resolver, make_root_resolver
 from schemathesis.core.jsonschema.types import JsonSchema
 from schemathesis.core.result import Ok
-from schemathesis.core.transforms import deepclone, encode_pointer
-from schemathesis.core.transport import HTTP_METHODS_SCHEMA
+from schemathesis.core.transforms import deepclone, encode_pointer_segment
+from schemathesis.core.transport import LOWERCASE_HTTP_METHODS
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.case import Case
 from schemathesis.generation.drivers import ExamplesGenerator, without_unserializable_payload
@@ -187,7 +187,7 @@ def _strip_known_unsupported_media_types(raw_schema: dict[str, Any]) -> tuple[di
             if not isinstance(path_item, dict):
                 continue
             for method, operation in list(path_item.items()):
-                if method not in HTTP_METHODS_SCHEMA or not isinstance(operation, dict):
+                if method not in LOWERCASE_HTTP_METHODS or not isinstance(operation, dict):
                     continue
                 body = operation.get("requestBody")
                 reference = body.get("$ref") if isinstance(body, dict) else None
@@ -261,7 +261,7 @@ def _is_response_keyword(entry: dict[str, Any]) -> bool:
 
 def _operation_pointer_prefix(method: str, path: str) -> str:
     """JSON-pointer prefix that all schema paths under (METHOD, path) start with."""
-    return f"/paths/{encode_pointer(path)}/{method.lower()}/"
+    return f"/paths/{encode_pointer_segment(path)}/{method.lower()}/"
 
 
 def _errored_operation_keys(errors: list[AuditError]) -> set[tuple[str, str]]:

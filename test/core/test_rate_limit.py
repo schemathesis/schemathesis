@@ -6,7 +6,7 @@ import pytest
 from pyrate_limiter import Duration
 
 import schemathesis.graphql
-from schemathesis.core.rate_limit import RATE_LIMIT_AUTO_MAX_WAIT, parse_retry_after, parse_units
+from schemathesis.core.rate_limit import RATE_LIMIT_AUTO_MAX_WAIT, parse_rate, parse_retry_after
 from test.utils import graphql_url, openapi_url
 
 
@@ -52,8 +52,8 @@ def test_maximum_requests(ctx, loader, make_url, kind):
         ("1000/h", 1000, Duration.HOUR),
     ],
 )
-def test_parse_units(rate_str, expected_limit, expected_interval):
-    limit, interval = parse_units(rate_str)
+def test_parse_rate(rate_str, expected_limit, expected_interval):
+    limit, interval = parse_rate(rate_str)
     assert limit == expected_limit
     assert interval == expected_interval
 

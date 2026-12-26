@@ -49,7 +49,7 @@ class BodyLink:
 
 
 @dataclass(frozen=True, slots=True)
-class Produced:
+class ProducedValues:
     """Values a call returned for later steps, with the request that got them."""
 
     case_id: str
@@ -61,7 +61,7 @@ class Produced:
 class LinkedBodyStateMachine(BundleStateMachine):
     """State machine whose steps follow `BodyLink`s."""
 
-    def _produce(self, output: StepOutput | None, fields: tuple[str, ...]) -> MultipleResults[Produced]:
+    def _produce(self, output: StepOutput | None, fields: tuple[str, ...]) -> MultipleResults[ProducedValues]:
         if output is None:
             return multiple()
         values = {
@@ -71,7 +71,7 @@ class LinkedBodyStateMachine(BundleStateMachine):
         }
         if not values:
             return multiple()
-        return multiple(Produced(case_id=output.case.id, body=output.case.body, values=values))
+        return multiple(ProducedValues(case_id=output.case.id, body=output.case.body, values=values))
 
 
 def create_linked_body_state_machine(
@@ -85,8 +85,8 @@ def create_linked_body_state_machine(
     fields_by_source: dict[str, dict[str, None]] = {}
     for link in links:
         fields_by_source.setdefault(link.source, {}).update(dict.fromkeys(link.fields.values()))
-    produced = {label: tuple(fields) for label, fields in fields_by_source.items()}
-    bundles = {label: Bundle(f"{label}.produced") for label in produced}
+    source_fields = {label: tuple(fields) for label, fields in fields_by_source.items()}
+    bundles = {label: Bundle(f"{label}.produced") for label in source_fields}
     transitions = BundleTransitions(
         operations={label: OperationTransitions() for label in operations},
         bundle_sources={bundle.name: [label] for label, bundle in bundles.items()},
@@ -94,10 +94,10 @@ def create_linked_body_state_machine(
     attrs: dict[str, object] = {
         "schema": schema,
         "_transitions": transitions,
-        "_root_labels": frozenset(produced),
+        "_root_labels": frozenset(source_fields),
     }
     root_rules = []
-    for label, fields in produced.items():
+    for label, fields in source_fields.items():
         attrs[bundles[label].name] = bundles[label]
         name = unique_rule_name(normalize_name(label), attrs)
         attrs[name] = _root_rule(name, operations[label], fields, bundles[label], feedback)
@@ -109,7 +109,7 @@ def create_linked_body_state_machine(
         transitions.operations[link.target].incoming.append(edge)
         name = unique_rule_name(normalize_name(f"{link.source}_to_{link.target}"), attrs)
         attrs[name] = _link_rule(
-            name, link, operations[link.target], bundles[link.source], bundles.get(link.target), produced, feedback
+            name, link, operations[link.target], bundles[link.source], bundles.get(link.target), source_fields, feedback
         )
     machine = type(LinkedBodyStateMachine.__name__, (LinkedBodyStateMachine,), attrs)
     add_database_key(machine, "\n".join(attrs))
@@ -123,11 +123,11 @@ def _case_strategy(operation: APIOperation, feedback: FeedbackSources | None) ->
 
 def _root_rule(
     rule_name: str, operation: APIOperation, fields: tuple[str, ...], target: Bundle, feedback: FeedbackSources | None
-) -> Callable[..., MultipleResults[Produced]]:
+) -> Callable[..., MultipleResults[ProducedValues]]:
     label = operation.label
     strategy = _case_strategy(operation, feedback)
 
-    def body(self: LinkedBodyStateMachine, data: st.DataObject) -> MultipleResults[Produced]:
+    def body(self: LinkedBodyStateMachine, data: st.DataObject) -> MultipleResults[ProducedValues]:
         case = draw_step_case(data.draw, strategy, operation, self)
         output = self._run_case(case, rule_name=rule_name, parent_id=None)
         result = self._produce(output, fields)
@@ -148,14 +148,14 @@ def _link_rule(
     operation: APIOperation,
     source: Bundle,
     target: Bundle | None,
-    produced: dict[str, tuple[str, ...]],
+    source_fields: dict[str, tuple[str, ...]],
     feedback: FeedbackSources | None,
-) -> Callable[..., MultipleResults[Produced] | None]:
+) -> Callable[..., MultipleResults[ProducedValues] | None]:
     strategy = _case_strategy(operation, feedback)
     # E.g. a page token is only valid with the arguments of the request that got it.
     repeats_request = link.source == link.target
 
-    def call(self: LinkedBodyStateMachine, data: st.DataObject, parent: Produced) -> StepOutput | None:
+    def call(self: LinkedBodyStateMachine, data: st.DataObject, parent: ProducedValues) -> StepOutput | None:
         values = {name: parent.values[field] for name, field in link.fields.items() if field in parent.values}
         if not values:
             return None
@@ -176,14 +176,16 @@ def _link_rule(
 
     if target is None:
 
-        def consume(self: LinkedBodyStateMachine, data: st.DataObject, parent: Produced) -> None:
+        def consume(self: LinkedBodyStateMachine, data: st.DataObject, parent: ProducedValues) -> None:
             call(self, data, parent)
 
         consume.__name__ = rule_name
         return precondition(allowed)(rule(data=st.data(), parent=source)(consume))
 
-    def forward(self: LinkedBodyStateMachine, data: st.DataObject, parent: Produced) -> MultipleResults[Produced]:
-        return self._produce(call(self, data, parent), produced[link.target])
+    def forward(
+        self: LinkedBodyStateMachine, data: st.DataObject, parent: ProducedValues
+    ) -> MultipleResults[ProducedValues]:
+        return self._produce(call(self, data, parent), source_fields[link.target])
 
     forward.__name__ = rule_name
     return precondition(allowed)(rule(target=target, data=st.data(), parent=source)(forward))

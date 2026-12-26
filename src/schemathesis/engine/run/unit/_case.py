@@ -25,7 +25,7 @@ from schemathesis.engine.supervisor import SchedulingDirective
 from schemathesis.generation import metrics
 from schemathesis.generation.case import Case
 from schemathesis.generation.meta import MEDIA_TYPE_PROBES, TestPhase, coverage_scenario
-from schemathesis.resources import record_delete_attempt, record_interaction
+from schemathesis.resources import record_delete_if_successful, record_interaction
 from schemathesis.wfc.escalation import record_auth_outcome
 
 if TYPE_CHECKING:
@@ -234,9 +234,9 @@ def _record_response_signals(*, case: Case, ctx: EngineContext, scenario: Scenar
         record_auth_outcome(case, response.status_code)
         ctx.record_behavior(case, response)
         ctx.supervisor.observe(case, response, cache_writer=ctx.cache.writer)
-    # Record DELETE attempts now so later strategy draws see them.
+    # Record successful DELETEs now so later strategy draws see them.
     if ctx.extra_data_source is not None:
-        record_delete_attempt(ctx.extra_data_source, case, response.status_code)
+        record_delete_if_successful(ctx.extra_data_source, case, response.status_code)
 
 
 def record_extra_data_from_recorder(ctx: EngineContext, operation: APIOperation, recorder: ScenarioRecorder) -> None:

@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from schemathesis.config import ProjectConfig
 
 
-def open_file(file: Path, option: str | None) -> None:
+def check_writable(file: Path, option: str | None) -> None:
     """Check that the report file can be written, leaving its contents and existence as they were."""
     try:
         file.parent.mkdir(mode=0o755, parents=True, exist_ok=True)

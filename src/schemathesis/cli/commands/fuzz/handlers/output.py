@@ -121,8 +121,8 @@ class FuzzProgressManager:
 
     def _throughput_line(self) -> str:
         elapsed = self.started_at.elapsed
-        hours, rem = divmod(int(elapsed), 3600)
-        minutes, seconds = divmod(rem, 60)
+        hours, remainder = divmod(int(elapsed), 3600)
+        minutes, seconds = divmod(remainder, 60)
         rate = self.total_scenarios / elapsed if elapsed > 0 else 0.0
         return (
             f"{_INDENT}{hours}:{minutes:02d}:{seconds:02d}"

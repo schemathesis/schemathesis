@@ -2,7 +2,11 @@ from collections.abc import Collection, Mapping
 from urllib.parse import unquote
 
 from schemathesis.core import NOT_SET
-from schemathesis.core.validation import contains_unicode_surrogate_pair, has_invalid_characters, is_latin_1_encodable
+from schemathesis.core.validation import (
+    has_invalid_characters,
+    is_latin_1_encodable,
+    string_or_list_contains_lone_surrogate,
+)
 
 __all__ = [
     "is_valid_path",
@@ -30,7 +34,7 @@ def is_invalid_path_parameter(value: object, *, allow_encoded_slash: bool = Fals
     # An empty comma-joined array drops its path segment, so the request lands on a different operation.
     if isinstance(value, list) and (not value or value == [""]):
         return True
-    if contains_unicode_surrogate_pair(value):
+    if string_or_list_contains_lone_surrogate(value):
         return True
 
     # Non-strings such as dicts and lists appear in the URL as their `str()`
@@ -69,7 +73,7 @@ def is_valid_header(headers: dict[str, object]) -> bool:
 
 def is_valid_query(query: dict[str, object]) -> bool:
     for name, value in query.items():
-        if contains_unicode_surrogate_pair(name) or contains_unicode_surrogate_pair(value):
+        if string_or_list_contains_lone_surrogate(name) or string_or_list_contains_lone_surrogate(value):
             return False
     return True
 

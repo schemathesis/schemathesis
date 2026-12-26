@@ -3,7 +3,7 @@ from __future__ import annotations
 import graphql
 import pytest
 
-from schemathesis.specs.graphql.bundles import collect_id_typed_object_types
+from schemathesis.specs.graphql.bundles import object_types_with_id_field
 
 
 @pytest.mark.parametrize(
@@ -70,8 +70,8 @@ from schemathesis.specs.graphql.bundles import collect_id_typed_object_types
         "interface-not-collected-only-implementer",
     ],
 )
-def test_collect_id_typed_object_types(sdl, expected):
-    assert collect_id_typed_object_types(graphql.build_schema(sdl)) == expected
+def test_object_types_with_id_field(sdl, expected):
+    assert object_types_with_id_field(graphql.build_schema(sdl)) == expected
 
 
 def _introspection_types_first(schema):
@@ -88,4 +88,4 @@ def test_introspection_types_excluded(load):
         type Query { book(id: ID!): Book }
         type Mutation { _: Boolean }
     """)
-    assert collect_id_typed_object_types(load(schema)) == {"Book"}
+    assert object_types_with_id_field(load(schema)) == {"Book"}

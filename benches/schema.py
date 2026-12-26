@@ -6,7 +6,7 @@ import pytest
 import schemathesis
 from schemathesis.config import SchemathesisConfig
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.core.transforms import deepclone, encode_pointer
+from schemathesis.core.transforms import deepclone, encode_pointer_segment
 from schemathesis.engine import events, from_schema
 from schemathesis.generation.hypothesis import setup
 from schemathesis.generation.hypothesis.examples import generate_many
@@ -94,7 +94,7 @@ def _look_up_operations(schema, operations):
     for operation in operations:
         _ = schema[operation.path][operation.method]
         schema.find_operation_by_id(operation.definition.raw["operationId"])
-        schema.find_operation_by_reference(f"#/paths/{encode_pointer(operation.path)}/{operation.method}")
+        schema.find_operation_by_reference(f"#/paths/{encode_pointer_segment(operation.path)}/{operation.method}")
 
 
 @pytest.mark.benchmark(group="operation-lookup")

@@ -14,14 +14,14 @@ if TYPE_CHECKING:
 
 MANIFEST_FILENAME = "manifest.json"
 ENTRIES_FILENAME = "entries.jsonl"
-FEATURE_NAME = "cache"
+CACHE_DIRECTORY_NAME = "cache"
 
 
 def effective_directory(cache_directory: Path | None, project_title: str | None) -> Path:
     """Honor user override; otherwise `<root>/<project-slug>/cache/`."""
     if cache_directory is not None:
         return cache_directory
-    return storage.project_directory(storage.DEFAULT_ROOT, project_title) / FEATURE_NAME
+    return storage.project_directory(storage.DEFAULT_ROOT, project_title) / CACHE_DIRECTORY_NAME
 
 
 def load(directory: Path) -> tuple[Manifest, list[Entry]] | None:

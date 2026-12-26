@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from schemathesis.generation.overrides import Override
     from schemathesis.schemas import APIOperation
 
-WORKER_TIMEOUT = 0.1
+EVENT_QUEUE_TIMEOUT = 0.1
 
 
 def _create_scheduler(
@@ -65,7 +65,7 @@ def _create_scheduler(
     if only is not None:
         operations = [item for item in operations if isinstance(item, Ok) and item.ok().label in only]
     # Entries the schema could not produce never take a share, so counting them shrinks every other one.
-    engine.start_unit_phase(total_operations=sum(1 for item in operations if isinstance(item, Ok)))
+    engine.reset_operation_slices(total_operations=sum(1 for item in operations if isinstance(item, Ok)))
     return _order_operations(engine, phase, operations), len(operations)
 
 
@@ -130,12 +130,12 @@ def execute(
                 # A worker beyond the entry count would find nothing to run, yet its thread still costs memory.
                 worker_count=min(engine.config.workers, total_entries),
                 scheduler=scheduler,
-                worker_factory=partial(worker_task, held_back=held_back),
+                worker_task=partial(worker_task, held_back=held_back),
                 ctx=engine,
                 phase=phase.name,
                 suite_id=suite_started.id,
             ) as pool,
-            closing(relay_events(pool.events_queue, pool.workers, timeout=WORKER_TIMEOUT)) as worker_events,
+            closing(relay_events(pool.event_queue, pool.workers, timeout=EVENT_QUEUE_TIMEOUT)) as worker_events,
         ):
             try:
                 yield from _consume_worker_events(worker_events, pool, engine, phase.name, progress)
@@ -146,7 +146,7 @@ def execute(
         if interrupted.is_set():
             engine.stop()
         if engine.is_interrupted and not engine.has_reached_the_failure_limit:
-            yield from _consume_worker_events(drain_events(pool.events_queue), pool, engine, phase.name, progress)
+            yield from _consume_worker_events(drain_events(pool.event_queue), pool, engine, phase.name, progress)
     except KeyboardInterrupt as exc:
         # Hard stop, don't wait for worker threads
         if isinstance(exc.__context__, GeneratorExit):
@@ -213,8 +213,8 @@ def _record_scenario_outcome(
         engine.failed_operations.add(event.label)
     if phase == PhaseName.FUZZING and event.label is not None and event.recorder.interactions:
         known = engine.behaviors.distinct(event.label)
-        grew = known > engine.known_behaviors.get(event.label, 0)
-        engine.known_behaviors[event.label] = known
+        grew = known > engine.known_behavior_counts.get(event.label, 0)
+        engine.known_behavior_counts[event.label] = known
         engine.stale_passes[event.label] = 0 if grew else engine.stale_passes.get(event.label, 0) + 1
     engine.record_observations(event.recorder)
     return status
@@ -235,7 +235,7 @@ def _report_unreached(
 
 def worker_task(
     *,
-    events_queue: Queue,
+    event_queue: Queue,
     scheduler: Scheduler,
     ctx: EngineContext,
     phase: PhaseName,
@@ -255,25 +255,25 @@ def worker_task(
                 if isinstance(result, Ok):
                     _run_operation(
                         result.ok(),
-                        events_queue=events_queue,
+                        event_queue=event_queue,
                         ctx=ctx,
                         phase=phase,
                         suite_id=suite_id,
                         held_back=held_back,
                     )
                 else:
-                    _put_error(events_queue, result.err(), phase=phase, suite_id=suite_id)
+                    _put_error(event_queue, result.err(), phase=phase, suite_id=suite_id)
         except KeyboardInterrupt:
             # A reached failure limit also ends workers this way, but it is not an interrupt.
             if not ctx.has_to_stop:
                 ctx.stop()
-            events_queue.put(events.Interrupted(phase=phase))
+            event_queue.put(events.Interrupted(phase=phase))
 
 
 def _run_operation(
     operation: APIOperation,
     *,
-    events_queue: Queue,
+    event_queue: Queue,
     ctx: EngineContext,
     phase: PhaseName,
     suite_id: uuid.UUID,
@@ -282,16 +282,16 @@ def _run_operation(
     """Test one operation in this phase, or report why it is skipped."""
     ctx.take_operation_slice()
     for error in operation.schema_errors:
-        events_queue.put(
+        event_queue.put(
             events.NonFatalError(error=error, phase=phase, label=operation.label, related_to_operation=True)
         )
     verdict = _scheduling_verdict(ctx, operation, phase)
     if verdict.directive is SchedulingDirective.SKIP:
         events.put_skipped_scenario(
-            events_queue, operation.label, phase, suite_id, skip_reason=verdict.reason, skip_warning=verdict.warning
+            event_queue, operation.label, phase, suite_id, skip_reason=verdict.reason, skip_warning=verdict.warning
         )
         return
-    _run_scenario(operation, events_queue=events_queue, ctx=ctx, phase=phase, suite_id=suite_id, held_back=held_back)
+    _run_scenario(operation, event_queue=event_queue, ctx=ctx, phase=phase, suite_id=suite_id, held_back=held_back)
 
 
 _DISABLED_VERDICT = Verdict(directive=SchedulingDirective.SKIP, reason="Disabled for this operation")
@@ -304,13 +304,13 @@ def _scheduling_verdict(ctx: EngineContext, operation: APIOperation, phase: Phas
     phases = ctx.config.phases_for(operation=operation)
     if _is_phase_disabled(phases, phase):
         return _DISABLED_VERDICT
-    if phase == PhaseName.FUZZING and _is_held_back(ctx, operation.label):
-        ctx.held_back_stale = True
+    if phase == PhaseName.FUZZING and _should_skip_stale(ctx, operation.label):
+        ctx.has_skipped_stale_operation = True
         return _STALE_VERDICT
     return ctx.supervisor.verdict(operation.label)
 
 
-def _is_held_back(ctx: EngineContext, label: str) -> bool:
+def _should_skip_stale(ctx: EngineContext, label: str) -> bool:
     stale = ctx.stale_passes.get(label, 0)
     if stale < _STALE_AFTER:
         return False
@@ -324,21 +324,21 @@ def _is_held_back(ctx: EngineContext, label: str) -> bool:
 def _run_scenario(
     operation: APIOperation,
     *,
-    events_queue: Queue,
+    event_queue: Queue,
     ctx: EngineContext,
     phase: PhaseName,
     suite_id: uuid.UUID,
     held_back: Mapping[str, list[Case]] | None,
 ) -> None:
     scenario_started = events.ScenarioStarted(label=operation.label, phase=phase, suite_id=suite_id)
-    events_queue.put(scenario_started)
+    event_queue.put(scenario_started)
     try:
         override = overrides.with_config_headers(ctx.config, operation=operation)
         feedback = ctx.feedback_for(operation=operation, phase=phase)
         if phase in (PhaseName.COVERAGE, PhaseName.EXAMPLES):
             generator = _build_driver_generator(operation, ctx, phase, override, feedback, held_back)
             _put_all(
-                events_queue,
+                event_queue,
                 run_driver(
                     generator=generator, ctx=ctx, phase=phase, suite_id=suite_id, scenario_id=scenario_started.id
                 ),
@@ -346,7 +346,7 @@ def _run_scenario(
         else:
             _run_hypothesis_test(
                 operation,
-                events_queue=events_queue,
+                event_queue=event_queue,
                 ctx=ctx,
                 phase=phase,
                 scenario_started=scenario_started,
@@ -355,10 +355,10 @@ def _run_scenario(
             )
     except Exception as exc:
         # An unexpected crash still closes the scenario as an error, otherwise the operation reads as skipped.
-        _finish_with_error(events_queue, exc, scenario_started)
+        _finish_with_error(event_queue, exc, scenario_started)
     except SystemExit as exc:
         # Left alone, it silently ends the worker, and its remaining operations go untested.
-        _finish_with_error(events_queue, UnexpectedExit(exc), scenario_started)
+        _finish_with_error(event_queue, UnexpectedExit(exc), scenario_started)
 
 
 def _build_driver_generator(
@@ -381,7 +381,7 @@ def _build_driver_generator(
 def _run_hypothesis_test(
     operation: APIOperation,
     *,
-    events_queue: Queue,
+    event_queue: Queue,
     ctx: EngineContext,
     phase: PhaseName,
     scenario_started: events.ScenarioStarted,
@@ -414,12 +414,12 @@ def _run_hypothesis_test(
     except (InvalidSchema, InvalidArgument, AuthenticationError, ValidationError) as exc:
         if is_regex_validation_error(exc):
             exc = InvalidRegexPattern.from_jsonschema_rs_error(exc)
-        _finish_with_error(events_queue, exc, scenario_started)
+        _finish_with_error(event_queue, exc, scenario_started)
         return
     # The test blocks: after CTRL-C it runs until the next network request checks the stop event,
     # so slow requests delay the stop.
     _put_all(
-        events_queue,
+        event_queue,
         run_test(
             operation=operation,
             test_function=test_function,
@@ -431,18 +431,18 @@ def _run_hypothesis_test(
     )
 
 
-def _put_all(events_queue: Queue, stream: events.EventGenerator) -> None:
+def _put_all(event_queue: Queue, stream: events.EventGenerator) -> None:
     for event in stream:
-        events_queue.put(event)
+        event_queue.put(event)
 
 
-def _put_error(events_queue: Queue, error: InvalidSchema, *, phase: PhaseName, suite_id: uuid.UUID) -> None:
+def _put_error(event_queue: Queue, error: InvalidSchema, *, phase: PhaseName, suite_id: uuid.UUID) -> None:
     if error.method and error.path:
         scenario_started = events.ScenarioStarted(label=error.label, phase=phase, suite_id=suite_id)
-        events_queue.put(scenario_started)
-        _finish_with_error(events_queue, error, scenario_started)
+        event_queue.put(scenario_started)
+        _finish_with_error(event_queue, error, scenario_started)
     else:
-        events_queue.put(
+        event_queue.put(
             events.NonFatalError(
                 error=error,
                 phase=phase,
@@ -452,12 +452,12 @@ def _put_error(events_queue: Queue, error: InvalidSchema, *, phase: PhaseName, s
         )
 
 
-def _finish_with_error(events_queue: Queue, error: Exception, scenario_started: events.ScenarioStarted) -> None:
+def _finish_with_error(event_queue: Queue, error: Exception, scenario_started: events.ScenarioStarted) -> None:
     label = scenario_started.label
     assert label is not None
     phase = scenario_started.phase
-    events_queue.put(events.NonFatalError(error=error, phase=phase, label=label, related_to_operation=True))
-    events_queue.put(
+    event_queue.put(events.NonFatalError(error=error, phase=phase, label=label, related_to_operation=True))
+    event_queue.put(
         events.ScenarioFinished(
             id=scenario_started.id,
             suite_id=scenario_started.suite_id,

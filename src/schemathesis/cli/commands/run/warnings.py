@@ -65,7 +65,7 @@ class StatusCodeStatistic:
     def _count(self, *status_classes: StatusClass) -> int:
         return sum(count for code, count in self.counts.items() if self.classify_status(code) in status_classes)
 
-    def _is_only_4xx_responses(self) -> bool:
+    def _is_only_4xx_or_internal_error(self) -> bool:
         """Whether all responses are client errors, internal server errors aside."""
         classes = {self.classify_status(code) for code in self.counts}
         return all(status_class.is_client_error for status_class in classes - {StatusClass.INTERNAL_ERROR})
@@ -76,7 +76,7 @@ class StatusCodeStatistic:
         classes = {self.classify_status(code) for code in self.counts}
         if classes <= {StatusClass.UNAUTHENTICATED, StatusClass.FORBIDDEN, StatusClass.INTERNAL_ERROR}:
             return False
-        return self._is_only_4xx_responses()
+        return self._is_only_4xx_or_internal_error()
 
     def _is_significant(self, *classes: StatusClass) -> bool:
         """Whether `classes` make up enough client errors, leaving out auth, conflict and rate-limit responses."""
@@ -166,7 +166,7 @@ def takes_input(operation: APIOperation) -> bool:
 def auth_flow_suggestion(schema: BaseSchema) -> str | None:
     """Config that logs in through the sign-up and login operations the schema declares, if any."""
     flow = schema.auth_flow()
-    if flow is None or flow.is_provided():
+    if flow is None or flow.is_auth_provided():
         return None
     snippet = "\n".join(f"    {line}" for line in flow.config_lines())
     return (
@@ -252,7 +252,7 @@ class WarningCollector:
     # Operations whose missing-test-data warning is configured with `fail-on`; a later success withdraws them.
     fails_on_missing_test_data: set[str]
     # Warnings config of each operation with a valid-input rate, to check the rate once the run is over.
-    valid_rate_warnings: dict[str, WarningsConfig]
+    valid_rate_warning_configs: dict[str, WarningsConfig]
     # Positive responses per operation and phase, to check rejections once the run is over.
     phase_responses: dict[tuple[str, PhaseName], PhaseResponses]
     # Schema of an operation that lacked test data, to read its links once the run is over.
@@ -266,7 +266,7 @@ class WarningCollector:
         self.fails = False
         self.fails_on_auth = set()
         self.fails_on_missing_test_data = set()
-        self.valid_rate_warnings = {}
+        self.valid_rate_warning_configs = {}
         self.phase_responses = {}
         self.schema = None
 
@@ -285,7 +285,7 @@ class WarningCollector:
         self._check_never_accepted()
         # A phase can test an operation in several scenarios, so its rate is known only once the run is over.
         for label, phases in self.data.valid_rates.items():
-            warnings = self.valid_rate_warnings[label]
+            warnings = self.valid_rate_warning_configs[label]
             if any(
                 rate.accepted
                 and rate.total >= MIN_CALLS_FOR_VALID_RATE
@@ -308,7 +308,7 @@ class WarningCollector:
             and not event.is_final
             and event.status not in (Status.INTERRUPTED, Status.SKIP, None)
         ):
-            self._check_stateful_warnings(ctx, event)
+            self._record_stateful_responses(ctx, event)
 
     def on_setup_warnings(self, event: events.SetupWarnings) -> None:
         """Process schema-level warnings emitted outside of scenarios."""
@@ -416,7 +416,7 @@ class WarningCollector:
         if outcomes.total:
             phases = self.data.valid_rates.setdefault(event.recorder.label, {})
             phases.setdefault(event.phase.value, ValidRate()).add(outcomes)
-            self.valid_rate_warnings[event.recorder.label] = warnings
+            self.valid_rate_warning_configs[event.recorder.label] = warnings
 
     def _check_rejections(self, label: str, responses: PhaseResponses) -> None:
         operation = responses.operation
@@ -572,7 +572,7 @@ class WarningCollector:
                 message += f" (did you mean {entry.suggestion!r}?)"
             self._handle_warning(SchemathesisWarning.UNMATCHED_FILTER, partial(self.data.unmatched_filter.add, message))
 
-    def _check_stateful_warnings(self, ctx: BaseExecutionContext, event: events.ScenarioFinished) -> None:
+    def _record_stateful_responses(self, ctx: BaseExecutionContext, event: events.ScenarioFinished) -> None:
         # Stateful responses that served an operation withdraw its missing-test-data warning
         for key, node in event.recorder.cases.items():
             label = node.value.operation.label

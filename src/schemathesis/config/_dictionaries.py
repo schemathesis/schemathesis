@@ -335,11 +335,11 @@ def _decode_escapes(body: str, *, name: str, line_no: int, path: str) -> str:
             continue
         if i + 1 >= len(body):
             raise fail("trailing backslash")
-        nxt = body[i + 1]
-        if nxt in _SIMPLE_ESCAPES:
-            out.append(_SIMPLE_ESCAPES[nxt])
+        escaped = body[i + 1]
+        if escaped in _SIMPLE_ESCAPES:
+            out.append(_SIMPLE_ESCAPES[escaped])
             i += 2
-        elif nxt == "x":
+        elif escaped == "x":
             if i + 3 >= len(body):
                 raise fail("truncated \\x escape")
             hex_pair = body[i + 2 : i + 4]
@@ -349,7 +349,7 @@ def _decode_escapes(body: str, *, name: str, line_no: int, path: str) -> str:
                 raise fail(f"invalid hex escape `\\x{hex_pair}`") from None
             i += 4
         else:
-            raise fail(f"unknown escape `\\{nxt}`")
+            raise fail(f"unknown escape `\\{escaped}`")
     return "".join(out)
 
 

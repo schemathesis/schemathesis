@@ -250,7 +250,7 @@ def _draw_negative_body(data, schema, *, media_type="application/json"):
     return data.draw(
         negative_strategy(
             schema,
-            operation_name="POST /widgets/",
+            operation_label="POST /widgets/",
             location=ParameterLocation.BODY,
             media_type=media_type,
             custom_formats=get_default_format_strategies(),
@@ -382,7 +382,7 @@ def test_value_channel_base_body_is_valid():
         find_first(
             negative_strategy(
                 schema,
-                operation_name="POST /widgets/",
+                operation_label="POST /widgets/",
                 location=ParameterLocation.BODY,
                 media_type="application/json",
                 custom_formats=get_default_format_strategies(),
@@ -486,7 +486,7 @@ def test_value_channel_skips_breaks_the_server_cannot_see(location, parameter_sc
         find_first(
             negative_strategy(
                 schema,
-                operation_name="GET /items/{id}",
+                operation_label="GET /items/{id}",
                 location=location,
                 media_type=None,
                 custom_formats=get_default_format_strategies(),

@@ -12,7 +12,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis.errors import Unsatisfiable
 
-from schemathesis.core import MAX_GENERATED_PATTERN_LENGTH
+from schemathesis.core import MAX_GENERATED_PATTERN_MATCH_LENGTH
 from schemathesis.core.cache import MISSING
 from schemathesis.core.jsonschema import BUNDLE_STORAGE_KEY, make_validator_for
 from schemathesis.core.jsonschema.patterns import update_quantifier
@@ -5120,9 +5120,9 @@ def test_suspended_walk_leaves_other_walks_unchanged(ctx_factory, schema):
 
 def test_boundary_length_string_at_the_drawable_limit(positive_ctx):
     # An off-by-one in the guard drops the maximum-length case for the whole band.
-    schema = {"type": "string", "pattern": "^[a-z]+$", "maxLength": MAX_GENERATED_PATTERN_LENGTH}
+    schema = {"type": "string", "pattern": "^[a-z]+$", "maxLength": MAX_GENERATED_PATTERN_MATCH_LENGTH}
 
-    assert MAX_GENERATED_PATTERN_LENGTH in {len(value.value) for value in cover_schema_iter(positive_ctx, schema)}
+    assert MAX_GENERATED_PATTERN_MATCH_LENGTH in {len(value.value) for value in cover_schema_iter(positive_ctx, schema)}
 
 
 def test_maximum_items_array_of_costly_elements(positive_ctx):

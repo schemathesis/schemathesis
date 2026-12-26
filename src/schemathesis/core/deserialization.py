@@ -247,7 +247,7 @@ SSE_RETRY_RE = re.compile(r"^[0-9]+$")
 SSE_LINE_RE = re.compile(r"\r\n|\r|\n")
 
 
-def _flush_sse_event(
+def _build_sse_event(
     current_event: dict[str, Any],
     current_data_lines: list[str],
     *,
@@ -280,9 +280,9 @@ def _parse_sse_events(content: bytes, encoding: str = "utf-8") -> list[ServerSen
 
     for line in SSE_LINE_RE.split(text):
         if line == "":
-            flushed = _flush_sse_event(current_event, current_data_lines, last_event_id=last_event_id)
-            if flushed is not None:
-                events.append(flushed)
+            event = _build_sse_event(current_event, current_data_lines, last_event_id=last_event_id)
+            if event is not None:
+                events.append(event)
             current_event.clear()
             current_data_lines.clear()
         elif line.startswith(":"):
@@ -307,9 +307,9 @@ def _parse_sse_events(content: bytes, encoding: str = "utf-8") -> list[ServerSen
                 current_event[field] = value
                 last_event_id = value
 
-    flushed = _flush_sse_event(current_event, current_data_lines, last_event_id=last_event_id)
-    if flushed is not None:
-        events.append(flushed)
+    event = _build_sse_event(current_event, current_data_lines, last_event_id=last_event_id)
+    if event is not None:
+        events.append(event)
 
     return events
 

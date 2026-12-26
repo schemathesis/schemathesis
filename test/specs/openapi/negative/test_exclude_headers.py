@@ -18,7 +18,7 @@ from schemathesis.generation.meta import (
 )
 from schemathesis.specs.openapi.checks import negative_data_rejection
 from schemathesis.specs.openapi.negative.mutations import Mutation, MutationChannel
-from schemathesis.transport.prepare import get_exclude_headers, get_removed_cookies
+from schemathesis.transport.prepare import get_removed_cookies, get_removed_headers
 from test.utils import run_given
 
 
@@ -66,7 +66,7 @@ def test_negate_required_with_multiple_headers_excludes_omitted(case_factory):
     )
     meta = _build_meta(_fuzzing_data(mutations=(mutation,)))
     case = case_factory(headers={"X-Custom": "x"}, _meta=meta)
-    assert get_exclude_headers(case) == ["Authorization"]
+    assert get_removed_headers(case) == ["Authorization"]
 
 
 def test_nested_header_mutation_does_not_drop_unrelated_headers(case_factory):
@@ -83,17 +83,17 @@ def test_nested_header_mutation_does_not_drop_unrelated_headers(case_factory):
         )
     )
     case = case_factory(headers={"X-Token": '{"value": "x"}', "Authorization": "Bearer real"}, _meta=meta)
-    assert get_exclude_headers(case) == []
+    assert get_removed_headers(case) == []
 
 
 def test_no_meta_returns_empty(case_factory):
-    assert get_exclude_headers(case_factory(_meta=None)) == []
+    assert get_removed_headers(case_factory(_meta=None)) == []
 
 
 def test_positive_mode_returns_empty(case_factory):
     # Positive cases must keep all default/session headers.
     meta = _build_meta(_fuzzing_data(parameter="Authorization"), mode=GenerationMode.POSITIVE)
-    assert get_exclude_headers(case_factory(_meta=meta)) == []
+    assert get_removed_headers(case_factory(_meta=meta)) == []
 
 
 def test_non_header_location_returns_empty(case_factory):
@@ -101,7 +101,7 @@ def test_non_header_location_returns_empty(case_factory):
         _fuzzing_data(parameter="page", parameter_location=ParameterLocation.QUERY, location="/properties/page"),
         location=ParameterLocation.QUERY,
     )
-    assert get_exclude_headers(case_factory(_meta=meta)) == []
+    assert get_removed_headers(case_factory(_meta=meta)) == []
 
 
 @pytest.mark.parametrize(
@@ -119,14 +119,14 @@ def test_coverage_missing_parameter(case_factory, parameter, expected):
             parameter_location=ParameterLocation.HEADER,
         ),
     )
-    assert get_exclude_headers(case_factory(_meta=meta)) == expected
+    assert get_removed_headers(case_factory(_meta=meta)) == expected
 
 
 def test_negate_constraints_without_required_keyword_excludes_nothing(case_factory):
     # Pattern negation sends a violating value, so the header must stay.
     mutation = _mutation(operator=OperatorKind.NEGATE_CONSTRAINTS, keywords=("pattern",), parameter="X-Token")
     meta = _build_meta(_fuzzing_data(parameter="X-Token", mutations=(mutation,)))
-    assert get_exclude_headers(case_factory(headers={"X-Token": "bad"}, _meta=meta)) == []
+    assert get_removed_headers(case_factory(headers={"X-Token": "bad"}, _meta=meta)) == []
 
 
 def test_remove_required_property_excludes_named_header(case_factory):
@@ -134,7 +134,7 @@ def test_remove_required_property_excludes_named_header(case_factory):
         schema_pointer="/properties/X-Token", operator=OperatorKind.REMOVE_REQUIRED_PROPERTY, parameter="X-Token"
     )
     meta = _build_meta(_fuzzing_data(parameter="X-Token", location="/properties/X-Token", mutations=(mutation,)))
-    assert get_exclude_headers(case_factory(headers={}, _meta=meta)) == ["X-Token"]
+    assert get_removed_headers(case_factory(headers={}, _meta=meta)) == ["X-Token"]
 
 
 def _required_negated(location, *names, path=()):

@@ -47,7 +47,7 @@ class HookScope(int, Enum):
 
 
 @dataclass(slots=True)
-class RegisteredHook:
+class HookSpec:
     signature: inspect.Signature
     scopes: list[HookScope]
 
@@ -120,7 +120,7 @@ class HookContext:
         self._schema.behavior_sources.add(Source(name=f"{owner or HOOKS_SOURCE}:{name}", limit=limit, features=read))
 
 
-def to_filterable_hook(dispatcher: HookDispatcher) -> Callable:
+def hook_decorator_for(dispatcher: HookDispatcher) -> Callable:
     filter_used = False
     filter_set = FilterSet()
 
@@ -194,11 +194,11 @@ class HookDispatcher:
 
     scope: HookScope
     _hooks: defaultdict[str, list[Callable]] = field(default_factory=lambda: defaultdict(list))
-    _specs: ClassVar[dict[str, RegisteredHook]] = {}
+    _specs: ClassVar[dict[str, HookSpec]] = {}
 
     @property
     def hook(self) -> Callable:
-        return to_filterable_hook(self)
+        return hook_decorator_for(self)
 
     def apply(self, hook: Callable, *, name: str | None = None) -> Callable[[Callable], Callable]:
         """Register hook to run only on one test function.
@@ -255,7 +255,7 @@ class HookDispatcher:
         """
 
         def _register_spec(spec: Callable) -> Callable:
-            cls._specs[spec.__name__] = RegisteredHook(inspect.signature(spec), scopes)
+            cls._specs[spec.__name__] = HookSpec(inspect.signature(spec), scopes)
             return spec
 
         return _register_spec
@@ -434,7 +434,7 @@ def _dispatch_to_all(
                 raise HookExecutionError(name, exc, extension=_extension_name(hook)) from exc
 
 
-def apply_to_all_dispatchers(
+def apply_container_hooks(
     operation: APIOperation,
     context: HookContext,
     hooks: HookDispatcher | None,

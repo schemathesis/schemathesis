@@ -65,7 +65,7 @@ def _owner_read(ctx: CheckContext, response: Response, case: Case) -> _OwnerRead
         return None
     provider = escalating_provider(case.operation.schema)
     owner = case.auth_identity
-    if provider is None or owner is None or owner not in provider.peers or _declared_public(case.operation):
+    if provider is None or owner is None or owner not in provider.peers or _is_declared_public(case.operation):
         return None
     schema = declared_response_schema(case.operation, response.status_code, response_content_type(response))
     return _OwnerRead(ctx, case, response, _json_body(response), schema or {}, provider, owner)
@@ -73,13 +73,13 @@ def _owner_read(ctx: CheckContext, response: Response, case: Case) -> _OwnerRead
 
 def _probe(read: _OwnerRead, peer: str, resource: str, value: object, source_listing: Case | None) -> None:
     case = read.case
-    if source_listing is not None and not _unlisted_for(read, source_listing, peer, value):
+    if source_listing is not None and not _is_unlisted_for(read, source_listing, peer, value):
         return
     if not read.provider.mark_probed(("read", case.operation.label, resource, peer)):
         return
     peer_case = apply_as(case, read.provider.provider_for(peer), peer)
     peer_response = send_probe(read.ctx, case, peer_case)
-    if _leaks(read, peer, peer_response, value):
+    if _is_leaked(read, peer, peer_response, value):
         raise ObjectLevelAuthorizationViolation(
             operation=case.operation.label,
             message=(
@@ -95,7 +95,7 @@ def _probe(read: _OwnerRead, peer: str, resource: str, value: object, source_lis
         )
 
 
-def _unlisted_for(read: _OwnerRead, listing: Case, peer: str, value: object) -> bool:
+def _is_unlisted_for(read: _OwnerRead, listing: Case, peer: str, value: object) -> bool:
     """Whether `peer`'s copy of the list the owner took `value` from leaves it out, making it the owner's."""
     # Each value is listed once per peer, so a value the peer sees does not use up the operation's probe.
     if not read.provider.mark_probed(("listed", read.case.operation.label, str(value), peer)):
@@ -103,17 +103,17 @@ def _unlisted_for(read: _OwnerRead, listing: Case, peer: str, value: object) -> 
     return not value_paths(_json_body(read.send_as(listing, peer)), value)
 
 
-def _leaks(read: _OwnerRead, peer: str, peer_response: Response, value: object) -> bool:
+def _is_leaked(read: _OwnerRead, peer: str, peer_response: Response, value: object) -> bool:
     """Whether `peer` got the owner's object, and only because object-level checks are missing."""
-    if not _equivalent_response(peer_response, read.body, value, read.schema):
+    if not _is_equivalent_response(peer_response, read.body, value, read.schema):
         return False
     # A body anyone gets is public; an unenforced declared scheme is `ignored_auth`'s to report.
     anonymous = send_probe(read.ctx, read.case, strip_credentials(read.case, owner_provider(read.case)))
-    if _equivalent_response(anonymous, read.body, value, read.schema):
+    if _is_equivalent_response(anonymous, read.body, value, read.schema):
         return False
     # An object the peer can list in full is shared by design.
     return not any(
-        _lists_equivalent(_json_body(read.send_as(listing, peer)), read.body, value, read.schema)
+        _list_has_equivalent(_json_body(read.send_as(listing, peer)), read.body, value, read.schema)
         for listing in listings(read.case)
     )
 
@@ -157,7 +157,7 @@ def _linked_values(read: _OwnerRead) -> Iterator[tuple[str, object, Case | None]
             yield path_resource(case, name), value, parent if is_read else None
 
 
-def _declared_public(operation: APIOperation) -> bool:
+def _is_declared_public(operation: APIOperation) -> bool:
     """Whether the schema says anyone may call `operation`."""
     if declares_security(operation):
         return False
@@ -195,11 +195,11 @@ def strip_credentials(case: Case, provider: AuthProvider) -> Case:
     return stripped
 
 
-def apply_as(case: Case, peer: AuthProvider, name: str) -> Case:
-    """Copy `case` as if `name` had sent it."""
+def apply_as(case: Case, provider: AuthProvider, peer: str) -> Case:
+    """Copy `case` as if `peer` had sent it."""
     probe = strip_credentials(case, owner_provider(case))
-    _apply(probe, peer)
-    probe._auth_identity = name
+    _apply(probe, provider)
+    probe._auth_identity = peer
     return probe
 
 
@@ -272,11 +272,11 @@ def is_equivalent(owner: object, peer: object, value: object, schema: JsonSchema
     return bool(shared - shared_id)
 
 
-def _equivalent_response(response: Response, owner_body: object, value: object, schema: JsonSchemaObject) -> bool:
+def _is_equivalent_response(response: Response, owner_body: object, value: object, schema: JsonSchemaObject) -> bool:
     return is_success_status(response.status_code) and is_equivalent(owner_body, _json_body(response), value, schema)
 
 
-def _lists_equivalent(listed: object, owner: object, value: object, schema: JsonSchemaObject) -> bool:
+def _list_has_equivalent(listed: object, owner: object, value: object, schema: JsonSchemaObject) -> bool:
     """Whether `listed` holds an entry that is the same object as `owner`."""
     for path in value_paths(listed, value):
         entry = listed

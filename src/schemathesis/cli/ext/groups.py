@@ -87,9 +87,9 @@ class CommandWithGroupedOptions(click.Command):
             # Positional arguments are already shown in the usage line
             if not isinstance(param, click.Option):
                 continue
-            rv = param.get_help_record(ctx)
-            if rv is not None:
-                option_repr, message = rv
+            help_record = param.get_help_record(ctx)
+            if help_record is not None:
+                option_repr, message = help_record
                 if isinstance(param.type, click.Choice):
                     message += (
                         getattr(param.type, "choices_repr", None)

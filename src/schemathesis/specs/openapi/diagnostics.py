@@ -11,7 +11,7 @@ from schemathesis.core.parameters import ParameterLocation
 from schemathesis.generation.hypothesis.examples import generate_one
 from schemathesis.generation.hypothesis.reporting import (
     UNSATISFIABILITY_CAUSE,
-    SlowParameter,
+    UnhealthyParameter,
     UnsatisfiableParameter,
     UnsatisfiableSchema,
     describe_unsatisfiable,
@@ -80,17 +80,17 @@ def find_unsatisfiable_parameter(operation: APIOperation) -> UnsatisfiableParame
     return None
 
 
-def find_slow_parameter(operation: APIOperation, reason: HealthCheck) -> SlowParameter | None:
+def find_unhealthy_parameter(operation: APIOperation, reason: HealthCheck) -> UnhealthyParameter | None:
     for location, parameter in _iter_parameters(operation):
         try:
             generate_one(_parameter_strategy(operation, parameter, location), suppress_health_check=[])
         except (FailedHealthCheck, Unsatisfiable, InvalidArgument, InvalidSchema):
-            return SlowParameter(
+            return UnhealthyParameter(
                 location=location,
                 # A body is identified by its media type, every other parameter by its name.
                 name=parameter.media_type or parameter.name,
                 schema=unbundle(parameter.optimized_schema, parameter.name_to_uri),
-                original=reason,
+                reason=reason,
             )
     return None
 

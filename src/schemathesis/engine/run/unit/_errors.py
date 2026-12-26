@@ -27,7 +27,7 @@ from schemathesis.engine.errors import (
     DeadlineExceeded,
     TestingState,
     UnexpectedError,
-    clear_hypothesis_notes,
+    drop_unhelpful_hypothesis_notes,
     is_inconsistent_replay,
 )
 from schemathesis.generation.hypothesis.reporting import (
@@ -88,7 +88,7 @@ def translate_iteration_exception(
         return non_fatal_error(prefer_spec_error(exc, operation))
     if isinstance(exc, hypothesis.errors.DeadlineExceeded):
         return non_fatal_error(DeadlineExceeded.from_exc(exc))
-    clear_hypothesis_notes(exc)
+    drop_unhelpful_hypothesis_notes(exc)
     pattern_error = _non_string_pattern_error(exc)
     if pattern_error is not None:
         return non_fatal_error(pattern_error)
@@ -132,7 +132,7 @@ def classify_test_exception(
         return Status.ERROR, [non_fatal_error(DeadlineExceeded.from_exc(exc))]
     if isinstance(exc, ValidationError):
         return Status.ERROR, [_from_validation_error(exc, state=state, non_fatal_error=non_fatal_error)]
-    clear_hypothesis_notes(exc)
+    drop_unhelpful_hypothesis_notes(exc)
     pattern_error = _non_string_pattern_error(exc)
     if pattern_error is not None:
         return Status.ERROR, [non_fatal_error(pattern_error)]
@@ -214,7 +214,7 @@ def _iter_group_errors(exc: BaseExceptionGroup, scenario: Scenario) -> Iterator[
             code_sample = state.get_code_sample_for(sub_exc)
             if code_sample is not None and isinstance(sub_exc, Exception):
                 reported = True
-                clear_hypothesis_notes(sub_exc)
+                drop_unhelpful_hypothesis_notes(sub_exc)
                 yield non_fatal_error(sub_exc, code_sample=code_sample)
             # Check failures and errors raised while testing a case are recorded when they happen
             elif _is_unrecorded_error(sub_exc):

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import jsonschema_rs
 
-from schemathesis.core.transforms import decode_pointer
+from schemathesis.core.transforms import decode_pointer_segment
 from schemathesis.generation.hypothesis.reporting import locate_unsatisfiable
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
 from schemathesis.specs.grpc.converter import json_fields, message_schema
@@ -28,6 +28,6 @@ def unsatisfiable_reason(input_type: Descriptor) -> str | None:
         message = input_type.file.pool.FindMessageTypeByName(segments[1])
         segments = segments[2:]
     if segments[:1] == ["properties"]:
-        field = json_fields(message)[decode_pointer(segments[1])]
+        field = json_fields(message)[decode_pointer_segment(segments[1])]
         return f"No value satisfies the validation rules of field `{field.name}` in message `{message.full_name}`"
     return f"No `{message.full_name}` message satisfies its required fields and validation rules"

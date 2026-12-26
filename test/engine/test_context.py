@@ -107,7 +107,7 @@ def test_reauth_breaker_trips_exactly_at_threshold():
     state.note_refresh_failure()
 
     assert state.disabled is True
-    assert state.broke is True
+    assert state.login_failed is True
 
 
 def test_successful_relogin_resets_breaker_streak():

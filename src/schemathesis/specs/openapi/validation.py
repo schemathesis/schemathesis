@@ -20,7 +20,7 @@ from schemathesis.openapi.checks import (
     MissingContentType,
 )
 from schemathesis.specs.openapi.content_keywords import ContentSchemaViolation
-from schemathesis.specs.openapi.converter import branch_tag_values
+from schemathesis.specs.openapi.converter import branch_discriminator_values
 from schemathesis.specs.openapi.discriminator import get_implicit_discriminator_value
 
 if TYPE_CHECKING:
@@ -408,7 +408,7 @@ def _branch_discriminator_values(
 ) -> set[str]:
     """Values that select a bundled branch: its schema name and every value it pins for the property."""
     schema_name = get_implicit_discriminator_value(name_to_uri.get(name, ""))
-    tag_values = branch_tag_values(ref, property_name, bundle) or set()
+    tag_values = branch_discriminator_values(ref, property_name, bundle) or set()
     return {value for value in (schema_name, *tag_values) if value}
 
 

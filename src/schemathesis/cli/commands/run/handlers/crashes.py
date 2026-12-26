@@ -15,8 +15,8 @@ from schemathesis.engine import Status, events
 from schemathesis.engine.recorder import RecordedScenario
 from schemathesis.reporting.crashes import (
     CrashWriter,
-    adopt_flat_crashes,
     build_crashes_from_recorder,
+    move_crashes_to_schema_directory,
     schema_crash_directory,
 )
 
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from schemathesis.config import SanitizationConfig
 
 
-class CrashHandler(BackgroundWriterHandler["_Process"]):
+class CrashHandler(BackgroundWriterHandler["_FinishedScenario"]):
     """CLI event handler that writes crash reproduction files on test failures."""
 
     __slots__ = ("cache_directory", "schema_location", "tls_verify", "sanitization")
@@ -52,7 +52,7 @@ class CrashHandler(BackgroundWriterHandler["_Process"]):
             Status.ERROR,
             Status.SUCCESS,
         ):
-            self.queue.put(_Process(recorder=event.recorder, success=event.status == Status.SUCCESS))
+            self.queue.put(_FinishedScenario(recorder=event.recorder, success=event.status == Status.SUCCESS))
 
     def _start_worker(self, project_title: str | None, base_url: str) -> None:
         assert self.worker is None
@@ -74,11 +74,11 @@ def _run(
     base_url: str,
     tls_verify: bool | str | None,
     sanitization: SanitizationConfig,
-    queue: Queue[_Process | None],
+    queue: Queue[_FinishedScenario | None],
 ) -> None:
     try:
         schema_directory = schema_crash_directory(directory, schema_location)
-        adopt_flat_crashes(directory, schema_directory, schema_location)
+        move_crashes_to_schema_directory(directory, schema_directory, schema_location)
         writer = CrashWriter(directory=schema_directory)
         writer.open(
             schema_location=_recorded_url(schema_location, sanitization),
@@ -150,6 +150,6 @@ def _operation_labels(recorder: RecordedScenario, case_ids: Iterable[str]) -> se
 
 
 @dataclass(slots=True)
-class _Process:
+class _FinishedScenario:
     recorder: RecordedScenario
     success: bool

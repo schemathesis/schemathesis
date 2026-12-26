@@ -26,7 +26,7 @@ def probe(ctx: EngineContext) -> list[ProbeRun]:
     for result in probes:
         if isinstance(result.probe, NullByteInHeader) and result.is_failure:
             ctx.schema.adapt_to_null_byte_in_header_failure()
-        elif isinstance(result.probe, UnsafePathDecoder) and result.is_failure:
+        elif isinstance(result.probe, UnsafeCharactersInPath) and result.is_failure:
             ctx.schema.adapt_to_path_decoder_rejection()
     return probes
 
@@ -118,8 +118,8 @@ _UNSAFE_PATH_PROBE_SUFFIX = "schemathesis-probe%5C%1B%01"
 
 
 @dataclass
-class UnsafePathDecoder(Probe):
-    """Reject backslash and control characters in URL paths before routing."""
+class UnsafeCharactersInPath(Probe):
+    """Whether backslash and control characters in URL paths reach the application."""
 
     __slots__ = ("name",)
 
@@ -149,7 +149,7 @@ def _is_path_decoder_rejection_body(content: bytes) -> bool:
     return not content or _TOMCAT_400_TITLE in content
 
 
-PROBES = (NullByteInHeader, UnsafePathDecoder)
+PROBES = (NullByteInHeader, UnsafeCharactersInPath)
 
 
 def send(probe: Probe, ctx: EngineContext) -> ProbeRun:
@@ -173,11 +173,11 @@ def send(probe: Probe, ctx: EngineContext) -> ProbeRun:
         # In-process ASGI/WSGI apps have local URLs, which probes do not support
         return ProbeRun(probe, ProbeOutcome.SKIP, None, None, None)
     except RequestException as exc:
-        req = exc.request if isinstance(exc.request, PreparedRequest) else None
+        failed_request = exc.request if isinstance(exc.request, PreparedRequest) else None
         # A slow or unreachable server says nothing about the capability; other network errors mean it was rejected
         inconclusive = is_read_timeout(exc) or never_reached_server(exc)
         outcome = ProbeOutcome.SKIP if inconclusive else ProbeOutcome.FAILURE
-        return ProbeRun(probe, outcome, req, None, exc)
+        return ProbeRun(probe, outcome, failed_request, None, exc)
     finally:
         session.close()
     result_type = probe.analyze_response(response)

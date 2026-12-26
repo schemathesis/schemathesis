@@ -14,7 +14,7 @@ from schemathesis.core.jsonschema.patterns import enforced_pattern, is_valid_pyt
 from schemathesis.core.jsonschema.resolver import find_unresolvable_reference
 from schemathesis.core.jsonschema.types import get_types
 from schemathesis.core.output import escape_surrogates
-from schemathesis.core.parameters import CONCRETE_LOCATIONS
+from schemathesis.core.parameters import NAMED_PARAMETER_LOCATIONS
 from schemathesis.core.result import Ok
 from schemathesis.core.schema_analysis import SchemaWarning
 from schemathesis.core.text import find_closest_match
@@ -133,7 +133,7 @@ def check_dictionary_bindings(
 
     generation_config = operation.schema.config.generation_for(operation=operation)
     validator_cls = operation.schema.adapter.jsonschema_validator_cls
-    for location in CONCRETE_LOCATIONS:
+    for location in NAMED_PARAMETER_LOCATIONS:
         try:
             schema = cast("OpenApiParameterSet", operation.get_parameter_set(location)).schema
         except InvalidSchema:

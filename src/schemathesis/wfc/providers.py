@@ -121,7 +121,7 @@ class LoginEndpointAuthProvider:
         assert self.config.endpoint is not None
         return "/" + self.config.endpoint.lstrip("/")
 
-    def _login_bounce(self, response: AuthEndpointResponse) -> str | None:
+    def _redirect_back_to_login(self, response: AuthEndpointResponse) -> str | None:
         """Redirect target when a sign-in attempt is sent straight back to the login endpoint."""
         location = response.headers.get("Location")
         if location is None:
@@ -152,10 +152,10 @@ class LoginEndpointAuthProvider:
         is_cookie_login = self.config.expect_cookies or self.config.token is None
         # Form-login servers commonly respond to a successful sign-in with a redirect to a landing page.
         accepts_redirect = is_cookie_login and 300 <= response.status_code < 400
-        bounce = self._login_bounce(response) if accepts_redirect else None
-        if bounce is not None:
+        redirect = self._redirect_back_to_login(response) if accepts_redirect else None
+        if redirect is not None:
             raise WFCLoginError(
-                f"Login endpoint redirected back to the login endpoint ({bounce}). "
+                f"Login endpoint redirected back to the login endpoint ({redirect}). "
                 "The credentials were likely rejected."
             )
         if response.status_code not in (200, 201) and not accepts_redirect:

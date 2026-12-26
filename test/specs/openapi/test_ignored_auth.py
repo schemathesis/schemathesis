@@ -26,7 +26,7 @@ from schemathesis.python.asgi import ASGIClient
 from schemathesis.schemas import BaseSchema
 from schemathesis.specs.openapi._auth_retry import build_retry_transport_kwargs, remove_auth
 from schemathesis.specs.openapi.adapter.security import SecurityParameter
-from schemathesis.specs.openapi.checks import AuthKind, _contains_auth, ignored_auth
+from schemathesis.specs.openapi.checks import AuthKind, _request_auth_kind, ignored_auth
 from schemathesis.wfc.escalation import restore_identity_assignments
 from schemathesis.wfc.integration import register_wfc_auth
 from test.apps.catalog.openapi import basic
@@ -290,11 +290,12 @@ def test_validate_response_probes_the_server_that_responded(ctx, app_runner, enf
         ),
     ],
 )
-def test_contains_auth(context, request_kwargs, parameters, expected, response_factory, case_factory):
+def test_request_auth_kind(context, request_kwargs, parameters, expected, response_factory, case_factory):
     response = response_factory.requests()
     response.request = requests.Request("GET", **request_kwargs).prepare()
     assert (
-        _contains_auth(context, case_factory(), Response.from_requests(response, verify=True), parameters) == expected
+        _request_auth_kind(context, case_factory(), Response.from_requests(response, verify=True), parameters)
+        == expected
     )
 
 
@@ -315,7 +316,7 @@ def test_contains_auth_reads_sent_overrides(
     response = response_factory.requests()
     response.request = requests.Request("GET", url=url, cookies={"A": "V"}).prepare()
     assert (
-        _contains_auth(
+        _request_auth_kind(
             check_context(transport_kwargs=transport_kwargs),
             case_factory(),
             Response.from_requests(response, True, _override=override),

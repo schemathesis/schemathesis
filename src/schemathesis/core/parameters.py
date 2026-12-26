@@ -133,14 +133,14 @@ ParameterLocation.UNKNOWN.is_in_header = False
 
 HEADER_LOCATIONS = frozenset([ParameterLocation.HEADER, ParameterLocation.COOKIE])
 # Locations of named parameters, without the body.
-CONCRETE_LOCATIONS = (
+NAMED_PARAMETER_LOCATIONS = (
     ParameterLocation.PATH,
     ParameterLocation.QUERY,
     ParameterLocation.HEADER,
     ParameterLocation.COOKIE,
 )
 # Every location where a case holds values.
-PARAMETER_LOCATIONS = (*CONCRETE_LOCATIONS, ParameterLocation.BODY)
+PARAMETER_LOCATIONS = (*NAMED_PARAMETER_LOCATIONS, ParameterLocation.BODY)
 # Locations where an undeclared property reaches the server as extra data.
 EXTRA_PROPERTY_LOCATIONS = frozenset(
     [ParameterLocation.QUERY, ParameterLocation.HEADER, ParameterLocation.COOKIE, ParameterLocation.BODY]

@@ -12,9 +12,9 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     location_for_name,
     match_message,
     named_format,
-    numeric_bound,
+    numeric_bound_handler,
     observe_at,
-    size_bound,
+    size_bound_handler,
     type_mismatch,
 )
 from schemathesis.core.error_feedback.store import (
@@ -94,31 +94,37 @@ _PREFIX_MESSAGES: tuple[tuple[str, ClassificationResult], ...] = (
 _REGEX_PATTERNS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     (
         re.compile(r"^Ensure this (?:field|value) has at least (\d+) characters?(?: \(it has \d+\))?\.$"),
-        size_bound(direction=BoundDirection.MIN),
+        size_bound_handler(direction=BoundDirection.MIN),
     ),
     (
         re.compile(
             r"^Ensure this (?:field|value) has (?:no more than|at most) (\d+) characters?(?: \(it has \d+\))?\.$"
         ),
-        size_bound(direction=BoundDirection.MAX),
+        size_bound_handler(direction=BoundDirection.MAX),
     ),
-    (re.compile(r"^Ensure this field has at least (\d+) elements?\.$"), size_bound(direction=BoundDirection.MIN)),
-    (re.compile(r"^Ensure this field has no more than (\d+) elements?\.$"), size_bound(direction=BoundDirection.MAX)),
+    (
+        re.compile(r"^Ensure this field has at least (\d+) elements?\.$"),
+        size_bound_handler(direction=BoundDirection.MIN),
+    ),
+    (
+        re.compile(r"^Ensure this field has no more than (\d+) elements?\.$"),
+        size_bound_handler(direction=BoundDirection.MAX),
+    ),
     (
         re.compile(r"^Ensure this value is greater than or equal to (-?\d+(?:\.\d+)?)\.$"),
-        numeric_bound(direction=BoundDirection.MIN, exclusive=False),
+        numeric_bound_handler(direction=BoundDirection.MIN, exclusive=False),
     ),
     (
         re.compile(r"^Ensure this value is greater than (-?\d+(?:\.\d+)?)\.$"),
-        numeric_bound(direction=BoundDirection.MIN, exclusive=True),
+        numeric_bound_handler(direction=BoundDirection.MIN, exclusive=True),
     ),
     (
         re.compile(r"^Ensure this value is less than or equal to (-?\d+(?:\.\d+)?)\.$"),
-        numeric_bound(direction=BoundDirection.MAX, exclusive=False),
+        numeric_bound_handler(direction=BoundDirection.MAX, exclusive=False),
     ),
     (
         re.compile(r"^Ensure this value is less than (-?\d+(?:\.\d+)?)\.$"),
-        numeric_bound(direction=BoundDirection.MAX, exclusive=True),
+        numeric_bound_handler(direction=BoundDirection.MAX, exclusive=True),
     ),
 )
 

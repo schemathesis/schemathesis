@@ -29,7 +29,7 @@ from schemathesis.core.jsonschema import (
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
 from schemathesis.core.jsonschema.resolver import Resolver, make_root_resolver, resolve_reference
 from schemathesis.core.jsonschema.types import JsonSchema, iter_objects
-from schemathesis.core.parameters import CONCRETE_LOCATIONS, ContainerName, ParameterLocation
+from schemathesis.core.parameters import NAMED_PARAMETER_LOCATIONS, ContainerName, ParameterLocation
 from schemathesis.core.transforms import deepclone, jsonify_python_specific_types
 from schemathesis.core.transport import DEFAULT_RESPONSE_TIMEOUT
 from schemathesis.generation.case import Case
@@ -100,21 +100,21 @@ def merge_kwargs(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
     return left
 
 
-def _combo_dedup_key(combo: Any) -> str:
-    """Build a stable dedup key for a combo, falling back to repr when values aren't JSON-serializable."""
+def _dedup_key(value: Any) -> str:
+    """Build a stable dedup key for a value, falling back to repr when values aren't JSON-serializable."""
     try:
-        return jsonschema_rs.canonical.json.to_string(combo)
+        return jsonschema_rs.canonical.json.to_string(value)
     except (TypeError, ValueError):
-        return repr(combo)
+        return repr(value)
 
 
-def _get_pool_combos(
+def _get_pool_combinations(
     operation: APIOperation,
     extra_data_source: OpenApiExtraDataSource,
 ) -> list[dict[str, Any]]:
     """Return pool variants as parameter dicts, merging all locations into each slot."""
     per_location: list[list[dict[str, Any]]] = []
-    for location in CONCRETE_LOCATIONS:
+    for location in NAMED_PARAMETER_LOCATIONS:
         schema = _build_location_schema(operation, location)
         if schema is None:
             continue
@@ -125,7 +125,7 @@ def _get_pool_combos(
         )
         if variants:
             container = location.container_name
-            # Examples-phase combos have no pool draws.
+            # Examples-phase combinations have no pool draws.
             per_location.append([{container: deepclone(variant.overlay)} for variant in variants])
 
     for body in operation.body:
@@ -149,14 +149,14 @@ def _get_pool_combos(
         return []
 
     # Round-robin across locations: each slot gets pool values from all locations merged.
-    n = max(len(loc) for loc in per_location)
-    combos: list[dict[str, Any]] = []
+    n = max(len(variants) for variants in per_location)
+    combinations: list[dict[str, Any]] = []
     for i in range(n):
         merged: dict[str, Any] = {}
-        for loc_variants in per_location:
-            merged.update(loc_variants[i % len(loc_variants)])
-        combos.append(merged)
-    return combos
+        for location_variants in per_location:
+            merged.update(location_variants[i % len(location_variants)])
+        combinations.append(merged)
+    return combinations
 
 
 def _build_location_schema(
@@ -192,67 +192,80 @@ def get_strategies_from_examples(
         case.path_parameters = jsonify_python_specific_types(case.path_parameters)
         if case._meta is not None:
             # Rendering keeps the generated data; re-checking the rendered form would call the example negative.
-            for location in CONCRETE_LOCATIONS:
+            for location in NAMED_PARAMETER_LOCATIONS:
                 case._meta.clear_dirty(location)
         return case
 
     # Top-level `examples` and `example` fields, `x-` prefixed in Open API 2
     schema_examples = list(extract_top_level(operation))
     schema_examples.extend(extract_from_schemas(operation))
-    schema_combos = list(produce_combinations(schema_examples))
+    schema_combinations = list(produce_combinations(schema_examples))
 
     extra_data_source = feedback.extra_data_source
     # An example or a drawn body provides the fields a captured body leaves out; the merged body is checked.
-    pool_combos = (
-        _get_pool_combos(operation, extra_data_source) if isinstance(extra_data_source, OpenApiExtraDataSource) else []
+    pool_combinations = (
+        _get_pool_combinations(operation, extra_data_source)
+        if isinstance(extra_data_source, OpenApiExtraDataSource)
+        else []
     )
 
-    if schema_combos and pool_combos:
+    if schema_combinations and pool_combinations:
         # Round-robin merge: schema as base, pool wins for overlapping keys.
-        n = max(len(schema_combos), len(pool_combos))
+        n = max(len(schema_combinations), len(pool_combinations))
         pool_augmented = [
-            _with_pool_values(operation, schema_combos[i % len(schema_combos)], pool_combos[i % len(pool_combos)])
+            _with_pool_values(
+                operation,
+                schema_combinations[i % len(schema_combinations)],
+                pool_combinations[i % len(pool_combinations)],
+            )
             for i in range(n)
         ]
-        # Keep original schema combos; append pool-augmented ones that differ.
-        schema_combo_keys = {_combo_dedup_key(c) for c in schema_combos}
-        all_combos = [
-            *schema_combos,
-            *(c for c in pool_augmented if _combo_dedup_key(c) not in schema_combo_keys),
+        # Keep original schema combinations; append pool-augmented ones that differ.
+        schema_combination_keys = {_dedup_key(c) for c in schema_combinations}
+        all_combinations = [
+            *schema_combinations,
+            *(c for c in pool_augmented if _dedup_key(c) not in schema_combination_keys),
         ]
-    elif schema_combos:
-        all_combos = schema_combos
-    elif pool_combos and fill_missing:
-        all_combos = [_with_complete_pool_body(operation, combo) for combo in pool_combos]
+    elif schema_combinations:
+        all_combinations = schema_combinations
+    elif pool_combinations and fill_missing:
+        all_combinations = [_with_complete_pool_body(operation, combination) for combination in pool_combinations]
     else:
-        all_combos = []
+        all_combinations = []
 
-    all_combos = _with_defaults(operation, all_combos, fill_missing=fill_missing)
-    # Pool values reach these cases through the combos above; generation only fills what they leave unset.
+    all_combinations = _with_defaults(operation, all_combinations, fill_missing=fill_missing)
+    # Pool values reach these cases through the combinations above; generation only fills what they leave unset.
     generation_feedback = replace(feedback, extra_data_source=None)
 
     return [
         openapi_cases(
-            operation=operation, phase=TestPhase.EXAMPLES, feedback=generation_feedback, **merge_kwargs(combo, kwargs)
+            operation=operation,
+            phase=TestPhase.EXAMPLES,
+            feedback=generation_feedback,
+            **merge_kwargs(combination, kwargs),
         ).map(serialize_components)
-        for combo in all_combos
+        for combination in all_combinations
     ]
 
 
-def _with_pool_values(operation: OpenApiOperation, combo: dict[str, Any], pool_combo: dict[str, Any]) -> dict[str, Any]:
-    """`combo` with captured values on top; a captured field deep in the body keeps the example's other fields."""
-    result = {key: dict(value) if isinstance(value, dict) else value for key, value in combo.items()}
-    pool_body = pool_combo.get("body")
+def _with_pool_values(
+    operation: OpenApiOperation, combination: dict[str, Any], pool_combination: dict[str, Any]
+) -> dict[str, Any]:
+    """`combination` with captured values on top; a captured field deep in the body keeps the example's other fields."""
+    result = {key: dict(value) if isinstance(value, dict) else value for key, value in combination.items()}
+    pool_body = pool_combination.get("body")
     if isinstance(pool_body, dict):
         example_body = result.get("body")
         body: dict[str, Any] = deepclone(example_body) if isinstance(example_body, dict) else {}
         _deep_merge_overlay(body, pool_body)
-        if passes_validator(body, _make_example_validator(_body_schema(operation, pool_combo["media_type"]))):
-            pool_combo = {**pool_combo, "body": body}
+        if passes_validator(body, _make_example_validator(_body_schema(operation, pool_combination["media_type"]))):
+            pool_combination = {**pool_combination, "body": body}
         else:
             # The captured fields cannot make a conforming body here, so the example's body goes as is.
-            pool_combo = {key: value for key, value in pool_combo.items() if key not in ("body", "media_type")}
-    return merge_kwargs(result, pool_combo)
+            pool_combination = {
+                key: value for key, value in pool_combination.items() if key not in ("body", "media_type")
+            }
+    return merge_kwargs(result, pool_combination)
 
 
 def _body_schema(operation: OpenApiOperation, media_type: str) -> JsonSchema:
@@ -261,13 +274,13 @@ def _body_schema(operation: OpenApiOperation, media_type: str) -> JsonSchema:
     return body.validation_schema
 
 
-def _with_complete_pool_body(operation: OpenApiOperation, combo: dict[str, Any]) -> dict[str, Any]:
-    """`combo` with the body fields its captured values leave out drawn from the schema."""
-    result = {key: dict(value) if isinstance(value, dict) else value for key, value in combo.items()}
+def _with_complete_pool_body(operation: OpenApiOperation, combination: dict[str, Any]) -> dict[str, Any]:
+    """`combination` with the body fields its captured values leave out drawn from the schema."""
+    result = {key: dict(value) if isinstance(value, dict) else value for key, value in combination.items()}
     pool_body = result.get("body")
     if not isinstance(pool_body, dict):
         return result
-    schema = _body_schema(operation, combo["media_type"])
+    schema = _body_schema(operation, combination["media_type"])
     validator = _make_example_validator(schema)
     if passes_validator(pool_body, validator):
         return result
@@ -283,30 +296,30 @@ def _with_complete_pool_body(operation: OpenApiOperation, combo: dict[str, Any])
 
 
 def _with_defaults(
-    operation: OpenApiOperation, combos: list[dict[str, Any]], *, fill_missing: bool
+    operation: OpenApiOperation, combinations: list[dict[str, Any]], *, fill_missing: bool
 ) -> list[dict[str, Any]]:
-    """Fill what the combos leave unset with schema defaults; a required parameter's default counts as an example."""
+    """Fill what the combinations leave unset with schema defaults; a required parameter's default counts as an example."""
     parameter_defaults: dict[str, dict[str, Any]] = {}
     has_required_default = False
     for parameter, value in _iter_parameter_defaults(operation):
         parameter_defaults.setdefault(parameter.location.container_name, {})[parameter.name] = value
         has_required_default = has_required_default or parameter.is_required
-    if not (combos or fill_missing or has_required_default):
-        return combos
-    needs_body = not combos or any("body" not in combo for combo in combos)
+    if not (combinations or fill_missing or has_required_default):
+        return combinations
+    needs_body = not combinations or any("body" not in combination for combination in combinations)
     body_default = (
         next(_extract_body_examples_from_schemas(operation, defaults_as_examples=True), None) if needs_body else None
     )
-    if not combos:
+    if not combinations:
         if not (has_required_default or parameter_defaults or body_default is not None):
-            return combos
-        combos = [{}]
+            return combinations
+        combinations = [{}]
     filled = []
-    for combo in combos:
-        # Pool values may back the combo's containers, so defaults go into copies.
-        result = dict(combo)
+    for combination in combinations:
+        # Pool values may back the combination's containers, so defaults go into copies.
+        result = dict(combination)
         for container, values in parameter_defaults.items():
-            result[container] = {**values, **combo.get(container, {})}
+            result[container] = {**values, **combination.get(container, {})}
         if "body" not in result and body_default is not None:
             result.update(body=body_default.value, media_type=body_default.media_type)
         filled.append(result)
@@ -325,7 +338,7 @@ def _iter_parameter_defaults(operation: OpenApiOperation) -> Generator[tuple[Ope
             yield parameter, schema["default"]
 
 
-def _expanded_definitions(
+def _definition_subschemas(
     definition: dict[str, Any], *, merge_ref_siblings: bool
 ) -> list[tuple[dict[str, Any] | bool, Scope]]:
     """Every subschema the definition's own schema expands to, or nothing when it declares no schema."""
@@ -342,7 +355,7 @@ def extract_top_level(
     merge_ref_siblings = operation.schema.adapter.ref_siblings_apply
     responses = list(operation.responses.iter_examples())
     for parameter in operation.iter_parameters():
-        expanded = _expanded_definitions(parameter.definition, merge_ref_siblings=merge_ref_siblings)
+        expanded = _definition_subschemas(parameter.definition, merge_ref_siblings=merge_ref_siblings)
         definitions = [parameter.definition, *(expanded_schema for expanded_schema, _ in expanded)]
         param_validator: jsonschema_rs.Validator | None = _make_example_validator(parameter.validation_schema)
         for definition in definitions:
@@ -399,7 +412,7 @@ def extract_top_level(
             body.validation_schema, snap_float32=False
         )
 
-        expanded = _expanded_definitions(body.definition, merge_ref_siblings=merge_ref_siblings)
+        expanded = _definition_subschemas(body.definition, merge_ref_siblings=merge_ref_siblings)
         definitions = [body.definition, *(expanded_schema for expanded_schema, _ in expanded)]
         for definition in definitions:
             # Open API 2 also supports `example`
@@ -837,9 +850,9 @@ def _yield_examples_from_properties(
 
             values.extend(_own_examples(walk, expanded_schema))
             # A composed property reaches the same nested examples through itself and through each of its alternatives
-            seen = {_combo_dedup_key(value) for value in values}
+            seen = {_dedup_key(value) for value in values}
             for value in extract_from_schema(walk, expanded_schema, expanded_scope):
-                key = _combo_dedup_key(value)
+                key = _dedup_key(value)
                 if key not in seen:
                     seen.add(key)
                     values.append(value)
@@ -866,8 +879,8 @@ def _yield_examples_from_properties(
                 continue
             variants[name] = [generated]
 
-        total_combos = max(len(v) for v in variants.values())
-        for idx in range(total_combos):
+        total_combinations = max(len(v) for v in variants.values())
+        for idx in range(total_combinations):
             yield {name: values[idx % len(values)] for name, values in variants.items()}
 
 
@@ -880,21 +893,21 @@ def _yield_examples_per_branch(
     scope: Scope,
 ) -> Generator[Any, None, None]:
     # Identify which properties are used by at least one branch
-    branch_prop_sets: list[set[str]] = []
+    names_by_branch: list[set[str]] = []
     for branch in branches:
         props = set(branch.get("properties", {}).keys())
-        reqs = set(branch.get("required", []))
-        branch_prop_sets.append(props | reqs)
+        required_names = set(branch.get("required", []))
+        names_by_branch.append(props | required_names)
 
-    all_branch_props: set[str] = set().union(*branch_prop_sets)
+    all_branch_names: set[str] = set().union(*names_by_branch)
 
     for branch_idx, branch in enumerate(branches):
-        branch_names = branch_prop_sets[branch_idx]
+        branch_names = names_by_branch[branch_idx]
         branch_own = branch.get("properties", {})
 
         # Active: parent properties shared (not used by any branch) OR used by this branch
         active: dict[str, Any] = {
-            name: sub for name, sub in parent_properties.items() if name not in all_branch_props or name in branch_names
+            name: sub for name, sub in parent_properties.items() if name not in all_branch_names or name in branch_names
         }
         # Add branch-only properties (defined in the branch, not in parent)
         for name, sub in branch_own.items():
@@ -1014,12 +1027,15 @@ def produce_combinations(examples: list[Example]) -> Generator[dict[str, Any], N
             values.append(example.value)
 
     if bodies:
-        parameter_combos = list(_produce_parameter_combinations(parameters)) if parameters else [{}]
-        body_combos = [
+        parameter_combinations = list(_produce_parameter_combinations(parameters)) if parameters else [{}]
+        body_combinations = [
             {"media_type": media_type, "body": value} for media_type, values in bodies.items() for value in values
         ]
-        for idx in range(max(len(parameter_combos), len(body_combos))):
-            yield {**body_combos[idx % len(body_combos)], **parameter_combos[idx % len(parameter_combos)]}
+        for idx in range(max(len(parameter_combinations), len(body_combinations))):
+            yield {
+                **body_combinations[idx % len(body_combinations)],
+                **parameter_combinations[idx % len(parameter_combinations)],
+            }
     elif parameters:
         yield from _produce_parameter_combinations(parameters)
 
@@ -1028,16 +1044,16 @@ def _produce_parameter_combinations(
     parameters: dict[str, dict[str, list[tuple[str | None, Any]]]],
 ) -> Generator[dict[str, Any], None, None]:
     parameters = _align_shared_example_names(parameters)
-    total_combos = max(
+    total_combinations = max(
         len(variants) for container_variants in parameters.values() for variants in container_variants.values()
     )
-    for idx in range(total_combos):
+    for idx in range(total_combinations):
         yield {
             container: {
                 name: parameter_variants[idx % len(parameter_variants)][1]
-                for name, parameter_variants in variants.items()
+                for name, parameter_variants in container_variants.items()
             }
-            for container, variants in parameters.items()
+            for container, container_variants in parameters.items()
         }
 
 

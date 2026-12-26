@@ -14,7 +14,7 @@ def execute(
     *,
     location: str,
     config: ProjectConfig,
-    filter_set: dict[str, Any],
+    filter_options: dict[str, Any],
     max_time: int | None,
     args: list[str],
     params: dict[str, Any],
@@ -22,7 +22,7 @@ def execute(
     event_stream = into_event_stream(
         location=location,
         config=config,
-        filter_set=filter_set,
+        filter_options=filter_options,
         engine_callback=lambda schema: from_schema(schema).fuzz(_resolve_fuzz_config(schema.config, max_time)),
     )
     execute_event_loop(
@@ -31,7 +31,7 @@ def execute(
         args=args,
         params=params,
         output_handler=FuzzOutputHandler(),
-        context_factory=lambda cfg: FuzzExecutionContext(config=cfg),
+        context_factory=lambda config: FuzzExecutionContext(config=config),
     )
 
 

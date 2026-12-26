@@ -104,26 +104,26 @@ def get_default_headers() -> CaseInsensitiveDict:
 
 
 def prepare_headers(case: Case, headers: dict[str, str] | None = None) -> CaseInsensitiveDict:
-    default_headers = get_default_headers().copy()
+    prepared_headers = get_default_headers().copy()
     if case.headers:
-        default_headers.update(serialize_containers(case, dict(case.headers), ParameterLocation.HEADER))
-    default_headers.setdefault(SCHEMATHESIS_TEST_CASE_HEADER, case.id)
+        prepared_headers.update(serialize_containers(case, dict(case.headers), ParameterLocation.HEADER))
+    prepared_headers.setdefault(SCHEMATHESIS_TEST_CASE_HEADER, case.id)
     if headers:
-        default_headers.update(headers)
-    for name, value in list(default_headers.items()):
-        if type(value) is not str and _is_scalar(value):
-            default_headers[name] = to_wire_string(value)
-    return default_headers
+        prepared_headers.update(headers)
+    for name, value in list(prepared_headers.items()):
+        if type(value) is not str and _is_boolean_or_number(value):
+            prepared_headers[name] = to_wire_string(value)
+    return prepared_headers
 
 
 def scalars_as_json_text(values: dict[str, Any]) -> dict[str, Any]:
     """Booleans and numbers written as their JSON text, e.g. `True` -> "true"."""
-    if all(type(value) is str or not _is_scalar(value) for value in values.values()):
+    if all(type(value) is str or not _is_boolean_or_number(value) for value in values.values()):
         return values
-    return {name: to_wire_string(value) if _is_scalar(value) else value for name, value in values.items()}
+    return {name: to_wire_string(value) if _is_boolean_or_number(value) else value for name, value in values.items()}
 
 
-def _is_scalar(value: object) -> bool:
+def _is_boolean_or_number(value: object) -> bool:
     # `None` is left alone: clients drop such parameters and headers.
     return isinstance(value, (bool, int, float))
 
@@ -181,7 +181,7 @@ def _encode_cookie_value(value: object) -> object:
     return value
 
 
-def get_exclude_headers(case: Case) -> list[str]:
+def get_removed_headers(case: Case) -> list[str]:
     if case.meta is None:
         return []
 

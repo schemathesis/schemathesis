@@ -17,16 +17,16 @@ from schemathesis.core.jsonschema.types import (
     intersect_types,
     to_json_type_name,
 )
-from schemathesis.core.transforms import decode_pointer, encode_pointer
+from schemathesis.core.transforms import decode_pointer_segment, encode_pointer_segment
 from schemathesis.specs.openapi.adapter.content_types import produces_v2
 from schemathesis.specs.openapi.adapter.parameters import resource_name_from_ref
 from schemathesis.specs.openapi.adapter.references import maybe_resolve_with_resolver, try_resolve_with_resolver
 from schemathesis.specs.openapi.converter import WRITE_ONLY_KEYWORDS, has_annotation
 from schemathesis.specs.openapi.stateful.dependencies import naming
 from schemathesis.specs.openapi.stateful.dependencies.models import (
-    CanonicalizationCache,
     Cardinality,
     DefinitionSource,
+    FlattenedSchemasByUri,
     NestedFKCache,
     OpenFields,
     OperationMap,
@@ -38,10 +38,10 @@ from schemathesis.specs.openapi.stateful.dependencies.models import (
     extract_fk_fields,
     extract_nested_fk_fields,
 )
-from schemathesis.specs.openapi.stateful.dependencies.naming import from_path
+from schemathesis.specs.openapi.stateful.dependencies.naming import resource_name_from_path
 from schemathesis.specs.openapi.stateful.dependencies.schemas import (
     ROOT_POINTER,
-    canonicalize,
+    flatten_schema,
     try_unwrap_composition,
     unwrap_schema,
 )
@@ -52,13 +52,13 @@ if TYPE_CHECKING:
     from schemathesis.specs.openapi.schemas import OpenApiSchema
 
 
-def extract_resources_from_responses(*, operation: APIOperation, state: InferenceState) -> Iterator[OutputSlot]:
+def extract_outputs_from_responses(*, operation: APIOperation, state: InferenceState) -> Iterator[OutputSlot]:
     """Yield resources from 2xx responses, registering new ones in `state.resources`."""
     produces = _declared_media_types(produces_v2(operation))
     for response in operation.responses.iter_successful_responses():
         try:
             outputs = list(
-                iter_resources_from_response(
+                iter_outputs_from_response(
                     method=operation.method,
                     path=operation.path,
                     response=response,
@@ -72,7 +72,7 @@ def extract_resources_from_responses(*, operation: APIOperation, state: Inferenc
         yield from outputs
 
 
-ResponseResourceCache: TypeAlias = dict[str, list[OutputSlot]]
+ResponseOutputsCache: TypeAlias = dict[str, list[OutputSlot]]
 # Field types by the identity of the schema declaring them, kept next to it so the identity stays its own.
 FieldTypesCache: TypeAlias = dict[int, tuple[object, dict[str, frozenset[str]]]]
 
@@ -86,10 +86,10 @@ class InferenceState:
     resources: ResourceMap
     # Resources upgraded to a better definition, so existing input slots pick up their fields.
     updated_resources: set[str]
-    # Same schemas are often canonicalized multiple times.
-    canonicalization_cache: CanonicalizationCache
+    # Same schemas are often flattened multiple times.
+    flattened_schemas_by_uri: FlattenedSchemasByUri
     # Per-operation response resources, materialized once and replayed by input + output extraction.
-    response_resource_cache: ResponseResourceCache
+    response_outputs_cache: ResponseOutputsCache
     nested_fk_cache: NestedFKCache
     # Collections whose items a path keys, so `{id}` in `/options/{id}/entry` knows `entry` lists items.
     item_collections: frozenset[str]
@@ -102,25 +102,25 @@ class InferenceState:
             candidate_resource_names=naming.collect_candidate_resource_names(schema.raw_schema),
             resources={},
             updated_resources=set(),
-            canonicalization_cache={},
-            response_resource_cache={},
+            flattened_schemas_by_uri={},
+            response_outputs_cache={},
             nested_fk_cache={},
             item_collections=naming.item_collections(schema._get_paths() or {}),
             field_types_cache={},
         )
 
 
-def cached_resources_from_responses(*, operation: APIOperation, state: InferenceState) -> list[OutputSlot]:
+def cached_outputs_from_responses(*, operation: APIOperation, state: InferenceState) -> list[OutputSlot]:
     """Extract an operation's response resources once; input and output extraction both read them."""
-    cache = state.response_resource_cache
+    cache = state.response_outputs_cache
     cached = cache.get(operation.label)
     if cached is None:
-        cached = list(extract_resources_from_responses(operation=operation, state=state))
+        cached = list(extract_outputs_from_responses(operation=operation, state=state))
         cache[operation.label] = cached
     return cached
 
 
-def iter_resources_from_response(
+def iter_outputs_from_response(
     *,
     method: str,
     path: str,
@@ -129,14 +129,14 @@ def iter_resources_from_response(
     state: InferenceState,
 ) -> Iterator[OutputSlot]:
     resources = state.resources
-    canonicalization_cache = state.canonicalization_cache
+    flattened_schemas_by_uri = state.flattened_schemas_by_uri
     status_code = response.status_code
     current_resolver, schema = response.get_raw_schema()
 
     if isinstance(schema, bool):
-        boolean_resource = _resource_from_boolean_schema(path=path, resources=resources, status_code=status_code)
-        if boolean_resource is not None:
-            yield boolean_resource
+        boolean_output = _output_from_boolean_schema(path=path, resources=resources, status_code=status_code)
+        if boolean_output is not None:
+            yield boolean_output
         return None
     elif not isinstance(schema, dict):
         return None
@@ -144,18 +144,18 @@ def iter_resources_from_response(
     # A bare POST/PUT response identifies what it created: a slug string is `Recipe.slug`, an integer `User.id`
     schema_type = schema.get("type")
     if _is_created_identifier(method=method, schema_type=schema_type, response=response, produces=produces):
-        primitive_resource = _resource_from_primitive(
+        primitive_output = _output_from_primitive(
             path=path, resources=resources, value_types=frozenset((schema["type"],)), status_code=status_code
         )
-        if primitive_resource is not None:
-            yield primitive_resource
+        if primitive_output is not None:
+            yield primitive_output
             return None
 
     # `GET /products` returning `["foo", "bar"]` lists Product identifiers
     if method == "get" and schema_type == "array":
         items = schema.get("items")
         if isinstance(items, dict) and items.get("type") in ("string", "integer"):
-            primitive_array = _resource_from_primitive(
+            primitive_array = _output_from_primitive(
                 path=path,
                 resources=resources,
                 value_types=frozenset((items["type"],)),
@@ -170,12 +170,12 @@ def iter_resources_from_response(
     if method == "get" and schema_type == "object" and not schema.get("properties"):
         additional = schema.get("additionalProperties")
         if isinstance(additional, dict) and (additional.get("type") == "object" or "$ref" in additional):
-            map_resource = _resource_from_map_by_id(path=path, resources=resources, status_code=status_code)
-            if map_resource is not None:
+            map_output = _output_from_map_by_id(path=path, resources=resources, status_code=status_code)
+            if map_output is not None:
                 # The values are what the response declares, not the resource the keys identify.
-                map_resource.response_fields = _declared_fields(additional, current_resolver)
-                map_resource.field_types = _declared_field_types(additional, current_resolver, state.field_types_cache)
-                yield map_resource
+                map_output.response_fields = _declared_fields(additional, current_resolver)
+                map_output.field_types = _declared_field_types(additional, current_resolver, state.field_types_cache)
+                yield map_output
                 return None
 
     parent_ref = schema.get("$ref")
@@ -205,15 +205,15 @@ def iter_resources_from_response(
         resolved = properties[wrapper_field]
         # A created id wrapped next to status fields: `{httpStatus: ..., response: "<id>"}`
         if method == "post" and resolved.get("type") in ("string", "integer"):
-            primitive_resource = _resource_from_primitive(
+            primitive_output = _output_from_primitive(
                 path=path,
                 resources=resources,
                 value_types=frozenset((resolved["type"],)),
                 status_code=status_code,
                 pointer=pointer,
             )
-            if primitive_resource is not None:
-                yield primitive_resource
+            if primitive_output is not None:
+                yield primitive_output
             return None
         if len(properties) > 1 and "$ref" in resolved:
             # The wrapped schema refers to the resource; resolve it so the steps below see a nested page (`Page`)
@@ -225,23 +225,23 @@ def iter_resources_from_response(
     current_resolver = current_resolver.enter(cast(JsonSchemaObject, resolved))
 
     if "allOf" in resolved:
-        if parent_uri is not None and parent_uri in canonicalization_cache:
-            canonicalized = canonicalization_cache[parent_uri]
+        if parent_uri is not None and parent_uri in flattened_schemas_by_uri:
+            flattened = flattened_schemas_by_uri[parent_uri]
         else:
             try:
-                canonicalized = canonicalize(
+                flattened = flatten_schema(
                     cast(dict, resolved),
                     current_resolver,
                     nullable_keyword=response.adapter.nullable_keyword,
                 )
             except BundleError:
-                canonicalized = resolved
+                flattened = resolved
             if parent_uri is not None:
-                canonicalization_cache[parent_uri] = canonicalized
+                flattened_schemas_by_uri[parent_uri] = flattened
     else:
-        canonicalized = resolved
+        flattened = resolved
 
-    unwrapped = unwrap_schema(schema=canonicalized, path=path, parent_ref=parent_ref, resolver=current_resolver)
+    unwrapped = unwrap_schema(schema=flattened, path=path, parent_ref=parent_ref, resolver=current_resolver)
 
     recovered_ref = None
     if unwrapped.pointer != ROOT_POINTER and "allOf" in resolved:
@@ -263,12 +263,12 @@ def iter_resources_from_response(
     if output is None:
         return
     if output.cardinality == Cardinality.ONE:
-        if canonicalized is not resolved and unwrapped.pointer == ROOT_POINTER:
+        if flattened is not resolved and unwrapped.pointer == ROOT_POINTER:
             # Flattening keeps one `allOf` reference only; the fields of every inherited schema belong to the response
             output.response_fields = _declared_fields(resolved, current_resolver)
             output.field_types = _declared_field_types(resolved, current_resolver, state.field_types_cache)
         if pointer is None and unwrapped.pointer != ROOT_POINTER:
-            output.identifier_pointer = _envelope_identifier_pointer(canonicalized, output.resource.name)
+            output.identifier_pointer = _envelope_identifier_pointer(flattened, output.resource.name)
     if pointer is not None:
         output.pointer = pointer if unwrapped.pointer == ROOT_POINTER else pointer + unwrapped.pointer
     yield output
@@ -356,7 +356,7 @@ def _envelope_identifier_pointer(envelope: Mapping[str, Any], resource_name: str
     identifier = naming.normalize_for_matching(resource_name) + "id"
     for name in properties:
         if naming.normalize_for_matching(name) == identifier:
-            return f"/{encode_pointer(name)}"
+            return f"/{encode_pointer_segment(name)}"
     return None
 
 
@@ -414,8 +414,8 @@ def _recover_ref_from_allof(*, branches: list[object], pointer: str, resolver: R
     return None
 
 
-def _resource_from_boolean_schema(*, path: str, resources: ResourceMap, status_code: str) -> OutputSlot | None:
-    name = from_path(path)
+def _output_from_boolean_schema(*, path: str, resources: ResourceMap, status_code: str) -> OutputSlot | None:
+    name = resource_name_from_path(path)
     if name is None:
         return None
     resource = resources.get(name)
@@ -464,7 +464,7 @@ def _body_can_be_identifier(media_type: str) -> bool:
     )
 
 
-def _resource_from_primitive(
+def _output_from_primitive(
     *,
     path: str,
     resources: ResourceMap,
@@ -473,7 +473,7 @@ def _resource_from_primitive(
     cardinality: Cardinality = Cardinality.ONE,
     pointer: str = ROOT_POINTER,
 ) -> OutputSlot | None:
-    name = from_path(path)
+    name = resource_name_from_path(path)
     if name is None:
         return None
 
@@ -495,14 +495,14 @@ def _resource_from_primitive(
     )
 
 
-def _resource_from_map_by_id(*, path: str, resources: ResourceMap, status_code: str) -> OutputSlot | None:
+def _output_from_map_by_id(*, path: str, resources: ResourceMap, status_code: str) -> OutputSlot | None:
     """Name the resource after the parent segment, as `statuses` in `GET /teams/statuses` keys `Team` ids."""
     segments = [s for s in path.split("/") if s]
     if len(segments) < 2:
-        name = from_path(path)
+        name = resource_name_from_path(path)
     else:
         parent_path = "/" + "/".join(segments[:-1])
-        name = from_path(parent_path) or from_path(path)
+        name = resource_name_from_path(parent_path) or resource_name_from_path(path)
     if name is None:
         return None
 
@@ -569,7 +569,7 @@ def _extract_resource_from_schema(
     elif parent_ref is not None:
         resource_name = resource_name_from_ref(parent_ref)
     else:
-        resource_name = naming.from_path(path)
+        resource_name = naming.resource_name_from_path(path)
 
     if resource_name is None:
         return None
@@ -726,7 +726,7 @@ def referenced_schema_names(response: OpenApiResponse, pointer: str) -> dict[str
         current_resolver, current = maybe_resolve_with_resolver(
             schema if isinstance(schema, dict) else {}, schema_resolver
         )
-        for name in (decode_pointer(part) for part in pointer.split("/") if part):
+        for name in (decode_pointer_segment(part) for part in pointer.split("/") if part):
             entry_resolver, subschema = _collect_properties(current, current_resolver).get(name, (current_resolver, {}))
             current_resolver, current = maybe_resolve_with_resolver(
                 subschema if isinstance(subschema, dict) else {}, entry_resolver
@@ -754,7 +754,7 @@ def declared_field_values(response: OpenApiResponse, pointer: str, field: str) -
     assert isinstance(schema, dict)
     current: Any = schema
     # References up to the field were resolved when the output was extracted; the field's own are resolved below.
-    for name in [*(decode_pointer(part) for part in pointer.split("/") if part), field]:
+    for name in [*(decode_pointer_segment(part) for part in pointer.split("/") if part), field]:
         current_resolver, current = maybe_resolve_with_resolver(current, current_resolver)
         # A list's fields are those of its items.
         current_resolver, current = _enter_items(current, current_resolver)

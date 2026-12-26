@@ -71,12 +71,16 @@ def _build_strategy_kwargs(ctx: EngineContext, *, operation: APIOperation) -> di
 def _build_strategy_inputs(
     ctx: EngineContext, *, operations: list[APIOperation]
 ) -> tuple[dict[str, dict[str, Any]], dict[str, FeedbackSources]]:
-    strategy_kwargs_by_label = {op.label: _build_strategy_kwargs(ctx, operation=op) for op in operations}
-    feedback_by_label = {op.label: ctx.feedback_for(operation=op, phase=PhaseName.FUZZING) for op in operations}
+    strategy_kwargs_by_label = {
+        operation.label: _build_strategy_kwargs(ctx, operation=operation) for operation in operations
+    }
+    feedback_by_label = {
+        operation.label: ctx.feedback_for(operation=operation, phase=PhaseName.FUZZING) for operation in operations
+    }
     return strategy_kwargs_by_label, feedback_by_label
 
 
-def _preflight_operations(
+def _select_generatable_operations(
     *,
     operations: list[APIOperation],
     strategy_kwargs_by_label: dict[str, dict[str, Any]],
@@ -155,7 +159,9 @@ def build_fuzz_plan(ctx: EngineContext, *, operations: list[APIOperation]) -> Fu
     from hypothesis import HealthCheck, Phase
 
     weights_by_label = ctx.schema.compute_fuzz_operation_weights(operations)
-    unique_inputs_by_label = {op.label: ctx.config.generation_for(operation=op).unique_inputs for op in operations}
+    unique_inputs_by_label = {
+        operation.label: ctx.config.generation_for(operation=operation).unique_inputs for operation in operations
+    }
     settings = ctx.config.get_hypothesis_settings(apply_ci_profile=False)
     suppress_health_check = list(settings.suppress_health_check)
     if any(unique_inputs_by_label.values()):
@@ -170,9 +176,11 @@ def build_fuzz_plan(ctx: EngineContext, *, operations: list[APIOperation]) -> Fu
             suppress_health_check=suppress_health_check,
         ),
         operations=operations,
-        weighted_operations=[op for op in operations for _ in range(weights_by_label[op.label])],
+        weighted_operations=[operation for operation in operations for _ in range(weights_by_label[operation.label])],
         operations_by_label={operation.label: operation for operation in operations},
-        continue_on_failure_by_label={op.label: ctx.config.continue_on_failure_for(operation=op) for op in operations},
+        continue_on_failure_by_label={
+            operation.label: ctx.config.continue_on_failure_for(operation=operation) for operation in operations
+        },
         unique_inputs_by_label=unique_inputs_by_label,
     )
 
@@ -242,9 +250,9 @@ def _run_forever(
     ctx.apply_stateful_inference()
     strategy_kwargs_by_label, feedback_by_label = _build_strategy_inputs(ctx, operations=operations)
     generation_modes_by_label: dict[str, list] = {
-        op.label: ctx.config.generation_for(operation=op).modes for op in operations
+        operation.label: ctx.config.generation_for(operation=operation).modes for operation in operations
     }
-    active_operations, active_generation_modes_by_label = _preflight_operations(
+    active_operations, active_generation_modes_by_label = _select_generatable_operations(
         operations=operations,
         strategy_kwargs_by_label=strategy_kwargs_by_label,
         feedback_by_label=feedback_by_label,
@@ -296,7 +304,7 @@ def _run_forever(
     for event in drain_events(event_queue):
         _count_failure(ctx, event)
         yield event
-    outage = ctx.server.take_report(None)
+    outage = ctx.server.outage_error(None)
     if outage is not None:
         yield outage
 
@@ -677,7 +685,7 @@ def _run_forever_thread(
         )
 
     @st.composite
-    def scheduler(draw: DrawFn) -> tuple[ScenarioRecorder, dict[str, list[Response]]]:
+    def sent_scenario(draw: DrawFn) -> tuple[ScenarioRecorder, dict[str, list[Response]]]:
         """Send a scenario's steps; one that ends early keeps the steps sent so far."""
         if _must_stop_worker(ctx, weighted_operations=weighted_operations, scenario_started=scenario_started):
             raise _StopFuzzing
@@ -743,7 +751,7 @@ def _run_forever_thread(
     while True:
         # Settings go on top: seeding resets the example database, and the configured one must win.
         session = hypothesis.settings(hypothesis_settings)(
-            hypothesis.seed(seed)(hypothesis.given(scheduler())(fuzz_test))
+            hypothesis.seed(seed)(hypothesis.given(sent_scenario())(fuzz_test))
         )
         try:
             with catch_warnings(), ignore_hypothesis_output():

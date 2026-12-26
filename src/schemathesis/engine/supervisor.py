@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 # Fires only on operations that respond with 405, or say that they are not served, from the first call; any other
 # response cancels the streak permanently. High enough to tolerate noisy early-response orderings.
-METHOD_NOT_ALLOWED_THRESHOLD = 10
+SKIP_AFTER_UNSERVED_RESPONSES = 10
 
 
 class SchedulingDirective(StrEnum):
@@ -114,12 +114,12 @@ class Supervisor:
                 record.counters.not_served += 1
             else:
                 record.counters.other += 1
-            if record.counters.other == 0 and record.counters.method_not_allowed >= METHOD_NOT_ALLOWED_THRESHOLD:
+            if record.counters.other == 0 and record.counters.method_not_allowed >= SKIP_AFTER_UNSERVED_RESPONSES:
                 record.verdict = _method_not_allowed_verdict(
                     f"Skipped after {record.counters.method_not_allowed} consecutive `405 Method Not Allowed` responses"
                 )
                 flipped_now = True
-            elif record.counters.other == 0 and record.counters.not_served >= METHOD_NOT_ALLOWED_THRESHOLD:
+            elif record.counters.other == 0 and record.counters.not_served >= SKIP_AFTER_UNSERVED_RESPONSES:
                 record.verdict = Verdict(
                     directive=SchedulingDirective.SKIP,
                     reason=f"Skipped after {record.counters.not_served} consecutive `{not_served_status}` responses",
@@ -128,14 +128,14 @@ class Supervisor:
         if flipped_now and cache_writer is not None and case is not None:
             cache_writer.record(Kind.METHOD_NOT_ALLOWED, operation_label, request_from_case(case))
 
-    def hydrate_method_not_allowed_skip(self, operation_label: str) -> None:
+    def restore_method_not_allowed_skip(self, operation_label: str) -> None:
         """Apply the same SKIP verdict the live `record_response` streak would have produced."""
         with self._lock:
             record = self._undecided_record(operation_label)
             if record is None:
                 return
             record.verdict = _method_not_allowed_verdict(
-                f"Skipped after {METHOD_NOT_ALLOWED_THRESHOLD}+ consecutive `405 Method Not Allowed` responses"
+                f"Skipped after {SKIP_AFTER_UNSERVED_RESPONSES}+ consecutive `405 Method Not Allowed` responses"
                 " (restored from cache)"
             )
 

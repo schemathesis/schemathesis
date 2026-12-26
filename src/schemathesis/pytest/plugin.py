@@ -14,7 +14,7 @@ from _pytest.python import Class, Function, FunctionDefinition, Metafunc, Module
 from hypothesis.errors import FailedHealthCheck, InvalidArgument, Unsatisfiable
 from pluggy import Result as PluggyResult
 
-from schemathesis.checks import collect_after_run_failures, run_checks_for
+from schemathesis.checks import class_based_checks_for, collect_after_run_failures
 from schemathesis.core.control import SkipTest
 from schemathesis.core.errors import (
     IncorrectUsage,
@@ -38,8 +38,8 @@ from schemathesis.generation.feedback import FeedbackSources
 from schemathesis.generation.hypothesis.given import GIVEN_AND_EXPLICIT_EXAMPLE_ERROR_MESSAGE, resolve_given
 from schemathesis.generation.hypothesis.marks import (
     ApiOperationMark,
-    ExamplesControllerMark,
-    MissingPathParameters,
+    ExamplesProblemsMark,
+    MissingPathParametersMark,
     UnserializablePayloadMark,
 )
 from schemathesis.generation.hypothesis.reporting import (
@@ -84,11 +84,11 @@ if TYPE_CHECKING:
     from schemathesis.config import ReportsConfig
     from schemathesis.core.spec import SchemaMetadata
     from schemathesis.engine.recorder import ScenarioRecorder
-    from schemathesis.pytest.reporting import PytestReportDispatcher, ReportWriter
+    from schemathesis.pytest.reporting import PytestCallRecorder, ReportWriter
     from schemathesis.reporting.allure import AllureCallBuffer, AllureHookForwarder
     from schemathesis.schemas import BaseSchema
 
-_CASSETTE_KEY: pytest.StashKey[dict[int, tuple[PytestReportDispatcher, list[ReportWriter]]]] = pytest.StashKey()
+_WRITER_ENTRIES_KEY: pytest.StashKey[dict[int, tuple[PytestCallRecorder, list[ReportWriter]]]] = pytest.StashKey()
 # Schemas of the selected tests that write reports, known once collection is over
 _SELECTED_SCHEMAS_KEY: pytest.StashKey[list[BaseSchema]] = pytest.StashKey()
 _ALLURE_FORWARDER_KEY: pytest.StashKey[AllureHookForwarder] = pytest.StashKey()
@@ -107,14 +107,14 @@ def _is_trio(test_function: Callable) -> bool:
 def _attach_async_inner(hypothesis_test: Callable, test_function: Callable) -> None:
     import inspect
 
-    from schemathesis.generation.hypothesis.builder import make_async_test
+    from schemathesis.generation.hypothesis.builder import make_sync_test
 
     if inspect.iscoroutinefunction(test_function):
         # `pytest-trio` expects a coroutine function.
         if _is_trio(test_function):
             hypothesis_test.hypothesis.inner_test = test_function  # type: ignore[attr-defined]
         else:
-            hypothesis_test.hypothesis.inner_test = make_async_test(test_function)  # type: ignore[attr-defined]
+            hypothesis_test.hypothesis.inner_test = make_sync_test(test_function)  # type: ignore[attr-defined]
 
 
 def _is_schema(value: object) -> bool:
@@ -477,7 +477,7 @@ def _translate_invalid_argument(exc: InvalidArgument) -> SchemathesisError:
 
 def _translate_skip(pyfuncitem: pytest.Function, exc: SkipTest | unittest.SkipTest) -> NoReturn:
     __tracebackhide__ = True
-    examples = ExamplesControllerMark.get(pyfuncitem.obj)
+    examples = ExamplesProblemsMark.get(pyfuncitem.obj)
     if examples is not None and examples.deferred_errors:
         raise examples.deferred_errors[0] from None
     pytest.skip(exc.args[0])
@@ -490,13 +490,13 @@ def _raise_post_run_errors(pyfuncitem: pytest.Function) -> None:
     if unserializable_payload is not None:
         emit_unserializable_payload_warning(unserializable_payload)
 
-    examples = ExamplesControllerMark.get(pyfuncitem.obj)
+    examples = ExamplesProblemsMark.get(pyfuncitem.obj)
     if examples is not None:
         for error in examples.deferred_errors:
             if isinstance(error, (InvalidHeadersExample, UnresolvableReference)):
                 raise error from None
 
-    missing_path_parameters = MissingPathParameters.get(pyfuncitem.obj)
+    missing_path_parameters = MissingPathParametersMark.get(pyfuncitem.obj)
     if missing_path_parameters:
         raise missing_path_parameters from None
 
@@ -506,7 +506,7 @@ def _is_xdist_worker(config: pytest.Config) -> bool:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    config.stash[_CASSETTE_KEY] = {}
+    config.stash[_WRITER_ENTRIES_KEY] = {}
     start_extensions(config)
     if not HAS_CORE_SUBTESTS:
         config.pluginmanager.register(_subtests, "schemathesis-subtests")
@@ -547,11 +547,11 @@ def _writers_key(schema: SchemaMetadata) -> int:
 
 def _ensure_writer_entry(
     config: pytest.Config, schema: SchemaMetadata
-) -> tuple[PytestReportDispatcher, list[ReportWriter]] | None:
+) -> tuple[PytestCallRecorder, list[ReportWriter]] | None:
     """The dispatcher and report writers shared by this schema's tests, created by the first test that needs them."""
-    from schemathesis.pytest.reporting import PytestReportDispatcher
+    from schemathesis.pytest.reporting import PytestCallRecorder
 
-    entries = config.stash[_CASSETTE_KEY]
+    entries = config.stash[_WRITER_ENTRIES_KEY]
     schema_id = _writers_key(schema)
     entry = entries.get(schema_id)
     if entry is not None:
@@ -564,7 +564,7 @@ def _ensure_writer_entry(
         writers = _open_writers(schema, config)
         if not writers:
             return None
-    entry = entries[schema_id] = (PytestReportDispatcher(schema), writers)
+    entry = entries[schema_id] = (PytestCallRecorder(schema), writers)
     return entry
 
 
@@ -696,12 +696,12 @@ def _write_pytest_result(
     schema: SchemaMetadata,
     label: str,
     tags: list[str] | None,
-    dispatcher: PytestReportDispatcher,
+    call_recorder: PytestCallRecorder,
     writers: list[ReportWriter],
     outcome: PytestReportOutcome,
     allure_buffer: AllureCallBuffer | None,
 ) -> None:
-    result = dispatcher.pop_recorder()
+    result = call_recorder.pop_recorder()
     has_recorder = result is not None
     if result is None:
         if outcome.status == Status.SUCCESS:
@@ -745,8 +745,8 @@ def report_subtest(
     if entry is None:
         yield
         return
-    dispatcher, writers = entry
-    dispatcher.start(schema, label)
+    call_recorder, writers = entry
+    call_recorder.start(schema, label)
 
     forwarder, allure_buffer = _start_allure(item.config, reports, label, writers)
     item.stash[_SUBTEST_OUTCOME_KEY] = PytestReportOutcome(Status.SUCCESS)
@@ -762,7 +762,7 @@ def report_subtest(
             schema,
             label,
             tags,
-            dispatcher,
+            call_recorder,
             writers,
             outcome,
             allure_buffer,
@@ -791,8 +791,8 @@ def _setup_operation_reporting(item: SchemathesisFunction, schema: BaseSchema, l
     entry = _ensure_writer_entry(item.config, schema)
     if entry is None:
         return
-    dispatcher, writers = entry
-    dispatcher.start(schema, label)
+    call_recorder, writers = entry
+    call_recorder.start(schema, label)
     forwarder, allure_buffer = _start_allure(item.config, reports, label, writers)
     if forwarder is not None:
         item.stash[_ALLURE_FORWARDER_KEY] = forwarder
@@ -859,19 +859,19 @@ def _teardown_operation_reporting(item: SchemathesisFunction, label: str) -> Non
     schema = SchemaHandleMark.get(item.test_function)
     if schema is None:
         return
-    cassettes = item.config.stash[_CASSETTE_KEY]
-    if not cassettes:
+    entries = item.config.stash[_WRITER_ENTRIES_KEY]
+    if not entries:
         return
-    entry = cassettes.get(_writers_key(schema))
+    entry = entries.get(_writers_key(schema))
     if entry is None:
         return
-    dispatcher, writers = entry
+    call_recorder, writers = entry
     _write_pytest_result(
         item,
         schema,
         label,
         item.operation_tags,
-        dispatcher,
+        call_recorder,
         writers,
         outcome,
         allure_buffer,
@@ -880,15 +880,15 @@ def _teardown_operation_reporting(item: SchemathesisFunction, label: str) -> Non
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     completed = is_completed(exitstatus)
-    entries = session.config.stash.get(_CASSETTE_KEY, {})
+    entries = session.config.stash.get(_WRITER_ENTRIES_KEY, {})
     if not completed and not entries:
         # A missing report would hide that the session failed before its first result.
         for schema in session.config.stash.get(_SELECTED_SCHEMAS_KEY, []):
             # An error here would replace the one that ended the session.
             with suppress(OSError, pytest.UsageError):
                 close_writers(_open_writers(schema, session.config), completed=False)
-    for dispatcher, writers in entries.values():
-        dispatcher.unregister()
+    for call_recorder, writers in entries.values():
+        call_recorder.unregister()
         close_writers(writers, completed=completed)
     _run_after_run_checks(session)
 
@@ -912,7 +912,7 @@ def _format_after_run_failures(config: pytest.Config) -> list[str]:
     return [
         format_failures(case_id=None, response=None, failures=failures, curl=None, config=schema.config.output)
         for schema in config.stash.get(_PYTEST_SCHEMAS_KEY, {}).values()
-        if (failures := collect_after_run_failures(schema.config, run_checks_for(schema)))
+        if (failures := collect_after_run_failures(schema.config, class_based_checks_for(schema)))
     ]
 
 

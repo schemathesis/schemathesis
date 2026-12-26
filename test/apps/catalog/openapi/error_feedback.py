@@ -442,7 +442,7 @@ def pattern_planted_bug() -> OpenAPIApp:
 
 ZONELESS_DATE_TIME = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$"
 
-# One field per carrier key so observations for all three cross the threshold during coverage.
+# One field per message key so observations for all three cross the threshold during coverage.
 # Entries pair the Jackson type named in the message with the keywords a value must satisfy to be accepted.
 JACKSON_TYPED_FIELDS: tuple[tuple[str, str, str, dict[str, str]], ...] = (
     ("hire_date", "java.time.LocalDate", "msg", {"format": "date"}),
@@ -666,7 +666,7 @@ def jackson_overflow_planted_bug() -> OpenAPIApp:
     return OpenAPIApp(spec=spec, server=app, kind="flask")
 
 
-# One enum-typed field per carrier key so observations cross the threshold during coverage.
+# One enum-typed field per message key so observations cross the threshold during coverage.
 ENUM_TYPED_FIELDS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     ("user_type", "com.example.UserType", "msg", ("USER", "ADMIN")),
     ("status", "com.example.Status", "message", ("PENDING", "ACTIVE", "ARCHIVED")),

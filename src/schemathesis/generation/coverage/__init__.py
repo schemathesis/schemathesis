@@ -22,10 +22,10 @@ class GenerationSession:
         "draw_outcomes",
         "format_validators",
         "pattern_strategies",
-        "ready_bundles",
+        "prepared_bundles",
         "schemas_without_examples",
         "shared_targets_seen",
-        "static_bundles",
+        "bundles_without_dynamic_refs",
         "unexpected_methods_seen",
         "values",
     )
@@ -34,11 +34,11 @@ class GenerationSession:
         self.values: BoundedCache = BoundedCache(maxsize=2048)
         self.format_validators: dict[tuple[str, type[jsonschema_rs.Validator]], jsonschema_rs.Validator] = {}
         self.schemas_without_examples: BoundedCache = BoundedCache(maxsize=4096)
-        self.ready_bundles: BoundedCache = BoundedCache(maxsize=64)
+        self.prepared_bundles: BoundedCache = BoundedCache(maxsize=64)
         self.draw_outcomes: BoundedCache = BoundedCache(maxsize=128)
         self.distinct_elements: BoundedCache = BoundedCache(maxsize=16)
         self.pattern_strategies: BoundedCache = BoundedCache(maxsize=128)
-        self.static_bundles: BoundedCache = BoundedCache(maxsize=64)
+        self.bundles_without_dynamic_refs: BoundedCache = BoundedCache(maxsize=64)
         # `(path, method)` pairs already probed with an undeclared method, so each path gets one probe per method.
         self.unexpected_methods_seen: set[tuple[str, str]] = set()
         # Cases that read the same for every operation reaching their target, so the run sends each once.
@@ -65,11 +65,11 @@ class GenerationSession:
         self.values.clear()
         self.format_validators.clear()
         self.schemas_without_examples.clear()
-        self.ready_bundles.clear()
+        self.prepared_bundles.clear()
         self.draw_outcomes.clear()
         self.distinct_elements.clear()
         self.pattern_strategies.clear()
-        self.static_bundles.clear()
+        self.bundles_without_dynamic_refs.clear()
         with self._lock:
             self._pinned.clear()
 

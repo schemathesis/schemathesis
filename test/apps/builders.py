@@ -5,7 +5,7 @@ from typing import Any
 
 from flask import Flask, jsonify, request
 
-from schemathesis.core.transport import HTTP_METHODS_SCHEMA
+from schemathesis.core.transport import LOWERCASE_HTTP_METHODS
 from schemathesis.engine.run.probes import HEADER_NAME
 from test.apps.runtime import CapturedRequest, OpenAPIApp
 
@@ -18,7 +18,7 @@ def with_default_responses(paths: dict[str, Any] | None) -> dict[str, Any] | Non
         path: {
             key: (
                 {**value, "responses": {"200": {"description": "OK"}}}
-                if key in HTTP_METHODS_SCHEMA and isinstance(value, dict) and "responses" not in value
+                if key in LOWERCASE_HTTP_METHODS and isinstance(value, dict) and "responses" not in value
                 else value
             )
             for key, value in item.items()

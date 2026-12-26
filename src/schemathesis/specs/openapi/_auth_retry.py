@@ -40,8 +40,8 @@ def _invalid_value_for(parameter: SecurityParameter) -> str:
     return INVALID_AUTH_HEADERS.get(schema.get("format", ""), INVALID_CREDENTIAL)
 
 
-def set_auth_for_case(case: Case, parameter: SecurityParameter) -> None:
-    """Attach a security parameter's value to the case in-place."""
+def set_invalid_auth(case: Case, parameter: SecurityParameter) -> None:
+    """Attach an invalid value of a security parameter to the case in-place."""
     if parameter.location not in _CREDENTIAL_LOCATIONS:
         return
     attr_name = parameter.location.container_name
