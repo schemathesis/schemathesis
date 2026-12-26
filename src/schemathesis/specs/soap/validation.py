@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from itertools import islice
 from typing import TYPE_CHECKING
 
 from xmlschema.exceptions import XMLSchemaException
 from xmlschema.validators import XsdAnyAttribute, XsdAnyElement, XsdComplexType, XsdElement, XsdSimpleType
+from xmlschema.validators.helpers import decimal_validator
 
 from schemathesis.core.output import truncate_text
 from schemathesis.soap.checks import SoapSchemaViolation
@@ -109,7 +111,9 @@ def _violations(
             errors = declaration.iter_errors(
                 element, namespaces=namespaces, max_depth=MAX_DEPTH, validation_hook=_is_attached
             )
-        yield from ((error.path, error.reason) for error in errors if not _is_undeclared(error))
+        yield from (
+            (error.path, error.reason) for error in errors if not _is_undeclared(error) and not _is_large_decimal(error)
+        )
     # The response names a type the WSDL does not have, or one that does not fit.
     except (XMLSchemaException, KeyError, TypeError) as exc:
         yield None, str(exc.args[0]) if exc.args else str(exc)
@@ -130,3 +134,8 @@ def _is_undeclared(error: XMLSchemaValidationError) -> bool:
         # The value is absent when no schema with its namespace is loaded.
         return error.obj is None or error.validator.is_matching(error.obj[0])
     return isinstance(error.validator, XsdAnyElement)
+
+
+def _is_large_decimal(error: XMLSchemaValidationError) -> bool:
+    """Whether the error is about a valid decimal that a 64-bit float cannot hold, which the validator refuses."""
+    return error.validator is decimal_validator and isinstance(error.obj, Decimal)
