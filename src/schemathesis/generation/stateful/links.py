@@ -10,9 +10,11 @@ from hypothesis import strategies as st
 from hypothesis.stateful import Bundle, MultipleResults, multiple, precondition, rule
 
 from schemathesis.core import NOT_SET
+from schemathesis.core.errors import NoLinksFound
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.result import Ok
 from schemathesis.core.transforms import UNRESOLVABLE
+from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis import add_database_key
 from schemathesis.generation.meta import TestPhase
 from schemathesis.generation.stateful.control import (
@@ -74,6 +76,17 @@ class LinkedBodyStateMachine(BundleStateMachine):
         return multiple(ProducedValues(case_id=output.case.id, body=output.case.body, values=values))
 
 
+def usable_links(operations: Mapping[str, APIOperation], links: Sequence[BodyLink]) -> list[BodyLink]:
+    """Links between operations that take valid requests in the stateful phase, the only ones it can send to them."""
+    usable = {label for label, operation in operations.items() if not _is_negative_only(operation)}
+    return [link for link in links if link.source in usable and link.target in usable]
+
+
+def _is_negative_only(operation: APIOperation) -> bool:
+    generation = operation.schema.config.generation_for(operation=operation, phase=TestPhase.STATEFUL.value)
+    return generation.modes == [GenerationMode.NEGATIVE]
+
+
 def create_linked_body_state_machine(
     schema: BaseSchema,
     operations: Mapping[str, APIOperation],
@@ -81,6 +94,12 @@ def create_linked_body_state_machine(
     feedback: FeedbackSources | None,
 ) -> type[LinkedBodyStateMachine]:
     """State machine with a rule for each source operation and for each link; `operations` are keyed by label."""
+    links = usable_links(operations, links)
+    if not links:
+        raise NoLinksFound(
+            f"Stateful testing sends only valid requests to {schema.specification.name} operations",
+            "Set the generation mode of linked operations to `positive` or `all`",
+        )
     # Source label -> response fields its links read, in link order and without repeats.
     fields_by_source: dict[str, dict[str, None]] = {}
     for link in links:

@@ -22,6 +22,19 @@ def test_soap_run_finds_failure_in_linked_operations(ctx, cli, snapshot_cli):
     assert cli.run(server.wsdl_url, "--phases=stateful", "--seed=1") == snapshot_cli
 
 
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"generation": {"mode": "negative"}},
+        {"operations": [{"include-name": "Tickets.GetReceipt", "generation": {"mode": "negative"}}]},
+    ],
+    ids=["all-operations", "link-target"],
+)
+def test_soap_stateful_leaves_out_negative_only_operations(ctx, cli, snapshot_cli, config):
+    server = ctx.soap.serve(tickets.tickets())
+    assert cli.run(server.wsdl_url, "--phases=stateful", "--seed=1", config=config) == snapshot_cli
+
+
 def test_soap_fuzz_finds_failure_in_linked_operations(ctx, cli):
     server = ctx.soap.serve(tickets.tickets())
     # The run ends at the first failure; the time limit only stops a regression from hanging the test.

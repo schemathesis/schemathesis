@@ -497,6 +497,11 @@ def test_stateful_reaches_created_names_and_page_tokens(ctx, cli, snapshot_cli, 
     )
 
 
+def test_stateful_leaves_out_negative_only_operations(ctx, cli, snapshot_cli):
+    server = ctx.grpc.apps.library()
+    assert cli.run(server.target, "--phases=stateful", "--mode=negative", "--seed=1") == snapshot_cli
+
+
 @pytest.mark.parametrize(
     "string_rules",
     [

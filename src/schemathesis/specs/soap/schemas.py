@@ -31,6 +31,7 @@ from schemathesis.generation.body_cases import body_cases
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
 from schemathesis.generation.meta import TestPhase
+from schemathesis.generation.stateful.links import usable_links
 from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, OperationDefinition, UndeclaredResponses
 from schemathesis.specs.soap.converter import RequestSchema, request_schema
 from schemathesis.specs.soap.envelope import InvalidValue, add_headers, write_envelope
@@ -497,7 +498,8 @@ class SoapSchema(BaseSchema):
 
     @override
     def apply_stateful_inference(self, observations: Observations | None) -> StatefulInference:
-        count = len(self.links)
+        operations = {result.ok().label: result.ok() for result in self.get_all_operations() if isinstance(result, Ok)}
+        count = len(usable_links(operations, self.links))
         return StatefulInference(inferred=count, total=count, selected=count)
 
     @override
