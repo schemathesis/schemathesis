@@ -123,7 +123,13 @@ def get_yaml_loader() -> type[yaml.SafeLoader]:
         key: [
             (tag, regexp)
             for tag, regexp in mapping
-            if tag not in ("tag:yaml.org,2002:timestamp", "tag:yaml.org,2002:bool")
+            if tag
+            not in (
+                "tag:yaml.org,2002:timestamp",
+                "tag:yaml.org,2002:bool",
+                "tag:yaml.org,2002:int",
+                "tag:yaml.org,2002:float",
+            )
         ]
         for key, mapping in cls.yaml_implicit_resolvers.copy().items()
     }
@@ -135,6 +141,19 @@ def get_yaml_loader() -> type[yaml.SafeLoader]:
         list("tTfF"),
     )
 
+    # YAML 1.1 reads `12:30` as a base 60 number, so the patterns below leave such values as strings.
+    cls.add_implicit_resolver(
+        "tag:yaml.org,2002:int",
+        re.compile(
+            r"""^(?:[-+]?0b[0-1_]+
+                       |[-+]?0[0-7_]+
+                       |[-+]?(?:0|[1-9][0-9_]*)
+                       |[-+]?0x[0-9a-fA-F_]+)$""",
+            re.VERBOSE,
+        ),
+        list("-+0123456789"),
+    )
+
     # Work around pyyaml's scientific notation parsing, see https://github.com/yaml/pyyaml/pull/174
     cls.add_implicit_resolver(
         "tag:yaml.org,2002:float",
@@ -142,7 +161,6 @@ def get_yaml_loader() -> type[yaml.SafeLoader]:
             r"""^(?:[-+]?(?:[0-9][0-9_]*)\.[0-9_]*(?:[eE][-+]?[0-9]+)?
                        |[-+]?(?:[0-9][0-9_]*)(?:[eE][-+]?[0-9]+)
                        |\.[0-9_]+(?:[eE][-+]?[0-9]+)?
-                       |[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*
                        |[-+]?\.(?:inf|Inf|INF)
                        |\.(?:nan|NaN|NAN))$""",
             re.VERBOSE,

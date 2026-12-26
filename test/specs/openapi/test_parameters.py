@@ -1163,6 +1163,44 @@ paths:
     assert {key for keys in received for key in keys} == {"on"}
 
 
+def test_yaml_time_parameter_value(tmp_path, app_runner, cli):
+    # YAML 1.1 reads an unquoted `12:30` as the number 750, but the API expects the text.
+    schema_path = tmp_path / "schema.yaml"
+    schema_path.write_text(
+        """
+openapi: 3.0.2
+info:
+  title: Example
+  version: 1.0.0
+paths:
+  /slots:
+    get:
+      parameters:
+        - in: query
+          name: start
+          required: true
+          schema:
+            type: string
+          example: 12:30
+      responses:
+        '200':
+          description: OK
+"""
+    )
+    received = []
+    app = Flask(__name__)
+
+    @app.route("/slots")
+    def slots():
+        received.append(request.args["start"])
+        return jsonify({})
+
+    port = app_runner.run_flask_app(app)
+    cli.run(str(schema_path), f"--url=http://127.0.0.1:{port}", "--phases=examples", "--checks=not_a_server_error")
+
+    assert received == ["12:30"]
+
+
 @pytest.mark.parametrize(
     ("version", "location", "container"),
     [
