@@ -1,4 +1,5 @@
 import pytest
+from hypothesis import settings
 
 import schemathesis
 import schemathesis.soap
@@ -10,6 +11,7 @@ from schemathesis.core.transforms import UNRESOLVABLE
 from schemathesis.engine import Status, events, from_schema
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.examples import generate_many
+from schemathesis.generation.meta import TestPhase
 from schemathesis.generation.stateful.links import BodyLink
 from schemathesis.generation.stateful.state_machine import StepOutput
 from schemathesis.specs.soap.stateful import LinkedValues, infer_links
@@ -59,6 +61,7 @@ def resolve(response_factory):
 
 def test_values_reach_operations_that_take_them(ctx):
     schema = schemathesis.soap.from_url(ctx.soap.serve(tickets.tickets()).wsdl_url)
+    schema.config.generation.update(modes=[GenerationMode.POSITIVE])
     # Only the receipt of a ticket that was opened and then closed fails.
     with pytest.raises(FailureGroup) as exc:
         schema.as_state_machine().run()
@@ -72,6 +75,7 @@ def test_values_reach_operations_that_take_them(ctx):
 )
 def test_values_of_other_kinds_reach_operations_that_take_them(ctx, service, operation):
     schema = schemathesis.soap.from_url(ctx.soap.serve(service()).wsdl_url)
+    schema.config.generation.update(modes=[GenerationMode.POSITIVE])
     with pytest.raises(FailureGroup) as exc:
         schema.as_state_machine().run()
     assert [(type(failure), failure.operation) for failure in exc.value.exceptions] == [(ServerError, operation)]
@@ -380,6 +384,7 @@ def test_value_from_message_parts(resolve):
 
 def test_body_that_a_hook_serialized_is_sent_unchanged(ctx):
     schema = schemathesis.soap.from_url(ctx.soap.serve(tickets.tickets()).wsdl_url)
+    schema.config.generation.update(modes=[GenerationMode.POSITIVE])
 
     @schema.hook
     def map_body(context, body):
@@ -394,11 +399,47 @@ def test_links_follow_filters():
         schema.as_state_machine()
 
 
-def test_links_need_valid_requests():
-    schema = load()
-    schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
-    with pytest.raises(NoLinksFound, match="Stateful testing sends only valid requests to SOAP operations"):
-        schema.as_state_machine()
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        ({}, {OPEN: set(GenerationMode), CLOSE: set(GenerationMode)}),
+        ({"generation": {"mode": "positive"}}, {OPEN: {GenerationMode.POSITIVE}, CLOSE: {GenerationMode.POSITIVE}}),
+        ({"generation": {"mode": "negative"}}, {OPEN: {GenerationMode.NEGATIVE}, CLOSE: set(GenerationMode)}),
+        (
+            {
+                "operations": [
+                    {"include-name": OPEN, "generation": {"mode": "positive"}},
+                    {"include-name": CLOSE, "generation": {"mode": "negative"}},
+                ]
+            },
+            {OPEN: {GenerationMode.POSITIVE}, CLOSE: set(GenerationMode)},
+        ),
+    ],
+    ids=["default", "positive", "negative", "by-operation"],
+)
+def test_linked_requests_in_the_configured_modes(ctx, config, expected):
+    url = ctx.soap.serve(tickets.tickets()).wsdl_url
+    schema = schemathesis.soap.from_url(url, config=schemathesis.Config.from_dict(config))
+    assert schema.apply_stateful_inference(None).total == 2
+    seen = {}
+
+    class Workflow(schema.as_state_machine()):
+        def validate_response(self, response, case, **kwargs):
+            # A value from a response can repair the request that takes it.
+            seen.setdefault(case.operation.label, set()).add(case.meta.generation.mode)
+
+    # Invalid requests are rare among valid ones.
+    Workflow.run(settings=settings(max_examples=60, deadline=None, database=None))
+    assert {OPEN: seen[OPEN], CLOSE: seen[CLOSE]} == expected
+
+
+def test_linked_operation_with_nothing_to_negate():
+    document = tickets.tickets_wsdl().replace('<wsdl:part name="parameters" element="tns:OpenTicket"/>', "")
+    config = schemathesis.Config.from_dict({"generation": {"mode": "negative"}})
+    operation = schemathesis.soap.from_file(document, config=config)["Tickets"]["OpenTicket"]
+    strategy = operation.as_strategy(generation_mode=GenerationMode.NEGATIVE, phase=TestPhase.STATEFUL)
+    # The request still gives values to the operations that follow.
+    assert [case.meta.generation.mode for case in generate_many(strategy, 1)] == [GenerationMode.POSITIVE]
 
 
 def test_invalid_request_with_linked_values():

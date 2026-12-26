@@ -603,7 +603,7 @@ class GrpcSchema(BaseSchema):
     @override
     def apply_stateful_inference(self, observations: Observations | None) -> StatefulInference:
         operations = {operation.label: operation for operation in self._iter_operations()}
-        count = len(usable_links(operations, infer_links(operations.values())))
+        count = len(usable_links(operations, infer_links(operations.values()), allows_negative=False))
         return StatefulInference(inferred=count, total=count, selected=count)
 
     @cached_property

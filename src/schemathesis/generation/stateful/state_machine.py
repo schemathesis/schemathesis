@@ -28,6 +28,7 @@ from schemathesis.core.result import Ok, Result
 from schemathesis.core.timing import Instant
 from schemathesis.core.transport import Response
 from schemathesis.engine.recorder import ScenarioRecorder
+from schemathesis.generation import GenerationMode
 from schemathesis.generation.case import Case
 from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema
 from schemathesis.generation.stateful import STATEFUL_TESTS_LABEL, StatefulCallbackMark, StatefulSchemaMark
@@ -53,6 +54,9 @@ DEFAULT_STATE_MACHINE_SETTINGS = hypothesis.settings(
     stateful_step_count=DEFAULT_MAX_SCENARIO_STEPS,
     suppress_health_check=list(hypothesis.HealthCheck),
 )
+
+# Percentage of negative cases per step
+NEGATIVE_CASES_PERCENT = 10
 
 # Chance a rule generates a fresh id-typed argument instead of drawing from the bundle, to find bugs with unknown ids.
 BASE_EXPLORATION_RATE: Final = 0.15
@@ -583,6 +587,20 @@ class RecordingStateMachine(APIStateMachine):
             transport_kwargs=kwargs or None,
             recorder=self.recorder,
         )
+
+
+def cases_in_modes(strategies: dict[GenerationMode, st.SearchStrategy[Case]]) -> st.SearchStrategy[Case]:
+    """Cases for one step from strategies by their mode, mostly valid ones if there are both."""
+    if len(strategies) == 1:
+        return next(iter(strategies.values()))
+    return _mixed_mode_case(strategies)
+
+
+@st.composite
+def _mixed_mode_case(draw: st.DrawFn, strategies: dict[GenerationMode, st.SearchStrategy[Case]]) -> Case:
+    if draw(st.integers(min_value=0, max_value=99)) < NEGATIVE_CASES_PERCENT:
+        return draw(strategies[GenerationMode.NEGATIVE])
+    return draw(strategies[GenerationMode.POSITIVE])
 
 
 def draw_step_case(

@@ -449,16 +449,19 @@ class SoapSchema(BaseSchema):
         # A WSDL declares neither cookies nor a query, so only hooks set them.
         parameters: dict[ContainerName, dict[str, Any] | None] = {"headers": headers, "cookies": None, "query": None}
         if generation_mode.is_negative:
-            return negative_cases(
-                operation=operation,
-                bodies=self._invalid_bodies(operation, body, generation),
-                describe=partial(self._describe_violations, operation.label),
-                parameters=parameters,
-                hooks=hooks,
-                auth_storage=auth_storage,
-                generation=generation,
-                phase=phase,
-            )
+            negated = self._invalid_bodies(operation, body, generation)
+            # With nothing to negate, a step sends a valid request, as others need values from its response.
+            if negated is not None or phase is not TestPhase.STATEFUL:
+                return negative_cases(
+                    operation=operation,
+                    bodies=negated,
+                    describe=partial(self._describe_violations, operation.label),
+                    parameters=parameters,
+                    hooks=hooks,
+                    auth_storage=auth_storage,
+                    generation=generation,
+                    phase=phase,
+                )
         bodies: SearchStrategy[Body]
         if isinstance(body, (NotSet, LinkedValues)):
             schema = with_fixed_values(self._supported_schema(operation.label), configured_body_values(operation))
@@ -679,7 +682,7 @@ class SoapSchema(BaseSchema):
     @override
     def apply_stateful_inference(self, observations: Observations | None) -> StatefulInference:
         operations = {result.ok().label: result.ok() for result in self.get_all_operations() if isinstance(result, Ok)}
-        count = len(usable_links(operations, self.links))
+        count = len(usable_links(operations, self.links, allows_negative=True))
         return StatefulInference(inferred=count, total=count, selected=count)
 
     @override

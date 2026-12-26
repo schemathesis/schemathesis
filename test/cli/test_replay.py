@@ -1036,7 +1036,7 @@ def test_soap_replay_is_fixed_only_when_the_response_shows_it(cli, ctx, tmp_path
 @pytest.mark.parametrize(
     "command",
     [
-        ("run", "--phases=stateful"),
+        ("run", "--phases=stateful", "--mode=positive"),
         ("fuzz", "--max-time=20", "--mode=positive"),
         ("fuzz", "--max-time=20", "--mode=negative", "--exclude-checks=negative_data_rejection"),
     ],
