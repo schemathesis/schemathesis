@@ -363,7 +363,7 @@ def schema_crash_directory(crashes_directory: Path, schema_location: str) -> Pat
     return crashes_directory / hashlib.sha256(_schema_key(schema_location).encode()).hexdigest()[:12]
 
 
-def adopt_flat_crashes(crashes_directory: Path, schema_directory: Path, schema_location: str) -> None:
+def move_crashes_to_schema_directory(crashes_directory: Path, schema_directory: Path, schema_location: str) -> None:
     """Move crash files that older versions kept directly in the crashes directory into their schema's subdirectory."""
     manifest = load_manifest(crashes_directory)
     if manifest is None or _schema_key(manifest.schema_location) != _schema_key(schema_location):

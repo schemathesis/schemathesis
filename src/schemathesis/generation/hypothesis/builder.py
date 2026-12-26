@@ -28,8 +28,8 @@ from schemathesis.generation.hypothesis import setup
 from schemathesis.generation.hypothesis.given import GivenInput, format_given_and_schema_examples_error
 from schemathesis.generation.hypothesis.marks import (
     ApiOperationMark,
-    ExamplesControllerMark,
-    MissingPathParameters,
+    ExamplesProblemsMark,
+    MissingPathParametersMark,
     UnserializablePayloadMark,
 )
 from schemathesis.generation.meta import order_for_lifo_execution
@@ -142,7 +142,7 @@ def create_test(
 
     missing_path_parameters = missing_path_parameters_error(operation)
     if missing_path_parameters is not None:
-        MissingPathParameters.set(hypothesis_test, missing_path_parameters)
+        MissingPathParametersMark.set(hypothesis_test, missing_path_parameters)
 
     # A seed takes precedence over `derandomize`, so deterministic mode gets one only when the user provided it
     # or for a repeat, which would otherwise replay the first pass.
@@ -268,12 +268,12 @@ def create_base_test(
 
     if inspect.iscoroutinefunction(test_function):
         # `hypothesis.inner_test` is documented Hypothesis API that its annotations leave out.
-        funcobj.hypothesis.inner_test = make_async_test(test_function)  # type: ignore[attr-defined]
+        funcobj.hypothesis.inner_test = make_sync_test(test_function)  # type: ignore[attr-defined]
     return funcobj
 
 
-def make_async_test(test: Callable) -> Callable:
-    def async_run(*args: Any, **kwargs: Any) -> None:
+def make_sync_test(test: Callable) -> Callable:
+    def run(*args: Any, **kwargs: Any) -> None:
         try:
             loop = asyncio.get_event_loop()
         except RuntimeError:
@@ -282,7 +282,7 @@ def make_async_test(test: Callable) -> Callable:
         future = asyncio.ensure_future(coro, loop=loop)
         loop.run_until_complete(future)
 
-    return async_run
+    return run
 
 
 def add_examples(
@@ -298,7 +298,7 @@ def add_examples(
     generator = build_examples_generator(
         config, operation, override=override, feedback=feedback, hooks=hooks, auth_storage=auth_storage
     )
-    ExamplesControllerMark.set(test, generator.controller)
+    ExamplesProblemsMark.set(test, generator.problems)
     _defer_explicit_examples(test, lambda: _as_explicit_examples(generator))
     return test
 
@@ -319,7 +319,7 @@ def add_coverage(
 
     def generate() -> list:
         examples = _as_explicit_examples(order_for_lifo_execution(generator))
-        unserializable = generator.controller.unserializable_media_types
+        unserializable = generator.problems.unserializable_media_types
         if unserializable:
             UnserializablePayloadMark.set(test, sorted(unserializable))
         return examples

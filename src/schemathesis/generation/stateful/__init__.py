@@ -36,7 +36,7 @@ def run_state_machine_as_test(
     """Run a state machine as a test with at least two steps per run."""
     from hypothesis.stateful import run_state_machine_as_test as _run_state_machine_as_test
 
-    from schemathesis.engine.errors import clear_hypothesis_notes
+    from schemathesis.engine.errors import drop_unhelpful_hypothesis_notes
     from schemathesis.generation.hypothesis.reporting import ignore_hypothesis_output
 
     __tracebackhide__ = True
@@ -45,5 +45,5 @@ def run_state_machine_as_test(
         with ignore_hypothesis_output():
             return _run_state_machine_as_test(state_machine_factory, settings=settings, _min_steps=2)
     except Exception as exc:
-        clear_hypothesis_notes(exc)
+        drop_unhelpful_hypothesis_notes(exc)
         raise

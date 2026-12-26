@@ -47,7 +47,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(slots=True)
-class Controller:
+class GenerationProblems:
     """Side channel of a case generator: setup errors to report after iteration, media types dropped during it."""
 
     deferred_errors: list[Exception] = field(default_factory=list)
@@ -61,7 +61,7 @@ class CaseGenerator(Protocol):
     def operation(self) -> APIOperation: ...  # pragma: no cover
 
     @property
-    def controller(self) -> Controller: ...  # pragma: no cover
+    def problems(self) -> GenerationProblems: ...  # pragma: no cover
 
     def __iter__(self) -> Iterator[Case]: ...  # pragma: no cover
 
@@ -124,11 +124,11 @@ def missing_path_parameters_error(operation: APIOperation) -> InvalidSchema | No
     return InvalidSchema(f"Path parameter{plural} {names} {verb} not defined")
 
 
-def _capture_missing_path_parameters(operation: APIOperation, controller: Controller) -> None:
+def _capture_missing_path_parameters(operation: APIOperation, problems: GenerationProblems) -> None:
     # Schema-injected path parameter placeholders surface as a deferred schema error.
     error = missing_path_parameters_error(operation)
     if error is not None:
-        controller.deferred_errors.append(error)
+        problems.deferred_errors.append(error)
 
 
 class CoverageGenerator:
@@ -154,16 +154,16 @@ class CoverageGenerator:
         self._feedback = feedback
         self._session = session
         self._hooks = hooks
-        self._controller = Controller()
-        _capture_missing_path_parameters(operation, self._controller)
+        self._problems = GenerationProblems()
+        _capture_missing_path_parameters(operation, self._problems)
 
     @property
     def operation(self) -> APIOperation:
         return self._operation
 
     @property
-    def controller(self) -> Controller:
-        return self._controller
+    def problems(self) -> GenerationProblems:
+        return self._problems
 
     def __iter__(self) -> Iterator[Case]:
         operation = self._operation
@@ -184,7 +184,7 @@ class CoverageGenerator:
                 dispatcher.defines("map_case") or dispatcher.defines("before_call") for dispatcher in dispatchers
             )
 
-            unserializable = self._controller.unserializable_media_types
+            unserializable = self._problems.unserializable_media_types
             # Matching a media type against every registered serializer is costly and the result never changes here.
             serializable: set[str] = set()
             for case in operation.schema.iter_coverage_cases(
@@ -254,16 +254,16 @@ class ExamplesGenerator:
         self._hooks = hooks
         self._feedback = feedback
         self._fill_missing = fill_missing
-        self._controller = Controller()
-        _capture_missing_path_parameters(operation, self._controller)
+        self._problems = GenerationProblems()
+        _capture_missing_path_parameters(operation, self._problems)
 
     @property
     def operation(self) -> APIOperation:
         return self._operation
 
     @property
-    def controller(self) -> Controller:
-        return self._controller
+    def problems(self) -> GenerationProblems:
+        return self._problems
 
     def _materialize_strategy_cases(self) -> list[Case]:
         operation = self._operation
@@ -290,7 +290,7 @@ class ExamplesGenerator:
         translated = _translate_examples_materialization_error(exc, self._operation)
         # `InvalidSchema` and non-regex `ValidationError` surface in the Coverage phase instead.
         if translated is not None:
-            self._controller.deferred_errors.append(translated)
+            self._problems.deferred_errors.append(translated)
 
     def __iter__(self) -> Iterator[Case]:
         operation = self._operation
@@ -321,7 +321,7 @@ class ExamplesGenerator:
             if case.headers is not None:
                 invalid_headers = dict(find_invalid_headers(case.headers))
                 if invalid_headers:
-                    self._controller.deferred_errors.append(InvalidHeadersExample.from_headers(invalid_headers))
+                    self._problems.deferred_errors.append(InvalidHeadersExample.from_headers(invalid_headers))
                     continue
             adjust_urlencoded_payload(case)
             yield case

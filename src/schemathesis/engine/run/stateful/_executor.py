@@ -30,7 +30,7 @@ from schemathesis.engine.errors import (
     UnresponsiveOperationError,
     UnrecoverableNetworkError,
     build_code_sample,
-    clear_hypothesis_notes,
+    drop_unhelpful_hypothesis_notes,
     is_inconsistent_replay,
 )
 from schemathesis.engine.run import PhaseName
@@ -61,7 +61,7 @@ from schemathesis.generation.stateful.state_machine import (
     StepOutput,
 )
 from schemathesis.generation.metrics import MetricCollector
-from schemathesis.resources import record_delete_attempt, record_interaction
+from schemathesis.resources import record_delete_if_successful, record_interaction
 from schemathesis.wfc.escalation import record_auth_outcome
 
 if TYPE_CHECKING:
@@ -88,7 +88,7 @@ def _replay_recorders_into_pool(extra_data_source: ResourceRecorder, recorders: 
 
 def _record_into_pool(extra_data_source: ResourceRecorder, case: Case, response: Response) -> None:
     record_interaction(extra_data_source, case, response)
-    record_delete_attempt(extra_data_source, case, response.status_code)
+    record_delete_if_successful(extra_data_source, case, response.status_code)
     response.clear_cache()
 
 
@@ -189,7 +189,7 @@ def _classify_suite_error(
     if isinstance(exc, Unsatisfiable) and not isinstance(exc, UnsatisfiableSchema) and ctx.completed_scenarios > 0:
         # Hypothesis may give up on cases earlier scenarios proved possible; retry until `max_examples` scenarios ran
         return Status.SUCCESS, ctx.completed_scenarios < settings.max_examples, []
-    clear_hypothesis_notes(exc)
+    drop_unhelpful_hypothesis_notes(exc)
     # Any other exception is an inner error and the test run should be stopped
     return _network_error_outcome(ctx.state) or (Status.ERROR, False, [_stateful_error(exc)])
 
@@ -228,7 +228,7 @@ def _distinct_errors(group: BaseExceptionGroup) -> list[Exception]:
             for nested in _distinct_errors(error):
                 distinct.setdefault(str(nested), nested)
         elif isinstance(error, Exception):
-            clear_hypothesis_notes(error)
+            drop_unhelpful_hypothesis_notes(error)
             distinct.setdefault(str(error), error)
     return list(distinct.values())
 
@@ -438,8 +438,8 @@ def _validate_step_response(
 def _begin_suite(engine: EngineContext, suite_recorders: list[ScenarioRecorder]) -> None:
     """Promote observations from the previous suite into the stable read state."""
     if engine.link_calibration is not None:
-        engine.link_calibration.begin_iteration()
-    engine.health.begin_iteration()
+        engine.link_calibration.begin_suite()
+    engine.health.begin_suite()
     suite_recorders.clear()
     if engine.error_feedback is not None:
         engine.error_feedback.checkpoint()
@@ -461,7 +461,7 @@ def _report_unbuildable_operations(ctx: StatefulContext) -> bool:
     return bool(unreported)
 
 
-def _drain_suite_recorders(engine: EngineContext, suite_recorders: list[ScenarioRecorder]) -> None:
+def _record_suite_into_pool(engine: EngineContext, suite_recorders: list[ScenarioRecorder]) -> None:
     """Feed the suite's recorders into the pool before the next suite builds its strategies."""
     if engine.extra_data_source is not None and suite_recorders:
         _replay_recorders_into_pool(engine.extra_data_source, suite_recorders)
@@ -711,7 +711,7 @@ def execute_state_machine_loop(
             finally:
                 if _report_unbuildable_operations(ctx):
                     suite_status = Status.ERROR
-                _drain_suite_recorders(engine, suite_recorders)
+                _record_suite_into_pool(engine, suite_recorders)
                 event_queue.put(
                     events.SuiteFinished(
                         id=suite_started.id,
@@ -719,7 +719,7 @@ def execute_state_machine_loop(
                         status=suite_status,
                     )
                 )
-                ctx.reset()
+                ctx.reset_suite()
             if retry:
                 continue
             # One clean pass, then hand the budget back: under a time limit the engine repeats the whole

@@ -158,26 +158,26 @@ class FilterSet:
     # The filters as the user wrote them, kept when matching is collapsed into a single function.
     _declared: list[DeclaredFilter] | None = field(default=None, repr=False, compare=False)
     # Whether the operation was turned off explicitly, when matching is collapsed into a single function.
-    _deselected: MatcherFunc | None = field(default=None, repr=False, compare=False)
+    _is_deselected: MatcherFunc | None = field(default=None, repr=False, compare=False)
 
     def __init__(
         self,
         _includes: set[Filter] | None = None,
         _excludes: set[Filter] | None = None,
         _declared: list[DeclaredFilter] | None = None,
-        _deselected: MatcherFunc | None = None,
+        _is_deselected: MatcherFunc | None = None,
     ) -> None:
         self._includes = _includes or set()
         self._excludes = _excludes or set()
         self._declared = _declared
-        self._deselected = _deselected
+        self._is_deselected = _is_deselected
 
     def clone(self) -> Self:
         return self.__class__(
             _includes=self._includes.copy(),
             _excludes=self._excludes.copy(),
             _declared=list(self._declared) if self._declared is not None else None,
-            _deselected=self._deselected,
+            _is_deselected=self._is_deselected,
         )
 
     def applies_to(self, operation: APIOperation) -> bool:
@@ -193,7 +193,7 @@ class FilterSet:
     def is_explicitly_excluded(self, operation: APIOperation) -> bool:
         """Whether a filter the user wrote rejects this operation."""
         ctx = OperationContext(operation=operation)
-        if self._deselected is not None and self._deselected(ctx):
+        if self._is_deselected is not None and self._is_deselected(ctx):
             return True
         if self._declared is None:
             return any(filter_.match(ctx) for filter_ in self._excludes)
@@ -498,26 +498,26 @@ def is_deprecated(ctx: HasAPIOperation) -> bool:
 def parse_expression(expression: str) -> tuple[str, str, Any]:
     expression = expression.strip()
 
-    positions = {op: expression.find(op) for op in ("==", "!=") if op in expression}
+    positions = {operator: expression.find(operator) for operator in ("==", "!=") if operator in expression}
     if not positions:
         raise ValueError(f"Invalid expression: {expression}")
-    op = min(positions, key=positions.__getitem__)
-    pointer, value = expression.split(op, 1)
+    operator = min(positions, key=positions.__getitem__)
+    pointer, value = expression.split(operator, 1)
 
     pointer = pointer.strip()
     value = value.strip()
     if not pointer or not value:
         raise ValueError(f"Invalid expression: {expression}")
     try:
-        return pointer, op, json.loads(value)
+        return pointer, operator, json.loads(value)
     except json.JSONDecodeError:
-        return pointer, op, value
+        return pointer, operator, value
 
 
 def expression_to_filter_function(expression: str) -> Callable[[HasAPIOperation], bool]:
-    pointer, op, value = parse_expression(expression)
+    pointer, operator, value = parse_expression(expression)
 
-    if op == "==":
+    if operator == "==":
 
         def filter_function(ctx: HasAPIOperation) -> bool:
             definition = ctx.operation.definition.raw
@@ -601,7 +601,7 @@ class FilterUsage:
         if operation_id is not None:
             self._candidates.setdefault("operation_id", set()).add(operation_id)
 
-    def results(self) -> list[UnmatchedFilter]:
+    def unmatched_filters(self) -> list[UnmatchedFilter]:
         return sorted(
             (
                 UnmatchedFilter(

@@ -48,7 +48,7 @@ def split_results(
     return successes, errors
 
 
-# Put on the events queue by each worker as it exits, so the consumer need not poll to notice.
+# Put on the event queue by each worker as it exits, so the consumer need not poll to notice.
 WORKER_FINISHED = object()
 
 
@@ -57,27 +57,27 @@ class WorkerPool:
         self,
         worker_count: int,
         scheduler: Scheduler,
-        worker_factory: Callable,
+        worker_task: Callable,
         ctx: EngineContext,
         phase: PhaseName,
         suite_id: uuid.UUID,
     ) -> None:
         self.worker_count = worker_count
         self.scheduler = scheduler
-        self.worker_factory = worker_factory
+        self.worker_task = worker_task
         self.ctx = ctx
         self.phase = phase
         self.suite_id = suite_id
         self.workers: list[threading.Thread] = []
-        self.events_queue: Queue = Queue()
+        self.event_queue: Queue = Queue()
 
     def _run_worker(self, **kwargs: Any) -> None:
         try:
-            self.worker_factory(**kwargs)
+            self.worker_task(**kwargs)
         finally:
             # A worker stopping mid-operation must not block the layer barrier forever
             self.scheduler.release()
-            self.events_queue.put(WORKER_FINISHED)
+            self.event_queue.put(WORKER_FINISHED)
 
     def start(self) -> None:
         for i in range(self.worker_count):
@@ -86,7 +86,7 @@ class WorkerPool:
                 kwargs={
                     "ctx": self.ctx,
                     "phase": self.phase,
-                    "events_queue": self.events_queue,
+                    "event_queue": self.event_queue,
                     "scheduler": self.scheduler,
                     "suite_id": self.suite_id,
                 },
@@ -96,7 +96,7 @@ class WorkerPool:
             self.workers.append(worker)
             worker.start()
 
-    def stop(self) -> None:
+    def join(self) -> None:
         """Wait for every worker to finish."""
         for worker in self.workers:
             # A dropped stream may be closed on one of its own workers
@@ -111,4 +111,4 @@ class WorkerPool:
         if ty is not None:
             # The consumer stopped reading events, so wind workers down instead of running the phase to the end.
             self.ctx.stop()
-        self.stop()
+        self.join()

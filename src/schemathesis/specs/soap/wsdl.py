@@ -152,7 +152,7 @@ def to_utf8(content: bytes) -> bytes:
     return text.replace(match[0].decode(), declaration, 1).encode() if text.startswith(declaration) else content
 
 
-class _Documents(OpenerDirector):
+class _DocumentOpener(OpenerDirector):
     """Reads the documents the XML library asks for: through the loader's own HTTP client or from local files."""
 
     def __init__(self, fetch: Callable[[str], RemoteDocument]) -> None:
@@ -160,7 +160,7 @@ class _Documents(OpenerDirector):
         # Schemas can be built twice, which reads every document again.
         self.fetch = functools.cache(fetch)
         # The library escapes URLs, which can change their meaning. Keys are its URLs, values are the ones to request.
-        self.requested: dict[str, str] = {}
+        self.unescaped_urls: dict[str, str] = {}
         # Where each downloaded document was found, which can differ from its URL after a redirect.
         self.addresses: dict[str, str] = {}
         # Why imported schemas could not be loaded, each reason once and in order.
@@ -176,7 +176,7 @@ class _Documents(OpenerDirector):
                 raise URLError(exc.strerror or str(exc)) from exc
         else:
             try:
-                document = self.fetch(self.requested.get(url, url))
+                document = self.fetch(self.unescaped_urls.get(url, url))
             except LoaderError as exc:
                 raise URLError(exc.message) from exc
             self.addresses[url] = document.url
@@ -198,7 +198,7 @@ class _Documents(OpenerDirector):
         except ValueError:
             raise InvalidWsdl(f"`{location}` is not a valid URL") from None
         if scheme in REMOTE_SCHEMES:
-            self.requested[xmlschema.normalize_url(url)] = url
+            self.unescaped_urls[xmlschema.normalize_url(url)] = url
         elif scheme != "file":
             raise InvalidWsdl(f"`{location}` is neither an HTTP URL nor a file")
         elif document_url is None or not document_url.startswith("file:"):
@@ -237,9 +237,9 @@ class _SchemaLoader(xmlschema.SchemaLoader):
         source = schema.source
         # Schemas embedded in a WSDL document have no URL of their own; their locations are already resolved.
         if source.url is not None:
-            documents = self.maps.settings.opener
-            assert isinstance(documents, _Documents)
-            documents.resolve_schema_locations(source.root, source.url)
+            opener = self.maps.settings.opener
+            assert isinstance(opener, _DocumentOpener)
+            opener.resolve_schema_locations(source.root, source.url)
         # Schemas start in the mode of the whole set. Only its check for ambiguous content may be lax.
         if schema.errors:
             raise schema.errors[0]
@@ -258,19 +258,19 @@ def read(
 
     `fetch` downloads the HTTP documents it refers to. Local files are read only for documents that are local files.
     """
-    documents = _Documents(fetch)
+    opener = _DocumentOpener(fetch)
     if isinstance(source, RemoteDocument):
-        documents.addresses[TOP_DOCUMENT] = source.url
+        opener.addresses[TOP_DOCUMENT] = source.url
         source = io.BytesIO(source.content)
     if isinstance(source, io.BytesIO):
         source = io.BytesIO(to_utf8(source.getvalue()))
     try:
-        return _Reader(source, documents).definitions()
+        return _Reader(source, opener).definitions()
     # The parser raises the last two for encodings it cannot read.
     except (xmlschema.XMLSchemaException, ParseError, OSError, LookupError, ValueError) as exc:
         message = str(exc)
-        if documents.failed_imports:
-            message += "\n\nSchemas it imports could not be loaded:\n" + "\n".join(documents.failed_imports)
+        if opener.failed_imports:
+            message += "\n\nSchemas it imports could not be loaded:\n" + "\n".join(opener.failed_imports)
         raise InvalidWsdl(message) from exc
 
 
@@ -289,7 +289,7 @@ class _Binding:
     # `None` if none of the documents declares it.
     port_type: Element | None
     # The document that declares the port type.
-    port_document: xmlschema.XMLResource
+    port_type_document: xmlschema.XMLResource
 
 
 def _schema_nodes(document: xmlschema.XMLResource) -> list[Element]:
@@ -300,10 +300,10 @@ def _schema_nodes(document: xmlschema.XMLResource) -> list[Element]:
 
 
 class _Reader:
-    def __init__(self, source: io.StringIO | io.BytesIO | Path, sources: _Documents) -> None:
-        self.sources = sources
-        self.policy: dict[str, Any] = {"allow": "all", "defuse": "always", "opener": sources}
-        self.failed_imports = sources.failed_imports
+    def __init__(self, source: io.StringIO | io.BytesIO | Path, opener: _DocumentOpener) -> None:
+        self.opener = opener
+        self.policy: dict[str, Any] = {"allow": "all", "defuse": "always", "opener": opener}
+        self.failed_imports = opener.failed_imports
         self.documents: list[xmlschema.XMLResource] = []
         self._load(xmlschema.XMLResource(source, **self.policy), set())
         root = self.documents[0].root
@@ -319,7 +319,7 @@ class _Reader:
 
     def _load(self, document: xmlschema.XMLResource, seen: set[str | None]) -> None:
         # Documents can refer to each other, also through redirects.
-        address = self.sources.addresses.get(document.url or TOP_DOCUMENT, document.url)
+        address = self.opener.addresses.get(document.url or TOP_DOCUMENT, document.url)
         if address in seen:
             return
         seen.add(address)
@@ -327,7 +327,7 @@ class _Reader:
         for node in document.root.iterfind(f"{WSDL}import"):
             location = node.get("location")
             if location:
-                url = self.sources.resolve(location, document.url)
+                url = self.opener.resolve(location, document.url)
                 self._load(xmlschema.XMLResource(url, **self.policy), seen)
 
     def _build_schema(self, cls: type[xmlschema.XMLSchemaBase], *, validation: str) -> xmlschema.XMLSchemaBase:
@@ -337,7 +337,7 @@ class _Reader:
                 warnings.simplefilter("always", category)
             for document in self.documents:
                 for node in _schema_nodes(document):
-                    self.sources.resolve_schema_locations(node, document.url)
+                    self.opener.resolve_schema_locations(node, document.url)
                     source = document.subresource(node)
                     if schema is None:
                         schema = inline = cls(
@@ -413,7 +413,7 @@ class _Reader:
         """Message of a port type's input or output, as the same element of the binding writes it."""
         if declared is None:
             return None
-        message = self._qname(binding.port_document, declared, "message")
+        message = self._qname(binding.port_type_document, declared, "message")
         parts = self._parts(message)
         nodes = list(bound.iter(f"{binding.soap}header")) if bound is not None else []
         # A message with attachments nests its SOAP elements in the parts of a multipart one.
@@ -477,8 +477,8 @@ class _Reader:
                 yield from self._port_operations(binding, None, None)
 
     def _port_operations(self, binding: _Binding, service: Element | None, port: Element | None) -> Iterator[Operation]:
-        declared = _by_name(binding.port_type) if binding.port_type is not None else {}
-        for name, (node, *_) in _by_name(binding.node).items():
+        declared = _operations_by_name(binding.port_type) if binding.port_type is not None else {}
+        for name, (node, *_) in _operations_by_name(binding.node).items():
             yield self._operation(binding, service, port, node, declared.get(name, []))
 
     def _bindings(self) -> Iterator[_Binding]:
@@ -486,7 +486,7 @@ class _Reader:
         port_types = self._index("portType")
         for name, (document, node) in self._index("binding").items():
             port_type_name = self._qname(document, node, "type") or ""
-            port_document, port_type = port_types.get(port_type_name, (document, None))
+            port_type_document, port_type = port_types.get(port_type_name, (document, None))
             for soap in SOAP_BINDINGS:
                 protocol = node.find(f"{soap}binding")
                 if protocol is not None and _uses_http(protocol.get("transport")):
@@ -498,7 +498,7 @@ class _Reader:
                         style=protocol.get("style") or "document",
                         port_type_name=port_type_name,
                         port_type=port_type,
-                        port_document=port_document,
+                        port_type_document=port_type_document,
                     )
                     break
 
@@ -536,7 +536,7 @@ class _Reader:
     def _faults(self, binding: _Binding, declared: Element) -> dict[str, XsdElement | None]:
         faults = {}
         for fault in declared.iterfind(f"{WSDL}fault"):
-            parts = self._parts(self._qname(binding.port_document, fault, "message"))
+            parts = self._parts(self._qname(binding.port_type_document, fault, "message"))
             faults[fault.get("name", "")] = parts[0].element if parts else None
         return faults
 
@@ -551,7 +551,7 @@ def _address(node: Element) -> str | None:
     return location or None
 
 
-def _by_name(parent: Element) -> dict[str, list[Element]]:
+def _operations_by_name(parent: Element) -> dict[str, list[Element]]:
     """Operations of a port type or a binding; overloaded ones share a name."""
     operations: dict[str, list[Element]] = {}
     for node in parent.iterfind(f"{WSDL}operation"):

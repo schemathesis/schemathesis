@@ -26,17 +26,17 @@ Headers: TypeAlias = dict[str, list[str]]
 HttpMethod: TypeAlias = Literal["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "QUERY"]
 
 # Lowercase schema-form HTTP method, as OpenAPI keys operations and `APIOperation.method` holds it.
-HttpMethodSchema: TypeAlias = Literal["get", "post", "put", "patch", "delete", "head", "options", "trace", "query"]
-HTTP_METHODS_SCHEMA: frozenset[HttpMethodSchema] = frozenset(get_args(HttpMethodSchema))
+LowercaseHttpMethod: TypeAlias = Literal["get", "post", "put", "patch", "delete", "head", "options", "trace", "query"]
+LOWERCASE_HTTP_METHODS: frozenset[LowercaseHttpMethod] = frozenset(get_args(LowercaseHttpMethod))
 # Methods that must not change server state.
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 # Statuses for rejected credentials: gateways and frameworks whose first auth scheme has no challenge respond with 403.
 AUTH_REJECTION_STATUSES = frozenset({401, 403})
 
 
-def is_http_method_schema(value: str) -> TypeGuard[HttpMethodSchema]:
-    """Narrow a string to `HttpMethodSchema` when it matches a supported lowercase method."""
-    return value in HTTP_METHODS_SCHEMA
+def is_lowercase_http_method(value: str) -> TypeGuard[LowercaseHttpMethod]:
+    """Narrow a string to `LowercaseHttpMethod` when it matches a supported lowercase method."""
+    return value in LOWERCASE_HTTP_METHODS
 
 
 # OpenAPI status code key: `"200"`, `"2XX"` or `"default"`.

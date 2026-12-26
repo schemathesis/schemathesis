@@ -272,7 +272,7 @@ class Converter:
                 _omit(particle, exc, omitted)
         if not branches:
             raise reason
-        if group.is_mixed:
+        if group.combines_elements:
             elements = {key: schema for branch in branches for key, schema in branch["properties"].items()}
             return {**_object(elements, []), "minProperties": 1}
         return {"anyOf": branches}

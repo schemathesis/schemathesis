@@ -35,7 +35,7 @@ _FILTER_OPTIONS = (
 )
 
 
-def build_filter_set(params: dict[str, Any]) -> dict[str, Any]:
+def get_filter_options(params: dict[str, Any]) -> dict[str, Any]:
     """Collect the operation filters passed on the command line."""
     return {name: params[name] for name in _FILTER_OPTIONS}
 

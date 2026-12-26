@@ -62,7 +62,7 @@ class StatefulContext:
         self.reported_unbuildable.update(self.unbuildable_operations)
         return unreported
 
-    def reset(self) -> None:
+    def reset_suite(self) -> None:
         self.seen_in_suite.clear()
         self.has_new_failures_in_suite = False
         self.reset_scenario()

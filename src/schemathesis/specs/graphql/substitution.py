@@ -16,8 +16,8 @@ from schemathesis.specs.graphql._helpers import (
     ReplaceScalar,
     SelectedField,
     _unwrap,
+    record_type_and_path,
     replace_argument_scalars,
-    resource_type,
     without_list_items,
 )
 from schemathesis.specs.graphql.handles import HANDLE_SCALARS, Handle, SchemaIndex
@@ -230,7 +230,7 @@ def _handle_at(scalar_name: str, path: tuple[str, ...], owner: str | None, index
     return candidate_handle(
         scalar_name=scalar_name,
         argument_name=names[-1],
-        enclosing_field_type=owner if len(names) == 1 else None,
+        owner=owner if len(names) == 1 else None,
         index=index,
     )
 
@@ -264,7 +264,7 @@ def argument_owner(
 ) -> str | None:
     """Name the object type that a root field's bare identifier arguments refer to."""
     deleted = _deleted_entities(field_name) if is_mutation else ()
-    owner = _record_owner(_unwrap(field_def.type), deleted, index)
+    owner = _owner_type_name(_unwrap(field_def.type), deleted, index)
     return _resource_named_by(owner, index)
 
 
@@ -274,10 +274,10 @@ def _deleted_entities(field_name: str) -> tuple[str, ...]:
     return entity_candidates(field_name, prefixes=CLEANUP_PREFIXES)
 
 
-def _record_owner(
+def _owner_type_name(
     return_type: graphql.GraphQLNamedType, deleted: tuple[str, ...], index: SchemaIndex | None
 ) -> str | None:
-    record_type, record_path = resource_type(return_type)
+    record_type, record_path = record_type_and_path(return_type)
     if record_path and deleted and record_type.name not in deleted:
         # A delete payload's related record (`deleteComment { post }`) is not the record being deleted.
         record_type = return_type
@@ -308,9 +308,7 @@ def argument_handles(field: graphql.GraphQLField, owner: str | None, index: Sche
     """Arguments of `field` that take an identifier, with the producer handle each is filled from."""
     handles = {}
     for name, argument in field.args.items():
-        handle = candidate_handle(
-            scalar_name=_unwrap(argument.type).name, argument_name=name, enclosing_field_type=owner, index=index
-        )
+        handle = candidate_handle(scalar_name=_unwrap(argument.type).name, argument_name=name, owner=owner, index=index)
         if handle is not None:
             handles[name] = handle
     return handles
@@ -320,7 +318,7 @@ def candidate_handle(
     *,
     scalar_name: str,
     argument_name: str,
-    enclosing_field_type: str | None,
+    owner: str | None,
     index: SchemaIndex | None = None,
 ) -> Handle | None:
     """Resolve a scalar argument to the producer handle it should be filled from.
@@ -336,19 +334,19 @@ def candidate_handle(
         stripped = _strip_id_suffix(argument_name)
         if stripped is not None:
             return Handle(stripped[:1].upper() + stripped[1:], "id")
-        if argument_name in ("id", "ids") and enclosing_field_type is not None:
-            return Handle(enclosing_field_type, "id")
+        if argument_name in ("id", "ids") and owner is not None:
+            return Handle(owner, "id")
     if index is None or scalar_name not in HANDLE_SCALARS:
         return None
-    if enclosing_field_type is not None and argument_name.lower() in BARE_IDENTIFIER_NAMES:
-        bare = _bare_field_handle(argument_name, enclosing_field_type, index)
+    if owner is not None and argument_name.lower() in BARE_IDENTIFIER_NAMES:
+        bare = _bare_field_handle(argument_name, owner, index)
         if bare is not None:
             return bare
     return _lexical_handle(argument_name, index)
 
 
-def _bare_field_handle(argument_name: str, enclosing_field_type: str, index: SchemaIndex) -> Handle | None:
-    return _best_ranked_handle(enclosing_field_type, argument_name.lower(), index)
+def _bare_field_handle(argument_name: str, owner: str, index: SchemaIndex) -> Handle | None:
+    return _best_ranked_handle(owner, argument_name.lower(), index)
 
 
 def _lexical_handle(argument_name: str, index: SchemaIndex) -> Handle | None:
@@ -366,7 +364,7 @@ def _lexical_handle(argument_name: str, index: SchemaIndex) -> Handle | None:
 def _best_ranked_handle(type_name: str, cue: str, index: SchemaIndex) -> Handle | None:
     ranked = [
         (rank, len(field), field)
-        for field in index.leaf_string_id_fields(type_name)
+        for field in index.string_or_id_fields(type_name)
         if (rank := _field_rank(field, cue)) is not None
     ]
     return Handle(type_name, min(ranked)[2]) if ranked else None
@@ -390,7 +388,7 @@ def _field_rank(field: str, cue: str) -> int | None:
     return None
 
 
-def operation_pool_values(
+def argument_handle_values(
     operation_node: graphql.OperationDefinitionNode,
     client_schema: graphql.GraphQLSchema,
     index: SchemaIndex,

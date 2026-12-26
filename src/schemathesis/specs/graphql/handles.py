@@ -30,25 +30,25 @@ def deleted_bundle_name(handle: Handle) -> str:
 class SchemaIndex:
     """Object-type lookups for the lexical handle matcher, computed once per schema."""
 
-    __slots__ = ("_leaf_fields", "_envelopes")
+    __slots__ = ("_string_or_id_fields", "_envelopes")
 
     def __init__(self, schema: graphql.GraphQLSchema) -> None:
-        leaf: dict[str, frozenset[str]] = {}
+        by_type: dict[str, frozenset[str]] = {}
         for name, type_ in schema.type_map.items():
             if name.startswith("__") or not isinstance(type_, graphql.GraphQLObjectType):
                 continue
             fields = {
-                field_name for field_name, field_def in type_.fields.items() if _is_leaf_handle_field(field_def.type)
+                field_name for field_name, field_def in type_.fields.items() if _is_string_or_id_field(field_def.type)
             }
-            leaf[name] = frozenset(fields)
-        self._leaf_fields = leaf
-        self._envelopes = _collect_envelopes(schema, leaf)
+            by_type[name] = frozenset(fields)
+        self._string_or_id_fields = by_type
+        self._envelopes = _collect_envelopes(schema, by_type)
 
     def has_object_type(self, name: str) -> bool:
-        return name in self._leaf_fields
+        return name in self._string_or_id_fields
 
-    def leaf_string_id_fields(self, type_name: str) -> frozenset[str]:
-        return self._leaf_fields.get(type_name, frozenset())
+    def string_or_id_fields(self, type_name: str) -> frozenset[str]:
+        return self._string_or_id_fields.get(type_name, frozenset())
 
     def envelope_resource(self, type_name: str) -> str | None:
         """Resource a mutation result envelope names (`DeleteNote` -> `Note`), or None for genuine resources."""
@@ -81,6 +81,6 @@ def _collect_envelopes(schema: graphql.GraphQLSchema, object_types: dict[str, fr
     return envelopes
 
 
-def _is_leaf_handle_field(field_type: graphql.GraphQLType) -> bool:
+def _is_string_or_id_field(field_type: graphql.GraphQLType) -> bool:
     unwrapped = _unwrap(field_type)
     return isinstance(unwrapped, graphql.GraphQLScalarType) and unwrapped.name in HANDLE_SCALARS

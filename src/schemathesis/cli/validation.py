@@ -140,7 +140,7 @@ def validate_rate_limit(ctx: click.core.Context, param: click.core.Parameter, ra
     if raw_value == "auto":
         return raw_value
     try:
-        rate_limit.parse_units(raw_value)
+        rate_limit.parse_rate(raw_value)
         return raw_value
     except errors.IncorrectUsage as exc:
         raise click.UsageError(exc.args[0]) from exc

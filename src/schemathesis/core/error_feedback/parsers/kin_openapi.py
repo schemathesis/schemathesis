@@ -11,9 +11,9 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     enum_from_values,
     match_message,
     named_format,
-    numeric_bound,
+    numeric_bound_handler,
     observe_at,
-    size_bound,
+    size_bound_handler,
     type_mismatch,
     unknown_property,
 )
@@ -71,12 +71,30 @@ def _format(match: re.Match[str]) -> ClassificationResult:
 _REASONS: tuple[tuple[re.Pattern[str], ReasonHandler], ...] = (
     (re.compile(r"^value must be an? (?P<type>integer|number|string|boolean|object|array)$"), _type_mismatch),
     (re.compile(r"^value .*: an invalid (?P<type>integer|number|boolean)"), _type_mismatch),
-    (re.compile(rf"^number must be at most {_NUMBER}$"), numeric_bound(direction=BoundDirection.MAX, exclusive=False)),
-    (re.compile(rf"^number must be at least {_NUMBER}$"), numeric_bound(direction=BoundDirection.MIN, exclusive=False)),
-    (re.compile(rf"^number must be less than {_NUMBER}$"), numeric_bound(direction=BoundDirection.MAX, exclusive=True)),
-    (re.compile(rf"^number must be more than {_NUMBER}$"), numeric_bound(direction=BoundDirection.MIN, exclusive=True)),
-    (re.compile(r"^maximum (?:string length|number of items) is (\d+)$"), size_bound(direction=BoundDirection.MAX)),
-    (re.compile(r"^minimum (?:string length|number of items) is (\d+)$"), size_bound(direction=BoundDirection.MIN)),
+    (
+        re.compile(rf"^number must be at most {_NUMBER}$"),
+        numeric_bound_handler(direction=BoundDirection.MAX, exclusive=False),
+    ),
+    (
+        re.compile(rf"^number must be at least {_NUMBER}$"),
+        numeric_bound_handler(direction=BoundDirection.MIN, exclusive=False),
+    ),
+    (
+        re.compile(rf"^number must be less than {_NUMBER}$"),
+        numeric_bound_handler(direction=BoundDirection.MAX, exclusive=True),
+    ),
+    (
+        re.compile(rf"^number must be more than {_NUMBER}$"),
+        numeric_bound_handler(direction=BoundDirection.MIN, exclusive=True),
+    ),
+    (
+        re.compile(r"^maximum (?:string length|number of items) is (\d+)$"),
+        size_bound_handler(direction=BoundDirection.MAX),
+    ),
+    (
+        re.compile(r"^minimum (?:string length|number of items) is (\d+)$"),
+        size_bound_handler(direction=BoundDirection.MIN),
+    ),
     (re.compile(r"^value is not one of the allowed values (?P<values>\[\".*\])$"), _enum),
     (re.compile(r"^string doesn't match the regular expression \"(?P<regex>.*)\"$", re.DOTALL), _pattern),
     (re.compile(r"^string doesn't match the format \"(?P<format>[^\"]+)\""), _format),

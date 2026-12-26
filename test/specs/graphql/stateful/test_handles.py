@@ -33,8 +33,8 @@ def test_schema_index_leaf_string_id_fields():
     index = SchemaIndex(schema)
     assert index.has_object_type("Project")
     assert not index.has_object_type("Missing")
-    assert index.leaf_string_id_fields("Project") == frozenset({"id", "fullPath"})
-    assert index.leaf_string_id_fields("Missing") == frozenset()
+    assert index.string_or_id_fields("Project") == frozenset({"id", "fullPath"})
+    assert index.string_or_id_fields("Missing") == frozenset()
 
 
 @pytest.mark.parametrize(

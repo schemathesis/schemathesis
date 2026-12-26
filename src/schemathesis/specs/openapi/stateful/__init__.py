@@ -15,7 +15,7 @@ from schemathesis.core.errors import (
     RefResolutionError,
 )
 from schemathesis.core.jsonschema.types import to_json_type_name
-from schemathesis.core.parameters import CONCRETE_LOCATIONS, ContainerName, ParameterLocation
+from schemathesis.core.parameters import NAMED_PARAMETER_LOCATIONS, ContainerName, ParameterLocation
 from schemathesis.core.result import Ok
 from schemathesis.core.transforms import UNRESOLVABLE, to_wire_string
 from schemathesis.engine.link_calibration import DEFAULT_USE_PROBABILITY, LinkCalibrationState
@@ -80,7 +80,7 @@ def _extracts_value(transition: Transition) -> bool:
 
 
 # Percentage of negative cases per step
-NEGATIVE_TEST_CASES_THRESHOLD = 10
+NEGATIVE_CASES_PERCENT = 10
 
 
 @dataclass
@@ -100,7 +100,7 @@ class ApiTransitions:
         # operation label -> its transitions
         self.operations: dict[str, OperationTransitions] = {}
 
-    def add_outgoing(self, source: str, link: OpenApiLink) -> None:
+    def add_link(self, source: str, link: OpenApiLink) -> None:
         self.operations.setdefault(source, OperationTransitions()).outgoing.append(link)
         self.operations.setdefault(link.target.label, OperationTransitions()).incoming.append(link)
 
@@ -112,7 +112,7 @@ class ApiTransitions:
 
 
 @dataclass
-class RootTransitions:
+class RootOperations:
     """Operations that can start a scenario."""
 
     __slots__ = ("reliable", "fallback")
@@ -138,11 +138,11 @@ def collect_transitions(operations: list[APIOperation]) -> ApiTransitions:
                 message = f"`{keyword}` must be an object, got {to_json_type_name(links)}"
                 errors.append(malformed_links_error(keyword, operation.label, status_code, message))
                 continue
-            for name, link in response.iter_links():
+            for name, definition in response.iter_links():
                 try:
-                    link = OpenApiLink(name, status_code, link, operation, operation_cache)
+                    link = OpenApiLink(name, status_code, definition, operation, operation_cache)
                     if link.target.label in selected_labels:
-                        transitions.add_outgoing(operation.label, link)
+                        transitions.add_link(operation.label, link)
                 except InvalidTransition as exc:
                     errors.append(exc)
                 except RefResolutionError:
@@ -157,7 +157,7 @@ def collect_transitions(operations: list[APIOperation]) -> ApiTransitions:
 
 @st.composite
 def _mixed_mode_case(draw: st.DrawFn, strategies: dict[GenerationMode, st.SearchStrategy]) -> Case:
-    if draw(st.integers(min_value=0, max_value=99)) < NEGATIVE_TEST_CASES_THRESHOLD:
+    if draw(st.integers(min_value=0, max_value=99)) < NEGATIVE_CASES_PERCENT:
         return draw(strategies[GenerationMode.NEGATIVE])
     return draw(strategies[GenerationMode.POSITIVE])
 
@@ -228,7 +228,7 @@ def create_state_machine(
     catch_all = Bundle("catch_all")
 
     # Roots run on random data, so only operations likely to succeed start scenarios; the rest get data from links
-    roots = classify_root_transitions(operations, transitions, schema.analysis.dependency_graph)
+    roots = classify_root_operations(operations, transitions, schema.analysis.dependency_graph)
     root_labels: set[str] = set()
 
     for target in operations:
@@ -241,13 +241,13 @@ def create_state_machine(
                 for link in incoming:
                     bundle_name = f"{link.source.label} -> {link.status_code}"
                     name = unique_rule_name(normalize_name(link.full_name), rules)
-                    rules[name] = transition(
+                    rules[name] = make_step_rule(
                         name=name,
                         target=catch_all,
                         source_bundle=bundles[bundle_name],
-                        precondition=is_transition_allowed(link.source.label, target.label),
+                        precondition=transition_precondition(link.source.label, target.label),
                         input=bundles[bundle_name].flatmap(
-                            into_step_input(
+                            step_input_builder(
                                 target=target,
                                 link=link,
                                 modes=config.modes,
@@ -263,10 +263,10 @@ def create_state_machine(
                     config.modes,
                     feedback=feedback,
                 )
-                rules[name] = transition(
+                rules[name] = make_step_rule(
                     name=name,
                     target=catch_all,
-                    precondition=is_root_allowed(target.label),
+                    precondition=root_precondition(target.label),
                     input=_initial_step(case_strategy, target),
                 )
                 root_rules.add(name)
@@ -289,19 +289,19 @@ def create_state_machine(
     return machine
 
 
-def classify_root_transitions(
+def classify_root_operations(
     operations: list[APIOperation], transitions: ApiTransitions, graph: DependencyGraph
-) -> RootTransitions:
+) -> RootOperations:
     """Split operations with outgoing links into reliable and fallback roots."""
-    roots = RootTransitions()
-    produced_anywhere = {output.resource.name for op_node in graph.operations.values() for output in op_node.outputs}
+    roots = RootOperations()
+    produced_anywhere = {output.resource.name for node in graph.operations.values() for output in node.outputs}
 
     for operation in operations:
         operation_transitions = transitions.operations.get(operation.label)
         if not operation_transitions or not operation_transitions.outgoing:
             continue
 
-        if is_likely_root_transition(operation, graph.operations.get(operation.label), produced_anywhere):
+        if is_reliable_root(operation, graph.operations.get(operation.label), produced_anywhere):
             roots.reliable.add(operation.label)
         else:
             roots.fallback.add(operation.label)
@@ -309,7 +309,7 @@ def classify_root_transitions(
     return roots
 
 
-def is_likely_root_transition(operation: APIOperation, node: OperationNode | None, produced_anywhere: set[str]) -> bool:
+def is_reliable_root(operation: APIOperation, node: OperationNode | None, produced_anywhere: set[str]) -> bool:
     # Consumers of a resource no operation produces fail on random data; links can still reach them
     if node is not None and any(
         slot.resource_field is not None
@@ -340,7 +340,7 @@ def _is_omittable(operation: APIOperation, slot: InputSlot) -> bool:
     )
 
 
-def into_step_input(
+def step_input_builder(
     *,
     target: APIOperation,
     link: OpenApiLink,
@@ -356,13 +356,17 @@ def into_step_input(
             transition = link.extract(output)
 
             if link_calibration is not None:
-                use_p = link_calibration.use_probability(transition.id)
+                use_probability = link_calibration.use_probability(transition.id)
                 calibrated = link_calibration.is_calibrated(transition.id)
             else:
-                use_p = DEFAULT_USE_PROBABILITY
+                use_probability = DEFAULT_USE_PROBABILITY
                 calibrated = False
             plan = plan_link_values(
-                transition, merge_body=link.merge_body, use_probability=use_p, calibrated=calibrated, random=random
+                transition,
+                merge_body=link.merge_body,
+                use_probability=use_probability,
+                calibrated=calibrated,
+                random=random,
             )
             case = draw_step_case(
                 draw,
@@ -381,8 +385,8 @@ def into_step_input(
             _label_invalid_link_parameters(case, plan.overrides)
             if plan.body is not NOT_SET:
                 label_invalid_link_body(case)
-            if plan.merged_body is not NOT_SET:
-                LinkedBody(plan.merged_body).apply(case)
+            if plan.body_to_merge is not NOT_SET:
+                LinkedBody(plan.body_to_merge).apply(case)
             return StepInput(case=case, transition=transition, applied_parameters=plan.applied_parameters)
 
         return inner(output=_output)
@@ -395,7 +399,7 @@ def _label_invalid_link_parameters(case: Case, overrides: dict[ContainerName, di
     meta = case._meta
     if meta is None:
         return
-    for location in CONCRETE_LOCATIONS:
+    for location in NAMED_PARAMETER_LOCATIONS:
         values = overrides.get(location.container_name)
         if not values or _are_valid_parameter_values(case.operation, location, values):
             continue
@@ -426,7 +430,7 @@ def label_invalid_link_values(case: Case, overrides: dict[str, Any]) -> None:
     """Mark the step negative when parameters or a whole body that a link provided break the schema."""
     parameters: dict[ContainerName, dict[str, object]] = {
         location.container_name: overrides[location.container_name]
-        for location in CONCRETE_LOCATIONS
+        for location in NAMED_PARAMETER_LOCATIONS
         if location.container_name in overrides
     }
     _label_invalid_link_parameters(case, parameters)
@@ -497,21 +501,21 @@ def merge_link_body(generated: object, linked: JsonValue) -> JsonValue:
     return linked
 
 
-def is_transition_allowed(source: str, target: str) -> Callable[[OpenAPIStateMachine], bool]:
+def transition_precondition(source: str, target: str) -> Callable[[OpenAPIStateMachine], bool]:
     def inner(machine: OpenAPIStateMachine) -> bool:
         return machine.control.allow_transition(source, target)
 
     return inner
 
 
-def is_root_allowed(label: str) -> Callable[[OpenAPIStateMachine], bool]:
+def root_precondition(label: str) -> Callable[[OpenAPIStateMachine], bool]:
     def inner(machine: OpenAPIStateMachine) -> bool:
         return machine.control.allow_root_transition(label, machine.bundles, machine._has_dependent_step)
 
     return inner
 
 
-def transition(
+def make_step_rule(
     *,
     name: str,
     target: Bundle,
@@ -544,7 +548,7 @@ def make_response_matcher(bundle_names: frozenset[str]) -> Callable[[StepOutput]
     # Response definitions stay fixed while the state machine runs, so each status code is resolved once
     targets: dict[int, str | None] = {}
 
-    def compare(result: StepOutput) -> str | None:
+    def find_bundle_name(result: StepOutput) -> str | None:
         status_code = result.response.status_code
         if status_code not in targets:
             # Only links of the response definition that describes this status code can follow it
@@ -554,4 +558,4 @@ def make_response_matcher(bundle_names: frozenset[str]) -> Callable[[StepOutput]
             targets[status_code] = bundle_name if bundle_name in bundle_names else None
         return targets[status_code]
 
-    return compare
+    return find_bundle_name

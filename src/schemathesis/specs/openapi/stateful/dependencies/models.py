@@ -14,7 +14,7 @@ from schemathesis.core.jsonschema.types import ALL_TYPES, JsonSchema, JsonSchema
 from schemathesis.core.parameters import ParameterLocation, iter_path_parameters
 from schemathesis.core.text import find_closest_match, to_pascal_case
 from schemathesis.core.transforms import (
-    encode_pointer,
+    encode_pointer_segment,
     get_template_fields,
     iter_decoded_pointer_segments,
 )
@@ -25,7 +25,6 @@ from schemathesis.specs.openapi.stateful.dependencies.naming import (
     KeyKind,
     collection_path,
     find_matching_field,
-    from_path,
     item_collection,
     key_kind,
     named_collection,
@@ -33,6 +32,7 @@ from schemathesis.specs.openapi.stateful.dependencies.naming import (
     owning_resource,
     parameter_names_source,
     qualified_collections,
+    resource_name_from_path,
     strip_version_prefix,
     trailing_path_parameter,
 )
@@ -319,7 +319,7 @@ class DependencyGraph:
                                 # same value in a view of that collection (`/patients/{id}`, `/patients_summary/{id}`).
                                 if (
                                     output_slot.pointer != "/"
-                                    or not _collection_view(producer, consumer, name)
+                                    or not _is_collection_view(producer, consumer, name)
                                     or not any(
                                         slot.parameter_location == ParameterLocation.PATH
                                         and slot.parameter_name == name
@@ -448,7 +448,7 @@ class DependencyGraph:
                         links=fk_links,
                     )
 
-    def assert_fieldless_resources(self, key: str, known: dict[str, frozenset[str]]) -> None:  # pragma: no cover
+    def assert_no_fieldless_resources(self, key: str, known: dict[str, frozenset[str]]) -> None:  # pragma: no cover
         """Fail on fieldless resources: they usually mean schema extraction failed, possibly from a bug."""
         known_fieldless = known.get(key, frozenset())
 
@@ -456,7 +456,7 @@ class DependencyGraph:
             if not resource.fields and name not in known_fieldless:
                 raise AssertionError(f"Resource {name} has no fields")
 
-    def assert_incorrect_field_mappings(self, key: str, known: dict[str, frozenset[str]]) -> None:
+    def assert_no_incorrect_field_mappings(self, key: str, known: dict[str, frozenset[str]]) -> None:
         """Verify all input slots reference valid fields in their resources."""
         known_mismatches = known.get(key, frozenset())
 
@@ -544,7 +544,7 @@ def infer_fk_target(field: str) -> tuple[str, str, bool] | None:
     return None
 
 
-def holds_only_arrays(schemas: Iterable[Mapping[str, Any]]) -> bool:
+def any_holds_only_arrays(schemas: Iterable[Mapping[str, Any]]) -> bool:
     """Whether one of `schemas` declares arrays and maybe `null`, nothing else."""
     return any(
         types is not None and "array" in types and types <= {"array", "null"} for types in map(declared_types, schemas)
@@ -592,7 +592,7 @@ def _iter_scoped_all_of_chain(schema: object, scope: Scope) -> Iterator[tuple[Sc
 def holds_only_array_values(schema: object, scope: Scope) -> bool:
     """Whether `schema` holds arrays and maybe `null`, nothing else: `type: [array, null]`, `anyOf: [array, null]`."""
     chain = list(_iter_scoped_all_of_chain(schema, scope))
-    return holds_only_arrays(node for _, node in chain) or any(
+    return any_holds_only_arrays(node for _, node in chain) or any(
         # Branch references resolve from the file the alternatives are written in.
         _alternatives_hold_only_arrays(node[keyword], node_scope)
         for node_scope, node in chain
@@ -608,8 +608,8 @@ SCALAR_TYPES = frozenset({"string", "integer", "number"})
 def _alternatives_hold_only_arrays(branches: list[JsonSchema], scope: Scope) -> bool:
     """Whether one of `branches` holds only arrays and every other one holds only arrays or only `null`."""
     chains = [list(iter_all_of_chain(branch, scope)) for branch in branches]
-    return any(map(holds_only_arrays, chains)) and all(
-        holds_only_arrays(chain) or NULL_ONLY in map(declared_types, chain) for chain in chains
+    return any(map(any_holds_only_arrays, chains)) and all(
+        any_holds_only_arrays(chain) or NULL_ONLY in map(declared_types, chain) for chain in chains
     )
 
 
@@ -672,7 +672,7 @@ def iter_array_items(schema: object, scope: Scope) -> Iterator[tuple[Scope, Json
             yield node_scope, items
         for branch in iter_branches(node, ("anyOf", "oneOf")):
             branch_chain = list(_iter_scoped_all_of_chain(branch, node_scope))
-            if holds_only_arrays(branch_node for _, branch_node in branch_chain):
+            if any_holds_only_arrays(branch_node for _, branch_node in branch_chain):
                 yield from (
                     (branch_scope, branch_node["items"])
                     for branch_scope, branch_node in branch_chain
@@ -704,7 +704,7 @@ def extract_fk_fields(properties: Mapping[str, tuple[Resolver, JsonSchema]]) -> 
         target = infer_fk_target(name)
         if target is not None:
             resolver, subschema = properties[name]
-            result.append(_foreign_key(name, target, subschema, resolver, pointer=f"/{encode_pointer(name)}"))
+            result.append(_foreign_key(name, target, subschema, resolver, pointer=f"/{encode_pointer_segment(name)}"))
     return result
 
 
@@ -742,7 +742,7 @@ def extract_nested_fk_fields(
         if not isinstance(field_schema, dict):
             continue
 
-        field_pointer = f"{pointer}/{encode_pointer(field_name)}"
+        field_pointer = f"{pointer}/{encode_pointer_segment(field_name)}"
 
         target = infer_fk_target(field_name)
         if target is not None:
@@ -920,7 +920,7 @@ def extend_pointer(base: str, field: str, parent_cardinality: Cardinality) -> st
     if parent_cardinality == Cardinality.MANY:
         # Wildcard sentinel: pool extraction and link substitution fan out across every element.
         base += "*/"
-    base += encode_pointer(field)
+    base += encode_pointer_segment(field)
     return base
 
 
@@ -1230,7 +1230,7 @@ class DefinitionSource(enum.IntEnum):
 
 OperationMap: TypeAlias = dict[str, OperationNode]
 ResourceMap: TypeAlias = dict[str, ResourceDefinition]
-CanonicalizationCache: TypeAlias = dict[str, Mapping[str, Any]]
+FlattenedSchemasByUri: TypeAlias = dict[str, Mapping[str, Any]]
 
 
 def _returned_by_path(operations: Iterable[OperationNode]) -> dict[str, set[int]]:
@@ -1250,18 +1250,18 @@ def _scope_guard_paths(
     stripped_paths: dict[int, str] = {}
     # `(collection, collection + "/")` before a bare `{id}` segment, `None` without one
     id_collection_paths: dict[int, tuple[str, str] | None] = {}
-    for op in operations:
-        op_id = id(op)
-        path_resource_names[op_id] = from_path(op.path)
-        stripped_paths[op_id] = strip_version_prefix(op.path)
-        segments = op.path.split("/")
-        for i, seg in enumerate(segments):
-            if seg == "{id}":
-                collection = strip_version_prefix("/".join(segments[:i]) or "/")
-                id_collection_paths[op_id] = (collection, collection + "/")
+    for operation in operations:
+        key = id(operation)
+        path_resource_names[key] = resource_name_from_path(operation.path)
+        stripped_paths[key] = strip_version_prefix(operation.path)
+        segments = operation.path.split("/")
+        for index, segment in enumerate(segments):
+            if segment == "{id}":
+                collection = strip_version_prefix("/".join(segments[:index]) or "/")
+                id_collection_paths[key] = (collection, collection + "/")
                 break
         else:
-            id_collection_paths[op_id] = None
+            id_collection_paths[key] = None
     return path_resource_names, stripped_paths, id_collection_paths
 
 
@@ -1427,7 +1427,7 @@ def _labeled_segments(path: str) -> tuple[tuple[str, str], ...]:
     return tuple(labeled)
 
 
-def _collection_view(producer: OperationNode, consumer: OperationNode, parameter: str) -> bool:
+def _is_collection_view(producer: OperationNode, consumer: OperationNode, parameter: str) -> bool:
     """Whether one collection holding `{parameter}` is named as a view of the other (`patients_summary`, `patients`).
 
     Collections with the same name under different parents (`/targets/{target_id}/webhooks`, `/webhooks`) often hold

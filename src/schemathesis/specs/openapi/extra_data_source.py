@@ -51,8 +51,8 @@ DedupKey: TypeAlias = tuple[type, str | int | float | bool | None]
 RECENCY_DECAY_FACTOR = 3.0
 # Variants tracked before the oldest are evicted.
 MAX_TRACKED_VARIANTS = 10000
-# A variant deleted N times weighs `DELETE_ATTEMPT_DECAY ** N`.
-DELETE_ATTEMPT_DECAY = 0.3
+# A variant deleted N times weighs `SUCCESSFUL_DELETE_DECAY ** N`.
+SUCCESSFUL_DELETE_DECAY = 0.3
 
 # Operation locations whose captured variants are kept between cases; each may refer to thousands of instances.
 MAX_PREPARED_LOCATIONS = 32
@@ -61,12 +61,12 @@ MAX_PREPARED_LOCATIONS = 32
 class VariantUsageTracker:
     """Weights variants for sampling: recent draws lower a weight until it recovers, deletions lower it for good."""
 
-    __slots__ = ("_step", "_last_drawn", "_delete_attempts", "_maxlen", "_lock")
+    __slots__ = ("_step", "_last_drawn", "_successful_deletes", "_maxlen", "_lock")
 
     def __init__(self, maxlen: int = MAX_TRACKED_VARIANTS) -> None:
         self._step = 0
         self._last_drawn: dict[str, int] = {}
-        self._delete_attempts: dict[str, int] = {}
+        self._successful_deletes: dict[str, int] = {}
         self._maxlen = maxlen
         self._lock = threading.Lock()
 
@@ -106,8 +106,8 @@ class VariantUsageTracker:
             age = self._step - last_step
             recency_weight = age / (age + RECENCY_DECAY_FACTOR)
 
-        delete_attempts = self._delete_attempts.get(variant_key, 0)
-        delete_weight = DELETE_ATTEMPT_DECAY**delete_attempts
+        successful_deletes = self._successful_deletes.get(variant_key, 0)
+        delete_weight = SUCCESSFUL_DELETE_DECAY**successful_deletes
 
         return recency_weight * delete_weight
 
@@ -137,7 +137,7 @@ class VariantUsageTracker:
     def record_successful_delete(self, variant_key: str) -> None:
         """Lower the variant's weight for good; unlike recency, deletions never recover."""
         with self._lock:
-            self._delete_attempts[variant_key] = self._delete_attempts.get(variant_key, 0) + 1
+            self._successful_deletes[variant_key] = self._successful_deletes.get(variant_key, 0) + 1
 
 
 @dataclass(slots=True, frozen=True)
@@ -308,7 +308,7 @@ def _assemble_variant(slots: list[_VariantSlot], values_by_lookup_key: dict[str,
     return variant
 
 
-def _variant_satisfies_paths(
+def _variant_values_are_valid(
     variant: dict[str, Any] | list[Any],
     slots: list[_VariantSlot],
     validators: dict[str, jsonschema_rs.Validator | None],
@@ -495,7 +495,7 @@ class OpenApiExtraDataSource(ExtraDataSource):
         validators = {
             slot.lookup_key: _build_property_validator(slot.leaf_schema, schema, validator_cls) for slot in slots
         }
-        variants = [v for v in variants if _variant_satisfies_paths(v.overlay, slots, validators)]
+        variants = [v for v in variants if _variant_values_are_valid(v.overlay, slots, validators)]
         if variants:
             self._offered.add(key)
             if is_reusable:
@@ -556,13 +556,13 @@ class OpenApiExtraDataSource(ExtraDataSource):
         constraints: list[tuple[str, ParameterRequirement, Any]] = []
         chained_draws: list[PoolDraw] = []
         for slot in slots:
-            req = slot.requirement
+            requirement = slot.requirement
             best: tuple[Any, ResourceInstance] | None = None
-            for instance in self.repository.iter_instances(req.resource_name):
-                value = instance.data.get(req.resource_field) if req.resource_name else None
+            for instance in self.repository.iter_instances(requirement.resource_name):
+                value = instance.data.get(requirement.resource_field) if requirement.resource_name else None
                 if value is None:
                     continue
-                if self._is_tombstoned(req.resource_name, value):
+                if self._is_tombstoned(requirement.resource_name, value):
                     continue
                 if not self._matches_context(instance, constraints):
                     continue
@@ -570,12 +570,12 @@ class OpenApiExtraDataSource(ExtraDataSource):
                 break
             if best is not None:
                 chosen[slot.lookup_key] = best[0]
-                constraints.append((slot.lookup_key, req, best[0]))
+                constraints.append((slot.lookup_key, requirement, best[0]))
                 chained_draws.append(
                     _build_pool_draw_from_requirement(
                         location=location,
                         parameter_name=slot.lookup_key,
-                        requirement=req,
+                        requirement=requirement,
                         instance=best[1],
                         value=best[0],
                     )

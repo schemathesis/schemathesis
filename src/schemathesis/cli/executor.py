@@ -21,7 +21,7 @@ from schemathesis.cli.commands.run.handlers.ndjson import NdjsonHandler
 from schemathesis.cli.commands.run.handlers.output import OutputHandler
 from schemathesis.cli.commands.run.handlers.vcr import VcrHandler
 from schemathesis.cli.constants import EXTENSIONS_DOCUMENTATION_URL, ISSUE_TRACKER_URL, ExitCode
-from schemathesis.cli.ext.fs import display_path, load_baseline, open_file, prepare_directory
+from schemathesis.cli.ext.fs import check_writable, display_path, load_baseline, prepare_directory
 from schemathesis.cli.ext.handlers import CUSTOM_HANDLERS
 from schemathesis.cli.json_report import JsonReportHandler
 from schemathesis.cli.pytest_report import PytestReportHandler
@@ -125,7 +125,7 @@ def initialize_report_handlers(
     for report_format, make_handler in file_reports:
         if config.reports.get(report_format).enabled:
             path = config.reports.get_path(report_format)
-            open_file(path, _report_option(config, params, report_format))
+            check_writable(path, _report_option(config, params, report_format))
             handlers.append(make_handler(path))
     if config.reports.allure.enabled:
         allure_path = config.reports.get_path(ReportFormat.ALLURE)

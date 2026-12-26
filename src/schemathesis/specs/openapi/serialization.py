@@ -20,10 +20,10 @@ from schemathesis.core.parameters import RAW_QUERY_STRING_KEY, DelimitedValue, R
 from schemathesis.core.transforms import to_wire_text
 from schemathesis.transport.serialization import Binary, encode_cookie_text
 
-Generated = dict[str, Any]
+ParameterValues = dict[str, Any]
 Definition = dict[str, Any]
 DefinitionList = list[Definition]
-MapFunction = Callable[[Generated], Generated]
+MapFunction = Callable[[ParameterValues], ParameterValues]
 
 COLLECTION_FORMAT_DELIMITERS = {
     "csv": ",",
@@ -141,8 +141,8 @@ def _container_types(schema: object) -> list[str]:
 
 def _by_value_shape(
     name: str, serializers: list[tuple[type, Callable | None]], fallback: Callable | None
-) -> Callable[[Generated], Generated]:
-    def _map(item: Generated) -> Generated:
+) -> Callable[[ParameterValues], ParameterValues]:
+    def _map(item: ParameterValues) -> ParameterValues:
         value = item.get(name)
         for python_type, serializer in serializers:
             if isinstance(value, python_type):
@@ -175,7 +175,7 @@ def _serialize_location_openapi3(
 
 def _serialize_querystring_openapi3(
     name: str, content: Mapping[str, Any]
-) -> Generator[Callable[[Generated], Generated], None, None]:
+) -> Generator[Callable[[ParameterValues], ParameterValues], None, None]:
     options = iter(content.items())
     media_type, media_type_object = next(options, (None, None))
     if media_type is None:
@@ -187,10 +187,12 @@ def _serialize_querystring_openapi3(
         yield _serialize_querystring_other_media_type(name, media_type)
 
 
-def _serialize_querystring_urlencoded(name: str, media_type_object: Any) -> Callable[[Generated], Generated]:
+def _serialize_querystring_urlencoded(
+    name: str, media_type_object: Any
+) -> Callable[[ParameterValues], ParameterValues]:
     serializer = _build_urlencoded_serializer(media_type_object)
 
-    def _map(item: Generated) -> Generated:
+    def _map(item: ParameterValues) -> ParameterValues:
         payload = item.pop(name, None)
         if payload is None:
             return item
@@ -204,8 +206,8 @@ def _serialize_querystring_urlencoded(name: str, media_type_object: Any) -> Call
     return _map
 
 
-def _serialize_querystring_other_media_type(name: str, media_type: str) -> Callable[[Generated], Generated]:
-    def _map(item: Generated) -> Generated:
+def _serialize_querystring_other_media_type(name: str, media_type: str) -> Callable[[ParameterValues], ParameterValues]:
+    def _map(item: ParameterValues) -> ParameterValues:
         payload = item.pop(name, None)
         if payload is None:
             return item
@@ -226,7 +228,7 @@ def _serialize_querystring_other_media_type(name: str, media_type: str) -> Calla
     return _map
 
 
-def _build_urlencoded_serializer(media_type_object: Any) -> Callable[[Generated], Generated]:
+def _build_urlencoded_serializer(media_type_object: Any) -> Callable[[ParameterValues], ParameterValues]:
     # The adapter package imports this module while it initializes.
     from schemathesis.specs.openapi.adapter.parameters import collect_object_properties
 
@@ -255,7 +257,7 @@ def _build_urlencoded_serializer(media_type_object: Any) -> Callable[[Generated]
     return serializer or (lambda x: x)
 
 
-def _append_raw_query_string(item: Generated, value: str) -> None:
+def _append_raw_query_string(item: ParameterValues, value: str) -> None:
     chunk = value.lstrip("?")
     if not chunk:
         return
@@ -273,7 +275,7 @@ def _serialize_path_openapi3(
         if type_ == "object":
             yield simple_object(name, explode=explode)
         if type_ == "array":
-            yield delimited_encoded(name, delimiter=",")
+            yield delimited_encoded_array(name, delimiter=",")
     if style == "label":
         if type_ == "object":
             yield label_object(name, explode=explode)
@@ -308,17 +310,17 @@ def _serialize_query_openapi3(
             yield _only_for_objects(func, name)
     elif type_ == "array" and explode is False:
         if style == "pipeDelimited":
-            yield delimited_encoded(name, delimiter="|", safe=safe)
+            yield delimited_encoded_array(name, delimiter="|", safe=safe)
         if style == "spaceDelimited":
-            yield delimited_encoded(name, delimiter=" ", safe=safe)
+            yield delimited_encoded_array(name, delimiter=" ", safe=safe)
         if style is None or style == "form":  # "form" is the default style
-            yield delimited_encoded(name, delimiter=",", safe=safe)
+            yield delimited_encoded_array(name, delimiter=",", safe=safe)
     elif allow_reserved:
         yield reserved_kept(name)
 
 
 def _only_for_objects(map_function: Callable, name: str) -> Callable:
-    def _map(item: Generated) -> Generated:
+    def _map(item: ParameterValues) -> ParameterValues:
         return map_function(item) if isinstance(item.get(name), dict) else item
 
     return _map
@@ -348,9 +350,9 @@ def _query_object_conversions(
     schema: dict[str, Any] | None,
     schema_was_top_ref: bool,
 ) -> Generator[Callable, None, None]:
-    is_nested = _is_nested_object(schema, schema_was_top_ref)
+    uses_recursive_brackets = _uses_recursive_brackets(schema, schema_was_top_ref)
     if style == "deepObject":
-        if is_nested:
+        if uses_recursive_brackets:
             yield nested_object(name)
         else:
             yield deep_object(name)
@@ -358,7 +360,7 @@ def _query_object_conversions(
         if explode is False:
             yield comma_delimited_object(name)
         if explode:
-            if is_nested:
+            if uses_recursive_brackets:
                 yield nested_object(name)
             else:
                 yield extracted_object(name)
@@ -373,11 +375,11 @@ def sends_members_as_query_parameters(definition: Mapping[str, Any]) -> bool:
         and definition.get("explode", True) is True
         # `content` parameters have no `schema` and are sent as one encoded value
         and isinstance(schema, dict)
-        and not _is_nested_object(resolve_bundled_root(schema), isinstance(schema.get("$ref"), str))
+        and not _uses_recursive_brackets(resolve_bundled_root(schema), isinstance(schema.get("$ref"), str))
     )
 
 
-def _is_nested_object(schema: dict[str, Any] | None, schema_was_top_ref: bool) -> bool:
+def _uses_recursive_brackets(schema: dict[str, Any] | None, schema_was_top_ref: bool) -> bool:
     # OpenAPI defines no style for nested objects, so only a bare top-level `$ref` gets recursive brackets.
     return schema_was_top_ref and _schema_has_nested_object_properties(schema)
 
@@ -404,7 +406,7 @@ def _serialize_header_openapi3(
     yield to_string(name)
     # Headers always use the comma-separated `simple` style
     if type_ == "array":
-        yield delimited(name, delimiter=",")
+        yield delimited_array(name, delimiter=",")
     if type_ == "object":
         if explode is False:
             yield comma_delimited_object(name)
@@ -448,13 +450,13 @@ def _serialize_swagger2(definitions: DefinitionList) -> Generator[Callable | Non
             outer = COLLECTION_FORMAT_DELIMITERS.get(collection_format)
             inner = inner_array_separator(definition)
             if inner is not None and (outer is not None or location == "formData"):
-                yield delimited_nested(name, outer=outer, inner=inner)
+                yield delimited_nested_array(name, outer=outer, inner=inner)
             elif outer is None:
                 continue
             elif location in ("query", "path"):
-                yield delimited_encoded(name, delimiter=outer)
+                yield delimited_encoded_array(name, delimiter=outer)
             else:
-                yield delimited(name, delimiter=outer)
+                yield delimited_array(name, delimiter=outer)
 
 
 serialize_openapi3_parameters = make_serializer(_serialize_openapi3)
@@ -463,7 +465,7 @@ serialize_swagger2_parameters = make_serializer(_serialize_swagger2)
 
 def conversion(func: Callable[..., None]) -> Callable:
     def _wrapper(name: str, **kwargs: Any) -> MapFunction:
-        def _map(item: Generated) -> Generated:
+        def _map(item: ParameterValues) -> ParameterValues:
             if name in (item or {}):
                 func(item, name, **kwargs)
             return item
@@ -492,12 +494,12 @@ def force_dict(value: object) -> dict:
 
 
 @conversion
-def to_json(item: Generated, name: str) -> None:
+def to_json(item: ParameterValues, name: str) -> None:
     item[name] = json.dumps(item[name])
 
 
 @conversion
-def delimited(item: Generated, name: str, delimiter: str) -> None:
+def delimited_array(item: ParameterValues, name: str, delimiter: str) -> None:
     item[name] = delimiter.join(_array_items(item[name]))
 
 
@@ -506,7 +508,7 @@ _WIRE_DELIMITERS = {",": ",", "|": "|", " ": "%20", "\t": "%09"}
 
 
 @conversion
-def delimited_encoded(item: Generated, name: str, delimiter: str, safe: str = "") -> None:
+def delimited_encoded_array(item: ParameterValues, name: str, delimiter: str, safe: str = "") -> None:
     """Join query/path items, percent-encoding each but keeping the delimiter literal and splittable."""
     values = _array_items(item[name])
     logical = delimiter.join(values)
@@ -523,7 +525,7 @@ def _with_reserved_kept(value: object) -> object:
 
 
 @conversion
-def reserved_kept(item: Generated, name: str) -> None:
+def reserved_kept(item: ParameterValues, name: str) -> None:
     """`allowReserved`: string values, alone or in an exploded array, keep reserved characters unencoded."""
     value = item[name]
     if isinstance(value, list):
@@ -537,7 +539,7 @@ def inner_array_text(value: object, separator: str) -> str:
 
 
 @conversion
-def delimited_nested(item: Generated, name: str, *, outer: str | None, inner: str) -> None:
+def delimited_nested_array(item: ParameterValues, name: str, *, outer: str | None, inner: str) -> None:
     """Join each inner array, then the resulting texts; without `outer` they stay separate values."""
     raw = item[name] if item[name] is not None else ()
     texts = [inner_array_text(element, inner) for element in force_iterable(raw)]
@@ -545,7 +547,7 @@ def delimited_nested(item: Generated, name: str, *, outer: str | None, inner: st
 
 
 @conversion
-def deep_object(item: Generated, name: str) -> None:
+def deep_object(item: ParameterValues, name: str) -> None:
     """`deepObject` style: `id={"role": "admin"}` becomes `id[role]=admin`."""
     generated = item.pop(name)
     # An empty object expands to nothing, so the parameter is omitted.
@@ -557,17 +559,17 @@ def deep_object(item: Generated, name: str) -> None:
 
 
 @conversion
-def comma_delimited_object(item: Generated, name: str) -> None:
+def comma_delimited_object(item: ParameterValues, name: str) -> None:
     item[name] = ",".join(map(to_wire_text, sum((force_dict(item[name] or {})).items(), ())))
 
 
 @conversion
-def delimited_object(item: Generated, name: str) -> None:
+def delimited_object(item: ParameterValues, name: str) -> None:
     item[name] = make_delimited(item[name])
 
 
 @conversion
-def extracted_object(item: Generated, name: str, stringify: bool = False) -> None:
+def extracted_object(item: ParameterValues, name: str, stringify: bool = False) -> None:
     """Merge the object's properties into the parent as separate parameters."""
     generated = item.pop(name)
     # An empty object expands to nothing, so the parameter is omitted.
@@ -590,7 +592,7 @@ def expanded_member(key: str, value: object) -> dict[str, object]:
 
 
 @conversion
-def nested_object(item: Generated, name: str) -> None:
+def nested_object(item: ParameterValues, name: str) -> None:
     """Recursive brackets: `request={"pagination": {"page": 1}}` becomes `request[pagination][page]=1`."""
     generated = item.pop(name)
     # An empty object expands to nothing, so the parameter is omitted.
@@ -663,7 +665,9 @@ def _object_exploded(
 
 
 @conversion
-def simple_object(item: Generated, name: str, explode: bool | None, encode: Callable[[str], str] = _quote_all) -> None:
+def simple_object(
+    item: ParameterValues, name: str, explode: bool | None, encode: Callable[[str], str] = _quote_all
+) -> None:
     """`simple` style: `{"role": "admin", "id": 5}` becomes `role=admin,id=5` exploded, `role,admin,id,5` otherwise."""
     if explode:
         item[name] = _object_exploded(item[name], "", ",", encode)
@@ -672,12 +676,12 @@ def simple_object(item: Generated, name: str, explode: bool | None, encode: Call
 
 
 @conversion
-def cookie_array(item: Generated, name: str, delimiter: str) -> None:
+def cookie_array(item: ParameterValues, name: str, delimiter: str) -> None:
     item[name] = _joined_values("", delimiter, _array_items(item[name]), encode_cookie_text)
 
 
 @conversion
-def label_primitive(item: Generated, name: str) -> None:
+def label_primitive(item: ParameterValues, name: str) -> None:
     """`label` style: `5` becomes `.5`."""
     new = item[name]
     if new is not None:
@@ -687,13 +691,13 @@ def label_primitive(item: Generated, name: str) -> None:
 
 
 @conversion
-def label_array(item: Generated, name: str, explode: bool | None) -> None:
+def label_array(item: ParameterValues, name: str, explode: bool | None) -> None:
     """`label` style: `[3, 4, 5]` becomes `.3.4.5` exploded, `.3,4,5` otherwise."""
     item[name] = _joined_values(".", "." if explode else ",", _array_items(item[name]))
 
 
 @conversion
-def label_object(item: Generated, name: str, explode: bool | None) -> None:
+def label_object(item: ParameterValues, name: str, explode: bool | None) -> None:
     """`label` style: `{"role": "admin", "id": 5}` becomes `.role=admin.id=5` exploded, `.role,admin,id,5` otherwise."""
     if explode:
         item[name] = _object_exploded(item[name], ".", ".")
@@ -702,7 +706,7 @@ def label_object(item: Generated, name: str, explode: bool | None) -> None:
 
 
 @conversion
-def matrix_primitive(item: Generated, name: str) -> None:
+def matrix_primitive(item: ParameterValues, name: str) -> None:
     """`matrix` style: `id=5` becomes `;id=5`."""
     new = item[name]
     if new is not None:
@@ -712,13 +716,13 @@ def matrix_primitive(item: Generated, name: str) -> None:
 
 
 @conversion
-def matrix_array(item: Generated, name: str, explode: bool | None) -> None:
+def matrix_array(item: ParameterValues, name: str, explode: bool | None) -> None:
     """`matrix` style: `id=[3, 4]` becomes `;id=3;id=4` exploded, `;id=3,4` otherwise."""
     item[name] = _joined_values(f";{name}=", f";{name}=" if explode else ",", _array_items(item[name]))
 
 
 @conversion
-def matrix_object(item: Generated, name: str, explode: bool | None) -> None:
+def matrix_object(item: ParameterValues, name: str, explode: bool | None) -> None:
     """`matrix` style: `id={"role": "admin"}` becomes `;role=admin` exploded, `;id=role,admin` otherwise."""
     if explode:
         item[name] = _object_exploded(item[name], ";", ";")
@@ -727,5 +731,5 @@ def matrix_object(item: Generated, name: str, explode: bool | None) -> None:
 
 
 @conversion
-def to_string(item: Generated, name: str) -> None:
+def to_string(item: ParameterValues, name: str) -> None:
     item[name] = to_wire_text(item[name])

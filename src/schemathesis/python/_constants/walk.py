@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from types import ModuleType
 
 # Bytes are iterable but yield ints, not modules, so they count as scalars.
-_NON_SEQUENCE_BYTES_TYPES = (bytes, bytearray, memoryview)
+_BYTES_TYPES = (bytes, bytearray, memoryview)
 
 
 def resolve_modules(inputs: Iterable[object], *, walk: bool = True) -> set[str]:
@@ -33,7 +33,7 @@ def _resolve_into(value: object, out: set[str], walk: bool) -> None:
             return
         _add_module(module, out, walk)
         return
-    if isinstance(value, Iterable) and not isinstance(value, _NON_SEQUENCE_BYTES_TYPES):
+    if isinstance(value, Iterable) and not isinstance(value, _BYTES_TYPES):
         for item in value:
             _resolve_into(item, out, walk)
     # Non-module values (e.g. app objects) are resolved upstream by the orchestrator.

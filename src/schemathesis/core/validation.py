@@ -55,21 +55,21 @@ def check_header_name(name: str) -> None:
         raise InvalidSchema(f"Invalid header name: {name}")
 
 
-SURROGATE_PAIR_RE = re.compile(r"[\ud800-\udfff]")
-_contains_surrogate_pair = SURROGATE_PAIR_RE.search
+LONE_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
+_search_lone_surrogate = LONE_SURROGATE_RE.search
 
 
-def contains_unicode_surrogate_pair(item: object) -> TypeGuard[list[Any] | str]:
+def string_or_list_contains_lone_surrogate(item: object) -> TypeGuard[list[Any] | str]:
     if isinstance(item, list):
-        return any(isinstance(item_, str) and bool(_contains_surrogate_pair(item_)) for item_ in item)
-    return isinstance(item, str) and bool(_contains_surrogate_pair(item))
+        return any(isinstance(item_, str) and bool(_search_lone_surrogate(item_)) for item_ in item)
+    return isinstance(item, str) and bool(_search_lone_surrogate(item))
 
 
 def contains_lone_surrogate(value: object) -> bool:
     """Whether any string inside the value, object keys included, has no UTF-8 form."""
     if isinstance(value, str):
         # Strings know whether they are ASCII, which spares most of them the search.
-        return not value.isascii() and contains_unicode_surrogate_pair(value)
+        return not value.isascii() and string_or_list_contains_lone_surrogate(value)
     if isinstance(value, dict):
         return any(contains_lone_surrogate(key) or contains_lone_surrogate(item) for key, item in value.items())
     if isinstance(value, list):
@@ -80,7 +80,7 @@ def contains_lone_surrogate(value: object) -> bool:
 def replace_lone_surrogates(value: object) -> object:
     """The same value with U+FFFD, the Unicode replacement character, for every lone surrogate."""
     if isinstance(value, str):
-        return SURROGATE_PAIR_RE.sub("\ufffd", value)
+        return LONE_SURROGATE_RE.sub("\ufffd", value)
     if isinstance(value, dict):
         return {replace_lone_surrogates(key): replace_lone_surrogates(item) for key, item in value.items()}
     if isinstance(value, list):

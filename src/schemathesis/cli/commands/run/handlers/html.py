@@ -20,7 +20,7 @@ from schemathesis.cli.events import LoadingFinished, LoadingStarted
 from schemathesis.cli.output import UNMATCHED_FILTER_TIP, loader_error_tip, replay_command
 from schemathesis.core.errors import LoaderError
 from schemathesis.core.output import format_response_payload, pluralize
-from schemathesis.core.output.sanitization import sanitized
+from schemathesis.core.output.sanitization import url_or_path_for_output
 from schemathesis.engine import Status, StopReason, events
 from schemathesis.engine.errors import EngineErrorInfo
 from schemathesis.engine.run import INTERNAL_PHASES, PhaseName, PhaseSkipReason
@@ -293,7 +293,7 @@ class HtmlReportHandler(EventHandler["BaseExecutionContext"]):
         ]
         return Rows(
             operations=rows,
-            unattributed_failures=_by_count(unattributed),
+            unattributed_failures=_sorted_by_count(unattributed),
             unattributed_cases=unattributed_cases,
             unattributed_errors=unattributed_errors,
         )
@@ -302,7 +302,7 @@ class HtmlReportHandler(EventHandler["BaseExecutionContext"]):
         return PhaseOutcomes(
             errors=_phase_error_counts(phases, self.phase_errors),
             failed={phase for _, phase in self.found.values()},
-            interrupted=_cut_phase(self.phase_spans) if stop_reason is StopReason.INTERRUPTED else None,
+            interrupted=_interrupted_phase(self.phase_spans) if stop_reason is StopReason.INTERRUPTED else None,
         )
 
     def shutdown(self, ctx: BaseExecutionContext) -> None:
@@ -332,8 +332,8 @@ class HtmlReportHandler(EventHandler["BaseExecutionContext"]):
         data = ReportData(
             meta=ReportMeta(
                 generated_at=datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d %H:%M:%S UTC"),
-                location=sanitized(self.location, sanitization),
-                base_url=sanitized(self.base_url, sanitization),
+                location=url_or_path_for_output(self.location, sanitization),
+                base_url=url_or_path_for_output(self.base_url, sanitization),
                 command=get_command_representation(sanitization),
                 seed=ctx.config.seed,
             ),
@@ -403,7 +403,7 @@ def _phase_error_counts(phases: PhaseStatuses, errors: dict[PhaseName, set[tuple
     return counts
 
 
-def _cut_phase(spans: list[PhaseSpan]) -> str | None:
+def _interrupted_phase(spans: list[PhaseSpan]) -> str | None:
     """The phase whose span ends last, the one an interrupted run cut short."""
     return max(spans, key=lambda span: span.end).phase if spans else None
 
@@ -466,7 +466,7 @@ def _report_links(ctx: BaseExecutionContext, output_dir: Path) -> list[tuple[str
     return links
 
 
-def _by_count(counts: Counter[str]) -> list[tuple[str, int]]:
+def _sorted_by_count(counts: Counter[str]) -> list[tuple[str, int]]:
     return sorted(counts.items(), key=lambda item: (-item[1], item[0]))
 
 

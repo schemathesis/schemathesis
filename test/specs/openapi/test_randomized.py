@@ -19,7 +19,7 @@ from schemathesis.config import SchemathesisConfig
 from schemathesis.core.errors import InvalidSchema, UnboundPrefix
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue
 from schemathesis.core.result import Ok
-from schemathesis.core.transport import HTTP_METHODS_SCHEMA
+from schemathesis.core.transport import LOWERCASE_HTTP_METHODS
 from schemathesis.engine import events
 from schemathesis.generation.jsonschema.builder import build
 from schemathesis.specs.openapi import definitions
@@ -479,7 +479,7 @@ def _without_empty_operations(document: dict[str, Any]) -> dict[str, Any]:
         path: {
             key: _non_empty_values(value) if key == "additionalOperations" else value
             for key, value in item.items()
-            if value != {} or key not in HTTP_METHODS_SCHEMA
+            if value != {} or key not in LOWERCASE_HTTP_METHODS
         }
         for path, item in document["paths"].items()
     }

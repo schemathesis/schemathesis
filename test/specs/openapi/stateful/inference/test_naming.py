@@ -100,8 +100,8 @@ from schemathesis.specs.openapi.stateful.dependencies import naming
         ("session", "/users/{session}", None),
     ],
 )
-def test_from_parameter(parameter, path, expected):
-    assert naming.from_parameter(parameter, path) == expected
+def test_resource_name_from_parameter(parameter, path, expected):
+    assert naming.resource_name_from_parameter(parameter, path) == expected
 
 
 @pytest.mark.parametrize(
@@ -118,7 +118,7 @@ def test_from_parameter(parameter, path, expected):
     ],
 )
 def test_from_path(path, expected):
-    assert naming.from_path(path) == expected
+    assert naming.resource_name_from_path(path) == expected
 
 
 @pytest.mark.parametrize(

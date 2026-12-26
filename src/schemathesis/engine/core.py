@@ -22,7 +22,7 @@ from schemathesis.engine._check_context import run_after_run_checks
 from schemathesis.engine.context import EngineContext
 from schemathesis.engine.events import EventGenerator, StatefulPhasePayload
 from schemathesis.engine.observations import Observations
-from schemathesis.engine.run import ELASTIC_PHASES, TESTING_PHASES, Phase, PhaseName, PhaseSkipReason
+from schemathesis.engine.run import REPEATED_PHASES, TESTING_PHASES, Phase, PhaseName, PhaseSkipReason
 from schemathesis.engine.run.outcomes import OperationRequests
 from schemathesis.generation.modes import GenerationMode
 from schemathesis.hooks import defines_teardown
@@ -103,7 +103,7 @@ class Engine:
         return Phase(name, is_enabled=skip_reason is None, skip_reason=skip_reason)
 
 
-def preflight_error(engine: EngineContext) -> events.NonFatalError | None:
+def setup_error(engine: EngineContext) -> events.NonFatalError | None:
     """Report run-wide configuration problems before any test starts."""
     try:
         # Build checks up front: config errors surface here, not in a worker thread mid-run.
@@ -148,12 +148,12 @@ class ExecutionPlan:
 
     phases: list[Phase]
     catchup_passes: int = 0
-    # Elastic phases still worth a turn; a phase that proved idle is dropped and stops being reserved for.
-    elastic: list[Phase] = field(default_factory=list)
+    # Repeated phases still worth a turn; a phase that proved idle is dropped and stops being reserved for.
+    repeated_phases: list[Phase] = field(default_factory=list)
     # Title and message of errors already reported on an operation.
     operation_errors: set[tuple[str, str]] = field(default_factory=set)
     # Error-feedback observation counts per operation that coverage has already generated with.
-    taught: dict[str, int] = field(default_factory=dict)
+    used_feedback_counts: dict[str, int] = field(default_factory=dict)
     requests: OperationRequests = field(default_factory=OperationRequests)
     # Phase whose start went out without its finish.
     unfinished: Phase | None = None
@@ -165,7 +165,7 @@ class ExecutionPlan:
 
     def _execute(self, engine: EngineContext) -> EventGenerator:
         yield events.EngineStarted()
-        error = preflight_error(engine)
+        error = setup_error(engine)
         if error is not None:
             yield error
             yield events.EngineFinished(running_time=engine.running_time, stop_reason=engine.stop_reason)
@@ -178,8 +178,8 @@ class ExecutionPlan:
             self._enable_stateful_if_links_inferred(engine)
             # Examples and coverage enumerate the schema once; repeating them re-sends the same cases.
             # Fuzzing and stateful keep drawing new ones, so only they are worth another turn.
-            self.elastic = [phase for phase in self.phases if phase.name in ELASTIC_PHASES]
-            yield from self._run_bounded(engine)
+            self.repeated_phases = [phase for phase in self.phases if phase.name in REPEATED_PHASES]
+            yield from self._run_unrepeated_phases(engine)
             yield from self._run_cycles(engine)
             engine.control.raise_dropped_interrupt()
         except KeyboardInterrupt:
@@ -192,59 +192,63 @@ class ExecutionPlan:
         # Always finish
         yield from self._finish(engine)
 
-    def _run_bounded(self, engine: EngineContext) -> EventGenerator:
+    def _run_unrepeated_phases(self, engine: EngineContext) -> EventGenerator:
         """Run each phase that enumerates the schema, once."""
         for phase in self.phases:
-            if phase.name in ELASTIC_PHASES:
+            if phase.name in REPEATED_PHASES:
                 continue
             yield from self._run_once(engine, phase)
             if engine.is_interrupted:
                 break
 
     def _run_once(self, engine: EngineContext, phase: Phase) -> EventGenerator:
-        """Run a bounded phase; coverage then regenerates what feedback has taught it since."""
+        """Run a phase that takes one turn; coverage then regenerates cases with the feedback recorded since."""
         if phase.name != PhaseName.COVERAGE:
             yield from self._run_phase(engine, phase)
             return
         # Feedback recorded before the pass is already included in what it generates.
-        self.taught.update(self._feedback_counts(engine))
+        self.used_feedback_counts.update(self._feedback_counts(engine))
         yield from self._run_phase(engine, phase)
         if not engine.is_interrupted:
             yield from self._coverage_catchup(engine)
             yield from self._send_held_back(engine)
 
     def _run_cycles(self, engine: EngineContext) -> EventGenerator:
-        """Give the elastic phases another turn until the time budget runs out or a turn sends nothing."""
+        """Give the repeated phases another turn until the time budget runs out or a turn sends nothing."""
         cycle = 0
         while not engine.is_interrupted:
             engine.cycle_index = cycle
-            engine.held_back_stale = False
+            engine.has_skipped_stale_operation = False
             sent = yield from self._run_cycle(engine)
             # A cycle that sent nothing, e.g. because every input was sent before, will send nothing next time either.
             # Operations held back for a cycle get their turn in a later one.
-            if engine.has_to_stop or engine.control.max_time is None or not (sent or engine.held_back_stale):
+            if (
+                engine.has_to_stop
+                or engine.control.max_time is None
+                or not (sent or engine.has_skipped_stale_operation)
+            ):
                 break
             cycle += 1
 
     def _run_cycle(self, engine: EngineContext) -> Generator[events.EngineEvent, None, bool]:
-        """Give each elastic phase one turn; whether any of them sent a request."""
-        before = self.requests.total(ELASTIC_PHASES)
+        """Give each repeated phase one turn; whether any of them sent a request."""
+        before = self.requests.total(REPEATED_PHASES)
         if engine.cycle_index > 0:
             yield from self._retry_unaccepted(engine)
         idle = []
-        for phase in self.elastic:
+        for phase in self.repeated_phases:
             if engine.is_interrupted:
                 break
             if (yield from self._take_turn(engine, phase)):
                 idle.append(phase)
         # A phase that skipped has nothing to run; holding budget back for it starves the rest.
         # A phase whose operations were only held back for this cycle still has work.
-        if not engine.held_back_stale:
-            self.elastic = [phase for phase in self.elastic if phase not in idle]
-        return self.requests.total(ELASTIC_PHASES) > before
+        if not engine.has_skipped_stale_operation:
+            self.repeated_phases = [phase for phase in self.repeated_phases if phase not in idle]
+        return self.requests.total(REPEATED_PHASES) > before
 
     def _take_turn(self, engine: EngineContext, phase: Phase) -> Generator[events.EngineEvent, None, bool]:
-        """Run an elastic phase, then catch coverage up; whether the phase proved idle."""
+        """Run a repeated phase, then catch coverage up; whether the phase proved idle."""
         idle = False
         with closing(self._run_phase(engine, phase)) as phase_events:
             for event in phase_events:
@@ -257,7 +261,7 @@ class ExecutionPlan:
 
     def _retry_unaccepted(self, engine: EngineContext) -> EventGenerator:
         """Fuzz the operations that have not accepted a request yet with valid requests only."""
-        fuzzing = next((item for item in self.elastic if item.name == PhaseName.FUZZING), None)
+        fuzzing = next((item for item in self.repeated_phases if item.name == PhaseName.FUZZING), None)
         if fuzzing is None or engine.has_to_stop:
             return
         unaccepted = frozenset(
@@ -286,10 +290,10 @@ class ExecutionPlan:
         # Satisfying one constraint can reveal the next, so keep going while the pass keeps teaching.
         while self.catchup_passes < MAX_COVERAGE_CATCHUP_PASSES and not engine.has_to_stop:
             counts = self._feedback_counts(engine)
-            learned = {label for label, count in counts.items() if count > self.taught.get(label, 0)}
+            learned = {label for label, count in counts.items() if count > self.used_feedback_counts.get(label, 0)}
             if not learned:
                 return
-            self.taught.update(counts)
+            self.used_feedback_counts.update(counts)
             self.catchup_passes += 1
             yield from self._run_phase(engine, coverage, only=frozenset(learned))
 
@@ -382,11 +386,11 @@ class ExecutionPlan:
         remaining = engine.control.remaining_time
         if remaining is None:
             return 0.0
-        elastic = [item for item in self.elastic if self._is_reservable(item, engine)]
-        if phase in elastic:
-            queued = len(elastic) - elastic.index(phase) - 1
+        repeated_phases = [item for item in self.repeated_phases if self._is_reservable(item, engine)]
+        if phase in repeated_phases:
+            queued = len(repeated_phases) - repeated_phases.index(phase) - 1
         else:
-            queued = len(elastic) if phase.name not in ELASTIC_PHASES else 0
+            queued = len(repeated_phases) if phase.name not in REPEATED_PHASES else 0
         return remaining * queued / (queued + 1)
 
     def _finish(self, ctx: EngineContext) -> EventGenerator:
@@ -398,7 +402,7 @@ class ExecutionPlan:
                 observations_total=store.distinct_observations() if store is not None else 0,
             ),
             reauth_count=ctx.reauth.reauth_count,
-            reauth_broke=ctx.reauth.broke,
+            reauth_broke=ctx.reauth.login_failed,
             behaviors=ctx.behaviors.counts(),
         )
         # Skip after_run on a partial run (interrupt/abort). Spending the whole time budget is a planned finish,

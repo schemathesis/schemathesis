@@ -81,7 +81,7 @@ class _OperationProxy:
         self.location_param = location_param
 
 
-class _CaseMetaProxy:
+class _CaseProxy:
     """Controller-side case stand-in: generation metadata, method and operation location, not a full case."""
 
     __slots__ = ("meta", "method", "operation")
@@ -212,38 +212,38 @@ def deserialize_recorder(data: dict) -> tuple[ScenarioRecorder, float]:
     recorder = ScenarioRecorder(label=data["label"])
 
     for case_id, interaction_data in data["interactions"].items():
-        req_data = interaction_data["request"]
-        body_raw = req_data["body"]
+        request_data = interaction_data["request"]
+        body_raw = request_data["body"]
         body = base64.b64decode(body_raw["$base64"]) if body_raw is not None else None
         request = Request(
-            method=req_data["method"],
-            uri=req_data["uri"],
-            headers=req_data["headers"],
+            method=request_data["method"],
+            uri=request_data["uri"],
+            headers=request_data["headers"],
             body=body,
-            body_size=req_data["body_size"],
+            body_size=request_data["body_size"],
         )
-        resp_data = interaction_data["response"]
-        if resp_data is not None:
+        response_data = interaction_data["response"]
+        if response_data is not None:
             prepared = requests.PreparedRequest()
-            prepared.method = req_data["method"]
-            prepared.url = req_data["uri"]
+            prepared.method = request_data["method"]
+            prepared.url = request_data["uri"]
             prepared.headers = requests.structures.CaseInsensitiveDict(
-                {k: v[0] for k, v in req_data["headers"].items()}
+                {k: v[0] for k, v in request_data["headers"].items()}
             )
             prepared.body = body
             response: Response | None = Response(
-                status_code=resp_data["status_code"],
-                headers=resp_data["headers"],
-                content=base64.b64decode(resp_data["content"]["$base64"]),
-                content_size=resp_data["content_size"],
+                status_code=response_data["status_code"],
+                headers=response_data["headers"],
+                content=base64.b64decode(response_data["content"]["$base64"]),
+                content_size=response_data["content_size"],
                 request=prepared,
-                elapsed=resp_data["elapsed"],
-                message=resp_data["message"],
-                http_version=resp_data["http_version"],
-                encoding=resp_data["encoding"],
-                verify=resp_data["verify"],
-                status_line=resp_data["status_line"],
-                render_content=_renderer_for(resp_data["rendered"]),
+                elapsed=response_data["elapsed"],
+                message=response_data["message"],
+                http_version=response_data["http_version"],
+                encoding=response_data["encoding"],
+                verify=response_data["verify"],
+                status_line=response_data["status_line"],
+                render_content=_renderer_for(response_data["rendered"]),
             )
         else:
             response = None
@@ -281,7 +281,7 @@ def deserialize_recorder(data: dict) -> tuple[ScenarioRecorder, float]:
             case_id,
             CaseNode(
                 # A stand-in, not a full Case
-                value=_CaseMetaProxy(  # type: ignore[arg-type]
+                value=_CaseProxy(  # type: ignore[arg-type]
                     meta, case_data["method"], _OperationProxy(**case_data["operation"])
                 ),
                 parent_id=None,
@@ -332,10 +332,10 @@ def _serialize_writer_config(schema: SchemaMetadata) -> dict:
     """Serialize the minimal writer configuration for cross-process transport."""
     reports = schema.config.reports
     paths: dict[str, str | None] = {}
-    for fmt in PYTEST_FORMATS:
-        report = reports.get(fmt)
+    for report_format in PYTEST_FORMATS:
+        report = reports.get(report_format)
         if report.enabled:
-            paths[fmt.value] = str(report.path) if report.path is not None else None
+            paths[report_format.value] = str(report.path) if report.path is not None else None
 
     sanitization = schema.config.output.sanitization
     return {
@@ -367,14 +367,14 @@ def _open_writers_from_config(
     )
     paths = writer_config["paths"]
 
-    def _rc(fmt: ReportFormat) -> ReportConfig:
-        explicit = paths.get(fmt.value)
-        return ReportConfig(enabled=fmt.value in paths, path=Path(explicit) if explicit else None)
+    def _report_config(report_format: ReportFormat) -> ReportConfig:
+        explicit = paths.get(report_format.value)
+        return ReportConfig(enabled=report_format.value in paths, path=Path(explicit) if explicit else None)
 
     reports = ReportsConfig(
         directory=writer_config["directory"],
         preserve_bytes=writer_config["preserve_bytes"],
-        **{report_format.value: _rc(report_format) for report_format in PYTEST_FORMATS},
+        **{report_format.value: _report_config(report_format) for report_format in PYTEST_FORMATS},
     )
     return open_writers(
         pytest_config,

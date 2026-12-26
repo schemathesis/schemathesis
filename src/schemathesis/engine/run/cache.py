@@ -1,4 +1,4 @@
-"""Replay cached requests during probing and hydrate runtime stores; advisory (any failure no-ops)."""
+"""Replay cached requests during probing and restore runtime stores; advisory (any failure no-ops)."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from schemathesis.generation.case import Case
     from schemathesis.schemas import APIOperation
 
-_BUDGET = 100
+_MAX_REPLAYED_ENTRIES = 100
 _MAX_ENTRIES_PER_OPERATION = 100
 
 
@@ -61,7 +61,7 @@ class _Outcome(Enum):
 
 
 class Cache:
-    """Engine-scoped cache controller: discovery buffer + replay/persistence bound to one run."""
+    """Engine-scoped cache state: discovery buffer + replay/persistence bound to one run."""
 
     __slots__ = ("_ctx", "writer")
 
@@ -80,7 +80,7 @@ class Cache:
         self.writer.record(kind, operation, request, observation_keys=observation_keys)
 
     def run(self) -> CacheReport | None:
-        """Replay cached entries during probing and hydrate runtime stores."""
+        """Replay cached entries during probing and restore runtime stores."""
         return _run(self._ctx)
 
     def flush(self) -> None:
@@ -89,7 +89,7 @@ class Cache:
 
 
 def _run(ctx: EngineContext) -> CacheReport | None:
-    """Replay cached requests, hydrate runtime stores; `None` if disabled or no cache file."""
+    """Replay cached requests, restore runtime stores; `None` if disabled or no cache file."""
     cache_config = ctx.config.cache
     if not cache_config.enabled:
         return None
@@ -116,7 +116,7 @@ def _run(ctx: EngineContext) -> CacheReport | None:
 
     report = CacheReport()
     survivors: list[Entry] = []
-    for entry in entries[:_BUDGET]:
+    for entry in entries[:_MAX_REPLAYED_ENTRIES]:
         outcome = _verify(ctx, entry)
         if outcome is _Outcome.CONFIRMED:
             entry.last_replayed_run = current_run_id
@@ -128,8 +128,8 @@ def _run(ctx: EngineContext) -> CacheReport | None:
             report.skipped += 1
         else:
             report.dropped += 1
-    # Entries past the budget keep their `last_replayed_run`, so the next run replays them first.
-    survivors.extend(entries[_BUDGET:])
+    # Entries past the limit keep their `last_replayed_run`, so the next run replays them first.
+    survivors.extend(entries[_MAX_REPLAYED_ENTRIES:])
 
     if ctx.error_feedback is not None and report.replayed:
         ctx.error_feedback.checkpoint()
@@ -269,21 +269,21 @@ def _verify_auth_required(ctx: EngineContext, entry: Entry, operation: APIOperat
     case = _build_case(operation, entry.request)
     if case is None:
         return _Outcome.SKIPPED
-    unauth_response = _send_without_auth(ctx, case, operation)
-    if unauth_response is None:
+    response_without_auth = _send_without_auth(ctx, case, operation)
+    if response_without_auth is None:
         return _Outcome.SKIPPED
-    if not operation.schema.classify_status(unauth_response.status_code).is_auth_failure:
+    if not operation.schema.classify_status(response_without_auth.status_code).is_auth_failure:
         return _Outcome.CONTRADICTED
 
     recorder = ScenarioRecorder(label="cache-auth-replay", config=ctx.config.output)
     recorder.record_case(case=case)
-    recorder.record_response(case_id=case.id, response=unauth_response)
+    recorder.record_response(case_id=case.id, response=response_without_auth)
 
     operation.schema.record_runtime_observations(
         store=ctx.error_feedback,
         recorder=recorder,
         case=case,
-        response=unauth_response,
+        response=response_without_auth,
         transport_kwargs=ctx.get_transport_kwargs(operation=operation),
     )
 
@@ -291,7 +291,7 @@ def _verify_auth_required(ctx: EngineContext, entry: Entry, operation: APIOperat
         operation_label=operation.label,
         location=ParameterLocation.PATH,
     )
-    if any(obs.kind is ObservationKind.REQUIRES_AUTHENTICATION for obs in observations):
+    if any(observation.kind is ObservationKind.REQUIRES_AUTHENTICATION for observation in observations):
         return _Outcome.CONFIRMED
     # 401/403 still present but no configured scheme recovered. Keep the entry; the user may fix credentials later.
     return _Outcome.SKIPPED
@@ -304,7 +304,7 @@ def _verify_method_not_allowed(ctx: EngineContext, entry: Entry, operation: APIO
     _, response = result
     if response.status_code != 405:
         return _Outcome.CONTRADICTED
-    ctx.supervisor.hydrate_method_not_allowed_skip(operation.label)
+    ctx.supervisor.restore_method_not_allowed_skip(operation.label)
     return _Outcome.CONFIRMED
 
 
@@ -348,12 +348,12 @@ def _send_without_auth(ctx: EngineContext, case: Case, operation: APIOperation) 
     from schemathesis.transport.requests import SameHostRedirectsSession
 
     kwargs = ctx.get_transport_kwargs(operation=operation).copy()
-    unauth_session = SameHostRedirectsSession()
+    session_without_auth = SameHostRedirectsSession()
     if "verify" in kwargs:
-        unauth_session.verify = kwargs["verify"]
+        session_without_auth.verify = kwargs["verify"]
     if kwargs.get("cert") is not None:
-        unauth_session.cert = kwargs["cert"]
-    kwargs["session"] = unauth_session
+        session_without_auth.cert = kwargs["cert"]
+    kwargs["session"] = session_without_auth
     try:
         return case.call(**kwargs)
     except requests.RequestException:

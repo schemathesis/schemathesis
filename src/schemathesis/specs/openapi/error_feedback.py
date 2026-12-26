@@ -99,21 +99,21 @@ def _forbids_path(
     if key not in visited:
         # A schema that reaches itself through its own branches adds nothing on the second visit.
         visited[key] = False
-        visited[key] = _closes_path(schema, path, bundled, visited)
+        visited[key] = _forbids_path_uncached(schema, path, bundled, visited)
     return visited[key]
 
 
-def _closes_path(
+def _forbids_path_uncached(
     schema: dict[str, Any], path: ParameterPath, bundled: object, visited: dict[tuple[int, ParameterPath], bool]
 ) -> bool:
     # A value satisfies one member of every group, so a group whose members all forbid the path forbids it.
-    return _closes_key(schema, path[0], bundled) or any(
+    return _forbids_key(schema, path[0], bundled) or any(
         all(_forbids_path(member, member_path, bundled, visited) for member, member_path in group)
         for group in _path_groups(schema, path)
     )
 
 
-def _closes_key(schema: dict[str, Any], step: str | int, bundled: object) -> bool:
+def _forbids_key(schema: dict[str, Any], step: str | int, bundled: object) -> bool:
     """Whether `schema` itself rejects an object holding the key `step`."""
     if not isinstance(step, str):
         return False
@@ -179,7 +179,7 @@ def _container_as_declared(root: dict[str, Any], location: ParameterLocation) ->
     return {key: value for key, value in root.items() if key != "additionalProperties"}
 
 
-def _require_unless_closed(obj: dict[str, Any], leaf: str, bundled: object) -> None:
+def _require_unless_forbidden(obj: dict[str, Any], leaf: str, bundled: object) -> None:
     """Mark `leaf` as required on `obj` unless `obj` forbids it as an undeclared property."""
     if not _forbids_path(obj, (leaf,), bundled, {}):
         _ensure_required_in_object(obj, leaf)
@@ -228,7 +228,7 @@ def _ensure_required_in_object(obj: dict[str, Any], leaf: str) -> None:
     obj["required"] = required
 
 
-def _walk_and_apply(schema: dict[str, Any], path: ParameterPath, bundled: object) -> None:
+def _require_leaf(schema: dict[str, Any], path: ParameterPath, bundled: object) -> None:
     """Mark the leaf of `path` as required, creating missing objects only on paths without array steps.
 
     An array step needs a declared `items` schema, as the element shape is unknown.
@@ -239,7 +239,7 @@ def _walk_and_apply(schema: dict[str, Any], path: ParameterPath, bundled: object
     assert isinstance(leaf, str)
     if any(isinstance(step, int) for step in prefix):
         for target in _walk_to_properties(schema, tuple(prefix), bundled):
-            _require_unless_closed(target, leaf, bundled)
+            _require_unless_forbidden(target, leaf, bundled)
         return
     current = schema
     for step in prefix:
@@ -629,7 +629,7 @@ class RequiredFieldAdjustment:
         for observation in observations:
             path = observation.parameter_path
             for target in _targets_allowing_path(location, root, targets, path, bundled):
-                _walk_and_apply(target, path, bundled)
+                _require_leaf(target, path, bundled)
 
         return schema
 

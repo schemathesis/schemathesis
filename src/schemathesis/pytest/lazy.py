@@ -249,7 +249,7 @@ def _run_operation_test(
     else:
         error = result.err()
         with report_subtest(request.node, schema, error.label, None):
-            _schema_error(subtests, error, node_id, request.node)
+            _run_schema_error_subtest(subtests, error, node_id, request.node)
 
 
 def _as_pytest_test(
@@ -310,7 +310,9 @@ def _set_node_id(node: pytest.Function, node_id: str) -> None:
         node._nodeid = node_id  # type: ignore[attr-defined]
 
 
-def _schema_error(subtests: pytest.Subtests, error: InvalidSchema, node_id: str, node: pytest.Function) -> None:
+def _run_schema_error_subtest(
+    subtests: pytest.Subtests, error: InvalidSchema, node_id: str, node: pytest.Function
+) -> None:
     """Run a failing test that shows the underlying problem."""
     sub_test = error.as_failing_test_function()
     _set_node_id(node, f"{node_id}{schema_error_suffix(error)}")
@@ -333,9 +335,9 @@ def get_schema(*, request: FixtureRequest, name: str, filter_set: FilterSet, tes
 
 def get_fixtures(func: Callable, request: FixtureRequest, given_kwargs: dict[str, Any]) -> dict[str, Any]:
     """Load the fixtures the test function needs."""
-    sig = signature(func)
+    function_signature = signature(func)
     return {
         name: request.getfixturevalue(name)
-        for name in sig.parameters
+        for name in function_signature.parameters
         if name not in ("case", "self") and name not in given_kwargs
     }

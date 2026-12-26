@@ -78,17 +78,17 @@ def _compute_layers_with_cycles(graph: DependencyGraph, dependencies: dict[str, 
     sccs = _find_sccs(graph, dependencies)
 
     scc_by_label: dict[str, int] = {}
-    for scc_idx, scc_ops in enumerate(sccs):
-        for op_label in scc_ops:
-            scc_by_label[op_label] = scc_idx
+    for scc_idx, labels in enumerate(sccs):
+        for label in labels:
+            scc_by_label[label] = scc_idx
 
     scc_dependencies: dict[int, set[int]] = defaultdict(set)
-    for op_label, op_deps in dependencies.items():
-        scc_idx = scc_by_label[op_label]
-        for dep_label in op_deps:
-            dep_scc_idx = scc_by_label[dep_label]
-            if scc_idx != dep_scc_idx:
-                scc_dependencies[scc_idx].add(dep_scc_idx)
+    for label, producers in dependencies.items():
+        scc_idx = scc_by_label[label]
+        for producer in producers:
+            producer_scc_idx = scc_by_label[producer]
+            if scc_idx != producer_scc_idx:
+                scc_dependencies[scc_idx].add(producer_scc_idx)
 
     return _peel_layers(dict(enumerate(sccs)), scc_dependencies)
 
@@ -102,34 +102,34 @@ def _find_sccs(graph: DependencyGraph, dependencies: dict[str, set[str]]) -> lis
     on_stack: set[str] = set()
     sccs: list[list[str]] = []
 
-    def strongconnect(op_label: str) -> None:
-        index[op_label] = index_counter[0]
-        lowlinks[op_label] = index_counter[0]
+    def strongconnect(label: str) -> None:
+        index[label] = index_counter[0]
+        lowlinks[label] = index_counter[0]
         index_counter[0] += 1
-        stack.append(op_label)
-        on_stack.add(op_label)
+        stack.append(label)
+        on_stack.add(label)
 
-        for other_label in dependencies.get(op_label, ()):
+        for other_label in dependencies.get(label, ()):
             if other_label not in index:
                 strongconnect(other_label)
-                lowlinks[op_label] = min(lowlinks[op_label], lowlinks[other_label])
+                lowlinks[label] = min(lowlinks[label], lowlinks[other_label])
             elif other_label in on_stack:
                 # On the stack, so part of the current SCC
-                lowlinks[op_label] = min(lowlinks[op_label], index[other_label])
+                lowlinks[label] = min(lowlinks[label], index[other_label])
 
         # Root of an SCC: pop its members off the stack
-        if lowlinks[op_label] == index[op_label]:
+        if lowlinks[label] == index[label]:
             scc: list[str] = []
             while True:
                 w = stack.pop()
                 on_stack.remove(w)
                 scc.append(w)
-                if w == op_label:
+                if w == label:
                     break
             sccs.append(scc)
 
-    for op_label in graph.operations:
-        if op_label not in index:
-            strongconnect(op_label)
+    for label in graph.operations:
+        if label not in index:
+            strongconnect(label)
 
     return sccs

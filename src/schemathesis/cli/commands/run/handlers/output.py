@@ -43,13 +43,13 @@ from schemathesis.core import SpecificationFeature
 from schemathesis.core.errors import TooDeeplyNested
 from schemathesis.core.failures import case_header, reason_phrase
 from schemathesis.core.output import format_response_payload, pluralize
-from schemathesis.core.output.sanitization import sanitized
+from schemathesis.core.output.sanitization import url_or_path_for_output
 from schemathesis.core.timing import Instant
 from schemathesis.core.transport import StatusClass, status_label
 from schemathesis.core.version import SCHEMATHESIS_VERSION
 from schemathesis.engine import Status, StopReason, events
 from schemathesis.engine.errors import never_reached_server
-from schemathesis.engine.run import ELASTIC_PHASES, INTERNAL_PHASES, UNIT_PHASES, PhaseName
+from schemathesis.engine.run import INTERNAL_PHASES, REPEATED_PHASES, UNIT_PHASES, PhaseName
 from schemathesis.engine.run.auth_bootstrap import AuthBootstrapPayload
 from schemathesis.engine.run.dictionary_loading import MAX_SOURCE_REQUESTS, DictionaryLoad
 from schemathesis.engine.run.probes import ProbeOutcome, ProbeRun
@@ -1206,7 +1206,7 @@ class OutputHandler(BaseOutputHandler["ExecutionContext"]):
             # Requests go to the application directly; there is no address to show
             table.add_row("Application:", event.config.app)
         else:
-            table.add_row("Base URL:", sanitized(event.base_url, ctx.config.output.sanitization))
+            table.add_row("Base URL:", url_or_path_for_output(event.base_url, ctx.config.output.sanitization))
         table.add_row("Specification:", event.specification.name)
         statistic = event.statistic.operations
         table.add_row("Operations:", f"{statistic.selected} selected / {statistic.total} total")
@@ -1244,7 +1244,7 @@ class OutputHandler(BaseOutputHandler["ExecutionContext"]):
             self._start_stateful_tests(event)
 
     def _in_cycle(self, phase: PhaseName) -> bool:
-        return self.config.max_time is not None and phase in ELASTIC_PHASES
+        return self.config.max_time is not None and phase in REPEATED_PHASES
 
     def _start_cycle_line(self) -> None:
         from rich.live import Live
@@ -1554,7 +1554,7 @@ class OutputHandler(BaseOutputHandler["ExecutionContext"]):
     def display_warnings(self, ctx: ExecutionContext) -> None:
         display_warning_blocks(warning_blocks(ctx))
 
-    def display_stateful_failures(self, ctx: ExecutionContext) -> None:
+    def display_extraction_failures(self, ctx: ExecutionContext) -> None:
         display_section_name("Stateful tests")
 
         click.echo("\nFailed to extract data from response:")
@@ -1658,7 +1658,7 @@ class OutputHandler(BaseOutputHandler["ExecutionContext"]):
         if not ctx.warnings.is_empty:
             self.display_warnings(ctx)
         if ctx.statistic.extraction_failures:
-            self.display_stateful_failures(ctx)
+            self.display_extraction_failures(ctx)
         display_section_name("SUMMARY")
         click.echo()
 

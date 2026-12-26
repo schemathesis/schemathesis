@@ -13,10 +13,10 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     RegexHandler,
     named_format,
     number_limit,
-    numeric_bound,
+    numeric_bound_handler,
     observe_at,
     parse_number,
-    size_bound,
+    size_bound_handler,
     split_field_path,
     type_mismatch,
     unknown_property,
@@ -53,7 +53,7 @@ _INVALID_TYPE = re.compile(
     r'^invalid type: (?:string "(?P<string>[^"\\]*)"|(?:integer|floating point) `(?P<number>[^`]+)`|[\w ]+), '
     r"expected (?P<expected>.+)$"
 )
-_BACKTICKED = re.compile(r"`([^`]+)`")
+_BACKTICKED_TEXT = re.compile(r"`([^`]+)`")
 
 _INTEGER_TYPES = frozenset({"u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize"})
 _EXPECTED_TYPES = {
@@ -73,10 +73,13 @@ _VALIDATOR_ERROR = re.compile(
 _VALIDATOR_NUMBER_PARAM = re.compile(r'"(?P<name>\w+)": Number\((?P<value>[^)]+)\)')
 _VALIDATOR_FORMATS = {"email": "email", "url": "uri"}
 _GARDE_MESSAGES: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
-    (re.compile(r"length is lower than (\d+)"), size_bound(direction=BoundDirection.MIN)),
-    (re.compile(r"length is greater than (\d+)"), size_bound(direction=BoundDirection.MAX)),
-    (re.compile(r"lower than (-?\d+(?:\.\d+)?)"), numeric_bound(direction=BoundDirection.MIN, exclusive=False)),
-    (re.compile(r"greater than (-?\d+(?:\.\d+)?)"), numeric_bound(direction=BoundDirection.MAX, exclusive=False)),
+    (re.compile(r"length is lower than (\d+)"), size_bound_handler(direction=BoundDirection.MIN)),
+    (re.compile(r"length is greater than (\d+)"), size_bound_handler(direction=BoundDirection.MAX)),
+    (re.compile(r"lower than (-?\d+(?:\.\d+)?)"), numeric_bound_handler(direction=BoundDirection.MIN, exclusive=False)),
+    (
+        re.compile(r"greater than (-?\d+(?:\.\d+)?)"),
+        numeric_bound_handler(direction=BoundDirection.MAX, exclusive=False),
+    ),
     (
         re.compile(r"does not match pattern /(.+)/"),
         lambda match: (ObservationKind.PATTERN, PatternPayload(regex=match.group(1))),
@@ -199,7 +202,7 @@ def _deserialization_observations(operation: APIOperation, message: str, case: C
     variant = _UNKNOWN_VARIANT.match(serde_message)
     invalid_type = _INVALID_TYPE.match(serde_message)
     if variant is not None:
-        result = (ObservationKind.ENUM, EnumPayload(values=tuple(_BACKTICKED.findall(variant.group("expected")))))
+        result = (ObservationKind.ENUM, EnumPayload(values=tuple(_BACKTICKED_TEXT.findall(variant.group("expected")))))
         rejected_value = variant.group("value")
     elif invalid_type is not None:
         type_name = _json_type(invalid_type.group("expected"))

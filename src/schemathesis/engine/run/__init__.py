@@ -58,7 +58,7 @@ TESTING_PHASES = (*UNIT_PHASES, PhaseName.STATEFUL_TESTING)
 
 
 # Phases worth repeating: their yield scales with the time given to them.
-ELASTIC_PHASES = (PhaseName.FUZZING, PhaseName.STATEFUL_TESTING)
+REPEATED_PHASES = (PhaseName.FUZZING, PhaseName.STATEFUL_TESTING)
 
 
 class PhaseSkipReason(enum.StrEnum):
@@ -135,7 +135,7 @@ class PhaseProgress:
 
 
 def report_outage(engine: EngineContext, phase: PhaseName, progress: PhaseProgress) -> EventGenerator:
-    outage = engine.server.take_report(phase)
+    outage = engine.server.outage_error(phase)
     if outage is not None:
         progress.record_error()
         yield outage

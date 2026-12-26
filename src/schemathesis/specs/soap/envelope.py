@@ -40,7 +40,7 @@ def write_envelope(operation: Operation, body: object) -> bytes:
     headers, body = _split_headers(body, message)
     if operation.style == "rpc":
         types = {part.name: part.type for part in message.parts if part.type is not None}
-        values = _members_of(body, types, operation.name)
+        values = _member_values(body, types, operation.name)
         parts = "".join(_write(name, "", type_, values[name], "") for name, type_ in types.items() if name in values)
         # Parts have no namespace, so the wrapper's one is bound to a prefix.
         prefix, declaration = "", ""
@@ -77,12 +77,12 @@ def _split_headers(body: object, message: Message) -> tuple[object, object]:
 
 def _headers(value: object, message: Message) -> str:
     members = {member.key: member for member in members_of(read_headers(message.headers))}
-    values = _members_of(value, members, HEADERS_KEY)
+    values = _member_values(value, members, HEADERS_KEY)
     content = "".join(_member(member, values[key], "") for key, member in members.items() if key in values)
     return f"<soap:Header>{content}</soap:Header>" if content else ""
 
 
-def _members_of(value: object, known: Collection[str], name: str) -> Mapping[str, object]:
+def _member_values(value: object, known: Collection[str], name: str) -> Mapping[str, object]:
     if not isinstance(value, Mapping):
         raise InvalidValue(f"`{name}` takes an object, not {value!r}")
     for key in value:
@@ -121,7 +121,9 @@ def _attributes_and_content(name: str, type_: XsdComplexType, value: object, sco
     members = (
         {member.key: member for member in members_of(read_content(content))} if isinstance(content, XsdGroup) else {}
     )
-    values = _members_of(value, {*declared, *members} if isinstance(content, XsdGroup) else {*declared, TEXT_KEY}, name)
+    values = _member_values(
+        value, {*declared, *members} if isinstance(content, XsdGroup) else {*declared, TEXT_KEY}, name
+    )
     attributes = []
     for key, attribute in declared.items():
         if key not in values:

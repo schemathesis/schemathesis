@@ -42,7 +42,7 @@ def prepare_request_kwargs(kwargs: dict[str, Any]) -> None:
         kwargs["headers"]["User-Agent"] = USER_AGENT
 
 
-def handle_request_error(exc: requests.RequestException) -> NoReturn:
+def raise_loader_error(exc: requests.RequestException) -> NoReturn:
     """Re-raise a request error as a `LoaderError`."""
     import requests
 
@@ -94,7 +94,7 @@ def make_request(func: Callable[..., requests.Response], url: str, **kwargs: Any
         # A body that stops arriving within the timeout is reported like a response that never started.
         if isinstance(exc, requests.exceptions.ConnectionError) and is_read_timeout(exc):
             exc = read_timeout_error(url, kwargs["timeout"])
-        handle_request_error(exc)
+        raise_loader_error(exc)
     except OSError as exc:
         # Possible with certificate errors
         raise LoaderError(message=str(exc), kind=LoaderErrorKind.INVALID_CERTIFICATE, url=url, extras=[]) from None

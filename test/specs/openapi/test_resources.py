@@ -25,7 +25,7 @@ from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.meta import TestPhase
 from schemathesis.generation.modes import GenerationMode
 from schemathesis.generation.value import GeneratedValue
-from schemathesis.resources import PoolPick, record_delete_attempt
+from schemathesis.resources import PoolPick, record_delete_if_successful
 from schemathesis.resources.descriptors import Cardinality, ResourceDescriptor
 from schemathesis.resources.repository import (
     MAX_CONTEXTS_PER_TYPE,
@@ -1214,7 +1214,7 @@ def test_delete_attempt_evicts_only_the_deleted_resource(ctx, path, path_paramet
         operation="POST /orgs/{org_id}/users", status_code=201, payload={"id": 7}, context={"org_id": 1}
     )
     delete = schema[path]["DELETE"]
-    record_delete_attempt(data_source, delete.Case(path_parameters=path_parameters), status_code)
+    record_delete_if_successful(data_source, delete.Case(path_parameters=path_parameters), status_code)
     assert {
         name: [instance.data for instance in data_source.repository.iter_instances(name)] for name in ("Org", "User")
     } == expected
@@ -1230,7 +1230,7 @@ def test_successful_delete_keeps_instances_whose_other_fields_equal_the_deleted_
             operation="POST /orgs/{org_id}/users", status_code=201, payload=payload, context={"org_id": 1}
         )
     delete = schema["/orgs/{org_id}/users/{user_id}"]["DELETE"]
-    record_delete_attempt(data_source, delete.Case(path_parameters={"org_id": 1, "user_id": 1}), 204)
+    record_delete_if_successful(data_source, delete.Case(path_parameters={"org_id": 1, "user_id": 1}), 204)
     assert [instance.data for instance in data_source.repository.iter_instances("User")] == [
         {"id": 2, "active": True},
         {"id": 3, "logins": 1},
@@ -1500,8 +1500,8 @@ def test_record_successful_delete_uses_only_resource_linked_params(ctx):
 
     data_source.record_successful_delete(operation=delete_operation, case=case)
 
-    assert len(data_source.usage_tracker._delete_attempts) == 1
-    for key in data_source.usage_tracker._delete_attempts:
+    assert len(data_source.usage_tracker._successful_deletes) == 1
+    for key in data_source.usage_tracker._successful_deletes:
         assert "itemId" in key
         assert "version" not in key
         assert "v1" not in key

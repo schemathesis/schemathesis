@@ -8,11 +8,11 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
+    exact_size_handler,
     match_message,
-    numeric_bound,
+    numeric_bound_handler,
     observe,
-    size_bound,
-    size_bound_exact,
+    size_bound_handler,
     split_field_path,
     type_mismatch,
 )
@@ -126,20 +126,20 @@ _REGEX_PATTERNS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     # Rails says `characters` for string and array length alike, so one pattern covers both.
     (
         re.compile(r"^is too short \(minimum is (\d+) characters?\)$"),
-        size_bound(direction=BoundDirection.MIN),
+        size_bound_handler(direction=BoundDirection.MIN),
     ),
     (
         re.compile(r"^is too long \(maximum is (\d+) characters?\)$"),
-        size_bound(direction=BoundDirection.MAX),
+        size_bound_handler(direction=BoundDirection.MAX),
     ),
     (
         re.compile(r"^is the wrong length \(should be (\d+) characters?\)$"),
-        size_bound_exact(),
+        exact_size_handler(),
     ),
-    (re.compile(r"^should be at least (\d+) character\(s\)$"), size_bound(direction=BoundDirection.MIN)),
-    (re.compile(r"^should be at most (\d+) character\(s\)$"), size_bound(direction=BoundDirection.MAX)),
-    (re.compile(r"^size cannot be less than (\d+)$"), size_bound(direction=BoundDirection.MIN)),
-    (re.compile(r"^size cannot be greater than (\d+)$"), size_bound(direction=BoundDirection.MAX)),
+    (re.compile(r"^should be at least (\d+) character\(s\)$"), size_bound_handler(direction=BoundDirection.MIN)),
+    (re.compile(r"^should be at most (\d+) character\(s\)$"), size_bound_handler(direction=BoundDirection.MAX)),
+    (re.compile(r"^size cannot be less than (\d+)$"), size_bound_handler(direction=BoundDirection.MIN)),
+    (re.compile(r"^size cannot be greater than (\d+)$"), size_bound_handler(direction=BoundDirection.MAX)),
     # The range form, `must be one of: 1 - 10`, is not an enum.
     (
         re.compile(r"^must be one of: (?!.* - )(.+)$"),
@@ -148,19 +148,19 @@ _REGEX_PATTERNS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     # Numericality bounds: `0` for integers, `0.0` for floats.
     (
         re.compile(r"^must be greater than or equal to (-?\d+(?:\.\d+)?)$"),
-        numeric_bound(direction=BoundDirection.MIN, exclusive=False),
+        numeric_bound_handler(direction=BoundDirection.MIN, exclusive=False),
     ),
     (
         re.compile(r"^must be greater than (-?\d+(?:\.\d+)?)$"),
-        numeric_bound(direction=BoundDirection.MIN, exclusive=True),
+        numeric_bound_handler(direction=BoundDirection.MIN, exclusive=True),
     ),
     (
         re.compile(r"^must be less than or equal to (-?\d+(?:\.\d+)?)$"),
-        numeric_bound(direction=BoundDirection.MAX, exclusive=False),
+        numeric_bound_handler(direction=BoundDirection.MAX, exclusive=False),
     ),
     (
         re.compile(r"^must be less than (-?\d+(?:\.\d+)?)$"),
-        numeric_bound(direction=BoundDirection.MAX, exclusive=True),
+        numeric_bound_handler(direction=BoundDirection.MAX, exclusive=True),
     ),
 )
 
@@ -199,7 +199,7 @@ def _is_legacy_shape(messages: object) -> TypeGuard[LegacyShape]:
     return all(isinstance(item, str) and item for item in messages)
 
 
-def _unwrap_ar_envelope(body: object) -> object:
+def _unwrap_errors_envelope(body: object) -> object:
     """The inner value of a `{"errors": <inner>}` wrapper (one more key allowed), else `body`."""
     if isinstance(body, dict) and "errors" in body and len(body) <= 2:
         # Laravel pairs `errors` with a string `message`; leave it to the Laravel parser.
@@ -209,7 +209,7 @@ def _unwrap_ar_envelope(body: object) -> object:
     return body
 
 
-def _walk_observations(body: object) -> Iterator[WalkPair]:
+def _walk_messages(body: object) -> Iterator[WalkPair]:
     """Yield `(path, message)` pairs for whichever envelope shape `body` matches; empty otherwise."""
     if _is_modern_shape(body):
         yield from _walk_modern(body)
@@ -224,13 +224,13 @@ class RailsParser:
     priority = 4
 
     def can_parse(self, *, body: object) -> bool:
-        inner = _unwrap_ar_envelope(body)
-        messages = (message for _, message in _walk_observations(inner))
+        inner = _unwrap_errors_envelope(body)
+        messages = (message for _, message in _walk_messages(inner))
         return _has_rails_vocabulary(messages)
 
     def parse(self, *, operation: APIOperation, body: object, case: Case) -> tuple[Observation, ...]:
         observations: list[Observation] = []
-        for path, message in _walk_observations(_unwrap_ar_envelope(body)):
+        for path, message in _walk_messages(_unwrap_errors_envelope(body)):
             classification = _classify_message(message)
             if classification is None:
                 continue

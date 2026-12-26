@@ -34,7 +34,7 @@ from schemathesis.specs.openapi._hypothesis import get_default_format_strategies
 from schemathesis.specs.openapi.negative import (
     _with_syntax_fuzzing,
     is_non_empty_query,
-    mutated,
+    mutated_schemas,
     negative_strategy,
 )
 from schemathesis.specs.openapi.negative.mutations import (
@@ -119,7 +119,7 @@ def test_top_level_strategy(data, location, schema):
     result = data.draw(
         negative_strategy(
             schema,
-            operation_name="GET /users/",
+            operation_label="GET /users/",
             location=location,
             media_type="application/json",
             custom_formats=get_default_format_strategies(),
@@ -279,7 +279,7 @@ def test_path_parameters_are_string(data, schema):
     validator = jsonschema_rs.Draft4Validator(schema)
     new_schema = deepclone(schema)
     new_schema, _ = data.draw(
-        mutated(
+        mutated_schemas(
             keywords=new_schema,
             non_keywords={},
             location=ParameterLocation.PATH,
@@ -307,7 +307,7 @@ def test_custom_fields_are_intact(data, key):
         "additionalProperties": False,
     }
     new_schema, _ = data.draw(
-        mutated(
+        mutated_schemas(
             keywords=schema,
             non_keywords={key: {}},
             location=ParameterLocation.BODY,
@@ -582,7 +582,7 @@ ROOT_TARGET_ONLY = (MutationTargetDescriptor(walk=()),)
 )
 def test_mutated_parameter_container_schema(location, keywords, expected):
     @run_given(
-        mutated(
+        mutated_schemas(
             keywords=keywords,
             non_keywords={BUNDLE_STORAGE_KEY: {}, "x-extra": 1},
             location=location,
@@ -606,7 +606,7 @@ def test_mutated_headers_occasionally_allow_undeclared_names():
         "additionalProperties": False,
     }
     new_schema, _ = find_first(
-        mutated(
+        mutated_schemas(
             keywords=keywords,
             non_keywords={},
             location=ParameterLocation.HEADER,
@@ -626,7 +626,7 @@ def test_mutated_secondary_target_is_drawn_from_the_whole_pool():
         "properties": {name: {"type": "string", "maxLength": 3} for name in ("a", "b", "c")},
     }
     find_first(
-        mutated(
+        mutated_schemas(
             keywords=keywords,
             non_keywords={},
             location=ParameterLocation.BODY,
@@ -645,7 +645,7 @@ def test_mutated_skips_targets_missing_from_the_schema():
     keywords = {"type": "object", "properties": {"a": {"type": "string", "maxLength": 3}}}
 
     @run_given(
-        mutated(
+        mutated_schemas(
             keywords=keywords,
             non_keywords={},
             location=ParameterLocation.BODY,
@@ -670,7 +670,7 @@ def test_mutated_property_target_keeps_object_non_empty():
     keywords = {"type": "object", "properties": {"a": {"type": "string", "maxLength": 3}}}
 
     @run_given(
-        mutated(
+        mutated_schemas(
             keywords=keywords,
             non_keywords={},
             location=ParameterLocation.BODY,
@@ -731,7 +731,7 @@ def test_negate_constraints_keep_dependencies(data, schema, validator_cls):
 def test_no_unsatisfiable_schemas(data):
     schema = {"type": "object", "required": ["foo"]}
     mutated_schema, _ = data.draw(
-        mutated(
+        mutated_schemas(
             keywords=schema,
             non_keywords={},
             location=ParameterLocation.BODY,
@@ -781,7 +781,7 @@ def test_mutated_body_with_shared_ref_does_not_crash(data):
         },
     }
     data.draw(
-        mutated(
+        mutated_schemas(
             keywords=schema,
             non_keywords={},
             location=ParameterLocation.BODY,
@@ -817,7 +817,7 @@ def test_mutated_body_with_bundled_ref_and_inline_enum_does_not_crash(data):
         }
     }
     data.draw(
-        mutated(
+        mutated_schemas(
             keywords=keywords,
             non_keywords=non_keywords,
             location=ParameterLocation.BODY,
@@ -851,7 +851,7 @@ def test_mutated_query_with_anyof_null_bundled_ref_and_inline_enum_does_not_cras
         }
     }
     data.draw(
-        mutated(
+        mutated_schemas(
             keywords=keywords,
             non_keywords=non_keywords,
             location=ParameterLocation.QUERY,
@@ -1559,7 +1559,7 @@ def test_negative_query_respects_allow_extra_parameter_toggle(data):
     result = data.draw(
         negative_strategy(
             schema,
-            operation_name="GET /token",
+            operation_label="GET /token",
             location=ParameterLocation.QUERY,
             media_type=None,
             custom_formats=get_default_format_strategies(),
@@ -1620,7 +1620,7 @@ def test_negative_body_strings_respect_codec_and_null_byte_settings():
     # Without schema-level targets every case breaks one value of a generated valid body.
     strategy = negative_strategy(
         {"type": "object", "properties": {"a": {"type": "string", "maxLength": 3}}, "required": ["a"]},
-        operation_name="POST /items",
+        operation_label="POST /items",
         location=ParameterLocation.BODY,
         media_type="application/xml",
         custom_formats=get_default_format_strategies(),

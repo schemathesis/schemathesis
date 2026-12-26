@@ -11,9 +11,9 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     match_message,
     messages_by_field,
     named_format,
-    numeric_bound,
+    numeric_bound_handler,
     observe,
-    size_bound,
+    size_bound_handler,
     split_field_path,
     type_mismatch,
 )
@@ -78,35 +78,35 @@ _STATIC_PATTERNS: tuple[tuple[re.Pattern[str], ClassificationResult], ...] = (
 _DYNAMIC_PATTERNS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     (
         re.compile(r"^The .+? field must be at least (\d+) characters?\.$"),
-        size_bound(direction=BoundDirection.MIN),
+        size_bound_handler(direction=BoundDirection.MIN),
     ),
     (
         re.compile(r"^The .+? field must not be greater than (\d+) characters?\.$"),
-        size_bound(direction=BoundDirection.MAX),
+        size_bound_handler(direction=BoundDirection.MAX),
     ),
     (
         re.compile(r"^The .+? field must have at least (\d+) items?\.$"),
-        size_bound(direction=BoundDirection.MIN),
+        size_bound_handler(direction=BoundDirection.MIN),
     ),
     (
         re.compile(r"^The .+? field must not have more than (\d+) items?\.$"),
-        size_bound(direction=BoundDirection.MAX),
+        size_bound_handler(direction=BoundDirection.MAX),
     ),
     (
         re.compile(r"^The .+? field must be at least (-?\d+(?:\.\d+)?)\.$"),
-        numeric_bound(direction=BoundDirection.MIN, exclusive=False),
+        numeric_bound_handler(direction=BoundDirection.MIN, exclusive=False),
     ),
     (
         re.compile(r"^The .+? field must not be greater than (-?\d+(?:\.\d+)?)\.$"),
-        numeric_bound(direction=BoundDirection.MAX, exclusive=False),
+        numeric_bound_handler(direction=BoundDirection.MAX, exclusive=False),
     ),
     (
         re.compile(r"^The .+? field must be greater than (-?\d+(?:\.\d+)?)\.$"),
-        numeric_bound(direction=BoundDirection.MIN, exclusive=True),
+        numeric_bound_handler(direction=BoundDirection.MIN, exclusive=True),
     ),
     (
         re.compile(r"^The .+? field must be less than (-?\d+(?:\.\d+)?)\.$"),
-        numeric_bound(direction=BoundDirection.MAX, exclusive=True),
+        numeric_bound_handler(direction=BoundDirection.MAX, exclusive=True),
     ),
 )
 

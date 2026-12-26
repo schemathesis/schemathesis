@@ -32,7 +32,7 @@ from schemathesis.core.jsonschema import (
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, as_object_schema, declares_type
 from schemathesis.core.mutations import Mutation, OperatorKind, render_mutations
 from schemathesis.core.parameters import (
-    CONCRETE_LOCATIONS,
+    NAMED_PARAMETER_LOCATIONS,
     PARAMETER_LOCATIONS,
     ParameterLocation,
     plain_str_values,
@@ -79,7 +79,7 @@ from schemathesis.openapi.checks import (
 from schemathesis.specs.openapi._auth_retry import (
     get_security_parameters,
     parse_cookie_header,
-    set_auth_for_case,
+    set_invalid_auth,
 )
 from schemathesis.specs.openapi.serialization import (
     COLLECTION_FORMAT_DELIMITERS,
@@ -111,8 +111,8 @@ if TYPE_CHECKING:
     from schemathesis.specs.openapi.schemas import OpenApiSchema
 
 
-def is_unexpected_http_status_case(case: Case) -> bool:
-    # Skip checks for request-shape probes whose response conformance is irrelevant.
+def is_request_shape_probe(case: Case) -> bool:
+    # Response conformance does not matter for these probes.
     return coverage_scenario(case) in REQUEST_SHAPE_PROBES
 
 
@@ -134,12 +134,12 @@ def requires_openapi_schema(func: CheckFunction) -> CheckFunction:
     return wrapper
 
 
-def skips_on_unexpected_http_status(func: CheckFunction) -> CheckFunction:
+def skips_request_shape_probes(func: CheckFunction) -> CheckFunction:
     """Skip the check when a coverage request-shape probe targets the server."""
 
     @wraps(func)
     def wrapper(ctx: CheckContext, response: Response, case: Case) -> bool | None:
-        if is_unexpected_http_status_case(case):
+        if is_request_shape_probe(case):
             return True
         return func(ctx, response, case)
 
@@ -164,7 +164,7 @@ def _get_openapi_schema(case: Case) -> OpenApiSchema:
 
 @schemathesis.check
 @requires_openapi_schema
-@skips_on_unexpected_http_status
+@skips_request_shape_probes
 def status_code_conformance(ctx: CheckContext, response: Response, case: Case) -> bool | None:
     status_codes = case.operation.responses.status_codes
     # "default" can be used as the default response object for all HTTP codes that are not covered individually
@@ -191,7 +191,7 @@ def _expand_status_codes(responses: tuple[str, ...]) -> Iterator[int]:
 
 @schemathesis.check
 @requires_openapi_schema
-@skips_on_unexpected_http_status
+@skips_request_shape_probes
 def content_type_conformance(ctx: CheckContext, response: Response, case: Case) -> bool | None:
     schema = _get_openapi_schema(case)
     documented_content_types = schema.get_content_types(case.operation, response)
@@ -235,7 +235,7 @@ def _reraise_malformed_media_type(case: Case, location: str, actual: str, define
 
 @schemathesis.check
 @requires_openapi_schema
-@skips_on_unexpected_http_status
+@skips_request_shape_probes
 def response_headers_conformance(ctx: CheckContext, response: Response, case: Case) -> bool | None:
     from schemathesis.specs.openapi.validation import invalid_header_schema, maybe_raise_one_or_more
 
@@ -264,7 +264,7 @@ def response_headers_conformance(ctx: CheckContext, response: Response, case: Ca
         except ValueError as error:
             raise invalid_header_schema(case.operation, error, name, header.name_to_uri) from error
         if header.is_json:
-            coerced = _parse_json_header_value(values[0])
+            coerced = _parse_json_or_text(values[0])
         else:
             coerced = _coerce_header_value(
                 values[0],
@@ -293,7 +293,7 @@ def response_headers_conformance(ctx: CheckContext, response: Response, case: Ca
     return maybe_raise_one_or_more(errors)  # type: ignore[func-returns-value]
 
 
-def _parse_json_header_value(value: str) -> object:
+def _parse_json_or_text(value: str) -> object:
     # A value that is not JSON is validated as text, so the schema reports the mismatch
     try:
         parsed = json.loads(value)
@@ -404,7 +404,7 @@ def _header_readings(
 
 
 @schemathesis.check
-@skips_on_unexpected_http_status
+@skips_request_shape_probes
 def response_schema_conformance(ctx: CheckContext, response: Response, case: Case) -> bool | None:
     return case.operation.validate_response(response, case=case)
 
@@ -751,7 +751,7 @@ def _body_negation_is_only_forbidden_property(case: Case) -> bool:
         return False
 
 
-def _single_element_array_becomes_valid_after_serialization(response: Response, case: Case) -> bool:
+def _query_negation_becomes_valid_after_serialization(response: Response, case: Case) -> bool:
     """Whether array values for scalar query parameters reach the server as valid text.
 
     `[67]` sends `?page=67` like a scalar, and frameworks may pick any repeated key, so one valid element suffices.
@@ -1091,7 +1091,7 @@ def _query_parameter_reads_as_valid(parameter: OpenApiParameter, query: Mapping[
     if media_types.is_json_lenient(parameter.content_media_type):
         if not texts:
             return not parameter.is_required
-        return any(is_valid(_parse_json_header_value(text)) for text in texts)
+        return any(is_valid(_parse_json_or_text(text)) for text in texts)
     if "content" in definition:
         return True
     if not _has_top_level_type(schema):
@@ -1235,7 +1235,7 @@ def _path_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
     except Exception:
         return True
     if media_types.is_json_lenient(parameter.content_media_type):
-        return is_valid(_parse_json_header_value(text))
+        return is_valid(_parse_json_or_text(text))
     style = definition.get("style", "simple")
     explode = definition.get("explode", False)
     prefix = {"label": ".", "matrix": f";{parameter.name}="}.get(style, "")
@@ -1401,7 +1401,7 @@ def _non_body_negative_values_match_schema(response: Response, case: Case) -> bo
 
     has_negative = False
 
-    for location in CONCRETE_LOCATIONS:
+    for location in NAMED_PARAMETER_LOCATIONS:
         if not meta.is_negative_at(location):
             continue
 
@@ -1454,7 +1454,7 @@ def negative_data_rejection(ctx: CheckContext, response: Response, case: Case) -
     return case.operation.schema.evaluate_negative_data(ctx, response, case)
 
 
-@skips_on_unexpected_http_status
+@skips_request_shape_probes
 @requires_case_meta
 def _openapi_negative_data_rejection(ctx: CheckContext, response: Response, case: Case) -> bool | None:
     meta = case.meta
@@ -1470,7 +1470,7 @@ def _openapi_negative_data_rejection(ctx: CheckContext, response: Response, case
         and not has_only_additional_properties_in_non_body_parameters(case)
         and not _body_negation_becomes_valid_after_serialization(response, case)
         and not _body_negation_is_only_forbidden_property(case)
-        and not _single_element_array_becomes_valid_after_serialization(response, case)
+        and not _query_negation_becomes_valid_after_serialization(response, case)
         and not _type_mutations_become_valid_after_serialization(case)
         and not _path_container_becomes_valid_after_serialization(case)
         and not _non_body_negative_values_match_schema(response, case)
@@ -1773,7 +1773,7 @@ def positive_data_acceptance(ctx: CheckContext, response: Response, case: Case) 
     return case.operation.schema.evaluate_positive_data(ctx, response, case)
 
 
-@skips_on_unexpected_http_status
+@skips_request_shape_probes
 @requires_case_meta
 def _openapi_positive_data_acceptance(ctx: CheckContext, response: Response, case: Case) -> bool | None:
     meta = case.meta
@@ -1817,7 +1817,7 @@ def missing_required_header(ctx: CheckContext, response: Response, case: Case) -
     if meta is None:
         return None
     data = meta.phase.data
-    if not isinstance(data, CoveragePhaseData) or is_unexpected_http_status_case(case):
+    if not isinstance(data, CoveragePhaseData) or is_request_shape_probe(case):
         return None
     if (
         data.parameter
@@ -2167,7 +2167,7 @@ def _sent_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
     except Exception:
         return True
     if media_types.is_json_lenient(parameter.content_media_type):
-        return is_valid(_parse_json_header_value(text))
+        return is_valid(_parse_json_or_text(text))
     if not _has_top_level_type(schema) or sent_text_is_valid(text, is_valid, types):
         return True
     style = parameter.definition.get("style", "form" if parameter.location == ParameterLocation.COOKIE else "simple")
@@ -2270,11 +2270,11 @@ def _resource_recreated_after_delete(
             continue
         if case.id == current_case_id:
             return False
-        resp = ctx.internals.find_response(case_id=case.id)
+        response = ctx.internals.find_response(case_id=case.id)
         if (
             case.operation.method.lower() not in _NON_CREATION_METHODS
-            and resp is not None
-            and is_success_status(resp.status_code)
+            and response is not None
+            and is_success_status(response.status_code)
             and _is_prefix_operation(
                 ResourcePath(case.path, case.path_parameters or {}),
                 delete_path,
@@ -2307,7 +2307,7 @@ def _stale_cache_hint(response: Response) -> str:
 
 @schemathesis.check
 @requires_openapi_schema
-@skips_on_unexpected_http_status
+@skips_request_shape_probes
 def use_after_free(ctx: CheckContext, response: Response, case: Case) -> bool | None:
     # Only 2xx and 3xx show a successful read; other statuses are request issues or server errors
     if not (200 <= response.status_code < 400):
@@ -2372,7 +2372,7 @@ def use_after_free(ctx: CheckContext, response: Response, case: Case) -> bool | 
 
 @schemathesis.check
 @requires_openapi_schema
-@skips_on_unexpected_http_status
+@skips_request_shape_probes
 def ensure_resource_availability(ctx: CheckContext, response: Response, case: Case) -> bool | None:
     # Only 404 signals a missing resource; 400/422 are validation, 401/403 auth and 409 conflict errors
     if response.status_code != 404:
@@ -2443,7 +2443,7 @@ def ignored_auth(ctx: CheckContext, response: Response, case: Case) -> bool | No
     return case.operation.schema.evaluate_auth(ctx, response, case)
 
 
-@skips_on_unexpected_http_status
+@skips_request_shape_probes
 def _openapi_ignored_auth(ctx: CheckContext, response: Response, case: Case) -> bool | None:
     from schemathesis.specs.openapi.adapter.security import has_effective_optional_auth
 
@@ -2458,7 +2458,7 @@ def _openapi_ignored_auth(ctx: CheckContext, response: Response, case: Case) -> 
         # Probes can't remove credentials the schema doesn't declare, so their outcome proves nothing
         if _has_undeclared_explicit_authorization(ctx, response, security_parameters):
             return None
-        auth = _contains_auth(ctx, case, response, security_parameters)
+        auth = _request_auth_kind(ctx, case, response, security_parameters)
         # Without valid credentials, a redirect elsewhere (e.g. to a sign-in page) is how the server refuses.
         if auth != AuthKind.EXPLICIT and _url_sent_to_operation(response, case) is None:
             return None
@@ -2470,10 +2470,10 @@ def _openapi_ignored_auth(ctx: CheckContext, response: Response, case: Case) -> 
             # Explicit auth should be valid, so send the request without it and with invalid values
             no_auth_response = ctx.send(case, auth=None, label="without credentials")
             if not _enforces_auth(no_auth_response, response):
-                _raise_no_auth_error(no_auth_response, ctx.internals.sent[-1].case, AuthScenario.NO_AUTH)
+                _raise_ignored_auth(no_auth_response, ctx.internals.sent[-1].case, AuthScenario.NO_AUTH)
             for parameter in security_parameters:
                 invalid_auth_case = without_credentials(case)
-                set_auth_for_case(invalid_auth_case, parameter)
+                set_invalid_auth(invalid_auth_case, parameter)
                 invalid_auth_response = ctx.send(
                     case,
                     auth=None,
@@ -2483,15 +2483,15 @@ def _openapi_ignored_auth(ctx: CheckContext, response: Response, case: Case) -> 
                     label="invalid credentials",
                 )
                 if not _enforces_auth(invalid_auth_response, response):
-                    _raise_no_auth_error(invalid_auth_response, ctx.internals.sent[-1].case, AuthScenario.INVALID_AUTH)
+                    _raise_ignored_auth(invalid_auth_response, ctx.internals.sent[-1].case, AuthScenario.INVALID_AUTH)
             if enforced is not None:
                 enforced.add(case.operation.label)
         elif auth == AuthKind.GENERATED:
             # Generated auth is likely invalid, so this request should have failed
-            _raise_no_auth_error(response, case, AuthScenario.GENERATED_AUTH)
+            _raise_ignored_auth(response, case, AuthScenario.GENERATED_AUTH)
         else:
             # Successful response when there is no auth
-            _raise_no_auth_error(response, case, AuthScenario.NO_AUTH)
+            _raise_ignored_auth(response, case, AuthScenario.NO_AUTH)
     return None
 
 
@@ -2531,7 +2531,7 @@ def _enforces_auth(response: Response, authenticated: Response) -> bool:
     return urlparse(response.request.url).path != urlparse(authenticated.request.url).path
 
 
-def _raise_no_auth_error(response: Response, case: Case, auth: AuthScenario) -> NoReturn:
+def _raise_ignored_auth(response: Response, case: Case, auth: AuthScenario) -> NoReturn:
     reason = reason_phrase(response.status_code)
     accepted = is_success_status(response.status_code)
 
@@ -2563,10 +2563,10 @@ def _raise_no_auth_error(response: Response, case: Case, auth: AuthScenario) -> 
     )
 
 
-def _contains_auth(
+def _request_auth_kind(
     ctx: CheckContext, case: Case, response: Response, security_parameters: list[SecurityParameter]
 ) -> AuthKind | None:
-    """Whether a request has authentication declared in the schema."""
+    """Where the authentication the request contains comes from; `None` without authentication."""
     from requests.cookies import RequestsCookieJar
 
     internals = ctx.internals
@@ -2645,21 +2645,21 @@ class ResourcePath:
 _PATH_VARIABLE = re.compile(r"\{([^{}]+)\}")
 
 
-def _is_prefix_operation(lhs: ResourcePath, rhs: ResourcePath) -> bool:
-    lhs_parts = lhs.value.rstrip("/").split("/")
-    rhs_parts = rhs.value.rstrip("/").split("/")
+def _is_prefix_operation(prefix: ResourcePath, path: ResourcePath) -> bool:
+    prefix_parts = prefix.value.rstrip("/").split("/")
+    path_parts = path.value.rstrip("/").split("/")
 
-    if len(lhs_parts) > len(rhs_parts):
+    if len(prefix_parts) > len(path_parts):
         return False
 
-    for left, right in zip(lhs_parts, rhs_parts, strict=False):
-        if "{" in left and "{" in right:
-            resource = lhs.render(left)
-            target = rhs.render(right)
+    for prefix_part, path_part in zip(prefix_parts, path_parts, strict=False):
+        if "{" in prefix_part and "{" in path_part:
+            resource = prefix.render(prefix_part)
+            target = path.render(path_part)
             # A custom method like `{id}:cancel` acts on the resource named before the colon.
             if target != resource and not target.startswith(f"{resource}:"):
                 return False
-        elif left != right and left.rstrip("s") != right.rstrip("s"):
+        elif prefix_part != path_part and prefix_part.rstrip("s") != path_part.rstrip("s"):
             return False
 
     return True

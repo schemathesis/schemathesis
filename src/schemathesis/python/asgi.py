@@ -114,24 +114,23 @@ class _Lifespan:
     __slots__ = (
         "app",
         "portal",
-        "receive_stream",
-        "send_stream",
+        "messages_to_app",
+        "messages_from_app",
         "task",
         "error",
         "error_traceback",
         "startup_finished",
         "state",
         "asked_for_message",
-        "startup_completed",
+        "startup_succeeded",
         "cancel_scope",
     )
 
     def __init__(self, app: ASGIApp, portal: BlockingPortal) -> None:
         self.app = app
         self.portal = portal
-        # `receive_stream` sends messages to the application, `send_stream` sends its replies back.
-        self.receive_stream: StapledObjectStream = StapledObjectStream(*anyio.create_memory_object_stream(math.inf))
-        self.send_stream: StapledObjectStream = StapledObjectStream(*anyio.create_memory_object_stream(math.inf))
+        self.messages_to_app: StapledObjectStream = StapledObjectStream(*anyio.create_memory_object_stream(math.inf))
+        self.messages_from_app: StapledObjectStream = StapledObjectStream(*anyio.create_memory_object_stream(math.inf))
         self.task: Future[None] | None = None
         self.error: BaseException | None = None
         # Every caller raises the same `error`; without resetting to this, each adds its frames to those of the others.
@@ -143,7 +142,7 @@ class _Lifespan:
         # Set when the application asks for its first lifespan message.
         self.asked_for_message = False
         # Set when the application reports that it is ready.
-        self.startup_completed = False
+        self.startup_succeeded = False
         # Set when the application starts running.
         self.cancel_scope: anyio.CancelScope
 
@@ -160,7 +159,7 @@ class _Lifespan:
                 # Re-raises a failure the application hit after startup or after reporting shutdown
                 self.task.result()
         finally:
-            for stream in (self.receive_stream, self.send_stream):
+            for stream in (self.messages_to_app, self.messages_from_app):
                 # Both halves are memory object streams, which close synchronously.
                 cast("MemoryObjectSendStream[Any]", stream.send_stream).close()
                 cast("MemoryObjectReceiveStream[Any]", stream.receive_stream).close()
@@ -171,23 +170,23 @@ class _Lifespan:
 
     async def _app_receive(self) -> Message:
         self.asked_for_message = True
-        return await self.receive_stream.receive()
+        return await self.messages_to_app.receive()
 
     async def _run(self) -> None:
         scope: Scope = {"type": "lifespan", "asgi": {"version": "3.0"}, "state": self.state}
         try:
             with anyio.CancelScope() as self.cancel_scope:
-                await _call_app(self.app, scope, self._app_receive, self.send_stream.send)
+                await _call_app(self.app, scope, self._app_receive, self.messages_from_app.send)
         except Exception:
             # Apps without lifespan support reject the scope before asking for a message, and servers keep serving them.
             if self.asked_for_message:
                 raise
         finally:
-            await self.send_stream.send(None)
+            await self.messages_from_app.send(None)
 
     async def _receive(self) -> Message | None:
         # `None` means the application stopped handling lifespan messages; it may have failed doing so.
-        message = await self.send_stream.receive()
+        message = await self.messages_from_app.receive()
         if message is None:
             assert self.task is not None
             # Re-raises whatever the application failed with
@@ -195,7 +194,7 @@ class _Lifespan:
         return message
 
     async def _wait_startup(self) -> None:
-        await self.receive_stream.send({"type": "lifespan.startup"})
+        await self.messages_to_app.send({"type": "lifespan.startup"})
         message = await self._receive()
         if message is None:
             return
@@ -203,10 +202,10 @@ class _Lifespan:
         if message["type"] == "lifespan.startup.failed":
             await self._receive()
             raise RuntimeError(message.get("message") or "ASGI application failed to start")
-        self.startup_completed = True
+        self.startup_succeeded = True
 
     async def _wait_shutdown(self) -> None:
-        await self.receive_stream.send({"type": "lifespan.shutdown"})
+        await self.messages_to_app.send({"type": "lifespan.shutdown"})
         message = await self._receive()
         if message is None:
             return
@@ -259,7 +258,7 @@ def _start_lifespan(app: ASGIApp) -> None:
         except BaseException as exc:
             # Only the caller was interrupted, e.g. by Ctrl-C. A ready application stays registered and is shut down as
             # usual; any other is cancelled, as it would block the exit, and the next caller starts it again.
-            if not lifespan.startup_completed:
+            if not lifespan.startup_succeeded:
                 lifespan.error = exc
                 _LIFESPANS.pop(key, None)
                 lifespan.cancel()

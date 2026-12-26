@@ -26,27 +26,27 @@ def format_server_url(
     spec_variables = server.get("variables", {})
     if not isinstance(spec_variables, dict):
         raise InvalidSchema(f"'{scope_label}.variables' must be a mapping")
-    defaults: dict[str, Any] = {}
+    values: dict[str, Any] = {}
     for name, spec in spec_variables.items():
         if variables and name in variables:
-            defaults[name] = variables[name]
+            values[name] = variables[name]
         elif not isinstance(spec, dict) or "default" not in spec:
             raise InvalidSchema(f"'{scope_label}.variables.{name}' must be an object with a 'default' field")
         else:
-            defaults[name] = spec["default"]
+            values[name] = spec["default"]
     if variables:
         for name, value in variables.items():
-            if name not in defaults:
-                defaults[name] = value
+            if name not in values:
+                values[name] = value
     remainder = SERVER_VARIABLE.sub("", url)
     if "{" in remainder or "}" in remainder:
         raise InvalidSchema(f"'{scope_label}.url' is not a valid URL template: unbalanced braces")
 
     def substitute(match: re.Match[str]) -> str:
         name = match.group(1)
-        if name not in defaults:
+        if name not in values:
             raise InvalidSchema(f"'{scope_label}.url' references undefined variable: {name!r}")
-        return str(defaults[name])
+        return str(values[name])
 
     formatted = SERVER_VARIABLE.sub(substitute, url)
     try:

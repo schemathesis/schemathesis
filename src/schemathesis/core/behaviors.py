@@ -37,7 +37,7 @@ MAX_MESSAGE_BYTES = 1024
 
 # A quote opens after a non-word character and closes before one, so `'text' or 'data'` is two spans
 # and `'ab'cd'` is one.
-QUOTED = re.compile(r"(?<!\w)'.*?'(?!\w)|(?<!\w)\".*?\"(?!\w)")
+QUOTED_TEXT = re.compile(r"(?<!\w)'.*?'(?!\w)|(?<!\w)\".*?\"(?!\w)")
 HEX = re.compile(r"\b0x[0-9a-fA-F]+\b")
 # A minus is a sign only where it does not join two words or numbers: `-1` but not `1-10`.
 NUMBERS = re.compile(r"(?<!\w)-?\d+|\d+")
@@ -70,7 +70,7 @@ class Source:
 
 def _mask(text: str) -> str:
     """Replace what varies inside a message while its wording stays the same."""
-    return NUMBERS.sub("N", HEX.sub("<hex>", QUOTED.sub("<q>", text)))
+    return NUMBERS.sub("N", HEX.sub("<hex>", QUOTED_TEXT.sub("<q>", text)))
 
 
 def _paths(value: object, path: Path, depth: int) -> Iterator[Path]:
@@ -212,7 +212,7 @@ def is_writable(feature: object) -> bool:
 
 
 @dataclass(slots=True)
-class _Seen:
+class _SeenFeature:
     # Responses containing the feature.
     count: int
     # Number of the response that first contained it, starting from 1.
@@ -244,7 +244,7 @@ class BehaviorCounts:
 
 
 @dataclass(slots=True)
-class BehaviorAlphabet:
+class OperationBehaviors:
     """Distinct features of the responses of one operation, by source."""
 
     responses: int = 0
@@ -252,7 +252,7 @@ class BehaviorAlphabet:
     last_discovery: int = 0
     # Number of the last response before the operation's current turn in the phase.
     turn_start: int = 0
-    _features: dict[str, dict[Hashable, _Seen]] = field(default_factory=dict)
+    _features: dict[str, dict[Hashable, _SeenFeature]] = field(default_factory=dict)
 
     def record(self, found: dict[Source, set[Hashable]]) -> None:
         self.responses += 1
@@ -269,7 +269,7 @@ class BehaviorAlphabet:
             if seen is not None:
                 seen.count += 1
             elif len(seen_by_source) < limit:
-                seen_by_source[feature] = _Seen(count=1, first=self.responses)
+                seen_by_source[feature] = _SeenFeature(count=1, first=self.responses)
                 self.last_discovery = self.responses
 
     def counts(self) -> BehaviorCounts:
@@ -294,48 +294,49 @@ class BehaviorAlphabet:
 
 
 @dataclass(slots=True)
-class BehaviorCensus:
-    """Behavior alphabets of every operation that received a response."""
+class BehaviorStore:
+    """Behaviors of every operation that received a response."""
 
     sources: BehaviorSources = field(default_factory=BehaviorSources)
     _lock: threading.Lock = field(default_factory=threading.Lock)
-    _alphabets: dict[str, BehaviorAlphabet] = field(default_factory=dict)
+    _by_operation: dict[str, OperationBehaviors] = field(default_factory=dict)
 
     def record(self, *, operation_label: str, exchange: Exchange) -> None:
         # Sources run outside the lock, so a slow one does not hold up other workers.
         found = {source: set(source.features(exchange)) for source in self.sources.all}
         with self._lock:
-            self._alphabets.setdefault(operation_label, BehaviorAlphabet()).record(found)
+            self._by_operation.setdefault(operation_label, OperationBehaviors()).record(found)
 
     def start_turn(self, operation_label: str) -> None:
         """Count repeating responses afresh: a later turn may send values learned since the last one."""
         with self._lock:
-            alphabet = self._alphabets.get(operation_label)
-            if alphabet is not None:
-                alphabet.turn_start = alphabet.responses
+            behaviors = self._by_operation.get(operation_label)
+            if behaviors is not None:
+                behaviors.turn_start = behaviors.responses
 
     def repeating(self, operation_label: str) -> int:
         """Responses in the operation's current turn since one last showed a new feature."""
         with self._lock:
-            alphabet = self._alphabets.get(operation_label)
-            if alphabet is None:
+            behaviors = self._by_operation.get(operation_label)
+            if behaviors is None:
                 return 0
-            return alphabet.responses - max(alphabet.last_discovery, alphabet.turn_start)
+            return behaviors.responses - max(behaviors.last_discovery, behaviors.turn_start)
 
     def distinct(self, operation_label: str) -> int:
         """Distinct features of one operation over all sources."""
         with self._lock:
-            alphabet = self._alphabets.get(operation_label)
-            return 0 if alphabet is None else sum(len(features) for features in alphabet._features.values())
+            behaviors = self._by_operation.get(operation_label)
+            return 0 if behaviors is None else sum(len(features) for features in behaviors._features.values())
 
     def was_accepted(self, operation_label: str) -> bool:
         """Whether the operation has responded with a 2xx."""
         with self._lock:
-            alphabet = self._alphabets.get(operation_label)
-            return alphabet is not None and any(
-                isinstance(status, int) and is_success_status(status) for status in alphabet._features.get("status", ())
+            behaviors = self._by_operation.get(operation_label)
+            return behaviors is not None and any(
+                isinstance(status, int) and is_success_status(status)
+                for status in behaviors._features.get("status", ())
             )
 
     def counts(self) -> dict[str, BehaviorCounts]:
         with self._lock:
-            return {label: alphabet.counts() for label, alphabet in sorted(self._alphabets.items())}
+            return {label: behaviors.counts() for label, behaviors in sorted(self._by_operation.items())}

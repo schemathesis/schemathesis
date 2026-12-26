@@ -39,30 +39,30 @@ class TransitionScore:
 class LinkCalibrationState:
     """Double-buffered per-link scores: one Hypothesis run reads a fixed snapshot, so its data tree stays coherent.
 
-    `begin_iteration` merges the outcomes recorded during the run into that snapshot.
+    `begin_suite` merges the outcomes recorded during the run into that snapshot.
     """
 
-    read: dict[str, TransitionScore] = field(default_factory=dict)
-    write: dict[str, TransitionScore] = field(default_factory=dict)
+    frozen_scores: dict[str, TransitionScore] = field(default_factory=dict)
+    pending_scores: dict[str, TransitionScore] = field(default_factory=dict)
 
-    def begin_iteration(self) -> None:
-        for transition_id, score in self.write.items():
-            self.read.setdefault(transition_id, TransitionScore()).merge(score)
-        self.write.clear()
+    def begin_suite(self) -> None:
+        for transition_id, score in self.pending_scores.items():
+            self.frozen_scores.setdefault(transition_id, TransitionScore()).merge(score)
+        self.pending_scores.clear()
 
     def record(self, transition_id: str, *, success: bool) -> None:
-        entry = self.write.setdefault(transition_id, TransitionScore())
+        entry = self.pending_scores.setdefault(transition_id, TransitionScore())
         if success:
             entry.successes += 1
         else:
             entry.failures += 1
 
     def record_unattributed(self, transition_id: str) -> None:
-        self.write.setdefault(transition_id, TransitionScore()).unattributed += 1
+        self.pending_scores.setdefault(transition_id, TransitionScore()).unattributed += 1
 
     def use_probability(self, transition_id: str) -> float:
-        return self.read.get(transition_id, TransitionScore()).use_probability
+        return self.frozen_scores.get(transition_id, TransitionScore()).use_probability
 
     def is_calibrated(self, transition_id: str) -> bool:
-        score = self.read.get(transition_id)
+        score = self.frozen_scores.get(transition_id)
         return score is not None and score.successes + score.counted_failures >= MIN_SAMPLES

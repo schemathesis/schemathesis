@@ -354,14 +354,14 @@ class CachingAuthProvider(Generic[Auth]):
         self.provider.set(case, data, context)
 
 
-def _noop_key_function(case: Case, context: AuthContext) -> str:
+def _missing_key_function(case: Case, context: AuthContext) -> str:
     # Never used
     raise NotImplementedError
 
 
 @dataclass
 class KeyedCachingAuthProvider(CachingAuthProvider[Auth]):
-    cache_by_key: CacheKeyFunction = _noop_key_function
+    cache_by_key: CacheKeyFunction = _missing_key_function
     cache_entries: dict[str | int, CacheEntry[Auth] | None] = field(default_factory=dict)
 
     def _get_cache_entry(self, case: Case, context: AuthContext) -> CacheEntry[Auth] | None:
@@ -520,7 +520,7 @@ class AuthStorage(Generic[Auth]):
 
         return _FilterableRequestsAuth  # type: ignore[return-value]
 
-    def _set_provider(
+    def _add_provider(
         self,
         *,
         provider_class: type[AuthProvider],
@@ -563,7 +563,7 @@ class AuthStorage(Generic[Auth]):
         filter_set = FilterSet()
 
         def wrapper(provider_class: type[AuthProvider]) -> type[AuthProvider]:
-            self._set_provider(
+            self._add_provider(
                 provider_class=provider_class,
                 refresh_interval=refresh_interval,
                 filter_set=filter_set,
@@ -595,7 +595,7 @@ class AuthStorage(Generic[Auth]):
                 raise IncorrectUsage(f"`{test.__name__}` has already been decorated with `apply`.")
             auth_storage = self.__class__()
             AuthStorageMark.set(test, auth_storage)
-            auth_storage._set_provider(
+            auth_storage._add_provider(
                 provider_class=provider_class,
                 refresh_interval=refresh_interval,
                 filter_set=filter_set,
@@ -838,11 +838,11 @@ def switch_to_assigned_user(case: Case) -> None:
     kept = credential_containers(case)
     case._auth_identity, case._has_explicit_auth, case._replaceable_credentials = None, False, []
     # Without credentials, a case that requires them would be taken for an invalid one.
-    was_frozen, case._freeze_metadata = case._freeze_metadata, True
+    was_frozen, case._is_metadata_frozen = case._is_metadata_frozen, True
     try:
         set_on_case(case, AuthContext(operation=case.operation, app=case.operation.app), case._auth_storage)
     finally:
-        case._freeze_metadata = was_frozen
+        case._is_metadata_frozen = was_frozen
     if not _keep_applied_credentials(case, original=original, kept=kept):
         case._auth_identity, case._has_explicit_auth, case._replaceable_credentials = (
             identity,
@@ -866,7 +866,7 @@ def _keep_applied_credentials(
     ):
         return False
     # Edits made after generation must still count as edits once the credentials are added.
-    case._check_modifications()
+    case._mark_modified_containers()
     _fill_credential_containers(case, with_auth)
     case._sync_validated_hashes()
     return True
@@ -995,7 +995,7 @@ class ReauthState:
     # Set when the breaker trips; stops further reauth attempts.
     disabled: bool = False
     # A re-login failed at least once (for reporting).
-    broke: bool = False
+    login_failed: bool = False
     _consecutive_failures: int = 0
     # Operations, each with the user it was sent as, whose retry status survived a successful re-login, so the status
     # is not about the token.
@@ -1011,7 +1011,7 @@ class ReauthState:
 
     def note_refresh_failure(self) -> None:
         with self._lock:
-            self.broke = True
+            self.login_failed = True
             self._consecutive_failures += 1
             if self._consecutive_failures >= REAUTH_BREAKER_THRESHOLD:
                 self.disabled = True
@@ -1058,8 +1058,8 @@ def reauth_state_for(case: Case) -> ReauthState:
     return ReauthState(retry_on_statuses=statuses)
 
 
-def reauth_and_replay(case: Case, response: Response, state: ReauthState, recall: Callable[[], Response]) -> Response:
-    """Refresh auth and replay the request via `recall` if `response` signals an expired token.
+def reauth_and_replay(case: Case, response: Response, state: ReauthState, replay: Callable[[], Response]) -> Response:
+    """Refresh auth and send the request again via `replay` if `response` signals an expired token.
 
     Newer cached credentials are tried first; if the API rejects them too, a login and one more replay follow.
     Return the last replay, or `response` when nothing was refreshed; negated-security cases keep their expected 401.
@@ -1082,7 +1082,7 @@ def reauth_and_replay(case: Case, response: Response, state: ReauthState, recall
             state.note_refresh_failure()
             return response
         try:
-            response = recall()
+            response = replay()
         except Exception:
             # Replay could not complete (e.g. transport error); keep the response we already have.
             return response

@@ -38,8 +38,8 @@ from schemathesis.core.transport import (
 from schemathesis.generation.overrides import Override
 from schemathesis.transport import BaseTransport, SerializationContext, retry_on_transport_errors
 from schemathesis.transport.prepare import (
-    get_exclude_headers,
     get_removed_cookies,
+    get_removed_headers,
     get_session_headers,
     is_sent_as,
     prepare_cookies,
@@ -270,8 +270,8 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             merge_at(data, "cookies", cookies)
         data["cookies"] = prepare_cookies(data["cookies"])
 
-        excluded_headers = get_exclude_headers(case)
-        for name in excluded_headers:
+        removed_headers = get_removed_headers(case)
+        for name in removed_headers:
             data["headers"].pop(name, None)
 
         return data
@@ -328,14 +328,14 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         current_session_auth = None
 
         if session is None:
-            validate_vanilla_requests_kwargs(data, case.operation.schema.declared_base_url)
+            require_absolute_url(data, case.operation.schema.declared_base_url)
             session = SameHostRedirectsSession()
             close_session = True
         else:
             current_session_headers = session.headers
             if isinstance(session.auth, tuple):
-                excluded_headers = get_exclude_headers(case)
-                if has_header(excluded_headers, "Authorization"):
+                removed_headers = get_removed_headers(case)
+                if has_header(removed_headers, "Authorization"):
                     current_session_auth = session.auth
                     session.auth = None
             close_session = False
@@ -499,8 +499,8 @@ def _is_dropped_before_response(exc: requests.exceptions.ConnectionError) -> boo
     )
 
 
-def validate_vanilla_requests_kwargs(data: dict[str, Any], declared_base_url: str | None) -> None:
-    """Check arguments for `requests.Session.request`.
+def require_absolute_url(data: dict[str, Any], declared_base_url: str | None) -> None:
+    """Fail when the URL passed to `requests.Session.request` has no host.
 
     Some arguments can be valid for cases like ASGI integration, but at the same time they won't work for the regular
     `requests` calls. In such cases we need to avoid an obscure error message, that comes from `requests`.
@@ -722,8 +722,8 @@ def _alternative_groups(schema: dict[str, Any]) -> list[list[dict[str, Any]]]:
     return groups
 
 
-def _collect_encoded_fields(ctx: SerializationContext, properties: Mapping[str, object]) -> dict[str, str]:
-    """Return multipart field names mapped to the content-type declared via `encoding`."""
+def _field_content_types(ctx: SerializationContext, properties: Mapping[str, object]) -> dict[str, str]:
+    """Multipart field names mapped to their content types, declared via `encoding` or defaults."""
     operation = ctx.case.operation
     selected = ctx.case.multipart_content_types or {}
     result: dict[str, str] = {}
@@ -829,16 +829,16 @@ def prepare_multipart_parts(
     # Fields are replaced with their wire form; the case body must keep its generated values.
     value = dict(value)
     properties = _form_properties(ctx)
-    encoded_fields = _collect_encoded_fields(ctx, properties)
-    for name, content_type in encoded_fields.items():
+    content_types = _field_content_types(ctx, properties)
+    for name, content_type in content_types.items():
         if name in value:
             schema = properties.get(name)
-            value[name], encoded_fields[name] = _serialize_form_field(
+            value[name], content_types[name] = _serialize_form_field(
                 ctx, value[name], schema if isinstance(schema, dict) else {}, name, content_type
             )
     multipart = _prepare_form_data(value)
     # Surface auto-discovered per-part content types on the wire; case-level overrides still win.
-    selected = {**encoded_fields, **(ctx.case.multipart_content_types or {})}
+    selected = {**content_types, **(ctx.case.multipart_content_types or {})}
     return ctx.case.operation.prepare_multipart(multipart, ctx.case.media_type or "multipart/form-data", selected)
 
 

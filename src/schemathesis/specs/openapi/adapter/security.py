@@ -276,7 +276,7 @@ def extract_security_parameters_v2(
     defined = extract_security_definitions_v2(schema, resolver)
     unconditional = get_unconditional_security_schemes(schema, operation)
 
-    for key in get_security_requirements(schema, operation):
+    for key in get_security_scheme_names(schema, operation):
         if key not in defined:
             continue
         definition = defined[key]
@@ -284,7 +284,7 @@ def extract_security_parameters_v2(
         required = key in unconditional
 
         if ty == "apiKey":
-            param = make_api_key_schema(definition, required=required, type="string")
+            param = make_api_key_parameter(definition, required=required, type="string")
         elif ty == "basic":
             parameter_schema = make_auth_header_schema(definition)
             param = make_auth_header(required=required, **parameter_schema)
@@ -307,7 +307,7 @@ def _iter_security_parameters_v3(
 ) -> Iterator[SecurityParameter]:
     unconditional = get_unconditional_security_schemes(schema, operation)
 
-    for key in get_security_requirements(schema, operation):
+    for key in get_security_scheme_names(schema, operation):
         if key not in defined:
             continue
         definition = defined[key]
@@ -315,7 +315,7 @@ def _iter_security_parameters_v3(
         required = key in unconditional
 
         if ty == "apiKey":
-            param = make_api_key_schema(definition, required=required, schema={"type": "string"})
+            param = make_api_key_parameter(definition, required=required, schema={"type": "string"})
         elif ty == "http":
             parameter_schema = make_auth_header_schema(definition)
             param = make_auth_header(required=required, schema=parameter_schema)
@@ -330,7 +330,7 @@ def iter_bearer_token_parameters(operation: APIOperation) -> Iterator[SecurityPa
     raw_schema = operation.schema.raw_schema
     defined = operation.schema.security.security_definitions
     unconditional = get_unconditional_security_schemes(raw_schema, operation.definition.raw)
-    for key in get_security_requirements(raw_schema, operation.definition.raw):
+    for key in get_security_scheme_names(raw_schema, operation.definition.raw):
         ty = defined.get(key, {}).get("type")
         if ty in ("oauth2", "openIdConnect"):
             param = make_auth_header(
@@ -353,18 +353,18 @@ def _security_parameter(definition: dict[str, Any], scheme_type: str) -> Securit
 
 
 def make_auth_header_schema(definition: dict[str, Any]) -> dict[str, str]:
-    schema = definition.get("scheme", "basic")
-    if not isinstance(schema, str):
-        schema = "basic"
-    schema = schema.lower()
-    return {"type": "string", "format": f"_{schema}_auth"}
+    scheme = definition.get("scheme", "basic")
+    if not isinstance(scheme, str):
+        scheme = "basic"
+    scheme = scheme.lower()
+    return {"type": "string", "format": f"_{scheme}_auth"}
 
 
 def make_auth_header(*, required: bool, **kwargs: Any) -> dict[str, Any]:
     return {"name": "Authorization", "in": "header", "required": required, **kwargs}
 
 
-def make_api_key_schema(definition: dict[str, Any], *, required: bool, **kwargs: Any) -> dict[str, Any]:
+def make_api_key_parameter(definition: dict[str, Any], *, required: bool, **kwargs: Any) -> dict[str, Any]:
     return {"name": definition["name"], "required": required, "in": definition["in"], **kwargs}
 
 
@@ -383,7 +383,7 @@ def _iter_security_requirements(
             yield requirement
 
 
-def get_security_requirements(schema: Mapping[str, Any], operation: Mapping[str, Any]) -> list[str]:
+def get_security_scheme_names(schema: Mapping[str, Any], operation: Mapping[str, Any]) -> list[str]:
     return [key for requirement in _iter_security_requirements(schema, operation) for key in requirement]
 
 

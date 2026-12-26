@@ -47,7 +47,7 @@ def parse_retry_after(header_value: str) -> float | None:
         return None
 
 
-def parse_units(rate: str) -> tuple[int, Duration]:
+def parse_rate(rate: str) -> tuple[int, Duration]:
     from pyrate_limiter import Duration
 
     try:
@@ -71,5 +71,5 @@ def parse_units(rate: str) -> tuple[int, Duration]:
 def build_limiter(rate: str) -> Limiter:
     from pyrate_limiter import Limiter, Rate
 
-    limit, interval = parse_units(rate)
+    limit, interval = parse_rate(rate)
     return Limiter(Rate(limit, interval))

@@ -30,7 +30,7 @@ class AllureHandler(EventHandler):
                 status=record.status,
                 failures=record.failures,
                 skip_reason=record.skip_reason,
-                tags=_operation_tags(ctx, record.label) if record.tagged else None,
+                tags=_operation_tags(ctx, record.label) if record.label_is_operation else None,
             )
         if isinstance(event, LoadingFinished):
             self.writer.api_title = event.title

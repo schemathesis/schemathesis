@@ -8,7 +8,7 @@ import pytest
 from flask import jsonify, request
 
 from schemathesis.cli.commands.run.handlers.crashes import (
-    _Process,
+    _FinishedScenario,
     _run,
 )
 from schemathesis.config import SanitizationConfig
@@ -67,8 +67,12 @@ def test_passing_scenario_does_not_delete_failing_crash(case_factory, response_f
     # A passing example of an operation must not wipe the crash recorded by a failing example of the same operation.
     crashes_dir = tmp_path / "crashes"
     queue: Queue = Queue()
-    queue.put(_Process(recorder=_failing_recorder(case_factory, response_factory, label="GET /users"), success=False))
-    queue.put(_Process(recorder=_passing_recorder(case_factory, response_factory, label="GET /users"), success=True))
+    queue.put(
+        _FinishedScenario(recorder=_failing_recorder(case_factory, response_factory, label="GET /users"), success=False)
+    )
+    queue.put(
+        _FinishedScenario(recorder=_passing_recorder(case_factory, response_factory, label="GET /users"), success=True)
+    )
     queue.put(None)
 
     _run_crash_writer(queue, crashes_dir)
@@ -79,7 +83,9 @@ def test_passing_scenario_does_not_delete_failing_crash(case_factory, response_f
 def test_fuzz_crash_records_real_operation_not_phase_label(case_factory, response_factory, tmp_path):
     crashes_dir = tmp_path / "crashes"
     queue: Queue = Queue()
-    queue.put(_Process(recorder=_failing_recorder(case_factory, response_factory, label="Fuzz tests"), success=False))
+    queue.put(
+        _FinishedScenario(recorder=_failing_recorder(case_factory, response_factory, label="Fuzz tests"), success=False)
+    )
     queue.put(None)
 
     _run_crash_writer(queue, crashes_dir)
@@ -94,7 +100,7 @@ def test_passing_operation_removes_only_stale_crash(case_factory, response_facto
     crashes_dir = tmp_path / "crashes"
     writer_queue: Queue = Queue()
     writer_queue.put(
-        _Process(recorder=_failing_recorder(case_factory, response_factory, label="GET /users"), success=False)
+        _FinishedScenario(recorder=_failing_recorder(case_factory, response_factory, label="GET /users"), success=False)
     )
     writer_queue.put(None)
     _run_crash_writer(writer_queue, crashes_dir)
@@ -102,7 +108,7 @@ def test_passing_operation_removes_only_stale_crash(case_factory, response_facto
 
     heal_queue: Queue = Queue()
     heal_queue.put(
-        _Process(recorder=_passing_recorder(case_factory, response_factory, label="GET /users"), success=True)
+        _FinishedScenario(recorder=_passing_recorder(case_factory, response_factory, label="GET /users"), success=True)
     )
     heal_queue.put(None)
     _run_crash_writer(heal_queue, crashes_dir)

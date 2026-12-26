@@ -18,7 +18,7 @@ from schemathesis.specs.openapi.operations import (
 )
 
 if TYPE_CHECKING:
-    from schemathesis.core.transport import HttpMethodSchema
+    from schemathesis.core.transport import LowercaseHttpMethod
     from schemathesis.specs.openapi.schemas import APIOperation, OpenApiSchema
     from schemathesis.specs.openapi.types import OperationObject
 
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 @dataclass(frozen=True, slots=True)
 class OperationLookupEntry:
     path: str
-    method: HttpMethodSchema
+    method: LowercaseHttpMethod
     resolver: Resolver
     definition: OperationObject
     path_item: Mapping[str, Any]
@@ -95,7 +95,7 @@ class OperationLookup:
         _, path_item = resolve_reference(self.schema.root_resolver, parent_ref)
         entry = OperationLookupEntry(
             path=path,
-            method=cast("HttpMethodSchema", method),
+            method=cast("LowercaseHttpMethod", method),
             resolver=resolved_resolver,
             definition=definition,
             path_item=path_item,

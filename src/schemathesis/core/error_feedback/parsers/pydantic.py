@@ -97,7 +97,7 @@ def _classify_message(message: object) -> tuple[ClassificationResult, ...]:
     return () if type_name is None else (type_mismatch(type_name),)
 
 
-def _type_mismatch(type_name: str) -> DictHandler:
+def _type_handler(type_name: str) -> DictHandler:
     def handler(_context: dict) -> tuple[ClassificationResult, ...]:
         return (type_mismatch(type_name),)
 
@@ -124,12 +124,12 @@ _TYPE_CODE_HANDLERS: dict[str, DictHandler] = {
     "value_error.number.not_ge": bound_from("limit_value", BoundDirection.MIN, exclusive=False),
     "value_error.number.not_lt": bound_from("limit_value", BoundDirection.MAX, exclusive=True),
     "value_error.number.not_le": bound_from("limit_value", BoundDirection.MAX, exclusive=False),
-    "type_error.str": _type_mismatch("string"),
-    "type_error.integer": _type_mismatch("integer"),
-    "type_error.float": _type_mismatch("number"),
-    "type_error.bool": _type_mismatch("boolean"),
-    "type_error.list": _type_mismatch("array"),
-    "type_error.dict": _type_mismatch("object"),
+    "type_error.str": _type_handler("string"),
+    "type_error.integer": _type_handler("integer"),
+    "type_error.float": _type_handler("number"),
+    "type_error.bool": _type_handler("boolean"),
+    "type_error.list": _type_handler("array"),
+    "type_error.dict": _type_handler("object"),
     "string_pattern_mismatch": pattern_handler,
     "value_error.str.regex": pattern_handler,
     "enum": _enum_handler,

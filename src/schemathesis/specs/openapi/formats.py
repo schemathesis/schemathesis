@@ -14,7 +14,7 @@ from schemathesis.core import MAX_STRING_LENGTH
 from schemathesis.core.file_samples import FILE_SAMPLES
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS
-from schemathesis.core.transforms import encode_pointer
+from schemathesis.core.transforms import encode_pointer_segment
 from schemathesis.core.validation import has_surrounding_whitespace
 from schemathesis.generation.jsonschema.context import Alphabet, FormatLengths
 from schemathesis.transport.serialization import Binary
@@ -305,7 +305,7 @@ def json_pointer_values(alphabet: st.SearchStrategy[str]) -> st.SearchStrategy[s
     from hypothesis import strategies as st
 
     # Bounded: downstream length filters would discard most draws of unbounded tokens.
-    token = st.text(alphabet, max_size=8).map(lambda part: "/" + encode_pointer(part))
+    token = st.text(alphabet, max_size=8).map(lambda part: "/" + encode_pointer_segment(part))
     return st.lists(token, max_size=3).map("".join)
 
 

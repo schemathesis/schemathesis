@@ -7,7 +7,7 @@ from importlib.resources import files
 from typing import TYPE_CHECKING, NamedTuple
 
 from schemathesis.core.failures import reason_phrase
-from schemathesis.core.output import TRUNCATED, escape_surrogates, pluralize
+from schemathesis.core.output import TRUNCATION_MARKER, escape_surrogates, pluralize
 from schemathesis.core.version import SCHEMATHESIS_VERSION
 from schemathesis.engine import StopReason
 from schemathesis.reporting._command import UNKNOWN_ENTRYPOINT
@@ -798,8 +798,8 @@ _INLINE_BODY = 80
 def _body(body: str) -> str:
     if body in _PLACEHOLDERS:
         return f'<span class="body-placeholder">{esc(body)}</span>'
-    if body.endswith(TRUNCATED):
-        return f'<pre class="body">{esc(body[: -len(TRUNCATED)])}<span class="trunc">{TRUNCATED}</span></pre>'
+    if body.endswith(TRUNCATION_MARKER):
+        return f'<pre class="body">{esc(body[: -len(TRUNCATION_MARKER)])}<span class="trunc">{TRUNCATION_MARKER}</span></pre>'
     if "\n" not in body and len(body) <= _INLINE_BODY:
         return f'<span class="body-inline">{esc(body)}</span>'
     return f'<pre class="body">{esc(body)}</pre>'

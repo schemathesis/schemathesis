@@ -3184,7 +3184,7 @@ def test_dependency_graph(request, ctx, paths, components, snapshot_json):
         kwargs["components"] = components
     schema, graph = analyze_dependencies(ctx, paths, **kwargs)
 
-    graph.assert_incorrect_field_mappings(request.node.callspec.id, KNOWN_INCORRECT_FIELD_MAPPINGS)
+    graph.assert_no_incorrect_field_mappings(request.node.callspec.id, KNOWN_INCORRECT_FIELD_MAPPINGS)
     assert graph.serialize() == snapshot_json
 
     data = list(graph.iter_links())
@@ -9726,7 +9726,7 @@ def test_recursion(ctx, paths, kwargs, version, snapshot_json):
     ],
 )
 def test_resource_name_from_path(path, expected):
-    assert naming.from_path(path) == expected
+    assert naming.resource_name_from_path(path) == expected
 
 
 @pytest.mark.parametrize(
@@ -9769,7 +9769,7 @@ def test_strip_version_prefix(path, expected):
     ],
 )
 def test_resource_name_from_path_with_param(path, param_name, expected):
-    assert naming.from_path(path, param_name) == expected
+    assert naming.resource_name_from_path(path, param_name) == expected
 
 
 def test_schema_inference_discovers_state_corruption(cli, snapshot_cli, ctx):

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 # Codes some servers write in place of the standard ones, with their namespace.
 DISPATCHER_NAMESPACE = "http://schemas.microsoft.com/net/2005/12/windowscommunicationfoundation/dispatcher"
 # Parts of a reason that change from one response to another.
-_VARIABLE = re.compile(r"""0x[0-9a-fA-F]+|\d+|'[^']*'|"[^"]*"|`[^`]*`""")
+_VARIABLE_PARTS = re.compile(r"""0x[0-9a-fA-F]+|\d+|'[^']*'|"[^"]*"|`[^`]*`""")
 _MAX_REASON_LENGTH = 80
 
 
@@ -74,4 +74,4 @@ class Fault:
         if self.detail:
             return f"{self.code} [{', '.join(local_name(element.tag) for element in self.detail)}]"
         # Values echoed from the request would make every response a different fault.
-        return f"{self.code}: {_VARIABLE.sub('?', self.reason)[:_MAX_REASON_LENGTH]}"
+        return f"{self.code}: {_VARIABLE_PARTS.sub('?', self.reason)[:_MAX_REASON_LENGTH]}"

@@ -15,7 +15,7 @@ from schemathesis.specs.openapi.stateful.dependencies.models import (
 )
 from schemathesis.specs.openapi.stateful.dependencies.resources import (
     InferenceState,
-    cached_resources_from_responses,
+    cached_outputs_from_responses,
 )
 
 if TYPE_CHECKING:
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 
 # A 2xx confirms a resource keyed by the trailing path parameter; PUT counts only without a POST on the collection
-_PATH_KEYED_PRODUCER_METHODS = frozenset({"post"})
+_CREATOR_METHODS = frozenset({"post"})
 
 
 def extract_outputs(
@@ -33,7 +33,7 @@ def extract_outputs(
     state: InferenceState,
     post_collections: frozenset[str],
 ) -> Iterator[OutputSlot]:
-    from_responses = cached_resources_from_responses(operation=operation, state=state)
+    from_responses = cached_outputs_from_responses(operation=operation, state=state)
     yield from from_responses
     extracted_resource_names = {output.resource.name for output in from_responses}
 
@@ -67,7 +67,7 @@ def _path_keyed_outputs(
         return
 
     method = operation.method.lower()
-    if method not in _PATH_KEYED_PRODUCER_METHODS and not (
+    if method not in _CREATOR_METHODS and not (
         method == "put" and not _has_post_creator(operation, trailing, post_collections)
     ):
         return
@@ -121,13 +121,13 @@ def _body_keyed_outputs(
 
     Without it, the graph has no producer edge and consumers get layered before the creator.
     """
-    if operation.method.lower() not in _PATH_KEYED_PRODUCER_METHODS:
+    if operation.method.lower() not in _CREATOR_METHODS:
         return
     # Path-keyed creators get their output from the trailing path parameter
     if naming.trailing_path_parameter(operation.path) is not None:
         return
 
-    path_resource = naming.from_path(operation.path)
+    path_resource = naming.resource_name_from_path(operation.path)
     if path_resource is None:
         return
 

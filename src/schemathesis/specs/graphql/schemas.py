@@ -42,7 +42,7 @@ from schemathesis.graphql.checks import (
     GraphQLServerError,
     UnexpectedGraphQLResponse,
 )
-from schemathesis.hooks import HookContext, HookDispatcher, apply_to_all_dispatchers
+from schemathesis.hooks import HookContext, HookDispatcher, apply_container_hooks
 from schemathesis.schemas import (
     APIOperation,
     APIOperationMap,
@@ -148,9 +148,9 @@ class GraphQLSchema(BaseSchema):
     @override
     def find_operation_by_label(self, label: str) -> APIOperation | None:
         if label.startswith(("Query.", "Mutation.")):
-            ty, field = label.split(".", maxsplit=1)
+            type_name, field_name = label.split(".", maxsplit=1)
             try:
-                return self[ty][field]
+                return self[type_name][field_name]
             except KeyError:
                 return None
         return None
@@ -296,20 +296,20 @@ class GraphQLSchema(BaseSchema):
         usage = FilterUsage(self.filter_set)
         context = OperationContext(operation=dummy_operation)
         for type_name, root_type in (("queryType", RootType.QUERY), ("mutationType", RootType.MUTATION)):
-            type_def = raw_schema.get(type_name)
-            if type_def is not None:
-                query_type_name = type_def["name"]
+            root_type_reference = raw_schema.get(type_name)
+            if root_type_reference is not None:
+                operation_type_name = root_type_reference["name"]
                 for type_def in raw_schema.get("types", []):
-                    if type_def["name"] == query_type_name:
+                    if type_def["name"] == operation_type_name:
                         for field in type_def["fields"]:
-                            dummy_operation.label = f"{query_type_name}.{field['name']}"
+                            dummy_operation.label = f"{operation_type_name}.{field['name']}"
                             if self._is_hidden_federation_field(root_type, field["name"], dummy_operation):
                                 continue
                             statistic.operations.total += 1
                             if self.filter_set.match(context):
                                 statistic.operations.selected += 1
                             usage.record(context)
-        statistic.unmatched_filters = usage.results()
+        statistic.unmatched_filters = usage.unmatched_filters()
         return statistic
 
     @override
@@ -588,7 +588,7 @@ def graphql_cases(
     gql_mode = GqlMode.NEGATIVE if generation_mode == GenerationMode.NEGATIVE else GqlMode.POSITIVE
     effective_mode = generation_mode
     # Hooks are resolved on every call, so their wrappers are not reused
-    strategy = apply_to_all_dispatchers(
+    strategy = apply_container_hooks(
         operation,
         hook_context,
         hooks,
@@ -603,7 +603,7 @@ def graphql_cases(
         if generation.modes == [GenerationMode.NEGATIVE]:
             raise SkipTest("Impossible to generate negative test cases for this GraphQL operation") from None
         effective_mode = GenerationMode.POSITIVE
-        fallback_strategy = apply_to_all_dispatchers(
+        fallback_strategy = apply_container_hooks(
             operation,
             hook_context,
             hooks,

@@ -5,7 +5,7 @@ import pytest
 from flask import jsonify, request
 
 import schemathesis
-from schemathesis.checks import ChecksConfig, RunChecks, collect_after_run_failures
+from schemathesis.checks import ChecksConfig, ClassBasedChecks, collect_after_run_failures
 from schemathesis.config import ConfigError
 from schemathesis.core.errors import IncorrectUsage
 from schemathesis.core.failures import FailureGroup, ResponseTimeExceeded
@@ -43,9 +43,9 @@ def _register(name, methods):
 )
 def test_check_methods_decide_when_the_check_runs(methods, as_response, as_run):
     _register("Check", methods)
-    run_checks = RunChecks.from_registry(_EMPTY_CONFIG)
-    assert [name for name, *_ in run_checks.for_responses()] == (["Check"] if as_response else [])
-    assert [name for name, _ in run_checks.for_run()] == (["Check"] if as_run else [])
+    class_based_checks = ClassBasedChecks.from_registry(_EMPTY_CONFIG)
+    assert [name for name, *_ in class_based_checks.for_responses()] == (["Check"] if as_response else [])
+    assert [name for name, _ in class_based_checks.for_run()] == (["Check"] if as_run else [])
 
 
 def test_after_run_failures_are_distinct_per_check(ctx):
@@ -60,8 +60,8 @@ def test_after_run_failures_are_distinct_per_check(ctx):
             _shared_fail("boom")
 
     schema = ctx.openapi.load_schema({"/test": {"get": {}}})
-    run_checks = RunChecks.from_registry(schema.config.checks_config_for())
-    failures = collect_after_run_failures(schema.config, run_checks)
+    class_based_checks = ClassBasedChecks.from_registry(schema.config.checks_config_for())
+    failures = collect_after_run_failures(schema.config, class_based_checks)
 
     assert len(failures) == 2
     assert len(set(failures)) == 2
@@ -83,9 +83,9 @@ def test_after_run_receives_run_settings(ctx, headers, expected_headers):
 
     schema = ctx.openapi.load_schema({"/test": {"get": {}}})
     schema.config.update(headers=headers, basic_auth=("user", "pass"))
-    run_checks = RunChecks.from_registry(schema.config.checks_config_for())
+    class_based_checks = ClassBasedChecks.from_registry(schema.config.checks_config_for())
 
-    assert collect_after_run_failures(schema.config, run_checks, transport_kwargs={"timeout": 5}) == []
+    assert collect_after_run_failures(schema.config, class_based_checks, transport_kwargs={"timeout": 5}) == []
     assert received == [(("user", "pass"), expected_headers, {"timeout": 5})]
 
 
@@ -101,8 +101,8 @@ def test_after_run_errors_become_failures(ctx):
             raise AssertionError("never reached")
 
     schema = ctx.openapi.load_schema({"/test": {"get": {}}})
-    run_checks = RunChecks.from_registry(schema.config.checks_config_for())
-    failures = collect_after_run_failures(schema.config, run_checks)
+    class_based_checks = ClassBasedChecks.from_registry(schema.config.checks_config_for())
+    failures = collect_after_run_failures(schema.config, class_based_checks)
 
     assert [(failure.operation, failure.title, failure.message, type(failure.exception)) for failure in failures] == [
         (None, "Check `Broken` raised an unexpected error", "ValueError: boom", ValueError),
@@ -113,7 +113,7 @@ def test_after_run_errors_become_failures(ctx):
 def test_reregistering_check_from_same_module_is_allowed():
     schemathesis.check(type("Dup", (), {"__module__": "pkg_a", "after_run": lambda self, ctx: None}))
     schemathesis.check(type("Dup", (), {"__module__": "pkg_a", "after_run": lambda self, ctx: None}))
-    assert "Dup" in RunChecks.from_registry(_EMPTY_CONFIG).instances
+    assert "Dup" in ClassBasedChecks.from_registry(_EMPTY_CONFIG).instances
 
 
 def test_check_name_collision_with_builtin_raises():
@@ -130,7 +130,7 @@ def test_get_by_name_does_not_mutate_unknown():
 def test_unknown_check_name_in_config_raises():
     config = ChecksConfig.from_dict({"DefinitelyNotARegisteredCheck": {"threshold": 0.5}})
     with pytest.raises(ConfigError, match="DefinitelyNotARegisteredCheck"):
-        RunChecks.from_registry(config)
+        ClassBasedChecks.from_registry(config)
 
 
 def test_function_check_is_not_instantiated():
@@ -138,7 +138,7 @@ def test_function_check_is_not_instantiated():
     def plain(ctx, response, case):
         return None
 
-    assert "plain" not in RunChecks.from_registry(_EMPTY_CONFIG).instances
+    assert "plain" not in ClassBasedChecks.from_registry(_EMPTY_CONFIG).instances
 
 
 @pytest.mark.parametrize(
@@ -176,7 +176,7 @@ def test_invalid_class_is_rejected(methods, match):
 )
 def test_valid_class_is_accepted(methods):
     _register("Valid", methods)
-    assert "Valid" in RunChecks.from_registry(_EMPTY_CONFIG).instances
+    assert "Valid" in ClassBasedChecks.from_registry(_EMPTY_CONFIG).instances
 
 
 @pytest.mark.parametrize(
@@ -195,7 +195,7 @@ def test_check_init_kwargs(config, expected):
         def after_run(self, ctx):
             pass
 
-    RunChecks.from_registry(config=ChecksConfig.from_dict(config))
+    ClassBasedChecks.from_registry(config=ChecksConfig.from_dict(config))
     assert received["threshold"] == expected
 
 
@@ -210,9 +210,9 @@ def test_disabled_check_is_not_instantiated():
 
     config = ChecksConfig()
     config.update(excluded_check_names=["Disabled"])
-    run_checks = RunChecks.from_registry(config=config)
+    class_based_checks = ClassBasedChecks.from_registry(config=config)
 
-    assert "Disabled" not in run_checks.instances
+    assert "Disabled" not in class_based_checks.instances
 
 
 def test_check_init_unknown_kwargs_raise_error():
@@ -232,7 +232,7 @@ def test_check_init_unknown_kwargs_raise_error():
             "'NoKwargs' defines no configurable __init__ parameters."
         ),
     ):
-        RunChecks.from_registry(config=config)
+        ClassBasedChecks.from_registry(config=config)
 
 
 def test_check_with_var_kwargs_accepts_any_config_kwargs():
@@ -247,7 +247,7 @@ def test_check_with_var_kwargs_accepts_any_config_kwargs():
             pass
 
     config = ChecksConfig.from_dict({"VarKwargs": {"threshold": 0.5, "extra": "yes"}})
-    RunChecks.from_registry(config=config)
+    ClassBasedChecks.from_registry(config=config)
     assert received == {"threshold": 0.5, "extra": "yes"}
 
 
@@ -262,7 +262,7 @@ def test_check_init_unknown_key_with_one_known_shows_singular():
 
     config = ChecksConfig.from_dict({"OneKnown": {"threshold": 0.5, "unknown_key": 1}})
     with pytest.raises(ConfigError, match="Valid key: threshold"):
-        RunChecks.from_registry(config=config)
+        ClassBasedChecks.from_registry(config=config)
 
 
 def test_check_init_unknown_key_with_multiple_known_shows_plural():
@@ -276,7 +276,7 @@ def test_check_init_unknown_key_with_multiple_known_shows_plural():
 
     config = ChecksConfig.from_dict({"TwoKnown": {"unknown_key": 1}})
     with pytest.raises(ConfigError, match="Valid keys: min_count, threshold"):
-        RunChecks.from_registry(config=config)
+        ClassBasedChecks.from_registry(config=config)
 
 
 def test_custom_kwargs_populated_from_checks_config_from_dict():
@@ -294,7 +294,7 @@ def test_check_init_exception_wrapped_in_config_error():
             pass
 
     with pytest.raises(ConfigError, match="Failed to initialize check 'Broken': boom"):
-        RunChecks.from_registry(_EMPTY_CONFIG)
+        ClassBasedChecks.from_registry(_EMPTY_CONFIG)
 
 
 @pytest.mark.parametrize("argument", ["checks", "additional_checks"])

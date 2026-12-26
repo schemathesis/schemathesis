@@ -499,9 +499,9 @@ class ProjectConfig(DiffBase):
     def phases_for(self, *, operation: APIOperation | None) -> PhasesConfig:
         configs = []
         if operation is not None:
-            for op in self.operations.operations:
-                if op._filter_set.applies_to(operation=operation):
-                    configs.append(op.phases)
+            for operation_config in self.operations.operations:
+                if operation_config._filter_set.applies_to(operation=operation):
+                    configs.append(operation_config.phases)
         if not configs:
             return self.phases
         configs.append(self.phases)
@@ -531,11 +531,11 @@ class ProjectConfig(DiffBase):
         """One section merged from the command line, matching operations, the phase and the project, in this order."""
         configs = []
         if operation is not None:
-            for op in self.operations.operations:
-                if op._filter_set.applies_to(operation=operation):
+            for operation_config in self.operations.operations:
+                if operation_config._filter_set.applies_to(operation=operation):
                     if phase is not None:
-                        configs.append(section_of(op.phases.get_by_name(name=phase)))
-                    configs.append(section_of(op))
+                        configs.append(section_of(operation_config.phases.get_by_name(name=phase)))
+                    configs.append(section_of(operation_config))
         if phase is not None:
             configs.append(section_of(self.phases_for(operation=operation).get_by_name(name=phase)))
         project = section_of(self)

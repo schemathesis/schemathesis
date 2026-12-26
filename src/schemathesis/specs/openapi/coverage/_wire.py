@@ -12,18 +12,18 @@ from schemathesis.core.validation import has_invalid_characters, is_latin_1_enco
 from schemathesis.openapi.generation.filters import is_invalid_path_parameter
 
 
-def stringify_value(val: Any, container_name: str) -> Any:
-    if isinstance(val, dict):
+def stringify_value(value: Any, container_name: str) -> Any:
+    if isinstance(value, dict):
         # Skip the recursive call for string values, the common case.
-        return {key: sub if type(sub) is str else stringify_value(sub, container_name) for key, sub in val.items()}
-    if val is None or isinstance(val, (int, float, bool)):
-        return to_wire_string(val)
-    if isinstance(val, list):
+        return {key: sub if type(sub) is str else stringify_value(sub, container_name) for key, sub in value.items()}
+    if value is None or isinstance(value, (int, float, bool)):
+        return to_wire_string(value)
+    if isinstance(value, list):
         if container_name == "query":
             # A list repeats the query parameter once per item.
-            return [stringify_value(item, container_name) for item in val]
-        return ",".join(str(stringify_value(sub, container_name)) for sub in val)
-    return val
+            return [stringify_value(item, container_name) for item in value]
+        return ",".join(str(stringify_value(sub, container_name)) for sub in value)
+    return value
 
 
 def stringify_items(value: Any, container_name: str, levels: int) -> Any:

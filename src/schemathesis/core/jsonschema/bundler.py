@@ -12,7 +12,7 @@ from schemathesis.core.jsonschema.resolver import (
     resolve_reference_with_uri,
 )
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, to_json_type_name
-from schemathesis.core.transforms import decode_pointer, encode_pointer
+from schemathesis.core.transforms import decode_pointer_segment, encode_pointer_segment
 
 BUNDLE_STORAGE_KEY = "x-bundled"
 REFERENCE_TO_BUNDLE_PREFIX = f"#/{BUNDLE_STORAGE_KEY}"
@@ -208,7 +208,7 @@ def unbundle_path(path: list[str | int], name_to_uri: dict[str, str]) -> list[st
             uri = name_to_uri[next_key]
             fragment = uri.split("#", 1)[1] if "#" in uri else ""
             if fragment.startswith("/"):
-                result.extend(decode_pointer(segment) for segment in fragment[1:].split("/"))
+                result.extend(decode_pointer_segment(segment) for segment in fragment[1:].split("/"))
             else:
                 # A whole-file reference has no pointer segments; name the referenced file instead.
                 result.append(_document_display_name(uri))
@@ -235,9 +235,9 @@ _UNBUNDLED_COMPONENTS_CACHE: BoundedCache = BoundedCache(maxsize=256)
 
 def _unbundled_schema_name(bundled_name: str, original_uri: str | None) -> str:
     if original_uri is not None and "#/components/schemas/" in original_uri:
-        return decode_pointer(original_uri.split("#/components/schemas/")[1])
+        return decode_pointer_segment(original_uri.split("#/components/schemas/")[1])
     if original_uri is not None and "#/definitions/" in original_uri:
-        return decode_pointer(original_uri.split("#/definitions/")[1])
+        return decode_pointer_segment(original_uri.split("#/definitions/")[1])
     return bundled_name
 
 
@@ -264,7 +264,7 @@ def unbundle_reference(reference: str, name_to_uri: dict[str, str]) -> str:
     if bundled_name not in name_to_uri:
         return reference
     name = _unbundled_schema_name(bundled_name, name_to_uri[bundled_name])
-    return f"#/components/schemas/{encode_pointer(name)}"
+    return f"#/components/schemas/{encode_pointer_segment(name)}"
 
 
 def unbundle(schema: JsonSchema | list[JsonSchema], name_to_uri: dict[str, str]) -> JsonSchema:

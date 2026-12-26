@@ -88,7 +88,7 @@ def quote_printable(value: str, shell: ShellType) -> str:
     """Quote a printable `value` as one argument for `shell`."""
     # Fish reads `\\` and `\'` as escapes inside single quotes
     if shell == ShellType.FISH and "\\" in value:
-        return _escape_with_hex(value)
+        return _quote_for_fish(value)
     return quote(value)
 
 
@@ -120,7 +120,7 @@ def escape_for_shell(value: str, shell: ShellType | None = None) -> EscapeResult
     suffix = _truncated_marker(full_size) if truncated else ""
     # An unknown shell gets bash-style quoting with a warning
     is_unknown = shell == ShellType.UNKNOWN
-    escaped = _escape_with_hex(value) if shell == ShellType.FISH else f"$'{_escape_with_ansi_c(value)}'"
+    escaped = _quote_for_fish(value) if shell == ShellType.FISH else f"$'{_escape_with_ansi_c(value)}'"
     return EscapeResult(
         escaped_value=f"{escaped}{suffix}",
         needs_warning=truncated or is_unknown,
@@ -148,7 +148,7 @@ def _hex_bytes(char: str) -> str:
     return "".join(f"\\x{byte:02x}" for byte in char.encode("utf-8", "surrogatepass"))
 
 
-def _escape_with_hex(value: str) -> str:
+def _quote_for_fish(value: str) -> str:
     r"""Quote value for fish, with escapes outside the quotes.
 
     Fish reads `\xHH`, `\n` and friends only in unquoted text, so each run of printable

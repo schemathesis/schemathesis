@@ -62,7 +62,7 @@ VALIDATION_FAILURES = (
 DESTRUCTIVE_METHODS = frozenset({"DELETE", "PUT", "PATCH"})
 # Codes 904-906 are Schemathesis-specific: WFC has no category for these oracles yet.
 INVALID_INPUT_ACCEPTED = 904
-UNMAPPED_METHOD = 905
+UNSUPPORTED_METHOD_RESPONSE = 905
 OBJECT_LEVEL_AUTHORIZATION = 906
 FAULT_CATEGORY_IDS = {
     100: "HTTP_STATUS_500",
@@ -81,7 +81,7 @@ FAULT_CATEGORY_IDS = {
     311: "SECURITY_DECLARED_AUTH_NOT_ENFORCED",
     312: "SECURITY_CALL_TIMEOUT",
     INVALID_INPUT_ACCEPTED: "SCHEMATHESIS_INVALID_INPUT_ACCEPTED",
-    UNMAPPED_METHOD: "SCHEMATHESIS_UNSUPPORTED_METHOD_RESPONSE",
+    UNSUPPORTED_METHOD_RESPONSE: "SCHEMATHESIS_UNSUPPORTED_METHOD_RESPONSE",
     OBJECT_LEVEL_AUTHORIZATION: "SCHEMATHESIS_OBJECT_LEVEL_AUTHORIZATION",
 }
 
@@ -117,7 +117,7 @@ def fault_category(failure: Failure) -> tuple[int, str] | None:
             return 110, description
         if failure.failure_reason == "wrong_status" and is_success_status(failure.status_code):
             return 310, description
-        return UNMAPPED_METHOD, description
+        return UNSUPPORTED_METHOD_RESPONSE, description
     if isinstance(failure, UseAfterFree):
         return 113, description
     if isinstance(failure, IgnoredAuth):
@@ -174,7 +174,7 @@ class ExportedFailures:
 
 def export_failures(
     statistic: Statistic,
-    endpoints: dict[str, tuple[str, str, str]],
+    case_operations: dict[str, tuple[str, str, str]],
     config: OutputConfig,
     file_name: str,
 ) -> ExportedFailures:
@@ -188,7 +188,7 @@ def export_failures(
         for index, group in enumerate(statistic.failures[label].values(), 1):
             if group.case_id is None or group.code_sample is None:
                 continue
-            endpoint, sent_to, sent_as = endpoints[group.case_id]
+            endpoint, sent_to, sent_as = case_operations[group.case_id]
             faults = _case_faults(group.case_id, endpoint, sent_to, group.failures)
             if not faults:
                 continue
@@ -232,7 +232,7 @@ class WfcReportHandler(EventHandler["BaseExecutionContext"]):
         "finished",
         "endpoint_ids",
         "covered",
-        "failing_endpoints",
+        "failing_case_operations",
         "total_tests",
         "evaluated_calls",
     )
@@ -247,7 +247,7 @@ class WfcReportHandler(EventHandler["BaseExecutionContext"]):
         self.covered: dict[str, set[int | None]] = {}
         # Operation each failing case tests, then the method and path it was sent with as an id and as a label.
         # Requests to undeclared methods belong to the declared operation they were generated from.
-        self.failing_endpoints: dict[str, tuple[str, str, str]] = {}
+        self.failing_case_operations: dict[str, tuple[str, str, str]] = {}
         self.total_tests = 0
         self.evaluated_calls = 0
 
@@ -282,7 +282,7 @@ class WfcReportHandler(EventHandler["BaseExecutionContext"]):
                 self.covered.setdefault(endpoint, set()).add(status)
         for case_id in recorder.failing_case_ids():
             case = recorder.cases[case_id].value
-            self.failing_endpoints[case_id] = (
+            self.failing_case_operations[case_id] = (
                 operation_id(case.operation.method, case.operation.path),
                 _case_operation_id(case),
                 f"{case.method.upper()} {case.path}",
@@ -293,7 +293,7 @@ class WfcReportHandler(EventHandler["BaseExecutionContext"]):
             return
         elapsed = running_time(self.started_at, self.finished) or 0.0
         script_path = self.output.with_suffix(".sh")
-        exported = export_failures(ctx.statistic, self.failing_endpoints, ctx.config.output, script_path.name)
+        exported = export_failures(ctx.statistic, self.failing_case_operations, ctx.config.output, script_path.name)
         document = {
             "schemaVersion": SCHEMA_VERSION,
             "toolName": "Schemathesis",

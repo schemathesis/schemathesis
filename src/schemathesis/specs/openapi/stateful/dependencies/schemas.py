@@ -9,7 +9,7 @@ from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY, bundle
 from schemathesis.core.jsonschema.resolver import Resolver
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, get_types
 from schemathesis.core.text import to_snake_case
-from schemathesis.core.transforms import encode_pointer
+from schemathesis.core.transforms import encode_pointer_segment
 from schemathesis.specs.openapi.adapter.parameters import resource_name_from_ref
 from schemathesis.specs.openapi.adapter.references import maybe_resolve_with_resolver
 from schemathesis.specs.openapi.stateful.dependencies import naming
@@ -108,7 +108,7 @@ def resolve_all_refs_inner(
     return schema
 
 
-def canonicalize(
+def flatten_schema(
     schema: dict[str, Any],
     resolver: Resolver,
     *,
@@ -295,18 +295,18 @@ def unwrap_schema(schema: Mapping[str, Any], path: str, parent_ref: str | None, 
         resource_resolver, resolved_resource = maybe_resolve_with_resolver(resource_schema, embedded_resolver)
 
         return UnwrappedSchema(
-            pointer=f"/_embedded/{encode_pointer(hal_field)}",
+            pointer=f"/_embedded/{encode_pointer_segment(hal_field)}",
             schema=resolved_resource,
             ref=resource_schema.get("$ref"),
             resolver=resource_resolver,
         )
 
     # Pagination wrapper
-    array_field = _is_pagination_wrapper(schema=schema, path=path, parent_ref=parent_ref, resolver=resolver)
+    array_field = _pagination_list_field(schema=schema, path=path, parent_ref=parent_ref, resolver=resolver)
     if array_field:
         array_schema = properties[array_field]
         unwrapped_resolver, resolved = maybe_resolve_with_resolver(array_schema, resolver)
-        pointer = f"/{encode_pointer(array_field)}"
+        pointer = f"/{encode_pointer_segment(array_field)}"
         ref = array_schema.get("$ref")
 
         # List items may wrap the resource under a tag
@@ -326,7 +326,7 @@ def unwrap_schema(schema: Mapping[str, Any], path: str, parent_ref: str | None, 
                         ref = resolved.get("$ref") or nested_properties.get("$ref") or ref
                     unwrapped_resolver, resolved = maybe_resolve_with_resolver(resolved, unwrapped_resolver)
                     # Every list element has its own tagged resource.
-                    pointer += f"/*/{encode_pointer(external_tag_)}"
+                    pointer += f"/*/{encode_pointer_segment(external_tag_)}"
 
         return UnwrappedSchema(pointer=pointer, schema=resolved, ref=ref, resolver=unwrapped_resolver)
 
@@ -346,7 +346,7 @@ def unwrap_schema(schema: Mapping[str, Any], path: str, parent_ref: str | None, 
 
         tagged_resolver, resolved = maybe_resolve_with_resolver(resolved, tagged_resolver)
         return UnwrappedSchema(
-            pointer=f"/{encode_pointer(external_tag_)}", schema=resolved, ref=ref, resolver=tagged_resolver
+            pointer=f"/{encode_pointer_segment(external_tag_)}", schema=resolved, ref=ref, resolver=tagged_resolver
         )
 
     # No wrapper: a single object at root
@@ -372,7 +372,7 @@ def _detect_hal_embedded(schema: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _is_pagination_wrapper(
+def _pagination_list_field(
     schema: Mapping[str, Any], path: str, parent_ref: str | None, resolver: Resolver
 ) -> str | None:
     """Name of the array field when `schema` wraps a list, e.g. `{data: [...], total: 5}`."""
@@ -422,16 +422,17 @@ def _is_pagination_wrapper(
 
     if not matched_via_known_wrapper:
         # `/items/runner-groups` -> `RunnerGroup` -> `runner_groups`
-        resource_name_from_path = naming.from_path(path)
+        resource_name_from_path = naming.resource_name_from_path(path)
         if resource_name_from_path is None:
             return None
 
         plural = naming.to_plural(to_snake_case(resource_name_from_path))
         singular = to_snake_case(resource_name_from_path).lower()
-        af = array_field.lower()
+        array_field_lower = array_field.lower()
         # Exact match covers uncountable nouns (`compliance`), suffix match compound keys (`source_fields` for `Field`)
-        if af not in {plural, singular} and not any(
-            af.endswith(f"_{candidate}") or af.endswith(f"-{candidate}") for candidate in (plural, singular)
+        if array_field_lower not in {plural, singular} and not any(
+            array_field_lower.endswith(f"_{candidate}") or array_field_lower.endswith(f"-{candidate}")
+            for candidate in (plural, singular)
         ):
             return None
 
@@ -491,7 +492,7 @@ def _detect_externally_tagged_pattern(
     if not isinstance(properties, dict) or not properties:
         return None
 
-    resource_name = naming.from_path(path)
+    resource_name = naming.resource_name_from_path(path)
 
     if not resource_name:
         return None

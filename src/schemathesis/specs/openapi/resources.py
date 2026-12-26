@@ -33,8 +33,8 @@ def build_descriptors(schema: OpenApiSchema) -> Sequence[ResourceDescriptor]:
                 if resource_name not in identifier_fallback:
                     identifier_fallback[resource_name] = input_slot.resource_field
 
-    def get_identifier_field(output_label: str, resource_name: str) -> str:
-        producer_path = output_label.split(" ", 1)[1] if " " in output_label else output_label
+    def get_identifier_field(operation_label: str, resource_name: str) -> str:
+        producer_path = operation_label.split(" ", 1)[1] if " " in operation_label else operation_label
         key = (resource_name, producer_path)
         if key in identifier_by_path:
             return identifier_by_path[key]

@@ -35,7 +35,7 @@ class OpenApiAuthFlow:
     schema: OpenApiSchema
     spec: AuthFlowSpec
 
-    def is_provided(self) -> bool:
+    def is_auth_provided(self) -> bool:
         return has_provided_auth(self.schema, self.spec.target_scheme)
 
     def config_lines(self) -> list[str]:
@@ -100,11 +100,11 @@ class OpenApiAuthFlow:
                 if privileged is not None:
                     value[name] = cast("JsonValue", privileged)
         # Servers often enforce password and email rules the schema omits; realistic values pass them.
-        minted = {**value, **{name: _mint(name) for name in self.spec.credentials}}
+        with_credentials = {**value, **{name: _generate_credential(name) for name in self.spec.credentials}}
         validator = make_validator(schema, operation.schema.adapter.jsonschema_validator_cls)
-        return (minted if validator.is_valid(minted) else value), body.media_type
+        return (with_credentials if validator.is_valid(with_credentials) else value), body.media_type
 
-    def authenticate(
+    def use_signed_up_account(
         self, sign_up_body: dict[str, JsonValue], sign_up_media_type: str, credentials: dict[str, JsonValue], token: str
     ) -> None:
         spec = self.spec
@@ -137,7 +137,7 @@ def _object_schema(schema: JsonSchemaObject) -> JsonSchemaObject:
     return next(branch for branch in map(resolve_bundled_root, branches) if "properties" in branch)
 
 
-def _mint(name: str) -> str:
+def _generate_credential(name: str) -> str:
     alphabet = string.ascii_letters + string.digits
     if is_secret(name):
         return secrets.choice(string.ascii_uppercase) + "".join(secrets.choice(alphabet) for _ in range(14)) + "!1"

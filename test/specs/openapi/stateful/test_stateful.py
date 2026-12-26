@@ -23,7 +23,7 @@ from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema
 from schemathesis.generation.meta import TestPhase
 from schemathesis.generation.modes import GenerationMode
 from schemathesis.generation.stateful.state_machine import DEFAULT_STATE_MACHINE_SETTINGS, StepOutput
-from schemathesis.specs.openapi.stateful import collect_transitions, into_step_input
+from schemathesis.specs.openapi.stateful import collect_transitions, step_input_builder
 from test.apps.catalog.openapi import users as openapi_users
 from test.apps.catalog.openapi.modifiers.stateful import NoMergeBody, SingleUseBearerTokens
 from test.utils import run_given, saved_example_keys
@@ -427,7 +427,7 @@ def test_body_field_link_parameters_keep_generated_body(ctx, response_factory, l
     [link] = collect_transitions([source, schema["/items/{id}"]["PUT"]]).operations[source.label].outgoing
     content = b'{"id": "item-1", "owner": "owner-1", "name": "Linked"}'
     response = Response.from_requests(response_factory.requests(content=content, status_code=201), True)
-    strategy = into_step_input(target=link.target, link=link, modes=[GenerationMode.POSITIVE])(
+    strategy = step_input_builder(target=link.target, link=link, modes=[GenerationMode.POSITIVE])(
         StepOutput(response=response, case=source.Case())
     )
     bodies = []
@@ -1409,7 +1409,7 @@ def test_linked_steps_keep_negative_share_of_scenario_starts(ctx, response_facto
     source = schema["/items"]["POST"]
     [link] = collect_transitions([source, schema["/items/{itemId}"]["GET"]]).operations[source.label].outgoing
     response = Response.from_requests(response_factory.requests(content=b'{"id": 42}', status_code=201), True)
-    strategy = into_step_input(target=link.target, link=link, modes=list(GenerationMode))(
+    strategy = step_input_builder(target=link.target, link=link, modes=list(GenerationMode))(
         StepOutput(response=response, case=source.Case())
     )
     modes = Counter()
@@ -1502,7 +1502,7 @@ def test_wildcard_link_values_come_from_one_list_item(ctx, response_factory, tar
     [link] = collect_transitions([source, schema[target_path][method]]).operations[source.label].outgoing
     content = b'{"items": [{"owner": "a", "id": 1}, {"owner": "b", "id": 2}, {"owner": "c", "id": 3}]}'
     response = Response.from_requests(response_factory.requests(content=content, status_code=201), True)
-    strategy = into_step_input(target=link.target, link=link, modes=[GenerationMode.POSITIVE])(
+    strategy = step_input_builder(target=link.target, link=link, modes=[GenerationMode.POSITIVE])(
         StepOutput(response=response, case=source.Case())
     )
     pairs = []
@@ -1555,7 +1555,7 @@ def test_linked_whole_float_sent_as_integer(ctx, response_factory, link_values, 
     source = schema["/users"]["POST"]
     [link] = collect_transitions([source, schema["/users/{userId}"]["GET"]]).operations[source.label].outgoing
     response = Response.from_requests(response_factory.requests(content=content, status_code=201), True)
-    strategy = into_step_input(target=link.target, link=link, modes=[GenerationMode.POSITIVE])(
+    strategy = step_input_builder(target=link.target, link=link, modes=[GenerationMode.POSITIVE])(
         StepOutput(response=response, case=source.Case())
     )
     values = []

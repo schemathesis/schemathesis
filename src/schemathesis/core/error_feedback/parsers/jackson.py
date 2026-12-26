@@ -81,18 +81,18 @@ _JAVA_INT_BOUNDS: dict[str, tuple[int, int]] = {
 }
 
 # Keys holding the Jackson message in Spring, Dropwizard, Micronaut and Quarkus envelopes.
-_CARRIER_KEYS = ("msg", "message", "error", "detail", "defaultMessage")
+_MESSAGE_KEYS = ("msg", "message", "error", "detail", "defaultMessage")
 # Custom `@ControllerAdvice` handlers may put Jackson errors in the Bean Validation array, `{"errors": [...]}`.
-_ARRAY_KEYS = ("errors", "subErrors", "fieldErrors")
+_ERROR_ARRAY_KEYS = ("errors", "subErrors", "fieldErrors")
 
 
-def _carrier_strings(body: object) -> list[str]:
+def _message_texts(body: object) -> list[str]:
     # An unhandled deserialization exception gets a response with its text as the whole body.
     if isinstance(body, str):
         return [body]
     if not isinstance(body, dict):
         return []
-    return list(iter_texts(body, _CARRIER_KEYS, array_keys=_ARRAY_KEYS, item_keys=_CARRIER_KEYS))
+    return list(iter_texts(body, _MESSAGE_KEYS, array_keys=_ERROR_ARRAY_KEYS, item_keys=_MESSAGE_KEYS))
 
 
 def _extract_path(message: str) -> ParameterPath | None:
@@ -247,7 +247,7 @@ class JacksonParser:
             or "Enum class:" in s
             or "out of range of" in s
             or "could not be parsed" in s
-            for s in _carrier_strings(body)
+            for s in _message_texts(body)
         )
 
     def parse(
@@ -259,6 +259,6 @@ class JacksonParser:
     ) -> tuple[Observation, ...]:
         operation_label = operation.label
         observations: list[Observation] = []
-        for message in _carrier_strings(body):
+        for message in _message_texts(body):
             _append_observations_for_message(operation_label, message, case, observations)
         return tuple(observations)

@@ -18,7 +18,7 @@ from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY, unbundle_pa
 from schemathesis.core.jsonschema.types import JsonSchema
 from schemathesis.core.output import truncate_json
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.core.transforms import decode_pointer, encode_pointer, resolve_pointer
+from schemathesis.core.transforms import decode_pointer_segment, encode_pointer_segment, resolve_pointer
 
 if TYPE_CHECKING:
     from schemathesis.schemas import APIOperation
@@ -74,7 +74,7 @@ class FilterCaseTracker:
 # A keyword value longer than this says less than its name does.
 MAX_KEYWORD_VALUE_LENGTH = 30
 # A chain longer than this is a cycle the reported pointers cannot close.
-MAX_BLAME_HOPS = 10
+MAX_ORIGIN_HOPS = 10
 # Keywords whose branches are worth naming one by one when none of them survives its siblings.
 BRANCH_KEYWORDS = ("oneOf", "anyOf")
 # Past this many branches the list stops reading as a sentence.
@@ -84,8 +84,10 @@ BRANCH_PROBE_PREFIX = "/allOf/1"
 
 
 def _display_pointer(pointer: str, name_to_uri: dict[str, str]) -> str:
-    segments = [decode_pointer(segment) for segment in pointer[1:].split("/")]
-    return "/" + "/".join(encode_pointer(str(segment)) for segment in unbundle_path(list(segments), name_to_uri))
+    segments = [decode_pointer_segment(segment) for segment in pointer[1:].split("/")]
+    return "/" + "/".join(
+        encode_pointer_segment(str(segment)) for segment in unbundle_path(list(segments), name_to_uri)
+    )
 
 
 def _describe_keyword(schema: JsonSchema, pointer: str, keyword: str) -> str:
@@ -197,10 +199,10 @@ def _describe_cause(
     return described
 
 
-def _blame(schema: JsonSchema, reasons: dict[str, canonical.UnsatisfiableReason], pointer: str) -> str:
+def _unsatisfiable_origin(schema: JsonSchema, reasons: dict[str, canonical.UnsatisfiableReason], pointer: str) -> str:
     """The pointer to the subschema that holds the conflict itself, following the keywords that only pass it on."""
     seen = {pointer}
-    for _ in range(MAX_BLAME_HOPS):
+    for _ in range(MAX_ORIGIN_HOPS):
         reason = reasons[pointer]
         if isinstance(reason, canonical.UnsatisfiableReason.Literal):
             return pointer
@@ -210,7 +212,7 @@ def _blame(schema: JsonSchema, reasons: dict[str, canonical.UnsatisfiableReason]
             assert isinstance(reason, canonical.UnsatisfiableReason.Conflict)
             causes = reason.causes
         for cause in causes:
-            for candidate in _passed_on_to(schema, cause):
+            for candidate in _origin_candidates(schema, cause):
                 if candidate in reasons and candidate not in seen:
                     seen.add(candidate)
                     pointer = candidate
@@ -223,7 +225,7 @@ def _blame(schema: JsonSchema, reasons: dict[str, canonical.UnsatisfiableReason]
     return pointer
 
 
-def _passed_on_to(schema: JsonSchema, cause: canonical.Cause) -> Generator[str, None, None]:
+def _origin_candidates(schema: JsonSchema, cause: canonical.Cause) -> Generator[str, None, None]:
     """Pointers a keyword hands the emptiness over from - a reference, a required key, an element."""
     node = resolve_pointer(schema, cause.pointer)
     if not isinstance(node, dict):
@@ -237,7 +239,7 @@ def _passed_on_to(schema: JsonSchema, cause: canonical.Cause) -> Generator[str, 
             required = node.get("required")
             if isinstance(required, list):  # pragma: no branch
                 for name in required:
-                    yield f"{cause.pointer}/properties/{encode_pointer(str(name))}"
+                    yield f"{cause.pointer}/properties/{encode_pointer_segment(str(name))}"
         elif keyword == "prefixItems":
             elements = node.get("prefixItems")
             if isinstance(elements, list):  # pragma: no branch
@@ -254,7 +256,7 @@ def locate_unsatisfiable(schema: JsonSchema, draft: int) -> str | None:
     reasons = _find_unsatisfiable(schema, draft)
     if reasons is None or "" not in reasons:
         return None
-    return _blame(schema, reasons, "")
+    return _unsatisfiable_origin(schema, reasons, "")
 
 
 def describe_unsatisfiable(
@@ -277,7 +279,7 @@ def describe_unsatisfiable(
         )
     if reasons is None or "" not in reasons:
         return None
-    pointer = _blame(schema, reasons, "")
+    pointer = _unsatisfiable_origin(schema, reasons, "")
     reason = reasons[pointer]
     if isinstance(reason, canonical.UnsatisfiableReason.Literal):
         detail = "The schema is `false`"
@@ -395,17 +397,17 @@ HEALTH_CHECK_TITLES = {
 
 
 @dataclass(slots=True)
-class SlowParameter:
+class UnhealthyParameter:
     location: ParameterLocation
     name: str
     schema: JsonSchema
-    original: HealthCheck
+    reason: HealthCheck
 
     def get_error_message(self, config: OutputConfig) -> str:
         formatted_schema = truncate_json(self.schema, config=config)
         location = _describe_location(self.location, self.name)
-        title = HEALTH_CHECK_TITLES[self.original]
-        causes = HEALTH_CHECK_CAUSES[self.original]
+        title = HEALTH_CHECK_TITLES[self.reason]
+        causes = HEALTH_CHECK_CAUSES[self.reason]
 
         return f"""{title} for {location}
 Schema:
@@ -449,10 +451,10 @@ def build_health_check_error(
     reason = _extract_health_check_reason(original)
     if reason is None:
         return original
-    slow_param = operation.schema.find_slow_parameter(operation, reason)
+    unhealthy_parameter = operation.schema.find_unhealthy_parameter(operation, reason)
 
-    if slow_param is not None:
-        message = slow_param.get_error_message(operation.schema.config.output)
+    if unhealthy_parameter is not None:
+        message = unhealthy_parameter.get_error_message(operation.schema.config.output)
     else:
         message = _get_generic_health_check_message(reason)
 

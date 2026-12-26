@@ -1433,15 +1433,15 @@ def test_short_strings_keep_their_variety():
 
 
 # Larger than any countable size, so no collection can have it.
-UNCOUNTABLE = 10**400
+UNCOUNTABLE_NOUNS = 10**400
 
 
 @pytest.mark.parametrize(
     "schema",
     [
-        {"type": "array", "minItems": UNCOUNTABLE},
-        {"type": "string", "minLength": UNCOUNTABLE},
-        {"type": "object", "minProperties": UNCOUNTABLE},
+        {"type": "array", "minItems": UNCOUNTABLE_NOUNS},
+        {"type": "string", "minLength": UNCOUNTABLE_NOUNS},
+        {"type": "object", "minProperties": UNCOUNTABLE_NOUNS},
     ],
     ids=["array", "string", "object"],
 )
@@ -1490,9 +1490,9 @@ def test_array_size_bounds_over_unfillable_element(array_schema):
 @pytest.mark.parametrize(
     "schema",
     [
-        {"type": "array", "maxItems": UNCOUNTABLE},
-        {"type": "string", "maxLength": UNCOUNTABLE},
-        {"type": "object", "maxProperties": UNCOUNTABLE},
+        {"type": "array", "maxItems": UNCOUNTABLE_NOUNS},
+        {"type": "string", "maxLength": UNCOUNTABLE_NOUNS},
+        {"type": "object", "maxProperties": UNCOUNTABLE_NOUNS},
     ],
     ids=["array", "string", "object"],
 )

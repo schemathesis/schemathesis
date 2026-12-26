@@ -68,12 +68,12 @@ VALUE_SCHEMA: Final[JsonSchemaObject] = {
     "additionalProperties": VALUE_REFERENCE,
 }
 FIELD_MASK_PATH: Final = r"[a-z][A-Za-z0-9]*(\.[a-z][A-Za-z0-9]*)*"
-WELL_KNOWN: Final[Mapping[str, JsonSchemaObject]] = {
+WELL_KNOWN_STRINGS: Final[Mapping[str, JsonSchemaObject]] = {
     "google.protobuf.Timestamp": {"type": "string", "format": "date-time"},
     "google.protobuf.Duration": {"type": "string", "format": "_duration"},
     "google.protobuf.FieldMask": {"type": "string", "pattern": f"^({FIELD_MASK_PATH}(,{FIELD_MASK_PATH})*)?$"},
 }
-STRUCTURED: Final[Mapping[str, JsonSchemaObject]] = {
+STRUCT_TYPES: Final[Mapping[str, JsonSchemaObject]] = {
     "google.protobuf.Struct": {"type": "object", "additionalProperties": VALUE_REFERENCE},
     "google.protobuf.ListValue": {"type": "array", "items": VALUE_REFERENCE},
     VALUE: VALUE_REFERENCE,
@@ -105,7 +105,7 @@ class ConvertedMessage:
 
 def is_well_known(name: str) -> bool:
     """Whether the message has its own JSON form rather than an object of its fields."""
-    return name == ANY or name in WRAPPERS or name in WELL_KNOWN or name in STRUCTURED
+    return name == ANY or name in WRAPPERS or name in WELL_KNOWN_STRINGS or name in STRUCT_TYPES
 
 
 def message_schema(descriptor: Descriptor) -> ConvertedMessage:
@@ -127,20 +127,20 @@ def message_schema(descriptor: Descriptor) -> ConvertedMessage:
 
 
 class _Converter:
-    __slots__ = ("rules", "definitions", "any_fields")
+    __slots__ = ("constraint_reader", "definitions", "any_fields")
 
-    def __init__(self, rules: ConstraintReader | None) -> None:
-        self.rules = rules
+    def __init__(self, constraint_reader: ConstraintReader | None) -> None:
+        self.constraint_reader = constraint_reader
         self.definitions: dict[str, JsonSchemaObject] = {}
         self.any_fields: list[str] = []
 
     def message(self, descriptor: Descriptor) -> JsonSchemaObject:
         properties: dict[str, JsonSchemaObject] = {}
         required = []
-        message_oneofs = self.rules.message_oneofs(descriptor) if self.rules is not None else []
+        message_oneofs = self.constraint_reader.message_oneofs(descriptor) if self.constraint_reader is not None else []
         message_oneof_members = {name for fields, _ in message_oneofs for name in fields}
         for member in descriptor.fields:
-            constraints = self.rules.field(member) if self.rules is not None else None
+            constraints = self.constraint_reader.field(member) if self.constraint_reader is not None else None
             if constraints is not None and member.name in message_oneof_members:
                 # The rules of a message-level oneof member hold only for the member that is set.
                 constraints = replace(constraints, ignore_empty=True)
@@ -160,7 +160,10 @@ class _Converter:
             if present:
                 required.append(member.json_name)
         oneofs = [
-            ([member.json_name for member in oneof.fields], self.rules is not None and self.rules.oneof_required(oneof))
+            (
+                [member.json_name for member in oneof.fields],
+                self.constraint_reader is not None and self.constraint_reader.oneof_required(oneof),
+            )
             for oneof in descriptor.oneofs
         ]
         oneofs.extend(
@@ -240,12 +243,12 @@ class _Converter:
             return None
         if full_name in WRAPPERS:
             return scalar(message.fields_by_name["value"])
-        if full_name in WELL_KNOWN:
-            return deepclone(WELL_KNOWN[full_name])
-        if full_name in STRUCTURED:
+        if full_name in WELL_KNOWN_STRINGS:
+            return deepclone(WELL_KNOWN_STRINGS[full_name])
+        if full_name in STRUCT_TYPES:
             if VALUE not in self.definitions:
                 self.definitions[VALUE] = deepclone(VALUE_SCHEMA)
-            return deepclone(STRUCTURED[full_name])
+            return deepclone(STRUCT_TYPES[full_name])
         if full_name not in self.definitions:
             # Reserve the slot first, so a message that contains itself references it instead of recursing.
             self.definitions[full_name] = {}
@@ -839,19 +842,19 @@ def _float32(value: object, type_name: str) -> object:
 
 
 def rewrite_json(
-    value: object, message_type: Descriptor, leaf: Callable[[object, str], object], depth: int = 1
+    value: object, message_type: Descriptor, rewrite_leaf: Callable[[object, str], object], depth: int = 1
 ) -> object:
-    """Apply `leaf` to every `bytes` and `float` value and well-known message in a JSON body, passing its type name."""
+    """Apply `rewrite_leaf` to every `bytes`, `float` and well-known message value in a JSON body, passing its type."""
     name = message_type.full_name
     # Deeper bodies fail to parse anyway, so the parser reports them rather than the walk.
     if depth > MAX_MESSAGE_DEPTH:
         return value
     if name == ANY:
-        return _rewrite_any(value, message_type, leaf, depth)
+        return _rewrite_any(value, message_type, rewrite_leaf, depth)
     if name in WRAPPERS:
-        return _rewrite_field(value, message_type.fields_by_name["value"], leaf, depth)
+        return _rewrite_field(value, message_type.fields_by_name["value"], rewrite_leaf, depth)
     if is_well_known(name):
-        return leaf(value, name)
+        return rewrite_leaf(value, name)
     if not isinstance(value, dict):
         return value
     fields = json_fields(message_type)
@@ -863,11 +866,13 @@ def rewrite_json(
             rewritten[key] = item
         elif entry is not None and isinstance(item, dict):
             values = entry.fields_by_name["value"]
-            rewritten[key] = {name: _rewrite_field(entry, values, leaf, depth) for name, entry in item.items()}
+            rewritten[key] = {
+                map_key: _rewrite_field(map_value, values, rewrite_leaf, depth) for map_key, map_value in item.items()
+            }
         elif member.is_repeated and isinstance(item, list):
-            rewritten[key] = [_rewrite_field(entry, member, leaf, depth) for entry in item]
+            rewritten[key] = [_rewrite_field(element, member, rewrite_leaf, depth) for element in item]
         else:
-            rewritten[key] = _rewrite_field(item, member, leaf, depth)
+            rewritten[key] = _rewrite_field(item, member, rewrite_leaf, depth)
     return rewritten
 
 
@@ -885,17 +890,21 @@ def json_fields(message_type: Descriptor) -> dict[str, FieldDescriptor]:
     return {**message_type.fields_by_name, **{member.json_name: member for member in message_type.fields}}
 
 
-def _rewrite_field(value: object, member: FieldDescriptor, leaf: Callable[[object, str], object], depth: int) -> object:
+def _rewrite_field(
+    value: object, member: FieldDescriptor, rewrite_leaf: Callable[[object, str], object], depth: int
+) -> object:
     if member.message_type is not None:
-        return rewrite_json(value, member.message_type, leaf, depth + 1)
+        return rewrite_json(value, member.message_type, rewrite_leaf, depth + 1)
     if member.type == FieldDescriptor.TYPE_BYTES:
-        return leaf(value, BYTES)
+        return rewrite_leaf(value, BYTES)
     if member.type == FieldDescriptor.TYPE_FLOAT:
-        return leaf(value, FLOAT)
+        return rewrite_leaf(value, FLOAT)
     return value
 
 
-def _rewrite_any(value: object, any_type: Descriptor, leaf: Callable[[object, str], object], depth: int) -> object:
+def _rewrite_any(
+    value: object, any_type: Descriptor, rewrite_leaf: Callable[[object, str], object], depth: int
+) -> object:
     if not isinstance(value, dict) or not isinstance(value.get("@type"), str):
         return value
     try:
@@ -905,9 +914,10 @@ def _rewrite_any(value: object, any_type: Descriptor, leaf: Callable[[object, st
     # A packed well-known message keeps its own JSON form under `value`.
     if is_well_known(packed.full_name):
         return {
-            key: rewrite_json(item, packed, leaf, depth + 1) if key == "value" else item for key, item in value.items()
+            key: rewrite_json(item, packed, rewrite_leaf, depth + 1) if key == "value" else item
+            for key, item in value.items()
         }
-    return rewrite_json(value, packed, leaf, depth + 1)
+    return rewrite_json(value, packed, rewrite_leaf, depth + 1)
 
 
 def _extension(message_type: Descriptor, key: str) -> FieldDescriptor | None:

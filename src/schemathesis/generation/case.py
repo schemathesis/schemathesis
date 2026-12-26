@@ -15,9 +15,9 @@ from schemathesis.checks import (
     ResponseCheck,
     SentRequest,
     as_check_function,
+    class_based_checks_for,
     implements_method,
     load_all_checks,
-    run_checks_for,
     validate,
 )
 from schemathesis.core import NOT_SET, Body, NotSet, media_types
@@ -39,7 +39,7 @@ from schemathesis.core.validation import has_invalid_characters, is_latin_1_enco
 from schemathesis.engine.run import PhaseName
 from schemathesis.generation import generate_random_case_id
 from schemathesis.generation.meta import CaseMetadata
-from schemathesis.generation.overrides import Override, store_components
+from schemathesis.generation.overrides import Override, snapshot_components
 from schemathesis.hooks import (
     GLOBAL_HOOK_DISPATCHER,
     HookContext,
@@ -135,8 +135,8 @@ class Case(Generic[OperationT]):
     _unhooked_credentials: list[tuple[ParameterLocation, str, Any]]
     # Generated values of login cookies; a login kept in the session replaces them.
     _generated_login_cookies: dict[str, Any]
-    _components: dict
-    _freeze_metadata: bool
+    _initial_components: dict
+    _is_metadata_frozen: bool
 
     __slots__ = (
         "operation",
@@ -163,8 +163,8 @@ class Case(Generic[OperationT]):
         "_generated_credentials",
         "_unhooked_credentials",
         "_generated_login_cookies",
-        "_components",
-        "_freeze_metadata",
+        "_initial_components",
+        "_is_metadata_frozen",
     )
 
     def __init__(
@@ -210,8 +210,8 @@ class Case(Generic[OperationT]):
         object.__setattr__(self, "_generated_credentials", [])
         object.__setattr__(self, "_unhooked_credentials", [])
         object.__setattr__(self, "_generated_login_cookies", {})
-        object.__setattr__(self, "_components", store_components(self))
-        object.__setattr__(self, "_freeze_metadata", False)
+        object.__setattr__(self, "_initial_components", snapshot_components(self))
+        object.__setattr__(self, "_is_metadata_frozen", False)
 
         if self._meta is not None:
             self._init_hashes()
@@ -247,7 +247,7 @@ class Case(Generic[OperationT]):
 
     @property
     def _override(self) -> Override:
-        return Override.from_components(self._components, self)
+        return Override.from_components(self._initial_components, self)
 
     def __repr__(self) -> str:
         # Test runners log cases via `repr`; mask credentials like the reproduction command.
@@ -369,7 +369,7 @@ class Case(Generic[OperationT]):
         if name is not None:
             self._meta._left_out_value = self._get_header(name)
 
-    def _check_modifications(self) -> None:
+    def _mark_modified_containers(self) -> None:
         """Detect in-place modifications by comparing container hashes."""
         if self._meta is None:
             return
@@ -387,7 +387,7 @@ class Case(Generic[OperationT]):
         assert self._meta and self._meta.is_dirty()
         self.operation.schema.revalidate_case_metadata(self)
 
-    def _validate_component(
+    def _is_valid_component(
         self,
         location: ParameterLocation,
         value: Any,
@@ -436,8 +436,8 @@ class Case(Generic[OperationT]):
     def meta(self) -> CaseMetadata | None:
         """Get metadata, revalidating if components were modified."""
         # Skip revalidation if metadata is frozen (e.g., during request preparation)
-        if not self._freeze_metadata:
-            self._check_modifications()
+        if not self._is_metadata_frozen:
+            self._mark_modified_containers()
             if self._meta and self._meta.is_dirty():
                 self._revalidate_metadata()
         return self._meta
@@ -452,14 +452,14 @@ class Case(Generic[OperationT]):
         return meta.generation.mode if meta is not None else None
 
     def freeze_metadata(self) -> None:
-        object.__setattr__(self, "_freeze_metadata", True)
+        object.__setattr__(self, "_is_metadata_frozen", True)
 
     def settle_metadata(self) -> None:
         """Fix metadata to the values about to be sent; later edits no longer revalidate it.
 
         Reporters read sent cases from other threads, so a sent case must never revalidate on read.
         """
-        self._check_modifications()
+        self._mark_modified_containers()
         if self._meta and self._meta.is_dirty():
             self._revalidate_metadata()
         self.freeze_metadata()
@@ -700,7 +700,7 @@ class Case(Generic[OperationT]):
         config = self.operation.schema.config.checks_config_for(
             operation=self.operation, phase=phase.value if phase is not None else None
         )
-        run_checks = run_checks_for(self.operation.schema)
+        class_based_checks = class_based_checks_for(self.operation.schema)
         # Checks that re-send the request must reach the server that responded, even when the schema names none.
         if (
             sent_base_url is not None
@@ -730,9 +730,9 @@ class Case(Generic[OperationT]):
             config=config,
             transport_kwargs=transport_kwargs,
             recorder=recorder,
-            response_checks=run_checks.for_responses(skip=explicit_names),
+            response_checks=class_based_checks.for_responses(skip=explicit_names),
             phase=phase,
-            auth_enforced_operations=run_checks.auth_enforced_operations,
+            auth_enforced_operations=class_based_checks.auth_enforced_operations,
         )
         if not checks:
             # Default set: built-ins enabled in config + max_response_time + response checks.

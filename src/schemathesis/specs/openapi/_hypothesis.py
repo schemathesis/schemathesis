@@ -37,7 +37,7 @@ from schemathesis.core.media_types import (
     iter_matching_media_type_strategies,
 )
 from schemathesis.core.mutations import MutationMetadata
-from schemathesis.core.parameters import CONCRETE_LOCATIONS, ParameterLocation
+from schemathesis.core.parameters import NAMED_PARAMETER_LOCATIONS, ParameterLocation
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import deepclone, jsonify_python_specific_types
 from schemathesis.core.transport import prepare_urlencoded
@@ -63,7 +63,7 @@ from schemathesis.generation.meta import (
     build_phase_data,
 )
 from schemathesis.generation.value import GeneratedValue, as_generated_value
-from schemathesis.hooks import HookContext, HookDispatcher, apply_to_all_dispatchers
+from schemathesis.hooks import HookContext, HookDispatcher, apply_container_hooks
 from schemathesis.openapi.generation.filters import is_valid_urlencoded
 from schemathesis.resources import PoolDraw, SemanticDraw
 from schemathesis.schemas import APIOperation
@@ -225,11 +225,11 @@ def openapi_cases(
 
     if body is not NOT_SET:
         _ensure_explicit_body_is_serializable(operation, body, media_type)
-        body_ = ValueContainer(value=body, location=ParameterLocation.BODY, generator=None, meta=None)
+        body_ = ValueContainer(value=body, location=ParameterLocation.BODY, generation_mode=None, meta=None)
     elif operation.body:
         body_, media_type = _generate_body(run, _mode_for(ParameterLocation.BODY, generation_mode, negated))
     else:
-        body_ = ValueContainer(value=body, location=ParameterLocation.BODY, generator=None, meta=None)
+        body_ = ValueContainer(value=body, location=ParameterLocation.BODY, generation_mode=None, meta=None)
 
     # Hooks may drop every negated value, so negate the locations this case kept valid.
     # A stateful step is exempt: rejecting it discards the whole scenario, so it goes out as a positive one.
@@ -265,7 +265,7 @@ def openapi_cases(
     pool_draws, semantic_draws, dictionary_draws, constants_draws = _collect_draws(containers)
     header_values = headers_.value
     # A positive `Content-Type` header must describe the body it is sent with; a negated one stays a fuzz target.
-    if media_type is not None and header_values and headers_.generator != GenerationMode.NEGATIVE:
+    if media_type is not None and header_values and headers_.generation_mode != GenerationMode.NEGATIVE:
         header_values = _pin_content_type_header(operation, header_values, headers, media_type)
     instance = operation.Case(
         media_type=media_type,
@@ -351,7 +351,7 @@ def _generate_body(run: CaseRun, generation_mode: GenerationMode) -> tuple[Value
     container = ValueContainer(
         value=body,
         location=ParameterLocation.BODY,
-        generator=generation_mode,
+        generation_mode=generation_mode,
         meta=generated.meta,
         pool_draws=generated.pool_draws,
         semantic_draws=generated.semantic_draws,
@@ -423,7 +423,7 @@ def _describe_generation(
     )
     if not generation_mode.is_negative or (
         not any(
-            container.generator == GenerationMode.NEGATIVE and container.meta is not None
+            container.generation_mode == GenerationMode.NEGATIVE and container.meta is not None
             for container in containers
             if container.is_generated
         )
@@ -435,7 +435,7 @@ def _describe_generation(
         mutations=tuple(
             mutation
             for container in containers
-            if container.generator == GenerationMode.NEGATIVE and container.meta is not None
+            if container.generation_mode == GenerationMode.NEGATIVE and container.meta is not None
             for mutation in container.meta.mutations
         )
     )
@@ -536,7 +536,7 @@ def _body_required_per_feedback(operation: APIOperation, error_feedback: ErrorFe
     return False
 
 
-def _maybe_set_optional_body(
+def _maybe_allow_omitted_body(
     strategy: st.SearchStrategy,
     parameter: OpenApiBody,
     operation: APIOperation,
@@ -614,8 +614,8 @@ def _build_form_strategy_with_encoding(
             if generation_mode.is_negative and is_binary_format(properties[property_name]):
                 continue
             strategies_for_types = []
-            for ct in content_types:
-                for media_type, strategy in iter_matching_media_type_strategies(ct):
+            for content_type in content_types:
+                for media_type, strategy in iter_matching_media_type_strategies(content_type):
                     # Keep each strategy with its content type to know which one was drawn
                     strategies_for_types.append((media_type, strategy))
 
@@ -640,7 +640,7 @@ def _build_form_strategy_with_encoding(
             schema, property_with_content_type_strategies, schema.get(BUNDLE_STORAGE_KEY)
         )
     validator_cls = operation.schema.adapter.jsonschema_validator_cls
-    body_strategy = GENERATOR_MODE_TO_STRATEGY_FACTORY[generation_mode](
+    body_strategy = GENERATION_MODE_TO_STRATEGY_FACTORY[generation_mode](
         base_schema,
         operation.label,
         ParameterLocation.BODY,
@@ -717,7 +717,7 @@ def _get_body_strategy(
         return custom_strategy
 
     strategy = _get_body_value_strategy(run, parameter, media_type, generation_mode)
-    return _maybe_set_optional_body(strategy, parameter, run.operation, run.draw, run.feedback.error_feedback)
+    return _maybe_allow_omitted_body(strategy, parameter, run.operation, run.draw, run.feedback.error_feedback)
 
 
 def _get_body_value_strategy(
@@ -797,7 +797,7 @@ class ValueContainer:
 
     value: Any
     location: ParameterLocation
-    generator: GenerationMode | None
+    generation_mode: GenerationMode | None
     meta: MutationMetadata | None
     pool_draws: tuple[PoolDraw, ...] = ()
     semantic_draws: tuple[SemanticDraw, ...] = ()
@@ -806,18 +806,18 @@ class ValueContainer:
 
     @property
     def is_generated(self) -> bool:
-        return self.generator is not None and (self.location == ParameterLocation.BODY or self.value is not None)
+        return self.generation_mode is not None and (self.location == ParameterLocation.BODY or self.value is not None)
 
     @property
     def mode(self) -> GenerationMode | None:
         """Mode of the drawn value: a negative strategy may still yield a valid, unmutated value."""
         if (
-            self.generator == GenerationMode.NEGATIVE
+            self.generation_mode == GenerationMode.NEGATIVE
             and self.meta is None
             and all(draw.matches_schema for draw in self.dictionary_draws)
         ):
             return GenerationMode.POSITIVE
-        return self.generator
+        return self.generation_mode
 
 
 def _pin_content_type_header(
@@ -839,7 +839,7 @@ def _pin_content_type_header(
 
 
 def any_negated_values(values: list[ValueContainer]) -> bool:
-    return any(value.generator == GenerationMode.NEGATIVE for value in values if value.is_generated)
+    return any(value.generation_mode == GenerationMode.NEGATIVE for value in values if value.is_generated)
 
 
 # Percent-encoded backslash, control characters and DEL, which strict URL decoders reject before routing.
@@ -847,7 +847,7 @@ def any_negated_values(values: list[ValueContainer]) -> bool:
 _UNSAFE_PATH_PERCENT = re.compile(r"%(?:5[Cc]|[01][0-9A-Fa-f]|7[Ff])")
 
 
-def _strip_path_decoder_unsafe(value: dict[str, Any]) -> dict[str, Any]:
+def _replace_unsafe_path_escapes(value: dict[str, Any]) -> dict[str, Any]:
     for key, raw in value.items():
         if isinstance(raw, str):
             value[key] = _UNSAFE_PATH_PERCENT.sub("_", raw)
@@ -858,32 +858,32 @@ def generate_parameter(
     run: CaseRun,
     location: ParameterLocation,
     explicit: dict[str, Any] | None,
-    generator: GenerationMode,
+    generation_mode: GenerationMode,
     exclude: frozenset[str],
 ) -> ValueContainer:
     """Generate a parameter value, in positive mode when the location cannot be negated."""
     operation = run.operation
-    if generator.is_negative and (
+    if generation_mode.is_negative and (
         (location == ParameterLocation.PATH and not can_negate_path_parameters(operation))
         or (location.is_in_header and not can_negate_headers(operation, location))
     ):
         # Nothing here can be negated
-        generator = GenerationMode.POSITIVE
-    generated = get_parameters_value(run, location, explicit, generator, exclude)
+        generation_mode = GenerationMode.POSITIVE
+    generated = get_parameters_value(run, location, explicit, generation_mode, exclude)
     value = generated.value
     if value is not None and location == ParameterLocation.PATH:
         value = quote_all(value)
         if operation.schema._probe_state.path_decoder_strict:
-            value = _strip_path_decoder_unsafe(value)
+            value = _replace_unsafe_path_escapes(value)
 
-    used_generator: GenerationMode | None = generator
+    used_generation_mode: GenerationMode | None = generation_mode
     # Generation skips explicit parts, so an unchanged value means nothing was generated, unless a mutation ran
     if value == explicit and generated.meta is None:
-        used_generator = None
+        used_generation_mode = None
     return ValueContainer(
         value=value,
         location=location,
-        generator=used_generator,
+        generation_mode=used_generation_mode,
         meta=generated.meta,
         pool_draws=generated.pool_draws,
         semantic_draws=generated.semantic_draws,
@@ -900,7 +900,7 @@ def _dictionary_pairs(operation: APIOperation, generation_config: GenerationConf
             operation,
             parameter_properties={
                 location: cast(OpenApiParameterSet, operation.get_parameter_set(location)).schema["properties"]
-                for location in CONCRETE_LOCATIONS
+                for location in NAMED_PARAMETER_LOCATIONS
             },
             body_schemas=(cast(OpenApiBody, item).optimized_schema for item in operation.body.items),
             generation_config=generation_config,
@@ -1204,7 +1204,7 @@ def snapped_float32_clone(schema: JsonSchema) -> JsonSchema:
 
 def make_positive_strategy(
     schema: JsonSchema,
-    operation_name: str,
+    operation_label: str,
     location: ParameterLocation,
     media_type: str | None,
     generation_config: GenerationConfig,
@@ -1275,7 +1275,7 @@ def _can_skip_header_filter(schema: dict[str, Any]) -> bool:
 
 def make_negative_strategy(
     schema: JsonSchema,
-    operation_name: str,
+    operation_label: str,
     location: ParameterLocation,
     media_type: str | None,
     generation_config: GenerationConfig,
@@ -1291,7 +1291,7 @@ def make_negative_strategy(
     return st.deferred(
         lambda: negative_strategy(
             schema,
-            operation_name=operation_name,
+            operation_label=operation_label,
             location=location,
             media_type=media_type,
             custom_formats=custom_formats,
@@ -1305,7 +1305,7 @@ def make_negative_strategy(
     )
 
 
-GENERATOR_MODE_TO_STRATEGY_FACTORY = {
+GENERATION_MODE_TO_STRATEGY_FACTORY = {
     GenerationMode.POSITIVE: make_positive_strategy,
     GenerationMode.NEGATIVE: make_negative_strategy,
 }
@@ -1320,7 +1320,7 @@ def apply_hooks(
     generation_mode: GenerationMode,
 ) -> st.SearchStrategy:
     """Apply hooks for `location`; user hooks see plain values even when negative strategies wrap them."""
-    return apply_to_all_dispatchers(
+    return apply_container_hooks(
         operation,
         ctx,
         hooks,

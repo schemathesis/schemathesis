@@ -220,12 +220,12 @@ class Unresolvable: ...
 UNRESOLVABLE = Unresolvable()
 
 
-def encode_pointer(pointer: str) -> str:
-    return pointer.replace("~", "~0").replace("/", "~1")
+def encode_pointer_segment(segment: str) -> str:
+    return segment.replace("~", "~0").replace("/", "~1")
 
 
-def decode_pointer(value: str) -> str:
-    return value.replace("~1", "/").replace("~0", "~")
+def decode_pointer_segment(segment: str) -> str:
+    return segment.replace("~1", "/").replace("~0", "~")
 
 
 def is_array_index(segment: str) -> bool:
@@ -259,7 +259,7 @@ def split_body_path(body_path: str) -> list[str]:
 
 
 def iter_decoded_pointer_segments(pointer: str) -> Iterator[str]:
-    return map(decode_pointer, pointer.split("/")[1:])
+    return map(decode_pointer_segment, pointer.split("/")[1:])
 
 
 def resolve_pointer(document: object, pointer: str) -> object | Unresolvable:

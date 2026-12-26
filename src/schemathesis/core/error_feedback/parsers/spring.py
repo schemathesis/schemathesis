@@ -130,8 +130,8 @@ _DEFAULT_MESSAGE_MARKER = "default message ["
 
 
 # Error arrays, and the keys of their entries, that hold a user-facing message.
-_CARRIER_ARRAY_KEYS = ("fieldErrors", "errors", "subErrors")
-_CARRIER_ITEM_KEYS = ("message", "defaultMessage")
+_ERROR_ARRAY_KEYS = ("fieldErrors", "errors", "subErrors")
+_ERROR_MESSAGE_KEYS = ("message", "defaultMessage")
 
 
 def _classify(message: str) -> tuple[tuple[ObservationKind, ObservationPayload], ...]:
@@ -353,7 +353,7 @@ class SpringParser:
     @staticmethod
     def _extract_unexpected_properties(operation: APIOperation, body: dict) -> Iterable[Observation]:
         # `Unrecognized field` (body) and `parameter name "X" is not allowed` (query) name a property to drop.
-        for message in iter_texts(body, _TOP_LEVEL_KEYS, array_keys=_CARRIER_ARRAY_KEYS, item_keys=_CARRIER_ITEM_KEYS):
+        for message in iter_texts(body, _TOP_LEVEL_KEYS, array_keys=_ERROR_ARRAY_KEYS, item_keys=_ERROR_MESSAGE_KEYS):
             for match in _UNRECOGNIZED_FIELD.finditer(message):
                 yield from unknown_property(operation, ParameterLocation.BODY, (match.group("name"),), message)
             for match in _UNEXPECTED_PARAMETER.finditer(message):

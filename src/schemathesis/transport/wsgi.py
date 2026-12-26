@@ -21,8 +21,8 @@ from schemathesis.python import wsgi
 from schemathesis.transport import BaseTransport, SerializationContext
 from schemathesis.transport.prepare import (
     BODY_KWARGS,
-    get_exclude_headers,
     get_removed_cookies,
+    get_removed_headers,
     get_session_headers,
     is_form_data,
     is_sent_as,
@@ -231,11 +231,11 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         data = self.serialize_case(case, headers=sent_headers, params=params, base_url=base_url, **body)
         data.update({key: value for key, value in kwargs.items() if key not in data})
 
-        excluded_headers = get_exclude_headers(case)
+        removed_headers = get_removed_headers(case)
         data["headers"] = {
-            name: value for name, value in data["headers"].items() if not has_header(excluded_headers, name)
+            name: value for name, value in data["headers"].items() if not has_header(removed_headers, name)
         }
-        is_authorization_excluded = has_header(excluded_headers, "Authorization")
+        is_authorization_excluded = has_header(removed_headers, "Authorization")
         if not is_authorization_excluded:
             data["headers"].update(_auth_headers(case, auth, data))
 

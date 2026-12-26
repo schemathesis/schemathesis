@@ -75,24 +75,24 @@ def _schema_check(schema: JsonSchema | None, validator_cls: type) -> Callable[[E
     return lambda _: False
 
 
-def _classify_entries(
+def _eligible_entries(
     entries: tuple[tuple[int, EntryValue | EntrySchema], ...],
     matches: Callable[[EntryValue], bool],
     generation_mode: GenerationMode,
 ) -> tuple[EligibleEntry, ...]:
-    classified: list[EligibleEntry] = []
+    eligible: list[EligibleEntry] = []
     for entry_index, entry_value in entries:
         # A schema has no value until one is drawn.
         if isinstance(entry_value, EntrySchema):
             continue
         matches_schema = matches(entry_value)
         if _eligible_for_mode(matches_schema, generation_mode):
-            classified.append((entry_index, entry_value, matches_schema))
-    return tuple(classified)
+            eligible.append((entry_index, entry_value, matches_schema))
+    return tuple(eligible)
 
 
 # Builds the strategy for a suggested schema the way the place it is bound to generates its own values.
-SchemaValues = Callable[[JsonSchemaObject], st.SearchStrategy[JsonValue]]
+SchemaStrategyBuilder = Callable[[JsonSchemaObject], st.SearchStrategy[JsonValue]]
 
 
 @dataclass(slots=True, frozen=True)
@@ -105,13 +105,13 @@ class SuggestedSchema:
 
 def _suggested_schemas(
     entries: tuple[tuple[int, EntryValue | EntrySchema], ...],
-    schema_values: SchemaValues | None,
+    build_schema_strategy: SchemaStrategyBuilder | None,
     declared: JsonSchema | None,
     validator_cls: type,
     generation_mode: GenerationMode,
 ) -> tuple[SuggestedSchema, ...]:
     """Schema entries that have values to draw; none without a way to build their strategies."""
-    if schema_values is None:
+    if build_schema_strategy is None:
         return ()
     schemas = []
     for entry_index, entry_value in entries:
@@ -121,7 +121,7 @@ def _suggested_schemas(
             if generation_mode.is_positive and isinstance(declared, dict):
                 schema = _overlap_with_declared(declared, schema, validator_cls) or schema
             try:
-                values = schema_values(schema)
+                values = build_schema_strategy(schema)
             except InvalidSchema:
                 continue
             if values is not EMPTY_STRATEGY:
@@ -215,7 +215,7 @@ def resolve_parameter_bindings(
                 break
         ty: str | None = None
         if binding is None and type_wide_bindings:
-            ty = _infer_ty(parameter_schema)
+            ty = _first_supported_type(parameter_schema)
             if ty is not None:
                 binding = type_wide_bindings.get(ty)
         if binding is None:
@@ -226,7 +226,7 @@ def resolve_parameter_bindings(
         if is_parameter_specific:
             # Values fetched from the API take the parameter's type, so an integer ID fills a string path parameter.
             if dictionary.source is not None:
-                ty = _infer_ty(parameter_schema)
+                ty = _first_supported_type(parameter_schema)
         else:
             assert ty is not None
 
@@ -259,10 +259,10 @@ def _entries_of_type(
     return tuple((entry.index, entry.value) for entry in dictionary.entries)
 
 
-def _infer_ty(parameter_schema: JsonSchema) -> str | None:
+def _first_supported_type(parameter_schema: JsonSchema) -> str | None:
     if not isinstance(parameter_schema, dict) or "type" not in parameter_schema:
         return None
-    return next((ty for ty in get_types(parameter_schema) if ty in SUPPORTED_TYPE_KEYS), None)
+    return next((type_name for type_name in get_types(parameter_schema) if type_name in SUPPORTED_TYPE_KEYS), None)
 
 
 @dataclass(slots=True, frozen=True)
@@ -351,7 +351,7 @@ def pair_operation_dictionaries(
         )
         for name, binding in bindings.items():
             if binding.is_parameter_specific:
-                eligible = _classify_entries(
+                eligible = _eligible_entries(
                     binding.entries, _schema_check(properties.get(name), validator_cls), GenerationMode.POSITIVE
                 )
                 places.append((binding.dictionary, binding.probability, eligible))
@@ -360,7 +360,7 @@ def pair_operation_dictionaries(
             for body_binding in resolve_body_bindings(operation=operation, body_schema=schema):
                 # A wildcard reaches many fields, while a pair fills one.
                 if WILDCARD not in split_body_path(body_binding.pointer):
-                    eligible = _classify_entries(
+                    eligible = _eligible_entries(
                         body_binding.entries,
                         _schema_check(body_binding.leaf_schema, validator_cls),
                         GenerationMode.POSITIVE,
@@ -403,7 +403,7 @@ def leading_dictionary_values(
         # Suggested values feed fuzzing only; the user's own bindings lead coverage.
         if dictionary.source_kind == SOURCE_KIND:
             return None
-        eligible = _classify_entries(entries, _schema_check(schema, validator_cls), GenerationMode.POSITIVE)
+        eligible = _eligible_entries(entries, _schema_check(schema, validator_cls), GenerationMode.POSITIVE)
         paired_index = paired.get(dictionary.name)
         for entry_index, entry_value, _ in eligible:
             if entry_index == paired_index:
@@ -419,7 +419,7 @@ def leading_dictionary_values(
             if binding.is_parameter_specific:
                 value = first_valid(binding.dictionary, binding.entries, properties.get(name))
                 if value is not None:
-                    values[(location, name)] = _as_sent(value, location)
+                    values[(location, name)] = _decode_path_entry(value, location)
     if any(_bindings_under(operation, config, BODY_PREFIX)):
         for schema in body_schemas:
             for body_binding in resolve_body_bindings(operation=operation, body_schema=schema):
@@ -454,7 +454,7 @@ class PairedEntries:
         return eligible[position]
 
 
-def _as_sent(value: EntryValue, location: ParameterLocation) -> EntryValue:
+def _decode_path_entry(value: EntryValue, location: ParameterLocation) -> EntryValue:
     # Path entries may be written percent-encoded, like path examples; decoded, they are sent as written
     if location == ParameterLocation.PATH and isinstance(value, str):
         return unquote(value)
@@ -483,7 +483,7 @@ def build_dictionary_overlay_strategy(
     schema_properties: dict[str, JsonSchema],
     validator_cls: type,
     generation_mode: GenerationMode,
-    schema_values: SchemaValues | None = None,
+    build_schema_strategy: SchemaStrategyBuilder | None = None,
     paired: PairedEntries | None = None,
 ) -> st.SearchStrategy:
     # Build-time mode filter so a substitution can't silently flip the case mode chosen by `inner`.
@@ -495,13 +495,17 @@ def build_dictionary_overlay_strategy(
     checks: dict[str, Callable[[EntryValue], bool]] = {}
     for parameter_name, binding in bindings.items():
         matches = _schema_check(schema_properties.get(parameter_name), validator_cls)
-        classified = _classify_entries(binding.entries, matches, generation_mode)
+        eligible = _eligible_entries(binding.entries, matches, generation_mode)
         schemas = _suggested_schemas(
-            binding.entries, schema_values, schema_properties.get(parameter_name), validator_cls, generation_mode
+            binding.entries,
+            build_schema_strategy,
+            schema_properties.get(parameter_name),
+            validator_cls,
+            generation_mode,
         )
-        if classified or schemas:
-            eligible_per_parameter[parameter_name] = classified
-            choices[parameter_name] = (*classified, *schemas)
+        if eligible or schemas:
+            eligible_per_parameter[parameter_name] = eligible
+            choices[parameter_name] = (*eligible, *schemas)
             checks[parameter_name] = matches
 
     if not eligible_per_parameter:
@@ -551,7 +555,7 @@ def build_dictionary_overlay_strategy(
                 else:
                     entry = choice
             entry_index, entry_value, matches_schema = entry
-            new_value[parameter_name] = _as_sent(entry_value, parameter_location)
+            new_value[parameter_name] = _decode_path_entry(entry_value, parameter_location)
             new_draws.append(record(parameter_name, entry_index, entry_value, matches_schema))
 
         if not new_draws and not isinstance(produced, GeneratedValue):
@@ -569,7 +573,7 @@ def build_dictionary_overlay_strategy(
 
 
 @dataclass(slots=True, frozen=True)
-class _ResolvedBodyBinding:
+class _ResolvedPointerBinding:
     pointer: str
     dictionary: DictionaryDefinition
     probability: float
@@ -586,7 +590,7 @@ def resolve_body_bindings(
     *,
     operation: APIOperation,
     body_schema: JsonSchema,
-) -> list[_ResolvedBodyBinding]:
+) -> list[_ResolvedPointerBinding]:
     # Operation-scope vetoes global entries under the same key regardless of form; unresolved paths drop.
     resolved = []
     for key, binding in _bindings_under(operation, operation.schema.config, BODY_PREFIX):
@@ -599,7 +603,7 @@ def resolve_body_bindings(
 
 def resolve_item_bindings(
     *, operation: APIOperation, location: ParameterLocation, schema: JsonSchema
-) -> list[_ResolvedBodyBinding]:
+) -> list[_ResolvedPointerBinding]:
     """Bindings to the items of array parameters, as pointers into the location's parameters."""
     prefix = f"{location.value}."
     resolved = []
@@ -621,7 +625,7 @@ def _resolve_pointer_binding(
     binding: ParameterDictionaryBinding,
     parameter_location: str,
     parameter_name: str,
-) -> _ResolvedBodyBinding | None:
+) -> _ResolvedPointerBinding | None:
     found = _resolve_body_path(schema, pointer)
     if found is None:
         return None
@@ -629,8 +633,8 @@ def _resolve_pointer_binding(
     dictionaries = operation.schema.config.dictionaries
     dictionary = dictionaries.get(binding.dictionary) or operation.schema.suggestions.dictionaries[binding.dictionary]
     # Values fetched from the API take the field's type, so an integer ID fills a string field.
-    ty = _infer_ty(leaf_schema) if dictionary.source is not None else None
-    return _ResolvedBodyBinding(
+    ty = _first_supported_type(leaf_schema) if dictionary.source is not None else None
+    return _ResolvedPointerBinding(
         pointer=pointer,
         dictionary=dictionary,
         probability=binding.probability,
@@ -742,21 +746,21 @@ def _declares_unique_items(schema: JsonSchemaObject, bundled: dict[str, JsonSche
     )
 
 
-def build_body_dictionary_overlay_strategy(
+def build_pointer_dictionary_overlay_strategy(
     inner: st.SearchStrategy,
     *,
-    bindings: list[_ResolvedBodyBinding],
+    bindings: list[_ResolvedPointerBinding],
     operation_label: str,
     container_schema: JsonSchema,
     validator_cls: type,
     generation_mode: GenerationMode,
-    schema_values: SchemaValues | None = None,
+    build_schema_strategy: SchemaStrategyBuilder | None = None,
     paired: PairedEntries | None = None,
 ) -> st.SearchStrategy:
     # Build-time mode filter so a substitution can't silently flip the case mode chosen by `inner`.
     eligible_per_binding: list[
         tuple[
-            _ResolvedBodyBinding,
+            _ResolvedPointerBinding,
             tuple[EligibleEntry, ...],
             dict[object, list[int]],
             bool,
@@ -766,17 +770,17 @@ def build_body_dictionary_overlay_strategy(
     ] = []
     for binding in bindings:
         matches = _schema_check(binding.leaf_schema, validator_cls)
-        classified = _classify_entries(binding.entries, matches, generation_mode)
+        eligible = _eligible_entries(binding.entries, matches, generation_mode)
         schemas = _suggested_schemas(
-            binding.entries, schema_values, binding.leaf_schema, validator_cls, generation_mode
+            binding.entries, build_schema_strategy, binding.leaf_schema, validator_cls, generation_mode
         )
-        if classified or schemas:
+        if eligible or schemas:
             positions: dict[object, list[int]] = {}
-            for position, (_, entry_value, _) in enumerate(classified):
+            for position, (_, entry_value, _) in enumerate(eligible):
                 positions.setdefault(json_identity(entry_value), []).append(position)
             # A pair fills one field, which a wildcard pointer is not.
             takes_pairs = paired is not None and WILDCARD not in split_body_path(binding.pointer)
-            eligible_per_binding.append((binding, classified, positions, takes_pairs, schemas, matches))
+            eligible_per_binding.append((binding, eligible, positions, takes_pairs, schemas, matches))
 
     if not eligible_per_binding:
         return inner
@@ -803,7 +807,7 @@ def build_body_dictionary_overlay_strategy(
                 value,
                 split_body_path(binding.pointer),
                 binding.unique_items,
-                _make_replacement(
+                _make_replacer(
                     draw=draw,
                     random=random,
                     binding=binding,
@@ -853,11 +857,11 @@ def path_matches_pattern(path: tuple[str | int, ...], segments: list[str]) -> bo
     return True
 
 
-def _make_replacement(
+def _make_replacer(
     *,
     draw: st.DrawFn,
     random: random.Random,
-    binding: _ResolvedBodyBinding,
+    binding: _ResolvedPointerBinding,
     eligible: tuple[EligibleEntry, ...],
     positions: dict[object, list[int]],
     schemas: tuple[SuggestedSchema, ...],

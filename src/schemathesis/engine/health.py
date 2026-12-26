@@ -43,7 +43,7 @@ class HealthState:
 
     __slots__ = (
         "operations",
-        "_last_answer_time",
+        "_last_response_time",
         "_first_failure_time",
         "_recent_failures",
         "_frozen_use_probability",
@@ -52,7 +52,7 @@ class HealthState:
 
     def __init__(self) -> None:
         self.operations: dict[str, OperationHealth] = {}
-        self._last_answer_time: float | None = None
+        self._last_response_time: float | None = None
         self._first_failure_time: float | None = None
         # Transport failures as `(operation label, time)`, oldest first; pruned to the abort window.
         self._recent_failures: deque[tuple[str, float]] = deque()
@@ -60,7 +60,7 @@ class HealthState:
         self._frozen_use_probability: dict[str, float] = {}
         self._lock = threading.Lock()
 
-    def begin_iteration(self) -> None:
+    def begin_suite(self) -> None:
         """Refresh the per-run use-probability snapshot at a suite boundary."""
         with self._lock:
             self._frozen_use_probability = {label: h.use_probability for label, h in self.operations.items()}
@@ -71,7 +71,7 @@ class HealthState:
             health.completed += 1
             if elapsed is not None and (health.slowest_completion is None or elapsed > health.slowest_completion):
                 health.slowest_completion = elapsed
-            self._last_answer_time = now
+            self._last_response_time = now
 
     def record_transport_failure(self, *, operation_label: str, now: float) -> None:
         with self._lock:
@@ -106,8 +106,8 @@ class HealthState:
             if (
                 health.transport_failures < UNRESPONSIVE_MIN_FAILURES
                 or health.transport_failures / total < UNRESPONSIVE_FAILURE_RATIO
-                or self._last_answer_time is None
-                or self._last_answer_time <= health.first_failure_time
+                or self._last_response_time is None
+                or self._last_response_time <= health.first_failure_time
             ):
                 return False
             health.unresponsive = True
@@ -124,7 +124,9 @@ class HealthState:
     def abort_reason(self, *, now: float) -> str | None:
         """Why the API counts as no longer responding, or `None` while it still responds."""
         with self._lock:
-            silent_since = self._last_answer_time if self._last_answer_time is not None else self._first_failure_time
+            silent_since = (
+                self._last_response_time if self._last_response_time is not None else self._first_failure_time
+            )
             if silent_since is None or now - silent_since < PHASE_FATAL_WINDOW_SECONDS:
                 return None
             self._prune(now)

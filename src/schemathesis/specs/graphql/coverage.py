@@ -97,7 +97,7 @@ def iter_coverage_cases(
     scalars = ScalarLiterals()
     instant = Instant()
     try:
-        defaults = with_value(field, (), None, scalars)
+        defaults = arguments_with_value(field, (), None, scalars)
     except UnknownScalar:
         if GenerationMode.NEGATIVE in modes:
             yield from _iter_unfilled_argument_cases(operation, definition, schema, scalars)
@@ -130,7 +130,7 @@ def iter_coverage_cases(
                     continue
                 instant = Instant()
                 try:
-                    arguments = with_value(field, path, value, scalars)
+                    arguments = arguments_with_value(field, path, value, scalars)
                 except UnknownScalar:
                     # Only required arguments of the operation field must have a known scalar
                     continue
@@ -198,7 +198,7 @@ def _iter_unfilled_argument_cases(
     for name, argument in field.args.items():
         if graphql.is_required_argument(argument):
             try:
-                node = default_value(argument.type, (), scalars)
+                node = fixed_value(argument.type, (), scalars)
             except UnknownScalar:
                 unfilled.add(name)
                 continue
@@ -318,7 +318,7 @@ def positive_values(
     if not isinstance(type_, graphql.GraphQLNonNull) and not element.one_of_parent:
         yield CoverageScenario.NULL_VALUE, f"Explicit null for `{parameter}`", path, graphql.NullValueNode()
     try:
-        value = default_value(type_, (), scalars)
+        value = fixed_value(type_, (), scalars)
     except UnknownScalar:
         return
     if value is None:
@@ -402,7 +402,7 @@ def unused_name(declared: Iterable[str]) -> str:
     return next(candidate for candidate in candidates if candidate not in names)
 
 
-def with_value(
+def arguments_with_value(
     field: graphql.GraphQLField, path: ValuePath, value: graphql.ValueNode | None, scalars: ScalarLiterals
 ) -> list[graphql.ArgumentNode] | None:
     """Required arguments with fixed values and `value` at `path`, or `None` when some value cannot be filled.
@@ -416,41 +416,39 @@ def with_value(
     return [_argument_node(name, node) for name, node in filled]
 
 
-def default_value(
-    type_: graphql.GraphQLInputType, path: InputPath, scalars: ScalarLiterals
-) -> graphql.ValueNode | None:
+def fixed_value(type_: graphql.GraphQLInputType, types: InputPath, scalars: ScalarLiterals) -> graphql.ValueNode | None:
     """A fixed valid value, or `None` when the type can only be filled by recursing forever."""
     if isinstance(type_, graphql.GraphQLNonNull):
-        return default_value(type_.of_type, path, scalars)
+        return fixed_value(type_.of_type, types, scalars)
     if isinstance(type_, graphql.GraphQLList):
         item_type = type_.of_type
-        if graphql.get_named_type(item_type) in path:
+        if graphql.get_named_type(item_type) in types:
             return graphql.ListValueNode(values=())
-        item = default_value(item_type, path, scalars)
+        item = fixed_value(item_type, types, scalars)
         return graphql.ListValueNode(values=() if item is None else (item,))
     if isinstance(type_, graphql.GraphQLScalarType):
         return scalars.get(type_)
     if isinstance(type_, graphql.GraphQLEnumType):
         return graphql.EnumValueNode(value=next(iter(type_.values)))
     assert isinstance(type_, graphql.GraphQLInputObjectType)
-    inner_path = (*path, type_)
+    inner_types = (*types, type_)
     # graphql-core 3.2.7+ marks `@oneOf` inputs, which take exactly one non-null field
     if getattr(type_, "is_one_of", False):
-        first = next(_valued_fields(type_, inner_path, scalars), None)
+        first = next(_valued_fields(type_, inner_types, scalars), None)
         return None if first is None else _object_value([first])
-    fields = _fill(_input_fields(type_), (), None, inner_path, scalars)
+    fields = _fill(_input_fields(type_), (), None, inner_types, scalars)
     return None if fields is None else _object_value(fields)
 
 
 def _valued_fields(
-    type_: graphql.GraphQLInputObjectType, path: InputPath, scalars: ScalarLiterals
+    type_: graphql.GraphQLInputObjectType, types: InputPath, scalars: ScalarLiterals
 ) -> Iterator[tuple[str, graphql.ValueNode]]:
     """Fields that have a fixed value, in declaration order."""
     for name, input_field in type_.fields.items():
-        if not isinstance(input_field.type, graphql.GraphQLList) and input_field.type in path:
+        if not isinstance(input_field.type, graphql.GraphQLList) and input_field.type in types:
             continue
         try:
-            value = default_value(input_field.type, path, scalars)
+            value = fixed_value(input_field.type, types, scalars)
         except UnknownScalar:
             # Only optional fields reach here with an unknown scalar, and they can be left out
             continue
@@ -471,7 +469,7 @@ def _fill(
     for name, type_, required in specs:
         if name == target:
             target = None
-            node = _replace(type_, path[1:], value, types, scalars)
+            node = _build_value(type_, path[1:], value, types, scalars)
             if node is None:
                 if len(path) == 1:
                     continue
@@ -481,7 +479,7 @@ def _fill(
             if not isinstance(named, graphql.GraphQLList) and named in types:
                 # A cycle of required non-list fields has no finite value
                 return None
-            node = default_value(type_, types, scalars)
+            node = fixed_value(type_, types, scalars)
             if node is None:
                 return None
         else:
@@ -494,7 +492,7 @@ def _fill(
     return fields
 
 
-def _replace(
+def _build_value(
     type_: graphql.GraphQLInputType,
     path: ValuePath,
     value: graphql.ValueNode | None,
@@ -506,7 +504,7 @@ def _replace(
         return value
     nullable = graphql.get_nullable_type(type_)
     if isinstance(nullable, graphql.GraphQLList):
-        item = _replace(nullable.of_type, path[1:], value, types, scalars)
+        item = _build_value(nullable.of_type, path[1:], value, types, scalars)
         return None if item is None else graphql.ListValueNode(values=(item,))
     assert isinstance(nullable, graphql.GraphQLInputObjectType)
     # `@oneOf` fields are all optional, so the target is the only key
@@ -561,7 +559,7 @@ def iter_field_selections(
                 if name in inherited or (named.name, name) in selected:
                     continue
                 try:
-                    arguments = with_value(field, (), None, scalars)
+                    arguments = arguments_with_value(field, (), None, scalars)
                 except UnknownScalar:
                     continue
                 if arguments is None:

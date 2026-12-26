@@ -32,8 +32,8 @@ Broken deserializer
       File "/package-root/engine/run/stateful/__init__.py", line XXX, in _run_state_machines
         execute_state_machine_loop(state_machine=state_machine, event_queue=event_queue, engine=engine)
       File "/package-root/engine/run/stateful/_executor.py", line XXX, in execute_state_machine_loop
-        _drain_suite_recorders(engine, suite_recorders)
-      File "/package-root/engine/run/stateful/_executor.py", line XXX, in _drain_suite_recorders
+        _record_suite_into_pool(engine, suite_recorders)
+      File "/package-root/engine/run/stateful/_executor.py", line XXX, in _record_suite_into_pool
         _replay_recorders_into_pool(engine.extra_data_source, suite_recorders)
       File "/package-root/engine/run/stateful/_executor.py", line XXX, in _replay_recorders_into_pool
         _record_into_pool(extra_data_source, recorder.cases[case_id].value, interaction.response)

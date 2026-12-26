@@ -5,7 +5,7 @@ from typing import Any
 import click
 
 from schemathesis.checks import load_all_checks
-from schemathesis.cli.commands._options import apply_project_options, apply_report_options, build_filter_set
+from schemathesis.cli.commands._options import apply_project_options, apply_report_options, get_filter_options
 from schemathesis.cli.commands.run.filters import with_filters
 from schemathesis.cli.constants import COLOR_OPTIONS_INVALID_USAGE_MESSAGE
 from schemathesis.cli.core import ensure_color, resolve_color
@@ -250,7 +250,7 @@ def fuzz(
     config.output.truncation.update(enabled=output_truncate)
     apply_report_options(config.reports, ctx.params)
     apply_project_options(config.projects.override, ctx.params, origin=origin)
-    filter_set = build_filter_set(ctx.params)
+    filter_options = get_filter_options(ctx.params)
     config.projects.override.checks.update(
         included_check_names=included_check_names,
         excluded_check_names=excluded_check_names,
@@ -272,7 +272,7 @@ def fuzz(
 
     executor.execute(
         location=location,
-        filter_set=filter_set,
+        filter_options=filter_options,
         config=config.projects.get_default(),
         max_time=max_time,
         args=ctx.args,

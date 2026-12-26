@@ -9,9 +9,9 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     RegexHandler,
     match_message,
     named_format,
-    numeric_bound,
+    numeric_bound_handler,
     observe,
-    size_bound,
+    size_bound_handler,
     type_mismatch,
 )
 from schemathesis.core.error_feedback.store import (
@@ -94,14 +94,17 @@ def _choice(match: re.Match[str]) -> ClassificationResult:
 _DYNAMIC_DETAILS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     (
         re.compile(r"^Minimum required value is (-?\d+(?:\.\d+)?)\.$"),
-        numeric_bound(direction=BoundDirection.MIN, exclusive=False),
+        numeric_bound_handler(direction=BoundDirection.MIN, exclusive=False),
     ),
     (
         re.compile(r"^Maximum allowed value is (-?\d+(?:\.\d+)?)\.$"),
-        numeric_bound(direction=BoundDirection.MAX, exclusive=False),
+        numeric_bound_handler(direction=BoundDirection.MAX, exclusive=False),
     ),
-    (re.compile(r"^Minimum (\d+) (?:characters?|items?) required\.$"), size_bound(direction=BoundDirection.MIN)),
-    (re.compile(r"^Maximum (\d+) (?:characters?|items?) allowed\.$"), size_bound(direction=BoundDirection.MAX)),
+    (
+        re.compile(r"^Minimum (\d+) (?:characters?|items?) required\.$"),
+        size_bound_handler(direction=BoundDirection.MIN),
+    ),
+    (re.compile(r"^Maximum (\d+) (?:characters?|items?) allowed\.$"), size_bound_handler(direction=BoundDirection.MAX)),
     (re.compile(r"^Expected one of \((.+)\)\.$"), _choice),
 )
 

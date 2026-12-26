@@ -13,11 +13,11 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     match_message,
     messages_by_field,
     named_format,
-    numeric_bound,
+    numeric_bound_handler,
     observe,
     parse_number,
     pattern_from_match,
-    size_bound,
+    size_bound_handler,
     size_range_from_match,
     split_field_path,
     type_mismatch,
@@ -108,11 +108,11 @@ _DYNAMIC_PATTERNS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     ),
     (
         re.compile(r"^The field .+? must be a string or array type with a minimum length of '(\d+)'\.$"),
-        size_bound(direction=BoundDirection.MIN),
+        size_bound_handler(direction=BoundDirection.MIN),
     ),
     (
         re.compile(r"^The field .+? must be a string or array type with a maximum length of '(\d+)'\.$"),
-        size_bound(direction=BoundDirection.MAX),
+        size_bound_handler(direction=BoundDirection.MAX),
     ),
     (
         re.compile(r"^The field .+? must be a string with a minimum length of (\d+) and a maximum length of (\d+)\.$"),
@@ -120,19 +120,19 @@ _DYNAMIC_PATTERNS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     ),
     (
         re.compile(r"^The length of '.+?' must be at least (\d+) characters?\..*$"),
-        size_bound(direction=BoundDirection.MIN),
+        size_bound_handler(direction=BoundDirection.MIN),
     ),
     (
         re.compile(r"^The length of '.+?' must be (\d+) characters? or fewer\..*$"),
-        size_bound(direction=BoundDirection.MAX),
+        size_bound_handler(direction=BoundDirection.MAX),
     ),
     (
         re.compile(r"^'.+?' must be greater than '?(-?\d+(?:\.\d+)?)'?\.$"),
-        numeric_bound(direction=BoundDirection.MIN, exclusive=True),
+        numeric_bound_handler(direction=BoundDirection.MIN, exclusive=True),
     ),
     (
         re.compile(r"^'.+?' must be less than '?(-?\d+(?:\.\d+)?)'?\.$"),
-        numeric_bound(direction=BoundDirection.MAX, exclusive=True),
+        numeric_bound_handler(direction=BoundDirection.MAX, exclusive=True),
     ),
     (
         re.compile(r"^The field .+? must match the regular expression '(.+)'\.$"),

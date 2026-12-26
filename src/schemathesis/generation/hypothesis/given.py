@@ -99,7 +99,7 @@ def merge_given_args(func: Callable, args: tuple, kwargs: dict[str, Any]) -> dic
     return kwargs
 
 
-def validate_given_args(func: Callable, args: tuple, kwargs: dict[str, Any]) -> Callable | None:
+def build_failing_given_test(func: Callable, args: tuple, kwargs: dict[str, Any]) -> Callable | None:
     from hypothesis.core import is_invalid_test
     from hypothesis.internal.reflection import get_signature
 
@@ -116,7 +116,7 @@ def resolve_given(func: Callable) -> tuple[Callable | None, dict[str, GivenInput
     kwargs = GivenKwargsMark.get(func)
     assert args is not None
     assert kwargs is not None
-    failing_test = validate_given_args(func, args, kwargs)
+    failing_test = build_failing_given_test(func, args, kwargs)
     if failing_test is not None:
         return failing_test, {}
     return None, merge_given_args(func, args, dict(kwargs))

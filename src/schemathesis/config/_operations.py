@@ -129,7 +129,7 @@ class OperationsConfig(DiffBase):
 
     def __repr__(self) -> str:
         if self.operations:
-            return f"[{', '.join(DiffBase.__repr__(cfg) for cfg in self.operations)}]"
+            return f"[{', '.join(DiffBase.__repr__(config) for config in self.operations)}]"
         return "[]"
 
     @classmethod
@@ -214,7 +214,10 @@ class OperationsConfig(DiffBase):
 
         def is_deselected(ctx: HasAPIOperation) -> bool:
             """Whether an `[[operations]]` entry turns this operation off."""
-            return any(not op_config.enabled and op_config._filter_set.match(ctx) for op_config in operations)
+            return any(
+                not operation_config.enabled and operation_config._filter_set.match(ctx)
+                for operation_config in operations
+            )
 
         def priority_filter(ctx: HasAPIOperation) -> bool:
             """Filter operations according to CLI and config priority."""
@@ -239,12 +242,12 @@ class OperationsConfig(DiffBase):
             *(DeclaredFilter(filter_, False, SELECTION) for filter_ in exclude._excludes),
             *(
                 DeclaredFilter(filter_, True, OPERATIONS)
-                for op_config in operations
-                for filter_ in op_config._filter_set._includes
+                for operation_config in operations
+                for filter_ in operation_config._filter_set._includes
             ),
         ]
         # Turning an operation off means "never send this request", including as an unexpected method.
-        final._deselected = is_deselected
+        final._is_deselected = is_deselected
 
         return final
 

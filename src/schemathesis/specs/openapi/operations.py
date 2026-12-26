@@ -23,8 +23,8 @@ from schemathesis.core.jsonschema.resolver import Resolver, resolve_reference
 from schemathesis.core.parameters import ParameterLocation, SkippedParameter
 from schemathesis.core.result import Err, Ok, Result
 from schemathesis.core.statistic import ApiStatistic
-from schemathesis.core.transforms import decode_pointer, encode_pointer, get_template_fields
-from schemathesis.core.transport import HTTP_METHODS_SCHEMA, is_http_method_schema
+from schemathesis.core.transforms import decode_pointer_segment, encode_pointer_segment, get_template_fields
+from schemathesis.core.transport import LOWERCASE_HTTP_METHODS, is_lowercase_http_method
 from schemathesis.filters import FilterUsage, OperationContext
 from schemathesis.hooks import HookContext, dispatch_before_init_operation, dispatch_before_process_path
 from schemathesis.schemas import APIOperation, OperationDefinition
@@ -37,7 +37,7 @@ from schemathesis.specs.openapi.utils import parse_spec_version
 
 if TYPE_CHECKING:
     from schemathesis.core.adapter import ResponsesContainer
-    from schemathesis.core.transport import HttpMethodSchema
+    from schemathesis.core.transport import LowercaseHttpMethod
     from schemathesis.specs.openapi.schemas import OpenApiSchema
     from schemathesis.specs.openapi.types import OperationObject
 
@@ -61,18 +61,18 @@ def _is_specification_extension(path: object) -> bool:
     return isinstance(path, str) and path.startswith("x-")
 
 
-def iter_path_item_operations(path_item: Mapping[str, Any]) -> Iterator[tuple[HttpMethodSchema, OperationObject]]:
+def iter_path_item_operations(path_item: Mapping[str, Any]) -> Iterator[tuple[LowercaseHttpMethod, OperationObject]]:
     """Method and definition of every operation a Path Item declares, `additionalOperations` included."""
     for method, definition in path_item.items():
-        if is_http_method_schema(method):
+        if is_lowercase_http_method(method):
             yield method, definition
     additional_operations = path_item.get("additionalOperations")
     if isinstance(additional_operations, dict):
         for method, definition in additional_operations.items():
             # Methods that have a Path Item field of their own are declared only there.
-            if method.lower() not in HTTP_METHODS_SCHEMA:
+            if method.lower() not in LOWERCASE_HTTP_METHODS:
                 # Kept as declared, as the operation's reference is built from it.
-                yield cast("HttpMethodSchema", method), definition
+                yield cast("LowercaseHttpMethod", method), definition
 
 
 def is_parsable_operation(definition: object) -> bool:
@@ -100,14 +100,14 @@ def parse_operation_reference(reference: str) -> tuple[str, str]:
         raise OperationNotFound(f"Operation '{reference}' not found", reference)
     encoded_path, method = split_operation_reference(suffix)
     # A URI fragment is percent-decoded before its JSON Pointer escapes (RFC 6901, section 6).
-    return decode_pointer(unquote(encoded_path)), decode_pointer(unquote(method))
+    return decode_pointer_segment(unquote(encoded_path)), decode_pointer_segment(unquote(method))
 
 
 def operation_reference(path: str, method: str) -> str:
     """Local `operationRef` of the operation declared for `method` under `path`."""
-    if is_http_method_schema(method):
-        return f"#/paths/{encode_pointer(path)}/{method}"
-    return f"#/paths/{encode_pointer(path)}/additionalOperations/{encode_pointer(method)}"
+    if is_lowercase_http_method(method):
+        return f"#/paths/{encode_pointer_segment(path)}/{method}"
+    return f"#/paths/{encode_pointer_segment(path)}/additionalOperations/{encode_pointer_segment(method)}"
 
 
 def _drop_malformed_media_types(
@@ -186,7 +186,7 @@ class OperationLoader:
         self._lock = threading.RLock()
         # The filter hot path reuses this operation and overwrites its identity fields, `method` included, per check.
         filter_operation: APIOperation = APIOperation(
-            method=cast("HttpMethodSchema", ""),
+            method=cast("LowercaseHttpMethod", ""),
             path="",
             label="",
             definition=OperationDefinition(raw=None),
@@ -379,10 +379,10 @@ class OperationLoader:
         statistic.resource_pool.resources = len(resource_names)
 
         if complete_walk:
-            statistic.unmatched_filters = usage.results()
+            statistic.unmatched_filters = usage.unmatched_filters()
         return statistic
 
-    def _should_skip(self, path: str, method: HttpMethodSchema, definition: OperationObject) -> bool:
+    def _should_skip(self, path: str, method: LowercaseHttpMethod, definition: OperationObject) -> bool:
         schema = self.schema
         if schema.filter_set.is_empty():
             return False
@@ -413,7 +413,7 @@ class OperationLoader:
         operation.definition.raw = definition
         return not schema.filter_set.is_explicitly_included(operation)
 
-    def _iter_parameters(
+    def _parse_parameters(
         self,
         definition: OperationObject,
         shared_parameters: Sequence[dict[str, Any]],
@@ -458,7 +458,7 @@ class OperationLoader:
     def load(
         self,
         path: str,
-        method: HttpMethodSchema,
+        method: LowercaseHttpMethod,
         definition: OperationObject,
         path_item: Mapping[str, Any],
         resolver: Resolver,
@@ -468,7 +468,7 @@ class OperationLoader:
         scope = resolver.base_uri
         operation = self._cached(scope, path, method)
         if operation is None:
-            parameters = self._iter_parameters(definition, path_item.get("parameters", []), resolver)
+            parameters = self._parse_parameters(definition, path_item.get("parameters", []), resolver)
             with self._lock:
                 operation = self._cached(scope, path, method)
                 if operation is None:
@@ -488,7 +488,7 @@ class OperationLoader:
     def _build_operation(
         self,
         path: str,
-        method: HttpMethodSchema,
+        method: LowercaseHttpMethod,
         parameters: ParsedParameters,
         definition: OperationObject,
         path_item: Mapping[str, Any],

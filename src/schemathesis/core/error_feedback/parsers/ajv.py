@@ -14,13 +14,13 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     location_for_method,
     match_message,
     named_format,
-    numeric_bound,
+    numeric_bound_handler,
     observe,
     observe_at,
     pattern_from_match,
     pattern_handler,
     required_handler,
-    size_bound,
+    size_bound_handler,
     size_from,
     type_mismatch,
 )
@@ -31,7 +31,7 @@ from schemathesis.core.error_feedback.store import (
     ParameterPath,
 )
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.core.transforms import as_index_or_key, decode_pointer
+from schemathesis.core.transforms import as_index_or_key, decode_pointer_segment
 
 if TYPE_CHECKING:
     from schemathesis.generation.case import Case
@@ -49,7 +49,7 @@ _FASTIFY_VALIDATION_CODE = "FST_ERR_VALIDATION"
 
 def _to_segment(raw: str) -> str | int:
     """Decode an RFC 6901 segment; ASCII-digit segments become ints (array indices)."""
-    return as_index_or_key(decode_pointer(raw))
+    return as_index_or_key(decode_pointer_segment(raw))
 
 
 def _split_instance_path(raw: str) -> ParameterPath:
@@ -178,14 +178,14 @@ _FASTIFY_PHRASE_HANDLERS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     (re.compile(r'^match format "(.+?)"$'), _fastify_format),
     (re.compile(r'^match pattern "(.+?)"$'), pattern_from_match),
     (re.compile(r"^be (integer|number|string|boolean|array|object|null)$"), _fastify_type),
-    (re.compile(r"^NOT have fewer than (\d+) characters$"), size_bound(direction=BoundDirection.MIN)),
-    (re.compile(r"^NOT have more than (\d+) characters$"), size_bound(direction=BoundDirection.MAX)),
-    (re.compile(r"^NOT have fewer than (\d+) items$"), size_bound(direction=BoundDirection.MIN)),
-    (re.compile(r"^NOT have more than (\d+) items$"), size_bound(direction=BoundDirection.MAX)),
-    (re.compile(r"^be >= (-?\d+(?:\.\d+)?)$"), numeric_bound(direction=BoundDirection.MIN, exclusive=False)),
-    (re.compile(r"^be <= (-?\d+(?:\.\d+)?)$"), numeric_bound(direction=BoundDirection.MAX, exclusive=False)),
-    (re.compile(r"^be > (-?\d+(?:\.\d+)?)$"), numeric_bound(direction=BoundDirection.MIN, exclusive=True)),
-    (re.compile(r"^be < (-?\d+(?:\.\d+)?)$"), numeric_bound(direction=BoundDirection.MAX, exclusive=True)),
+    (re.compile(r"^NOT have fewer than (\d+) characters$"), size_bound_handler(direction=BoundDirection.MIN)),
+    (re.compile(r"^NOT have more than (\d+) characters$"), size_bound_handler(direction=BoundDirection.MAX)),
+    (re.compile(r"^NOT have fewer than (\d+) items$"), size_bound_handler(direction=BoundDirection.MIN)),
+    (re.compile(r"^NOT have more than (\d+) items$"), size_bound_handler(direction=BoundDirection.MAX)),
+    (re.compile(r"^be >= (-?\d+(?:\.\d+)?)$"), numeric_bound_handler(direction=BoundDirection.MIN, exclusive=False)),
+    (re.compile(r"^be <= (-?\d+(?:\.\d+)?)$"), numeric_bound_handler(direction=BoundDirection.MAX, exclusive=False)),
+    (re.compile(r"^be > (-?\d+(?:\.\d+)?)$"), numeric_bound_handler(direction=BoundDirection.MIN, exclusive=True)),
+    (re.compile(r"^be < (-?\d+(?:\.\d+)?)$"), numeric_bound_handler(direction=BoundDirection.MAX, exclusive=True)),
 )
 
 

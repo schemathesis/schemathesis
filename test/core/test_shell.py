@@ -7,8 +7,8 @@ from schemathesis.core.shell import (
     MAX_SHELL_SCAN_BYTES,
     ShellType,
     _escape_with_ansi_c,
-    _escape_with_hex,
     _parse_shell_name,
+    _quote_for_fish,
     detect_shell,
     escape_for_shell,
     has_non_printable,
@@ -104,8 +104,8 @@ def test_escape_with_ansi_c(input_value, expected):
         "empty",
     ],
 )
-def test_escape_with_hex(input_value, expected):
-    assert _escape_with_hex(input_value) == expected
+def test_quote_for_fish(input_value, expected):
+    assert _quote_for_fish(input_value) == expected
 
 
 @pytest.mark.parametrize(

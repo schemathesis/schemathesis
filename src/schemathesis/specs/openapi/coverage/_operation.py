@@ -29,9 +29,9 @@ from schemathesis.core.media_types import (
     iter_matching_media_type_strategies,
 )
 from schemathesis.core.parameters import (
-    CONCRETE_LOCATIONS,
     CONTAINER_TO_LOCATION,
     LOCATION_TO_CONTAINER,
+    NAMED_PARAMETER_LOCATIONS,
     ParameterLocation,
 )
 from schemathesis.core.timing import Instant
@@ -82,7 +82,7 @@ if TYPE_CHECKING:
     from schemathesis.config import GenerationConfig
     from schemathesis.core.error_feedback import ErrorFeedbackStore
     from schemathesis.core.parameters import ContainerName
-    from schemathesis.core.transport import HttpMethod, HttpMethodSchema
+    from schemathesis.core.transport import HttpMethod, LowercaseHttpMethod
     from schemathesis.resources import PoolDraw, ResourcePool
     from schemathesis.schemas import APIOperation
     from schemathesis.specs.openapi.adapter.parameters import OpenApiBody, OpenApiParameter
@@ -126,8 +126,8 @@ class Template:
         "body_is_fallback_negative",
         "has_generated_required_body",
         "has_required_body",
-        "seed_time",
-        "unsatisfiable_required_parameter",
+        "fill_time",
+        "has_unsatisfiable_required_parameter",
     )
 
     def __init__(
@@ -155,14 +155,14 @@ class Template:
         self.has_required_body = False
         self.has_generated_required_body = False
         self.body_is_fallback_negative = False
-        self.unsatisfiable_required_parameter = False
-        self.seed_time = 0.0
+        self.has_unsatisfiable_required_parameter = False
+        self.fill_time = 0.0
 
     def can_emit(self, mode: GenerationMode) -> bool:
         if mode == GenerationMode.POSITIVE:
             return not (
                 (self.has_required_body and not self.has_generated_required_body)
-                or self.unsatisfiable_required_parameter
+                or self.has_unsatisfiable_required_parameter
             )
         return not self.body_is_fallback_negative
 
@@ -480,7 +480,7 @@ class CaseEmitter:
         if (
             mode == GenerationMode.NEGATIVE
             and parameter is not None
-            and parameter_location in CONCRETE_LOCATIONS
+            and parameter_location in NAMED_PARAMETER_LOCATIONS
             and self._parameter_reads_as_valid(data, parameter_location, parameter)
         ):
             return None
@@ -519,7 +519,7 @@ def _wire_kwargs(case: Case) -> dict[str, Any]:
     return kwargs
 
 
-def _replay(
+def _put_back(
     first: CoverageValue, rest: Generator[CoverageValue, None, None] | None = None
 ) -> Generator[CoverageValue, None, None]:
     """Hand a value back to the front of the generator it came off."""
@@ -548,11 +548,11 @@ def _dedup_key(kwargs: dict[str, Any]) -> dict[str, Any]:
     return {**kwargs, "query": normalized}
 
 
-_GATING_KEYS = frozenset({"example", "examples", "default", "enum", "const"})
+_DECLARED_VALUE_KEYS = frozenset({"example", "examples", "default", "enum", "const"})
 
 
 def _is_pool_eligible(schema: object) -> TypeGuard[dict[str, Any]]:
-    return isinstance(schema, dict) and not (_GATING_KEYS & schema.keys())
+    return isinstance(schema, dict) and not (_DECLARED_VALUE_KEYS & schema.keys())
 
 
 def _with_captured_value_first(
@@ -702,8 +702,8 @@ def _generate_multipart_body_from_custom_strategies(
     content_types: dict[str, str] = {}
 
     for prop_name in properties:
-        for ct in body.get_property_content_types(prop_name):
-            match = next(iter_matching_media_type_strategies(ct), None)
+        for content_type in body.get_property_content_types(prop_name):
+            match = next(iter_matching_media_type_strategies(content_type), None)
             if match is not None:
                 content_types[prop_name], strategy = match
                 value = examples.generate_one(strategy)
@@ -934,7 +934,7 @@ def reject_unsupported_values(
         raise unreadable_schema_error(exc, path=operation.path, method=operation.method) from None
 
 
-def _seed_parameters(run: CoverageRun) -> None:
+def _fill_template_parameters(run: CoverageRun) -> None:
     operation = run.operation
     template = run.template
     generators = run.generators
@@ -994,9 +994,9 @@ def _seed_parameters(run: CoverageRun) -> None:
         pool_value = provided_values.get((location, name))
         if pool_value is not None:
             schema = _with_captured_value_first(schema, pool_value, validator_cls)
-        gen = _parameter_values(run, parameter, schema)
+        values = _parameter_values(run, parameter, schema)
         if parameter.wire_bounds:
-            gen = _drop_negatives_the_schema_accepts(gen, parameter.without_wire_bounds(schema), validator_cls)
+            values = _drop_negatives_the_schema_accepts(values, parameter.without_wire_bounds(schema), validator_cls)
         if GenerationMode.POSITIVE not in generation_modes and not _is_content_type_header(location, name):
             # Cases aimed at other parts of the request still need a valid value here.
             positive = _first_positive_value(
@@ -1004,9 +1004,9 @@ def _seed_parameters(run: CoverageRun) -> None:
             )
             if positive is not None:
                 template.add_parameter(location, name, positive)
-                generators[(location, name)] = gen
+                generators[(location, name)] = values
                 continue
-        value = next(gen, NOT_SET)
+        value = next(values, NOT_SET)
         # Pin the template's Content-Type to the body media type when CT is declared as an explicit
         # header parameter — otherwise body cases inherit a fuzzed CT (often empty) and ship bodies
         # that downstream tools can't dispatch. CT-mutation variants still flow through the iterator.
@@ -1045,36 +1045,36 @@ def _seed_parameters(run: CoverageRun) -> None:
                 )
             # Without a positive value no case built off this template is a valid positive request.
             if fallback is None or fallback.generation_mode == GenerationMode.NEGATIVE:
-                template.unsatisfiable_required_parameter = True
+                template.has_unsatisfiable_required_parameter = True
             if fallback is None:
                 continue
             template.add_parameter(location, name, fallback)
             continue
-        # Positive values precede negative ones, so a negative seed means the parameter has no positive value.
+        # Positive values precede negative ones, so a negative first value means the parameter has no positive value.
         without_positive = (
             value.generation_mode == GenerationMode.NEGATIVE and GenerationMode.POSITIVE in generation_modes
         )
         if without_positive and not parameter.is_required and location != ParameterLocation.PATH:
             # Left out, so positive cases built from this template stay valid.
-            generators[(location, name)] = _replay(value, gen)
+            generators[(location, name)] = _put_back(value, values)
             continue
         # The positive case built from this template would be invalid.
         if parameter.is_required and value.generation_mode == GenerationMode.NEGATIVE:
-            template.unsatisfiable_required_parameter = True
+            template.has_unsatisfiable_required_parameter = True
         template.add_parameter(location, name, value)
         if value.generation_mode == GenerationMode.NEGATIVE:
-            # The seeded value only ever ships under some other method, so a parameter left with
+            # The template's value only ever ships under some other method, so a parameter left with
             # nothing else would go untested under its own.
-            following = next(gen, None)
-            gen = _replay(value) if following is None else _replay(following, gen)
-        generators[(location, name)] = gen
-    template.seed_time = instant.elapsed
+            following = next(values, None)
+            values = _put_back(value) if following is None else _put_back(following, values)
+        generators[(location, name)] = values
+    template.fill_time = instant.elapsed
     template.has_required_body = bool(operation.body and any(b.is_required for b in operation.body))
 
 
 def _is_invalid_positive(template: Template, value: CoverageValue) -> bool:
     """Whether a required parameter without a positive value already invalidates this body case."""
-    return value.generation_mode == GenerationMode.POSITIVE and template.unsatisfiable_required_parameter
+    return value.generation_mode == GenerationMode.POSITIVE and template.has_unsatisfiable_required_parameter
 
 
 def _container_without_wire_bounds(
@@ -1147,7 +1147,7 @@ def _body_cases(run: CoverageRun) -> Generator[Case, None, None]:
                 template.has_generated_required_body = True
             elapsed = instant.elapsed
             if "body" not in template:
-                template.seed_time += elapsed
+                template.fill_time += elapsed
                 template.set_body(first_custom_value, first_media_type, first_content_types)
             if GenerationMode.POSITIVE in generation_modes:
                 for resolved_media_type, content_types, custom_value in custom_values:
@@ -1201,15 +1201,15 @@ def _body_cases(run: CoverageRun) -> Generator[Case, None, None]:
         body_ctx = _coverage_context(
             run, schema, ParameterLocation.BODY, generation_modes, is_required=body.is_required, media_type=media_type
         )
-        gen = drop_negatives_any_draft_accepts(body_ctx, schema, cover_schema_iter(body_ctx, schema))
-        value = next(gen, NOT_SET)
+        values = drop_negatives_any_draft_accepts(body_ctx, schema, cover_schema_iter(body_ctx, schema))
+        value = next(values, NOT_SET)
         if isinstance(value, NotSet):
             continue
         if body.is_required:
             template.has_generated_required_body = True
         elapsed = instant.elapsed
         if "body" not in template:
-            template.seed_time += elapsed
+            template.fill_time += elapsed
             if value.generation_mode == GenerationMode.POSITIVE:
                 template.set_body(value, body.media_type)
             else:
@@ -1232,7 +1232,7 @@ def _body_cases(run: CoverageRun) -> Generator[Case, None, None]:
             if case is None:
                 continue
             yield case
-        iterator = iter(gen)
+        iterator = iter(values)
         while True:
             instant = Instant()
             try:
@@ -1263,7 +1263,7 @@ def _emit_body_case(run: CoverageRun, value: CoverageValue, media_type: str, ela
     )
 
 
-def _default_positive(run: CoverageRun) -> Generator[Case, None, None]:
+def _default_positive_case(run: CoverageRun) -> Generator[Case, None, None]:
     template = run.template
     emitter = run.emitter
     if GenerationMode.POSITIVE not in run.generation_modes or not template.can_emit(GenerationMode.POSITIVE):
@@ -1272,7 +1272,7 @@ def _default_positive(run: CoverageRun) -> Generator[Case, None, None]:
     case = emitter.emit(
         data,
         mode=GenerationMode.POSITIVE,
-        elapsed=template.seed_time,
+        elapsed=template.fill_time,
         scenario=CoverageScenario.DEFAULT_POSITIVE_TEST,
         description="Default positive test case",
     )
@@ -1285,8 +1285,8 @@ def _parameter_mutations(run: CoverageRun) -> Generator[Case, None, None]:
     template = run.template
     emitter = run.emitter
     generators = run.generators
-    for (location, name), gen in generators.items():
-        iterator = iter(gen)
+    for (location, name), values in generators.items():
+        iterator = iter(values)
         # CT-mutation cases test Content-Type validation, not body validation; keeping the
         # template's body would mix the two kinds of cases (matches the missing-CT special-case below).
         is_content_type_mutation = _is_content_type_header(location, name)
@@ -1312,7 +1312,7 @@ def _parameter_mutations(run: CoverageRun) -> Generator[Case, None, None]:
                     and not is_content_type_mutation
                 ):
                     continue
-                if template.unsatisfiable_required_parameter:
+                if template.has_unsatisfiable_required_parameter:
                     # A required parameter has no positive value, so no positive case is valid.
                     continue
 
@@ -1342,7 +1342,7 @@ def _unexpected_method_cases(
     filter_set = operation.schema.filter_set
     for method in methods:
         # Excluding an operation means "never send this request", even when the schema does not declare it.
-        if filter_set.is_explicitly_excluded(replace(operation, method=cast("HttpMethodSchema", method), label="")):
+        if filter_set.is_explicitly_excluded(replace(operation, method=cast("LowercaseHttpMethod", method), label="")):
             continue
         if unexpected_methods_seen is not None:
             key = (operation.path, method)
@@ -1423,7 +1423,7 @@ def _response_media_types(operation: APIOperation) -> list[str]:
     return [*declared, *produces_v2(operation)]
 
 
-def _duplicate_query(run: CoverageRun, generate_duplicate_query_parameters: bool) -> Generator[Case, None, None]:
+def _duplicate_query_cases(run: CoverageRun, generate_duplicate_query_parameters: bool) -> Generator[Case, None, None]:
     operation = run.operation
     template = run.template
     emitter = run.emitter
@@ -1461,7 +1461,7 @@ def _duplicate_query(run: CoverageRun, generate_duplicate_query_parameters: bool
                 )
 
 
-def _missing_required(run: CoverageRun) -> Generator[Case, None, None]:
+def _missing_required_cases(run: CoverageRun) -> Generator[Case, None, None]:
     operation = run.operation
     template = run.template
     emitter = run.emitter
@@ -1498,7 +1498,7 @@ def _missing_required(run: CoverageRun) -> Generator[Case, None, None]:
             if case is not None:
                 yield case
     if template.has_required_body and not all(_allows_empty_sequence(body) for body in operation.body):
-        yield from _missing_body(run)
+        yield from _missing_body_case(run)
 
 
 def _allows_empty_sequence(body: OpenApiBody) -> bool:
@@ -1512,7 +1512,7 @@ def _allows_empty_sequence(body: OpenApiBody) -> bool:
         return False
 
 
-def _missing_body(run: CoverageRun) -> Generator[Case, None, None]:
+def _missing_body_case(run: CoverageRun) -> Generator[Case, None, None]:
     """Omit a body the operation declares it cannot do without."""
     instant = Instant()
     case = run.emitter.emit(
@@ -1621,8 +1621,8 @@ def _location_combinations(
 
     # 2. Generate combinations with required properties and one optional property
     for opt_param in optional:
-        combo = {k: v for k, v in base_container.items() if k in required or k == opt_param}
-        if combo == base_container:
+        container = {k: v for k, v in base_container.items() if k in required or k == opt_param}
+        if container == base_container:
             continue
         if emits_positive:
             if opt_param in sendable_optional:
@@ -1631,18 +1631,18 @@ def _location_combinations(
             else:
                 scenario = CoverageScenario.OBJECT_ONLY_REQUIRED
                 description = "Only required properties"
-            yield from positive(combo, scenario, description)
+            yield from positive(container, scenario, description)
         if emits_negative:
-            yield from negative(combo, Dedup.WIRE_REQUEST)
+            yield from negative(container, Dedup.WIRE_REQUEST)
 
     # 3. Generate one combination for each size from 2 to N-1 of optional parameters
     if emits_positive:
         for size in range(2, len(sendable_optional)):
             for combination in combinations(sendable_optional, size):
-                combo = {k: v for k, v in base_container.items() if k in required or k in combination}
-                if combo != base_container:
+                container = {k: v for k, v in base_container.items() if k in required or k in combination}
+                if container != base_container:
                     yield from positive(
-                        combo,
+                        container,
                         CoverageScenario.OBJECT_REQUIRED_AND_OPTIONAL,
                         f"All required and {size} optional properties",
                     )
@@ -1658,7 +1658,7 @@ def _combination_schema(
         if parameter.name in combination
     }
     schema: dict[str, Any] = {"properties": properties, "additionalProperties": False}
-    # A required parameter the template could not seed is absent from the combination; requiring it
+    # A required parameter the template could not fill is absent from the combination; requiring it
     # anyway would describe a container nothing satisfies.
     required_present = [name for name in required if name in properties]
     # Draft 4 rejects an empty `required` array.
@@ -1722,7 +1722,7 @@ def iter_coverage_cases(
             operation,
             parameter_properties={
                 location: cast(OpenApiParameterSet, operation.get_parameter_set(location)).schema["properties"]
-                for location in CONCRETE_LOCATIONS
+                for location in NAMED_PARAMETER_LOCATIONS
             },
             body_schemas=(cast("OpenApiBody", item).optimized_schema for item in operation.body.items),
             pairs=_dictionary_pairs(operation, generation_config),
@@ -1755,17 +1755,17 @@ def iter_coverage_cases(
     for parameter_set in (operation.path_parameters, operation.headers, operation.cookies, operation.query):
         if parameter_set:
             _reject_malformed_definition(operation, cast(OpenApiParameterSet, parameter_set).schema, validator_cls)
-    _seed_parameters(run)
+    _fill_template_parameters(run)
     if operation.has_skipped_required_body:
         # No body can be built, so every request is body-less; omitting the required body is the
         # only mutation this operation isolates, and any other one would be checked against the body.
         if GenerationMode.NEGATIVE in generation_modes:
-            yield from _missing_body(run)
+            yield from _missing_body_case(run)
         return
     if operation.body:
         yield from _body_cases(run)
     else:
-        yield from _default_positive(run)
+        yield from _default_positive_case(run)
     yield from _parameter_mutations(run)
     if not template.can_emit(GenerationMode.NEGATIVE):
         # The remaining blocks emit NEGATIVE param-mutation cases (missing/duplicate/etc.)
@@ -1775,6 +1775,6 @@ def iter_coverage_cases(
     if GenerationMode.NEGATIVE in generation_modes:
         yield from _unexpected_method_cases(run, unexpected_methods, unexpected_methods_seen)
         yield from _content_type_probes(run)
-        yield from _duplicate_query(run, generate_duplicate_query_parameters)
-        yield from _missing_required(run)
+        yield from _duplicate_query_cases(run, generate_duplicate_query_parameters)
+        yield from _missing_required_cases(run)
     yield from _container_combinations(run)

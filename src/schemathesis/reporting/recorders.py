@@ -19,7 +19,7 @@ def unique_labels(recorder: RecordedScenario) -> list[str]:
     return list(dict.fromkeys(node.value.operation.label for node in recorder.cases.values()))
 
 
-def scenario_failures(statistic: Statistic, recorder: RecordedScenario, label: str) -> list[GroupedFailures]:
+def label_failures(statistic: Statistic, recorder: RecordedScenario, label: str) -> list[GroupedFailures]:
     """Failures recorded for a specific operation label within a multi-operation scenario."""
     case_ids = {case_id for case_id, node in recorder.cases.items() if node.value.operation.label == label}
     return [group for case_id, group in statistic.failures.get(label, {}).items() if case_id in case_ids]
@@ -30,13 +30,13 @@ def recorder_failures(statistic: Statistic, recorder: RecordedScenario) -> list[
     return [group for groups in statistic.failures.values() for case_id, group in groups.items() if case_id in case_ids]
 
 
-def scenario_has_failures(recorder: RecordedScenario, label: str) -> bool:
+def label_has_failures(recorder: RecordedScenario, label: str) -> bool:
     """Whether any case for a specific operation label within a multi-operation scenario failed a check."""
     failing = set(recorder.failing_case_ids())
     return any(node.value.operation.label == label for case_id, node in recorder.cases.items() if case_id in failing)
 
 
-def scenario_elapsed(recorder: RecordedScenario, label: str) -> float:
+def label_elapsed(recorder: RecordedScenario, label: str) -> float:
     """Total response time for a specific operation label within a multi-operation scenario."""
     return sum(
         interaction.response.elapsed
@@ -101,7 +101,7 @@ class ScenarioRecord:
     failures: list[GroupedFailures]
     skip_reason: str | None
     # Whether the label is an API operation whose tags describe it.
-    tagged: bool
+    label_is_operation: bool
 
 
 def _test_scenario_record(statistic: Statistic, event: events.ScenarioFinished) -> ScenarioRecord:
@@ -111,18 +111,18 @@ def _test_scenario_record(statistic: Statistic, event: events.ScenarioFinished) 
         status=event.status,
         failures=recorder_failures(statistic, event.recorder) if event.status == Status.FAILURE else [],
         skip_reason=event.skip_reason,
-        tagged=event.phase != PhaseName.STATEFUL_TESTING,
+        label_is_operation=event.phase != PhaseName.STATEFUL_TESTING,
     )
 
 
 def _label_record(statistic: Statistic, recorder: RecordedScenario, label: str, *, failed: bool) -> ScenarioRecord:
     return ScenarioRecord(
         label=label,
-        elapsed_sec=scenario_elapsed(recorder, label),
-        status=Status.FAILURE if scenario_has_failures(recorder, label) else Status.SUCCESS,
-        failures=scenario_failures(statistic, recorder, label) if failed else [],
+        elapsed_sec=label_elapsed(recorder, label),
+        status=Status.FAILURE if label_has_failures(recorder, label) else Status.SUCCESS,
+        failures=label_failures(statistic, recorder, label) if failed else [],
         skip_reason=None,
-        tagged=True,
+        label_is_operation=True,
     )
 
 
@@ -133,7 +133,7 @@ def _unfinished_fuzz_record(event: events.FuzzScenarioFinished) -> ScenarioRecor
         status=event.status,
         failures=[],
         skip_reason=None,
-        tagged=False,
+        label_is_operation=False,
     )
 
 
@@ -152,7 +152,7 @@ def _run_checks_record(statistic: Statistic) -> ScenarioRecord:
         status=Status.FAILURE,
         failures=list(statistic.failures[RUN_CHECKS_LABEL].values()),
         skip_reason=None,
-        tagged=False,
+        label_is_operation=False,
     )
 
 

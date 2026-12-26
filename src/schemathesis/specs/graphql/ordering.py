@@ -17,9 +17,9 @@ def compute_graphql_layers(operations: Iterable[APIOperation]) -> list[list[APIO
     Empty layers are omitted; each layer is sorted by `label` for reproducible dispatch.
     """
     by_role: dict[OperationRole, list[APIOperation]] = defaultdict(list)
-    for op in operations:
-        definition = cast("GraphQLOperationDefinition", op.definition)
+    for operation in operations:
+        definition = cast("GraphQLOperationDefinition", operation.definition)
         role = classify_operation(field_name=definition.field_name, root_type=definition.root_type)
-        by_role[role].append(op)
+        by_role[role].append(operation)
 
-    return [sorted(by_role[role], key=lambda op: op.label) for role in sorted(by_role)]
+    return [sorted(by_role[role], key=lambda operation: operation.label) for role in sorted(by_role)]

@@ -3,7 +3,11 @@ from random import Random
 
 import pytest
 
-from schemathesis.specs.openapi.extra_data_source import DELETE_ATTEMPT_DECAY, RECENCY_DECAY_FACTOR, VariantUsageTracker
+from schemathesis.specs.openapi.extra_data_source import (
+    RECENCY_DECAY_FACTOR,
+    SUCCESSFUL_DELETE_DECAY,
+    VariantUsageTracker,
+)
 
 
 def test_initial_weight_is_one():
@@ -148,13 +152,13 @@ def test_successful_delete_weight_decays_exponentially():
     key = "variant_a"
 
     tracker.record_successful_delete(key)
-    assert tracker._get_weight_unlocked(key) == pytest.approx(DELETE_ATTEMPT_DECAY**1)
+    assert tracker._get_weight_unlocked(key) == pytest.approx(SUCCESSFUL_DELETE_DECAY**1)
 
     tracker.record_successful_delete(key)
-    assert tracker._get_weight_unlocked(key) == pytest.approx(DELETE_ATTEMPT_DECAY**2)
+    assert tracker._get_weight_unlocked(key) == pytest.approx(SUCCESSFUL_DELETE_DECAY**2)
 
     tracker.record_successful_delete(key)
-    assert tracker._get_weight_unlocked(key) == pytest.approx(DELETE_ATTEMPT_DECAY**3)
+    assert tracker._get_weight_unlocked(key) == pytest.approx(SUCCESSFUL_DELETE_DECAY**3)
 
 
 def test_successful_delete_weight_does_not_recover():
@@ -184,7 +188,7 @@ def test_successful_delete_combines_with_recency():
         tracker.record_draw(f"other_{i}")
 
     expected_recency = 10 / (10 + RECENCY_DECAY_FACTOR)
-    expected = expected_recency * DELETE_ATTEMPT_DECAY
+    expected = expected_recency * SUCCESSFUL_DELETE_DECAY
     assert tracker._get_weight_unlocked(key) == pytest.approx(expected)
 
 

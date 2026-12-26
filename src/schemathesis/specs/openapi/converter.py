@@ -197,7 +197,7 @@ def _to_json_schema(
         # Read-only properties should not occur in requests
         rewrite_properties(schema, lambda subschema: is_read_only(subschema, bundle))
 
-    ensure_required_properties(schema)
+    declare_required_properties(schema)
 
     # Generation reads Draft 4/7 tuples, `items: [...]`; Draft 2020-12 validators need `prefixItems` intact.
     if options.convert_prefix_items and "prefixItems" in schema:
@@ -218,7 +218,7 @@ def _to_json_schema(
         _pin_discriminator_property(schema, options.name_to_uri, bundle)
 
     for keyword, value in schema.items():
-        if keyword in IN_VALUE and isinstance(value, dict):
+        if keyword in SCHEMA_KEYWORDS and isinstance(value, dict):
             schema[keyword] = _to_json_schema(
                 value,
                 options,
@@ -226,11 +226,11 @@ def _to_json_schema(
                 is_negated=is_negated != (keyword == "not"),
                 is_exact=is_exact or keyword in EXACT_KEYWORDS,
             )
-        elif keyword in IN_ITEM and isinstance(value, list):
+        elif keyword in SCHEMA_LIST_KEYWORDS and isinstance(value, list):
             is_item_exact = is_exact or keyword in EXACT_KEYWORDS
             for idx, subschema in enumerate(value):
                 value[idx] = _to_json_schema(subschema, options, bundle, is_negated=is_negated, is_exact=is_item_exact)
-        elif keyword in IN_CHILD and isinstance(value, dict):
+        elif keyword in SCHEMA_MAP_KEYWORDS and isinstance(value, dict):
             for name, subschema in value.items():
                 is_child_exact = is_exact or (keyword == BUNDLE_STORAGE_KEY and name in options.exact_definitions)
                 value[name] = _to_json_schema(
@@ -251,10 +251,10 @@ def _to_json_schema(
     return schema
 
 
-def _forbidden_in_allof_branches(schema: dict[str, Any], read_only_bundle: Mapping[str, Any] | None) -> set[str]:
+def _forbidden_in_allof_branches(schema: dict[str, Any], request_bundle: Mapping[str, Any] | None) -> set[str]:
     """Properties no value satisfies in an `allOf` branch, nested branches included.
 
-    With `read_only_bundle`, referenced branches count too, including their not yet converted `readOnly` properties.
+    With `request_bundle`, referenced branches count too, including their not yet converted `readOnly` properties.
     """
     forbidden: set[str] = set()
     all_of = schema.get("allOf")
@@ -269,12 +269,12 @@ def _forbidden_in_allof_branches(schema: dict[str, Any], read_only_bundle: Mappi
         if isinstance(properties, dict):
             for name, subschema in properties.items():
                 if is_unsatisfiable(subschema) or (
-                    read_only_bundle is not None and is_read_only(subschema, read_only_bundle)
+                    request_bundle is not None and is_read_only(subschema, request_bundle)
                 ):
                     forbidden.add(name)
         name = bundled_name(branch.get("$ref"))
-        if read_only_bundle is not None and name is not None:
-            pending.append(read_only_bundle.get(name))
+        if request_bundle is not None and name is not None:
+            pending.append(request_bundle.get(name))
         nested = branch.get("allOf")
         if isinstance(nested, list):
             pending.extend(nested)
@@ -294,7 +294,7 @@ def _pin_discriminator_property(
     if not property_name:
         return
     explicit_mapping: dict[str, object] = discriminator.get("mapping") or {}
-    # Several values may map to one schema, given by its name or a URI ending in it; an empty value has no tag
+    # Several values may map to one schema, given by its name or a URI ending in it; an empty one selects nothing
     name_to_values: dict[str, list[str]] = {}
     for value, target in explicit_mapping.items():
         if not isinstance(target, str):
@@ -335,27 +335,27 @@ def _pin_discriminator_property(
                 continue
             if default_name is not None:
                 routed.add(schema_name)
-                routed.update(branch_tag_values(ref, property_name, bundle) or ())
-            disc_values = name_to_values.get(schema_name)
-            if disc_values is not None:
-                if disc_values:
-                    items[idx] = {"allOf": [item, {"properties": {property_name: {"enum": disc_values}}}]}
+                routed.update(branch_discriminator_values(ref, property_name, bundle) or ())
+            discriminator_values = name_to_values.get(schema_name)
+            if discriminator_values is not None:
+                if discriminator_values:
+                    items[idx] = {"allOf": [item, {"properties": {property_name: {"enum": discriminator_values}}}]}
                 continue
-            # Without an explicit mapping, the branch's literal tag (`"function"`) wins over its name (`FunctionTool`).
-            disc_value = _branch_literal_tag(ref, property_name, bundle)
-            if disc_value is None:
-                # A polymorphic target keeps its tags on inner branches, which would all reject its schema name.
+            # Without an explicit mapping, the branch's own discriminator value (`"function"`) wins over its name (`FunctionTool`).
+            discriminator_value = _only_discriminator_value(ref, property_name, bundle)
+            if discriminator_value is None:
+                # A polymorphic target keeps its discriminator values on inner branches, which would all reject its schema name.
                 if _branch_is_polymorphic(ref, bundle):
                     continue
-                disc_value = schema_name
-                allowed = branch_tag_values(ref, property_name, bundle)
+                discriminator_value = schema_name
+                allowed = branch_discriminator_values(ref, property_name, bundle)
                 # The branch lists the values it takes and this one is not among them.
-                if allowed is not None and disc_value not in allowed:
+                if allowed is not None and discriminator_value not in allowed:
                     continue
-            if not disc_value:
+            if not discriminator_value:
                 continue
             # Draft 4, used by OpenAPI 2.0 and 3.0, ignores `const`, so the pin is an `enum`.
-            items[idx] = {"allOf": [item, {"properties": {property_name: {"enum": [disc_value]}}}]}
+            items[idx] = {"allOf": [item, {"properties": {property_name: {"enum": [discriminator_value]}}}]}
         if default_index is not None:
             routed.update(
                 value
@@ -363,20 +363,20 @@ def _pin_discriminator_property(
                 if value and isinstance(target, str) and get_implicit_discriminator_value(target) != default_name
             )
             if routed:
-                # The default branch takes an absent tag and every value no other branch matches
+                # The default branch takes an absent discriminator value and every value no other branch matches
                 pin = {"properties": {property_name: {"not": {"enum": sorted(routed)}}}}
                 items[default_index] = {"allOf": [items[default_index], pin]}
 
 
-def _branch_literal_tag(ref: str, property_name: str, bundle: dict[str, JsonSchema] | None) -> str | None:
+def _only_discriminator_value(ref: str, property_name: str, bundle: dict[str, JsonSchema] | None) -> str | None:
     """The single value the branch itself pins for the discriminator property, if any."""
-    values = branch_tag_values(ref, property_name, bundle)
+    values = branch_discriminator_values(ref, property_name, bundle)
     if values is not None and len(values) == 1:
         return next(iter(values))
     return None
 
 
-def branch_tag_values(
+def branch_discriminator_values(
     ref: str, property_name: str, bundle: dict[str, Any] | None, seen: set[str] | None = None
 ) -> set[str] | None:
     """Literal values the branch itself allows for the discriminator property, or `None` when unconstrained."""
@@ -390,29 +390,29 @@ def branch_tag_values(
     bundled = bundle.get(name)
     if not isinstance(bundled, dict):
         return None
-    return _tag_values_in_schema(bundled, property_name, bundle, seen)
+    return _discriminator_values_in_schema(bundled, property_name, bundle, seen)
 
 
-def _tag_values_in_schema(
+def _discriminator_values_in_schema(
     schema: dict[str, Any], property_name: str, bundle: dict[str, Any], seen: set[str]
 ) -> set[str] | None:
     properties = schema.get("properties")
-    values = _tag_literals(properties.get(property_name)) if isinstance(properties, dict) else None
-    # The tag is often declared in a shared base the branch pulls in through `allOf`.
+    values = _const_or_enum_strings(properties.get(property_name)) if isinstance(properties, dict) else None
+    # The discriminator property is often declared in a shared base the branch pulls in through `allOf`.
     for branch in schema.get("allOf") or []:
         if not isinstance(branch, dict):
             continue
         ref = branch.get("$ref")
         if isinstance(ref, str):
-            branch_values = branch_tag_values(ref, property_name, bundle, seen)
+            branch_values = branch_discriminator_values(ref, property_name, bundle, seen)
         else:
-            branch_values = _tag_values_in_schema(branch, property_name, bundle, seen)
+            branch_values = _discriminator_values_in_schema(branch, property_name, bundle, seen)
         if branch_values is not None:
             values = branch_values if values is None else values & branch_values
     return values
 
 
-def _tag_literals(schema: JsonSchema | None) -> set[str] | None:
+def _const_or_enum_strings(schema: JsonSchema | None) -> set[str] | None:
     if not isinstance(schema, dict):
         return None
     const = schema.get("const")
@@ -421,7 +421,7 @@ def _tag_literals(schema: JsonSchema | None) -> set[str] | None:
     enum = schema.get("enum")
     if isinstance(enum, list):
         return {value for value in enum if isinstance(value, str)} or None
-    # A nullable tag is written as a union in OpenAPI 3.1, putting its literals one level down.
+    # A nullable discriminator is written as a union in OpenAPI 3.1, putting its literals one level down.
     for keyword in ("anyOf", "oneOf"):
         variants = schema.get(keyword)
         if not isinstance(variants, list):
@@ -430,7 +430,7 @@ def _tag_literals(schema: JsonSchema | None) -> set[str] | None:
         for variant in variants:
             if isinstance(variant, dict) and variant.get("type") == "null":
                 continue
-            variant_values = _tag_literals(variant)
+            variant_values = _const_or_enum_strings(variant)
             if variant_values is None:
                 return None
             collected |= variant_values
@@ -634,7 +634,7 @@ def _upgrade_legacy_tuple_items(schema: dict[str, Any]) -> None:
         del schema["items"]
 
 
-def ensure_required_properties(schema: dict[str, Any]) -> None:
+def declare_required_properties(schema: dict[str, Any]) -> None:
     if schema.get("additionalProperties") is not False:
         return
 
@@ -663,7 +663,7 @@ ANNOTATION_KEYWORDS = frozenset(
         "xml",
     )
 )
-IN_VALUE = frozenset(
+SCHEMA_KEYWORDS = frozenset(
     (
         "additionalProperties",
         "contains",
@@ -678,7 +678,7 @@ IN_VALUE = frozenset(
         "unevaluatedProperties",
     )
 )
-IN_ITEM = frozenset(
+SCHEMA_LIST_KEYWORDS = frozenset(
     (
         "allOf",
         "anyOf",
@@ -688,7 +688,7 @@ IN_ITEM = frozenset(
 )
 # Subschemas whose rejected values matter too, so narrowing them changes what the enclosing schema allows.
 EXACT_KEYWORDS = frozenset(("if", "not", "oneOf"))
-IN_CHILD = frozenset(
+SCHEMA_MAP_KEYWORDS = frozenset(
     (
         "$defs",
         "definitions",
@@ -719,9 +719,9 @@ def _exact_definitions(schema: dict[str, Any]) -> frozenset[str]:
             found.add(name)
             visit(bundle[name], True)
         for keyword, value in node.items():
-            if keyword in IN_VALUE or keyword in IN_ITEM:
+            if keyword in SCHEMA_KEYWORDS or keyword in SCHEMA_LIST_KEYWORDS:
                 visit(value, is_exact or keyword in EXACT_KEYWORDS)
-            elif keyword in IN_CHILD and isinstance(value, dict):
+            elif keyword in SCHEMA_MAP_KEYWORDS and isinstance(value, dict):
                 visit(list(value.values()), is_exact)
 
     visit(schema, False)

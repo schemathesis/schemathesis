@@ -40,17 +40,17 @@ class FieldConstraints:
 class ConstraintReader:
     """Reads validation rules from the options of descriptors in one pool."""
 
-    __slots__ = ("_field_options", "_oneof_options", "_message_options")
+    __slots__ = ("_field_options_class", "_oneof_options_class", "_message_options_class")
 
     def __init__(self, pool: DescriptorPool) -> None:
         # Options parsed with the pool's own classes expose the rule extensions the pool defines.
-        self._field_options = message_factory.GetMessageClass(
+        self._field_options_class = message_factory.GetMessageClass(
             pool.FindMessageTypeByName("google.protobuf.FieldOptions")
         )
-        self._oneof_options = message_factory.GetMessageClass(
+        self._oneof_options_class = message_factory.GetMessageClass(
             pool.FindMessageTypeByName("google.protobuf.OneofOptions")
         )
-        self._message_options = message_factory.GetMessageClass(
+        self._message_options_class = message_factory.GetMessageClass(
             pool.FindMessageTypeByName("google.protobuf.MessageOptions")
         )
 
@@ -66,7 +66,7 @@ class ConstraintReader:
         return None
 
     def field(self, field: FieldDescriptor) -> FieldConstraints | None:
-        extensions = _extensions(self._field_options, field)
+        extensions = _extensions(self._field_options_class, field)
         for name in FIELD_EXTENSIONS:
             rules = extensions.get(name)
             if isinstance(rules, Message):
@@ -78,7 +78,7 @@ class ConstraintReader:
         return None
 
     def oneof_required(self, oneof: OneofDescriptor) -> bool:
-        extensions = _extensions(self._oneof_options, oneof)
+        extensions = _extensions(self._oneof_options_class, oneof)
         for name in ONEOF_EXTENSIONS:
             if name in extensions:
                 value = extensions[name]
@@ -90,7 +90,7 @@ class ConstraintReader:
 
     def message_oneofs(self, message: Descriptor) -> list[tuple[list[str], bool]]:
         """Groups of fields, by proto name, of which at most one may be set, and whether one must be."""
-        rules = _extensions(self._message_options, message).get(MESSAGE_EXTENSION)
+        rules = _extensions(self._message_options_class, message).get(MESSAGE_EXTENSION)
         if not isinstance(rules, Message):
             return []
         oneofs = []

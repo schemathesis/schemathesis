@@ -27,7 +27,7 @@ from schemathesis.specs.openapi.adapter.parameters import _apply_overlay, parame
 from schemathesis.specs.openapi.examples import (
     BodyExample,
     ParameterExample,
-    _get_pool_combos,
+    _get_pool_combinations,
     extract_from_schemas,
     extract_inner_examples,
     extract_top_level,
@@ -3337,7 +3337,7 @@ def test_get_pool_combos_merges_multiple_locations(ctx):
         },
     )
 
-    assert _get_pool_combos(operation, extra_data_source) == [
+    assert _get_pool_combinations(operation, extra_data_source) == [
         {"path_parameters": {"itemId": "abc"}, "query": {"tenantId": "x"}},
         {"path_parameters": {"itemId": "def"}, "query": {"tenantId": "x"}},
     ]
@@ -3371,7 +3371,7 @@ def test_get_pool_combos_skips_top_level_array_body(ctx):
     extra_data_source = schema.create_extra_data_source()
     extra_data_source.repository.record_response(operation="POST /groups", status_code=201, payload={"id": "G-1"})
 
-    assert _get_pool_combos(schema["/items"]["POST"], extra_data_source) == []
+    assert _get_pool_combinations(schema["/items"]["POST"], extra_data_source) == []
 
 
 def test_body_example_violating_schema_is_not_used_in_positive_generation(ctx):
@@ -3443,7 +3443,7 @@ def test_get_pool_combos_filters_swagger_2_path_value_violating_schemathesis_min
         version="2.0",
     )
 
-    assert _get_pool_combos(operation, extra_data_source) == []
+    assert _get_pool_combinations(operation, extra_data_source) == []
 
 
 def _json_body_operation(ctx, body_schema, version="3.0.2", **kwargs):

@@ -748,9 +748,9 @@ def _serialize_category(cat: int) -> str:
 
 
 def _serialize_repeat(op: int, value: _RepeatValue) -> str:
-    min_r, max_r, subpattern = value
+    min_repeat, max_repeat, subpattern = value
     inner = _serialize_repeat_inner(subpattern)
-    quantifier = _build_quantifier(min_r, max_r)
+    quantifier = _build_quantifier(min_repeat, max_repeat)
     match op:
         case sre.MIN_REPEAT:
             suffix = "?"
@@ -857,7 +857,7 @@ def _transform(parsed: list[_Node], min_length: int | None, max_length: int | No
         node = _transform_node(content, min_length, max_length, anchored=anchored, complete=complete)
         result = None if node is None else [node]
     elif parts and (leading or not trailing) and all(op in _CONTENT_OPS for op, _ in parts):
-        result = _distribute_multi(parts, min_length, max_length, complete=complete)
+        result = _distribute_length(parts, min_length, max_length, complete=complete)
     else:
         result = None
     if result is None:
@@ -880,79 +880,79 @@ def _any_character_as_dot(node: _Node) -> _Node:
 
 
 def _transform_node(
-    node: _Node, min_l: int | None, max_l: int | None, *, anchored: bool = False, complete: bool = True
+    node: _Node, min_length: int | None, max_length: int | None, *, anchored: bool = False, complete: bool = True
 ) -> _Node | None:
     """Transform a single content node; `anchored` content matches exactly one char, so the budget may only narrow it."""
     op, value = node
     if op in REPEATS:
-        return _transform_repeat(value, min_l, max_l, complete=complete)
+        return _transform_repeat(value, min_length, max_length, complete=complete)
     if op == sre.SUBPATTERN:
         # A group around a single item just relabels it - rewrite the item and put it back inside the group.
         group, add_flags, del_flags, inner = value
         inner_nodes = list(inner)
         if len(inner_nodes) != 1:
             return None
-        result = _transform_node(inner_nodes[0], min_l, max_l, anchored=anchored, complete=complete)
+        result = _transform_node(inner_nodes[0], min_length, max_length, anchored=anchored, complete=complete)
         if result is None:
             return None
         return (sre.SUBPATTERN, (group, add_flags, del_flags, [result]))
     if op in (LITERAL, NOT_LITERAL, IN, sre.ANY):
         if anchored:
-            return _transform_repeat((1, 1, [node]), min_l, max_l)
-        if max_l != 0:
-            return _wrap_as_repeat(node, min_l, max_l)
+            return _transform_repeat((1, 1, [node]), min_length, max_length)
+        if max_length != 0:
+            return _wrap_as_repeat(node, min_length, max_length)
     return None
 
 
 def _transform_repeat(
-    value: _RepeatValue, min_l: int | None, max_l: int | None, *, complete: bool = True
+    value: _RepeatValue, min_length: int | None, max_length: int | None, *, complete: bool = True
 ) -> _Node | None:
     """Merge length constraints into repeat bounds."""
     min_repeat, max_repeat, subpattern = value
     inner_length = _shortest_match_length(subpattern)
 
     if inner_length == 0:
-        if min_l is not None and min_l > 0:
+        if min_length is not None and min_length > 0:
             return None
         return (sre.MAX_REPEAT, (0, 0, subpattern))
 
-    if max_l is not None and 0 < max_l < inner_length:
+    if max_length is not None and 0 < max_length < inner_length:
         return None
 
-    ext_min = None
-    ext_max = None
-    # The fewest repetitions reaching `min_l` are the longest ones.
+    fewest_repeats = None
+    most_repeats = None
+    # The fewest repetitions reaching `min_length` are the longest ones.
     inner_max_length = _longest_match_length(subpattern) if complete else inner_length
-    if min_l is not None and inner_max_length == MAXREPEAT:
-        ext_min = min(min_l, 1)
-    elif min_l is not None:
-        ext_min = -(-min_l // inner_max_length)
-    if max_l is not None:
-        ext_max = max_l // inner_length
+    if min_length is not None and inner_max_length == MAXREPEAT:
+        fewest_repeats = min(min_length, 1)
+    elif min_length is not None:
+        fewest_repeats = -(-min_length // inner_max_length)
+    if max_length is not None:
+        most_repeats = max_length // inner_length
 
     final_min = min_repeat
-    if ext_min is not None:
-        final_min = max(min_repeat, ext_min)
+    if fewest_repeats is not None:
+        final_min = max(min_repeat, fewest_repeats)
 
     final_max = max_repeat
-    if ext_max is not None:
-        final_max = ext_max if max_repeat == MAXREPEAT else min(max_repeat, ext_max)
+    if most_repeats is not None:
+        final_max = most_repeats if max_repeat == MAXREPEAT else min(max_repeat, most_repeats)
 
     if final_min > final_max:
         return None
 
-    # Outer bound unchanged (ext_max >= max_repeat) with variable inner: maxLength unrepresentable.
+    # Outer bound unchanged (most_repeats >= max_repeat) with variable inner: maxLength unrepresentable.
     if final_max == max_repeat and max_repeat != MAXREPEAT and _has_variable_length(list(subpattern)):
         return None
 
     return (sre.MAX_REPEAT, (final_min, final_max, subpattern))
 
 
-def _wrap_as_repeat(node: _Node, min_l: int | None, max_l: int | None) -> _Node:
+def _wrap_as_repeat(node: _Node, min_length: int | None, max_length: int | None) -> _Node:
     """Wrap a single-char node as a repeat."""
-    min_r = 1 if min_l is None else max(min_l, 1)
-    max_r = max_l if max_l is not None else MAXREPEAT
-    return (sre.MAX_REPEAT, (min_r, max_r, [node]))
+    min_repeat = 1 if min_length is None else max(min_length, 1)
+    max_repeat = max_length if max_length is not None else MAXREPEAT
+    return (sre.MAX_REPEAT, (min_repeat, max_repeat, [node]))
 
 
 class _Slot(NamedTuple):
@@ -966,8 +966,8 @@ class _Slot(NamedTuple):
     longest: int
 
 
-def _distribute_multi(
-    parts: list[_Node], min_l: int | None, max_l: int | None, *, complete: bool = True
+def _distribute_length(
+    parts: list[_Node], min_length: int | None, max_length: int | None, *, complete: bool = True
 ) -> list[_Node] | None:
     """Distribute a length budget across the quantified parts; the caller adds any anchors."""
     if any(op == sre.POSSESSIVE_REPEAT for op, _ in parts):
@@ -998,10 +998,10 @@ def _distribute_multi(
             longest = _longest_match_length(list(subpattern))
             slots.append(_Slot(idx, min_repeat, max_repeat, shortest, longest))
 
-    adj_min = None if min_l is None else min_l - fixed_length
-    adj_max = None if max_l is None else max_l - fixed_length
+    remaining_min = None if min_length is None else min_length - fixed_length
+    remaining_max = None if max_length is None else max_length - fixed_length
 
-    if (adj_min is not None and adj_min < 0) or (adj_max is not None and adj_max < 0):
+    if (remaining_min is not None and remaining_min < 0) or (remaining_max is not None and remaining_max < 0):
         return None
 
     # Pinned slots keep their bounds:
@@ -1009,7 +1009,7 @@ def _distribute_multi(
     #   - variable inner length with an exact length: the DP cannot split a per-repetition range;
     #   - optional fixed-inner slots in range cases: `^geo:\w*\*?$` loses "geo:abc*" when `\*?` collapses to `\*{0}`.
     # A variable inner length with a finite max (e.g. `(aa|bbb)`) stays unpinned; its max bounds the outer count.
-    exact_length = adj_min == adj_max
+    exact_length = remaining_min == remaining_max
     pinned: set[_Slot] = set()
     # Slots dropped to zero repetitions; left open-ended, generation hunts forever for the only matches that fit.
     collapsed: set[_Slot] = set()
@@ -1034,14 +1034,14 @@ def _distribute_multi(
         # Nothing to narrow: the rewrite would re-emit the original bounds.
         return None
     pinned_min = sum(slot.min_repeat * slot.shortest for slot in pinned)
-    open_min = None if adj_min is None else max(0, adj_min - pinned_min)
+    open_min = None if remaining_min is None else max(0, remaining_min - pinned_min)
     # Pinned slots may exceed their minimum, so the total can't hit maxLength exactly; an open end overshoots far.
-    if adj_max is None:
+    if remaining_max is None:
         open_max = None
     elif has_unbounded_pinned:
-        open_max = max(0, adj_max - pinned_min)
+        open_max = max(0, remaining_max - pinned_min)
     else:
-        open_max = adj_max - sum(slot.max_repeat * slot.shortest for slot in pinned)
+        open_max = remaining_max - sum(slot.max_repeat * slot.shortest for slot in pinned)
         if open_max < 0:
             return None
     open_distribution = _distribute_length_constraints(open_slots, open_min, open_max)
@@ -1059,7 +1059,7 @@ def _distribute_multi(
         for slot, (new_min, _) in zip(slots, distribution, strict=True)
     )
     if (complete or forced_optional) and not exact_length:
-        distribution = _cover_needed_counts(distribution, slots, fixed_length, min_l, max_l)
+        distribution = _cover_needed_counts(distribution, slots, fixed_length, min_length, max_length)
 
     new_parts = list(parts)
     for slot, (new_min, new_max) in zip(slots, distribution, strict=True):
@@ -1354,8 +1354,8 @@ def _has_variable_length(nodes: list[_Node]) -> bool:
     """True if `nodes` contain a non-fixed repeat or a branch."""
     for op, value in nodes:
         if op in REPEATS:
-            min_r, max_r, inner = value
-            if min_r != max_r:
+            min_repeat, max_repeat, inner = value
+            if min_repeat != max_repeat:
                 return True
             if _has_variable_length(list(inner)):
                 return True
@@ -1528,7 +1528,7 @@ def _restrict_nodes(nodes: list[_Node], target: int, limit: int) -> list[_Node] 
         # Reached only after the walk vetted these very nodes, so a length is always there.
         assert current is not None
         lengths.append(current)
-    # What the nodes after each position can still absorb, so no choice strands the remainder.
+    # What the nodes after each position can still match, so no choice strands the remainder.
     suffixes = [1] * (len(nodes) + 1)
     for index in range(len(nodes) - 1, -1, -1):
         suffixes[index] = _concat_lengths(lengths[index], suffixes[index + 1], limit)

@@ -16,7 +16,7 @@ from schemathesis.python._constants.extract import (
 from schemathesis.python._constants.filter import is_kept
 from schemathesis.python._constants.pool import ConstantsPool, Origin
 from schemathesis.python._constants.registry import Source, SourceRegistry, default_registry
-from schemathesis.python._constants.walk import _NON_SEQUENCE_BYTES_TYPES, resolve_modules
+from schemathesis.python._constants.walk import _BYTES_TYPES, resolve_modules
 from schemathesis.python.application import application_code
 
 if TYPE_CHECKING:
@@ -112,7 +112,7 @@ def _resolve_with_adapters(raw: object) -> tuple[set[str], str | None]:
         return resolve_modules([raw]), None
     if raw is None:
         return set(), None
-    if isinstance(raw, Iterable) and not isinstance(raw, _NON_SEQUENCE_BYTES_TYPES):
+    if isinstance(raw, Iterable) and not isinstance(raw, _BYTES_TYPES):
         # Recurse so every item resolves like a top-level source; report the first adapter seen.
         aggregated_modules: set[str] = set()
         aggregated_adapter: str | None = None

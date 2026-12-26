@@ -45,7 +45,7 @@ def collect_link_candidates(
             container_overrides: dict[str, Any] = {}
             for param_name, param in container_params.items():
                 resolved = _resolve(param.value)
-                if resolved is _FAILED:
+                if resolved is _FAILED_EXTRACTION:
                     failed = True
                     break
                 container_overrides[param_name] = resolved
@@ -58,7 +58,7 @@ def collect_link_candidates(
         request_body = NOT_SET
         if transition.request_body is not None:
             request_body = _resolve(transition.request_body.value)
-            if request_body is _FAILED:
+            if request_body is _FAILED_EXTRACTION:
                 continue
         candidates.extend(
             _candidates_per_match(
@@ -86,14 +86,14 @@ def _candidates_per_match(
     return candidates
 
 
-_FAILED: Any = object()
+_FAILED_EXTRACTION: Any = object()
 
 
 def _resolve(value: Any) -> Any:
-    """Unwrap a `Result` Ok value, returning `_FAILED` if Err or `Unresolvable`."""
+    """Unwrap a `Result` Ok value, returning `_FAILED_EXTRACTION` if Err or `Unresolvable`."""
     if not isinstance(value, Ok):
-        return _FAILED
+        return _FAILED_EXTRACTION
     inner = value.ok()
     if isinstance(inner, Unresolvable):
-        return _FAILED
+        return _FAILED_EXTRACTION
     return inner

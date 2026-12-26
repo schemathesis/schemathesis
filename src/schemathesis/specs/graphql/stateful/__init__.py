@@ -27,10 +27,10 @@ class GraphQLStateMachine(BundleStateMachine):
                 "GraphQL stateful testing requires at least one producer mutation "
                 "(a mutation returning an Object type with an `id` field)."
             )
-        self._id_origins: dict[tuple[Handle, str], str] = {}
+        self._value_origins: dict[tuple[Handle, str], str] = {}
         # JSON Pointer to each id in the response of the step that produced it.
-        self._id_pointers: dict[tuple[Handle, str], str] = {}
-        self._deleted_id_origins: dict[tuple[Handle, str], str] = {}
+        self._value_pointers: dict[tuple[Handle, str], str] = {}
+        self._deleted_value_origins: dict[tuple[Handle, str], str] = {}
         super().__init__()
 
 

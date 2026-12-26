@@ -182,7 +182,7 @@ def relay_node_type(type_: graphql.GraphQLNamedType) -> graphql.GraphQLObjectTyp
     return node if isinstance(node, graphql.GraphQLObjectType) else None
 
 
-def resource_type(type_: graphql.GraphQLNamedType) -> tuple[graphql.GraphQLNamedType, tuple[str, ...]]:
+def record_type_and_path(type_: graphql.GraphQLNamedType) -> tuple[graphql.GraphQLNamedType, tuple[str, ...]]:
     """The record type an operation returns and the selection path leading to it from the operation field.
 
     Relay connections reach their node through `edges { node }`; a mutation payload without an `id` of its own

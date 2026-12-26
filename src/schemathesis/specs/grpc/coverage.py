@@ -46,7 +46,7 @@ ZEROS: Final[tuple[JsonValue, ...]] = (*KEYS, 0, False, [], {}, None)
 FieldPath = tuple[FieldDescriptor, ...]
 # The value to send, and the value checked against the rules in its place.
 Variant = tuple[CoverageScenario, str, "JsonValue", "JsonValue"]
-Body = tuple[CoverageScenario, str, str | None, "JsonValue", "JsonValue"]
+CaseCandidate = tuple[CoverageScenario, str, str | None, "JsonValue", "JsonValue"]
 
 
 def iter_coverage_cases(
@@ -65,10 +65,10 @@ def iter_coverage_cases(
     instant = Instant()
     base = values.smallest(values.schema)
     full = values.full(root, values.schema, 1, (), frozenset())
-    groups: list[Iterator[Body]] = [
+    groups: list[Iterator[CaseCandidate]] = [
         iter([(CoverageScenario.DEFAULT_POSITIVE_TEST, "Default positive test case", None, base, base)]),
         iter([(CoverageScenario.VALID_OBJECT, "Every nested message empty", None, full, full)]),
-        *(values.bodies(root, base, path, schemas) for path, schemas in values.paths(root)),
+        *(values.case_candidates(root, base, path, schemas) for path, schemas in values.paths(root)),
     ]
 
     def accept(
@@ -109,13 +109,15 @@ def iter_coverage_cases(
 class _Values:
     """Values that the JSON Schema of a message allows, so they also satisfy its validation rules."""
 
-    __slots__ = ("schema", "definitions", "alphabet", "constraints", "validators", "smallest_values", "building")
+    __slots__ = ("schema", "definitions", "alphabet", "constraint_reader", "validators", "smallest_values", "building")
 
-    def __init__(self, schema: JsonSchemaObject, alphabet: Alphabet, constraints: ConstraintReader | None) -> None:
+    def __init__(
+        self, schema: JsonSchemaObject, alphabet: Alphabet, constraint_reader: ConstraintReader | None
+    ) -> None:
         self.schema = schema
         self.definitions: JsonSchemaObject = schema.get("$defs", {})
         self.alphabet = alphabet
-        self.constraints = constraints
+        self.constraint_reader = constraint_reader
         # Keyed by the identity of subschemas of `schema`, which live as long as this object.
         self.validators: dict[int, jsonschema_rs.Validator] = {}
         self.smallest_values: dict[int, JsonValue] = {}
@@ -231,9 +233,9 @@ class _Values:
                     child = field_schemas[-1]["items"] if field.is_repeated else field_schemas[-1]
                     queue.append((field.message_type, child, path, field_schemas))
 
-    def bodies(
+    def case_candidates(
         self, root: Descriptor, base: JsonValue, path: FieldPath, schemas: tuple[JsonSchemaObject, ...]
-    ) -> Iterator[Body]:
+    ) -> Iterator[CaseCandidate]:
         parameter = _render(path)
         for scenario, description, value, checked in self._variants(path[-1], schemas[-1]):
             yield (
@@ -270,7 +272,7 @@ class _Values:
             "google.protobuf.DoubleValue",
         ):
             scalar = field.message_type.fields_by_name["value"]
-        constraints = self.constraints.field(field) if self.constraints is not None else None
+        constraints = self.constraint_reader.field(field) if self.constraint_reader is not None else None
         if scalar.type in (FieldDescriptor.TYPE_FLOAT, FieldDescriptor.TYPE_DOUBLE) and (
             constraints is None or constraints.kind not in ("float", "double")
         ):
@@ -288,7 +290,9 @@ class _Values:
             for name in schema["enum"]:
                 yield CoverageScenario.ENUM_VALUE, f"`{{}}` set to `{name}`", name, name
             # Open enums keep numbers they do not declare, unless the rules limit the field to declared values.
-            if not field.enum_type.is_closed and (self.constraints is None or self.constraints.field(field) is None):
+            if not field.enum_type.is_closed and (
+                self.constraint_reader is None or self.constraint_reader.field(field) is None
+            ):
                 numbers = {value.number for value in field.enum_type.values}
                 unknown = next(number for number in itertools.count() if number not in numbers)
                 yield CoverageScenario.ENUM_VALUE, f"Unknown `{{}}` number {unknown}", unknown, schema["enum"][0]

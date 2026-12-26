@@ -15,7 +15,7 @@ from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema, unsatisfiable_cause
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
 from schemathesis.generation.meta import PhaseInfo, TestPhase, build_phase_data, uniform_metadata
-from schemathesis.hooks import HookContext, apply_to_all_dispatchers
+from schemathesis.hooks import HookContext, apply_container_hooks
 
 if TYPE_CHECKING:
     from hypothesis.strategies import SearchStrategy
@@ -55,9 +55,7 @@ def draw_case(
     for name, value in parameters.items():
         # Hooks may change the value in place, and later cases start from the same one.
         strategy = _NONE_STRATEGY if value is None or isinstance(value, NotSet) else st.just(dict(value))
-        containers[name] = draw(
-            apply_to_all_dispatchers(operation, context, hooks, strategy, name, generation_mode=mode)
-        )
+        containers[name] = draw(apply_container_hooks(operation, context, hooks, strategy, name, generation_mode=mode))
     description = "Positive test case" if mode.is_positive else "Negative test case"
     case = operation.Case(
         path_parameters=containers.get("path_parameters"),
@@ -98,9 +96,7 @@ def body_cases(
         raise SkipTest(f"Negative test cases are not available for {operation.schema.specification.name} operations")
     started_at = Instant()
     context = HookContext(operation=operation)
-    bodies = apply_to_all_dispatchers(
-        operation, context, hooks, bodies, "body", generation_mode=GenerationMode.POSITIVE
-    )
+    bodies = apply_container_hooks(operation, context, hooks, bodies, "body", generation_mode=GenerationMode.POSITIVE)
     if bodies is EMPTY_STRATEGY:
         # Drawing from it only rejects the input, which stateful testing reads as nothing to test.
         raise UnsatisfiableSchema(unsatisfiable_cause(operation))

@@ -251,7 +251,7 @@ class SoapSchema(BaseSchema):
             if not self._should_skip(api_operation):
                 statistic.operations.selected += 1
             usage.record(OperationContext(operation=api_operation))
-        statistic.unmatched_filters = usage.results()
+        statistic.unmatched_filters = usage.unmatched_filters()
         return statistic
 
     @override

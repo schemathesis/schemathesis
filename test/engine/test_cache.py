@@ -135,7 +135,7 @@ def test_unloadable_operation_entry_is_skipped_and_kept(ctx, tmp_path, operation
     ]
 
 
-def test_error_feedback_confirmed_hydrates_store(ctx, tmp_path):
+def test_error_feedback_confirmed_restores_store(ctx, tmp_path):
     api = ctx.openapi.apps.rails_planted_bug(envelope="modern")
     schema = schemathesis.openapi.from_url(api.schema_url)
     _point_cache_at(schema, tmp_path)
@@ -237,7 +237,7 @@ def _security_scheme_credentials(schema):
     ],
     ids=["basic-auth", "schema-provider", "global-provider", "security-scheme"],
 )
-def test_method_not_allowed_confirmed_with_configured_auth_hydrates_skip(ctx, tmp_path, configure_auth, authorization):
+def test_method_not_allowed_confirmed_with_configured_auth_restores_skip(ctx, tmp_path, configure_auth, authorization):
     app = ctx.openapi.make_flask_app(
         {
             "/missing": {
@@ -508,7 +508,7 @@ def _entries_over_budget() -> list[Entry]:
                 body={"name": f"x-{i}"},
             ),
         )
-        for i in range(cache._BUDGET + 5)
+        for i in range(cache._MAX_REPLAYED_ENTRIES + 5)
     ]
 
 
@@ -522,7 +522,7 @@ def test_replay_rotates_across_runs_when_cache_exceeds_budget(ctx, tmp_path):
     _engine_for(schema).cache.run()
     _, after_first = load(tmp_path)
     first_run_replayed = {entry.id for entry in after_first if entry.last_replayed_run == 1}
-    assert len(first_run_replayed) == cache._BUDGET
+    assert len(first_run_replayed) == cache._MAX_REPLAYED_ENTRIES
 
     _engine_for(schema).cache.run()
     _, after_second = load(tmp_path)
@@ -539,11 +539,11 @@ def test_budget_caps_replays(ctx, tmp_path):
 
     report = _engine_for(schema).cache.run()
 
-    assert report.replayed == cache._BUDGET
+    assert report.replayed == cache._MAX_REPLAYED_ENTRIES
     surviving = load(tmp_path)
     assert surviving is not None
     _, surviving_entries = surviving
-    assert len(surviving_entries) == cache._BUDGET + 5
+    assert len(surviving_entries) == cache._MAX_REPLAYED_ENTRIES + 5
 
 
 def test_flush_persists_pending_entries(ctx, tmp_path):

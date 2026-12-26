@@ -7,7 +7,7 @@ if TYPE_CHECKING:
     from schemathesis.config import OutputConfig
     from schemathesis.core.transport import Response
 
-TRUNCATED = "// Output truncated..."
+TRUNCATION_MARKER = "// Output truncated..."
 EMPTY_PAYLOAD = "<EMPTY>"
 BINARY_PAYLOAD = "<BINARY>"
 
@@ -55,7 +55,7 @@ def truncate_json(data: Any, *, config: OutputConfig, max_lines: int | None = No
 
     truncated_lines = lines[: max_lines - 1]
     indentation = " " * indent
-    truncated_lines.append(f"{indentation}{TRUNCATED}")
+    truncated_lines.append(f"{indentation}{TRUNCATION_MARKER}")
     # The dropped tail always ends with the top-level container's closing delimiter.
     truncated_lines.append("]" if isinstance(data, list) else "}")
 
@@ -92,7 +92,7 @@ def prepare_response_payload(payload: str, *, config: OutputConfig) -> str:
     if not config.truncation.enabled:
         return payload
     if len(payload) > config.truncation.max_payload_size:
-        payload = payload[: config.truncation.max_payload_size] + f" {TRUNCATED}"
+        payload = payload[: config.truncation.max_payload_size] + f" {TRUNCATION_MARKER}"
     return payload
 
 

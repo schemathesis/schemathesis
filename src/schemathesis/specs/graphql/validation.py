@@ -119,7 +119,7 @@ def is_policy_rejection(errors: list[GraphQLFormattedError]) -> bool:
     return all(isinstance(error, dict) and POLICY_REJECTION.match(error["message"]) for error in errors)
 
 
-NON_NULLABLE_FIELD_MARKERS = (
+NON_NULLABLE_FIELD_MESSAGES = (
     # graphql-core & graphql-js
     "Cannot return null for non-nullable field ",
     # graphql-java & Spring for GraphQL
@@ -135,7 +135,7 @@ def _is_non_nullable_field_error(error: GraphQLFormattedError) -> bool:
     extensions = error.get("extensions")
     if isinstance(extensions, dict) and extensions.get("classification") == NON_NULLABLE_FIELD_CLASSIFICATION:
         return True
-    return any(marker in error["message"] for marker in NON_NULLABLE_FIELD_MARKERS)
+    return any(message in error["message"] for message in NON_NULLABLE_FIELD_MESSAGES)
 
 
 def is_schema_violation(errors: list[GraphQLFormattedError]) -> bool:

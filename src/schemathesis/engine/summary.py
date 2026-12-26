@@ -181,7 +181,7 @@ class TestCasesSummary:
 
 
 @dataclass(slots=True)
-class FailureGroup:
+class FailureSummary:
     # `Failure` subclass name; the stable identifier to group and filter on.
     type: str
     code: str
@@ -212,7 +212,7 @@ class BaselineSummary:
 
 
 @dataclass(slots=True)
-class ErrorGroup:
+class ErrorSummary:
     title: str
     count: int
 
@@ -224,8 +224,8 @@ class SummaryData:
     # Empty for `st fuzz`, which has no phase concept.
     phases: PhaseStatuses
     test_cases: TestCasesSummary
-    failures: list[FailureGroup]
-    errors: list[ErrorGroup]
+    failures: list[FailureSummary]
+    errors: list[ErrorSummary]
     warnings: WarningData
     # `None` when no baseline is configured.
     baseline: BaselineSummary | None
@@ -249,7 +249,7 @@ class SummaryData:
         error_phases: tuple[PhaseName, ...] | None = TESTING_PHASES,
     ) -> SummaryData:
         return cls(
-            operations=_reduce_operations(
+            operations=_summarize_operations(
                 api_statistic=api_statistic,
                 statistic=statistic,
                 errors=errors,
@@ -261,18 +261,18 @@ class SummaryData:
             if api_statistic is not None
             else None,
             phases=phases,
-            test_cases=reduce_test_cases(statistic),
-            failures=reduce_failures(statistic),
-            errors=reduce_errors(errors),
+            test_cases=summarize_test_cases(statistic),
+            failures=summarize_failures(statistic),
+            errors=summarize_errors(errors),
             warnings=warnings,
-            baseline=reduce_baseline(
+            baseline=summarize_baseline(
                 statistic, recorded=baseline_recorded, pruned=baseline_pruned, write_error=baseline_write_error
             ),
             filtered=statistic.filtered_failures,
         )
 
 
-def _reduce_operations(
+def _summarize_operations(
     *,
     api_statistic: ApiStatistic,
     statistic: Statistic,
@@ -320,7 +320,7 @@ def _reduce_operations(
     )
 
 
-def reduce_baseline(
+def summarize_baseline(
     statistic: Statistic,
     *,
     recorded: int | None = None,
@@ -348,7 +348,7 @@ def reduce_baseline(
     )
 
 
-def reduce_test_cases(statistic: Statistic) -> TestCasesSummary:
+def summarize_test_cases(statistic: Statistic) -> TestCasesSummary:
     # `after_run` checks are not tied to cases, so they are counted in the "Failures" block, not here.
     unique_failures = sum(
         len(group.failures)
@@ -365,16 +365,16 @@ def reduce_test_cases(statistic: Statistic) -> TestCasesSummary:
     )
 
 
-def reduce_failures(statistic: Statistic) -> list[FailureGroup]:
+def summarize_failures(statistic: Statistic) -> list[FailureSummary]:
     # Grouped by title, matching the terminal. `type` comes from the first failure in each group;
     # titles are derived from the failure class, so the two stay in step.
-    groups: dict[str, FailureGroup] = {}
+    groups: dict[str, FailureSummary] = {}
     for label, grouped in statistic.failures.items():
         for entry in grouped.values():
             for failure in entry.failures:
                 group = groups.get(failure.title)
                 if group is None:
-                    group = FailureGroup(
+                    group = FailureSummary(
                         type=failure.__class__.__name__,
                         code=failure.code,
                         title=failure.title,
@@ -392,11 +392,11 @@ def reduce_failures(statistic: Statistic) -> list[FailureGroup]:
     return sorted(groups.values(), key=lambda group: (group.severity, group.title))
 
 
-def reduce_errors(errors: set[events.NonFatalError]) -> list[ErrorGroup]:
+def summarize_errors(errors: set[events.NonFatalError]) -> list[ErrorSummary]:
     counts: dict[str, int] = {}
     for error in errors:
         counts[error.info.title] = counts.get(error.info.title, 0) + 1
-    return [ErrorGroup(title=title, count=counts[title]) for title in sorted(counts)]
+    return [ErrorSummary(title=title, count=counts[title]) for title in sorted(counts)]
 
 
 def running_time(started_at: float | None, finished: events.EngineFinished | None) -> float | None:

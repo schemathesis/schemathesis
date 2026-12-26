@@ -12,7 +12,7 @@ from schemathesis.generation.feedback import FeedbackSources
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.specs.graphql.extra_data_source import GraphQLResourcePool
 from schemathesis.specs.graphql.handles import Handle, SchemaIndex
-from schemathesis.specs.graphql.substitution import operation_pool_values, substitute_pool_values
+from schemathesis.specs.graphql.substitution import argument_handle_values, substitute_pool_values
 from test.utils import run_given
 
 
@@ -533,7 +533,7 @@ def test_operation_pool_values_skips_nodes_unknown_to_the_schema():
     operation = _parse(
         'query { __typename book(id: "abc", extra: "keep") books(filter: {id: "def", unknown: "x"}) { id } }'
     )
-    assert operation_pool_values(operation, schema, SchemaIndex(schema)) == [
+    assert argument_handle_values(operation, schema, SchemaIndex(schema)) == [
         (Handle("Book", "id"), "abc"),
         (Handle("Book", "id"), "def"),
     ]
@@ -726,7 +726,7 @@ type Subscription { event(id: ID!): String! }
 def test_operation_pool_values(sdl, query, expected):
     schema = graphql.build_schema(sdl)
     operation = _parse(query)
-    assert operation_pool_values(operation, schema, SchemaIndex(schema)) == expected
+    assert argument_handle_values(operation, schema, SchemaIndex(schema)) == expected
 
 
 def _pool_with_captured_project():

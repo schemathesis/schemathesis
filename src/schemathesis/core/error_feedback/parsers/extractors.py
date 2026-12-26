@@ -165,7 +165,7 @@ def number_limit(bound: float, direction: BoundDirection, *, exclusive: bool) ->
     return ObservationKind.NUMERIC_BOUND, NumericBoundPayload(bound=bound, direction=direction, exclusive=exclusive)
 
 
-def size_bound(*, direction: BoundDirection) -> RegexHandler:
+def size_bound_handler(*, direction: BoundDirection) -> RegexHandler:
     """Handler for one side of a size bound captured in match group 1."""
 
     def handler(match: re.Match[str]) -> ClassificationResult:
@@ -174,7 +174,7 @@ def size_bound(*, direction: BoundDirection) -> RegexHandler:
     return handler
 
 
-def size_bound_exact() -> RegexHandler:
+def exact_size_handler() -> RegexHandler:
     """Handler for "exactly N" size phrasings (Rails `wrong_length`), N in match group 1."""
 
     def handler(match: re.Match[str]) -> ClassificationResult:
@@ -184,7 +184,7 @@ def size_bound_exact() -> RegexHandler:
     return handler
 
 
-def numeric_bound(*, direction: BoundDirection, exclusive: bool) -> RegexHandler:
+def numeric_bound_handler(*, direction: BoundDirection, exclusive: bool) -> RegexHandler:
     """Handler for a numeric bound captured in match group 1."""
 
     def handler(match: re.Match[str]) -> ClassificationResult:

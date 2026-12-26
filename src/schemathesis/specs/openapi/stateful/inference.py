@@ -46,7 +46,7 @@ SeenLinkKey = tuple[str, str, int, tuple[str, ...]]
 
 
 @dataclass(slots=True)
-class MatchList:
+class LocationMatches:
     """Operations matching a location path."""
 
     exact: OperationReference
@@ -114,7 +114,7 @@ class LinkInferencer:
         names = self._parameter_names[operation]
         return operation, {names[argument]: value for argument, value in arguments.items()}
 
-    def _build_links_from_matches(self, matches: MatchList, expression: str) -> list[dict]:
+    def _build_links_from_matches(self, matches: LocationMatches, expression: str) -> list[dict]:
         exact = self._build_link_from_match(matches.exact, matches.parameters, expression)
         parameters = exact["parameters"]
         links = [exact]
@@ -125,7 +125,7 @@ class LinkInferencer:
             links.append(link)
         return links
 
-    def _find_matches_from_normalized_location(self, normalized_location: str) -> MatchList | None:
+    def _find_matches_from_normalized_location(self, normalized_location: str) -> LocationMatches | None:
         match = self.match(normalized_location)
         if not match:
             # APIs should return Locations of existing operations; add partial matches if real APIs need them
@@ -134,7 +134,7 @@ class LinkInferencer:
         if not parameters:
             # A link without parameters has no data
             return None
-        matches = MatchList(exact=exact, inexact=[], parameters=parameters)
+        matches = LocationMatches(exact=exact, inexact=[], parameters=parameters)
 
         # Location `/users/123` matches `/users/{user_id}` exactly and `/users/{user_id}/posts` by prefix
         for candidate in self._operations:

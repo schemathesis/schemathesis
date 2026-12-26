@@ -28,7 +28,7 @@ from schemathesis.engine import Status, StopReason, events, from_schema
 from schemathesis.engine.control import ExecutionControl
 from schemathesis.engine.run import PhaseName, relay_events
 from schemathesis.generation import GenerationMode
-from schemathesis.specs.openapi.stateful._link_chooser import collect_link_candidates
+from schemathesis.specs.openapi.stateful._link_candidates import collect_link_candidates
 from test.apps.catalog.openapi import basic
 from test.apps.fragments import handlers
 from test.apps.fragments.schemas import linked_users, success
@@ -232,7 +232,7 @@ def test_fuzz_finds_failure_without_continue_on_failure(ctx):
     _assert_engine_started_and_finished(collected)
 
 
-def test_fuzz_preflight_excludes_non_generatable_operation_before_hypothesis(ctx):
+def test_fuzz_excludes_non_generatable_operation_before_hypothesis(ctx):
     app = _make_flaky_repro_schema(ctx)
     schema = ctx.openapi.load_app_schema(app)
     schema.config.seed = 1
@@ -246,7 +246,7 @@ def test_fuzz_preflight_excludes_non_generatable_operation_before_hypothesis(ctx
     assert any(event.status == Status.FAILURE for event in finished)
 
 
-def test_fuzz_reports_once_when_generation_fails_after_preflight(ctx):
+def test_fuzz_reports_once_when_generation_fails_after_first_draw(ctx):
     app = ctx.openapi.make_flask_app(
         {
             "/search": {
@@ -266,7 +266,7 @@ def test_fuzz_reports_once_when_generation_fails_after_preflight(ctx):
     # A check failure would end the run, possibly before any non-ASCII value is drawn.
     schema.config.checks.update(included_check_names=["not_a_server_error"])
 
-    # The minimal empty string passes the preflight draw; later non-ASCII values break the hook.
+    # The minimal empty string passes the first draw; later non-ASCII values break the hook.
     @schema.hook
     def map_query(ctx, query):
         value = query.get("q")
@@ -324,7 +324,7 @@ def _fail_generation(case):
     ],
     ids=["unsatisfiable", "generation-error"],
 )
-def test_fuzz_preflight_excludes_all_operations(ctx, factory, transform, expected):
+def test_fuzz_excludes_all_operations(ctx, factory, transform, expected):
     schema = ctx.openapi.load_app_schema(factory())
 
     @schema.hook
@@ -862,7 +862,7 @@ def test_fuzz_clears_global_auth_when_config_auth_is_defined(ctx):
     assert not schemathesis.auths.GLOBAL_AUTH_STORAGE.is_defined
 
 
-def test_fuzz_preflight_excludes_hook_broken_operation_but_keeps_survivors(ctx):
+def test_fuzz_excludes_hook_broken_operation_but_keeps_survivors(ctx):
     api = ctx.openapi.apps.success_and_failure()
     schema = schemathesis.openapi.from_url(api.schema_url)
 
@@ -891,7 +891,7 @@ def test_fuzz_preflight_excludes_hook_broken_operation_but_keeps_survivors(ctx):
     assert _finished_scenarios(collected)
 
 
-def test_fuzz_preflight_reports_exclusion_once_across_workers(ctx):
+def test_fuzz_reports_exclusion_once_across_workers(ctx):
     app = _make_flaky_repro_schema(ctx)
     schema = ctx.openapi.load_app_schema(app)
     schema.config.seed = 1
@@ -1503,7 +1503,7 @@ def test_fuzz_keeps_running_when_oversized_scenario_is_drawn_differently_again(c
     schema.config.suppress_health_check = [HealthCheck.all]
     draws = []
 
-    # The preflight takes the first draw; the second one opens the run and is too large to finish.
+    # Selecting operations takes the first draw; the second one opens the run and is too large to finish.
     @schema.hook
     def before_generate_case(context, strategy):
         def pick(case):

@@ -41,7 +41,7 @@ def bootstrap(ctx: EngineContext) -> Generator[EngineEvent, None, AuthBootstrapP
         flow = None
     if flow is None:
         return AuthBootstrapPayload(spec=None, status=Status.SUCCESS)
-    if not ctx.schema.config.auth.auto_signup or flow.is_provided():
+    if not ctx.schema.config.auth.auto_signup or flow.is_auth_provided():
         return AuthBootstrapPayload(spec=flow.spec, status=Status.SKIP)
     suite = events.SuiteStarted(phase=PhaseName.SETUP)
     yield suite
@@ -78,7 +78,7 @@ def _sign_up_and_log_in(
     token = _extract_token(response, spec.token_pointer)
     if token is None:
         return _failure(spec, "extract")
-    flow.authenticate(body, media_type, credentials, token)
+    flow.use_signed_up_account(body, media_type, credentials, token)
     # The engine-wide statuses were computed before the sign-up added its login.
     ctx.reauth.retry_on_statuses = ctx.schema.reauth_retry_statuses
     return AuthBootstrapPayload(spec=spec, status=Status.SUCCESS)
