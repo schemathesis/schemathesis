@@ -39,15 +39,13 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class BodyLink:
-    """A request body field of `target` filled with a response field of `source`."""
+    """Request body fields of `target` filled with response fields of `source`."""
 
     # Operation labels; an operation linked to itself repeats its own request with the new value.
     source: str
     target: str
-    # Where the value is in the response, as the schema's `resolve_link_value` reads it.
-    source_field: str
-    # Name of the field in generated bodies of the target.
-    target_field: str
+    # Name in generated bodies of the target -> where the response has the value, as `resolve_link_value` reads it.
+    fields: dict[str, str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,7 +84,7 @@ def create_linked_body_state_machine(
     # Source label -> response fields its links read, in link order and without repeats.
     fields_by_source: dict[str, dict[str, None]] = {}
     for link in links:
-        fields_by_source.setdefault(link.source, {})[link.source_field] = None
+        fields_by_source.setdefault(link.source, {}).update(dict.fromkeys(link.fields.values()))
     produced = {label: tuple(fields) for label, fields in fields_by_source.items()}
     bundles = {label: Bundle(f"{label}.produced") for label in produced}
     transitions = BundleTransitions(
@@ -158,15 +156,19 @@ def _link_rule(
     repeats_request = link.source == link.target
 
     def call(self: LinkedBodyStateMachine, data: st.DataObject, parent: Produced) -> StepOutput | None:
-        if link.source_field not in parent.values:
+        values = {name: parent.values[field] for name, field in link.fields.items() if field in parent.values}
+        if not values:
             return None
-        value = parent.values[link.source_field]
         case = draw_step_case(data.draw, strategy, operation, self)
         if repeats_request:
             case.body = parent.body
-        self.schema.write_link_value(case, ParameterLocation.BODY, link.target_field, NOT_SET, value)
-        # Replay takes the value again from the same field of the parent's response.
-        linked = {link.target_field: ExtractedParam(definition=link.source_field, value=Ok(value), is_required=True)}
+        for name, value in values.items():
+            self.schema.write_link_value(case, ParameterLocation.BODY, name, NOT_SET, value)
+        # Replay takes the values again from the same fields of the parent's response.
+        linked = {
+            name: ExtractedParam(definition=link.fields[name], value=Ok(value), is_required=True)
+            for name, value in values.items()
+        }
         return self._run_case(case, rule_name=rule_name, parent_id=parent.case_id, linked=linked)
 
     def allowed(self: LinkedBodyStateMachine) -> bool:

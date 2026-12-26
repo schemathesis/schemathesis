@@ -4,6 +4,7 @@ import string
 from collections import Counter
 from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, field
+from functools import cached_property, partial
 from typing import TYPE_CHECKING, Any, NoReturn, Self
 from urllib.parse import SplitResult, quote, urlsplit, urlunsplit
 
@@ -21,7 +22,8 @@ from schemathesis.core.errors import (
 from schemathesis.core.failures import ServerError
 from schemathesis.core.result import Err, Ok, Result
 from schemathesis.core.schema_analysis import SchemaWarning, UnsupportedFieldWarning
-from schemathesis.core.statistic import ApiStatistic
+from schemathesis.core.statistic import ApiStatistic, StatefulInference
+from schemathesis.core.transforms import UNRESOLVABLE
 from schemathesis.core.transport import CallOutcome, Response, expand_status_codes
 from schemathesis.filters import FilterUsage, OperationContext
 from schemathesis.generation import GenerationMode
@@ -35,6 +37,14 @@ from schemathesis.specs.soap.envelope import InvalidValue, add_headers, write_en
 from schemathesis.specs.soap.faults import FaultKind
 from schemathesis.specs.soap.formats import alphabet, message_values
 from schemathesis.specs.soap.responses import read_fault, validate_envelope
+from schemathesis.specs.soap.stateful import (
+    LinkedValues,
+    create_state_machine,
+    infer_links,
+    response_elements,
+    response_value,
+    with_values,
+)
 from schemathesis.specs.soap.validation import validate_message
 from schemathesis.specs.soap.wsdl import (
     Definitions,
@@ -46,16 +56,21 @@ from schemathesis.specs.soap.wsdl import (
 
 if TYPE_CHECKING:
     from hypothesis.strategies import SearchStrategy
+    from xmlschema.validators import XsdSimpleType
 
     from schemathesis.auths import AuthContext, AuthStorage
     from schemathesis.config import GenerationConfig
     from schemathesis.core.error_feedback import ErrorFeedbackStore
     from schemathesis.core.jsonschema.types import JsonSchema, JsonValue
+    from schemathesis.core.parameters import ParameterLocation
     from schemathesis.core.spec import ApiSchema
+    from schemathesis.engine.link_calibration import LinkCalibrationState
+    from schemathesis.engine.observations import Observations
     from schemathesis.filters import FilterSet
     from schemathesis.generation.case import Case
     from schemathesis.generation.coverage import GenerationSession
-    from schemathesis.generation.stateful.state_machine import APIStateMachine
+    from schemathesis.generation.stateful.links import BodyLink
+    from schemathesis.generation.stateful.state_machine import APIStateMachine, StepOutput
     from schemathesis.hooks import HookDispatcher
     from schemathesis.resources import ResourcePool
 
@@ -72,6 +87,8 @@ class SoapSchema(BaseSchema):
     definitions: Definitions = field(default_factory=lambda: Definitions(name="", operations=[]))
     # Request schemas by operation label, or why there is none.
     _request_schemas: dict[str, RequestSchema | UnsupportedMessage] = field(default_factory=dict)
+    # Types of the response elements links can read, by operation label and path.
+    _response_elements: dict[str, dict[str, XsdSimpleType]] = field(default_factory=dict)
 
     def __repr__(self) -> str:
         return f"<{self.__class__.__name__}>"
@@ -101,6 +118,7 @@ class SoapSchema(BaseSchema):
         cloned.definitions = self.definitions
         cloned.operations = self.operations
         cloned._request_schemas = self._request_schemas
+        cloned._response_elements = self._response_elements
         return cloned
 
     @property
@@ -221,7 +239,7 @@ class SoapSchema(BaseSchema):
 
     @override
     def create_extra_data_source(self) -> None:
-        raise NotImplementedError
+        return None
 
     @override
     def _measure_statistic(self) -> ApiStatistic:
@@ -347,7 +365,7 @@ class SoapSchema(BaseSchema):
                 raise IncorrectUsage(f"`{name}` is not supported for SOAP operations")
         generation = self.config.generation_for(operation=operation, phase=phase.value)
         bodies: SearchStrategy[Body]
-        if isinstance(body, NotSet):
+        if isinstance(body, (NotSet, LinkedValues)):
             schema = self._supported_schema(operation.label)
             if schema.schema is None:
                 # An empty value makes the transport send the envelope.
@@ -356,6 +374,8 @@ class SoapSchema(BaseSchema):
                 bodies = _message_values(schema.schema, generation)
             if schema.headers is not None and bodies is not EMPTY_STRATEGY:
                 bodies = st.builds(add_headers, bodies, _message_values(schema.headers, generation))
+            if isinstance(body, LinkedValues):
+                bodies = bodies.map(partial(with_values, values=body.values))
         else:
             bodies = st.just(body)
         return body_cases(
@@ -447,9 +467,75 @@ class SoapSchema(BaseSchema):
     ) -> Iterator[Case]:
         raise NotImplementedError
 
+    @cached_property
+    def links(self) -> list[BodyLink]:
+        """Links between the operations that filters leave."""
+        labels = [result.ok().label for result in self.get_all_operations() if isinstance(result, Ok)]
+        return infer_links({label: self.operations[label] for label in labels})
+
+    @cached_property
+    def _links_by_source(self) -> dict[str, list[BodyLink]]:
+        links: dict[str, list[BodyLink]] = {}
+        for link in self.links:
+            links.setdefault(link.source, []).append(link)
+        return links
+
     @override
     def as_state_machine(self) -> type[APIStateMachine]:
-        raise NotImplementedError
+        return create_state_machine(self)
+
+    @override
+    def build_state_machine(
+        self, *, feedback: FeedbackSources, link_calibration: LinkCalibrationState | None
+    ) -> type[APIStateMachine]:
+        return create_state_machine(self, feedback)
+
+    @override
+    def apply_stateful_inference(self, observations: Observations | None) -> StatefulInference:
+        count = len(self.links)
+        return StatefulInference(inferred=count, total=count, selected=count)
+
+    @override
+    def iter_link_candidates(
+        self,
+        *,
+        operation: APIOperation,
+        case: Case,
+        response: Response,
+        operations_by_label: dict[str, APIOperation],
+        excluded_labels: set[str],
+    ) -> list[tuple[APIOperation, dict[str, LinkedValues]]]:
+        candidates = []
+        for link in self._links_by_source.get(operation.label, []):
+            if link.target not in operations_by_label or link.target in excluded_labels:
+                continue
+            values = {
+                name: value
+                for name, path in link.fields.items()
+                if (value := self._response_value(operation.label, response, path)) is not None
+            }
+            if values:
+                candidates.append((operations_by_label[link.target], {"body": LinkedValues(values)}))
+        return candidates
+
+    def _response_value(self, label: str, response: Response, path: str) -> str | int | None:
+        if label not in self._response_elements:
+            self._response_elements[label] = response_elements(self.operations[label])
+        type_ = self._response_elements[label].get(path)
+        return response_value(response, path, type_) if type_ is not None else None
+
+    @override
+    def resolve_link_value(self, definition: object, output: StepOutput, recorded: object) -> object:
+        assert isinstance(definition, str)
+        value = self._response_value(output.case.operation.label, output.response, definition)
+        return UNRESOLVABLE if value is None else value
+
+    @override
+    def write_link_value(
+        self, case: Case, location: ParameterLocation, name: str, recorded: object, value: object
+    ) -> None:
+        assert isinstance(value, (str, int))
+        case.body = with_values(case.body, {name: value})
 
 
 def _message_values(schema: JsonSchema, generation: GenerationConfig) -> SearchStrategy[JsonValue]:

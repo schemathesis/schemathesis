@@ -61,10 +61,10 @@ def infer_links(operations: Iterable[APIOperation]) -> list[BodyLink]:
                     continue
                 field = _string_field(target.definition.raw.input_type, "name")
                 if field is not None:
-                    links.append(BodyLink(label, target.label, "name", field.json_name))
+                    links.append(BodyLink(label, target.label, {field.json_name: "name"}))
         page_token = _string_field(method.input_type, "page_token")
         if page_token is not None and _string_field(method.output_type, "next_page_token") is not None:
-            links.append(BodyLink(label, label, "next_page_token", page_token.json_name))
+            links.append(BodyLink(label, label, {page_token.json_name: "next_page_token"}))
     return links
 
 
@@ -123,10 +123,12 @@ def link_candidates(
         target = operations_by_label.get(link.target)
         if target is None or link.target in excluded_labels:
             continue
-        value = response_value(case.operation, response, link.source_field)
+        # Methods pass one value to each other.
+        ((target_field, source_field),) = link.fields.items()
+        value = response_value(case.operation, response, source_field)
         if not value:
             continue
-        field = json_fields(target.definition.raw.input_type)[link.target_field]
+        field = json_fields(target.definition.raw.input_type)[target_field]
         # A page token is only valid with the arguments of the request that got it.
         body = with_value(target, case.body, field, value) if link.source == link.target else LinkedValue(field, value)
         candidates.append((target, {"body": body}))

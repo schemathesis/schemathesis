@@ -1,0 +1,121 @@
+"""SOAP service whose operations take values that others return."""
+
+from __future__ import annotations
+
+import re
+import uuid
+from xml.etree import ElementTree
+
+from flask import Flask, Response, request
+
+from test.apps.catalog.soap.orders import BINDINGS, ENVELOPES
+from test.apps.runtime import SoapApp
+
+TYPES = """<xs:simpleType name="Code"><xs:restriction base="xs:string"><xs:pattern value="[TR]-[0-9a-f]{12}"/>
+    </xs:restriction></xs:simpleType>
+  <xs:simpleType name="Priority"><xs:restriction base="xs:string"><xs:enumeration value="low"/>
+    <xs:enumeration value="high"/></xs:restriction></xs:simpleType>
+  <xs:complexType name="Ticket"><xs:sequence><xs:element name="ticket" type="tns:Code"/>
+    <xs:element name="queue" type="xs:int"/></xs:sequence></xs:complexType>"""
+# Elements in the request and the response of each operation.
+OPERATIONS = {
+    "OpenTicket": (
+        '<xs:element name="subject" type="xs:string"/>',
+        '<xs:element name="total" type="xs:int"/>'
+        '<xs:element name="item" type="tns:Ticket" minOccurs="0" maxOccurs="unbounded"/>',
+    ),
+    "CloseTicket": (
+        '<xs:element name="ticket" type="tns:Code"/><xs:element name="queue" type="xs:int"/>'
+        '<xs:element name="comment" type="xs:string" minOccurs="0"/>',
+        '<xs:element name="receipt" type="tns:Code"/>',
+    ),
+    "GetReceipt": ('<xs:element name="receipt" type="tns:Code"/>', '<xs:element name="paid" type="xs:boolean"/>'),
+}
+
+
+def tickets_wsdl(
+    address: str = "http://127.0.0.1:1/soap",
+    operations: dict[str, tuple[str, str]] = OPERATIONS,
+    types: str = TYPES,
+    style: str = "document",
+) -> str:
+    """WSDL of a service with `operations`; in the rpc style, each of their elements is a message part."""
+    elements = messages = port_type = binding = ""
+    for name, contents in operations.items():
+        for suffix, content in zip(("", "Response"), contents, strict=True):
+            elements += (
+                f'<xs:element name="{name}{suffix}"><xs:complexType><xs:sequence>{content}</xs:sequence>'
+                "</xs:complexType></xs:element>"
+            )
+            parts = f'<wsdl:part name="parameters" element="tns:{name}{suffix}"/>'
+            if style == "rpc":
+                declared = re.findall(r'name="(\w+)" type="([\w:]+)"', content)
+                parts = "".join(f'<wsdl:part name="{part}" type="{type_}"/>' for part, type_ in declared)
+            messages += f'<wsdl:message name="{name}{suffix}">{parts}</wsdl:message>'
+        port_type += (
+            f'<wsdl:operation name="{name}"><wsdl:input message="tns:{name}"/>'
+            f'<wsdl:output message="tns:{name}Response"/></wsdl:operation>'
+        )
+        body = '<soap:body use="literal" namespace="urn:tickets"/>'
+        binding += (
+            f'<wsdl:operation name="{name}"><soap:operation soapAction="urn:tickets/{name}"/>'
+            f"<wsdl:input>{body}</wsdl:input><wsdl:output>{body}</wsdl:output></wsdl:operation>"
+        )
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<wsdl:definitions name="Tickets" targetNamespace="urn:tickets" xmlns:tns="urn:tickets"
+    xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+    xmlns:soap="{BINDINGS["1.1"]}">
+  <wsdl:types><xs:schema targetNamespace="urn:tickets" elementFormDefault="qualified">
+    {types}{elements}
+  </xs:schema></wsdl:types>
+  {messages}
+  <wsdl:portType name="TicketsPort">{port_type}</wsdl:portType>
+  <wsdl:binding name="TicketsBinding" type="tns:TicketsPort">
+    <soap:binding style="{style}" transport="http://schemas.xmlsoap.org/soap/http"/>{binding}
+  </wsdl:binding>
+  <wsdl:service name="Tickets">
+    <wsdl:port name="TicketsPort" binding="tns:TicketsBinding"><soap:address location="{address}"/></wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>"""
+
+
+def tickets() -> SoapApp:
+    """Service that fails to find the receipt of a closed ticket; closing one takes both values that opening returns."""
+    app = Flask("tickets")
+    opened: dict[str, str] = {}
+    receipts: set[str] = set()
+
+    def value_of(payload: ElementTree.Element, name: str) -> str:
+        return payload.findtext(f"{{urn:tickets}}{name}") or ""
+
+    @app.route("/soap", methods=["GET", "POST"])
+    def soap() -> Response:
+        if request.method == "GET":
+            return Response(tickets_wsdl(request.base_url), content_type="text/xml")
+        payload = ElementTree.fromstring(request.get_data())[0][0]
+        operation = payload.tag.rpartition("}")[2]
+        code = uuid.uuid4().hex[:12]
+        content = None
+        fault = "Client"
+        if operation == "OpenTicket":
+            ticket, queue = f"T-{code}", str(int(code[:6], 16))
+            opened[ticket] = queue
+            content = f"<total>1</total><item><ticket>{ticket}</ticket><queue>{queue}</queue></item>"
+        elif operation == "CloseTicket" and opened.get(value_of(payload, "ticket")) == value_of(payload, "queue"):
+            receipts.add(f"R-{code}")
+            content = f"<receipt>R-{code}</receipt>"
+        elif operation == "GetReceipt" and value_of(payload, "receipt") in receipts:
+            fault = "Server"
+        if content is None:
+            body = (
+                f"<soap:Fault><faultcode>soap:{fault}</faultcode><faultstring>No {operation}</faultstring></soap:Fault>"
+            )
+        else:
+            body = f'<{operation}Response xmlns="urn:tickets">{content}</{operation}Response>'
+        return Response(
+            f'<soap:Envelope xmlns:soap="{ENVELOPES["1.1"]}"><soap:Body>{body}</soap:Body></soap:Envelope>',
+            content_type="text/xml",
+            status=200 if content is not None else 500,
+        )
+
+    return SoapApp(server=app)
