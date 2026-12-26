@@ -208,6 +208,33 @@ def test_wsdl_imports_a_schema_file(tmp_path, keep_types):
     assert labels(schemathesis.soap.from_path(path)) == ["Remote.Ping"]
 
 
+@pytest.mark.parametrize("location", [' schemaLocation="types.xsd"', ""], ids=["location", "no-location"])
+def test_schema_that_imports_its_own_namespace(tmp_path, location):
+    (tmp_path / "types.xsd").write_text(REMOTE_TYPES)
+    declaration = '<xs:element name="Ping" type="xs:int"/>' if not location else ""
+    schema = (
+        '<xs:schema targetNamespace="urn:remote">'
+        f'<xs:import namespace="urn:remote"{location}/>{declaration}</xs:schema>'
+    )
+    wsdl = IMPORTING_WSDL.format(location="types.xsd", address=ADDRESS)
+    types = wsdl[wsdl.index("<xs:schema") : wsdl.index("</types>")]
+    path = tmp_path / "service.wsdl"
+    path.write_text(wsdl.replace(types, schema))
+    assert labels(schemathesis.soap.from_path(path)) == ["Remote.Ping"]
+
+
+def importing_schemas_of(location):
+    schema = f'<types>{IMPORTING_SCHEMA.format(location=location)}</types><import namespace="urn:remote"'
+    return WSDL_IMPORTING_WSDL.format(location=location).replace('<import namespace="urn:remote"', schema)
+
+
+def test_schema_that_imports_a_wsdl(tmp_path):
+    (tmp_path / "types.xsd").write_text(REMOTE_TYPES)
+    (tmp_path / "service.wsdl").write_text(IMPORTING_WSDL.format(location="types.xsd", address=ADDRESS))
+    (tmp_path / "main.wsdl").write_text(importing_schemas_of("service.wsdl"))
+    assert labels(schemathesis.soap.from_path(tmp_path / "main.wsdl")) == ["Remote.Ping"]
+
+
 @pytest.fixture
 def service_documents(app_runner):
     # Serves documents by path and query, or redirects to another URL, and records the requests.
@@ -246,6 +273,21 @@ def test_from_url(service_documents):
     assert tuple(schema["Orders"]) == orders.ORDERS_OPERATIONS
     assert schema.get_base_url() == base_url
     assert schema["Orders"]["GetOrder"].path == "/soap"
+
+
+def test_downloaded_schemas_that_import_wsdl_documents(service_documents):
+    # The second document is behind a redirect, and its schema imports the first one.
+    base_url, _ = service_documents(
+        {
+            "/main.wsdl": importing_schemas_of("service"),
+            "/service": "/v1/service.wsdl",
+            "/v1/service.wsdl": IMPORTING_WSDL.format(location="types.xsd", address=ADDRESS).replace(
+                "</xs:schema>", '<xs:import namespace="urn:middle" schemaLocation="../main.wsdl"/></xs:schema>'
+            ),
+            "/v1/types.xsd": REMOTE_TYPES,
+        }
+    )
+    assert labels(load_for_any_host(f"{base_url}/main.wsdl")) == ["Remote.Ping"]
 
 
 def test_wsdl_is_requested_by_the_given_url(app_runner):

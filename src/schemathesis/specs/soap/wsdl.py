@@ -163,6 +163,8 @@ class _DocumentOpener(OpenerDirector):
         self.unescaped_urls: dict[str, str] = {}
         # Where each downloaded document was found, which can differ from its URL after a redirect.
         self.addresses: dict[str, str] = {}
+        # Where the loaded WSDL documents were found.
+        self.wsdl_addresses: set[str | None] = set()
         # Why imported schemas could not be loaded, each reason once and in order.
         self.failed_imports: dict[str, None] = {}
 
@@ -205,8 +207,12 @@ class _DocumentOpener(OpenerDirector):
             raise InvalidWsdl(f"refused to read the local file {url}")
         return url
 
+    def _is_loaded_wsdl(self, url: str) -> bool:
+        return self.addresses.get(xmlschema.normalize_url(url), url) in self.wsdl_addresses
+
     def resolve_schema_locations(self, schema: Element, document_url: str | None) -> None:
         """Replace locations in a downloaded schema with full URLs, and drop the ones that cannot be loaded."""
+        _include_own_namespace(schema)
         # The library resolves locations against the directory of the document, not its URL.
         for node in list(schema):
             location = node.get("schemaLocation")
@@ -221,8 +227,23 @@ class _DocumentOpener(OpenerDirector):
                 else:
                     schema.remove(node)
             else:
-                if (document_url or TOP_DOCUMENT) in self.addresses:
+                if node.tag == f"{XSD}import" and self._is_loaded_wsdl(url):
+                    # Schemas embedded in a WSDL document are imported by their namespace alone.
+                    del node.attrib["schemaLocation"]
+                elif (document_url or TOP_DOCUMENT) in self.addresses:
                     node.set("schemaLocation", url)
+
+
+def _include_own_namespace(schema: Element) -> None:
+    """Make imports of the schema's own namespace includes, as only these can add to it."""
+    for node in schema.findall(f"{XSD}import"):
+        if node.get("namespace", "") != schema.get("targetNamespace"):
+            continue
+        if node.get("schemaLocation") is None:
+            schema.remove(node)
+        else:
+            node.tag = f"{XSD}include"
+            del node.attrib["namespace"]
 
 
 def _uses_http(transport: str | None) -> bool:
@@ -324,6 +345,8 @@ class _Reader:
             return
         seen.add(address)
         self.documents.append(document)
+        if document.root.tag == f"{WSDL}definitions":
+            self.opener.wsdl_addresses.add(address)
         for node in document.root.iterfind(f"{WSDL}import"):
             location = node.get("location")
             if location:
