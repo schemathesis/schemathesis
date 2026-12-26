@@ -23,7 +23,7 @@ from schemathesis.auths import replaceable_login_cookies
 from schemathesis.core import Body, NotSet, media_types
 from schemathesis.core.errors import IncorrectUsage, SerializationNotPossible, is_read_timeout, read_timeout_error
 from schemathesis.core.file_samples import MEDIA_TYPE_FILE_SAMPLES
-from schemathesis.core.jsonschema import get_types, resolve_with_root_bundle
+from schemathesis.core.jsonschema import get_types, resolve_ref_in_bundle_of
 from schemathesis.core.jsonschema.types import JsonSchemaObject, declared_types
 from schemathesis.core.output.sanitization import sanitize_url
 from schemathesis.core.parameters import RAW_QUERY_STRING_KEY, ParameterLocation, RawQueryString, split_delimited_query
@@ -635,7 +635,7 @@ def _positional_entry(container: Mapping[str, object], prefix_key: str, rest_key
 def _default_part_content_type(schema: JsonSchemaObject, root_schema: JsonSchemaObject) -> str:
     # An array item is one part, so an array of primitives is JSON too, unlike a named field sent as repeated parts.
     if any(
-        all(_declares_structure(resolve_with_root_bundle(branch, root_schema)) for branch in group)
+        all(_declares_structure(resolve_ref_in_bundle_of(branch, root_schema)) for branch in group)
         for group in _alternative_groups(schema)
     ):
         return "application/json"
@@ -666,7 +666,7 @@ def _encode_positional_parts(
     payload = BytesIO()
     for index, item in enumerate(items):
         encoding = _positional_entry(encodings, "prefixEncoding", "itemEncoding", index)
-        item_schema = resolve_with_root_bundle(_positional_entry(schema, "prefixItems", "items", index), root_schema)
+        item_schema = resolve_ref_in_bundle_of(_positional_entry(schema, "prefixItems", "items", index), root_schema)
         # Without a declared content type, the item schema picks the default; with several, the first is sent.
         content_type = next(iter(media_types.parse_list(encoding.get("contentType"))), None)
         content_type = content_type or _default_part_content_type(item_schema, root_schema)

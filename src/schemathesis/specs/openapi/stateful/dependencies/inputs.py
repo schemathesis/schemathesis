@@ -10,8 +10,8 @@ from schemathesis.core.errors import InvalidSchema, MalformedMediaType
 from schemathesis.core.jsonschema import (
     bundled_target,
     iter_branches,
-    maybe_resolve_bundled,
     resolve_bundled_ref,
+    resolve_ref_in_own_bundle,
     schema_with_bundle,
 )
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
@@ -338,7 +338,7 @@ def assigns_identifier(operation: APIOperation, resource_name: str) -> bool:
         if not isinstance(schema, dict):
             continue
         bundled = schema.get(BUNDLE_STORAGE_KEY, {})
-        properties, _ = _flatten_composition(maybe_resolve_bundled(schema), bundled)
+        properties, _ = _flatten_composition(resolve_ref_in_own_bundle(schema), bundled)
         for name, subschema in properties.items():
             lower = name.lower()
             if (
@@ -355,7 +355,7 @@ def is_optional_body_field(operation: APIOperation, name: str) -> bool:
     for body in operation.body:
         # Boolean schemas require no fields.
         schema = body.raw_schema if isinstance(body.raw_schema, dict) else {}
-        _, required = _flatten_composition(maybe_resolve_bundled(schema), schema.get(BUNDLE_STORAGE_KEY, {}))
+        _, required = _flatten_composition(resolve_ref_in_own_bundle(schema), schema.get(BUNDLE_STORAGE_KEY, {}))
         if name not in required:
             return True
     return False
@@ -410,7 +410,7 @@ def _resolve_body_dependencies(
         return
     resources = state.resources
 
-    resolved = maybe_resolve_bundled(schema)
+    resolved = resolve_ref_in_own_bundle(schema)
     bundled = schema.get(BUNDLE_STORAGE_KEY, {})
 
     # An array body sends the resource as its first item

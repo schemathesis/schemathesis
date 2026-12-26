@@ -23,7 +23,11 @@ from schemathesis.core.errors import (
     MalformedMediaType,
     SerializationNotPossible,
 )
-from schemathesis.core.jsonschema import CANONICALIZE_DRAFT_BY_VALIDATOR, resolve_bundled_ref, resolve_bundled_root
+from schemathesis.core.jsonschema import (
+    CANONICALIZE_DRAFT_BY_VALIDATOR,
+    resolve_bundled_ref,
+    resolve_ref_keeping_bundle,
+)
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
 from schemathesis.core.jsonschema.numeric import (
     bounds_are_unsatisfiable,
@@ -594,7 +598,7 @@ def _build_form_strategy_with_encoding(
 
     `None` without a registered strategy or a comma-separated list of content types.
     """
-    schema = resolve_bundled_root(as_object_schema(parameter.optimized_schema))
+    schema = resolve_ref_keeping_bundle(as_object_schema(parameter.optimized_schema))
     # A schema composing its properties through `allOf` may leave `type` to its branches.
     if schema.get("type", "object") != "object":
         return None

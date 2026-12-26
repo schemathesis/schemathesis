@@ -10,9 +10,9 @@ import jsonschema_rs
 
 from schemathesis.core import media_types
 from schemathesis.core.jsonschema import (
-    maybe_resolve_bundled,
-    resolve_bundled_root,
-    resolve_with_root_bundle,
+    resolve_ref_in_bundle_of,
+    resolve_ref_in_own_bundle,
+    resolve_ref_keeping_bundle,
     schema_with_bundle,
 )
 from schemathesis.core.jsonschema.types import declares_type
@@ -88,7 +88,7 @@ def _serialize_openapi3(definitions: DefinitionList) -> Generator[Callable | Non
             schema_was_top_ref = False
             if isinstance(schema, dict):
                 schema_was_top_ref = isinstance(schema.get("$ref"), str)
-                schema = resolve_bundled_root(schema)
+                schema = resolve_ref_keeping_bundle(schema)
                 type_ = schema.get("type")
             else:
                 type_ = None
@@ -233,7 +233,7 @@ def _build_urlencoded_serializer(media_type_object: Any) -> Callable[[ParameterV
     from schemathesis.specs.openapi.adapter.parameters import collect_object_properties
 
     schema = media_type_object.get("schema", {}) if isinstance(media_type_object, Mapping) else {}
-    properties = collect_object_properties(maybe_resolve_bundled(schema))[0] if isinstance(schema, dict) else {}
+    properties = collect_object_properties(resolve_ref_in_own_bundle(schema))[0] if isinstance(schema, dict) else {}
     encoding = media_type_object.get("encoding", {}) if isinstance(media_type_object, Mapping) else {}
     definitions = []
     if isinstance(properties, Mapping):
@@ -334,7 +334,7 @@ def _has_object_branch(schema: dict[str, Any] | None) -> bool:
         for branch in schema.get(keyword) or []:
             if not isinstance(branch, dict):
                 continue
-            if _is_object_schema(resolve_with_root_bundle(branch, schema)):
+            if _is_object_schema(resolve_ref_in_bundle_of(branch, schema)):
                 return True
     return False
 
@@ -375,7 +375,7 @@ def sends_members_as_query_parameters(definition: Mapping[str, Any]) -> bool:
         and definition.get("explode", True) is True
         # `content` parameters have no `schema` and are sent as one encoded value
         and isinstance(schema, dict)
-        and not _uses_recursive_brackets(resolve_bundled_root(schema), isinstance(schema.get("$ref"), str))
+        and not _uses_recursive_brackets(resolve_ref_keeping_bundle(schema), isinstance(schema.get("$ref"), str))
     )
 
 
@@ -394,7 +394,7 @@ def _schema_has_nested_object_properties(schema: dict[str, Any] | None) -> bool:
     for property_schema in properties.values():
         if not isinstance(property_schema, dict):
             continue
-        if _is_object_schema(resolve_with_root_bundle(property_schema, schema)):
+        if _is_object_schema(resolve_ref_in_bundle_of(property_schema, schema)):
             return True
     return False
 

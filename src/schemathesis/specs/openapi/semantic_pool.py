@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
-from schemathesis.core.jsonschema import get_types, resolve_with_root_bundle
+from schemathesis.core.jsonschema import get_types, resolve_ref_in_bundle_of
 from schemathesis.core.jsonschema.types import JsonSchemaObject
 from schemathesis.core.transforms import in_content_order
 from schemathesis.specs.openapi.formats import HEADER_FORMAT
@@ -200,7 +200,7 @@ def _resolve_combinator_branch(
         if reference in seen:
             return None
         seen = seen | {reference}
-    return resolve_with_root_bundle(branch, root), seen
+    return resolve_ref_in_bundle_of(branch, root), seen
 
 
 def resolve_combinator(
@@ -313,7 +313,7 @@ def _walk_ingestion(
     if body is None:
         return
     if isinstance(schema, dict):
-        schema = resolve_with_root_bundle(schema, walk.root)
+        schema = resolve_ref_in_bundle_of(schema, walk.root)
         schema = resolve_combinator(schema, walk.root)
         type_token = _first_non_null_type(schema)
         if type_token == "object" or (type_token is None and isinstance(body, dict)):
@@ -332,7 +332,7 @@ def _walk_ingestion(
             items = schema.get("items")
             if not isinstance(items, dict) or not isinstance(body, list):
                 return
-            items = resolve_combinator(resolve_with_root_bundle(items, walk.root), walk.root)
+            items = resolve_combinator(resolve_ref_in_bundle_of(items, walk.root), walk.root)
             if _first_non_null_type(items) == "object" or "properties" in items:
                 element_name = name
             elif name is not None:
@@ -416,7 +416,7 @@ def _walk_consumer(
     walk.nodes_left -= 1
     if not isinstance(schema, dict):
         return
-    schema = resolve_with_root_bundle(schema, walk.root)
+    schema = resolve_ref_in_bundle_of(schema, walk.root)
     schema = resolve_combinator(schema, walk.root)
     type_token = _first_non_null_type(schema)
     properties = schema.get("properties")

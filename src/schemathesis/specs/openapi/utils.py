@@ -15,7 +15,7 @@ from schemathesis.core.jsonschema import (
     BUNDLE_STORAGE_KEY,
     make_validator,
     resolve_bundled_ref,
-    resolve_bundled_root,
+    resolve_ref_keeping_bundle,
     schema_with_bundle,
 )
 from schemathesis.core.jsonschema.types import (
@@ -198,7 +198,7 @@ def wire_items_are_valid(
 
 
 def _array_item_schema(schema: JsonSchema) -> JsonSchema:
-    resolved = resolve_bundled_root(as_object_schema(schema))
+    resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
     return schema_with_bundle(resolved.get("items", {}), resolved)
 
 

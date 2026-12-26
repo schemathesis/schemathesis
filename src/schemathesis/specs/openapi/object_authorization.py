@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
 from schemathesis.auths import AuthContext
-from schemathesis.core.jsonschema import resolve_with_root_bundle
+from schemathesis.core.jsonschema import resolve_ref_in_bundle_of
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transport import SAFE_METHODS, is_success_status, response_content_type
 from schemathesis.openapi.checks import ObjectLevelAuthorizationViolation
@@ -232,7 +232,7 @@ def value_paths(body: object, value: object, path: JsonPath = ()) -> set[JsonPat
 def _declared_scalars(
     schema: JsonSchemaObject, body: object, root: JsonSchemaObject, path: JsonPath = ()
 ) -> Iterator[tuple[JsonPath, object]]:
-    schema = resolve_combinator(resolve_with_root_bundle(schema, root), root)
+    schema = resolve_combinator(resolve_ref_in_bundle_of(schema, root), root)
     properties = schema.get("properties")
     items = schema.get("items")
     if isinstance(body, dict) and isinstance(properties, dict):
