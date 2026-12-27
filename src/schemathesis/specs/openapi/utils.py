@@ -204,24 +204,18 @@ def array_items_from_wire(parameter: OpenApiParameter, value: object) -> list | 
     schema = parameter.validation_schema
     if parameter_types(schema) != ["array"] or inner_array_separator(definition) is not None:
         return None
+    is_path = parameter.location == ParameterLocation.PATH
+    prefix, separator = (
+        path_array_delimiters(definition) if is_path else ("", array_separator(definition, parameter.location))
+    )
     if isinstance(value, list):
         items = [str(item) if isinstance(item, str) else item for item in value]
-    elif isinstance(value, str):
-        prefix, separator = "", array_separator(definition, parameter.location)
-        if parameter.location == ParameterLocation.PATH:
-            prefix, separator = path_array_delimiters(definition)
-        if separator is None:
-            return None
-        if isinstance(value, DelimitedValue):
-            items = [unquote(item) for item in value.encoded.split(WIRE_DELIMITERS.get(separator, quote(separator)))]
-        else:
-            items = str(value).removeprefix(prefix).split(separator)
-            if parameter.location == ParameterLocation.PATH:
-                items = [unquote(item) for item in items]
-        if items == [""]:
-            return []
-    else:
+    elif separator is None or not isinstance(value, str):
         return None
+    elif isinstance(value, DelimitedValue):
+        items = [unquote(item) for item in value.encoded.split(WIRE_DELIMITERS.get(separator, quote(separator)))]
+    else:
+        items = [unquote(item) if is_path else item for item in str(value).removeprefix(prefix).split(separator)]
     item_types = parameter_types(_array_item_schema(schema))
     if "string" in item_types:
         return items

@@ -115,16 +115,13 @@ class NonBodyRequest(Node):
 
     def evaluate_for_body(self, output: StepOutput) -> Any | Unresolvable:
         """The value as JSON: an array sent as joined text becomes an array again."""
-        value = self.evaluate(output, keep_path_encoding=True)
-        if self.extractor is None:
-            location = ParameterLocation(self.location)
-            for parameter in output.case.operation.get_parameter_set(location):
-                if parameter.name == self.parameter or (
-                    location == ParameterLocation.HEADER and parameter.name.lower() == self.parameter.lower()
-                ):
-                    items = array_items_from_wire(parameter, value)
-                    if items is not None:
-                        return items
+        parameters = output.case.operation.get_parameter_set(ParameterLocation(self.location))
+        declared = {parameter.name: parameter for parameter in parameters}
+        parameter = (CaseInsensitiveDict(declared) if self.location == "header" else declared).get(self.parameter)
+        if parameter is not None and self.extractor is None:
+            items = array_items_from_wire(parameter, self.evaluate(output, keep_path_encoding=True))
+            if items is not None:
+                return items
         value = self.evaluate(output)
         # Bodies hold plain text, not the pre-encoded form of parameter values.
         return str(value) if isinstance(value, str) else value
