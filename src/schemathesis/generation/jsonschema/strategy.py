@@ -1848,7 +1848,7 @@ def _unfiltered_strings(view: jsonschema_rs.canonical.StringView, ctx: StrategyC
     if view.min_length is not None and view.min_length > MAX_STRING_LENGTH:
         # No string can be that long.
         return st.nothing()
-    if view.content_media_types or view.content_encodings:
+    if view.content_media_types or view.content_encodings or view.encoded_contents:
         return _content_string(view, ctx)
     # A format without a generator is only an annotation and does not limit the strings.
     known = [name for name in view.formats if name in ctx.formats]
@@ -1923,21 +1923,25 @@ def _padded_text(
 
 
 def _content_string(view: jsonschema_rs.canonical.StringView, ctx: StrategyContext) -> SearchStrategy[JsonValue]:
-    """Generate the decoded value, then apply each encoding."""
-    if "application/json" in view.content_media_types:
-        strategy = _anything(ctx).map(json.dumps)
+    """Generate the decoded value, encode it, then check every content keyword on the result."""
+    if view.encoded_contents:
+        media_types = [view.encoded_contents[0].media_type]
+        encodings = [view.encoded_contents[0].encoding]
     else:
-        strategy = _text(ctx)
-    for media_type in view.content_media_types:
-        if media_type != "application/json":
-            # No generator for this media type. The check follows the validator for the document's draft and accepts
-            # everything for types the validator does not know.
-            strategy = strategy.filter(_content_check(ctx, "contentMediaType", media_type))
-    for encoding in view.content_encodings:
-        if encoding == "base64":
-            strategy = strategy.map(_base64_text)
-        else:
-            strategy = strategy.filter(_content_check(ctx, "contentEncoding", encoding))
+        media_types = view.content_media_types
+        # Both lists apply to the string as written, so JSON text is not encoded.
+        encodings = [] if "application/json" in media_types else view.content_encodings
+    strategy = _anything(ctx).map(json.dumps) if "application/json" in media_types else _text(ctx)
+    if "base64" in encodings:
+        strategy = strategy.map(_base64_text)
+    checks = [{"contentMediaType": media_type} for media_type in view.content_media_types]
+    checks.extend({"contentEncoding": encoding} for encoding in view.content_encodings)
+    checks.extend(
+        {"contentEncoding": content.encoding, "contentMediaType": content.media_type}
+        for content in view.encoded_contents
+    )
+    for keywords in checks:
+        strategy = strategy.filter(_content_check(ctx, keywords))
     for pattern in view.patterns:
         strategy = strategy.filter(_keyword_check("pattern", pattern))
     return _within_length(strategy, view)
@@ -1947,9 +1951,9 @@ def _base64_text(value: str) -> str:
     return base64.b64encode(value.encode("utf-8")).decode("ascii")
 
 
-def _content_check(ctx: StrategyContext, keyword: str, value: str) -> Callable[[JsonValue], bool]:
+def _content_check(ctx: StrategyContext, keywords: dict[str, str]) -> Callable[[JsonValue], bool]:
     # Only some drafts validate content keywords, so the check uses the document's draft.
-    return make_validator({"type": "string", keyword: value}, _VALIDATOR_BY_CANONICALIZE_DRAFT[ctx.root.draft]).is_valid
+    return make_validator({"type": "string", **keywords}, _VALIDATOR_BY_CANONICALIZE_DRAFT[ctx.root.draft]).is_valid
 
 
 def _from_pattern(compiled: re.Pattern[str], ctx: StrategyContext) -> SearchStrategy[str]:

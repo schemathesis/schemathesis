@@ -42,6 +42,7 @@ from schemathesis.core.jsonschema import (
     matches_pattern,
     property_schemas,
     schema_with_bundle,
+    validator_cls_for,
 )
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
 from schemathesis.core.jsonschema.keywords import ALL_KEYWORDS
@@ -158,7 +159,7 @@ def _without_negative_zero(x: float) -> float:
 def _draft_validators(schema: JsonSchema, ctx: CoverageContext) -> list[jsonschema_rs.Validator]:
     """The operation's draft, plus the latest draft for the assertions it adds (`const`, formats); each that loads."""
     full_schema = schema_with_bundle(schema, ctx.root_schema)
-    latest = jsonschema_rs.validator_cls_for(full_schema)
+    latest = validator_cls_for(full_schema)
     validators: list[jsonschema_rs.Validator] = []
     for validator_cls in dict.fromkeys((ctx.validator_cls, latest)):
         try:
@@ -3012,7 +3013,7 @@ def _accepted_by_any(validators: list[jsonschema_rs.Validator], value: Any) -> b
 def _branch_drafts(schemas: list[JsonSchema], ctx: CoverageContext) -> dict[type, None]:
     drafts: dict[type, None] = {ctx.validator_cls: None}
     for schema in schemas:
-        drafts[jsonschema_rs.validator_cls_for(schema)] = None
+        drafts[validator_cls_for(schema)] = None
     return drafts
 
 

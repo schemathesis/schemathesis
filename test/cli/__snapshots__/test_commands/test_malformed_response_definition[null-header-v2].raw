@@ -31,7 +31,7 @@ Schemathesis dev
 ________________________________ GET /malformed ________________________________
 Schema Error
 
-Invalid definition for element at index 200 in `responses`
+Invalid `200` definition
 
 Location:
     paths -> /malformed -> get -> responses -> 200

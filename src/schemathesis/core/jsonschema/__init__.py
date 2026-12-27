@@ -346,14 +346,22 @@ def make_validator_with_key(
     return validator
 
 
+def validator_cls_for(schema: JsonSchema) -> type[jsonschema_rs.Validator]:
+    """The validator class for the draft in `$schema`; Draft 2020-12 when it is missing or unknown."""
+    try:
+        return jsonschema_rs.validator_cls_for(schema)
+    except jsonschema_rs.ReferencingError:
+        return jsonschema_rs.Draft202012Validator
+
+
 def make_validator_for(schema: JsonSchema) -> jsonschema_rs.Validator:
     """Like `make_validator`, but auto-detects the draft from `$schema` (defaults to Draft 2020-12)."""
-    return make_validator(schema, jsonschema_rs.validator_cls_for(schema))
+    return make_validator(schema, validator_cls_for(schema))
 
 
 def build_validator_for(schema: JsonSchema) -> jsonschema_rs.Validator:
     """Like `make_validator_for`, but for callers already memoized on a cheaper key."""
-    validator_cls = jsonschema_rs.validator_cls_for(schema)
+    validator_cls = validator_cls_for(schema)
     schema, registry = _split_bundle(schema, validator_cls)
     return _build_validator(schema, validator_cls, registry)
 
@@ -502,6 +510,7 @@ __all__ = [
     "is_valid",
     "make_validator",
     "make_validator_for",
+    "validator_cls_for",
     "bundled_name",
     "resolve_ref_in_own_bundle",
     "resolve_bundled_ref",
