@@ -2358,17 +2358,22 @@ def test_replay_fixed_when_link_value_was_missing_from_recorded_response(cli, ct
     ids=["run", "fuzz"],
 )
 @pytest.mark.parametrize("consumer", ["path", "body"])
-@pytest.mark.parametrize("fresh_ids", [[1, 2], [3, 4]], ids=["recorded-match", "first-match"])
-def test_replay_inferred_list_link_uses_live_wildcard_match(cli, ctx, tmp_path, fresh_ids, consumer, command):
-    api = ctx.openapi.serve(stateful.replay_inferred_list_link(item_ids=[1, 2], failing=True, consumer=consumer))
+@pytest.mark.parametrize(
+    ("item_ids", "fresh_ids"),
+    [([1, 2], [1, 2]), ([1, 2], [3, 4]), (["a b", "a%41b"], ["new", "a b", "a%41b"])],
+    ids=["recorded-match", "first-match", "percent-encoded-match"],
+)
+def test_replay_inferred_list_link_uses_live_wildcard_match(cli, ctx, tmp_path, item_ids, fresh_ids, consumer, command):
+    api = ctx.openapi.serve(stateful.replay_inferred_list_link(item_ids=item_ids, failing=True, consumer=consumer))
     cli.main(command[0], api.schema_url, *command[1:], "--seed=1")
     crash_dir = crash_cache_dir(tmp_path)
     [crash_file] = _list_crash_files(crash_dir)
     crash = json.loads(crash_file.read_text())
-    assert crash["sequence"][0]["response"]["body"] == '{"data":[{"id":1},{"id":2}]}\n'
+    assert json.loads(crash["sequence"][0]["response"]["body"]) == {"data": [{"id": item_id} for item_id in item_ids]}
     target = crash["sequence"][1]
+    id_type = type(item_ids[0])
     recorded_id = (
-        target["path_parameters"]["itemId"]
+        id_type(unquote(target["url"].rsplit("/", 1)[1]))
         if consumer == "path"
         else target["case_body"]["value"]["lines"][0]["itemId"]
     )
@@ -2377,7 +2382,7 @@ def test_replay_inferred_list_link_uses_live_wildcard_match(cli, ctx, tmp_path, 
     result = cli.main("replay", f"--url={fresh.base_url}")
 
     sent = [
-        int(request.path.rsplit("/", 1)[1]) if consumer == "path" else request.json()["lines"][0]["itemId"]
+        id_type(request.path.rsplit("/", 1)[1]) if consumer == "path" else request.json()["lines"][0]["itemId"]
         for request in fresh.requests
         if request.path != "/items"
     ]

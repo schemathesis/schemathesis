@@ -72,16 +72,17 @@ def flaky_branch_blocks() -> OpenAPIApp:
 
 
 def replay_inferred_list_link(
-    *, item_ids: list[int], failing: bool, consumer: Literal["path", "body"] = "path"
+    *, item_ids: list[int] | list[str], failing: bool, consumer: Literal["path", "body"] = "path"
 ) -> OpenAPIApp:
-    item = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
+    id_schema = {"type": "integer" if isinstance(item_ids[0], int) else "string"}
+    item = {"type": "object", "properties": {"id": id_schema}, "required": ["id"]}
     items = {"type": "object", "properties": {"data": {"type": "array", "items": item}}, "required": ["data"]}
     responses = {"200": {"description": "OK"}, "500": {"description": "Failure"}}
     consumers = {
         "path": {
             "/items/{itemId}": {
                 "get": {
-                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "parameters": [{"name": "itemId", "in": "path", "required": True, "schema": id_schema}],
                     "responses": responses,
                 }
             }
@@ -102,7 +103,7 @@ def replay_inferred_list_link(
                                             "maxItems": 1,
                                             "items": {
                                                 "type": "object",
-                                                "properties": {"itemId": {"type": "integer"}},
+                                                "properties": {"itemId": id_schema},
                                                 "required": ["itemId"],
                                                 "additionalProperties": False,
                                             },
@@ -136,7 +137,7 @@ def replay_inferred_list_link(
     def list_items():
         return jsonify({"data": [{"id": item_id} for item_id in item_ids]})
 
-    @app.route("/items/<int:item_id>")
+    @app.route("/items/<item_id>")
     def get_item(item_id):
         return jsonify({"id": item_id}), status
 

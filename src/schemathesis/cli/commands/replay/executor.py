@@ -6,7 +6,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, unquote_plus, urljoin, urlsplit
+from urllib.parse import parse_qs, unquote, unquote_plus, urljoin, urlsplit
 
 from schemathesis.core import NOT_SET, SpecificationKind
 from schemathesis.core.curl import get_excluded_headers
@@ -578,7 +578,11 @@ def _apply_link(case: Case, link: CrashLink, parent_output: StepOutput, parent_b
     for key, expression in link.parameters.items():
         location, _, name = key.partition(".")
         recorded = schema.read_link_value(case, ParameterLocation(location), name, expression, parent_body)
-        value = schema.resolve_link_value(expression, parent_output, recorded)
+        in_response = recorded
+        if location == ParameterLocation.PATH and isinstance(recorded, str):
+            # Cases store path values percent-encoded, while responses hold them as is.
+            in_response = unquote(recorded)
+        value = schema.resolve_link_value(expression, parent_output, in_response)
         if location == ParameterLocation.PATH:
             value = linked_path_value(expression, value)
         linked.append(
