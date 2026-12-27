@@ -36,6 +36,8 @@ def fault_12(code, subcode=""):
 
 DISPATCHER = 'xmlns:a="http://schemas.microsoft.com/net/2005/12/windowscommunicationfoundation/dispatcher"'
 CUSTOM = 'xmlns:app="urn:app"'
+# What some toolkits answer with the code for server errors when a request has text in place of a number.
+UNREADABLE_VALUE = "SOAP-ERROR: Encoding: Violation of encoding rules"
 NOT_FOUND = '<detail><OrderNotFound xmlns="urn:orders"><id>7</id></OrderNotFound></detail>'
 # Some servers add a declared fault to every unexpected error and leave it empty.
 EMPTY_NOT_FOUND = '<detail><OrderNotFound xmlns="urn:orders"/></detail>'
@@ -151,6 +153,7 @@ def test_service_that_follows_its_wsdl_passes_all_checks(ctx):
         (fault("soap:Unknown"), 500),
         # Some toolkits send every declared fault with the code for server errors.
         (fault("soap:Server", detail=NOT_FOUND), 500),
+        (fault("soap:Server", UNREADABLE_VALUE), 500),
     ],
     ids=[
         "success",
@@ -163,6 +166,7 @@ def test_service_that_follows_its_wsdl_passes_all_checks(ctx):
         "vendor-code",
         "unknown-code",
         "declared-fault",
+        "unreadable-value",
     ],
 )
 def test_response_is_not_a_server_error(operation, respond, content, status_code):
@@ -186,6 +190,12 @@ def test_declared_fault_without_content_in_its_type_is_not_a_server_error(respon
         (fault("soap:Server.Database", "boom"), 500, "SOAP fault `Server/Database`: boom"),
         (fault("a:InternalServiceFault", "boom", prefixes=DISPATCHER), 500, "SOAP fault `InternalServiceFault`: boom"),
         (fault("soap:Server", "boom", EMPTY_NOT_FOUND), 500, "SOAP fault `Server`: boom"),
+        # The service failed to write its own response.
+        (
+            fault("soap:Server", "SOAP-ERROR: Encoding: object has no 'id' property"),
+            500,
+            "SOAP fault `Server`: SOAP-ERROR: Encoding: object has no 'id' property",
+        ),
         (b"<html>Bad Gateway</html>", 502, ""),
         (b"", 500, ""),
     ],
@@ -195,6 +205,7 @@ def test_declared_fault_without_content_in_its_type_is_not_a_server_error(respon
         "server-with-subcode",
         "vendor-code",
         "empty-declared-fault",
+        "unwritable-response",
         "no-envelope",
         "empty",
     ],
@@ -204,9 +215,17 @@ def test_response_is_a_server_error(operation, respond, content, status_code, me
     assert (type(failure), failure.status_code, failure.message) == (ServerError, status_code, message)
 
 
-@pytest.mark.parametrize("code", ["Sender", "DataEncodingUnknown"])
-def test_soap_12_rejection_is_not_a_server_error(respond, code):
-    assert failures_of(cancel_order("1.2"), respond(fault_12(code), 500), not_a_server_error) == []
+@pytest.mark.parametrize(
+    "content",
+    [
+        fault_12("Sender"),
+        fault_12("DataEncodingUnknown"),
+        fault_12("Receiver").replace(b">failed<", f">{UNREADABLE_VALUE}<".encode()),
+    ],
+    ids=["sender", "data-encoding-unknown", "unreadable-value"],
+)
+def test_soap_12_rejection_is_not_a_server_error(respond, content):
+    assert failures_of(cancel_order("1.2"), respond(content, 500), not_a_server_error) == []
 
 
 @pytest.mark.parametrize(
@@ -261,11 +280,12 @@ def test_status_of_a_response(operation, respond, content, status_code, expected
     [
         (fault("soap:Client"), 500, CallOutcome.REJECTED),
         (fault("soap:Server"), 200, CallOutcome.UNINFORMATIVE),
+        (fault("soap:Server", UNREADABLE_VALUE), 500, CallOutcome.REJECTED),
         (fault("app:Custom", prefixes=CUSTOM), 200, CallOutcome.UNINFORMATIVE),
         (envelope(CANCELLED), 200, CallOutcome.ACCEPTED),
         (b"", 503, CallOutcome.UNINFORMATIVE),
     ],
-    ids=["client-fault", "server-fault", "custom-fault", "success", "no-envelope"],
+    ids=["client-fault", "server-fault", "unreadable-value", "custom-fault", "success", "no-envelope"],
 )
 def test_outcome_of_a_call(operation, respond, content, status_code, expected):
     assert operation.schema.classify_call_outcome(operation.Case(body={}), respond(content, status_code)) == expected
