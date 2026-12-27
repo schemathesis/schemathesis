@@ -1612,3 +1612,65 @@ def test_request_refused_by_a_temporary_condition_is_sent_again(ctx, cli, status
     cli.run(api.schema_url, "--phases=stateful", "--max-examples=30", "-c", "not_a_server_error")
 
     assert deletions[refusals:] != [], deletions
+
+
+@pytest.mark.parametrize(
+    "command",
+    [("run", "--phases=stateful", "--max-examples=10"), ("fuzz", "--max-time=60")],
+    ids=["run", "fuzz"],
+)
+@pytest.mark.parametrize(
+    "name", ["\u65e5\u672c", "a\nb", ["a", "\u65e5\u672c"]], ids=["non-latin-1", "line-break", "array"]
+)
+def test_link_values_that_headers_cannot_hold_are_generated(ctx, cli, name, command):
+    name_schema = {"type": "array", "items": {"type": "string"}} if isinstance(name, list) else {"type": "string"}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/users": {
+                "get": {
+                    "responses": {
+                        "200": {
+                            "description": "OK",
+                            "links": {
+                                "GetProfile": {
+                                    "operationId": "getProfile",
+                                    "parameters": {"X-Id": "$response.body#/id", "X-Name": "$response.body#/name"},
+                                }
+                            },
+                        }
+                    }
+                }
+            },
+            "/profile": {
+                "get": {
+                    "operationId": "getProfile",
+                    "parameters": [
+                        ctx.openapi.parameter("header", "X-Id", {"type": "string"}),
+                        ctx.openapi.parameter("header", "X-Name", name_schema),
+                    ],
+                }
+            },
+        }
+    )
+
+    @app.route("/users")
+    def users():
+        return jsonify({"id": "linked-1", "name": name})
+
+    @app.route("/profile")
+    def profile():
+        return jsonify({}), 500 if request.headers.get("X-Id") == "linked-1" else 200
+
+    result = cli.main(
+        command[0],
+        ctx.openapi.serve(app).schema_url,
+        *command[1:],
+        "--mode=positive",
+        "--seed=1",
+        "-c",
+        "not_a_server_error",
+    )
+
+    assert re.findall(r"Server error|(?:Runtime|Network) Error", result.output.split("SUMMARY")[1]) == [
+        "Server error"
+    ], result.output
