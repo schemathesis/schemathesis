@@ -1571,6 +1571,8 @@ remaining = int(os.environ["RESPONSES"])
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = os.environ["PROTOCOL"]
+
     def log_message(self, *args):
         pass
 
@@ -1599,16 +1601,22 @@ HTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()
 
 
 @skip_on_windows
-@pytest.mark.parametrize("steps", [1, 2], ids=["one-request", "two-requests"])
+@pytest.mark.parametrize("protocol", ["HTTP/1.0", "HTTP/1.1"], ids=["new-connections", "reused-connection"])
+@pytest.mark.parametrize(
+    ("steps", "responses", "expected"),
+    [(1, 1, "FAILED"), (2, 2, "FAILED"), (2, 4, "FLAKY"), (2, 3, "FLAKY")],
+    ids=["one-request", "two-requests", "second-replay", "middle-of-the-second-replay"],
+)
 def test_replay_reports_a_server_that_exits_after_its_last_response(
-    cli, subprocess_runner, crash_factory, tmp_path, steps
+    cli, subprocess_runner, crash_factory, tmp_path, steps, responses, expected, protocol
 ):
-    port = subprocess_runner.run_app(EXITING_SERVER, env={"RESPONSES": str(steps)})
+    port = subprocess_runner.run_app(EXITING_SERVER, env={"RESPONSES": str(responses), "PROTOCOL": protocol})
     _write_crash_after_a_response(tmp_path, crash_factory, f"http://127.0.0.1:{port}/openapi.json", steps=steps)
 
     result = cli.main("replay")
 
-    assert _outcomes(result) == [("FLAKY", "GET /users")], result.output
+    assert _outcomes(result) == [(expected, "GET /users")], result.output
+    assert ("passed 1 of 2 replays" in result.stdout) == (expected == "FLAKY")
 
 
 def test_replay_of_a_crash_against_a_stopped_server(cli, app_runner, ctx, crash_factory, tmp_path):
