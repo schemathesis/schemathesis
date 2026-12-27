@@ -17,7 +17,14 @@ from schemathesis.core.result import Ok
 from schemathesis.core.transforms import UNRESOLVABLE
 from schemathesis.core.transport import CallOutcome, Response
 from schemathesis.engine import Status
-from schemathesis.engine.recorder import CaseNode, CheckFailureInfo, CheckNode, RecordedScenario, ReproductionStep
+from schemathesis.engine.recorder import (
+    CaseNode,
+    CheckFailureInfo,
+    CheckNode,
+    RecordedScenario,
+    ReproductionStep,
+    in_report_order,
+)
 from schemathesis.generation.case import Case
 from schemathesis.generation.meta import coverage_scenario, report_label
 
@@ -147,16 +154,6 @@ def _extraction_failures(recorder: RecordedScenario, case_id: str, node: CaseNod
         )
 
 
-def _latest_failing_case_ids(recorder: RecordedScenario) -> dict[Failure, str]:
-    # Hypothesis replays the minimal failing input last, so the latest case of each failure is the one to report.
-    return {
-        check.failure_info.failure: case_id
-        for case_id in recorder.cases
-        for check in recorder.checks.get(case_id, [])
-        if check.failure_info is not None
-    }
-
-
 @dataclass(slots=True)
 class Statistic:
     failures: dict[str, dict[str, GroupedFailures]]
@@ -234,9 +231,9 @@ class Statistic:
                 probe_checks.setdefault(case.parent_id, []).extend(
                     (case_id, check) for check in recorder.checks.get(case_id, [])
                 )
-        latest_case_ids = _latest_failing_case_ids(recorder) if recorder.shrinks_failures else {}
 
-        for case_id, case in recorder.cases.items():
+        for case_id in in_report_order(recorder, recorder.cases):
+            case = recorder.cases[case_id]
             if case.is_probe:
                 continue
             interaction = recorder.interactions.get(case_id)
@@ -266,9 +263,6 @@ class Statistic:
             for recorded_id, check in checks:
                 if check.failure_info is not None:
                     failure = check.failure_info.failure
-                    if latest_case_ids.get(failure, recorded_id) != recorded_id:
-                        continue
-
                     identity = failure_identity(failure, check.name)
                     if failure not in self.unique_failures_map and identity not in self.known_failures:
                         self.observed_failures[identity] = (failure, check.name)
@@ -309,7 +303,7 @@ class Statistic:
             for group in failures.values():
                 group.failures = sorted(set(group.failures))
             existing = self.failures.get(label, {})
-            existing.update(failures)
+            existing.update((case_id, failures[case_id]) for case_id in recorder.cases if case_id in failures)
             self.failures[label] = existing
 
         if extraction_failures:
