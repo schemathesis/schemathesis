@@ -122,6 +122,7 @@
 - Runtime error in stateful tests on Open API links with lone surrogates in `parameters`.
 - Stateful-only runs using only the first user when the WFC auth document lists several.
 - No Open API links followed in stateful tests when any path has an unresolvable `$ref`.
+- Runtime and network errors from link values that headers cannot hold, like line breaks.
 - Internal error on malformed Open API links, like `links` given as a list.
 - `No progress can be made` error in stateful tests when some links or GraphQL IDs can never be used.
 - Stateful phase ending early when data for one GraphQL or gRPC operation cannot be generated.

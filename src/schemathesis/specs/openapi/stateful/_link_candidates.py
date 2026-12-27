@@ -9,6 +9,7 @@ from schemathesis.generation.stateful.state_machine import LinkCandidate, StepOu
 from schemathesis.specs.openapi.stateful import LinkedBody
 from schemathesis.specs.openapi.stateful.link_values import (
     count_matches,
+    is_sendable_header,
     linked_path_value,
     select_match,
     with_body_fields,
@@ -85,6 +86,10 @@ def _overrides_per_match(overrides: dict[str, Any], request_body: Any, *, merge_
     merge_body = merge_body or request_body is NOT_SET
     for index in range(count_matches(overrides)):
         selected = select_match(overrides, index)
+        if "headers" in selected:
+            selected["headers"] = {
+                name: value for name, value in selected["headers"].items() if is_sendable_header(name, value)
+            }
         if merge_body and "body" in selected:
             selected["body"] = LinkedBody(selected["body"])
         yield selected
