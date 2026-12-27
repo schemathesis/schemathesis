@@ -564,7 +564,8 @@ def test_graphql_crash_file_is_kept_when_credentials_are_refused(cli, ctx, tmp_p
     assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])
 
 
-STATEFUL = ("--phases=stateful", "--max-examples=10")
+# Enough scenarios for one of them to read an item between its creation and deletion.
+STATEFUL = ("--phases=stateful", "--max-examples=30")
 
 
 @pytest.mark.parametrize(
