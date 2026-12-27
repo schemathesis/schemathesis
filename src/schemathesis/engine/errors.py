@@ -33,6 +33,7 @@ from schemathesis.core.errors import (
 )
 from schemathesis.core.output import escape_surrogates
 from schemathesis.core.output.sanitization import sanitize_url
+from schemathesis.core.transport import SERVER_GONE_ATTRIBUTE
 
 if TYPE_CHECKING:
     import hypothesis.errors
@@ -230,7 +231,11 @@ class EngineErrorInfo:
             return self._error.suggestion
         import requests
 
-        if isinstance(self._error, requests.ConnectionError) and is_connection_refused(self._error):
+        if (
+            isinstance(self._error, requests.ConnectionError)
+            and is_connection_refused(self._error)
+            and not getattr(self._error, SERVER_GONE_ATTRIBUTE, False)
+        ):
             # Nothing listened at the address; resets and proxy errors come from a server that did respond.
             address = _refused_address(self._error, sanitization)
             target = "its base URL" if address is None else bold(f"`{address}`")
@@ -266,7 +271,8 @@ class EngineErrorInfo:
             message.extend(f"{indent}{extra}" for extra in details)
 
         if self._code_sample is not None:
-            message.append(f"\nReproduce with:\n\n    {self._code_sample}")
+            commands = "\n".join(f"    {line}" if line else line for line in self._code_sample.splitlines())
+            message.append(f"\nReproduce with:\n\n{commands}")
             if replay is not None:
                 message.append(f"\n    {replay}")
 
@@ -544,9 +550,9 @@ def is_dropped_connection(exc: Exception) -> bool:
     return not isinstance(exc, requests.Timeout) and is_unrecoverable_network_error(exc)
 
 
-def replayable_case_id(error: TransportError, case: Case) -> str | None:
-    """ID of the case if `st replay` can send its dropped request again."""
-    return case.id if error.request is not None and is_dropped_connection(error) else None
+def replayable_case_id(error: TransportError, case: Case, *, has_suspect: bool) -> str | None:
+    """ID of the case if `st replay` can send its request again, alone or after the one that may have crashed the server."""
+    return case.id if error.request is not None and (has_suspect or is_dropped_connection(error)) else None
 
 
 class UnhealthyAPIError(Exception):
@@ -641,12 +647,13 @@ class UnrecoverableNetworkError:
         code_sample: str,
         *,
         case: Case,
+        has_suspect: bool,
         reason: str | None = None,
     ) -> None:
         self.error = error
         self.code_sample = code_sample
         self.reason = reason
-        self.case_id = replayable_case_id(error, case)
+        self.case_id = replayable_case_id(error, case, has_suspect=has_suspect)
 
 
 @dataclass(slots=True)

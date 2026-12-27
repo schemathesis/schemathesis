@@ -495,6 +495,41 @@ def test_replay_sends_provided_credentials_in_place_of_masked_ones(ctx, cli):
     }
 
 
+@pytest.mark.parametrize(
+    ("user_id", "expected"), [(404, "+ FIXED"), (501, "! ERROR")], ids=["not-found", "unimplemented"]
+)
+def test_replay_is_fixed_only_when_the_server_has_the_method(ctx, cli, tmp_path, user_id, expected):
+    server = ctx.grpc.apps.users()
+    module = pinned_user(
+        ctx,
+        -1,
+        extra="""
+@schemathesis.check
+def is_not_internal(ctx, response, case):
+    assert response.status_code != 13
+""",
+    )
+    cli.run(
+        server.target,
+        "--include-name=pkg.Users/GetUser",
+        "--max-examples=1",
+        "--phases=fuzzing",
+        "--checks=is_not_internal",
+        hooks=module,
+    )
+    (crash_file,) = crash_cache_dir(tmp_path).rglob("pkg*.json")
+    crash = json.loads(crash_file.read_text())
+    crash["sequence"][0]["case_body"]["value"]["userId"] = user_id
+    crash_file.write_text(json.dumps(crash))
+
+    result = cli.main("replay", hooks=module)
+
+    assert (re.findall(r"^  ([+x!] [A-Z]+)", result.stdout, re.MULTILINE), crash_file.exists()) == (
+        [expected],
+        expected == "! ERROR",
+    ), result.output
+
+
 def test_methods_with_side_effects_run_last(ctx, cli, tmp_path):
     server = ctx.grpc.apps.side_effects()
     write_descriptor_set(tmp_path, side_effects_descriptor_set())

@@ -453,11 +453,17 @@ def build_crashes_from_recorder(
         failure_info = check.failure_info
         assert failure_info is not None
         related_case_ids.extend(failure_info.failure.related_case_ids())
+    # Replay sends it before the request without a response, as either one may have crashed the server.
+    suspect = dropped.suspect if dropped is not None else None
+    if suspect is not None:
+        related_case_ids.append(suspect.node.value.id)
 
     chain = [
         recorder.cases[case.id]
         for case in recorder.iter_chain_cases(case_id=failing_case_id, related_case_ids=tuple(related_case_ids))
     ]
+    if suspect is not None and suspect.node.value.id not in recorder.cases:
+        chain.insert(-1, suspect.node)
     # Map each case to its sequence position so a step can point at the parent its link extracts from.
     index_by_case_id = {node.value.id: position for position, node in enumerate(chain)}
 
@@ -470,6 +476,8 @@ def build_crashes_from_recorder(
         case_id = case.id
 
         interaction = recorder.interactions.get(case_id)
+        if suspect is not None and node is suspect.node:
+            interaction = suspect.interaction
         if interaction is None or (interaction.response is None and case_id != failing_case_id):
             # A step without a recorded response can't be reproduced; skip the whole scenario.
             return []

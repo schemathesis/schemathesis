@@ -676,6 +676,14 @@ class BaseSchema(Mapping):
         """Whether the schema documents what a check compares `response` with. Default: every check judges it."""
         return True
 
+    def is_served(self, case: Case, response: Response) -> bool:
+        """Whether `response` comes from the operation of `case`, not from a server that has no such operation."""
+        return self.classify_status(response.status_code) not in (
+            StatusClass.NOT_FOUND,
+            StatusClass.METHOD_NOT_ALLOWED,
+            StatusClass.NOT_IMPLEMENTED,
+        )
+
     def shows_failure_is_fixed(
         self, check_name: str, case: Case, response: Response, scenario: RecordedScenario
     ) -> bool:

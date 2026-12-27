@@ -8,7 +8,6 @@ from schemathesis.core.failures import Failure, FailureGroup, as_reported_failur
 from schemathesis.engine import StopReason
 from schemathesis.engine._rate_limit_retry import (
     TRANSPORT_ERRORS,
-    is_unrecoverable_transport_error,
     send_tracked,
     validate_case,
 )
@@ -16,9 +15,9 @@ from schemathesis.engine.control import BudgetExpired
 from schemathesis.engine.errors import (
     UnexpectedError,
     UnrecoverableNetworkError,
-    build_code_sample,
+    is_unrecoverable_network_error,
 )
-from schemathesis.engine.outage import ServerStatus
+from schemathesis.engine.outage import ServerStatus, build_crash_sample
 from schemathesis.engine.recorder import ResponseOutcome, ScenarioRecorder
 from schemathesis.engine.run import PhaseName
 from schemathesis.engine.run.outcomes import is_positive_case
@@ -168,7 +167,7 @@ def _raise_case_error(exc: Exception, *, case: Case, ctx: EngineContext, scenari
         exc = InvalidSchema.from_malformed_media_type(
             exc, case.media_type, path=case.operation.path, method=case.operation.method
         )
-    network_error = _as_unrecoverable_network_error(exc, case, scenario.transport_kwargs)
+    network_error = _as_unrecoverable_network_error(exc, case, ctx, scenario.transport_kwargs)
     status = check_server_status(exc, case, ctx, scenario.recorder)
     if network_error is not None:
         # The server likely crashed; report only the original crash, not each refused connection
@@ -182,12 +181,15 @@ def _raise_case_error(exc: Exception, *, case: Case, ctx: EngineContext, scenari
 
 
 def _as_unrecoverable_network_error(
-    exc: Exception, case: Case, transport_kwargs: TransportKwargs
+    exc: Exception, case: Case, ctx: EngineContext, transport_kwargs: TransportKwargs
 ) -> UnrecoverableNetworkError | None:
-    if is_unrecoverable_transport_error(exc):
-        code_sample = build_code_sample(case, exc.request, transport_kwargs)
-        return UnrecoverableNetworkError(error=exc, code_sample=code_sample, case=case)
-    return None
+    if not isinstance(exc, TRANSPORT_ERRORS):
+        return None
+    suspect = ctx.server.find_suspect(exc)
+    if suspect is None and not is_unrecoverable_network_error(exc):
+        return None
+    code_sample = build_crash_sample(case, exc, transport_kwargs, suspect=suspect)
+    return UnrecoverableNetworkError(error=exc, code_sample=code_sample, case=case, has_suspect=suspect is not None)
 
 
 def _do_call_and_validate(*, case: Case, ctx: EngineContext, scenario: Scenario) -> None:
@@ -214,7 +216,7 @@ def _call_with_reauth(*, case: Case, ctx: EngineContext, scenario: Scenario) -> 
     try:
         return send_tracked(ctx, case, transport_kwargs=scenario.transport_kwargs, emit=scenario.pending_events.append)
     except TRANSPORT_ERRORS as error:
-        scenario.recorder.record_network_error(case_id=case.id, error=error)
+        scenario.recorder.record_network_error(case_id=case.id, error=error, suspect=ctx.server.find_suspect(error))
         raise
     except BudgetExpired:
         # Cut off by the time limit, the request says nothing about the operation.

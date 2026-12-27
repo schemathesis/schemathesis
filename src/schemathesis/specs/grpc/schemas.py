@@ -334,6 +334,11 @@ class GrpcSchema(BaseSchema):
         return status.status_class if status is not None else StatusClass.OTHER
 
     @override
+    def is_served(self, case: Case, response: Response) -> bool:
+        # Servers without the method send UNIMPLEMENTED; NOT_FOUND comes from the method itself.
+        return self.classify_status(response.status_code) is not StatusClass.NOT_IMPLEMENTED
+
+    @override
     def status_code_for(self, status_class: StatusClass) -> int:
         return GRPC_STATUS_CODES_BY_CLASS[status_class]
 

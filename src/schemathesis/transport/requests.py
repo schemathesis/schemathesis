@@ -30,6 +30,7 @@ from schemathesis.core.parameters import RAW_QUERY_STRING_KEY, ParameterLocation
 from schemathesis.core.rate_limit import ratelimit
 from schemathesis.core.transforms import merge_at, query_value_as_sent, to_wire_text
 from schemathesis.core.transport import (
+    SERVER_GONE_ATTRIBUTE,
     STREAM_CUT_SHORT_ATTRIBUTE,
     Response,
     has_header,
@@ -417,9 +418,10 @@ def _request_resending_on_dropped_connection(
         dropped = exc
     try:
         return _request(session, {**data, **renew_body()}, max_stream_events, sanitization)
-    except requests.exceptions.RequestException:
+    except requests.exceptions.RequestException as exc:
         # The fresh connection failing too means the server itself is broken; report what the original request saw.
-        pass
+        if isinstance(exc, requests.exceptions.ConnectionError) and not _is_dropped_before_response(exc):
+            setattr(dropped, SERVER_GONE_ATTRIBUTE, True)
     raise dropped
 
 

@@ -4941,10 +4941,14 @@ SCHEMA = {
     },
 }
 KILLED = False
+RESTARTED = False
 RESPONDED = set()
 
 
 class Handler(BaseHTTPRequestHandler):
+    if MODE == "keep-alive":
+        protocol_version = "HTTP/1.1"
+
     def log_message(self, *args):
         pass
 
@@ -4976,7 +4980,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(201, {"id": 1})
         if MODE == "refuse":
             os._exit(1)
-        if MODE == "flap":
+        if MODE in ("flap", "keep-alive"):
             threading.Thread(target=self.server.shutdown).start()
 
     def handle(self):
@@ -4996,6 +5000,13 @@ class Handler(BaseHTTPRequestHandler):
         super().handle()
 
     def reset_after_crash(self):
+        global RESTARTED
+        # The connection outlives the listening socket, so the next request is sent on it and gets no response.
+        if KILLED and MODE == "keep-alive" and not RESTARTED:
+            RESTARTED = True
+            self.rfile.close()
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            self.connection.close()
         # The process dies while this connection is queued: the client sees a reset, then refusals.
         if KILLED and MODE == "reset":
             stop_listening(self.server)
@@ -5031,8 +5042,8 @@ ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
 @pytest.mark.parametrize(
     "mode",
-    ["refuse", "reset", "flap", "proxy"],
-    ids=["refused", "reset-then-refused", "back-after-refusal", "reset-by-proxy"],
+    ["refuse", "reset", "flap", "keep-alive", "proxy"],
+    ids=["refused", "reset-then-refused", "back-after-refusal", "back-after-reset", "reset-by-proxy"],
 )
 @pytest.mark.snapshot(replace_reproduce_with=False)
 @pytest.mark.usefixtures("short_restart_timeout")
@@ -5271,6 +5282,43 @@ def test_requests_refused_during_a_restart_are_sent_again(subprocess_runner, cli
     assert requests.get(f"http://127.0.0.1:{port}/crashes").json() == 1
     # The other two operations are still tested in full.
     assert requests.get(f"http://127.0.0.1:{port}/reports").json() >= 60
+
+
+@pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("run", "--phases=fuzzing", "--max-examples=50"),
+        ("run", "--phases=fuzzing", "--max-examples=2"),
+        ("run", "--phases=stateful", "--max-examples=50"),
+        ("fuzz", "--max-time=3"),
+    ],
+    ids=["fuzzing", "fuzzing-next-operation", "stateful", "fuzz"],
+)
+def test_crash_after_a_response_is_replayed(subprocess_runner, cli, command):
+    port = subprocess_runner.run_app(RESTARTING_SERVER, env={"RESPONDS_FIRST": "1", "RESTART_DELAY": "0.5"})
+    name, *options = command
+    run = cli.main(
+        name,
+        f"http://127.0.0.1:{port}/openapi.json",
+        "--checks=not_a_server_error",
+        "--mode=positive",
+        "--seed=1",
+        *options,
+    )
+    errors = run.stdout.partition("ERRORS")[2].partition("FAILURES")[0]
+    # Every refused request is listed after the one that crashed the server.
+    sizes = re.findall(r"""may have crashed it\n +curl -X PUT .*'\{"size": (\d+)\}'""", errors)
+    case_ids = re.findall(r"^    st replay (\w+)$", errors, re.MULTILINE)
+    assert (len(sizes), all(int(size) > 100 for size in sizes)) == (len(case_ids), True), run.stdout
+    wait_for_port(port)
+    crashes = requests.get(f"http://127.0.0.1:{port}/crashes").json()
+
+    result = cli.main("replay", case_ids[0])
+
+    assert "x FAILED" in result.stdout, result.stdout
+    wait_for_port(port)
+    assert requests.get(f"http://127.0.0.1:{port}/crashes").json() == crashes + 1
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")

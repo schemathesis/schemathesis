@@ -26,8 +26,8 @@ from schemathesis.engine._baseline import has_new_failures
 from schemathesis.engine._check_context import CheckContextCache
 from schemathesis.engine._rate_limit_retry import TRANSPORT_ERRORS, send_tracked, validate_case
 from schemathesis.engine.control import BudgetExpired
-from schemathesis.engine.errors import build_code_sample, is_inconsistent_replay, replayable_case_id
-from schemathesis.engine.outage import ServerStatus
+from schemathesis.engine.errors import is_inconsistent_replay, replayable_case_id
+from schemathesis.engine.outage import ServerStatus, build_crash_sample
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.engine.run import PhaseName, deferred_interrupt, drain_events, relay_events
 from schemathesis.generation import derive_worker_seed, overrides
@@ -450,14 +450,15 @@ def _send_step(
             # The outage stops the run, but the steps the server responded to before it went away still get checked.
             recorder.forget_case(case_id=case.id)
             return None
-        recorder.record_network_error(case_id=case.id, error=exc)
+        suspect = ctx.server.find_suspect(exc)
+        recorder.record_network_error(case_id=case.id, error=exc, suspect=suspect)
         _report_once(
             exc,
             label=operation.label,
             seen_labels=seen_error_labels,
             event_queue=event_queue,
-            code_sample=build_code_sample(case, exc.request, transport_kwargs),
-            case_id=replayable_case_id(exc, case),
+            code_sample=build_crash_sample(case, exc, transport_kwargs, suspect=suspect),
+            case_id=replayable_case_id(exc, case, has_suspect=suspect is not None),
         )
         return None
 

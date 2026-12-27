@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
     from schemathesis.checks import CheckResult
     from schemathesis.config import OutputConfig
+    from schemathesis.engine.outage import SentRequest
     from schemathesis.generation.stateful.state_machine import Transition
 
 
@@ -173,18 +174,25 @@ class ScenarioRecorder:
         """Record a request that got no response."""
         self.interactions[case_id] = Interaction(request=Request.from_prepared_request(request), response=None)
 
-    def record_network_error(self, *, case_id: str, error: requests.RequestException) -> None:
-        """Record the request of a call that failed with a network-level error, if it has one."""
+    def record_network_error(
+        self, *, case_id: str, error: requests.RequestException, suspect: SentRequest | None = None
+    ) -> None:
+        """Record the request of a call that failed with a network-level error, if it has one.
+
+        `suspect` is an earlier request that may have crashed the server.
+        """
         import requests
 
         if isinstance(error.request, requests.Request):
             self.record_request(case_id=case_id, request=error.request.prepare())
         elif isinstance(error.request, requests.PreparedRequest):
             self.record_request(case_id=case_id, request=error.request)
-        if error.request is not None and is_dropped_connection(error):
+        if error.request is not None and (suspect is not None or is_dropped_connection(error)):
             details = " ".join(get_request_error_extras(error))
             self.interactions[case_id].dropped_connection = DroppedConnection(
-                error_type=type(error).__name__, message=details or get_request_error_message(error)
+                error_type=type(error).__name__,
+                message=details or get_request_error_message(error),
+                suspect=SuspectRequest.from_sent(suspect) if suspect is not None else None,
             )
 
     def failing_case_ids(self) -> list[str]:
@@ -583,11 +591,32 @@ class Interaction:
 
 
 @dataclass(slots=True)
+class SuspectRequest:
+    """A request that may have crashed the server after it responded."""
+
+    node: CaseNode
+    interaction: Interaction
+
+    @classmethod
+    def from_sent(cls, sent: SentRequest) -> SuspectRequest:
+        assert sent.response is not None
+        return cls(
+            node=CaseNode(
+                value=sent.case, parent_id=None, transition=None, is_transition_applied=False, is_probe=False
+            ),
+            interaction=Interaction(
+                request=Request.from_prepared_request(sent.response.request), response=sent.response
+            ),
+        )
+
+
+@dataclass(slots=True)
 class DroppedConnection:
-    """The error of a request whose connection the server dropped."""
+    """The error of a request that got no response because the server dropped the connection or was gone."""
 
     error_type: str
     message: str
+    suspect: SuspectRequest | None = None
 
 
 @dataclass(slots=True)

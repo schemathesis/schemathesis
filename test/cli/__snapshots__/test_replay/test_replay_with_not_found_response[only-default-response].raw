@@ -1,0 +1,13 @@
+Exit code: 2
+---
+Stdout:
+
+Replaying 1 case from /tmp/GET_users_id_not_a_server_error_testtest.json
+
+  Base URL: http://127.0.0.1/api
+
+  ! ERROR  GET /users/{id}
+
+    ! not_a_server_error  the 404 response may not come from this operation; check the base URL and that the API still has it
+
+============================== 1 errored in 1.00s ==============================
