@@ -1008,6 +1008,8 @@ def test_soap_crash_url_template_is_endpoint_url(cli, ctx, tmp_path):
 ORDER_NOT_FOUND = '<detail><OrderNotFound xmlns="urn:orders"><id>7</id></OrderNotFound></detail>'
 ORDER_CANCELLED = '<CancelOrderResponse xmlns="urn:orders"><cancelled>true</cancelled></CancelOrderResponse>'
 INVALID_ORDER = ORDER_CANCELLED.replace("true", "maybe")
+# Deeper than the parser reads.
+TOO_DEEP = "<x>" * 1000 + "</x>" * 1000
 
 
 def _soap_fault(code, detail="", reason="Failed"):
@@ -1030,6 +1032,8 @@ def _soap_fault(code, detail="", reason="Failed"):
         ((INVALID_ORDER, 200), (ORDER_CANCELLED, 200), "FIXED"),
         (("not XML", 200), ("Not found", 404), "ERROR"),
         (("not XML", 200), (ORDER_CANCELLED, 200), "FIXED"),
+        (_soap_fault("Server"), (TOO_DEEP, 200), "ERROR"),
+        ((INVALID_ORDER, 200), (TOO_DEEP, 200), "ERROR"),
     ],
     ids=[
         "server-fault-then-no-envelope",
@@ -1042,6 +1046,8 @@ def _soap_fault(code, detail="", reason="Failed"):
         "invalid-message-then-valid-message",
         "malformed-envelope-then-no-envelope",
         "malformed-envelope-then-valid-message",
+        "server-fault-then-too-deep-message",
+        "invalid-message-then-too-deep-message",
     ],
 )
 def test_soap_replay_is_fixed_only_when_the_response_shows_it(cli, ctx, tmp_path, recorded, replayed, expected):

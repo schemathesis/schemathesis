@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, TypeAlias
 from xml.etree.ElementTree import ParseError
 
 import xmlschema
-from xmlschema.exceptions import XMLResourceForbidden
+from xmlschema.exceptions import XMLResourceExceeded, XMLResourceForbidden
 
 from schemathesis.core.transport import response_content_type
 from schemathesis.soap.checks import MalformedSoapEnvelope
@@ -58,6 +58,9 @@ def validate_envelope(label: str, operation: Operation, response: Response) -> S
         if is_sent_before_service(message, response):
             return None
         if operation.output is None and message.rule == "empty":
+            return None
+        # Its envelope may be valid.
+        if message.rule == "too-large":
             return None
         raise MalformedSoapEnvelope(operation=label, rule=message.rule, message=message.message)
     # A service refuses a request of a version it does not support in its own version.
@@ -125,6 +128,8 @@ def _load(content: bytes, content_type: str) -> xmlschema.XMLResource:
         content = _envelope_part(content, content_type)
     try:
         return _parse(content, header.get_content_charset())
+    except XMLResourceExceeded:
+        raise MalformedEnvelope("too-large", "The response is too large or too deep to check") from None
     except XMLResourceForbidden as exc:
         raise MalformedEnvelope("forbidden", f"The response uses XML features SOAP forbids: {exc}") from None
     # The parser raises the last two for encodings it cannot read.

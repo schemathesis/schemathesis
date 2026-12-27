@@ -643,6 +643,8 @@ def test_server_fault_with_a_value_the_wsdl_lists(server_error_count, calls):
         (envelope(CANCELLED).replace(b"<soap:Body>", b"<soap:Header/><soap:Body>"), 200),
         (b"<!-- one -->" + envelope(CANCELLED).replace(b"<soap:Body>", b"<!-- two --><?three?><soap:Body>"), 200),
         (envelope(CANCELLED).replace(b"</soap:Envelope>", b'<x xmlns="urn:app"/></soap:Envelope>'), 200),
+        # The parser stops at this depth, so nothing is known about the envelope.
+        (envelope("<x>" * 1000 + "</x>" * 1000), 200),
         (fault("soap:Client"), 500),
         (fault("soap:Client", detail='<x xmlns="urn:app"/>'), 500),
         # A service of one version refuses a request of another one in its own version.
@@ -656,6 +658,7 @@ def test_server_fault_with_a_value_the_wsdl_lists(server_error_count, calls):
         "header",
         "comments",
         "element-after-body",
+        "too-deep",
         "fault",
         "fault-with-another-element",
         "fault-of-another-version",
