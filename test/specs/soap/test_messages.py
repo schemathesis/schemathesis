@@ -1276,7 +1276,7 @@ def test_negative_requests_break_every_kind_of_rule():
         "- /Request: .* Tag 'tns:x' expected",
         "- /Request: character data between child elements not allowed",
         "- /Request/x: element is not nillable",
-        "- /Request/x: invalid literal for int",
+        "- /Request/x: invalid value .* for xs:int",
         "- /Request/value: value doesn't match any pattern of",
         r"- /Request/color: value must be one of \['red'\]",
     ):
@@ -1315,7 +1315,7 @@ def test_negative_encoded_requests_are_refused_by_a_service_that_reads_them(type
 @pytest.mark.parametrize(
     ("body", "expected"),
     [
-        ({"queue": "one"}, "- /queue: invalid literal for int() with base 10: 'one'"),
+        ({"queue": "one"}, "- /queue: invalid value 'one' for xs:int"),
         (
             {"request": {"labels": {"other": {"name": "a"}}}},
             "- /request/labels/other[1]: The element has other elements inside, its type allows only text",
@@ -1480,7 +1480,7 @@ def test_negative_case_changed_after_generation():
     (case, *_) = negative_cases(operation)
     case.body = {"x": "word", "y": [{"z": 1}, None]}
     assert case.meta.phase.data.description == (
-        "- /Request/x: invalid literal for int() with base 10: 'word'\n"
+        "- /Request/x: invalid value 'word' for xs:int\n"
         "- /Request: Unexpected child with tag '{urn:probe}y' at position 2."
     )
     assert sent_payload(case).findtext("{urn:probe}y/{urn:probe}z") == "1"

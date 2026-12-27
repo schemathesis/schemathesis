@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal
-from itertools import islice
+from itertools import groupby, islice
 from typing import TYPE_CHECKING
 
 from xmlschema.exceptions import XMLSchemaException
 from xmlschema.validators import (
+    XMLSchemaDecodeError,
     XsdAnyAttribute,
     XsdAnyElement,
+    XsdAtomicBuiltin,
     XsdComplexType,
     XsdElement,
     XsdGroup,
+    XsdPatternFacets,
     XsdSimpleType,
     XsdType,
 )
@@ -189,12 +192,31 @@ def _violations(
             errors = declaration.iter_errors(
                 element, namespaces=namespaces, max_depth=MAX_DEPTH, validation_hook=_is_attached
             )
-        yield from (
-            (error.path, error.reason) for error in errors if not _is_undeclared(error) and not _is_large_decimal(error)
+        described = (
+            (error.path, _describe(error))
+            for error in errors
+            if not _is_undeclared(error) and not _is_large_decimal(error)
         )
+        # The validator can refuse one value several times for the same reason.
+        yield from (violation for violation, _ in groupby(described))
     # The response names a type the WSDL does not have, or one that does not fit.
     except (XMLSchemaException, KeyError, TypeError) as exc:
         yield None, str(exc.args[0]) if exc.args else str(exc)
+
+
+def _describe(error: XMLSchemaValidationError) -> str | None:
+    """What is wrong, naming the value and its type if it is not a value of a built-in type."""
+    validator: object = error.validator
+    if isinstance(validator, XsdPatternFacets):
+        validator = validator.parent
+    elif not isinstance(error, XMLSchemaDecodeError):
+        return error.reason
+    if not isinstance(validator, XsdAtomicBuiltin):
+        return error.reason
+    # Errors in attributes start with the name of the attribute.
+    attribute, separator, _ = (error.reason or "").partition(f"={error.obj!r}: ")
+    prefix = f"{attribute}{separator}" if separator else ""
+    return f"{prefix}invalid value {error.obj!r} for xs:{validator.local_name}"
 
 
 def _encoded_violations(
