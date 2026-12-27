@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +29,8 @@ class LinkPlan:
     body: Any
     # Linked values applied on top of the request body; `NOT_SET` keeps it as is
     body_to_merge: Any
+    # What the link has in place of the linked request body and its fields
+    body_definition: object
     applied_parameters: list[tuple[ParameterLocation, str | None]]
 
 
@@ -70,15 +72,29 @@ def plan_link_values(
     else:
         body, applied_body = _plan_body(request_body, use_probability, random)
         body_to_merge = NOT_SET
+    definition = linked_body_definition(transition, fields)
     return LinkPlan(
         overrides=overrides,
         body=body,
-        body_to_merge=with_body_fields(body_to_merge, fields),
+        body_to_merge=with_body_fields(body_to_merge, fields, definition),
+        body_definition=definition,
         applied_parameters=applied_parameters + applied_body,
     )
 
 
-def with_body_fields(body: Any, fields: dict[str, Any]) -> Any:
+def linked_body_definition(transition: Transition, fields: Collection[str]) -> object:
+    """What the link has for the request body, with its `body.<name>` parameters for `fields` on top."""
+    definition = transition.request_body.definition if transition.request_body is not None else None
+    if not fields:
+        return definition
+    parameters = transition.parameters["body"]
+    return {
+        **(definition if isinstance(definition, dict) else {}),
+        **{name: parameters[name].definition for name in fields},
+    }
+
+
+def with_body_fields(body: Any, fields: dict[str, Any], definition: object) -> Any:
     """`body` with the values of `body.<name>` link parameters on top; they never stand in for the whole body."""
     if not fields:
         return body
@@ -87,7 +103,7 @@ def with_body_fields(body: Any, fields: dict[str, Any]) -> Any:
     # Imported on use: the stateful package imports this module while it loads
     from schemathesis.specs.openapi.stateful import merge_link_body
 
-    return merge_link_body(body, fields)
+    return merge_link_body(body, fields, definition)
 
 
 def linked_path_value(definition: object, value: Any) -> Any:

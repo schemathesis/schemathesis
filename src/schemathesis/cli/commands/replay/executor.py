@@ -656,7 +656,11 @@ def _apply_link(case: Case, link: CrashLink, parent_output: StepOutput, parent_b
             )
         if body is not UNRESOLVABLE:
             # Object and array literals set fields inside the recorded body; a single expression replaces it.
-            case.body = merge_link_body(case.body, body) if isinstance(link.request_body, (dict, list)) else body
+            case.body = (
+                merge_link_body(case.body, body, link.request_body)
+                if isinstance(link.request_body, (dict, list))
+                else body
+            )
     return linked
 
 

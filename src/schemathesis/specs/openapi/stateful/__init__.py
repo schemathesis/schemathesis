@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from itertools import chain, repeat
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import jsonschema_rs
@@ -375,7 +376,7 @@ def step_input_builder(
             if plan.body is not NOT_SET:
                 label_invalid_link_body(case)
             if plan.body_to_merge is not NOT_SET:
-                LinkedBody(plan.body_to_merge).apply(case)
+                LinkedBody(plan.body_to_merge, plan.body_definition).apply(case)
             return StepInput(case=case, transition=transition, applied_parameters=plan.applied_parameters)
 
         return inner(output=_output)
@@ -469,10 +470,12 @@ class LinkedBody:
     """Request body values a link sets on top of a generated body."""
 
     value: JsonValue
+    # What the link has in place of `value`: constants and expressions
+    definition: object
 
     def apply(self, case: Case) -> Case:
         was_negative = case._meta is not None and case._meta.is_negative_at(ParameterLocation.BODY)
-        case.body = merge_link_body(case.body, self.value)
+        case.body = merge_link_body(case.body, self.value, self.definition)
         # Reading `meta` revalidates the merged body.
         meta = case.meta
         if meta is not None:
@@ -482,17 +485,26 @@ class LinkedBody:
         return case
 
 
-def merge_link_body(generated: object, linked: JsonValue) -> JsonValue:
-    """Apply link values onto the generated body, keeping generated fields of nested objects and array items."""
+def merge_link_body(generated: object, linked: JsonValue, definition: object) -> JsonValue:
+    """Apply link values onto the generated body, keeping generated fields of nested objects and array items.
+
+    `definition` is what the link has in place of `linked`.
+    """
     if isinstance(generated, dict) and isinstance(linked, dict):
+        fields = definition if isinstance(definition, dict) else {}
         merged = dict(generated)
         for key, value in linked.items():
-            merged[key] = merge_link_body(generated[key], value) if key in generated else value
+            merged[key] = merge_link_body(generated[key], value, fields.get(key)) if key in generated else value
         return merged
     if isinstance(generated, list) and isinstance(linked, list):
-        # Link items apply to generated items at the same index; unmatched items on either side are kept.
-        merged_items = [merge_link_body(item, value) for item, value in zip(generated, linked, strict=False)]
-        return merged_items + generated[len(linked) :] + linked[len(generated) :]
+        items = definition if isinstance(definition, list) else []
+        merged_items = [
+            merge_link_body(item, value, item_definition)
+            for item, value, item_definition in zip(generated, linked, chain(items, repeat(None)), strict=False)
+        ]
+        # Items written in the link set fields of the generated ones; an array from a response is complete.
+        unmatched = generated[len(linked) :] if isinstance(definition, list) else []
+        return merged_items + unmatched + linked[len(generated) :]
     return linked
 
 
