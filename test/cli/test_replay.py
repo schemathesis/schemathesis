@@ -882,6 +882,12 @@ def test_replay_keeps_recorded_header_when_it_cannot_hold_the_new_link_value(
             [{"id": "old", "name": "kept"}],
             [{"id": "new", "name": "kept"}],
         ),
+        (
+            {"ids": ["new"]},
+            {"ids": "$response.body#/ids"},
+            {"ids": ["old-1", "old-2"]},
+            {"ids": ["new"]},
+        ),
     ],
     ids=[
         "re-extract-field",
@@ -889,6 +895,7 @@ def test_replay_keeps_recorded_header_when_it_cannot_hold_the_new_link_value(
         "wholesale",
         "nested-keeps-recorded-siblings",
         "top-level-array",
+        "fewer-items-in-new-response",
     ],
 )
 def test_replay_request_body_link(

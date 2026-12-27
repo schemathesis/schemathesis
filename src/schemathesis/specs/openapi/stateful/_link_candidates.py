@@ -6,10 +6,11 @@ from schemathesis.core import NOT_SET
 from schemathesis.core.result import Ok
 from schemathesis.core.transforms import Unresolvable
 from schemathesis.core.validation import is_sendable_header
-from schemathesis.generation.stateful.state_machine import LinkCandidate, StepOutput
+from schemathesis.generation.stateful.state_machine import LinkCandidate, StepOutput, Transition
 from schemathesis.specs.openapi.stateful import LinkedBody
 from schemathesis.specs.openapi.stateful.link_values import (
     count_matches,
+    linked_body_definition,
     linked_path_value,
     select_match,
     with_body_fields,
@@ -72,14 +73,18 @@ def collect_link_candidates(
                 continue
         candidates.extend(
             LinkCandidate(target=operations_by_label[target_label], overrides=selected, transition=transition)
-            for selected in _overrides_per_match(overrides, request_body, merge_body=link.merge_body)
+            for selected in _overrides_per_match(overrides, request_body, transition, merge_body=link.merge_body)
         )
     return candidates
 
 
-def _overrides_per_match(overrides: dict[str, Any], request_body: Any, *, merge_body: bool) -> Iterator[dict[str, Any]]:
+def _overrides_per_match(
+    overrides: dict[str, Any], request_body: Any, transition: Transition, *, merge_body: bool
+) -> Iterator[dict[str, Any]]:
     """Overrides for each value a wildcard link matched; linked body values keep the other generated fields."""
-    body = with_body_fields(request_body, overrides.pop("body", {}))
+    fields = overrides.pop("body", {})
+    definition = linked_body_definition(transition, fields)
+    body = with_body_fields(request_body, fields, definition)
     if body is not NOT_SET:
         overrides["body"] = body
     # Only a linked request body can replace the generated one
@@ -91,7 +96,7 @@ def _overrides_per_match(overrides: dict[str, Any], request_body: Any, *, merge_
                 name: value for name, value in selected["headers"].items() if is_sendable_header(name, value)
             }
         if merge_body and "body" in selected:
-            selected["body"] = LinkedBody(selected["body"])
+            selected["body"] = LinkedBody(selected["body"], definition)
         yield selected
 
 

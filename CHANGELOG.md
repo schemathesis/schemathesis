@@ -125,6 +125,7 @@
 - Stateful-only runs using only the first user when the WFC auth document lists several.
 - `st replay` marking failures as fixed after requesting another list item for IDs like `a b`.
 - No Open API links followed in stateful tests when any path has an unresolvable `$ref`.
+- Generated or outdated items added to lists that links take from responses.
 - Runtime and network errors from link values that headers cannot hold, like line breaks.
 - Internal error on malformed Open API links, like `links` given as a list.
 - `$request.path` values in links sent percent-encoded in queries, headers, cookies and bodies.

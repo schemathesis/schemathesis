@@ -447,6 +447,87 @@ def test_body_field_link_parameters_keep_generated_body(ctx, response_factory, l
     ] == []
 
 
+_GENERATED_USER = {"id": "generated", "role": "generated"}
+
+
+@pytest.mark.parametrize(
+    ("link_values", "expected"),
+    [
+        ({"requestBody": {"users": "$response.body#/users"}}, [{"id": "1", "role": "generated"}]),
+        ({"requestBody": "$response.body"}, [{"id": "1", "role": "generated"}]),
+        ({"parameters": {"body.users": "$response.body#/users"}}, [{"id": "1", "role": "generated"}]),
+        (
+            {"requestBody": {"users": [{"id": "$response.body#/users/0/id"}]}},
+            [{"id": "1", "role": "generated"}, _GENERATED_USER, _GENERATED_USER],
+        ),
+    ],
+    ids=["body-field", "whole-body", "body-field-parameter", "items-written-in-link"],
+)
+def test_link_sends_only_items_of_response_array(ctx, response_factory, link_values, expected):
+    user = {
+        "type": "object",
+        "properties": {
+            "id": {"type": "string", "enum": ["generated"]},
+            "role": {"type": "string", "enum": ["generated"]},
+        },
+        "required": ["id", "role"],
+        "additionalProperties": False,
+    }
+    schema = ctx.openapi.load_schema(
+        {
+            "/users": {
+                "get": {
+                    "responses": {
+                        "200": {
+                            "description": "OK",
+                            "links": {"Invite": {"operationId": "inviteUsers", **link_values}},
+                        }
+                    }
+                }
+            },
+            "/invites": {
+                "post": {
+                    "operationId": "inviteUsers",
+                    "requestBody": ctx.openapi.request_body(
+                        {
+                            "type": "object",
+                            "properties": {"users": {"type": "array", "items": user, "minItems": 3, "maxItems": 3}},
+                            "required": ["users"],
+                            "additionalProperties": False,
+                        }
+                    ),
+                }
+            },
+        }
+    )
+    source, target = schema["/users"]["GET"], schema["/invites"]["POST"]
+    response = Response.from_requests(response_factory.requests(content=b'{"users": [{"id": "1"}]}'), True)
+    case = source.Case()
+    [link] = collect_transitions([source, target]).operations[source.label].outgoing
+    [candidate] = schema.iter_link_candidates(
+        operation=source,
+        case=case,
+        response=response,
+        operations_by_label={source.label: source, target.label: target},
+        excluded_labels=set(),
+    )
+    step_inputs = step_input_builder(target=target, link=link, modes=[GenerationMode.POSITIVE])(
+        StepOutput(response=response, case=case)
+    )
+    stateful_bodies = []
+    fuzzing_bodies = []
+
+    @run_given(step=step_inputs, fuzzed=target.as_strategy(**candidate.overrides), max_examples=10)
+    def test(step, fuzzed):
+        if step.applied_parameters:
+            stateful_bodies.append(step.case.body)
+        fuzzing_bodies.append(fuzzed.body)
+
+    assert stateful_bodies
+    assert fuzzing_bodies
+    assert [body for body in stateful_bodies + fuzzing_bodies if body != {"users": expected}] == []
+
+
 def test_inferred_body_link_picks_from_every_listed_resource(ctx):
     project = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
     spec = {
