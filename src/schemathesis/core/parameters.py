@@ -79,6 +79,17 @@ def plain_str_values(container: dict[str, Any]) -> dict[str, Any]:
     return converted if converted is not None else container
 
 
+def plain_body_value(value: Any) -> Any:
+    """`value` for a request body: parameter values in it, at any depth, become plain `str`."""
+    if isinstance(value, (DelimitedValue, EncodedPath)):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: plain_body_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [plain_body_value(item) for item in value]
+    return value
+
+
 def _is_pre_encoded(value: object) -> bool:
     if isinstance(value, list):
         return any(isinstance(element, DelimitedValue) for element in value)

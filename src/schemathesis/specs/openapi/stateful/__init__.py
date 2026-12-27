@@ -15,7 +15,7 @@ from schemathesis.core.errors import (
     RefResolutionError,
 )
 from schemathesis.core.jsonschema.types import to_json_type_name
-from schemathesis.core.parameters import NAMED_PARAMETER_LOCATIONS, ContainerName, ParameterLocation
+from schemathesis.core.parameters import NAMED_PARAMETER_LOCATIONS, ContainerName, ParameterLocation, plain_str_values
 from schemathesis.core.result import Ok
 from schemathesis.core.transforms import UNRESOLVABLE, to_wire_string
 from schemathesis.engine.link_calibration import DEFAULT_USE_PROBABILITY, LinkCalibrationState
@@ -37,6 +37,7 @@ from schemathesis.generation.stateful.state_machine import (
 )
 from schemathesis.generation.value import prune_overwritten_body_constants
 from schemathesis.schemas import APIOperation
+from schemathesis.specs.openapi.checks import parameter_reads_as_valid
 from schemathesis.specs.openapi.stateful.dependencies.inputs import is_optional_body_field
 from schemathesis.specs.openapi.stateful.link_values import plan_link_values
 from schemathesis.specs.openapi.stateful.links import OpenApiLink, malformed_links_error
@@ -438,6 +439,7 @@ def _are_valid_parameter_values(
     operation: APIOperation, location: ParameterLocation, values: dict[str, object]
 ) -> bool:
     container = operation.get_parameter_set(location)
+    sent = values = plain_str_values(values)
     if location == ParameterLocation.PATH:
         values = decoded_path_values(values)
     # Parameters are sent as text, so `"5"` from a response header reaches an integer parameter as `5`.
@@ -452,6 +454,9 @@ def _are_valid_parameter_values(
             # A schema that is invalid under its own draft cannot validate the value.
             continue
         if validator.is_valid(value) or validator.is_valid(from_wire[name]):
+            continue
+        # Arrays and objects arrive joined into text, e.g. `1,2` for the array `[1, 2]`.
+        if isinstance(value, str) and parameter_reads_as_valid(parameter, sent):
             continue
         # Numbers and booleans are sent as text too, so the integer `5` reaches a string parameter as `"5"`.
         if not isinstance(value, (bool, int, float)) or not validator.is_valid(to_wire_string(value)):
