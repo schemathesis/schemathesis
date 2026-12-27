@@ -5322,6 +5322,25 @@ def test_crash_after_a_response_is_replayed(subprocess_runner, cli, command):
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
+def test_crash_on_a_request_that_is_refused_when_retried(subprocess_runner, cli):
+    # The first attempt reached the server, so it can be the cause even though the last one was refused.
+    port = subprocess_runner.run_app(RESTARTING_SERVER)
+    result = cli.main(
+        "run",
+        f"http://127.0.0.1:{port}/openapi.json",
+        "--phases=fuzzing",
+        "--checks=not_a_server_error",
+        "--mode=positive",
+        "--seed=1",
+        "--max-examples=50",
+        "--request-retries=1",
+        "--no-shrink",
+    )
+    assert "Connection refused" in result.stdout, result.stdout
+    assert "this or the next one may have crashed it" in result.stdout, result.stdout
+
+
+@pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
 def test_fuzz_goes_on_after_a_crashed_server_restarts(subprocess_runner, cli):
     port = subprocess_runner.run_app(RESTARTING_SERVER)
     result = cli.main(
