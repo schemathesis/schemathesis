@@ -987,9 +987,9 @@ ORDER_CANCELLED = '<CancelOrderResponse xmlns="urn:orders"><cancelled>true</canc
 INVALID_ORDER = ORDER_CANCELLED.replace("true", "maybe")
 
 
-def _soap_fault(code, detail=""):
+def _soap_fault(code, detail="", reason="Failed"):
     return (
-        f"<soap:Fault><faultcode>soap:{code}</faultcode><faultstring>Failed</faultstring>{detail}</soap:Fault>",
+        f"<soap:Fault><faultcode>soap:{code}</faultcode><faultstring>{reason}</faultstring>{detail}</soap:Fault>",
         500,
     )
 
@@ -1001,6 +1001,7 @@ def _soap_fault(code, detail=""):
         (_soap_fault("Server"), _soap_fault("Server", ORDER_NOT_FOUND), "ERROR"),
         (_soap_fault("Server"), _soap_fault("Client"), "FIXED"),
         (_soap_fault("Server"), (ORDER_CANCELLED, 200), "FIXED"),
+        (_soap_fault("Custom", reason="no such table: orders"), _soap_fault("Custom"), "ERROR"),
         ((INVALID_ORDER, 200), _soap_fault("Client"), "ERROR"),
         ((INVALID_ORDER, 200), ("Not found", 404), "ERROR"),
         ((INVALID_ORDER, 200), (ORDER_CANCELLED, 200), "FIXED"),
@@ -1012,6 +1013,7 @@ def _soap_fault(code, detail=""):
         "server-fault-then-declared-fault",
         "server-fault-then-rejection",
         "server-fault-then-success",
+        "database-error-then-fault-without-a-verdict",
         "invalid-message-then-rejection",
         "invalid-message-then-no-envelope",
         "invalid-message-then-valid-message",

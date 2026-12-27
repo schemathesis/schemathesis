@@ -266,6 +266,171 @@ def test_server_fault_with_configured_statuses(operation, respond, status_code, 
     assert bool(failures) == is_reported
 
 
+UNKNOWN_COLUMN = "Unknown column 'total' in 'SELECT'"
+DUPLICATE_ENTRY = "Duplicate entry 'ab' for key 'uk_order_reference'"
+
+
+def cancelled(text):
+    return envelope(CANCELLED.replace("true", text))
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "SQLSTATE[42S22]: Column not found: 1054 Unknown column 'x' in 'where clause'",
+        "SQLSTATE[23000]: Integrity constraint violation: 1048 Column 'title' cannot be null",
+        "SQLSTATE[HY000] [2002] Connection refused",
+        "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the "
+        "right syntax to use near 'x' at line 1",
+        UNKNOWN_COLUMN,
+        "Table 'shop.orders' doesn't exist",
+        "Deadlock found when trying to get lock; try restarting transaction",
+        "Lock wait timeout exceeded; try restarting transaction",
+        'ERROR:  syntax error at or near "x"',
+        "ERROR: syntax error at end of input",
+        'ERROR: column "total" does not exist',
+        "ERROR: column o.total does not exist",
+        'ERROR: relation "orders" does not exist',
+        "ERROR: deadlock detected",
+        'relation "orders" does not exist\nLINE 1: SELECT * FROM orders',
+        'syntax error at or near "x"\nLINE 1: SELECT x x',
+        "current transaction is aborted, commands ignored until end of transaction block",
+        'near "x": syntax error',
+        'unrecognized token: "x"',
+        "no such table: orders",
+        "no such column: total",
+        "Incorrect syntax near 'x'.",
+        "Incorrect syntax near the keyword 'FROM'.",
+        "Unclosed quotation mark after the character string 'x'.",
+        "Invalid object name 'dbo.orders'.",
+        "Invalid column name 'total'.",
+        "Transaction (Process ID 52) was deadlocked on lock resources with another process and has been chosen as the "
+        "deadlock victim. Rerun the transaction.",
+        "ORA-00942: table or view does not exist",
+        "ORA-01756: quoted string not properly terminated",
+        "ORA-00060: deadlock detected while waiting for resource",
+    ],
+)
+def test_database_error_in_any_response_is_a_server_error(operation, respond, error):
+    for content, status_code in (
+        (fault("soap:Client", error), 200),
+        (fault("soap:Client", f"Cannot cancel the order: {error}"), 500),
+        (fault("soap:Server", "failed", NOT_FOUND.replace("7", error)), 500),
+        (fault("app:Custom", error, prefixes=CUSTOM), 500),
+        (cancelled(error), 200),
+        (cancelled(f"\n  {error}\n"), 200),
+        (f"<p>Cannot cancel the order: {error}</p>".encode(), 200),
+    ):
+        (failure,) = failures_of(operation, respond(content, status_code), not_a_server_error)
+        assert (type(failure), failure.status_code) == (ServerError, status_code)
+        assert failure.message.startswith(f"Database error in the response: {error}"), content
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        *(
+            build(text)
+            for build in (lambda reason: fault("soap:Client", reason), cancelled)
+            for text in (
+                # The database refused a value in the request.
+                DUPLICATE_ENTRY,
+                "Data too long for column 'reason' at row 1",
+                "Cannot add or update a child row: a foreign key constraint fails (`shop`.`orders`)",
+                'ERROR: duplicate key value violates unique constraint "orders_pkey"',
+                "UNIQUE constraint failed: orders.id",
+                "Cannot insert duplicate key in object 'dbo.orders'.",
+                "ORA-00001: unique constraint (SHOP.ORDERS_PK) violated",
+                # Refusals written in stored procedures.
+                "ORA-20001: The order is already shipped",
+                # Words that database errors also have.
+                "The database is not available",
+                "SQL reports are disabled",
+                'Column "total" does not exist',
+                "Table 'orders' doesn't exist",
+                "Unknown column in the uploaded file",
+            )
+        ),
+        # Documentation, or a line of a log.
+        cancelled(f"MySQL answers {UNKNOWN_COLUMN} when a column is missing"),
+        cancelled("2026-01-01 10:00:00 no such table: orders"),
+    ],
+)
+def test_response_without_a_database_error(operation, respond, content):
+    assert failures_of(operation, respond(content), not_a_server_error) == []
+
+
+@pytest.mark.parametrize(
+    ("contents", "expected"),
+    [
+        ([fault("soap:Client", UNKNOWN_COLUMN.replace("total", name)) for name in ("a", "b'c", "\n1")], 1),
+        (
+            [
+                fault("soap:Client", UNKNOWN_COLUMN),
+                cancelled(UNKNOWN_COLUMN),
+                b"<p>Unknown column <b>&#039;total&#039;</b> in &#039;SELECT&#039;</p>",
+            ],
+            1,
+        ),
+        ([cancelled(f"Table 'shop.{name}' doesn't exist") for name in ("a", "b")], 1),
+        (
+            [
+                cancelled("SQLSTATE[23000]: Integrity constraint violation: 1048 Column 'title' cannot be null"),
+                cancelled("SQLSTATE[23000]: Integrity constraint violation: 1048 Column 'name' cannot be null"),
+                cancelled("SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'a' for key 'b'"),
+            ],
+            2,
+        ),
+        ([cancelled("ORA-00942: table or view does not exist"), cancelled('ORA-00904: "X": invalid identifier')], 2),
+    ],
+    ids=["values", "places", "tables", "driver-codes", "codes"],
+)
+def test_database_errors_are_grouped_by_their_cause(operation, respond, contents, expected):
+    failures = [failures_of(operation, respond(content), not_a_server_error) for content in contents]
+    assert [len(found) for found in failures] == [1] * len(contents)
+    assert len({failure for (failure,) in failures}) == expected
+
+
+def test_long_database_errors_are_cut(operation, respond):
+    (failure,) = failures_of(operation, respond(cancelled(UNKNOWN_COLUMN + "x" * 5000)), not_a_server_error)
+    assert len(failure.message) < 1000
+
+
+@pytest.mark.parametrize("is_sent", [True, False])
+def test_database_error_from_the_request_is_not_reported(ctx, is_sent):
+    def respond():
+        received = request.get_data(as_text=True)
+        text = re.search("<note>(.*)</note>", received).group(1) if is_sent else UNKNOWN_COLUMN
+        return f"<soap:Fault><faultcode>soap:Client</faultcode><faultstring>{text}</faultstring></soap:Fault>", 200
+
+    schema = schemathesis.soap.from_url(ctx.soap.serve(orders.orders_with_response(respond)).wsdl_url)
+    case = schema["Orders"]["GetOrder"].Case(body={"id": 1, "note": f"<{UNKNOWN_COLUMN}>" if is_sent else "total"})
+    if is_sent:
+        case.call_and_validate(checks=[not_a_server_error])
+        return
+    with pytest.raises(FailureGroup) as exc:
+        case.call_and_validate(checks=[not_a_server_error])
+    assert [type(failure) for failure in exc.value.exceptions] == [ServerError]
+
+
+@pytest.mark.parametrize(
+    ("content", "status_code", "message"),
+    [
+        (fault("soap:Server", f"Failed: {UNKNOWN_COLUMN}"), 200, f"SOAP fault `Server`: Failed: {UNKNOWN_COLUMN}"),
+        (f"<p>{UNKNOWN_COLUMN}</p>".encode(), 500, ""),
+    ],
+    ids=["server-fault", "error-status"],
+)
+def test_response_that_already_says_the_service_failed(operation, respond, content, status_code, message):
+    (failure,) = failures_of(operation, respond(content, status_code), not_a_server_error)
+    assert failure.message == message
+
+
+def test_database_error_can_be_expected(operation, respond):
+    operation.schema.config.checks.not_a_server_error.expected_statuses = ["2XX", "500"]
+    assert failures_of(operation, respond(cancelled(UNKNOWN_COLUMN)), not_a_server_error) == []
+
+
 @pytest.mark.parametrize(
     ("content", "status_code", "expected"),
     [
@@ -276,6 +441,7 @@ def test_server_fault_with_configured_statuses(operation, respond, status_code, 
         (fault("soap:Client", detail=NOT_FOUND), 500, 400),
         *((fault("app:Custom", prefixes=CUSTOM), status, status) for status in (200, 400, 500)),
         (envelope(CANCELLED), 200, 200),
+        (cancelled(UNKNOWN_COLUMN), 200, 500),
     ],
 )
 def test_status_of_a_response(operation, respond, content, status_code, expected):
@@ -291,8 +457,17 @@ def test_status_of_a_response(operation, respond, content, status_code, expected
         (fault("app:Custom", prefixes=CUSTOM), 200, CallOutcome.UNINFORMATIVE),
         (envelope(CANCELLED), 200, CallOutcome.ACCEPTED),
         (b"", 503, CallOutcome.UNINFORMATIVE),
+        (cancelled(UNKNOWN_COLUMN), 200, CallOutcome.UNINFORMATIVE),
     ],
-    ids=["client-fault", "server-fault", "unreadable-value", "custom-fault", "success", "no-envelope"],
+    ids=[
+        "client-fault",
+        "server-fault",
+        "unreadable-value",
+        "custom-fault",
+        "success",
+        "no-envelope",
+        "database-error",
+    ],
 )
 def test_outcome_of_a_call(operation, respond, content, status_code, expected):
     assert operation.schema.classify_call_outcome(operation.Case(body={}), respond(content, status_code)) == expected
