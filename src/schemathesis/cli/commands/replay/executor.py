@@ -640,6 +640,8 @@ def _evaluate_checks(
     runnable = {check.name: registry[check.name] for check in recorded_checks if check.name in registry}
 
     failed_check_names: set[str] = set()
+    # Checks that gave a verdict; the rest had nothing to judge.
+    passed_check_names: set[str] = set()
     all_failures: list[Failure] = []
 
     def on_failure(name: str, collected: set, failure: Failure) -> None:
@@ -652,6 +654,7 @@ def _evaluate_checks(
         ctx=check_context,
         checks=list(runnable.values()),
         on_failure=on_failure,
+        on_success=lambda name, _case: passed_check_names.add(name),
     )
 
     schema = case.operation.schema
@@ -663,6 +666,13 @@ def _evaluate_checks(
             )
         elif check.name in failed_check_names:
             check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.FAILED))
+        elif (
+            check.name == "ignored_auth"
+            and schema.specification.kind is SpecificationKind.SOAP
+            and check.name not in passed_check_names
+        ):
+            note = "the replay does not show whether the service requires credentials"
+            check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.ERRORED, note=note))
         # When the recorded response would not show it either, a schema change fixed the failure.
         elif not schema.documents_checked_part(check.name, case.operation, response) and schema.documents_checked_part(
             check.name, case.operation, recorded_response

@@ -378,6 +378,8 @@ The check gives no verdict when an explicitly configured `Authorization` header 
 
 For gRPC, a successful call that included `authorization` metadata is resent once per method without it, and must fail with `UNAUTHENTICATED` or `PERMISSION_DENIED`.
 
+For SOAP, an accepted call that included configured credentials is resent once per operation without them, and must fail with a fault, `401` or `403`. See [Calls without credentials](../guides/soap.md#calls-without-credentials) for operations that are public.
+
 ### `object_level_authorization`
 
 Failure codes: [ST402](failures.md#st402).

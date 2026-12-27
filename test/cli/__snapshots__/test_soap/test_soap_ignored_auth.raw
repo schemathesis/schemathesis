@@ -1,0 +1,63 @@
+Exit code: 1
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ✅  Loaded specification from http://127.0.0.1/soap?wsdl (in 0.00s)
+
+     Base URL:         http://127.0.0.1
+     Specification:    SOAP
+     Operations:       1 selected / 4 total
+
+ ❌  Fuzzing (in 0.00s)
+
+     ❌ 1 failed
+
+=================================== FAILURES ===================================
+______________________________ Orders.CancelOrder ______________________________
+1. Test Case ID: <PLACEHOLDER>
+
+- ST401 API accepts requests without authentication
+
+    Expected a fault, 401 or 403 without credentials, got a regular response for `Orders.CancelOrder`
+
+[200] OK:
+
+    `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><CancelOrderResponse xmlns="urn:orders"><cancelled>true</cancelled></CancelOrderResponse></soap:Body></soap:Envelope>`
+
+[200] OK (without credentials):
+
+    `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><CancelOrderResponse xmlns="urn:orders"><cancelled>true</cancelled></CancelOrderResponse></soap:Body></soap:Envelope>`
+
+Reproduce with:
+
+    curl -X POST -H 'Authorization: [Filtered]' -H 'SOAPAction: "urn:orders/CancelOrder"' -H 'Content-Type: text/xml; charset=utf-8' -d '<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><CancelOrder xmlns="urn:orders"><id>1</id><reason>fraud</reason></CancelOrder></soap:Body></soap:Envelope>' http://127.0.0.1/soap
+    # without credentials
+    curl -X POST -H 'SOAPAction: "urn:orders/CancelOrder"' -H 'Content-Type: text/xml; charset=utf-8' -d '<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><CancelOrder xmlns="urn:orders"><id>1</id><reason>fraud</reason></CancelOrder></soap:Body></soap:Envelope>' http://127.0.0.1/soap
+
+    st replay <PLACEHOLDER>
+
+=================================== SUMMARY ====================================
+
+API Operations:
+  Selected: 1/4
+  Tested: 1
+
+Test Phases:
+  ⏭  Examples (not supported)
+  ⏭  Coverage (not supported)
+  ❌ Fuzzing
+  ⏭  Stateful (disabled)
+
+Failures:
+  ❌ ST401 API accepts requests without authentication: 1
+
+For more information, run `st explain ST401`.
+
+Test cases:
+  N generated, N found N unique failures
+
+Seed: 42
+
+============================== 1 failure in 1.00s ==============================

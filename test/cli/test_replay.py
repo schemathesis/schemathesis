@@ -1096,6 +1096,76 @@ def test_soap_replay_of_an_accepted_invalid_request(cli, ctx, tmp_path):
     assert not crash_file.exists()
 
 
+ACCEPTED = (ORDER_CANCELLED, 200)
+AUTHORIZATION = "--header=Authorization: Bearer x"
+
+
+@pytest.mark.parametrize(
+    ("with_credentials", "without_credentials", "options", "expected"),
+    [
+        (ACCEPTED, ACCEPTED, [AUTHORIZATION], "x FAILED"),
+        (ACCEPTED, _soap_fault("Client"), [AUTHORIZATION], "+ FIXED"),
+        (ACCEPTED, ("Unauthorized", 401), [AUTHORIZATION], "+ FIXED"),
+        # Nothing shows what the service does without credentials.
+        (_soap_fault("FailedAuthentication"), _soap_fault("Client"), [AUTHORIZATION], "! ERROR"),
+        (ACCEPTED, ("Bad Gateway", 502), [AUTHORIZATION], "! ERROR"),
+        (ACCEPTED, ACCEPTED, [], "x FAILED"),
+    ],
+    ids=["ignored", "fault", "401", "credentials-refused", "proxy-error", "masked-credentials"],
+)
+def test_soap_replay_of_an_accepted_call_without_credentials(
+    cli, ctx, tmp_path, with_credentials, without_credentials, options, expected
+):
+    responses = [ACCEPTED, ACCEPTED]
+    server = ctx.soap.serve(orders.orders_with_response(lambda: responses["Authorization" not in request.headers]))
+    cli.run(
+        server.wsdl_url,
+        "--mode=positive",
+        "--phases=fuzzing",
+        "--max-examples=10",
+        "--checks=ignored_auth",
+        "--include-name=Orders.CancelOrder",
+        AUTHORIZATION,
+    )
+    (crash_file,) = _list_crash_files(crash_cache_dir(tmp_path))
+    responses[:] = [with_credentials, without_credentials]
+
+    result = cli.main("replay", *options)
+
+    assert expected in result.stdout, result.output
+    assert crash_file.exists() is (expected != "+ FIXED")
+    assert ("# without credentials" in result.stdout) is (expected == "x FAILED")
+
+
+@pytest.mark.parametrize(
+    ("is_required", "has_login", "expected"),
+    [(False, True, "x FAILED"), (True, True, "+ FIXED"), (False, False, "! ERROR")],
+    ids=["ignored", "required", "login-not-configured"],
+)
+def test_soap_replay_of_an_ignored_ws_security_login(cli, ctx, tmp_path, is_required, has_login, expected):
+    config = {"auth": orders.RequiredLogin(username="alice", password="secret").config}
+    # A service that takes any login, or requires one that is valid.
+    service = tickets.tickets()
+    cli.run(
+        ctx.soap.serve(service).wsdl_url,
+        "--mode=positive",
+        "--phases=fuzzing",
+        "--max-examples=10",
+        "--checks=ignored_auth",
+        "--include-name=Tickets.OpenTicket",
+        config=config,
+    )
+    (crash_file,) = _list_crash_files(crash_cache_dir(tmp_path))
+    if is_required:
+        service = orders.RequiredLogin(username="alice", password="secret").protect(tickets.tickets())
+    server = ctx.soap.serve(service)
+
+    result = cli.main("replay", f"--url={server.base_url}/soap", config=config if has_login else {})
+
+    assert expected in result.stdout, result.output
+    assert crash_file.exists() is not is_required
+
+
 def test_openapi_crash_url_template_keeps_path_placeholders(cli, app_runner, ctx, tmp_path):
     app = ctx.openapi.make_flask_app(
         {

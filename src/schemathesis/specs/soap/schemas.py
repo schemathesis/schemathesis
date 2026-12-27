@@ -35,6 +35,7 @@ from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
 from schemathesis.generation.meta import ComponentInfo, TestPhase
 from schemathesis.generation.stateful.links import link_candidate, usable_links
 from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, OperationDefinition, UndeclaredResponses
+from schemathesis.specs.soap.authentication import check_credentials_are_required
 from schemathesis.specs.soap.configuration import fixed_body_values, with_fixed_values
 from schemathesis.specs.soap.content import members_of, read_headers
 from schemathesis.specs.soap.converter import HEADERS_KEY, RequestSchema, request_schema
@@ -635,6 +636,10 @@ class SoapSchema(BaseSchema):
             status_code=response.status_code,
             expected_statuses=expected_statuses,
         )
+
+    @override
+    def evaluate_auth(self, ctx: CheckContext, response: Response, case: Case) -> bool | None:
+        return check_credentials_are_required(ctx, response, case)
 
     @override
     def validate_response(self, operation: APIOperation, response: Response, *, case: Case | None = None) -> None:
