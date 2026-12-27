@@ -18,7 +18,14 @@ from schemathesis.core.output.sanitization import sanitized_copy
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE, iter_decoded_pointer_segments
-from schemathesis.core.transport import CallOutcome, Response, StatusClass, find_header, status_label
+from schemathesis.core.transport import (
+    SERVER_GONE_ATTRIBUTE,
+    CallOutcome,
+    Response,
+    StatusClass,
+    find_header,
+    status_label,
+)
 from schemathesis.core.validation import is_sendable_header
 from schemathesis.reporting.crashes import NETWORK_ERROR, CrashCheck, CrashFile, CrashLink, CrashStep
 
@@ -106,6 +113,8 @@ class ReplayOutcome:
     rejected: RejectedStep | None = None
     # Whether the service refused a request with credentials recorded in its body.
     recorded_credentials_refused: bool = False
+    # Whether the server was found down at the first request.
+    is_server_down: bool = False
 
 
 def replay_crash_file(
@@ -142,8 +151,10 @@ def _replay_with_retries(
     outcome: ReplayOutcome | None = None
     rejected_attempt: ReplayOutcome | None = None
     attempts = 0
+    attempt: ReplayOutcome | None = None
 
     for _ in range(MAX_REPLAY_ATTEMPTS):
+        previous = attempt
         attempt = _replay_sequence(
             crash.sequence,
             base_url=base_url,
@@ -159,8 +170,10 @@ def _replay_with_retries(
             # An unauthenticated attempt says nothing about the fix, so it never counts towards the verdict.
             rejected_attempt = attempt
             continue
+        # The previous attempt stopped the server after its last response, so both are one failed replay.
+        if not attempt.is_server_down or previous is not outcome:
+            attempts += 1
         outcome = attempt
-        attempts += 1
         failed = [check.name for check in outcome.check_outcomes if check.status is ReplayStatus.FAILED]
         failure_counts.update(failed)
         unverified.update(
@@ -398,6 +411,8 @@ def _replay_sequence(
                     duration_ms=instant.elapsed_ms,
                     step_outcomes=step_outcomes,
                     check_outcomes=[CheckOutcome(name=NETWORK_ERROR, status=ReplayStatus.FAILED, note=note)],
+                    is_server_down=not step_outcomes
+                    and (never_reached_server(exc) or getattr(exc, SERVER_GONE_ATTRIBUTE, False)),
                 )
             return _errored_outcome(str(exc), elapsed=instant.elapsed_ms, step_outcomes=step_outcomes)
 
