@@ -117,6 +117,8 @@
 
 - Links never followed when `#regex:` extracts from a non-string request parameter.
 - Missing or wrong inferred links for operations that declare several successful responses with bodies.
+- Path values from links with `%XX` sent decoded, e.g. `a%41` as `aA`.
+- `st replay` reporting failures as fixed for linked path values with `/` or `?`.
 - Runtime error in stateful tests on Open API links with lone surrogates in `parameters`.
 - Stateful-only runs using only the first user when the WFC auth document lists several.
 - No Open API links followed in stateful tests when any path has an unresolvable `$ref`.

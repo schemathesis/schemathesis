@@ -1568,6 +1568,73 @@ def test_linked_whole_float_sent_as_integer(ctx, response_factory, link_values, 
     assert {type(value) for value in values} == {int}
 
 
+@pytest.mark.parametrize(
+    ("link_values", "expected"),
+    [
+        ({"parameters": {"userId": "$response.body#/id"}}, "a%2541b"),
+        (
+            {"parameters": {"userId": "$response.body#/items/*/id"}, "x-schemathesis": {"is_inferred": True}},
+            "a%2541b",
+        ),
+        ({"parameters": {"userId": "x-{$response.body#/id}"}}, "x-a%2541b"),
+        ({"parameters": {"userId": "$response.header.X-Id"}}, "a%2541b"),
+        ({"parameters": {"userId": "$request.query.id"}}, "a%2541b"),
+        ({"parameters": {"userId": "$request.path.teamId"}}, "a%2541b"),
+        ({"parameters": {"userId": "$response.header.Location#regex:/users/(.+)"}}, "a%2541b"),
+        ({"parameters": {"userId": "a%2541b"}}, "a%2541b"),
+    ],
+    ids=["body", "wildcard", "embedded", "header", "request-query", "request-path", "part-of-url", "constant"],
+)
+def test_linked_path_value_keeps_percent_escapes(ctx, response_factory, link_values, expected):
+    # The server must read `a%41b`; recorded path parameters, URLs and constants are percent-encoded already.
+    schema = ctx.openapi.load_schema(
+        {
+            "/teams/{teamId}/users": {
+                "post": {
+                    "parameters": [
+                        ctx.openapi.parameter("path", "teamId", {"type": "string"}),
+                        ctx.openapi.parameter("query", "id", {"type": "string"}),
+                    ],
+                    "responses": {
+                        "201": {
+                            "description": "Created",
+                            "links": {"GetUser": {"operationId": "getUser", **link_values}},
+                        }
+                    },
+                }
+            },
+            "/users/{userId}": {
+                "get": {
+                    "operationId": "getUser",
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "string", "pattern": "a%41b$"})],
+                }
+            },
+        }
+    )
+    source = schema["/teams/{teamId}/users"]["POST"]
+    [link] = collect_transitions([source, schema["/users/{userId}"]["GET"]]).operations[source.label].outgoing
+    response = Response.from_requests(
+        response_factory.requests(
+            content=b'{"id": "a%41b", "items": [{"id": "a%41b"}, {"id": "a%41b"}]}',
+            headers={"X-Id": "a%41b", "Location": "/users/a%2541b"},
+            status_code=201,
+        ),
+        True,
+    )
+    case = source.Case(path_parameters={"teamId": "a%2541b"}, query={"id": "a%41b"})
+    strategy = step_input_builder(target=link.target, link=link, modes=[GenerationMode.POSITIVE])(
+        StepOutput(response=response, case=case)
+    )
+    linked = set()
+
+    @run_given(input=strategy, max_examples=10)
+    def test(input):
+        if (ParameterLocation.PATH, "userId") in input.applied_parameters:
+            linked.add((input.case.path_parameters["userId"], input.case.meta.generation.mode))
+
+    assert linked == {(expected, GenerationMode.POSITIVE)}
+
+
 def test_test_case_runs_in_process(ctx):
     api = ctx.openapi.apps.users_crud()
     schema = schemathesis.openapi.from_url(api.schema_url)

@@ -104,6 +104,11 @@ def coerce_wire_string(value: str, expected_types: list[str]) -> int | float | b
     return None
 
 
+def decoded_path_values(values: Mapping[str, Any]) -> dict[str, Any]:
+    """Path parameters as the server reads them; cases store them percent-encoded."""
+    return {name: unquote(value) if isinstance(value, str) else value for name, value in values.items()}
+
+
 def read_from_wire(operation: APIOperation, location: ParameterLocation, value: Mapping[str, Any]) -> dict[str, Any]:
     """Parameter values as a server parses them from text, e.g. `"5"` for an integer parameter as `5`."""
     container = operation.get_parameter_set(location)

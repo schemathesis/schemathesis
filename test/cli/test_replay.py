@@ -659,7 +659,8 @@ def _list_crash_files(directory: Path) -> list[Path]:
     return sorted(f for f in directory.rglob("*.json") if f.name != MANIFEST_FILENAME)
 
 
-def test_replay_applies_terminal_step_link(cli, app_runner, ctx, tmp_path, crash_factory):
+@pytest.mark.parametrize("fresh", ["fresh-123", "a%41b", "a?b"])
+def test_replay_applies_terminal_step_link(cli, app_runner, ctx, tmp_path, crash_factory, fresh):
     # A linked step's path parameter is re-extracted from the previous response, not the stale recorded value.
     received = []
     app = ctx.openapi.make_flask_app(
@@ -676,7 +677,7 @@ def test_replay_applies_terminal_step_link(cli, app_runner, ctx, tmp_path, crash
 
     @app.route("/tokens")
     def tokens():
-        return jsonify({"id": "fresh-123"})
+        return jsonify({"id": fresh})
 
     @app.route("/resource/<id>")
     def resource(id):
@@ -688,7 +689,7 @@ def test_replay_applies_terminal_step_link(cli, app_runner, ctx, tmp_path, crash
     writer = _open_writer(tmp_path, schema_url)
     crash = crash_factory.chain(
         steps=[
-            Step(method="GET", path="/tokens", status=200, body=b'{"id": "fresh-123"}'),
+            Step(method="GET", path="/tokens", status=200, body=json.dumps({"id": fresh}).encode()),
             Step(
                 method="GET",
                 path="/resource/{id}",
@@ -707,7 +708,7 @@ def test_replay_applies_terminal_step_link(cli, app_runner, ctx, tmp_path, crash
 
     cli.main("replay")
 
-    assert received == ["fresh-123"]
+    assert received == [fresh]
 
 
 def test_replay_applies_non_path_link_parameter(cli, app_runner, ctx, tmp_path, crash_factory, snapshot_cli):

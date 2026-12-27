@@ -40,7 +40,7 @@ from schemathesis.schemas import APIOperation
 from schemathesis.specs.openapi.stateful.dependencies.inputs import is_optional_body_field
 from schemathesis.specs.openapi.stateful.link_values import plan_link_values
 from schemathesis.specs.openapi.stateful.links import OpenApiLink, malformed_links_error
-from schemathesis.specs.openapi.utils import read_from_wire
+from schemathesis.specs.openapi.utils import decoded_path_values, read_from_wire
 
 if TYPE_CHECKING:
     from schemathesis.core.jsonschema.types import JsonValue
@@ -438,6 +438,8 @@ def _are_valid_parameter_values(
     operation: APIOperation, location: ParameterLocation, values: dict[str, object]
 ) -> bool:
     container = operation.get_parameter_set(location)
+    if location == ParameterLocation.PATH:
+        values = decoded_path_values(values)
     # Parameters are sent as text, so `"5"` from a response header reaches an integer parameter as `5`.
     from_wire = read_from_wire(operation, location, values)
     for name, value in values.items():
