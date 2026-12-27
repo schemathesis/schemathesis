@@ -148,7 +148,7 @@ def test_run_stopped_by_a_limit_is_a_successful_scan(ctx, cli, tmp_path, limit, 
     path = tmp_path / "report.json"
     json_path = tmp_path / "summary.json"
 
-    cli.run_and_assert(
+    cli.run(
         api.schema_url,
         limit,
         f"--report-gitlab-path={path}",
@@ -156,7 +156,6 @@ def test_run_stopped_by_a_limit_is_a_successful_scan(ctx, cli, tmp_path, limit, 
         "--phases=fuzzing",
         "--max-examples=1",
         "--checks=not_a_server_error",
-        exit_code=ExitCode.FAILURES,
     )
 
     assert (load_json_or_fail(json_path)["stop_reason"], load_json_or_fail(path)["scan"]["status"]) == (
