@@ -26,6 +26,7 @@ from schemathesis.transport.prepare import (
     get_removed_cookies,
     get_removed_headers,
     get_session_headers,
+    get_session_params,
     is_form_data,
     is_sent_as,
     normalize_base_url,
@@ -92,6 +93,15 @@ def _authenticate(
     return prepared
 
 
+def _merge_session_params(
+    params: Mapping[str, Any] | str | None, session_params: Mapping[str, Any]
+) -> Mapping[str, Any] | str:
+    """`params` of a request over the ones of its session, as network transports send them."""
+    if isinstance(params, str):
+        return params
+    return {name: value for name, value in {**session_params, **(params or {})}.items() if value is not None}
+
+
 def _prepend_query(url_query: str, params: Any) -> str:
     """Query string that network transports send for a URL with `url_query` and separate `params`."""
     import requests
@@ -131,6 +141,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
     def serialize_case(self, case: Case, **kwargs: Any) -> dict[str, Any]:
         headers = kwargs.get("headers")
         params_override = kwargs.get("params")
+        session_params = kwargs.get("session_params")
         base_url = kwargs.get("base_url")
 
         final_headers = prepare_headers(case, headers)
@@ -173,6 +184,8 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
 
         if params_override is not None:
             merge_params_override(data, "query_string", params_override)
+        if session_params:
+            data["query_string"] = _merge_session_params(data["query_string"], session_params)
 
         if url.query:
             data["query_string"] = _prepend_query(url.query, data["query_string"])
@@ -207,6 +220,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         for name in ("max_redirects", "verify", "cert", "proxies"):
             kwargs.pop(name, None)
         auth = None
+        session_params: dict[str, Any] = {}
         if isinstance(session, requests.Session):
             # A network session still configures the call, but the application is reached in-process.
             merged_headers = requests.structures.CaseInsensitiveDict(get_session_headers(case, session))
@@ -221,6 +235,8 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             }
             cookies = {**session_cookies, **(cookies or {})}
             auth = session.auth
+            if isinstance(session.params, Mapping):
+                session_params = get_session_params(case, session.params)
             session = None
         application = kwargs.pop("app")
         base_url = normalize_base_url(kwargs.pop("base_url", None), host=wsgi.HOST)
@@ -248,7 +264,9 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
                 sent_headers["Content-Type"] = content_type
 
         body = {key: kwargs[key] for key in BODY_KWARGS if key in kwargs}
-        data = self.serialize_case(case, headers=sent_headers, params=params, base_url=base_url, **body)
+        data = self.serialize_case(
+            case, headers=sent_headers, params=params, base_url=base_url, session_params=session_params, **body
+        )
         data.update({key: value for key, value in kwargs.items() if key not in data})
 
         removed_headers = get_removed_headers(case)
@@ -317,6 +335,8 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             cookies=cookies,
             **body,
         )
+        if session_params:
+            requests_kwargs["params"] = _merge_session_params(requests_kwargs["params"], session_params)
         # The reported request is the one sent, with the caller's body rather than the generated one.
         requests_kwargs.update(body)
         requests_kwargs["headers"] = _without_none(requests_kwargs["headers"])

@@ -44,6 +44,7 @@ from schemathesis.transport.prepare import (
     get_removed_cookies,
     get_removed_headers,
     get_session_headers,
+    get_session_params,
     is_sent_as,
     prepare_cookies,
     prepare_headers,
@@ -330,6 +331,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
 
         current_session_headers: MutableMapping[str, Any] = {}
         current_session_auth = None
+        current_session_params = session.params if session is not None else {}
 
         if session is None:
             require_absolute_url(data, case.operation.schema.declared_base_url)
@@ -337,7 +339,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             close_session = True
         else:
             current_session_headers = session.headers
-            if isinstance(session.auth, tuple):
+            if session.auth is not None:
                 removed_headers = get_removed_headers(case)
                 if has_header(removed_headers, "Authorization"):
                     current_session_auth = session.auth
@@ -347,6 +349,8 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         if max_redirects:
             session.max_redirects = max_redirects
         session.headers = {}
+        if isinstance(session.params, Mapping):
+            session.params = get_session_params(case, session.params)
         # The session's own cookies go out unless the case sets or leaves out the same ones, except for a generated login.
         case_cookies = data.get("cookies") or {}
         chosen_cookies = {**(get_header_cookies(case, kwargs.get("headers")) or {}), **(kwargs.get("cookies") or {})}
@@ -392,6 +396,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             raise
         finally:
             session.headers = current_session_headers
+            session.params = current_session_params
             if current_session_auth is not None:
                 session.auth = current_session_auth
             for cookie, domain in hidden_cookies:
