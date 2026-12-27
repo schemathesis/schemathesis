@@ -721,6 +721,26 @@ def test_explicit_auth_cli(ctx, cli, snapshot_cli):
     )
 
 
+@pytest.mark.parametrize("factory", [basic.basic, basic.ignored_auth], ids=["enforces-auth", "ignores-auth"])
+def test_in_process_wsgi_app_cli(ctx, cli, snapshot_cli, factory):
+    module = ctx.write_pymodule(
+        f"from test.apps.catalog.openapi import basic\napp = basic.{factory.__name__}().server",
+        filename="app_with_auth",
+    )
+    assert (
+        cli.run(
+            "/openapi.json",
+            f"--app={module}:app",
+            "-c",
+            "ignored_auth",
+            "--auth=test:test",
+            "--max-examples=1",
+            "--mode=positive",
+        )
+        == snapshot_cli
+    )
+
+
 @pytest.mark.parametrize("header_name", ["Cookie", "cookie"], ids=["canonical", "lowercase"])
 def test_explicit_cookie_header_cli(ctx, cli, snapshot_cli, header_name):
     app = ctx.openapi.make_flask_app(
