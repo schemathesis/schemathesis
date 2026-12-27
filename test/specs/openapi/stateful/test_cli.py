@@ -8,6 +8,7 @@ import pytest
 from _pytest.main import ExitCode
 from flask import jsonify, request
 
+from schemathesis.core.jsonschema.types import to_json_type_name
 from test.apps.catalog.openapi import users
 from test.apps.catalog.openapi.modifiers.stateful import (
     InvalidParameter,
@@ -1693,10 +1694,12 @@ def test_link_reuses_array_parameter(ctx, cli, target, location, command):
     ids=["run", "fuzz"],
 )
 @pytest.mark.parametrize(
-    "name", ["\u65e5\u672c", "a\nb", ["a", "\u65e5\u672c"]], ids=["non-latin-1", "line-break", "array"]
+    "name",
+    ["\u65e5\u672c", "a\nb", ["a", "\u65e5\u672c"], {"a": "\u65e5\u672c"}],
+    ids=["non-latin-1", "line-break", "array", "object"],
 )
 def test_link_values_that_headers_cannot_hold_are_generated(ctx, cli, name, command):
-    name_schema = {"type": "array", "items": {"type": "string"}} if isinstance(name, list) else {"type": "string"}
+    name_schema = {"type": to_json_type_name(name), "items": {"type": "string"}}
     app = ctx.openapi.make_flask_app(
         {
             "/users": {
