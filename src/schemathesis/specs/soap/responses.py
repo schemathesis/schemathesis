@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 from dataclasses import dataclass
 from email import message_from_bytes
 from email.message import Message
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
 
 NamespaceLookup: TypeAlias = "Callable[[Element], dict[str, str] | None]"
 XSI_TYPE = f"{{{XML_SCHEMA_INSTANCE_NAMESPACE}}}type"
+_FIRST_TAG = re.compile(rb"<(?:[\w.-]+:)?(\w+)")
 VERSIONS = {namespace: version for version, namespace in ENVELOPE_NAMESPACES.items()}
 
 
@@ -129,7 +131,10 @@ def _load(content: bytes, content_type: str) -> xmlschema.XMLResource:
         raise MalformedEnvelope("forbidden", f"The response uses XML features SOAP forbids: {exc}") from None
     # The parser raises the last two for encodings it cannot read.
     except (ParseError, xmlschema.XMLSchemaException, LookupError, ValueError) as exc:
-        raise MalformedEnvelope("not-xml", f"Cannot read the response as XML: {exc}") from None
+        # Only the service writes envelopes, so a broken one does not come from a proxy.
+        tag = _FIRST_TAG.search(content)
+        rule = "broken-xml" if tag is not None and tag[1] == b"Envelope" else "not-xml"
+        raise MalformedEnvelope(rule, f"Cannot read the response as XML: {exc}") from None
 
 
 def _parse(content: bytes, charset: str | None) -> xmlschema.XMLResource:
