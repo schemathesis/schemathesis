@@ -411,6 +411,7 @@ def test_no_value_from_a_fault_or_an_empty_body(resolve):
         ("xs:integer", "12345678901234567890", 12345678901234567890),
         ("xs:double", "1e3", "1e3"),
         ("xs:date", "2026-12-26", "2026-12-26"),
+        ("xs:date", "99999999999-01-01", "99999999999-01-01"),
     ],
 )
 def test_linked_value_is_sent_as_it_was_returned(resolve, type_, text, expected):
