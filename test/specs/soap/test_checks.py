@@ -913,8 +913,8 @@ def test_response_that_follows_the_schema(respond, content):
 @pytest.mark.parametrize(
     ("content", "expected"),
     [
-        (got(WIDE), "/Got/shape: attribute radius='wide': invalid literal for int() with base 10: 'wide'"),
-        (got(CIRCLE + WIDE), "/Got/shape[2]: attribute radius='wide': invalid literal for int() with base 10: 'wide'"),
+        (got(WIDE), "/Got/shape: attribute radius='wide': invalid value 'wide' for xs:int"),
+        (got(CIRCLE + WIDE), "/Got/shape[2]: attribute radius='wide': invalid value 'wide' for xs:int"),
         (got('<shape xsi:type="s:Square"/>'), "Square"),
         (got('<shape xsi:type="unbound:Circle"/>'), "Circle"),
         (got('<shape xsi:type="Circle"/>'), "Circle"),
@@ -1241,14 +1241,17 @@ def test_encoded_response_that_cannot_be_read(respond, old, new, content):
 @pytest.mark.parametrize(
     ("output", "content", "expected"),
     [
-        (TOTAL, "<return>five</return>", ["- /return: invalid literal for int"]),
-        (TOTAL, "<total/>", ["- /total: invalid literal for int"]),
+        (TOTAL, "<return>five</return>", ["- /return: invalid value 'five' for xs:int"]),
+        (TOTAL, "<total/>", ["- /total: invalid value '' for xs:int"]),
+        (TOTAL.replace("int", "double"), "<total>n/a</total>", ["- /total: invalid value 'n/a' for xs:double"]),
+        (TOTAL.replace("int", "NCName"), "<total>a b</total>", ["- /total: invalid value 'a b' for xs:NCName"]),
+        (TOTAL.replace("int", "dateTime"), "<total/>", ["- /total: invalid value '' for xs:dateTime"]),
         (
             TOTAL,
             "<total><item>1</item></total>",
             ["- /total: The element has other elements inside, its type allows only text"],
         ),
-        (TOTAL + TICKETS, "<tickets/><total>five</total>", ["- /total: invalid literal for int"]),
+        (TOTAL + TICKETS, "<tickets/><total>five</total>", ["- /total: invalid value 'five' for xs:int"]),
         (
             TICKETS,
             "<tickets>none</tickets>",
@@ -1259,26 +1262,29 @@ def test_encoded_response_that_cannot_be_read(respond, old, new, content):
             '<tickets xsi:type="enc:Array"><item>a</item><item xsi:type="t:Ticket"><queue/></item></tickets>',
             [
                 "- /tickets/item[1]: The element has the text `a`, its type allows only elements",
-                "- /tickets/item[2]/queue: invalid literal for int",
+                "- /tickets/item[2]/queue: invalid value '' for xs:int",
             ],
         ),
         (
             TICKETS,
             '<tickets><item xsi:type="t:Urgent"><queue>a</queue><due>soon</due></item></tickets>',
             [
-                "- /tickets/item[1]/queue: invalid literal for int",
-                "- /tickets/item[1]/due: Invalid datetime string 'soon'",
+                "- /tickets/item[1]/queue: invalid value 'a' for xs:int",
+                "- /tickets/item[1]/due: invalid value 'soon' for xs:date",
             ],
         ),
         (
             REPORT,
             "<report><size>big</size><ticket><queue>1</queue><queue>a</queue></ticket></report>",
-            ["- /report/size: invalid literal for int", "- /report/ticket/queue: invalid literal for int"],
+            ["- /report/size: invalid value 'big' for xs:int", "- /report/ticket/queue: invalid value 'a' for xs:int"],
         ),
     ],
     ids=[
         "text",
         "empty",
+        "number",
+        "name",
+        "empty-date",
         "elements-in-a-simple-type",
         "several-return-values",
         "text-in-an-array",
