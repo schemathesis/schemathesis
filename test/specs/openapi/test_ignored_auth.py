@@ -11,7 +11,7 @@ from hypothesis import Phase, given, settings
 from hypothesis import strategies as st
 
 import schemathesis
-from schemathesis.auths import AuthStorage
+from schemathesis.auths import AuthStorage, apply_configured_auth
 from schemathesis.config._auth import AuthConfig, WFCAuthConfig
 from schemathesis.core.failures import AuthScenario, FailureGroup, IgnoredAuth
 from schemathesis.core.parameters import ParameterLocation
@@ -1099,6 +1099,28 @@ def _cookie_login_app(ctx, sent, *, enforces_auth, parameters=()):
         return jsonify({}), 401 if enforces_auth and sent[-1] != "valid" else 200
 
     return app
+
+
+@pytest.mark.parametrize("enforces_auth", [True, False], ids=["enforced", "ignored"])
+@pytest.mark.parametrize("login", ["config", "session"])
+def test_request_sent_without_auth_is_not_probed(ctx, login, enforces_auth):
+    sent = []
+    schema = schemathesis.openapi.from_wsgi("/openapi.json", _cookie_login_app(ctx, sent, enforces_auth=enforces_auth))
+    if login == "config":
+        schema.config.auth = AuthConfig.from_dict({"openapi": {"login": {"api_key": "valid"}}})
+        session = None
+    else:
+        session = _session_with_auth(("user", "secret"))
+    case = schema["/me"]["GET"].Case()
+    apply_configured_auth(case)
+
+    if enforces_auth:
+        case.call_and_validate(session=session, auth=None, checks=[ignored_auth])
+    else:
+        with pytest.raises(FailureGroup, match="API accepts requests without authentication"):
+            case.call_and_validate(session=session, auth=None, checks=[ignored_auth])
+
+    assert sent == [None]
 
 
 def _network_session(ctx, app):

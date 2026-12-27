@@ -1165,6 +1165,21 @@ def test_workers_starting_together_share_one_login(ctx):
     assert logins == schemes
 
 
+def test_rejected_case_sent_without_auth_does_not_relogin(ctx):
+    app = _protected_app(ctx, "BearerAuth", BEARER_SCHEME)
+    sent = []
+
+    @app.route("/protected")
+    def protected():
+        sent.append(request.headers.get("Authorization"))
+        return jsonify({"error": "unauthorized"}), 401
+
+    (case,) = _authenticated_cases(_load_with_counted_tokens(app)["/protected"]["GET"], 1)
+
+    assert case.call_and_validate(auth=None, checks=[not_a_server_error]).status_code == 401
+    assert sent == [None]
+
+
 @pytest.mark.parametrize("cache_by_key", [None, lambda case, ctx: ctx.operation.label], ids=["unkeyed", "keyed"])
 def test_rejected_cases_share_one_relogin_of_custom_provider(ctx, cache_by_key):
     app = _protected_app(ctx, "BearerAuth", BEARER_SCHEME)

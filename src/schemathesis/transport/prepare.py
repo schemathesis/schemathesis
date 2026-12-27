@@ -94,12 +94,17 @@ def serialize_body(case: Case, serializer: Serializer | None, kwargs: Mapping[st
     return serializer(SerializationContext(case=case), case.operation.schema.prepare_request_body(case))
 
 
+def drops_auth(kwargs: Mapping[str, Any]) -> bool:
+    """Whether the caller asks to send the request without credentials."""
+    return "auth" in kwargs and kwargs["auth"] is None
+
+
 def body_with_credentials(case: Case, kwargs: Mapping[str, Any]) -> dict[str, bytes]:
     """Transport argument with the generated body and the credentials it carries, which are valid for one send.
 
     Empty if the body has no credentials. An explicit `auth=None` drops them.
     """
-    if replaces_body(kwargs) or ("auth" in kwargs and kwargs["auth"] is None):
+    if replaces_body(kwargs) or drops_auth(kwargs):
         return {}
     body = case.operation.schema.body_with_credentials(case)
     return {"data": body} if body is not None else {}

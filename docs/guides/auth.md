@@ -559,6 +559,13 @@ def test_api(case: schemathesis.Case) -> None:
     case.call_and_validate(headers={"Authorization": "Bearer your-token"})
 ```
 
+Pass `auth=None` to send a request without the configured credentials, e.g. to check that the API rejects anonymous callers:
+
+```python
+response = case.call(auth=None)
+assert response.status_code == 401
+```
+
 ### Custom Authentication Classes
 
 Register auth at the schema level for all tests:

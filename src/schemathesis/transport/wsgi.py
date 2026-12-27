@@ -22,6 +22,7 @@ from schemathesis.transport import BaseTransport, SerializationContext
 from schemathesis.transport.prepare import (
     BODY_KWARGS,
     body_with_credentials,
+    drops_auth,
     get_header_cookies,
     get_removed_cookies,
     get_removed_headers,
@@ -234,7 +235,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
                 name: value for name, value in session.cookies.get_dict().items() if name not in own_cookies
             }
             cookies = {**session_cookies, **(cookies or {})}
-            auth = session.auth
+            auth = None if drops_auth(kwargs) else session.auth
             if isinstance(session.params, Mapping):
                 session_params = get_session_params(case, session.params)
             session = None

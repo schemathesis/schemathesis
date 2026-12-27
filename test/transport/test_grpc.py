@@ -244,6 +244,14 @@ def test_basic_auth_from_session(ctx):
     assert ("authorization", "Basic dXNlcjpwYXNz") in server.calls[-1].metadata
 
 
+def test_call_without_auth_drops_session_credentials(ctx):
+    server = ctx.grpc.apps.users()
+    session = requests.Session()
+    session.auth = ("user", "pass")
+    get_user(server, 7, session=session, auth=None)
+    assert "authorization" not in dict(server.calls[-1].metadata)
+
+
 @pytest.mark.parametrize(
     ("schema_auth", "session_auth"),
     [(HTTPBasicAuth("user", "pass"), None), (None, HTTPBasicAuth("user", "pass"))],

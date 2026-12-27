@@ -26,6 +26,7 @@ from schemathesis.core.transport import Response
 from schemathesis.specs.grpc.converter import message_to_json
 from schemathesis.specs.grpc.schemas import MEDIA_TYPE, parse_target, prepare_call_kwargs, request_metadata
 from schemathesis.transport import BaseTransport, SerializationContext, retry_on_transport_errors
+from schemathesis.transport.prepare import drops_auth
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -107,7 +108,7 @@ class GrpcTransport(BaseTransport["requests.Session"]):
             # Headers from config and CLI options override the case's own, so they replace values a crash file masked.
             headers = {**session.headers, **(headers or {})}
         request_headers = request_metadata(case, headers)
-        auth = case._auth or (session.auth if session is not None else None)
+        auth = case._auth or (session.auth if session is not None and not drops_auth(kwargs) else None)
         if auth is not None and not isinstance(auth, tuple):
             raise IncorrectUsage(
                 "`requests` auth objects are not supported for gRPC targets; "

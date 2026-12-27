@@ -40,6 +40,7 @@ from schemathesis.generation.overrides import Override
 from schemathesis.transport import BaseTransport, SerializationContext, retry_on_transport_errors
 from schemathesis.transport.prepare import (
     body_with_credentials,
+    drops_auth,
     get_header_cookies,
     get_removed_cookies,
     get_removed_headers,
@@ -339,11 +340,11 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             close_session = True
         else:
             current_session_headers = session.headers
-            if session.auth is not None:
-                removed_headers = get_removed_headers(case)
-                if has_header(removed_headers, "Authorization"):
-                    current_session_auth = session.auth
-                    session.auth = None
+            if session.auth is not None and (
+                drops_auth(kwargs) or has_header(get_removed_headers(case), "Authorization")
+            ):
+                current_session_auth = session.auth
+                session.auth = None
             close_session = False
         # `requests` raises on any redirect when `max_redirects` is 0, even with redirect following disabled.
         if max_redirects:
