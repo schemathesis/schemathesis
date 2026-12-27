@@ -1284,10 +1284,11 @@ def test_generated_cookie_sent_without_login_cookie_in_client(ctx, connect):
     ("generation", "edit", "arguments"),
     [
         ({}, {}, {"cookies": {"sid": "chosen"}}),
+        ({}, {}, {"headers": {"Cookie": "sid=chosen"}}),
         ({}, {"sid": "chosen"}, {}),
         ({"cookies": {"sid": "chosen"}}, {}, {}),
     ],
-    ids=["call-argument", "set-on-case", "strategy-argument"],
+    ids=["call-argument", "cookie-header", "set-on-case", "strategy-argument"],
 )
 def test_chosen_cookie_sent_over_login_cookie(ctx, connect, generation, edit, arguments):
     sent = []

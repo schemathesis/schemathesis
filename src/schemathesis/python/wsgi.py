@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 HOST = "localhost"
 
 
-def get_client(app: object) -> Client:
+def get_client(app: object, *, use_cookies: bool = True) -> Client:
     from werkzeug import Client
 
-    return Client(cast("WSGIApplication", app))
+    return Client(cast("WSGIApplication", app), use_cookies=use_cookies)

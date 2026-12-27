@@ -297,7 +297,7 @@ def test_as_curl_command_sanitizes_form_pairs_from_custom_serializer(ctx, contai
     [
         ({"cookies": {"sessionid": "abc", "lang": "en"}}, None, {}, "sessionid=[Filtered]; lang=en"),
         ({}, {"Cookie": "sessionid=abc; lang=en"}, {}, "sessionid=[Filtered]; lang=en"),
-        ({"headers": {"Cookie": "lang=en;sessionid=abc"}}, None, {}, "lang=en;sessionid=[Filtered]"),
+        ({"headers": {"Cookie": "lang=en;sessionid=abc"}}, None, {}, "lang=en; sessionid=[Filtered]"),
         ({}, {"Cookie": "lang=en; flag"}, {}, "[Filtered]"),
         (
             {},

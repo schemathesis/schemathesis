@@ -16,7 +16,7 @@ from schemathesis.generation.meta import (
     PhaseInfo,
     TestPhase,
 )
-from schemathesis.specs.openapi.checks import negative_data_rejection
+from schemathesis.specs.openapi.checks import negative_data_rejection, positive_data_acceptance
 from schemathesis.specs.openapi.negative.mutations import Mutation, MutationChannel
 from schemathesis.transport.prepare import get_removed_cookies, get_removed_headers
 from test.utils import run_given
@@ -225,9 +225,15 @@ def test_client_does_not_send_its_login_in_place_of_removed_cookie(ctx, app_runn
 
     case.call(session=client)
     case.call(session=client, cookies={"login": "passed"})
+    operation.Case().call(session=client, headers={"Cookie": "login=passed"})
     operation.Case().call(session=client)
 
-    assert sent == [{"theme": "dark", **login}, {"theme": "dark", "login": "passed"}, {"login": "valid"}]
+    assert sent == [
+        {"theme": "dark", **login},
+        {"theme": "dark", "login": "passed"},
+        {"login": "passed"},
+        {"login": "valid"},
+    ]
 
 
 def test_present_cookie_is_not_removed(case_factory):
@@ -284,8 +290,12 @@ def test_negative_data_rejection_with_valid_header_kept_in_session(ctx, app_runn
 @TRANSPORTS
 @pytest.mark.parametrize(
     ("declared", "headers", "auth"),
-    [("x-api-key", {"X-API-Key": "valid"}, None), ("authorization", {}, ("user", "secret"))],
-    ids=["session-header", "session-auth"],
+    [
+        ("x-api-key", {"X-API-Key": "valid"}, None),
+        ("cookie", {"Cookie": "login=valid"}, None),
+        ("authorization", {}, ("user", "secret")),
+    ],
+    ids=["session-header", "session-cookie-header", "session-auth"],
 )
 def test_session_does_not_send_left_out_header_declared_in_another_case(
     ctx, app_runner, transport, declared, headers, auth
@@ -453,3 +463,110 @@ def test_login_in_session_stays_replaced_after_redirect(ctx, case_arguments, cal
     schema["/me"]["GET"].Case().call(session=session)
 
     assert sent == [expected, expected, "login=valid"]
+
+
+INVALID_COOKIE = _mutation(
+    path=("login",),
+    parameter_location=ParameterLocation.COOKIE,
+    operator=OperatorKind.CHANGE_TYPE,
+    keywords=("type",),
+    parameter="login",
+)
+
+
+@TRANSPORTS
+@pytest.mark.parametrize("source", ["passed", "session", "case"])
+@pytest.mark.parametrize(
+    ("phase_data", "cookies", "expected"),
+    [
+        (_missing_in_coverage(ParameterLocation.COOKIE, "login"), {}, {}),
+        (_fuzzing_data(parameter_location=ParameterLocation.COOKIE, mutations=(COOKIE_NEGATED,)), {}, {}),
+        (
+            _fuzzing_data(parameter_location=ParameterLocation.COOKIE, mutations=(INVALID_COOKIE,)),
+            {"login": "0"},
+            {"login": "0"},
+        ),
+        (_missing_in_coverage(ParameterLocation.QUERY, "login"), {"login": "own"}, {"login": "valid"}),
+    ],
+    ids=["left-out-in-coverage", "left-out-in-fuzzing", "invalid", "other-location"],
+)
+def test_cookie_header_does_not_repair_negative_cookies(
+    ctx, app_runner, transport, source, phase_data, cookies, expected
+):
+    app = ctx.openapi.make_flask_app({"/me": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    sent = []
+
+    @app.route("/me")
+    def me():
+        sent.append(request.cookies.to_dict())
+        return jsonify({})
+
+    headers = {"Cookie": "login=valid; theme=dark"}
+    session = requests.Session()
+    if source == "session":
+        session.headers.update(headers)
+    case = _load(app, app_runner, transport)["/me"]["GET"].Case(
+        cookies=cookies,
+        headers=headers if source == "case" else {},
+        _meta=_build_meta(phase_data, location=ParameterLocation.COOKIE),
+    )
+
+    case.call(session=session, headers=headers if source == "passed" else None)
+
+    assert sent == [{**expected, "theme": "dark"}]
+
+
+@TRANSPORTS
+def test_passed_cookie_header_sent_over_session_one(ctx, app_runner, transport):
+    app = ctx.openapi.make_flask_app({"/me": {"get": {"responses": {"200": {"description": "OK"}}}}})
+
+    @app.route("/me")
+    def me():
+        return jsonify(request.cookies)
+
+    session = requests.Session()
+    session.headers["cookie"] = "login=session"
+    case = _load(app, app_runner, transport)["/me"]["GET"].Case()
+
+    assert case.call(session=session, headers={"Cookie": "login=passed"}).json() == {"login": "passed"}
+
+
+@TRANSPORTS
+@pytest.mark.parametrize(
+    ("mode", "cookie_header"),
+    [(GenerationMode.POSITIVE, "login=valid"), (GenerationMode.NEGATIVE, "login=valid; lang=en")],
+    ids=["valid", "invalid"],
+)
+def test_configured_cookie_header_with_correct_server(ctx, app_runner, transport, mode, cookie_header):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/me": {
+                "get": {
+                    "parameters": [
+                        ctx.openapi.parameter("cookie", "login", {"type": "string", "minLength": 2}),
+                        ctx.openapi.parameter("cookie", "lang", {"enum": ["en", "de"]}),
+                    ],
+                    "responses": {"200": {"description": "OK"}, "400": {"description": "Invalid cookies"}},
+                }
+            }
+        }
+    )
+    sent = []
+
+    @app.route("/me")
+    def me():
+        login = request.cookies.get("login", "")
+        sent.append(login)
+        is_valid = len(login) >= 2 and request.cookies.get("lang") in ("en", "de")
+        return jsonify({}), 200 if is_valid else 400
+
+    schema = _load(app, app_runner, transport)
+    headers = {"Cookie": cookie_header}
+    schema.config.update(headers=headers)
+    operation = schema["/me"]["GET"]
+
+    def check(case):
+        case.call_and_validate(headers=headers, checks=[negative_data_rejection, positive_data_acceptance])
+
+    run_given(operation.as_strategy(generation_mode=mode), max_examples=20, derandomize=True)(check)
+    assert "valid" in sent
