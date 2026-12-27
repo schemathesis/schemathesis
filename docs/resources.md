@@ -63,6 +63,12 @@ This page collects articles, papers, videos, tutorials, and integrations about S
 
 ## Articles
 
+- [REST API security best practices: the checklist](https://hackiteasy.com/2026/12/rest-api-security-best-practices.html) on **Hack It Easy**
+
+    - **Description**: Includes a run of ZAP, Nuclei and Schemathesis 4.36.5 against VAmPI, scored against nine confirmed flaws. With two users listed as peers, Schemathesis reported one user reading another's object.
+
+    - **Date**: 21 Dec 2026
+
 - [Stop Writing API Tests Manually — Let Your OpenAPI Spec Do the Work](https://www.davidmello.com/software-testing/test-automation/automated-api-testing-with-schemathesis) by **David Mello**
 
     - **Description**: End-to-end walkthrough covering CLI usage, authentication hooks, stateful testing, and CI integration — with real examples against PetStore and RESTful Booker.
