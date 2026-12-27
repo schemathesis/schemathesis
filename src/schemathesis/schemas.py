@@ -777,8 +777,13 @@ class BaseSchema(Mapping):
         """
         raise NotImplementedError
 
-    def resolve_link_value(self, definition: object, output: StepOutput, recorded: object) -> object:
-        """Take a linked value from `output` again, or `UNRESOLVABLE`; of several matches, `recorded` wins if present."""
+    def resolve_link_value(
+        self, location: ParameterLocation, definition: object, output: StepOutput, recorded: object
+    ) -> object:
+        """Take the value a link puts at `location` from `output` again, or `UNRESOLVABLE`.
+
+        Of several matches, `recorded` wins if present.
+        """
         raise NotImplementedError
 
     def read_link_value(

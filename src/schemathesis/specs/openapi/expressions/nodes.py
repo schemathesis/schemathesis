@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum, unique
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import unquote
 
 from requests.structures import CaseInsensitiveDict
 
@@ -89,7 +90,7 @@ class NonBodyRequest(Node):
         self.parameter = parameter
         self.extractor = extractor
 
-    def evaluate(self, output: StepOutput) -> str | Unresolvable:
+    def evaluate(self, output: StepOutput, *, keep_path_encoding: bool = False) -> str | Unresolvable:
         container = {
             "query": output.case.query,
             "path": output.case.path_parameters,
@@ -100,6 +101,9 @@ class NonBodyRequest(Node):
         value = container.get(self.parameter)
         if value is None:
             return UNRESOLVABLE
+        if self.location == "path" and isinstance(value, str) and not keep_path_encoding:
+            # Cases store path parameters percent-encoded
+            value = unquote(value)
         if self.extractor is not None:
             if isinstance(value, (dict, list)):
                 return UNRESOLVABLE

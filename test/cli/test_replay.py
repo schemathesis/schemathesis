@@ -712,6 +712,61 @@ def test_replay_applies_terminal_step_link(cli, app_runner, ctx, tmp_path, crash
     assert received == [fresh]
 
 
+def test_replay_applies_request_path_link(cli, app_runner, ctx, tmp_path, crash_factory):
+    received = []
+    app = ctx.openapi.make_flask_app(
+        {
+            "/folders/{id}": {"get": {"parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})]}},
+            "/copies/{target}": {
+                "get": {
+                    "parameters": [
+                        ctx.openapi.parameter("path", "target", {"type": "string"}),
+                        ctx.openapi.parameter("query", "folder", {"type": "string"}),
+                    ],
+                    "responses": {"500": {"description": "Error"}},
+                }
+            },
+        }
+    )
+
+    @app.route("/folders/<id>")
+    def folder(id):
+        return jsonify({})
+
+    @app.route("/copies/<target>")
+    def copy(target):
+        received.append((target, request.args["folder"]))
+        return jsonify({"error": "boom"}), 500
+
+    writer = _open_writer(tmp_path, app_runner.openapi_url(app))
+    crash = crash_factory.chain(
+        steps=[
+            Step(method="GET", path="/folders/{id}", status=200, body=b"{}", path_parameters={"id": "a%2541b"}),
+            Step(
+                method="GET",
+                path="/copies/{target}",
+                status=500,
+                body=b'{"error": "boom"}',
+                path_parameters={"target": "stale"},
+                query={"folder": "stale"},
+                link=Link(
+                    operation_id="copyFolder",
+                    parameters=[
+                        LinkParameter(location="path", name="target", expression="$request.path.id"),
+                        LinkParameter(location="query", name="folder", expression="$request.path.id"),
+                    ],
+                ),
+                checks=[FailingCheck(name="not_a_server_error")],
+            ),
+        ]
+    )
+    writer.write(crash)
+
+    cli.main("replay")
+
+    assert received == [("a%41b", "a%41b")]
+
+
 def test_replay_applies_non_path_link_parameter(cli, app_runner, ctx, tmp_path, crash_factory, snapshot_cli):
     # A link feeding a query parameter (not a path one) is re-extracted from the previous response.
     received = []

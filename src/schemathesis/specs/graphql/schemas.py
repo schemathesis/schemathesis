@@ -202,7 +202,9 @@ class GraphQLSchema(BaseSchema):
         return NOT_SET if value is UNRESOLVABLE else value
 
     @override
-    def resolve_link_value(self, definition: object, output: StepOutput, recorded: object) -> object:
+    def resolve_link_value(
+        self, location: ParameterLocation, definition: object, output: StepOutput, recorded: object
+    ) -> object:
         return _response_value(output.response.content, definition)
 
     @override

@@ -532,8 +532,11 @@ class OpenApiSchema(BaseSchema):
         record_link_outcome(calibration, response, observations, step_input, recorder)
 
     @override
-    def resolve_link_value(self, definition: object, output: StepOutput, recorded: object) -> object:
-        return expressions.prefer_recorded(expressions.evaluate_wildcard(definition, output), recorded)
+    def resolve_link_value(
+        self, location: ParameterLocation, definition: object, output: StepOutput, recorded: object
+    ) -> object:
+        value = expressions.evaluate_wildcard(definition, output, keep_path_encoding=location == ParameterLocation.PATH)
+        return expressions.prefer_recorded(value, recorded)
 
     @override
     def iter_link_candidates(
