@@ -64,3 +64,31 @@ TestTickets = schema.as_state_machine().TestCase
     result = testdir.runpytest()
     result.assert_outcomes(failed=1)
     result.stdout.re_match_lines([r".*SOAP fault `Server`: No GetReceipt.*"])
+
+
+def test_soap_service_that_ignores_credentials(testdir, ctx):
+    server = ctx.soap.serve(tickets.tickets())
+    testdir.makepyfile(
+        f"""
+import schemathesis
+from hypothesis import settings
+
+schema = schemathesis.soap.from_url("{server.wsdl_url}")
+
+@schema.auth()
+class Login:
+    def get(self, case, context):
+        return "T-1"
+
+    def set(self, case, data, context):
+        case.headers["X-Token"] = data
+
+@schema.include(name="Tickets.OpenTicket").parametrize()
+@settings(max_examples=5, database=None)
+def test_api(case):
+    case.call_and_validate()
+"""
+    )
+    result = testdir.runpytest()
+    result.assert_outcomes(failed=1)
+    result.stdout.re_match_lines([r".*API accepts requests without authentication", r".*# without credentials"])

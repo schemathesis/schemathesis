@@ -1,6 +1,7 @@
 import itertools
 import json
 import re
+import socket
 import subprocess
 import sys
 from xml.etree import ElementTree
@@ -11,6 +12,7 @@ from flask import Flask, Response, request
 from test.apps.catalog.openapi import basic as openapi_basic
 from test.apps.catalog.soap import orders, tickets
 from test.apps.runtime import SoapApp
+from test.utils import crash_cache_dir
 
 RUN = ("--max-examples=10", "--phases=fuzzing", "--seed=1")
 BLOCK_MODULE_AND_RUN = """
@@ -510,7 +512,7 @@ def login_is_required(ctx, response, case):
     config = {"auth": login.config}
     result = cli.run(server.wsdl_url, "--mode=positive", "--phases=stateful", "--seed=1", config=config)
     assert "SOAP fault `Server`: No GetReceipt" in result.stdout
-    assert set(login.outcomes) == {"accepted"}
+    assert set(login.outcomes) == {"accepted", "0 logins"}
 
     login.outcomes.clear()
     result = cli.main("replay", "--keep", config=config)
@@ -565,3 +567,112 @@ def login_is_required(ctx, response, case):
         content.count(text) for text in ("requests.request(", "secret", "# Needs the login from `[auth.ws_security]`")
     ]
     assert counts == ([4, 0, 3] if sanitize else [4, 3, 0])
+
+
+AUTHORIZATION = "--header=Authorization: Bearer x"
+
+
+@pytest.fixture
+def service_with_public_calls(ctx):
+    # A service that accepts every call, and the operation and the `Authorization` header of the calls it got.
+    service = tickets.tickets()
+    calls = []
+
+    @service.server.before_request
+    def record():
+        if request.method == "POST":
+            calls.append((request.headers["SOAPAction"].strip('"'), request.headers.get("Authorization")))
+
+    return ctx.soap.serve(service), calls
+
+
+@pytest.mark.snapshot(replace_reproduce_with=False)
+def test_soap_ignored_auth(ctx, cli, snapshot_cli):
+    server = ctx.soap.serve(orders.orders_with_response(lambda: (CANCELLED, 200)))
+    arguments = ("--include-name=Orders.CancelOrder", "--mode=positive", AUTHORIZATION)
+    assert cli.run(server.wsdl_url, *RUN, *arguments) == snapshot_cli
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("run", "--phases=fuzzing", "--max-examples=10"),
+        ("run", "--phases=fuzzing", "--max-examples=10", "--continue-on-failure"),
+        ("run", "--phases=stateful", "--max-examples=10"),
+        ("run", "--phases=fuzzing,stateful", "--max-examples=10", "--workers=2"),
+        ("fuzz", "--max-time=2", "--continue-on-failure"),
+        ("fuzz", "--max-time=20"),
+    ],
+    ids=["fuzzing", "continue-on-failure", "stateful", "both-phases", "fuzz-continue-on-failure", "fuzz"],
+)
+def test_soap_call_without_credentials_is_sent_once_for_each_operation(cli, service_with_public_calls, command):
+    server, calls = service_with_public_calls
+    name, *options = command
+    result = cli.main(
+        name, server.wsdl_url, *options, "--checks=ignored_auth", "--mode=positive", "--seed=1", AUTHORIZATION
+    )
+    assert result.exit_code == 1, result.stdout
+    assert "ST401 API accepts requests without authentication" in result.stdout
+    assert "# without credentials" in result.stdout
+    assert "Error" not in result.stdout, result.stdout
+    anonymous = [operation for operation, authorization in calls if authorization is None]
+    assert "urn:tickets/OpenTicket" in anonymous
+    assert len(anonymous) == len(set(anonymous))
+
+
+@pytest.mark.parametrize(
+    "command", [("run", "--phases=fuzzing", "--max-examples=10"), ("fuzz", "--max-time=2")], ids=["run", "fuzz"]
+)
+def test_soap_public_operation(cli, service_with_public_calls, command):
+    server, calls = service_with_public_calls
+    config = {"operations": [{"include-name": "Tickets.OpenTicket", "checks": {"ignored_auth": {"enabled": False}}}]}
+    result = cli.main(
+        command[0],
+        server.wsdl_url,
+        *command[1:],
+        "--mode=positive",
+        "--include-name=Tickets.OpenTicket",
+        AUTHORIZATION,
+        config=config,
+    )
+    assert result.exit_code == 0, result.stdout
+    assert {authorization for _, authorization in calls} == {"Bearer x"}
+
+
+def test_soap_in_process_app_that_ignores_credentials(ctx, cli):
+    module = ctx.write_pymodule(
+        """
+from test.apps.catalog.soap import orders
+
+app = orders.calculator().server
+"""
+    )
+    result = cli.run("/soap?wsdl", f"--app={module}:app", "--mode=positive", *RUN, AUTHORIZATION)
+    assert "ST401 API accepts requests without authentication" in result.stdout, result.stdout
+
+
+def test_soap_connection_dropped_without_credentials(ctx, cli, tmp_path):
+    dropped = []
+
+    def respond():
+        if "Authorization" not in request.headers:
+            dropped.append(request.path)
+            request.environ["werkzeug.socket"].shutdown(socket.SHUT_RDWR)
+        return CANCELLED, 200
+
+    server = ctx.soap.serve(orders.orders_with_response(respond))
+    report = tmp_path / "report.har"
+    result = cli.run(
+        server.wsdl_url,
+        "--include-name=Orders.CancelOrder",
+        "--mode=positive",
+        f"--report-har-path={report}",
+        *RUN,
+        AUTHORIZATION,
+    )
+    assert result.exit_code == 0, result.stdout
+    assert dropped
+    requests = [entry["request"] for entry in json.loads(report.read_text())["log"]["entries"]]
+    names = [{header["name"] for header in item["headers"]} for item in requests]
+    assert sum("Authorization" not in item for item in names) == 1
+    assert list(crash_cache_dir(tmp_path).rglob("*network_error*")) == []

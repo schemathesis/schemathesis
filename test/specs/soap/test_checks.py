@@ -1,17 +1,24 @@
 import re
+import socket
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+import requests
+from flask import request
+from requests.auth import AuthBase
 
 import schemathesis
 import schemathesis.soap
 from schemathesis.checks import CHECKS, load_all_checks, not_a_server_error
-from schemathesis.core.failures import AcceptedNegativeData, FailureGroup, ServerError
+from schemathesis.config import ChecksConfig
+from schemathesis.core.failures import AcceptedNegativeData, FailureGroup, IgnoredAuth, ServerError
 from schemathesis.core.transport import CallOutcome
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.soap.checks import MalformedSoapEnvelope, SoapSchemaViolation
-from schemathesis.specs.openapi.checks import negative_data_rejection, response_schema_conformance
-from test.apps.catalog.soap import orders
+from schemathesis.specs.openapi.checks import ignored_auth, negative_data_rejection, response_schema_conformance
+from test.apps.catalog.soap import orders, tickets
 from test.utils import run_given
 
 
@@ -816,3 +823,369 @@ def test_response_with_attachments_declared_in_the_wsdl(respond):
         '<mime:part><mime:content part="image" type="image/png"/></mime:part></mime:multipartRelated>',
     )
     assert violations(operation, respond(got("<other/>"))) == []
+
+
+OPENED = '<OpenTicketResponse xmlns="urn:tickets"><total>0</total></OpenTicketResponse>'
+# Headers of every request, with or without credentials.
+COMMON_HEADERS = {
+    "Host",
+    "User-Agent",
+    "Accept",
+    "Accept-Encoding",
+    "Connection",
+    "Content-Length",
+    "Content-Type",
+    "Soapaction",
+    "X-Schemathesis-Testcaseid",
+}
+WS_SECURITY = {"auth": {"ws_security": {"username": "alice", "password": "secret"}}}
+SESSION_VALUES = {"body.$header.Session.token": "S-1", "body.$header.Session.retries": 1}
+
+
+class SignedRequest(AuthBase):
+    def __call__(self, prepared):
+        prepared.headers["X-Signature"] = "abc"
+        return prepared
+
+
+@pytest.fixture
+def open_ticket(ctx):
+    # Operation of a service that sends `answer()` to every call, and the calls it got: headers with query, and body.
+    def open_ticket(answer=lambda: (OPENED, 200), config=None):
+        calls = []
+
+        def respond():
+            calls.append(({**request.headers, **request.args}, request.get_data()))
+            return answer()
+
+        server = ctx.soap.serve(orders.orders_with_response(respond))
+        config = schemathesis.Config.from_dict({"base-url": f"{server.base_url}/soap", **(config or {})})
+        schema = schemathesis.soap.from_file(tickets.tickets_wsdl_with_session("http://test/soap"), config=config)
+        return schema["Tickets"]["OpenTicket"], calls
+
+    return open_ticket
+
+
+def has_credentials():
+    return "Authorization" in request.headers
+
+
+def assert_repeated_without_credentials(case, calls, **kwargs):
+    with pytest.raises(FailureGroup) as exc:
+        case.call_and_validate(checks=[ignored_auth], **kwargs)
+    (failure,) = exc.value.exceptions
+    assert (type(failure), failure.message) == (
+        IgnoredAuth,
+        "Expected a fault, 401 or 403 without credentials, got a regular response for `Tickets.OpenTicket`",
+    )
+    assert "# without credentials" in str(exc.value)
+    (first_headers, first_body), (headers, body) = calls
+    assert (first_headers.keys() - COMMON_HEADERS, first_body) != (set(), body)
+    assert headers.keys() - COMMON_HEADERS == set()
+    assert headers["Soapaction"] == '"urn:tickets/OpenTicket"'
+    assert b"Header" not in body
+    return body
+
+
+@pytest.mark.parametrize(
+    ("config", "headers", "kwargs"),
+    [
+        ({}, {"Authorization": "Bearer x", "X-Api-Key": "k"}, {}),
+        ({"headers": {"Authorization": "Bearer x", "X-Api-Key": "k"}}, {}, {"headers": {"Authorization": "Bearer x"}}),
+        ({}, {}, {"auth": ("alice", "secret"), "cookies": {"sid": "1"}, "params": {"key": "k"}}),
+        ({}, {}, {"auth": SignedRequest()}),
+        (WS_SECURITY, {"X-Api-Key": "k"}, {}),
+        ({"parameters": {"body.subject": "a"}}, {"Authorization": "Bearer x"}, {}),
+    ],
+    ids=["case-headers", "call-headers", "call-auth", "call-auth-class", "ws-security", "configured-value"],
+)
+def test_ignored_auth_repeats_the_call_without_credentials(open_ticket, config, headers, kwargs):
+    operation, calls = open_ticket(config=config)
+    case = operation.Case(body={"$header": {"Session": {"token": "S-1"}}, "subject": "a"}, headers=headers)
+    body = assert_repeated_without_credentials(case, calls, **kwargs)
+    assert b">a</subject>" in body
+    assert case.body == {"$header": {"Session": {"token": "S-1"}}, "subject": "a"}
+
+
+def test_ignored_auth_repeats_a_call_without_a_body(open_ticket):
+    operation, calls = open_ticket()
+    assert_repeated_without_credentials(operation.Case(headers={"Authorization": "Bearer x"}), calls)
+
+
+@pytest.mark.parametrize("auth", [("alice", "secret"), SignedRequest(), None], ids=["basic", "class", "headers"])
+def test_ignored_auth_leaves_out_credentials_of_a_session(open_ticket, auth):
+    operation, calls = open_ticket()
+    session = requests.Session()
+    session.auth = auth
+    session.cookies.set("sid", "1")
+    session.headers["X-Api-Key"] = "k"
+    if auth is None:
+        session.headers["Authorization"] = "Bearer x"
+    assert_repeated_without_credentials(operation.Case(body={"subject": "a"}), calls, session=session)
+
+
+def set_http_values(case):
+    case.headers["X-Token"] = "T-1"
+    case.cookies["sid"] = "T-1"
+    case.query["sid"] = "T-1"
+
+
+def set_soap_header(case):
+    case.body["$header"] = {"Session": {"token": "T-1", "retries": 1}}
+
+
+def set_message_values(case):
+    case.body["subject"] = "T-1"
+
+
+def replace_body(case):
+    case.body = {**case.body, "subject": "T-1"}
+
+
+@pytest.mark.parametrize("set_credentials", [set_http_values, set_soap_header, set_message_values, replace_body])
+def test_ignored_auth_leaves_out_what_an_auth_provider_sets(open_ticket, set_credentials):
+    operation, calls = open_ticket()
+
+    @operation.schema.auth()
+    class Login:
+        def get(self, case, context):
+            return "T-1"
+
+        def set(self, case, data, context):
+            set_credentials(case)
+
+    (case,) = generate_many(operation.as_strategy(), 1)
+    assert_repeated_without_credentials(case, calls)
+    assert [b"T-1" in body or "T-1" in str(headers) for headers, body in calls] == [
+        set_credentials is not set_http_values or "T-1" in str(calls[0][0]),
+        False,
+    ]
+
+
+def test_ignored_auth_keeps_the_rest_of_a_message_an_auth_provider_changes(ctx):
+    bodies = []
+
+    def respond():
+        bodies.append(request.get_data())
+        return OPENED, 200
+
+    server = ctx.soap.serve(orders.orders_with_response(respond))
+    schema = schemathesis.soap.from_url(server.wsdl_url)
+
+    @schema.auth()
+    class Login:
+        def get(self, case, context):
+            return "T-1"
+
+        def set(self, case, data, context):
+            for item in case.body["item"]:
+                item["sku"] = data
+
+    (case,) = generate_many(schema["Orders"]["CreateOrder"].as_strategy(), 1)
+    with pytest.raises(FailureGroup):
+        case.call_and_validate(checks=[ignored_auth])
+    with_credentials, without_credentials = bodies
+    assert re.sub(b"<item>.*</item>", b"", with_credentials) == without_credentials
+    assert b"T-1" not in without_credentials
+
+
+def test_ignored_auth_leaves_out_a_requests_auth_class_from_a_provider(open_ticket):
+    operation, calls = open_ticket()
+    operation.schema.auth.set_from_requests(SignedRequest())
+    (case,) = generate_many(operation.as_strategy(), 1)
+    assert_repeated_without_credentials(case, calls)
+
+
+@pytest.mark.parametrize(
+    ("config", "case_kwargs", "kwargs"),
+    [
+        ({}, {}, {}),
+        # Nothing says that these are credentials.
+        ({}, {"headers": {"X-Api-Key": "k"}}, {}),
+        ({}, {}, {"cookies": {"sid": "1"}}),
+        ({"parameters": SESSION_VALUES}, {"body": {"$header": {"Session": {"token": "S-1"}}, "subject": "a"}}, {}),
+        (WS_SECURITY, {}, {"auth": None}),
+        # The message itself may have credentials that cannot be told apart from the rest of it.
+        ({}, {"headers": {"Authorization": "x"}, "body": b"<Envelope/>"}, {}),
+        ({}, {"headers": {"Authorization": "x"}}, {"data": b"<Envelope/>"}),
+        ({"parameters": {"body.password": "secret"}}, {"headers": {"Authorization": "x"}}, {}),
+    ],
+    ids=[
+        "no-credentials",
+        "another-header",
+        "cookie",
+        "configured-soap-header",
+        "login-left-out-by-the-caller",
+        "serialized-body",
+        "body-of-the-caller",
+        "configured-password",
+    ],
+)
+def test_ignored_auth_does_not_repeat_a_call(open_ticket, config, case_kwargs, kwargs):
+    operation, calls = open_ticket(config=config)
+    case = operation.Case(**{"body": {"subject": "a"}, **case_kwargs})
+    case.call_and_validate(checks=[ignored_auth], **kwargs)
+    assert len(calls) == 1
+
+
+def test_ignored_auth_is_not_checked_when_a_provider_fails_on_another_message(open_ticket):
+    operation, calls = open_ticket()
+
+    @operation.schema.auth()
+    class Login:
+        def get(self, case, context):
+            return "T-1"
+
+        def set(self, case, data, context):
+            case.headers["X-Token"] = {"a": data}[case.body["subject"]]
+
+    @operation.schema.hook
+    def map_body(context, body):
+        return {"subject": "a"}
+
+    (case,) = generate_many(operation.as_strategy(), 1)
+    case.call_and_validate(checks=[ignored_auth])
+    assert len(calls) == 1
+
+
+FAULT = "<soap:Fault><faultcode>{}</faultcode><faultstring>Refused</faultstring></soap:Fault>"
+CLOSED = '<CloseResponse xmlns="urn:tickets"><closed>{}</closed></CloseResponse>'
+
+
+@pytest.mark.parametrize(
+    ("accepted", "answer", "expected"),
+    [
+        (OPENED, (FAULT.format("soap:Client"), 500), None),
+        (OPENED, (FAULT.format("soap:Server"), 500), None),
+        (OPENED, (FAULT.format("FailedAuthentication"), 200), None),
+        (OPENED, ("Unauthorized", 401), None),
+        (OPENED, ("", 403), None),
+        (OPENED, ("Bad Request", 400), None),
+        # These neither accept nor refuse the call.
+        (OPENED, ("Sign in", 200), True),
+        (OPENED, ("", 202), True),
+        (OPENED, ("Bad Gateway", 502), True),
+        (OPENED, ("Busy", 429), True),
+        (OPENED, (OPENED, 503), True),
+        # A service may report an error in a regular response.
+        (OPENED, (OPENED.replace("</total>", "</total><error>Denied</error>"), 200), True),
+        (OPENED, (OPENED.replace("0", "5"), 200), True),
+        (CLOSED.format("true"), (CLOSED.format("false"), 200), True),
+        (CLOSED.format("Done"), (CLOSED.format("Access denied"), 200), True),
+    ],
+    ids=[
+        "client-fault",
+        "server-fault",
+        "custom-fault",
+        "401",
+        "403",
+        "400",
+        "other-page",
+        "empty",
+        "proxy-error",
+        "rate-limit",
+        "error-status",
+        "error-element",
+        "error-number",
+        "false",
+        "message",
+    ],
+)
+def test_ignored_auth_verdict_on_an_answer_without_credentials(open_ticket, accepted, answer, expected):
+    operation, calls = open_ticket(lambda: (accepted, 200) if has_credentials() else answer)
+    case = operation.Case(body={"subject": "a"}, headers={"Authorization": "Bearer x"})
+    context = schemathesis.CheckContext(
+        override=None, auth=None, headers=None, config=ChecksConfig(), transport_kwargs=None
+    )
+    assert ignored_auth(context, case.call(), case) is expected
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [(FAULT.format("soap:Client"), 500), ("Unauthorized", 401), ("Welcome", 200), ("", 202)],
+    ids=["fault", "401", "other-page", "empty"],
+)
+def test_ignored_auth_needs_an_accepted_call(open_ticket, answer):
+    operation, calls = open_ticket(lambda: answer)
+    operation.Case(body={"subject": "a"}, headers={"Authorization": "x"}).call_and_validate(checks=[ignored_auth])
+    assert len(calls) == 1
+
+
+def test_ignored_auth_follows_the_outcome_a_hook_gives(open_ticket):
+    # The response has the same elements for everyone.
+    operation, calls = open_ticket(lambda: (OPENED.replace("0", "1" if has_credentials() else "2"), 200))
+
+    @operation.schema.hook
+    def classify_call_outcome(context, case, response):
+        return CallOutcome.REJECTED if b"<total>2<" in response.content else None
+
+    case = operation.Case(body={"subject": "a"}, headers={"Authorization": "Bearer x"})
+    case.call_and_validate(checks=[ignored_auth])
+    assert len(calls) == 2
+
+
+def test_ignored_auth_with_a_connection_dropped_without_credentials(open_ticket):
+    def answer():
+        if not has_credentials():
+            request.environ["werkzeug.socket"].shutdown(socket.SHUT_RDWR)
+        return OPENED, 200
+
+    operation, calls = open_ticket(answer)
+    case = operation.Case(body={"subject": "a"}, headers={"Authorization": "Bearer x"})
+    case.call_and_validate(checks=[ignored_auth])
+    assert len(calls) == 2
+
+
+def test_ignored_auth_with_credentials_from_netrc(open_ticket, monkeypatch, tmp_path):
+    path = tmp_path / "netrc"
+    path.write_text("machine 127.0.0.1 login alice password secret")
+    monkeypatch.setenv("NETRC", str(path))
+    operation, calls = open_ticket()
+    operation.Case(body={"subject": "a"}).call_and_validate(checks=[ignored_auth])
+    assert all("Authorization" in headers for headers, _ in calls)
+
+
+def test_ignored_auth_asks_a_service_that_refuses_once(open_ticket):
+    operation, calls = open_ticket(lambda: (OPENED, 200) if has_credentials() else ("", 401))
+    for subject in ("a", "b"):
+        case = operation.Case(body={"subject": subject}, headers={"Authorization": "Bearer x"})
+        case.call_and_validate(checks=[ignored_auth])
+    assert ["Authorization" in headers for headers, _ in calls] == [True, False, True]
+
+
+def test_ignored_auth_asks_a_service_that_accepted_again(open_ticket):
+    operation, calls = open_ticket()
+    case = operation.Case(body={"subject": "a"}, headers={"Authorization": "Bearer x"})
+    for _ in range(2):
+        with pytest.raises(FailureGroup):
+            case.call_and_validate(checks=[ignored_auth])
+    assert ["Authorization" in headers for headers, _ in calls] == [True, False, True, False]
+
+
+def test_ignored_auth_asks_once_from_several_threads(open_ticket):
+    operation, calls = open_ticket(lambda: (OPENED, 200) if has_credentials() else ("", 401))
+    both_accepted = threading.Barrier(2, timeout=5)
+
+    @operation.schema.hook
+    def classify_call_outcome(context, case, response):
+        if response.status_code == 200:
+            both_accepted.wait()
+
+    cases = [operation.Case(body={"subject": "a"}, headers={"Authorization": "Bearer x"}) for _ in range(2)]
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        for result in [executor.submit(case.call_and_validate, checks=[ignored_auth]) for case in cases]:
+            result.result()
+    assert ["Authorization" in headers for headers, _ in calls].count(False) == 1
+
+
+def test_ignored_auth_with_a_fault_that_a_hook_accepts(open_ticket):
+    operation, calls = open_ticket(lambda: (FAULT.format("soap:Client"), 500))
+
+    @operation.schema.hook
+    def classify_call_outcome(context, case, response):
+        return CallOutcome.ACCEPTED
+
+    case = operation.Case(body={"subject": "a"}, headers={"Authorization": "Bearer x"})
+    case.call_and_validate(checks=[ignored_auth])
+    assert len(calls) == 1

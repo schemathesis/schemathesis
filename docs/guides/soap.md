@@ -61,6 +61,24 @@ If the WSDL declares a SOAP header for credentials, set it in `schemathesis.toml
 
 Credentials in SOAP messages are not masked in output and reports.
 
+### Calls without credentials
+
+If you configure a login with `Authorization`, `[auth.ws_security]` or an [auth provider](auth.md), [`ignored_auth`](../reference/checks.md#ignored_auth) repeats one accepted call of each operation without credentials. A service that still accepts it fails the check:
+
+```
+- ST401 API accepts requests without authentication
+
+    Expected a fault, 401 or 403 without credentials, got a regular response for `Orders.CancelOrder`
+```
+
+A WSDL cannot say that an operation is public. Turn the check off for such operations in `schemathesis.toml`:
+
+```toml
+[[operations]]
+include-name = "Orders.GetVersion"
+checks.ignored_auth.enabled = false
+```
+
 ## Reading failures
 
 A SOAP fault says who is responsible. `Server` and `Receiver` faults are server errors; `Client` and `Sender` faults mean the service refused the request:
