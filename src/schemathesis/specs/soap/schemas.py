@@ -504,7 +504,11 @@ class SoapSchema(BaseSchema):
         """Request bodies that break the types of the message, or `None` if there is nothing to break."""
         label = operation.label
         schema = self._supported_schema(label)
-        if schema.schema is None or not isinstance(body, (NotSet, LinkedValues)):
+        message = self.operations[label].input
+        assert message is not None
+        # Nothing tells whether an encoded message breaks its types.
+        is_encoded = message.use == "encoded"
+        if schema.schema is None or is_encoded or not isinstance(body, (NotSet, LinkedValues)):
             return None
         characters = _alphabet(generation)
         key = (label, characters, generation.allow_extra_parameters)

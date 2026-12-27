@@ -825,6 +825,27 @@ def test_rpc_response_with_a_derived_type(respond):
     assert "Other" in message
 
 
+ITEM = "<item><queue>1</queue><other/></item>"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        f"<return>{ITEM}</return></t:OpenTicketsResponse>",
+        '<tickets href="#1"/></t:OpenTicketsResponse><multiRef id="1"><item href="#2"/></multiRef><multiRef id="2"/>',
+        "</t:OpenTicketsResponse>",
+    ],
+    ids=["other-names", "references", "empty"],
+)
+def test_encoded_response_is_not_checked_against_its_type(respond, content):
+    document = tickets.tickets_wsdl(
+        operations=tickets.ENCODED_OPERATIONS, types=tickets.ENCODED_TYPES, style="rpc", use="encoded"
+    )
+    operation = schemathesis.soap.from_file(document)["Tickets"]["OpenTickets"]
+    response = respond(envelope(f'<t:OpenTicketsResponse xmlns:t="urn:tickets">{content}'))
+    operation.Case(body={}).validate_response(response)
+
+
 def test_rpc_response_with_a_part_declared_with_element(respond):
     document = orders.calculator_wsdl("http://127.0.0.1:1/soap").replace(
         '<wsdl:part name="result" type="xs:long"/>', '<wsdl:part name="result" element="tns:Sum"/>'

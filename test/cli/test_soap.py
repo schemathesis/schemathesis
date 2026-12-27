@@ -4,6 +4,7 @@ import re
 import socket
 import subprocess
 import sys
+from functools import partial
 from xml.etree import ElementTree
 
 import pytest
@@ -110,13 +111,23 @@ def test_soap_operation_that_fails_and_accepts_nothing_warns_about_missing_test_
     assert result == snapshot_cli
 
 
-def test_soap_fuzz_finds_failure_in_linked_operations(ctx, cli):
-    server = ctx.soap.serve(tickets.tickets())
+@pytest.mark.parametrize(
+    ("service", "operation"),
+    [(tickets.tickets, "GetReceipt"), (partial(tickets.encoded_tickets, fails=True), "CloseTicket")],
+    ids=["literal", "encoded"],
+)
+def test_soap_fuzz_finds_failure_in_linked_operations(ctx, cli, service, operation):
+    server = ctx.soap.serve(service())
     # The run ends at the first failure; the time limit only stops a regression from hanging the test.
     result = cli.main("fuzz", server.wsdl_url, "--max-time=60")
     assert result.exit_code == 1, result.stdout
-    assert "Tickets.GetReceipt" in result.stdout
-    assert "SOAP fault `Server`: No GetReceipt" in result.stdout
+    assert f"Tickets.{operation}" in result.stdout
+    assert f"SOAP fault `Server`: No {operation}" in result.stdout
+
+
+def test_soap_run_with_encoded_messages(ctx, cli, snapshot_cli):
+    server = ctx.soap.serve(tickets.encoded_tickets())
+    assert cli.run(server.wsdl_url, "--max-examples=10", "--seed=1") == snapshot_cli
 
 
 @pytest.mark.parametrize(
@@ -399,11 +410,16 @@ def test_soap_replay_with_another_address_than_the_wsdl_declares(ctx, cli, app_r
 
 
 @pytest.mark.parametrize("command", [("run", "--phases=stateful"), ("fuzz", "--max-time=60")], ids=["run", "fuzz"])
-def test_soap_replay_on_a_service_without_the_recorded_values(ctx, cli, command):
-    cli.main(command[0], ctx.soap.serve(tickets.tickets()).wsdl_url, *command[1:], "--seed=1")
-    restarted = ctx.soap.serve(tickets.tickets())
+@pytest.mark.parametrize(
+    ("service", "operation"),
+    [(tickets.tickets, "GetReceipt"), (partial(tickets.encoded_tickets, fails=True), "CloseTicket")],
+    ids=["literal", "encoded"],
+)
+def test_soap_replay_on_a_service_without_the_recorded_values(ctx, cli, command, service, operation):
+    cli.main(command[0], ctx.soap.serve(service()).wsdl_url, *command[1:], "--seed=1")
+    restarted = ctx.soap.serve(service())
     result = cli.main("replay", f"--url={restarted.base_url}/soap")
-    assert "SOAP fault `Server`: No GetReceipt" in result.stdout, result.output
+    assert f"SOAP fault `Server`: No {operation}" in result.stdout, result.output
 
 
 def test_soap_replay_of_a_linked_call_with_a_serialized_body(ctx, cli):

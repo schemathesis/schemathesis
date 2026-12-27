@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 WSDL_NAMESPACE = "http://schemas.xmlsoap.org/wsdl/"
 XSD_NAMESPACE = "http://www.w3.org/2001/XMLSchema"
+ENCODING_NAMESPACE = "http://schemas.xmlsoap.org/soap/encoding/"
 WSDL = f"{{{WSDL_NAMESPACE}}}"
 # Stands for the URL of the first document, which the parser gets as content.
 TOP_DOCUMENT = ""
@@ -266,6 +267,11 @@ class _SchemaLoader(xmlschema.SchemaLoader):
             raise schema.errors[0]
         schema.validation = "strict"
         super().load_declared_schemas(schema, other_sources)
+        # Services use arrays of the SOAP encoding without importing its schema.
+        if ENCODING_NAMESPACE in schema.namespaces.values():
+            schema.imported_namespaces.append(ENCODING_NAMESPACE)
+            if self.is_missing(ENCODING_NAMESPACE):
+                self.import_namespace(schema, ENCODING_NAMESPACE)
 
     def load_namespace(self, namespace: str, build: bool = True) -> bool:
         # Elements in responses can have any namespace, and nothing is downloaded for them.
@@ -597,8 +603,11 @@ def request_message(operation: Operation) -> Message:
     message = operation.input
     if message is None:
         raise UnsupportedMessage("operation without an input message")
-    if message.use != "literal":
-        raise UnsupportedMessage(f'`use="{message.use}"` messages')
+    form = (message.use, operation.style, operation.soap_version)
+    if message.use != "literal" and form != ("encoded", "rpc", "1.1"):
+        raise UnsupportedMessage(
+            f'{operation.style}-style SOAP {operation.soap_version} message with `use="{message.use}"`'
+        )
     if message.has_attachments:
         raise UnsupportedMessage("request with attachments")
     for part in message.parts:

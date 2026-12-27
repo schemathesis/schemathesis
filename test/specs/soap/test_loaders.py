@@ -813,21 +813,33 @@ def multipart(*parts):
     [
         (INPUT, "", "operation without an input message"),
         (INPUT, OVERLOADED, "overloaded operation"),
-        (REQUEST_BODY, REQUEST_BODY.replace("literal", "encoded"), '`use="encoded"` messages'),
         (
             REQUEST_BODY,
             multipart('<soap:body parts="pair" use="literal"/>', '<mime:content part="scale" type="image/png"/>'),
             "request with attachments",
         ),
-        (REQUEST_BODY, multipart('<soap:body use="encoded"/>'), '`use="encoded"` messages'),
     ],
-    ids=["output-only", "overloaded", "encoded", "attachment", "encoded-multipart"],
+    ids=["output-only", "overloaded", "attachment"],
 )
 def test_unsupported_request_is_an_operation_error(old, new, reason):
     document = orders.calculator_wsdl(ADDRESS)
     assert old in document
     (result,) = schemathesis.soap.from_file(document.replace(old, new)).get_all_operations()
     assert result.err().message == f"Schemathesis cannot generate requests for `Calculator.Add`: unsupported {reason}"
+
+
+@pytest.mark.parametrize(
+    ("use", "style", "version"),
+    [("encoded", "document", "1.1"), ("encoded", "rpc", "1.2"), ("other", "rpc", "1.1")],
+    ids=["document-style", "soap-1.2", "unknown-use"],
+)
+def test_unsupported_use_of_a_request_is_an_operation_error(use, style, version):
+    document = orders.calculator_wsdl(ADDRESS, version).replace('style="rpc"', f'style="{style}"')
+    (result,) = schemathesis.soap.from_file(document.replace("literal", use)).get_all_operations()
+    assert result.err().message == (
+        "Schemathesis cannot generate requests for `Calculator.Add`: "
+        f'unsupported {style}-style SOAP {version} message with `use="{use}"`'
+    )
 
 
 def test_multipart_request_with_only_a_body_is_supported():

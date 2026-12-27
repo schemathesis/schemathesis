@@ -20,6 +20,7 @@ from schemathesis.core.control import SkipTest
 from schemathesis.core.errors import IncorrectUsage, InvalidSchema, SerializationError
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.examples import generate_many
+from test.apps.catalog.soap import tickets
 from test.apps.catalog.soap.orders import (
     BASE64_BINARY,
     BINDINGS,
@@ -805,6 +806,258 @@ def test_rpc_request_without_a_namespace():
     assert [child.tag for child in payload] == ["scale"]
 
 
+def load_encoded(parts, types=tickets.ENCODED_TYPES, old="", new=""):
+    document = tickets.tickets_wsdl(operations={"Open": (parts, "")}, types=types, style="rpc", use="encoded")
+    assert old in document
+    return schemathesis.soap.from_file(document.replace(old, new))["Tickets"]["Open"]
+
+
+def test_encoded_requests_are_decoded_by_a_service(ctx):
+    service = tickets.encoded_tickets()
+    schema = schemathesis.soap.from_url(ctx.soap.serve(service).wsdl_url)
+    for name in tickets.ENCODED_OPERATIONS:
+        for case in generate_many(schema["Tickets"][name].as_strategy(), 30):
+            response = case.call()
+            assert response.status_code == 200, response.text
+            assert service.server.config["received"].pop() == case.body
+
+
+XS = "http://www.w3.org/2001/XMLSchema"
+XSI = 'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"'
+STRING = f'{XSI} xmlns:type="{XS}" xsi:type="type:string"'
+
+
+def ticket_type(name):
+    return f'{XSI} xmlns:type="urn:tickets" xsi:type="type:{name}"'
+
+
+def array_of(items, size):
+    return (
+        f'{XSI} xmlns:enc="{tickets.ENCODING}" xsi:type="enc:Array" xmlns:item="{items[0]}" '
+        f'enc:arrayType="item:{items[1]}[{size}]"'
+    )
+
+
+def part(type_, name="value"):
+    return f'<xs:element name="{name}" type="{type_}"/>'
+
+
+POINTS = """<xs:complexType name="Point"><xs:sequence><xs:element name="x" type="xs:int" maxOccurs="2"/></xs:sequence>
+  </xs:complexType><xs:complexType name="Pixel"><xs:complexContent><xs:extension base="tns:Point"><xs:sequence>
+    <xs:element name="color" type="xs:string"/></xs:sequence></xs:extension></xs:complexContent></xs:complexType>
+  <xs:element name="note" type="xs:string"/>
+  <xs:complexType name="Linked"><xs:sequence><xs:element ref="tns:note"/></xs:sequence></xs:complexType>
+  <xs:element name="tags" type="tns:Labels"/>
+  <xs:complexType name="Tagged"><xs:sequence><xs:element ref="tns:tags"/></xs:sequence></xs:complexType>
+  <xs:complexType name="Anonymous"><xs:sequence><xs:element name="size"><xs:simpleType>
+    <xs:restriction base="xs:int"/></xs:simpleType></xs:element></xs:sequence></xs:complexType>"""
+INT = f'{XSI} xmlns:type="{XS}" xsi:type="type:int"'
+
+
+@pytest.mark.parametrize(
+    ("type_", "value", "expected"),
+    [
+        ("xs:boolean", True, f'<value {XSI} xmlns:type="{XS}" xsi:type="type:boolean">true</value>'),
+        ("xs:string", None, f'<value {XSI} xsi:nil="true"/>'),
+        ("xs:anyType", {}, "<value/>"),
+        (
+            "tns:Contact",
+            {"email": "<a>", "active": False},
+            f"<value {ticket_type('Contact')}><email {STRING}>&lt;a&gt;</email>"
+            f'<active {XSI} xmlns:type="{XS}" xsi:type="type:boolean">false</active></value>',
+        ),
+        ("tns:Labels", [], f"<value {array_of((XS, 'string'), 0)}></value>"),
+        (
+            "tns:Labels",
+            ["a", None],
+            f'<value {array_of((XS, "string"), 2)}><item {STRING}>a</item><item {XSI} xsi:nil="true"/></value>',
+        ),
+        (
+            "tns:Tickets",
+            [{"ticket": "T-1", "queue": 1}],
+            f"<value {array_of(('urn:tickets', 'Ticket'), 1)}><item {ticket_type('Ticket')}>"
+            f"<ticket {ticket_type('Code')}>T-1</ticket><queue {INT}>1</queue></item></value>",
+        ),
+        (
+            "tns:Point",
+            {"@xsi:type": "Pixel", "x": [1, 2], "color": "red"},
+            f"<value {ticket_type('Pixel')}><x {INT}>1</x><x {INT}>2</x><color {STRING}>red</color></value>",
+        ),
+        (
+            "tns:Linked",
+            {"note": "a"},
+            f'<value {ticket_type("Linked")}><note xmlns="urn:tickets" {STRING}>a</note></value>',
+        ),
+        (
+            "tns:Tagged",
+            {"tags": ["a"]},
+            f'<value {ticket_type("Tagged")}><tags xmlns="urn:tickets" {array_of((XS, "string"), 1)}>'
+            f'<item xmlns="" {STRING}>a</item></tags></value>',
+        ),
+        ("tns:Anonymous", {"size": 1}, f"<value {ticket_type('Anonymous')}><size>1</size></value>"),
+    ],
+    ids=[
+        "boolean",
+        "nil",
+        "any-type",
+        "struct",
+        "empty-array",
+        "array",
+        "array-of-structs",
+        "derived-type-with-a-repeated-element",
+        "global-element",
+        "global-array",
+        "type-without-a-name",
+    ],
+)
+def test_encoded_values(type_, value, expected):
+    operation = load_encoded(part(type_), tickets.ENCODED_TYPES + POINTS)
+    assert operation.Case(body={"value": value}).as_transport_kwargs()["data"].decode() == (
+        f'<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="{ENVELOPES["1.1"]}"><soap:Body>'
+        f'<rpc:Open xmlns:rpc="urn:tickets" soap:encodingStyle="{tickets.ENCODING}">{expected}</rpc:Open>'
+        "</soap:Body></soap:Envelope>"
+    )
+
+
+def test_encoded_array_of_a_type_without_a_namespace():
+    document = tickets.tickets_wsdl(
+        operations={"Open": (part("Points"), "")},
+        types=tickets.array_type("Points", "Point[]") + tickets.array_type("Labels", "xs:string[]") + POINTS,
+        style="rpc",
+        use="encoded",
+    )
+    document = document.replace('<xs:schema targetNamespace="urn:tickets"', "<xs:schema").replace('"tns:Po', '"Po')
+    document = document.replace('"tns:Labels"', '"Labels"').replace('ref="tns:tags"', 'ref="tags"')
+    document = document.replace('ref="tns:note"', 'ref="note"')
+    case = schemathesis.soap.from_file(document)["Tickets"]["Open"].Case(body={"value": [{"x": [1]}]})
+    assert (
+        f'<value {XSI} xmlns:enc="{tickets.ENCODING}" xsi:type="enc:Array" enc:arrayType="Point[1]"><item><x {INT}>1</x>'
+        in case.as_transport_kwargs()["data"].decode()
+    )
+
+
+def test_encoded_array_that_is_not_a_list():
+    case = load_encoded(part("tns:Labels")).Case(body={"value": "a"})
+    with pytest.raises(SerializationError) as exc:
+        case.as_transport_kwargs()
+    assert str(exc.value) == "Cannot write the request body of `Tickets.Open`: `value` takes a list, not 'a'"
+
+
+@pytest.mark.parametrize(
+    "types",
+    [
+        tickets.array_type("Values", "tns:Rows[]") + tickets.array_type("Rows", "xs:int[]"),
+        tickets.array_type("Rows", "xs:int[]")
+        + '<xs:complexType name="Values"><xs:complexContent><xs:restriction base="tns:Rows"/></xs:complexContent>'
+        "</xs:complexType>",
+        tickets.array_type("Values", "xs:int[]")
+        + '<xs:complexType name="Rows"><xs:complexContent><xs:restriction base="tns:Values"/></xs:complexContent>'
+        "</xs:complexType>",
+        f'<xs:import namespace="{tickets.ENCODING}"/>{tickets.array_type("Values", "xs:int[]")}',
+    ],
+    ids=["array-of-arrays", "derived-from-another-array", "base-of-another-array", "imported-encoding"],
+)
+def test_encoded_arrays_are_generated(types):
+    cases = generate_many(load_encoded(part("tns:Values"), types).as_strategy(), 20)
+    values = [case.body["value"] for case in cases]
+    assert any(values)
+    for case, value in zip(cases, values, strict=True):
+        _, arguments = tickets.decode(case.as_transport_kwargs()["data"])
+        assert arguments == {"value": value}
+
+
+# The part of the schema of the encoding that arrays need.
+OWN_ENCODING = f"""<xs:schema targetNamespace="{tickets.ENCODING}" xmlns:enc="{tickets.ENCODING}">
+  <xs:attribute name="arrayType" type="xs:string"/>
+  <xs:complexType name="Array"><xs:attribute ref="enc:arrayType"/></xs:complexType></xs:schema>"""
+
+
+def test_encoding_declared_in_the_document():
+    types = tickets.array_type("Labels", "xs:string[]")
+    operation = load_encoded(part("tns:Labels"), types, "<wsdl:types>", f"<wsdl:types>{OWN_ENCODING}")
+    assert any(case.body["value"] for case in generate_many(operation.as_strategy(), 10))
+
+
+def test_type_of_the_encoding():
+    size = f'<xs:element xmlns:enc="{tickets.ENCODING}" name="size" type="enc:int"/>'
+    types = f'<xs:complexType name="Box"><xs:sequence>{size}</xs:sequence></xs:complexType>'
+    for case in generate_many(load_encoded(part("tns:Box"), types).as_strategy(), 10):
+        ((size,),) = sent_payload(case)
+        assert (int(size.text), size.attrib) == (case.body["value"]["size"]["$value"], {XSI_TYPE: "type:int"})
+
+
+def test_literal_message_with_a_type_of_the_encoding():
+    operation = load_encoded(part("tns:Labels"), old='use="encoded"', new='use="literal"')
+    for case in generate_many(operation.as_strategy(), 10):
+        (value,) = sent_payload(case)
+        assert (len(value), value.get(XSI_TYPE)) == (0, None)
+
+
+def test_literal_headers_of_an_encoded_message():
+    session = """<xs:element name="Session"><xs:complexType><xs:sequence><xs:element name="tags" type="tns:Labels"/>
+      </xs:sequence><xs:attribute name="kind" type="xs:string"/></xs:complexType></xs:element>"""
+    message = '<wsdl:message name="Session"><wsdl:part name="session" element="tns:Session"/></wsdl:message>'
+    document = tickets.tickets_wsdl(
+        operations={"Open": (part("tns:Labels"), "")}, types=tickets.ENCODED_TYPES + session, style="rpc", use="encoded"
+    )
+    document = document.replace("<wsdl:portType", f"{message}<wsdl:portType").replace(
+        "<wsdl:input><soap:body",
+        '<wsdl:input><soap:header message="tns:Session" part="session" use="literal"/><soap:body',
+    )
+    schema = schemathesis.soap.from_file(document)
+    cases = generate_many(schema["Tickets"]["Open"].as_strategy(), 30)
+    headers = [header for case in cases if "$header" in case.body for header in sent_headers(case)]
+    assert any("kind" in header.attrib for header in headers)
+    assert {len(header[0]) for header in headers} == {0}
+
+
+def test_encoded_array_that_contains_itself():
+    node = '<xs:complexType name="Node"><xs:sequence><xs:element name="nodes" type="tns:Nodes"/></xs:sequence>'
+    types = f"{node}</xs:complexType>{tickets.array_type('Nodes', 'tns:Node[]')}"
+    cases = generate_many(load_encoded(part("tns:Nodes"), types).as_strategy(), 30)
+    assert any(node["nodes"] for case in cases for node in case.body["value"])
+
+
+UNTYPED = f"""<xs:complexType name="Values"><xs:complexContent>
+    <xs:extension xmlns:enc="{tickets.ENCODING}" base="enc:Array"/></xs:complexContent></xs:complexType>"""
+SIZED = '<xs:complexType name="Values"><xs:sequence><xs:element name="size" type="xs:int"/></xs:sequence>'
+
+
+@pytest.mark.parametrize(
+    ("types", "reason"),
+    [
+        (tickets.array_type("Values", "xs:int[,]"), "array of `xs:int[,]`"),
+        (tickets.array_type("Values", "xs:int[][]"), "array of `xs:int[][]`"),
+        (tickets.array_type("Values", "xs:int[5]"), "array of `xs:int[5]`"),
+        (tickets.array_type("Values", "tns:Missing[]"), "array of `tns:Missing[]`"),
+        (tickets.array_type("Values", "tns:Dates[]") + tickets.array_type("Dates", "xs:IDREF[]"), "`xs:IDREF`"),
+        (UNTYPED, "array that does not say what its items are"),
+        (
+            f'{SIZED}<xs:attribute name="unit" type="xs:string" use="required"/></xs:complexType>',
+            'attribute in a message with `use="encoded"`',
+        ),
+    ],
+    ids=["two-dimensions", "nested", "fixed-size", "undeclared-items", "unsupported-items", "untyped", "attribute"],
+)
+def test_unsupported_encoded_type_is_an_operation_error(types, reason):
+    schema = load_encoded(part("tns:Values"), types).schema
+    (result,) = schema.get_all_operations()
+    assert result.err().message == f"Schemathesis cannot generate requests for `Tickets.Open`: unsupported {reason}"
+    assert schema.links == []
+
+
+def test_unsupported_optional_parts_of_encoded_types_are_left_out():
+    types = f"""{UNTYPED}<xs:complexType name="Size"><xs:sequence>
+        <xs:element name="value" type="xs:int"/><xs:element name="other" type="tns:Values" minOccurs="0"/></xs:sequence>
+      <xs:attribute name="unit" type="xs:string"/></xs:complexType>"""
+    operation = load_encoded(part("tns:Size"), types)
+    assert {key for case in generate_many(operation.as_strategy(), 20) for key in case.body["value"]} == {"value"}
+    assert [warning.message for warning in operation.schema.iter_schema_warnings()] == [
+        '`Size.@unit` - attribute in a message with `use="encoded"` is not supported',
+        "`Size.other` - array that does not say what its items are is not supported",
+    ]
+
+
 TEXT = " a\t\r\n<&>\"'\u8ba1 "
 
 
@@ -1050,15 +1303,18 @@ def test_negative_requests_keep_declared_headers_valid():
 
 @pytest.mark.parametrize("mode", ["negative", "all"])
 @pytest.mark.parametrize(
-    ("parts", "kwargs"),
-    [("", {}), ('<wsdl:part name="parameters" element="tns:Request"/>', {"body": {"x": 1}})],
-    ids=["empty-message", "explicit-body"],
+    ("document", "kwargs"),
+    [
+        (wsdl_with("").replace('<wsdl:part name="parameters" element="tns:Request"/>', ""), {}),
+        (wsdl_with(request_with(sequence(NUMBER))), {"body": {"x": 1}}),
+        (calculator_wsdl(ADDRESS).replace("literal", "encoded"), {}),
+    ],
+    ids=["empty-message", "explicit-body", "encoded"],
 )
-def test_nothing_to_negate(mode, parts, kwargs):
+def test_nothing_to_negate(mode, document, kwargs):
     config = schemathesis.Config.from_dict({"generation": {"mode": mode}})
-    document = wsdl_with(request_with(sequence(NUMBER)))
-    document = document.replace('<wsdl:part name="parameters" element="tns:Request"/>', parts)
-    operation = schemathesis.soap.from_file(document, config=config)["Probe"]["Call"]
+    (result,) = schemathesis.soap.from_file(document, config=config).get_all_operations()
+    operation = result.ok()
     strategy = operation.as_strategy(generation_mode=GenerationMode.NEGATIVE, **kwargs)
     error, message = {
         "negative": (SkipTest, "Impossible to generate negative test cases"),
