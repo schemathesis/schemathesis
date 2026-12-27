@@ -5,11 +5,11 @@ from typing import TYPE_CHECKING, Any
 from schemathesis.core import NOT_SET
 from schemathesis.core.result import Ok
 from schemathesis.core.transforms import Unresolvable
+from schemathesis.core.validation import is_sendable_header
 from schemathesis.generation.stateful.state_machine import LinkCandidate, StepOutput
 from schemathesis.specs.openapi.stateful import LinkedBody
 from schemathesis.specs.openapi.stateful.link_values import (
     count_matches,
-    is_sendable_header,
     linked_path_value,
     select_match,
     with_body_fields,

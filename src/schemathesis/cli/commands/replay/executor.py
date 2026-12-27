@@ -19,6 +19,7 @@ from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE, iter_decoded_pointer_segments
 from schemathesis.core.transport import CallOutcome, Response, StatusClass, find_header, status_label
+from schemathesis.core.validation import is_sendable_header
 from schemathesis.reporting.crashes import NETWORK_ERROR, CrashCheck, CrashFile, CrashLink, CrashStep
 
 if TYPE_CHECKING:
@@ -597,6 +598,8 @@ def _apply_link(case: Case, link: CrashLink, parent_output: StepOutput, parent_b
         value = schema.resolve_link_value(ParameterLocation(location), expression, parent_output, in_response)
         if location == ParameterLocation.PATH:
             value = linked_path_value(expression, value)
+        if location == ParameterLocation.HEADER and not is_sendable_header(name, value):
+            value = UNRESOLVABLE
         linked.append(
             LinkedValue(
                 location=location,

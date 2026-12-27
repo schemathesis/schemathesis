@@ -54,6 +54,7 @@ class Step:
     request_headers: dict[str, str] = field(default_factory=dict)
     path_parameters: dict[str, Any] = field(default_factory=dict)
     query: dict[str, Any] = field(default_factory=dict)
+    headers: dict[str, str] = field(default_factory=dict)
     cookies: dict[str, Any] = field(default_factory=dict)
     case_body: Any = NOT_SET
     media_type: str | None = None
@@ -64,7 +65,7 @@ class Step:
 
 
 def _build_transition(*, step: Step, link: Link, parent_id: str) -> Transition:
-    sent = {"path": step.path_parameters, "query": step.query, "cookie": step.cookies}
+    sent = {"path": step.path_parameters, "query": step.query, "header": step.headers, "cookie": step.cookies}
     parameters: dict[str, dict[str, ExtractedParam]] = {}
     for parameter in link.parameters:
         container = LOCATION_TO_CONTAINER[parameter.location]
@@ -101,6 +102,7 @@ def crash_factory(ctx, response_factory):
             method=step.method.upper(),
             path_parameters=step.path_parameters,
             query=step.query,
+            headers=step.headers,
             cookies=step.cookies,
             body=step.case_body,
             media_type=step.media_type,

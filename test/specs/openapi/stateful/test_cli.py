@@ -1726,13 +1726,15 @@ def test_link_values_that_headers_cannot_hold_are_generated(ctx, cli, name, comm
         }
     )
 
+    is_fixed = False
+
     @app.route("/users")
     def users():
         return jsonify({"id": "linked-1", "name": name})
 
     @app.route("/profile")
     def profile():
-        return jsonify({}), 500 if request.headers.get("X-Id") == "linked-1" else 200
+        return jsonify({}), 500 if request.headers.get("X-Id") == "linked-1" and not is_fixed else 200
 
     result = cli.main(
         command[0],
@@ -1747,3 +1749,9 @@ def test_link_values_that_headers_cannot_hold_are_generated(ctx, cli, name, comm
     assert re.findall(r"Server error|(?:Runtime|Network) Error", result.output.split("SUMMARY")[1]) == [
         "Server error"
     ], result.output
+
+    replayed = [cli.main("replay").output]
+    is_fixed = True
+    replayed.append(cli.main("replay").output)
+
+    assert re.findall(r"^  ([+x!] [A-Z]+)", "".join(replayed), re.MULTILINE) == ["x FAILED", "+ FIXED"], replayed
