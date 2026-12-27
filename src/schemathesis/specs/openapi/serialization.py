@@ -504,7 +504,7 @@ def delimited_array(item: ParameterValues, name: str, delimiter: str) -> None:
 
 
 # Comma and pipe stay literal in URLs; whitespace delimiters need percent-encoding.
-_WIRE_DELIMITERS = {",": ",", "|": "|", " ": "%20", "\t": "%09"}
+WIRE_DELIMITERS = {",": ",", "|": "|", " ": "%20", "\t": "%09"}
 
 
 @conversion
@@ -512,7 +512,7 @@ def delimited_encoded_array(item: ParameterValues, name: str, delimiter: str, sa
     """Join query/path items, percent-encoding each but keeping the delimiter literal and splittable."""
     values = _array_items(item[name])
     logical = delimiter.join(values)
-    wire = _WIRE_DELIMITERS.get(delimiter, quote(delimiter, safe=""))
+    wire = WIRE_DELIMITERS.get(delimiter, quote(delimiter, safe=""))
     encoded = wire.join(quote(value, safe=safe) for value in values)
     item[name] = DelimitedValue(logical, encoded)
 

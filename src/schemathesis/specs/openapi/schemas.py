@@ -535,7 +535,7 @@ class OpenApiSchema(BaseSchema):
     def resolve_link_value(
         self, location: ParameterLocation, definition: object, output: StepOutput, recorded: object
     ) -> object:
-        value = expressions.evaluate_wildcard(definition, output, keep_path_encoding=location == ParameterLocation.PATH)
+        value = expressions.evaluate_wildcard(definition, output, location=location)
         return expressions.prefer_recorded(value, recorded)
 
     @override

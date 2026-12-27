@@ -8,9 +8,11 @@ from urllib.parse import unquote
 from requests.structures import CaseInsensitiveDict
 
 from schemathesis.core.deserialization import DeserializationContext, deserialize_response
+from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import UNRESOLVABLE, Unresolvable, resolve_pointer, whole_float_as_integer
 from schemathesis.core.transport import Response, response_content_type
 from schemathesis.generation.stateful.state_machine import StepOutput
+from schemathesis.specs.openapi.utils import array_items_from_wire
 from schemathesis.transport.requests import REQUESTS_TRANSPORT
 
 if TYPE_CHECKING:
@@ -110,6 +112,22 @@ class NonBodyRequest(Node):
             # The same text as the parameter embedded in a string, e.g. `ID-{$request.path.id}`
             return self.extractor.extract(str(whole_float_as_integer(value))) or UNRESOLVABLE
         return value
+
+    def evaluate_for_body(self, output: StepOutput) -> Any | Unresolvable:
+        """The value as JSON: an array sent as joined text becomes an array again."""
+        value = self.evaluate(output, keep_path_encoding=True)
+        if self.extractor is None:
+            location = ParameterLocation(self.location)
+            for parameter in output.case.operation.get_parameter_set(location):
+                if parameter.name == self.parameter or (
+                    location == ParameterLocation.HEADER and parameter.name.lower() == self.parameter.lower()
+                ):
+                    items = array_items_from_wire(parameter, value)
+                    if items is not None:
+                        return items
+        value = self.evaluate(output)
+        # Bodies hold plain text, not the pre-encoded form of parameter values.
+        return str(value) if isinstance(value, str) else value
 
 
 @dataclass(slots=True)

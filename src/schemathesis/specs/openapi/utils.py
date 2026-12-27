@@ -5,7 +5,7 @@ import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from packaging import version
 
@@ -27,12 +27,17 @@ from schemathesis.core.jsonschema.types import (
     get_types,
     to_json_type_name,
 )
-from schemathesis.core.parameters import ParameterLocation
-from schemathesis.specs.openapi.serialization import COLLECTION_FORMAT_DELIMITERS
+from schemathesis.core.parameters import DelimitedValue, ParameterLocation
+from schemathesis.specs.openapi.serialization import (
+    COLLECTION_FORMAT_DELIMITERS,
+    WIRE_DELIMITERS,
+    inner_array_separator,
+)
 from schemathesis.transport.serialization import is_wrapped_xml_array
 
 if TYPE_CHECKING:
     from schemathesis.schemas import APIOperation, APIOperationMap
+    from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
 
 _NUMERIC_PREFIX = re.compile(r"\d+(?:\.\d+)*")
 _PATH_PARAMETER = re.compile(r"\{([^{}]+)\}")
@@ -183,6 +188,45 @@ def array_separator(definition: JsonSchemaObject, location: ParameterLocation) -
         if not definition.get("explode", style == "form"):
             return _QUERY_ARRAY_SEPARATORS.get(style)
     return None
+
+
+def path_array_delimiters(definition: JsonSchemaObject) -> tuple[str, str | None]:
+    """The text before the first item of a path array and the one between its items."""
+    prefix = {"label": ".", "matrix": f";{definition['name']}="}.get(definition.get("style", "simple"), "")
+    if prefix:
+        return prefix, prefix if definition.get("explode", False) else ","
+    return prefix, array_separator(definition, ParameterLocation.PATH)
+
+
+def array_items_from_wire(parameter: OpenApiParameter, value: object) -> list | None:
+    """Items of an array parameter from the value a case stores for it, or `None` if it is not an array."""
+    definition = parameter.definition
+    schema = parameter.validation_schema
+    if parameter_types(schema) != ["array"] or inner_array_separator(definition) is not None:
+        return None
+    if isinstance(value, list):
+        items = [str(item) if isinstance(item, str) else item for item in value]
+    elif isinstance(value, str):
+        prefix, separator = "", array_separator(definition, parameter.location)
+        if parameter.location == ParameterLocation.PATH:
+            prefix, separator = path_array_delimiters(definition)
+        if separator is None:
+            return None
+        if isinstance(value, DelimitedValue):
+            items = [unquote(item) for item in value.encoded.split(WIRE_DELIMITERS.get(separator, quote(separator)))]
+        else:
+            items = str(value).removeprefix(prefix).split(separator)
+            if parameter.location == ParameterLocation.PATH:
+                items = [unquote(item) for item in items]
+        if items == [""]:
+            return []
+    else:
+        return None
+    item_types = parameter_types(_array_item_schema(schema))
+    if "string" in item_types:
+        return items
+    coerced = [coerce_wire_string(item, item_types) if isinstance(item, str) else item for item in items]
+    return [item if number is None else number for item, number in zip(items, coerced, strict=True)]
 
 
 def wire_items_are_valid(

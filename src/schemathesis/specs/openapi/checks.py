@@ -92,6 +92,7 @@ from schemathesis.specs.openapi.utils import (
     declared_methods,
     numeric_wire_value_is_valid,
     parameter_types,
+    path_array_delimiters,
     reads_as_null,
     sent_text_is_valid,
     sibling_template_declares,
@@ -1240,10 +1241,7 @@ def _path_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
         return is_valid(_parse_json_or_text(text))
     style = definition.get("style", "simple")
     explode = definition.get("explode", False)
-    prefix = {"label": ".", "matrix": f";{parameter.name}="}.get(style, "")
-    separator = array_separator(definition, ParameterLocation.PATH)
-    if prefix:
-        separator = prefix if explode else ","
+    prefix, separator = path_array_delimiters(definition)
     if text.startswith(prefix):
         unprefixed = text[len(prefix) :]
         if sent_text_is_valid(unprefixed, is_valid, types):
