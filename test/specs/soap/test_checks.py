@@ -649,6 +649,7 @@ def test_server_fault_with_a_value_the_wsdl_lists(server_error_count, calls):
         (fault_12("VersionMismatch"), 500),
         (b"<html>Bad Gateway</html>", 502),
         (b"Bad Gateway", 502),
+        (b"<html><br>" + envelope(CANCELLED), 502),
         (b"", 503),
     ],
     ids=[
@@ -661,6 +662,7 @@ def test_server_fault_with_a_value_the_wsdl_lists(server_error_count, calls):
         "fault-of-another-version",
         "html-error",
         "text-error",
+        "html-error-with-an-envelope",
         "empty-error",
     ],
 )
@@ -705,6 +707,16 @@ def test_valid_envelope(operation, respond, content, status_code):
             "`Fault` lacks an unqualified `faultcode` or `faultstring`",
         ),
         (envelope("<soap:Fault><soap:Code/></soap:Fault>", "1.2"), 500, "`Fault` lacks `Code/Value` or `Reason/Text`"),
+        (
+            fault("soap:Server")[:-20],
+            500,
+            "Cannot read the response as XML: invalid XML syntax: unclosed token: line 1, column 174",
+        ),
+        (
+            b'\xef\xbb\xbf<?xml version="1.0"?>\n<!-- one -->' + fault("soap:Server", "a & b"),
+            500,
+            "Cannot read the response as XML: invalid XML syntax: not well-formed (invalid token): line 2, column 156",
+        ),
     ],
     ids=[
         "other-document",
@@ -717,6 +729,8 @@ def test_valid_envelope(operation, respond, content, status_code):
         "fault-without-reason",
         "qualified-fault-code",
         "soap-12-fault-without-code",
+        "cut-fault",
+        "unescaped-fault",
     ],
 )
 def test_malformed_envelope(operation, respond, content, status_code, message):
