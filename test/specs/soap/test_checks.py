@@ -1,3 +1,4 @@
+import html
 import re
 import socket
 import threading
@@ -407,20 +408,71 @@ def test_response_without_a_database_error(operation, respond, content):
         ([cancelled(f"Table 'shop.{name}' doesn't exist") for name in ("a", "b")], 1),
         (
             [
+                cancelled(f"SQLSTATE[42S22]: Column not found: 1054 Unknown column '{name}' in 'where clause'")
+                for name in ("a", "b")
+            ],
+            1,
+        ),
+        (
+            [
                 cancelled("SQLSTATE[23000]: Integrity constraint violation: 1048 Column 'title' cannot be null"),
-                cancelled("SQLSTATE[23000]: Integrity constraint violation: 1048 Column 'name' cannot be null"),
-                cancelled("SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'a' for key 'b'"),
+                cancelled("SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'a' for key 'title'"),
             ],
             2,
         ),
+        *(
+            (
+                [
+                    cancelled(f"SQLSTATE[23000]: Integrity constraint violation: {text.format(value, name)}")
+                    for value, name in (("1", "first"), ("2", "first"), ("1", "second"))
+                ],
+                2,
+            )
+            for text in (
+                "1048 Column '{1}' cannot be null",
+                "1062 Duplicate entry '{0}' for key 'orders.{1}'",
+                "1452 Cannot add or update a child row: a foreign key constraint fails (`shop`.`orders`, CONSTRAINT "
+                "`{1}` FOREIGN KEY (`shop_id`) REFERENCES `shops` (`id`)), query was: UPDATE orders SET shop_id = {0}",
+                '7 ERROR:  null value in column "{1}" of relation "orders" violates not-null constraint\n'
+                "DETAIL:  Failing row contains ({0}, null).",
+            )
+        ),
         ([cancelled("ORA-00942: table or view does not exist"), cancelled('ORA-00904: "X": invalid identifier')], 2),
     ],
-    ids=["values", "places", "tables", "driver-codes", "codes"],
+    ids=[
+        "values",
+        "places",
+        "tables",
+        "unknown-columns",
+        "driver-codes",
+        "null-columns",
+        "duplicate-keys",
+        "foreign-keys",
+        "null-columns-in-postgres",
+        "codes",
+    ],
 )
 def test_database_errors_are_grouped_by_their_cause(operation, respond, contents, expected):
     failures = [failures_of(operation, respond(content), not_a_server_error) for content in contents]
     assert [len(found) for found in failures] == [1] * len(contents)
     assert len({failure for (failure,) in failures}) == expected
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        # Not XML because of the control character.
+        lambda error: fault(
+            "soap:Client", error, "<detail><![CDATA[#0 /app/db.php(89): Query->run('\x01')]]></detail>"
+        ),
+        lambda error: f"<h1>Error</h1><p>{error}<br/>#0 /app/db.php(89): Query->run()</p>".encode(),
+    ],
+    ids=["broken-envelope", "page"],
+)
+def test_database_error_ends_with_its_element(operation, respond, build):
+    error = "SQLSTATE[42S22]: Column not found: 1054 Unknown column &#039;a&#039; in &#039;where clause&#039;"
+    (failure,) = failures_of(operation, respond(build(error)), not_a_server_error)
+    assert failure.message == f"Database error in the response: {html.unescape(error)}"
 
 
 def test_long_database_errors_are_cut(operation, respond):
