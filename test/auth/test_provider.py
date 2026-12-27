@@ -3,13 +3,16 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import requests
 from fastapi import FastAPI, Request
 from flask import jsonify, request
 from requests.auth import HTTPBasicAuth
 
 import schemathesis
-from schemathesis.auths import AuthContext, AuthStorage, CachingAuthProvider
+from schemathesis.auths import AuthContext, AuthStorage, CachingAuthProvider, apply_configured_auth
+from schemathesis.config._auth import AuthConfig
 from schemathesis.core.errors import AuthenticationError, IncorrectUsage
+from schemathesis.core.failures import FailureGroup
 from schemathesis.engine import Status, from_schema
 from schemathesis.engine.events import ScenarioFinished
 from schemathesis.engine.run import PhaseName
@@ -449,3 +452,136 @@ def test_reapply_auth_keeps_credentials_it_did_not_set(ctx):
         generated.call(headers={"X-API-Key": "call-time"}).json(),
         negated.call().json(),
     ] == [{"key": "by-hand"}, {"key": "call-time"}, {"key": None}]
+
+
+class _HeaderAuth:
+    def get(self, case, context):
+        return "secret"
+
+    def set(self, case, data, context):
+        case.headers["X-Token"] = data
+
+
+def _configure_basic(schema, session):
+    schema.config.update(basic_auth=("user", "secret"))
+
+
+def _configure_openapi(schema, session):
+    schema.config.auth = AuthConfig.from_dict(
+        {"openapi": {"InQuery": {"api_key": "secret"}, "InCookie": {"api_key": "secret"}}}
+    )
+
+
+def _configure_auth_class(schema, session):
+    schema.auth()(_HeaderAuth)
+
+
+def _configure_requests_auth(schema, session):
+    schema.auth.set_from_requests(HTTPBasicAuth("user", "secret"))
+
+
+def _configure_session_tuple(schema, session):
+    session.auth = ("user", "secret")
+
+
+def _configure_session_object(schema, session):
+    session.auth = HTTPBasicAuth("user", "secret")
+
+
+def _load_credentials_echo(ctx, transport):
+    paths = {
+        "/me": {"get": {"security": [{"InQuery": [], "InCookie": []}], "responses": {"200": {"description": "OK"}}}}
+    }
+    components = {
+        "securitySchemes": {
+            "InQuery": {"type": "apiKey", "in": "query", "name": "key"},
+            "InCookie": {"type": "apiKey", "in": "cookie", "name": "sid"},
+        }
+    }
+    if transport == "asgi":
+        asgi_app = FastAPI(openapi_url=None)
+        schema = ctx.openapi.build_schema(paths, components=components)
+
+        @asgi_app.get("/openapi.json")
+        def openapi():
+            return schema
+
+        @asgi_app.get("/me")
+        def asgi_me(request: Request):
+            return _sent_credentials(request.headers, request.query_params, request.cookies)
+
+        return schemathesis.openapi.from_asgi("/openapi.json", asgi_app)
+    app = ctx.openapi.make_flask_app(paths, components=components)
+
+    @app.route("/me")
+    def me():
+        return jsonify(_sent_credentials(request.headers, request.args, request.cookies))
+
+    if transport == "wsgi":
+        return schemathesis.openapi.from_wsgi("/openapi.json", app)
+    return ctx.openapi.load_app_schema(app)
+
+
+def _sent_credentials(headers, query, cookies):
+    names = ("Authorization", "X-Token")
+    return {**{name: headers[name] for name in names if name in headers}, **query, **cookies}
+
+
+BASIC = {"Authorization": "Basic dXNlcjpzZWNyZXQ="}
+
+
+@pytest.mark.parametrize("transport", ["network", "asgi", "wsgi"])
+@pytest.mark.parametrize(
+    ("configure", "credentials"),
+    [
+        (_configure_basic, BASIC),
+        (_configure_openapi, {"key": "secret", "sid": "secret"}),
+        (_configure_auth_class, {"X-Token": "secret"}),
+        (_configure_requests_auth, BASIC),
+        (_configure_session_tuple, BASIC),
+        (_configure_session_object, BASIC),
+    ],
+    ids=["basic", "openapi", "auth-class", "requests-auth", "session-tuple", "session-object"],
+)
+def test_call_without_auth_drops_credentials_once(ctx, transport, configure, credentials):
+    schema = _load_credentials_echo(ctx, transport)
+    session = requests.Session()
+    configure(schema, session)
+    case = schema["/me"]["GET"].Case()
+    apply_configured_auth(case)
+
+    assert case.call(session=session, auth=None).json() == {}
+    assert case.call(session=session).json() == credentials
+
+
+@pytest.mark.parametrize("transport", ["network", "asgi", "wsgi"])
+def test_call_without_auth_sends_passed_credentials(ctx, transport):
+    schema = _load_credentials_echo(ctx, transport)
+    session = requests.Session()
+    _configure_basic(schema, session)
+    case = schema["/me"]["GET"].Case()
+    apply_configured_auth(case)
+
+    response = case.call(auth=None, headers={"Authorization": "Bearer passed"}, cookies={"sid": "passed"})
+
+    assert response.json() == {"Authorization": "Bearer passed", "sid": "passed"}
+
+
+@pytest.mark.parametrize("transport", ["network", "wsgi"])
+def test_failure_without_auth_has_no_credentials_in_reproduction_command(ctx, transport):
+    @schemathesis.check
+    def always_fails(ctx, response, case):
+        raise AssertionError("Failed")
+
+    schema = _load_credentials_echo(ctx, transport)
+    session = requests.Session()
+    _configure_openapi(schema, session)
+    case = schema["/me"]["GET"].Case(query={"page": "1"})
+    apply_configured_auth(case)
+
+    with pytest.raises(FailureGroup) as exc:
+        case.call_and_validate(auth=None, checks=[always_fails])
+
+    assert "/me?page=1" in str(exc.value)
+    assert "key=" not in str(exc.value)
+    assert "Cookie" not in str(exc.value)

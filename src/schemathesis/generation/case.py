@@ -8,7 +8,13 @@ from urllib.parse import urlsplit
 import jsonschema_rs
 from jsonschema_rs import Validator
 
-from schemathesis.auths import apply_configured_auth, drop_credentials_unused_with, reauth_and_replay, reauth_state_for
+from schemathesis.auths import (
+    apply_configured_auth,
+    drop_credentials_unused_with,
+    reauth_and_replay,
+    reauth_state_for,
+    without_credentials,
+)
 from schemathesis.checks import (
     CheckContext,
     CheckFunction,
@@ -50,6 +56,7 @@ from schemathesis.hooks import (
 from schemathesis.transport.prepare import (
     QueryParameters,
     base_url_from_request_url,
+    drops_auth,
     get_session_headers,
     normalize_params,
     params_by_name,
@@ -588,7 +595,8 @@ class Case(Generic[OperationT]):
             headers: Additional headers.
             params: Additional query parameters, in any form `requests` accepts.
             cookies: Additional cookies.
-            **kwargs: Additional transport-level arguments.
+            **kwargs: Additional transport-level arguments. Pass `auth=None` to send the request without
+                the case's credentials and `session.auth`.
 
         """
         hook_context = HookContext(operation=self.operation)
@@ -618,9 +626,10 @@ class Case(Generic[OperationT]):
         if self.operation.app is not None:
             kwargs.setdefault("app", self.operation.app)
         transport_ = self.operation.schema.get_transport(kwargs.get("app", self.operation.schema.app))
+        sent = self._without_credentials() if drops_auth(kwargs) else self
         try:
             response = transport_.send(
-                self,
+                sent,
                 session=session,
                 base_url=base_url,
                 headers=headers,
@@ -641,7 +650,7 @@ class Case(Generic[OperationT]):
                 if not transport_._is_startup_error(exc):
                     if isinstance(session, requests.Session):
                         headers = {**get_session_headers(self, session), **(headers or {})}
-                    curl = self.as_reproduction_command(headers=headers, verify=verify)
+                    curl = sent.as_reproduction_command(headers=headers, verify=verify)
                     exc.add_note(f"\nReproduce with:\n\n    {curl}")
             except Exception:
                 # Curl generation can fail for the same reason, e.g. a malformed path template; keep the original error
@@ -661,6 +670,15 @@ class Case(Generic[OperationT]):
             GLOBAL_HOOK_DISPATCHER, self.operation.schema.hooks, context=hook_context, case=self, response=response
         )
         return response
+
+    def _without_credentials(self) -> Case[OperationT]:
+        """Copy of this case under the same id for requests that go out without credentials."""
+        anonymous = without_credentials(self)
+        anonymous.id = self.id
+        object.__setattr__(anonymous, "_base_url", self._base_url)
+        # Checks tell values set by the user from generated ones.
+        object.__setattr__(anonymous, "_initial_components", self._initial_components)
+        return anonymous
 
     def validate_response(
         self,
@@ -708,13 +726,16 @@ class Case(Generic[OperationT]):
         ):
             transport_kwargs = {**(transport_kwargs or {}), "base_url": sent_base_url}
         auth = None
+        case = self
         if transport_kwargs:
             if "params" in transport_kwargs:
                 transport_kwargs = {**transport_kwargs, "params": normalize_params(transport_kwargs["params"])}
             auth = transport_kwargs.get("auth")
             session = transport_kwargs.get("session")
             # A session sends its own credentials with every request.
-            if auth is None and isinstance(session, requests.Session):
+            if drops_auth(transport_kwargs):
+                case = self._without_credentials()
+            elif auth is None and isinstance(session, requests.Session):
                 auth = session.auth
         # A check instance passed explicitly replaces the one built from the registry for the same class.
         explicit_names = {
@@ -723,7 +744,7 @@ class Case(Generic[OperationT]):
             if implements_method(check, "after_response")
         }
         ctx = CheckContext(
-            override=self._override,
+            override=case._override,
             auth=auth,
             headers=CaseInsensitiveDict(headers) if headers else None,
             config=config,
@@ -751,7 +772,7 @@ class Case(Generic[OperationT]):
             sent.extend(request for request in ctx.internals.sent if request not in sent)
 
         failures = validate(
-            case=self,
+            case=case,
             response=response,
             ctx=ctx,
             checks=selected,
@@ -761,7 +782,7 @@ class Case(Generic[OperationT]):
             # Same order on every run and in the CLI report
             _failures = sorted(failures)
             message = failure_report_title(_failures) + "\n"
-            curl = self.as_reproduction_command(
+            curl = case.as_reproduction_command(
                 headers=dict(response.request.headers), verify=response.verify, base_url=sent_base_url
             )
             for request in sent:
@@ -808,7 +829,8 @@ class Case(Generic[OperationT]):
             checks: Explicit set of checks to run.
             additional_checks: Additional custom checks to run.
             excluded_checks: Built-in checks to skip.
-            **kwargs: Additional transport-level arguments.
+            **kwargs: Additional transport-level arguments. Pass `auth=None` to send the request without
+                the case's credentials and `session.auth`.
 
         """
         __tracebackhide__ = True
@@ -818,12 +840,13 @@ class Case(Generic[OperationT]):
         call_kwargs = dict(kwargs)
         response = self.call(base_url, session, headers, **call_kwargs)
         # Replay before validation so checks see the recovered response, not the stale-token 401.
-        response = reauth_and_replay(
-            self,
-            response,
-            reauth_state_for(self),
-            lambda: self.call(base_url, session, headers, **call_kwargs),
-        )
+        if not drops_auth(call_kwargs):
+            response = reauth_and_replay(
+                self,
+                response,
+                reauth_state_for(self),
+                lambda: self.call(base_url, session, headers, **call_kwargs),
+            )
         transport_kwargs = dict(kwargs)
         if base_url is not None:
             transport_kwargs["base_url"] = base_url
