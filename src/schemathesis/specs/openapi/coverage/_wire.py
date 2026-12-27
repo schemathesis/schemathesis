@@ -6,10 +6,11 @@ from typing import Any
 from urllib.parse import quote
 
 from schemathesis.core.media_types import is_form_parts, is_json_sequence_parts, is_xml_parts
-from schemathesis.core.parameters import HEADER_LOCATIONS, ParameterLocation
+from schemathesis.core.parameters import HEADER_LOCATIONS, DelimitedValue, ParameterLocation
 from schemathesis.core.transforms import jsonify_python_specific_types, to_wire_string
 from schemathesis.core.validation import has_invalid_characters, is_latin_1_encodable
 from schemathesis.openapi.generation.filters import is_invalid_path_parameter
+from schemathesis.transport.serialization import encode_cookie_text
 
 
 def stringify_value(value: Any, container_name: str) -> Any:
@@ -22,7 +23,12 @@ def stringify_value(value: Any, container_name: str) -> Any:
         if container_name == "query":
             # A list repeats the query parameter once per item.
             return [stringify_value(item, container_name) for item in value]
-        return ",".join(str(stringify_value(sub, container_name)) for sub in value)
+        items = [stringify_value(sub, container_name) for sub in value]
+        texts = [item if isinstance(item, str) else str(item) for item in items]
+        joined = ",".join(texts)
+        if container_name == "cookies" and any(isinstance(text, DelimitedValue) for text in texts):
+            return DelimitedValue(joined, ",".join(encode_cookie_text(text) for text in texts))
+        return joined
     return value
 
 

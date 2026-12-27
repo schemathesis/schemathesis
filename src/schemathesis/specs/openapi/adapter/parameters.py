@@ -78,7 +78,7 @@ from schemathesis.specs.openapi.formats import HEADER_FORMAT, STRING_FORMATS
 from schemathesis.specs.openapi.headers import KNOWN_HEADER_FORMATS
 from schemathesis.specs.openapi.serialization import name_as_written
 from schemathesis.specs.openapi.utils import parameter_types
-from schemathesis.transport.serialization import Binary, quote_all, quote_generated
+from schemathesis.transport.serialization import Binary, encode_generated_cookies, quote_all, quote_generated
 
 if TYPE_CHECKING:
     from hypothesis import strategies as st
@@ -806,6 +806,16 @@ def _serialize_for_location(
         wrap_map_hook_for_generated_value,
     )
 
+    if location == ParameterLocation.COOKIE:
+        encode_cookies = cookie_encoder(items)
+
+        def encode(produced: GeneratedValue | dict[str, Any]) -> GeneratedValue | dict[str, Any]:
+            if not isinstance(produced, GeneratedValue):
+                return encode_cookies(produced, entries=())
+            entries = [draw.value for draw in produced.dictionary_draws if isinstance(draw.value, str)]
+            return produced.map_value(partial(encode_cookies, entries=entries))
+
+        strategy = strategy.map(encode)
     if serialize is not None:
         strategy = strategy.map(wrap_map_hook_for_generated_value(serialize, prune_constants=False))
 
@@ -1031,8 +1041,8 @@ def _integer_property_validators(schema: JsonSchemaObject, validator_cls: type) 
     return validators
 
 
-def _listed_strings(parameter: OpenApiParameter) -> frozenset[str]:
-    """Strings the parameter lists verbatim: its examples and every literal value keyword in its schema."""
+def _listed_values(parameter: OpenApiParameter) -> list[object]:
+    """Values the parameter lists verbatim: its examples and every literal value keyword in its schema."""
     values = list(parameter.examples)
     # Walk the whole schema: listed values also sit under `anyOf`, `allOf` and bundled references
     for node in iter_objects(parameter.optimized_schema):
@@ -1040,12 +1050,39 @@ def _listed_strings(parameter: OpenApiParameter) -> frozenset[str]:
             if isinstance(node.get(keyword), list):
                 values.extend(node[keyword])
         values.extend(node[keyword] for keyword in ("const", "default", "example") if keyword in node)
-    return frozenset(value for value in values if isinstance(value, str))
+    return values
+
+
+def _listed_strings(parameter: OpenApiParameter) -> frozenset[str]:
+    return frozenset(value for value in _listed_values(parameter) if isinstance(value, str))
+
+
+def _listed_texts(parameter: OpenApiParameter) -> frozenset[str]:
+    """Strings among the listed values, their array items and property values."""
+    texts: list[object] = []
+    for value in _listed_values(parameter):
+        if isinstance(value, list):
+            texts.extend(value)
+        elif isinstance(value, dict):
+            texts.extend(value.values())
+        else:
+            texts.append(value)
+    return frozenset(text for text in texts if isinstance(text, str))
 
 
 def listed_path_values(parameters: Iterable[OpenApiParameter]) -> dict[str, frozenset[str]]:
     """Strings each path parameter lists verbatim, which may be written percent-encoded."""
     return {parameter.name: _listed_strings(parameter) for parameter in parameters}
+
+
+def cookie_encoder(parameters: Iterable[OpenApiParameter]) -> Callable[..., dict[str, Any]]:
+    """Encoder of generated values for the given cookie parameters."""
+    parameters = list(parameters)
+    return partial(
+        encode_generated_cookies,
+        listed={parameter.name: _listed_texts(parameter) for parameter in parameters},
+        unescaped=[parameter.name for parameter in parameters if parameter.definition.get("style") == "cookie"],
+    )
 
 
 def _get_explicit_intent_path_names(*, parameters: Sequence[OpenApiParameter]) -> frozenset[str]:

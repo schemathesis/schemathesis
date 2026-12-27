@@ -5858,6 +5858,33 @@ def test_path_parameter_percent_escape(ctx, schema, expected):
     assert path_values == {expected}
 
 
+PERCENT_ESCAPE = {"type": "string", "format": "percent-escape"}
+
+
+@pytest.mark.parametrize(
+    ("schema", "expected"),
+    [
+        (PERCENT_ESCAPE, {"a%2540b"}),
+        ({"type": "array", "items": PERCENT_ESCAPE, "minItems": 2, "maxItems": 2}, {"a%2540b,a%2540b"}),
+        ({"type": "string", "enum": ["a%40b"]}, {"a%40b"}),
+        ({"type": "array", "items": {"enum": ["a%40b"]}, "minItems": 2, "maxItems": 2}, {"a%40b,a%40b"}),
+        ({"type": "array", "items": {"type": "string"}, "example": ["a%40b", "x"]}, {"", "a%40b,x"}),
+        ({"type": "object", "properties": {"k": {"type": "string"}}, "example": {"k": "a%40b"}}, {"", "k=a%40b"}),
+    ],
+    ids=["generated", "generated-items", "enum", "enum-items", "array-example", "object-example"],
+)
+def test_cookie_percent_escape(ctx, schema, expected):
+    schemathesis.openapi.format("percent-escape", st.just("a%40b"))
+    operation = build_operation(ctx, parameters=[{"name": "c", "in": "cookie", "required": True, "schema": schema}])
+
+    sent = {
+        case.as_transport_kwargs(base_url="http://127.0.0.1")["cookies"]["c"]
+        for case in collect_cases(operation, GenerationMode.POSITIVE)
+    }
+
+    assert sent == expected
+
+
 def test_path_parameter_enum_value_with_slash_is_covered(ctx):
     # An enum member containing "/" must still be tried, percent-encoded, not dropped.
     operation = build_operation(

@@ -639,12 +639,17 @@ def _joined_values(
     )
 
 
+def _item_text(value: object) -> str:
+    # Values with their own wire form keep it
+    return value if isinstance(value, DelimitedValue) else to_wire_text(value)
+
+
 def _array_items(value: object) -> list[str]:
-    return [to_wire_text(item) for item in force_iterable(value if value is not None else ())]
+    return [_item_text(item) for item in force_iterable(value if value is not None else ())]
 
 
 def _object_pairs(value: object) -> list[tuple[str, str]]:
-    return [(str(key), to_wire_text(item)) for key, item in force_dict(value if value is not None else {}).items()]
+    return [(str(key), _item_text(item)) for key, item in force_dict(value if value is not None else {}).items()]
 
 
 def _object_flat(value: object) -> list[str]:
@@ -732,4 +737,4 @@ def matrix_object(item: ParameterValues, name: str, explode: bool | None) -> Non
 
 @conversion
 def to_string(item: ParameterValues, name: str) -> None:
-    item[name] = to_wire_text(item[name])
+    item[name] = _item_text(item[name])
