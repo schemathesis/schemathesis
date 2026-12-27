@@ -366,6 +366,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
                         partial(body_with_credentials, case, kwargs),
                         max_stream_events,
                         config.output.sanitization,
+                        case.operation.schema.response_end_detector(case.operation),
                     ),
                     retries,
                 )
@@ -406,18 +407,19 @@ def _request_resending_on_dropped_connection(
     renew_body: Callable[[], dict[str, bytes]],
     max_stream_events: int,
     sanitization: SanitizationConfig,
+    is_complete: Callable[[bytearray, bool], bool] | None,
 ) -> requests.Response:
     # A server may close a keep-alive connection after a response without `Connection: close`, leaving a request
     # already sent on it unread. Like browsers and curl, send such a request once more on a fresh connection.
     opened = _count_opened_connections(session)
     try:
-        return _request(session, {**data, **renew_body()}, max_stream_events, sanitization)
+        return _request(session, {**data, **renew_body()}, max_stream_events, sanitization, is_complete)
     except requests.exceptions.ConnectionError as exc:
         if not _is_dropped_before_response(exc) or _count_opened_connections(session) != opened:
             raise
         dropped = exc
     try:
-        return _request(session, {**data, **renew_body()}, max_stream_events, sanitization)
+        return _request(session, {**data, **renew_body()}, max_stream_events, sanitization, is_complete)
     except requests.exceptions.RequestException as exc:
         # The fresh connection failing too means the server itself is broken; report what the original request saw.
         if isinstance(exc, requests.exceptions.ConnectionError) and not _is_dropped_before_response(exc):
@@ -429,11 +431,15 @@ EVENT_STREAM_CHUNK_SIZE = 64 * 1024
 
 
 def _request(
-    session: requests.Session, data: dict[str, Any], max_stream_events: int, sanitization: SanitizationConfig
+    session: requests.Session,
+    data: dict[str, Any],
+    max_stream_events: int,
+    sanitization: SanitizationConfig,
+    is_complete: Callable[[bytearray, bool], bool] | None,
 ) -> requests.Response:
     response = session.request(**{**data, "stream": True})
     try:
-        _read_response(response, data, max_stream_events, sanitization)
+        _read_response(response, data, max_stream_events, sanitization, is_complete)
     except requests.exceptions.RequestException as exc:
         # `requests` leaves the request out of errors raised while reading the body.
         exc.request = exc.request or response.request
@@ -442,7 +448,11 @@ def _request(
 
 
 def _read_response(
-    response: requests.Response, data: dict[str, Any], max_stream_events: int, sanitization: SanitizationConfig
+    response: requests.Response,
+    data: dict[str, Any],
+    max_stream_events: int,
+    sanitization: SanitizationConfig,
+    is_complete: Callable[[bytearray, bool], bool] | None,
 ) -> None:
     if media_types.is_sse(response.headers.get("Content-Type")):
         # An event stream may never end; stop reading once the request timeout passes in total.
@@ -455,18 +465,35 @@ def _read_response(
         response.close()
     else:
         # Read the body here, so network errors while reading it are retried like before.
-        _read_body(response, data["timeout"], sanitization)
+        _read_body(response, data["timeout"], sanitization, is_complete)
 
 
-def _read_body(response: requests.Response, timeout: float | int, sanitization: SanitizationConfig) -> None:
+def _read_body(
+    response: requests.Response,
+    timeout: float | int,
+    sanitization: SanitizationConfig,
+    is_complete: Callable[[bytearray, bool], bool] | None,
+) -> None:
+    content = bytearray()
     try:
-        response.content  # noqa: B018
+        # Only a chunked body can stay open after a complete response; its chunks are read as they arrive.
+        if is_complete is None or response.headers.get("Transfer-Encoding", "").lower() != "chunked":
+            response.content  # noqa: B018
+            return
+        for chunk in response.iter_content(None):
+            content += chunk
+            if is_complete(content, False):
+                response.close()
+                break
     except requests.exceptions.ConnectionError as exc:
-        # A body that stops arriving within the timeout is reported like a response that never started.
-        if is_read_timeout(exc):
+        if not is_read_timeout(exc):
+            raise
+        if is_complete is None or not is_complete(content, True):
+            # A body that stops arriving within the timeout is reported like a response that never started.
             url = sanitize_url(response.url, config=sanitization) if sanitization.enabled else response.url
             raise read_timeout_error(url, timeout, response.request) from exc
-        raise
+        response.close()
+    response._content = bytes(content)
 
 
 def _iter_event_stream(response: requests.Response) -> Iterator[bytes]:
