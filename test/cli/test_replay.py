@@ -47,6 +47,7 @@ from test.apps.catalog.openapi.modifiers.under_declared_security import (
 )
 from test.apps.catalog.soap import orders, tickets
 from test.apps.runtime import GraphQLApp
+from test.fixtures.app_runner import unused_port
 from test.fixtures.crashes import FailingCheck, Link, LinkParameter, Step
 from test.utils import crash_cache_dir
 
@@ -1410,6 +1411,106 @@ def test_response_cut_short_is_replayed_by_its_case_id(cli, app_runner, ctx, com
     result = cli.main("replay", case_id)
 
     assert _outcomes(result) == [("FAILED", "GET /unstable")], result.output
+
+
+def _write_crash_after_a_response(tmp_path, crash_factory, schema_url, *, steps=2):
+    recorded = [
+        Step(method="POST", path="/jobs", status=200),
+        Step(method="GET", path="/users", status=200, checks=[FailingCheck(name="network_error")]),
+    ]
+    crash = crash_factory.chain(steps=recorded[-steps:])
+    crash.sequence[-1] = replace(crash.sequence[-1], response_status=None, parent_index=None)
+    _open_writer(tmp_path, schema_url).write(crash)
+
+
+@skip_on_windows
+@pytest.mark.parametrize(
+    ("answered", "expected"),
+    [(0, "FAILED"), (1, "FAILED"), (2, "FLAKY")],
+    ids=["first-request", "second-request", "next-replay"],
+)
+def test_replay_reports_a_crash_at_any_request(cli, app_runner, ctx, crash_factory, tmp_path, answered, expected):
+    app = ctx.openapi.make_flask_app({"/jobs": {"post": {}}, "/users": {"get": {}}})
+    sent = []
+
+    def respond():
+        sent.append(request.path)
+        return "{}" if len(sent) <= answered else _drop_connection()
+
+    app.add_url_rule("/jobs", "jobs", respond, methods=["POST"])
+    app.add_url_rule("/users", "users", respond)
+    _write_crash_after_a_response(tmp_path, crash_factory, app_runner.openapi_url(app))
+
+    result = cli.main("replay")
+
+    assert _outcomes(result) == [(expected, "GET /users")], result.output
+
+
+EXITING_SERVER = """
+import json
+import os
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+SCHEMA = {
+    "openapi": "3.0.2",
+    "info": {"title": "Test", "version": "1.0"},
+    "paths": {
+        "/jobs": {"post": {"responses": {"200": {"description": "OK"}}}},
+        "/users": {"get": {"responses": {"200": {"description": "OK"}}}},
+    },
+}
+remaining = int(os.environ["RESPONSES"])
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def respond(self):
+        global remaining
+        is_schema = self.path == "/openapi.json"
+        remaining -= not is_schema
+        is_last = remaining == 0
+        if is_last:
+            # Before the last response goes out, so that the next request is always refused.
+            self.server.socket.close()
+        body = json.dumps(SCHEMA if is_schema else {}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        if is_last:
+            os._exit(1)
+
+    do_GET = do_POST = respond
+
+
+HTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()
+"""
+
+
+@skip_on_windows
+@pytest.mark.parametrize("steps", [1, 2], ids=["one-request", "two-requests"])
+def test_replay_reports_a_server_that_exits_after_its_last_response(
+    cli, subprocess_runner, crash_factory, tmp_path, steps
+):
+    port = subprocess_runner.run_app(EXITING_SERVER, env={"RESPONSES": str(steps)})
+    _write_crash_after_a_response(tmp_path, crash_factory, f"http://127.0.0.1:{port}/openapi.json", steps=steps)
+
+    result = cli.main("replay")
+
+    assert _outcomes(result) == [("FLAKY", "GET /users")], result.output
+
+
+def test_replay_of_a_crash_against_a_stopped_server(cli, app_runner, ctx, crash_factory, tmp_path):
+    # Nothing was running to begin with, which says nothing about the crash.
+    app = ctx.openapi.make_flask_app({"/jobs": {"post": {}}, "/users": {"get": {}}})
+    _write_crash_after_a_response(tmp_path, crash_factory, app_runner.openapi_url(app))
+
+    result = cli.main("replay", "--url", f"http://127.0.0.1:{unused_port()}")
+
+    assert _outcomes(result) == [("ERROR", "GET /users")], result.output
 
 
 @skip_on_windows
