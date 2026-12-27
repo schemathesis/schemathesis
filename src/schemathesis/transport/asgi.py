@@ -43,6 +43,7 @@ class ASGITransport(RequestsTransport):
                 # A network session still configures the call, but the application is reached in-process.
                 client.headers.update(session.headers)
                 client.auth = session.auth
+                client.params = session.params
                 client.cookies.update(session.cookies)
             return super().send(case, session=client, **kwargs)
 

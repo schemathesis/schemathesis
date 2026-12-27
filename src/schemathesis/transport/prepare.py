@@ -287,21 +287,36 @@ def _get_mutated_names(case: Case, location: ParameterLocation) -> set[str]:
     return set()
 
 
+def get_session_params(case: Case, params: Mapping[str, Any]) -> dict[str, Any]:
+    """Query `params` of a session to send with `case`: all but the ones a negative case leaves out."""
+    if not params:
+        return {}
+    left_out = _get_left_out_names(case, ParameterLocation.QUERY)
+    return {name: value for name, value in params.items() if name not in left_out}
+
+
 def get_removed_cookies(case: Case) -> list[str]:
     """Names of required cookies that a negative case leaves out."""
+    return _get_left_out_names(case, ParameterLocation.COOKIE)
+
+
+def _get_left_out_names(case: Case, location: ParameterLocation) -> list[str]:
+    """Names of required parameters at `location` that a negative case leaves out."""
     data = case.meta.phase.data if case.meta is not None else None
     required: list[Any] = []
     if isinstance(data, CoveragePhaseData):
-        if data.scenario == CoverageScenario.MISSING_PARAMETER and data.parameter_location == ParameterLocation.COOKIE:
+        if data.scenario == CoverageScenario.MISSING_PARAMETER and data.parameter_location == location:
             required.append(data.parameter)
     elif isinstance(data, (FuzzingPhaseData, StatefulPhaseData)):
         # `data` names no location when several are mutated, but each mutation names its own.
         for mutation in data.mutations:
-            is_cookies = mutation.parameter_location == ParameterLocation.COOKIE and not mutation.path
-            # The list holds all required cookies, including those the case still has.
-            if is_cookies and isinstance(mutation.original_value, list):
+            is_at_location = mutation.parameter_location == location and not mutation.path
+            # The list holds all required parameters, including those the case still has.
+            if is_at_location and isinstance(mutation.original_value, list):
                 required.extend(mutation.original_value)
-    return [name for name in required if name not in (case.cookies or {})]
+    container = case.get_container(location)
+    own = container if isinstance(container, Mapping) else {}
+    return [name for name in required if name not in own]
 
 
 def prepare_url(case: Case, base_url: str | None) -> str:

@@ -1,6 +1,10 @@
+from urllib.parse import parse_qsl, urlsplit
+
 import pytest
 import requests
+from fastapi import FastAPI, Request
 from flask import jsonify, redirect, request
+from requests.auth import HTTPBasicAuth
 
 import schemathesis
 from schemathesis.core.mutations import OperatorKind
@@ -19,6 +23,7 @@ from schemathesis.generation.meta import (
 from schemathesis.specs.openapi.checks import negative_data_rejection, positive_data_acceptance
 from schemathesis.specs.openapi.negative.mutations import Mutation, MutationChannel
 from schemathesis.transport.prepare import get_removed_cookies, get_removed_headers
+from test.specs.openapi.coverage.helpers import collect_cases
 from test.utils import run_given
 
 
@@ -294,8 +299,9 @@ def test_negative_data_rejection_with_valid_header_kept_in_session(ctx, app_runn
         ("x-api-key", {"X-API-Key": "valid"}, None),
         ("cookie", {"Cookie": "login=valid"}, None),
         ("authorization", {}, ("user", "secret")),
+        ("authorization", {}, HTTPBasicAuth("user", "secret")),
     ],
-    ids=["session-header", "session-cookie-header", "session-auth"],
+    ids=["session-header", "session-cookie-header", "session-auth", "session-auth-object"],
 )
 def test_session_does_not_send_left_out_header_declared_in_another_case(
     ctx, app_runner, transport, declared, headers, auth
@@ -317,6 +323,44 @@ def test_session_does_not_send_left_out_header_declared_in_another_case(
     case.call(session=session)
 
     assert sent == [None]
+    assert session.auth == auth
+
+
+@TRANSPORTS
+def test_login_in_session_does_not_repair_negative_cases(ctx, app_runner, transport):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/me": {
+                "get": {
+                    "parameters": [ctx.openapi.parameter("query", "tenant", {"type": "string", "minLength": 2})],
+                    "security": [{"basic": []}],
+                    "responses": {"200": {"description": "OK"}, "4XX": {"description": "Rejected"}},
+                }
+            }
+        },
+        components={"securitySchemes": {"basic": {"type": "http", "scheme": "basic"}}},
+    )
+    rejected = set()
+
+    @app.route("/me")
+    def me():
+        if request.authorization is None:
+            rejected.add("login")
+            return jsonify({}), 401
+        if len(request.args.get("tenant", "")) < 2:
+            rejected.add("tenant")
+            return jsonify({}), 400
+        return jsonify({})
+
+    operation = _load(app, app_runner, transport)["/me"]["GET"]
+    session = requests.Session()
+    session.auth = HTTPBasicAuth("user", "secret")
+    session.params = {"tenant": "acme"}
+
+    for case in collect_cases(operation, GenerationMode.NEGATIVE):
+        case.call_and_validate(session=session, checks=[negative_data_rejection])
+
+    assert rejected == {"login", "tenant"}
 
 
 def _invalid_value(*path):
@@ -570,3 +614,83 @@ def test_configured_cookie_header_with_correct_server(ctx, app_runner, transport
 
     run_given(operation.as_strategy(generation_mode=mode), max_examples=20, derandomize=True)(check)
     assert "valid" in sent
+
+
+def test_session_auth_object_is_not_sent_to_asgi_app_in_place_of_left_out_header():
+    meta = _build_meta(
+        _missing_in_coverage(ParameterLocation.HEADER, "Authorization"), location=ParameterLocation.HEADER
+    )
+    operation = _load_asgi_echo()["/me"]["GET"]
+    session = requests.Session()
+    session.auth = HTTPBasicAuth("user", "secret")
+
+    assert operation.Case(_meta=meta).call(session=session).json()["authorization"] is None
+    assert operation.Case().call(session=session).json()["authorization"] is not None
+
+
+LEFT_OUT_IN_COVERAGE = _build_meta(
+    _missing_in_coverage(ParameterLocation.QUERY, "tenant"), location=ParameterLocation.QUERY
+)
+LEFT_OUT_IN_FUZZING = _build_meta(
+    _fuzzing_data(
+        parameter_location=ParameterLocation.QUERY,
+        mutations=(_required_negated(ParameterLocation.QUERY, "tenant", "q"),),
+    ),
+    location=ParameterLocation.QUERY,
+)
+
+
+def _load_asgi_echo():
+    asgi_app = FastAPI()
+
+    @asgi_app.get("/me")
+    def me(request: Request):
+        return {"query": dict(request.query_params), "authorization": request.headers.get("Authorization")}
+
+    return schemathesis.openapi.from_asgi("/openapi.json", asgi_app)
+
+
+@pytest.mark.parametrize("transport", ["network", "asgi", "wsgi"])
+@pytest.mark.parametrize(
+    ("case_arguments", "call_arguments", "expected"),
+    [
+        ({}, {}, {"tenant": "session", "page": "1"}),
+        ({"query": {"tenant": "own", "q": "a"}}, {}, {"tenant": "own", "page": "1", "q": "a"}),
+        ({}, {"params": {"tenant": "passed"}}, {"tenant": "passed", "page": "1"}),
+        ({}, {"params": {"tenant": None}}, {"page": "1"}),
+        ({}, {"params": "tenant=passed"}, {"tenant": "passed"}),
+        ({"_meta": LEFT_OUT_IN_COVERAGE}, {}, {"page": "1"}),
+        ({"_meta": LEFT_OUT_IN_FUZZING}, {}, {"page": "1"}),
+        ({"_meta": LEFT_OUT_IN_COVERAGE}, {"params": {"tenant": "passed"}}, {"tenant": "passed", "page": "1"}),
+    ],
+    ids=[
+        "added",
+        "set-on-case",
+        "call-argument",
+        "removed-with-none",
+        "query-string",
+        "left-out-in-coverage",
+        "left-out-in-fuzzing",
+        "left-out-and-call-argument",
+    ],
+)
+def test_session_params(ctx, app_runner, transport, case_arguments, call_arguments, expected):
+    app = ctx.openapi.make_flask_app({"/me": {"get": {"responses": {"200": {"description": "OK"}}}}})
+
+    @app.route("/me")
+    def me():
+        return jsonify(query=request.args)
+
+    if transport == "asgi":
+        schema = _load_asgi_echo()
+    else:
+        schema = _load(app, app_runner, transport)
+    params = {"tenant": "session", "page": 1}
+    session = requests.Session()
+    session.params = dict(params)
+
+    response = schema["/me"]["GET"].Case(**case_arguments).call(session=session, **call_arguments)
+
+    assert response.json()["query"] == expected
+    assert dict(parse_qsl(urlsplit(response.request.url).query)) == expected
+    assert session.params == params

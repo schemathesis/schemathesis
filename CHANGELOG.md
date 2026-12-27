@@ -60,6 +60,7 @@
 - Runtime error on query parameters passed to `case.call` as pairs or bytes.
 - Query string of the base URL missing from requests to WSGI apps in GraphQL tests.
 - Runtime errors and wrong signatures with `requests` auth that signs request bodies for WSGI apps.
+- `params` of a `requests.Session` ignored in `case.call` for ASGI and WSGI apps.
 - Runtime errors and wrong `Content-Type` for `data` in multipart `case.call` requests to WSGI apps.
 - XML names, attributes and text nodes declared under `prefixItems` ignored in request bodies.
 - Unreadable or empty `files` and form `data` in `case.call` for operations declaring other media types.
@@ -92,6 +93,7 @@
 - Stopped runs and tracebacks on JSON responses or schemas nested too deeply for Python.
 - False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
 - False positive `negative_data_rejection` for omitted or invalid cookies when the session has valid ones.
+- False positive `negative_data_rejection` for omitted query parameters or credentials when the session has valid ones.
 - Missed `negative_data_rejection` failures for arrays and objects in query parameters.
 - False positive `negative_data_rejection` for omitted required headers that the session still sends.
 - False positive `negative_data_rejection` and `positive_data_acceptance` for array cookies.
