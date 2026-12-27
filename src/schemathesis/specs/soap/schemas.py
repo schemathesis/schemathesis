@@ -653,6 +653,17 @@ class SoapSchema(BaseSchema):
 
     @override
     def server_error(self, case: Case, response: Response) -> ServerError:
+        failure = self._read_server_error(case, response)
+        meta, sent = case.meta, response.request.body
+        if meta is not None and meta.generation.mode.is_negative and isinstance(sent, bytes):
+            # The caller can replace the generated body, so only the sent one counts.
+            violations = self._describe_violations(case.operation.label, sent)
+            if violations is not None:
+                note = f"The request does not match the WSDL:\n\n{violations}"
+                failure.message = f"{failure.message}\n\n{note}" if failure.message else note
+        return failure
+
+    def _read_server_error(self, case: Case, response: Response) -> ServerError:
         error = self._find_database_error(response)
         if error is not None:
             return ServerError(

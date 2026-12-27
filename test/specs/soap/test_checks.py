@@ -6,7 +6,7 @@ from xml.sax.saxutils import escape
 
 import pytest
 import requests
-from flask import request
+from flask import Flask, Response, request
 from requests.auth import AuthBase
 
 import schemathesis
@@ -20,6 +20,7 @@ from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.soap.checks import MalformedSoapEnvelope, SoapSchemaViolation
 from schemathesis.specs.openapi.checks import ignored_auth, negative_data_rejection, response_schema_conformance
 from test.apps.catalog.soap import orders, tickets
+from test.apps.runtime import SoapApp
 from test.utils import run_given
 
 
@@ -138,6 +139,38 @@ def test_accepted_invalid_request(respond, content, status_code, is_reported):
     )
     # The caller sent something else.
     case.validate_response(response, checks=[negative_data_rejection], transport_kwargs={"data": b"<other/>"})
+
+
+BOOM = "SOAP fault `Server`: boom"
+NOT_IN_THE_WSDL = (
+    "The request does not match the WSDL:\n\n- /CancelOrder/id: value has to be less than or equal than 1000"
+)
+
+
+@pytest.mark.parametrize(
+    ("mode", "body", "kwargs", "content", "expected"),
+    [
+        (GenerationMode.NEGATIVE, {"id": 1001}, {}, fault("soap:Server", "boom"), f"{BOOM}\n\n{NOT_IN_THE_WSDL}"),
+        (GenerationMode.NEGATIVE, {"id": 1001}, {}, b"", NOT_IN_THE_WSDL),
+        # Not what was generated.
+        (GenerationMode.NEGATIVE, {"id": 1}, {}, fault("soap:Server", "boom"), BOOM),
+        (GenerationMode.NEGATIVE, {"id": 1001}, {"data": b"<other/>"}, fault("soap:Server", "boom"), BOOM),
+        (GenerationMode.NEGATIVE, {"id": 1001}, {"data": "<other/>"}, fault("soap:Server", "boom"), BOOM),
+        (GenerationMode.POSITIVE, {"id": 1}, {}, fault("soap:Server", "boom"), BOOM),
+    ],
+    ids=["fault", "empty-response", "repaired", "replaced-with-bytes", "replaced-with-text", "valid"],
+)
+def test_server_error_says_how_the_request_breaks_the_wsdl(ctx, mode, body, kwargs, content, expected):
+    app = Flask("orders")
+    app.add_url_rule("/soap", "soap", lambda: Response(content, 500, content_type="text/xml"), methods=["POST"])
+    server = ctx.soap.serve(SoapApp(server=app))
+    operation = cancel_order()
+    (case,) = generate_many(operation.as_strategy(generation_mode=mode), 1)
+    case.body = {**body, "reason": "fraud"}
+    with pytest.raises(FailureGroup) as exc:
+        case.call_and_validate(base_url=f"{server.base_url}/soap", checks=[not_a_server_error], **kwargs)
+    (failure,) = exc.value.exceptions
+    assert failure.message == expected
 
 
 @pytest.mark.parametrize("is_selected", [True, False])
