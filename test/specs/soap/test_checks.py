@@ -832,6 +832,7 @@ SHAPES = """<wsdl:definitions name="Shapes" targetNamespace="urn:shapes" xmlns:t
       <xs:element name="share" minOccurs="0"><xs:simpleType>
         <xs:restriction base="xs:decimal"><xs:maxInclusive value="1"/></xs:restriction>
       </xs:simpleType></xs:element>
+      <xs:element name="built" type="xs:date" minOccurs="0"/>
       <xs:element name="any" minOccurs="0"><xs:complexType>
         <xs:sequence><xs:any namespace="##other" minOccurs="0" maxOccurs="9"/></xs:sequence>
         <xs:anyAttribute namespace="##other"/>
@@ -890,6 +891,7 @@ def violations(operation, response):
         got('<kind xmlns:own="urn:shapes">own:circle</kind>'),
         got(ICON),
         got(f"<area>{LARGE}.5</area>"),
+        got("<built>99999999999-01-01</built>"),
         # Nothing tells how elements and attributes the WSDL does not declare should look.
         got('<any app:x="1" xmlns:app="urn:app"><app:y/></any>'),
         got('<any xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="own"/>'),
@@ -902,6 +904,7 @@ def violations(operation, response):
         "qualified-name",
         "attachment",
         "large-decimal",
+        "large-year",
         "wildcard",
         "wildcard-with-a-well-known-namespace",
     ],

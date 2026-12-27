@@ -195,6 +195,9 @@ def _violations(
     # The response names a type the WSDL does not have, or one that does not fit.
     except (XMLSchemaException, KeyError, TypeError) as exc:
         yield None, str(exc.args[0]) if exc.args else str(exc)
+    # The validator stops at valid dates and durations that Python cannot hold, without the errors found before.
+    except OverflowError:
+        return
 
 
 def _encoded_violations(
