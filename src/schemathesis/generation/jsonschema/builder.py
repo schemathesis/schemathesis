@@ -119,7 +119,7 @@ def _build(
     if canonical_schema.kind is canonical.CanonicalKind.RAW:
         raise UnsupportedSchema.from_reason(f"this schema:\n\n{_schema_text(canonical_schema)}")
     # Return the empty strategy so the caller reports an unsatisfiable schema; no other engine tries.
-    if canonical_schema.satisfiability() is canonical.Satisfiability.NO:
+    if canonical_schema.kind is canonical.CanonicalKind.FALSE:
         return EMPTY_STRATEGY
     # Only Draft 4 treats `1.0` as a number and not an integer.
     context = StrategyContext(

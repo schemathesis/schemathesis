@@ -896,7 +896,7 @@ def _matching_values(
     except canonical.UnsupportedResult:
         # No schema describes the overlap, so the rule filters the items instead.
         return _element(items, ctx).filter(_validator(rule)), exact_counts
-    if schema.satisfiability() is canonical.Satisfiability.NO:
+    if schema.kind is canonical.CanonicalKind.FALSE:
         return None, True
     outside_avoid: jsonschema_rs.CanonicalSchema | None = schema
     for other in avoid:
@@ -972,7 +972,7 @@ def _restricted_schema(
     except canonical.UnsupportedResult:
         # No schema can express the result, so the caller keeps `left` unchanged.
         return None
-    if schema is None or schema.satisfiability() is canonical.Satisfiability.NO:
+    if schema is None or schema.kind is canonical.CanonicalKind.FALSE:
         return None
     return schema
 
@@ -1136,7 +1136,7 @@ def _can_repeat(view: jsonschema_rs.canonical.ArrayView) -> bool:
 def _may_overlap(left: jsonschema_rs.CanonicalSchema, right: jsonschema_rs.CanonicalSchema) -> bool:
     """Whether the two schemas may accept a common value."""
     try:
-        return left.intersect(right).satisfiability() is not canonical.Satisfiability.NO
+        return left.intersect(right).kind is not canonical.CanonicalKind.FALSE
     except canonical.UnsupportedResult:
         # No schema can express the overlap; the repeat filter decides.
         return True
