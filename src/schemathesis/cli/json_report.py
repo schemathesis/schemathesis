@@ -89,8 +89,12 @@ def build_document(
             }
             for group in summary.failures
         ],
-        "errors": [{"title": group.title, "count": group.count} for group in summary.errors]
-        + ([{"title": fatal_error_title(fatal_error), "count": 1}] if fatal_error is not None else []),
+        "errors": [
+            {"title": group.title, "count": group.count, "operations": group.operations} for group in summary.errors
+        ]
+        + (
+            [{"title": fatal_error_title(fatal_error), "count": 1, "operations": []}] if fatal_error is not None else []
+        ),
         "baseline": {
             "known": summary.baseline.known,
             "new": summary.baseline.new,

@@ -132,7 +132,16 @@ class HtmlWriter:
                 phases={},
                 test_cases=summarize_test_cases(self._statistic),
                 failures=summarize_failures(self._statistic),
-                errors=[ErrorSummary(title=title, count=count) for title, count in sorted(error_titles.items())],
+                errors=[
+                    ErrorSummary(
+                        title=title,
+                        count=count,
+                        operations=sorted(
+                            row.label for row in rows if any(error.title == title for error in row.errors)
+                        ),
+                    )
+                    for title, count in sorted(error_titles.items())
+                ],
                 warnings=WarningData(),
                 baseline=None,
                 filtered=0,
