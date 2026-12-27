@@ -31,6 +31,21 @@ def generate_one(strategy: st.SearchStrategy[T], suppress_health_check: list | N
     return examples[0]
 
 
+@lru_cache(maxsize=512)
+def can_generate(strategy: st.SearchStrategy) -> bool:
+    """Whether `strategy` has values; one for conflicting constraints may reject every draw instead of being empty."""
+    from hypothesis._settings import local_settings
+    from hypothesis.errors import Unsatisfiable
+
+    try:
+        # Inside another test, Hypothesis reads the permission to nest tests from the current default settings.
+        with local_settings(default_settings()):
+            generate_one(strategy)
+    except Unsatisfiable:
+        return False
+    return True
+
+
 def generate_many(strategy: st.SearchStrategy[T], max_examples: int) -> list[T]:
     """Up to `max_examples` values; past the first, which is the simplest one, they are random."""
     examples: list[T] = []

@@ -132,6 +132,7 @@
 - `No progress can be made` error in stateful tests when some links or GraphQL IDs can never be used.
 - Stateful phase ending early when data for one GraphQL or gRPC operation cannot be generated.
 - Runtime error on links that reuse array path or query parameters.
+- Request bodies without required fields when links set values in lists or optional objects.
 - Failures not reported when links send valid arrays as text, like `1,2`.
 - Stateful phase sending almost no requests to APIs with thousands of links between operations.
 

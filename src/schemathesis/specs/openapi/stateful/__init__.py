@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
 from itertools import chain, repeat
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -11,19 +12,24 @@ from hypothesis.stateful import RULE_MARKER, Bundle, Rule
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.errors import (
+    InvalidSchema,
     InvalidStateMachine,
     InvalidTransition,
     RefResolutionError,
 )
+from schemathesis.core.jsonschema import schema_with_bundle
 from schemathesis.core.jsonschema.types import to_json_type_name
 from schemathesis.core.parameters import NAMED_PARAMETER_LOCATIONS, ContainerName, ParameterLocation, plain_str_values
 from schemathesis.core.result import Ok
-from schemathesis.core.transforms import UNRESOLVABLE, to_wire_string
+from schemathesis.core.transforms import UNRESOLVABLE, format_body_path, split_body_path, to_wire_string
 from schemathesis.engine.link_calibration import DEFAULT_USE_PROBABILITY, LinkCalibrationState
 from schemathesis.generation import GenerationMode
+from schemathesis.generation.body_overrides import resolve_body_overrides
 from schemathesis.generation.case import Case
+from schemathesis.generation.dictionaries import resolve_body_leaf_schema, walk_substitute
 from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.hypothesis import add_database_key, uniform_randoms
+from schemathesis.generation.hypothesis.examples import can_generate
 from schemathesis.generation.meta import CaseMetadata, ComponentInfo, TestPhase
 from schemathesis.generation.stateful.state_machine import (
     APIStateMachine,
@@ -45,8 +51,9 @@ from schemathesis.specs.openapi.stateful.links import OpenApiLink, malformed_lin
 from schemathesis.specs.openapi.utils import decoded_path_values, read_from_wire
 
 if TYPE_CHECKING:
-    from schemathesis.core.jsonschema.types import JsonValue
+    from schemathesis.core.jsonschema.types import JsonSchemaObject, JsonValue
     from schemathesis.generation.stateful.state_machine import StepOutput
+    from schemathesis.specs.openapi.adapter.parameters import OpenApiBody
     from schemathesis.specs.openapi.schemas import OpenApiSchema
     from schemathesis.specs.openapi.stateful.dependencies.models import DependencyGraph, InputSlot, OperationNode
 
@@ -376,7 +383,7 @@ def step_input_builder(
             if plan.body is not NOT_SET:
                 label_invalid_link_body(case)
             if plan.body_to_merge is not NOT_SET:
-                LinkedBody(plan.body_to_merge, plan.body_definition).apply(case)
+                LinkedBody(plan.body_to_merge, plan.body_definition).apply(draw, case, TestPhase.STATEFUL)
             return StepInput(case=case, transition=transition, applied_parameters=plan.applied_parameters)
 
         return inner(output=_output)
@@ -473,9 +480,15 @@ class LinkedBody:
     # What the link has in place of `value`: constants and expressions
     definition: object
 
-    def apply(self, case: Case) -> Case:
+    def apply(self, draw: st.DrawFn, case: Case, phase: TestPhase) -> Case:
         was_negative = case._meta is not None and case._meta.is_negative_at(ParameterLocation.BODY)
-        case.body = merge_link_body(case.body, self.value, self.definition)
+        generated: object = case.body
+        parameter = case.operation.get_body_for_media_type(case.media_type)
+        if parameter is not None and not was_negative:
+            generated = _generate_missing_parents(
+                generated, self.value, self.definition, (), partial(_draw_body_part, draw, case, parameter, phase)
+            )
+        case.body = merge_link_body(generated, self.value, self.definition)
         # Reading `meta` revalidates the merged body.
         meta = case.meta
         if meta is not None:
@@ -483,6 +496,82 @@ class LinkedBody:
             if not was_negative and meta.is_negative_at(ParameterLocation.BODY):
                 meta.link_violations |= {ParameterLocation.BODY}
         return case
+
+
+@st.composite
+def linked_cases(draw: st.DrawFn, strategy: st.SearchStrategy[Case], linked: LinkedBody, phase: TestPhase) -> Case:
+    """Cases from `strategy` with the linked body values applied."""
+    return linked.apply(draw, draw(strategy), phase)
+
+
+def _generate_missing_parents(
+    generated: object,
+    linked: JsonValue,
+    definition: object,
+    path: tuple[str, ...],
+    draw_part: Callable[[tuple[str, ...], JsonSchemaObject], object],
+) -> object:
+    """Generate objects and arrays whose fields and items are written in the link where `generated` lacks them."""
+    if isinstance(definition, dict) and isinstance(linked, dict) and linked:
+        part = generated if isinstance(generated, dict) else draw_part(path, {"type": "object"})
+        if not isinstance(part, dict):
+            return generated
+        completed = dict(part)
+        for name, value in linked.items():
+            child = _generate_missing_parents(
+                completed.get(name, NOT_SET), value, definition.get(name), (*path, name), draw_part
+            )
+            if child is not NOT_SET:
+                completed[name] = child
+        return completed
+    if isinstance(definition, list) and isinstance(linked, list) and linked:
+        is_long_enough = isinstance(generated, list) and len(generated) >= len(linked)
+        part = generated if is_long_enough else draw_part(path, {"type": "array", "minItems": len(linked)})
+        if not isinstance(part, list):
+            return generated
+        items = [
+            _generate_missing_parents(item, value, item_definition, (*path, "*"), draw_part)
+            for item, value, item_definition in zip(part, linked, definition, strict=False)
+        ]
+        return items + part[len(items) :]
+    return generated
+
+
+def _draw_body_part(
+    draw: st.DrawFn,
+    case: Case,
+    parameter: OpenApiBody,
+    phase: TestPhase,
+    path: tuple[str, ...],
+    constraints: JsonSchemaObject,
+) -> object:
+    """A value for the part of the body at `path`, or `NOT_SET` when its schema allows none under `constraints`."""
+    from schemathesis.specs.openapi._hypothesis import make_positive_strategy
+
+    operation = case.operation
+    root = parameter.optimized_schema
+    schema = resolve_body_leaf_schema(root, format_body_path(path)) if path else root
+    if schema is None:
+        return NOT_SET
+    try:
+        strategy = make_positive_strategy(
+            schema_with_bundle({"allOf": [schema], **constraints}, root),
+            operation.label,
+            ParameterLocation.BODY,
+            parameter.media_type,
+            operation.schema.config.generation_for(operation=operation, phase=phase.value),
+            operation.schema.adapter.jsonschema_validator_cls,
+        )
+    except InvalidSchema:
+        return NOT_SET
+    if not can_generate(strategy):
+        return NOT_SET
+    value = draw(strategy)
+    for pointer, literal in resolve_body_overrides(operation=operation, body_schema=root).items():
+        segments = split_body_path(pointer)
+        if tuple(segments[: len(path)]) == path:
+            value = walk_substitute(value, segments[len(path) :], literal)
+    return value
 
 
 def merge_link_body(generated: object, linked: JsonValue, definition: object) -> JsonValue:
