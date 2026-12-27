@@ -4916,6 +4916,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 MODE = os.environ["CRASH_MODE"]
 # Distinct bodies that got a response before a large one may crash the server; the outage report lists each body once.
 CRASH_AFTER = int(os.environ.get("CRASH_AFTER", "0"))
+# The largest size that never crashes the server.
+SAFE_SIZE = int(os.environ.get("SAFE_SIZE", "50000"))
 ADDRESS = ("127.0.0.1", int(os.environ["PORT"]))
 SCHEMA = {
     "openapi": "3.0.0",
@@ -4998,7 +5000,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             body = None
         size = body.get("size") if isinstance(body, dict) else None
-        if KILLED or len(RESPONDED) < CRASH_AFTER or not isinstance(size, int) or size <= 50000:
+        if KILLED or len(RESPONDED) < CRASH_AFTER or not isinstance(size, int) or size <= SAFE_SIZE:
             RESPONDED.add(payload)
             self.send_json(201, {"id": 1})
             return
@@ -5388,7 +5390,7 @@ def test_fuzz_goes_on_after_a_crashed_server_restarts(subprocess_runner, cli):
 @pytest.mark.usefixtures("short_restart_timeout")
 def test_crash_found_before_the_outage_is_still_reported_per_operation(subprocess_runner, cli, snapshot_cli):
     # The reset that killed the server is this operation's finding; the refusals that follow are the run's.
-    port = subprocess_runner.run_app(CRASHING_SERVER, env={"CRASH_MODE": "reset", "CRASH_AFTER": "5"})
+    port = subprocess_runner.run_app(CRASHING_SERVER, env={"CRASH_MODE": "reset", "CRASH_AFTER": "5", "SAFE_SIZE": "0"})
     assert (
         cli.run(
             f"http://127.0.0.1:{port}/openapi.json",
