@@ -121,6 +121,7 @@
 - `st replay` reporting failures as fixed for linked path values with `/` or `?`.
 - Runtime error in stateful tests on Open API links with lone surrogates in `parameters`.
 - Stateful-only runs using only the first user when the WFC auth document lists several.
+- `st replay` marking failures as fixed after requesting another list item for IDs like `a b`.
 - No Open API links followed in stateful tests when any path has an unresolvable `$ref`.
 - Internal error on malformed Open API links, like `links` given as a list.
 - `No progress can be made` error in stateful tests when some links or GraphQL IDs can never be used.
