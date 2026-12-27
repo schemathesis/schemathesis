@@ -24,7 +24,7 @@ from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.result import Err, Ok, Result
 from schemathesis.core.schema_analysis import SchemaWarning, UnsupportedFieldWarning
 from schemathesis.core.statistic import ApiStatistic, StatefulInference
-from schemathesis.core.transforms import UNRESOLVABLE
+from schemathesis.core.transforms import UNRESOLVABLE, split_body_path
 from schemathesis.core.transport import CallOutcome, Response, expand_status_codes
 from schemathesis.filters import FilterUsage, OperationContext
 from schemathesis.generation import GenerationMode
@@ -521,9 +521,12 @@ class SoapSchema(BaseSchema):
         message = self.operations[label].input
         assert message is not None
         is_encoded = message.use == "encoded"
-        # Only the values of the parts can break an encoded message.
+        fixed = fixed_body_values(schema, configured_body_values(operation))
+        fixed_paths = [split_body_path(path) for path in fixed]
+        # Only the values of the parts can break an encoded message, and a fixed value replaces a broken one.
         is_breakable = not is_encoded or any(
-            part.type is not None and part.type.name != ANY_TYPE for part in message.parts
+            part.type is not None and part.type.name != ANY_TYPE and [part.name] not in fixed_paths
+            for part in message.parts
         )
         if schema.schema is None or not is_breakable or not isinstance(body, (NotSet, LinkedValues)):
             return None
@@ -537,7 +540,6 @@ class SoapSchema(BaseSchema):
                 values = values.filter(lambda generated: self._describe_violations(label, generated.value) is not None)
             self._invalid_values[key] = values
         bodies = self._invalid_values[key]
-        fixed = fixed_body_values(schema, configured_body_values(operation))
         if fixed:
             bodies = build_body_override_overlay_strategy(bodies, overrides=fixed, validator=None)
         headers = self._generated_headers(operation, with_fixed_values(schema, configured_body_values(operation)))
