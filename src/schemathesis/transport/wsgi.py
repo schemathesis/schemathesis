@@ -202,6 +202,9 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         params = kwargs.pop("params", None)
         cookies = kwargs.pop("cookies", None)
         timeout = kwargs.pop("timeout", None)
+        # Socket-level settings have no in-process equivalent.
+        for name in ("max_redirects", "verify", "cert", "proxies"):
+            kwargs.pop(name, None)
         auth = None
         if isinstance(session, requests.Session):
             # A network session still configures the call, but the application is reached in-process.
@@ -215,9 +218,6 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             cookies = {**session_cookies, **(cookies or {})}
             auth = session.auth
             session = None
-            # Socket-level settings have no in-process equivalent.
-            for name in ("max_redirects", "verify", "cert", "proxies"):
-                kwargs.pop(name, None)
         application = kwargs.pop("app")
         base_url = normalize_base_url(kwargs.pop("base_url", None), host=wsgi.HOST)
 

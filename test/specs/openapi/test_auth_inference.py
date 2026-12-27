@@ -1,3 +1,5 @@
+import pytest
+
 import schemathesis
 from schemathesis.config._auth import AuthConfig
 from schemathesis.core.error_feedback import (
@@ -23,6 +25,16 @@ VALID_TOKEN = "real-token"
 def _load_schema_with_creds(schema_url, *, token=VALID_TOKEN):
     schema = schemathesis.openapi.from_url(schema_url)
     schema.config.auth = AuthConfig.from_dict({"openapi": {"BearerAuth": {"bearer": token}}})
+    return schema
+
+
+def _load_over_network(api):
+    return _load_schema_with_creds(api.schema_url)
+
+
+def _load_wsgi(api):
+    schema = schemathesis.openapi.from_wsgi("/openapi.json", api.wsgi_app)
+    schema.config.auth = AuthConfig.from_dict({"openapi": {"BearerAuth": {"bearer": VALID_TOKEN}}})
     return schema
 
 
@@ -162,9 +174,10 @@ def test_record_auth_inference_retry_still_401_does_not_record(ctx):
     assert _infer_auth(case, response_401) == ()
 
 
-def test_engine_run_attaches_token_after_inference(ctx):
+@pytest.mark.parametrize("load", [_load_over_network, _load_wsgi], ids=["network", "wsgi"])
+def test_engine_run_attaches_token_after_inference(ctx, load):
     api = ctx.openapi.apps.under_declared_security()
-    schema = _load_schema_with_creds(api.schema_url)
+    schema = load(api)
 
     for _ in schemathesis.engine.from_schema(schema).execute():
         pass
@@ -222,8 +235,7 @@ def test_stateful_phase_attaches_token_after_inference(ctx):
 
 def test_send_with_scheme_forwards_wsgi_app_to_retry(ctx):
     api = ctx.openapi.apps.under_declared_security()
-    schema = schemathesis.openapi.from_wsgi("/openapi.json", api.wsgi_app)
-    schema.config.auth = AuthConfig.from_dict({"openapi": {"BearerAuth": {"bearer": VALID_TOKEN}}})
+    schema = _load_wsgi(api)
     case, response_401 = _rejected_case(schema)
     operation = case.operation
 
