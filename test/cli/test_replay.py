@@ -762,6 +762,52 @@ def test_replay_applies_non_path_link_parameter(cli, app_runner, ctx, tmp_path, 
     assert received == ["fresh-123"]
 
 
+@pytest.mark.parametrize("name", ["\u65e5\u672c", "a\nb"], ids=["non-latin-1", "line-break"])
+def test_replay_keeps_recorded_header_when_it_cannot_hold_the_new_link_value(
+    cli, app_runner, ctx, tmp_path, crash_factory, name
+):
+    received = []
+    app = ctx.openapi.make_flask_app(
+        {
+            "/users": {"get": {}},
+            "/profile": {"get": {"parameters": [ctx.openapi.parameter("header", "X-Name", {"type": "string"})]}},
+        }
+    )
+
+    @app.route("/users")
+    def users():
+        return jsonify({"name": name})
+
+    @app.route("/profile")
+    def profile():
+        received.append(request.headers.get("X-Name"))
+        return jsonify({"error": "boom"}), 500
+
+    writer = _open_writer(tmp_path, app_runner.openapi_url(app))
+    crash = crash_factory.chain(
+        steps=[
+            Step(method="GET", path="/users", status=200, body=b'{"name": "recorded"}'),
+            Step(
+                method="GET",
+                path="/profile",
+                status=500,
+                body=b'{"error": "boom"}',
+                headers={"X-Name": "recorded"},
+                link=Link(
+                    operation_id="getProfile",
+                    parameters=[LinkParameter(location="header", name="X-Name", expression="$response.body#/name")],
+                ),
+                checks=[FailingCheck(name="not_a_server_error")],
+            ),
+        ]
+    )
+    writer.write(crash)
+
+    result = cli.main("replay")
+
+    assert (_outcomes(result), received) == ([("FAILED", "GET /profile")], ["recorded"]), result.output
+
+
 @pytest.mark.parametrize(
     ("source_body", "request_body", "case_body", "expected"),
     [

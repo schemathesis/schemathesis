@@ -36,6 +36,15 @@ def is_latin_1_encodable(value: object) -> TypeGuard[str]:
         return False
 
 
+def is_sendable_header(name: str, value: object) -> bool:
+    """Whether a header can hold `value`: Latin-1 text without control characters or leading spaces."""
+    if isinstance(value, dict):
+        return all(is_sendable_header(name, item) for entry in value.items() for item in entry)
+    if isinstance(value, list):
+        return all(is_sendable_header(name, item) for item in value)
+    return not isinstance(value, str) or (is_latin_1_encodable(value) and not has_invalid_characters(name, value))
+
+
 def check_header_name(name: str) -> None:
     from requests.exceptions import InvalidHeader
     from requests.utils import check_header_validity

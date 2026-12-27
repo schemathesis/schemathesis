@@ -8,7 +8,7 @@ from schemathesis.core import NOT_SET
 from schemathesis.core.parameters import CONTAINER_TO_LOCATION, ContainerName, ParameterLocation
 from schemathesis.core.result import Ok
 from schemathesis.core.transforms import UNRESOLVABLE, content_key
-from schemathesis.core.validation import contains_lone_surrogate, has_invalid_characters, is_latin_1_encodable
+from schemathesis.core.validation import contains_lone_surrogate, is_sendable_header
 from schemathesis.generation.stateful.state_machine import BASE_EXPLORATION_RATE
 from schemathesis.specs.openapi.expressions import MultiMatch, may_be_percent_encoded
 from schemathesis.transport.serialization import quote_path_segment
@@ -103,15 +103,6 @@ def linked_path_value(definition: object, value: Any) -> Any:
     ):
         return value
     return quote_path_segment(value)
-
-
-def is_sendable_header(name: str, value: object) -> bool:
-    """Whether a header can hold `value`: Latin-1 text without control characters or leading spaces."""
-    if isinstance(value, dict):
-        return all(is_sendable_header(name, item) for entry in value.items() for item in entry)
-    if isinstance(value, list):
-        return all(is_sendable_header(name, item) for item in value)
-    return not isinstance(value, str) or (is_latin_1_encodable(value) and not has_invalid_characters(name, value))
 
 
 def _choose_match_index(transition: Transition, random: Random) -> int:

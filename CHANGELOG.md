@@ -120,6 +120,7 @@
 - Path values from links with `%XX` sent decoded, e.g. `a%41` as `aA`.
 - `st replay` reporting failures as fixed for linked path values with `/` or `?`.
 - Runtime error in stateful tests on Open API links with lone surrogates in `parameters`.
+- `st replay` failing to send requests with link values that headers cannot hold.
 - Stateful-only runs using only the first user when the WFC auth document lists several.
 - `st replay` marking failures as fixed after requesting another list item for IDs like `a b`.
 - No Open API links followed in stateful tests when any path has an unresolvable `$ref`.
