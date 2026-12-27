@@ -636,7 +636,7 @@ class SoapSchema(BaseSchema):
             return True
         message = read_message(response)
         if isinstance(message, MalformedEnvelope):
-            return not is_sent_before_service(message, response)
+            return message.rule != "too-large" and not is_sent_before_service(message, response)
         if check_name == "not_a_server_error":
             return self._error_kind(response) is not FaultKind.UNKNOWN
         return message.fault is None or has_declared_detail(operation.definition.raw, message.fault)
