@@ -47,6 +47,8 @@ RECENT_LIMIT = 50
 # A crash can lag behind the request that caused it; anything older is only in `--report=har`.
 REPORTED_REQUESTS = 5
 SUSPECT_LABEL = "The server responded to this request; this or the next one may have crashed it"
+LAST_SERVED_LABEL = "The server went away after it responded to this request, which may have crashed it"
+REFUSED_LABEL = "The server was already down when this request was sent"
 
 Address = tuple[str, int]
 
@@ -353,10 +355,19 @@ def build_crash_sample(
     case: Case, exc: requests.RequestException, transport_kwargs: TransportKwargs, *, suspect: SentRequest | None
 ) -> str:
     """Commands that repeat a request the server did not respond to, after the one that may have crashed the server."""
+    import requests
+
     command = build_code_sample(case, exc.request, transport_kwargs)
     if suspect is None:
         return command
-    return "\n".join((labeled_command(suspect.as_reproduction_command(), SUSPECT_LABEL), command))
+    label, refused_label = SUSPECT_LABEL, None
+    retries = case.operation.schema.config.request_retries_for(operation=case.operation)
+    # A refused request never reached the server, unless an earlier attempt to send it did.
+    if not retries and isinstance(exc, requests.ConnectionError) and is_connection_refused(exc):
+        label, refused_label = LAST_SERVED_LABEL, REFUSED_LABEL
+    return "\n".join(
+        (labeled_command(suspect.as_reproduction_command(), label), labeled_command(command, refused_label))
+    )
 
 
 def _render_outage(address: str, candidates: list[SentRequest]) -> str:

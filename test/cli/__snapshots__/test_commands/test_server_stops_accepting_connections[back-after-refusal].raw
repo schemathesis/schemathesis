@@ -33,8 +33,9 @@ Connection failed
 
 Reproduce with:
 
-    # The server responded to this request; this or the next one may have crashed it
+    # The server went away after it responded to this request, which may have crashed it
     curl -X POST -H 'Content-Type: application/json' -d '{"size": 99999}' http://127.0.0.1/collections
+    # The server was already down when this request was sent
     curl -X POST -H 'Content-Type: application/json' -d '{"size": 100000}' http://127.0.0.1/collections
 
     st replay <PLACEHOLDER>
