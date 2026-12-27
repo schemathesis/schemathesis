@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 
+import flask
 import pytest
 from hypothesis import Phase
 from hypothesis import strategies as st
@@ -22,6 +23,7 @@ from schemathesis.generation.value import GeneratedValue
 from schemathesis.hooks import HookContext
 from schemathesis.resources import SemanticDraw
 from schemathesis.transport.serialization import contains_binary
+from test.specs.openapi.coverage.helpers import collect_cases
 from test.utils import always_suggest, run_given
 
 
@@ -177,6 +179,43 @@ def test_positive_path_parameter_binding_does_not_break_serialization(ctx, entry
     @run_given(case=operation.as_strategy(), max_examples=10, derandomize=True)
     def collect(case):
         assert case.path_parameters["id"] == entry
+
+
+@pytest.mark.parametrize(
+    ("schema", "binding", "make_cases"),
+    [
+        ({"type": "string"}, "cookie.id", lambda operation: collect_cases(operation, GenerationMode.POSITIVE)),
+        ({"type": "string"}, "cookie.id", lambda operation: generate_many(operation.as_strategy(), 3)),
+        (
+            {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 1},
+            "cookie.id[*]",
+            lambda operation: generate_many(operation.as_strategy(), 3),
+        ),
+    ],
+    ids=["coverage", "fuzzing", "fuzzing-items"],
+)
+def test_cookie_dictionary_entry_sent_as_written(ctx, schema, binding, make_cases):
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"parameters": [ctx.openapi.parameter("cookie", "id", schema)]}}}
+    )
+    sent = set()
+
+    @app.route("/items")
+    def items():
+        sent.add(flask.request.headers.get("Cookie"))
+        return ""
+
+    config = SchemathesisConfig.from_dict(
+        {
+            "dictionaries": {"ids": {"values": ["a%3Bb"]}},
+            "parameters": {binding: {"dictionary": "ids", "probability": 1.0}},
+        }
+    )
+    operation = ctx.openapi.load_app_schema(app, config=config)["/items"]["GET"]
+    for case in make_cases(operation):
+        case.call()
+
+    assert sent == {"id=a%3Bb"}
 
 
 @pytest.mark.hypothesis_nested

@@ -1209,13 +1209,18 @@ def test_listed_path_value_sent_as_written(ctx, schema, extra):
 
 
 @pytest.mark.hypothesis_nested
-def test_custom_format_path_value_that_cannot_be_url_encoded_is_rejected(ctx):
-    format_name = "lone-surrogate-path"
-    schemathesis.openapi.format(format_name, st.just("a\ud800"))
+@pytest.mark.parametrize(
+    ("location", "path", "value"),
+    [("path", "/blocks/{block}", "a\ud800"), ("cookie", "/blocks", "a%41\ud800")],
+    ids=["path", "cookie"],
+)
+def test_custom_format_value_that_cannot_be_url_encoded_is_rejected(ctx, location, path, value):
+    format_name = f"lone-surrogate-{location}"
+    schemathesis.openapi.format(format_name, st.just(value))
     operation = ctx.openapi.load_operation(
-        "GET /blocks/{block}",
+        f"GET {path}",
         {
-            "parameters": [ctx.openapi.parameter("path", "block", {"type": "string", "format": format_name})],
+            "parameters": [ctx.openapi.parameter(location, "block", {"type": "string", "format": format_name})],
         },
     )
 

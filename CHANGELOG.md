@@ -64,6 +64,7 @@
 - Unreadable or empty `files` and form `data` in `case.call` for operations declaring other media types.
 - Runtime error on `Decimal` examples, defaults and enum values in JSON bodies of `from_dict` schemas.
 - Runtime error on `files` passed to `case.call` for WSGI apps.
+- Generated cookie values with `%XX` sent unencoded, e.g. `a%3Bb` read by servers as `a;b`.
 - Booleans sent as `True` and missing `null` values in undeclared `application/x-www-form-urlencoded` bodies.
 - Runtime error on `Decimal` values in JSON bodies set via `Case(body=...)` or hooks.
 - Wrong `Content-Type` for `json` in `case.call` on operations with form, text or XML bodies.

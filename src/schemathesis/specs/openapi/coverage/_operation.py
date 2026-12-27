@@ -55,6 +55,7 @@ from schemathesis.specs.openapi._hypothesis import _build_custom_formats, _dicti
 from schemathesis.specs.openapi.adapter.content_types import produces_v2
 from schemathesis.specs.openapi.adapter.parameters import (
     OpenApiParameterSet,
+    cookie_encoder,
     filter_schema_valid_examples,
     listed_path_values,
 )
@@ -115,6 +116,7 @@ class Template:
     __slots__ = (
         "_components",
         "_content_type_header",
+        "_encode_cookies",
         "_header_array_levels",
         "_json_encoded",
         "_listed_path_values",
@@ -123,6 +125,7 @@ class Template:
         "_serializers",
         "_template",
         "body_is_fallback_negative",
+        "cookie_entries",
         "has_generated_required_body",
         "has_required_body",
         "fill_time",
@@ -134,6 +137,7 @@ class Template:
         serializers: dict[str, Callable],
         optional_query: frozenset[str],
         json_encoded: frozenset[tuple[str, str]],
+        encode_cookies: Callable[..., dict[str, Any]],
         listed_path_values: dict[str, frozenset[str]],
         header_array_levels: dict[str, int],
     ) -> None:
@@ -143,6 +147,9 @@ class Template:
         self._serializers = serializers
         self._optional_query = optional_query
         self._json_encoded = json_encoded
+        self._encode_cookies = encode_cookies
+        # Dictionary entries bound to cookies, sent as written.
+        self.cookie_entries: list[str] = []
         self._listed_path_values = listed_path_values
         # Nesting levels of Swagger 2.0 header arrays, which are joined by their `collectionFormat`.
         self._header_array_levels = header_array_levels
@@ -225,6 +232,8 @@ class Template:
         output = {}
         for container_name, value in kwargs.items():
             serializer = self._serializers.get(container_name)
+            if container_name == "cookies" and isinstance(value, dict):
+                value = self._encode_cookies(value, entries=self.cookie_entries)
             if container_name in ("headers", "cookies") and isinstance(value, dict):
                 # A JSON-encoded parameter keeps its nested types until the serializer writes it as JSON text.
                 value = {
@@ -1694,6 +1703,7 @@ def iter_coverage_cases(
             for parameter in (*operation.headers, *operation.cookies)
             if _json_media_type(parameter) is not None
         ),
+        encode_cookies=cookie_encoder(operation.cookies),
         listed_path_values=listed_path_values(operation.path_parameters),
         header_array_levels={
             parameter.name: 1 if inner_array_separator(parameter.definition) is None else 2
@@ -1725,6 +1735,11 @@ def iter_coverage_cases(
             generation_config=generation_config,
             validator_cls=validator_cls,
         )
+    template.cookie_entries = [
+        value
+        for (location, _), value in dictionary_values.items()
+        if location == ParameterLocation.COOKIE and isinstance(value, str)
+    ]
     emitter = CaseEmitter(
         operation=operation,
         pool_pick=pool_pick,

@@ -1014,6 +1014,7 @@ def test_call_percent_encodes_unsafe_cookie_values(ctx, echo_app, transport):
     case = schema["/users"]["GET"].Case(
         cookies={
             "ascii": "a%b",
+            "encoded": "a%3Bb",
             "wide": "k,╯°□°%",
             "delimiter": "x; admin=1",
             "space": "a b%",
@@ -1023,6 +1024,7 @@ def test_call_percent_encodes_unsafe_cookie_values(ctx, echo_app, transport):
     )
     assert case.call().json()["cookies"] == {
         "ascii": "a%b",
+        "encoded": "a%3Bb",
         "wide": "k%2C%E2%95%AF%C2%B0%E2%96%A1%C2%B0%25",
         "delimiter": "x%3B%20admin=1",
         "space": "a%20b%25",
@@ -1118,6 +1120,8 @@ UNSAFE_PROPERTY = {
     "required": ["k"],
     "additionalProperties": False,
 }
+PERCENT_TEXT = {"type": "string", "pattern": "^a%3Bb$"}
+PERCENT_ITEMS = {"type": "array", "items": PERCENT_TEXT, "minItems": 2, "maxItems": 2}
 
 
 @pytest.mark.parametrize(
@@ -1126,10 +1130,33 @@ UNSAFE_PROPERTY = {
         ("3.0.2", {"explode": False, "schema": UNSAFE_ITEMS}, "p=a%3Bb,a%3Bb"),
         ("3.0.2", {"schema": UNSAFE_PROPERTY}, "p=k=a%3Bb"),
         ("3.2.0", {"style": "cookie", "schema": UNSAFE_ITEMS}, "p=a%3Bb; p=a%3Bb"),
+        ("3.0.2", {"schema": PERCENT_TEXT}, "p=a%253Bb"),
+        ("3.0.2", {"schema": {**PERCENT_TEXT, "pattern": "^100%$"}}, "p=100%"),
+        ("3.0.2", {"schema": PERCENT_ITEMS}, "p=a%253Bb,a%253Bb"),
+        ("3.0.2", {"schema": {**UNSAFE_PROPERTY, "properties": {"k": PERCENT_TEXT}}}, "p=k=a%253Bb"),
+        ("3.0.2", {"content": {"application/json": {"schema": PERCENT_TEXT}}}, "p=%22a%253Bb%22"),
+        # Listed values may be written percent-encoded, and `cookie` style has no escaping.
+        ("3.0.2", {"schema": {"type": "string", "enum": ["a%3Bb"]}}, "p=a%3Bb"),
+        ("3.0.2", {"schema": {**PERCENT_ITEMS, "items": {"enum": ["a%3Bb"]}}}, "p=a%3Bb,a%3Bb"),
+        ("3.2.0", {"style": "cookie", "schema": PERCENT_TEXT}, "p=a%3Bb"),
+        ("3.2.0", {"style": "cookie", "schema": PERCENT_ITEMS}, "p=a%3Bb; p=a%3Bb"),
     ],
-    ids=["array", "object-explode", "cookie-style-array-explode"],
+    ids=[
+        "array",
+        "object-explode",
+        "cookie-style-array-explode",
+        "percent-escape",
+        "lone-percent",
+        "percent-escape-array",
+        "percent-escape-object",
+        "percent-escape-json",
+        "listed-percent-escape",
+        "listed-percent-escape-array",
+        "cookie-style-percent-escape",
+        "cookie-style-percent-escape-array",
+    ],
 )
-def test_call_encodes_generated_container_cookie_items(ctx, version, parameter, expected):
+def test_call_encodes_generated_cookies(ctx, version, parameter, expected):
     app = ctx.openapi.make_flask_app(
         {"/cookies": {"get": {"parameters": [{"name": "p", "in": "cookie", "required": True, **parameter}]}}},
         version=version,

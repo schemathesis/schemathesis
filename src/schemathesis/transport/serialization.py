@@ -24,10 +24,45 @@ _COOKIE_UNSAFE_CHARACTER = re.compile(r'[\x00-\x20\x7f";\\]')
 
 def encode_cookie_text(value: str) -> str:
     """Percent-encode `value` if it holds a character that would split or drop the cookie."""
+    if isinstance(value, DelimitedValue):
+        return value.encoded
     if _COOKIE_UNSAFE_CHARACTER.search(value):
         # `,` stays: a `form`-style value may hold items joined by it
         return quote(value, safe=COOKIE_SAFE_CHARACTERS + ",")
     return value
+
+
+def encode_generated_cookies(
+    cookies: dict[str, Any],
+    *,
+    listed: Mapping[str, Collection[str]],
+    unescaped: Collection[str],
+    entries: Collection[str],
+) -> dict[str, Any]:
+    """Percent-encode generated cookie text that a server would decode to another value, e.g. `a%3Bb` to `a;b`.
+
+    Strings `listed` for a cookie and dictionary `entries` may be written percent-encoded, so they are sent as written.
+    Cookies named in `unescaped` have no escaping.
+    """
+    encoded = {}
+    for name, value in cookies.items():
+        if name not in unescaped:
+            as_written = (listed.get(name, ()), entries)
+            if isinstance(value, list):
+                value = [_encode_percent_escapes(item, as_written) for item in value]
+            elif isinstance(value, dict):
+                value = {key: _encode_percent_escapes(item, as_written) for key, item in value.items()}
+            else:
+                value = _encode_percent_escapes(value, as_written)
+        encoded[name] = value
+    return encoded
+
+
+def _encode_percent_escapes(value: object, as_written: Iterable[Collection[str]]) -> object:
+    if not isinstance(value, str) or unquote(value) == value or any(value in strings for strings in as_written):
+        return value
+    # Lone surrogates cannot be sent; the header filter drops them later.
+    return DelimitedValue(value, quote(value, safe=COOKIE_SAFE_CHARACTERS + ",", errors="surrogatepass"))
 
 
 def _quote_path_segment(value: str) -> str:
