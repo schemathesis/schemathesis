@@ -228,7 +228,7 @@ def test_assertion_error_in_hook_reports_schema_error_for_invalid_schema(ctx):
     assert [(type(event.value), str(event.value)) for event in errors] == [
         (
             InvalidSchema,
-            "Invalid definition for element at index 200 in `responses`\n\n"
+            "Invalid `200` definition\n\n"
             "Location:\n    paths -> /items -> get -> responses -> 200\n\n"
             'Problematic definition:\n    {\n        "description": 5\n    }\n\n'
             "Error details:\n    The provided definition doesn't match any of the expected formats or types.\n\n"

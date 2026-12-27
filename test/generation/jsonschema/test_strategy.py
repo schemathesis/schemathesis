@@ -1999,6 +1999,15 @@ CONTENT_STRING_CASES = [
         {"type": "string", "contentMediaType": "application/json", "pattern": "^\\{"},
         (lambda value: len(json.loads(value)) > 0,),
     ),
+    (
+        {"type": "string", "contentEncoding": "base64", "contentMediaType": "application/json"},
+        (lambda value: isinstance(json.loads(b64decode(value, validate=True)), dict),),
+    ),
+    # Separate branches both apply to the string as written.
+    (
+        {"type": "string", "allOf": [{"contentEncoding": "base64"}, {"contentMediaType": "application/json"}]},
+        (lambda value: json.loads(value) is not None,),
+    ),
 ]
 
 
