@@ -808,7 +808,9 @@ class SoapSchema(BaseSchema):
         return linked_items(output.response, fields, self._types_in_response(output.case.operation.label))
 
     @override
-    def resolve_link_value(self, definition: object, output: StepOutput, recorded: object) -> object:
+    def resolve_link_value(
+        self, location: ParameterLocation, definition: object, output: StepOutput, recorded: object
+    ) -> object:
         assert isinstance(definition, str)
         value = response_value(output.response, definition, self._types_in_response(output.case.operation.label))
         return UNRESOLVABLE if value is None else value

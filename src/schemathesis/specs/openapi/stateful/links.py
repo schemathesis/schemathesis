@@ -270,7 +270,11 @@ class OpenApiLink:
             container = extracted.setdefault(parameter.container_name, {})
             value: Result[Any, Exception]
             try:
-                value = Ok(eval_fn(parameter.expression, output))
+                value = Ok(
+                    eval_fn(
+                        parameter.expression, output, keep_path_encoding=parameter.container_name == "path_parameters"
+                    )
+                )
             except Exception as exc:
                 value = Err(exc)
             container[parameter.name] = ExtractedParam(

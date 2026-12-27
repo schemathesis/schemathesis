@@ -594,7 +594,7 @@ def _apply_link(case: Case, link: CrashLink, parent_output: StepOutput, parent_b
         if location == ParameterLocation.PATH and isinstance(recorded, str):
             # Cases store path values percent-encoded, while responses hold them as is.
             in_response = unquote(recorded)
-        value = schema.resolve_link_value(expression, parent_output, in_response)
+        value = schema.resolve_link_value(ParameterLocation(location), expression, parent_output, in_response)
         if location == ParameterLocation.PATH:
             value = linked_path_value(expression, value)
         linked.append(
@@ -613,7 +613,7 @@ def _apply_link(case: Case, link: CrashLink, parent_output: StepOutput, parent_b
 
     if link.request_body is not None:
         # Re-extract the body from the parent response, merging into the recorded one.
-        body = schema.resolve_link_value(link.request_body, parent_output, case.body)
+        body = schema.resolve_link_value(ParameterLocation.BODY, link.request_body, parent_output, case.body)
         if isinstance(body, dict) and isinstance(case.body, dict) and isinstance(link.request_body, dict):
             recorded_body = case.body
             linked.extend(

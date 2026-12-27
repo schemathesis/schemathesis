@@ -57,7 +57,7 @@ def resolve(response_factory):
     def resolve(schema, path, content, operation="OpenTicket"):
         response = response_factory.core(content=content, content_type="text/xml")
         output = StepOutput(response=response, case=schema["Tickets"][operation].Case(body={}))
-        return schema.resolve_link_value(path, output, None)
+        return schema.resolve_link_value(ParameterLocation.BODY, path, output, None)
 
     return resolve
 

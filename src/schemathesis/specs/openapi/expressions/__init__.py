@@ -33,13 +33,24 @@ class MultiMatch:
     values: list[Any]
 
 
-def evaluate(expr: Any, output: StepOutput, evaluate_nested: bool = False) -> Any:
+def evaluate(expr: Any, output: StepOutput, evaluate_nested: bool = False, *, keep_path_encoding: bool = False) -> Any:
+    """Evaluate `expr` against `output`.
+
+    `keep_path_encoding` leaves `$request.path` values percent-encoded, as another path parameter takes them.
+    """
     if isinstance(expr, (dict, list)) and evaluate_nested:
         return _evaluate_nested(expr, output, _evaluate_nested_value)
     if not isinstance(expr, str):
         # Can be a non-string constant
         return expr
-    parts = [whole_float_as_integer(node.evaluate(output)) for node in parser.parse(expr)]
+    parts = [
+        whole_float_as_integer(
+            node.evaluate(output, keep_path_encoding=keep_path_encoding)
+            if isinstance(node, nodes.NonBodyRequest)
+            else node.evaluate(output)
+        )
+        for node in parser.parse(expr)
+    ]
     if len(parts) == 1:
         return parts[0]  # keep the return type the same as the internal value type
     if any(isinstance(part, Unresolvable) for part in parts):
@@ -47,7 +58,7 @@ def evaluate(expr: Any, output: StepOutput, evaluate_nested: bool = False) -> An
     return "".join(str(part) for part in parts if part is not None)
 
 
-def evaluate_wildcard(expr: Any, output: StepOutput) -> Any:
+def evaluate_wildcard(expr: Any, output: StepOutput, *, keep_path_encoding: bool = False) -> Any:
     """Evaluate `expr` with `*` pointer segments as wildcards: one value, a `MultiMatch`, or `UNRESOLVABLE` if none.
 
     Handles only single-node `$response.body#/.../*/...` expressions; request bodies are evaluated per value.
@@ -55,7 +66,7 @@ def evaluate_wildcard(expr: Any, output: StepOutput) -> Any:
     if isinstance(expr, (dict, list)):
         return _evaluate_nested(expr, output, evaluate_wildcard)
     if not isinstance(expr, str) or "/*" not in expr:
-        return evaluate(expr, output)
+        return evaluate(expr, output, keep_path_encoding=keep_path_encoding)
     [node] = parser.parse(expr)
     assert isinstance(node, BodyResponse) and node.pointer is not None
     response = output.response

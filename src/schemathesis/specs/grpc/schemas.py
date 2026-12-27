@@ -642,7 +642,9 @@ class GrpcSchema(BaseSchema):
         return [linked] if linked else []
 
     @override
-    def resolve_link_value(self, definition: object, output: StepOutput, recorded: object) -> object:
+    def resolve_link_value(
+        self, location: ParameterLocation, definition: object, output: StepOutput, recorded: object
+    ) -> object:
         assert isinstance(definition, str)
         return response_value(output.case.operation, output.response, definition) or UNRESOLVABLE
 

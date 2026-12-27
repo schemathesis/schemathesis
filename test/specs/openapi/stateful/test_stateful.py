@@ -1,5 +1,6 @@
 import sys
 from collections import Counter
+from urllib.parse import quote
 from uuid import uuid4
 
 import pytest
@@ -1633,6 +1634,67 @@ def test_linked_path_value_keeps_percent_escapes(ctx, response_factory, link_val
             linked.add((input.case.path_parameters["userId"], input.case.meta.generation.mode))
 
     assert linked == {(expected, GenerationMode.POSITIVE)}
+
+
+@pytest.mark.parametrize("path_id", ["a b", "a%41b", "x/y", "1,2"])
+@pytest.mark.parametrize("is_inferred", [False, True], ids=["declared", "inferred"])
+def test_link_sends_request_path_value_decoded(ctx, response_factory, is_inferred, path_id):
+    # Cases store path parameters percent-encoded; only another path parameter takes them as stored.
+    link = {
+        "operationId": "copyFolder",
+        "parameters": {
+            "path.target": "$request.path.id",
+            "query.folder": "$request.path.id",
+            "header.X-Folder": "id-{$request.path.id}",
+            "cookie.folder": "$request.path.id#regex:(.+)",
+        },
+        "requestBody": {"folder": {"id": "$request.path.id"}},
+        "x-schemathesis": {"is_inferred": is_inferred},
+    }
+    schema = ctx.openapi.load_schema(
+        {
+            "/folders/{id}": {
+                "get": {
+                    "parameters": [ctx.openapi.parameter("path", "id", {"type": "string"})],
+                    "responses": {"200": {"description": "OK", "links": {"Copy": link}}},
+                }
+            },
+            "/copies/{target}": {
+                "post": {
+                    "operationId": "copyFolder",
+                    "parameters": [
+                        ctx.openapi.parameter("path", "target", {"type": "string"}),
+                        ctx.openapi.parameter("query", "folder", {"type": "string"}),
+                        ctx.openapi.parameter("header", "X-Folder", {"type": "string"}),
+                        ctx.openapi.parameter("cookie", "folder", {"type": "string"}),
+                    ],
+                    "requestBody": ctx.openapi.request_body({"type": "object"}),
+                }
+            },
+        }
+    )
+    source = schema["/folders/{id}"]["GET"]
+    [transition] = collect_transitions([source, schema["/copies/{target}"]["POST"]]).operations[source.label].outgoing
+    stored = quote(path_id, safe="")
+    response = Response.from_requests(response_factory.requests(content=b"{}", status_code=200), True)
+
+    extracted = transition.extract(StepOutput(response=response, case=source.Case(path_parameters={"id": stored})))
+
+    assert (
+        {
+            container: {name: parameter.value.ok() for name, parameter in parameters.items()}
+            for container, parameters in extracted.parameters.items()
+        },
+        extracted.request_body.value.ok(),
+    ) == (
+        {
+            "path_parameters": {"target": stored},
+            "query": {"folder": path_id},
+            "headers": {"X-Folder": f"id-{path_id}"},
+            "cookies": {"folder": path_id},
+        },
+        {"folder": {"id": path_id}},
+    )
 
 
 def test_test_case_runs_in_process(ctx):
