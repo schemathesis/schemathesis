@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 DISPATCHER_NAMESPACE = "http://schemas.microsoft.com/net/2005/12/windowscommunicationfoundation/dispatcher"
 # Reason some toolkits give, with the code for server errors, when they cannot read a value in the request.
 _UNREADABLE_VALUE = "SOAP-ERROR: Encoding: Violation of encoding rules"
+# MySQL and MariaDB: the character set of the database does not have the text, which is the same defect in every column.
+_UNSTORABLE_TEXT = re.compile(r"(Incorrect string value): '.{0,200}?' for column [\w.`']+", re.DOTALL)
 # Escaped characters, then words with their numbers, then words in other alphabets. An ASCII word ends at any other
 # character, as servers often break these in the values they repeat.
 _TOKENS = re.compile(r"\\x[0-9a-f]{2}|\\u[0-9a-f]{4}|[a-z0-9]+(?:-[a-z0-9]+)*|[^\W\d_a-z]+")
@@ -91,7 +93,7 @@ class Fault:
         ones the WSDL allows there, so a reason that repeats a value is the same for every request.
         """
         ignored = _VALUE_WORDS.union(*map(_words, listed))
-        cause = _join(html.unescape(self.reason), ignored)
+        cause = _join(_UNSTORABLE_TEXT.sub(r"\1", html.unescape(self.reason)), ignored)
         # A value can be a part of a longer one.
         for value in sorted({_join(value, ignored) for value in sent}, key=lambda value: (-len(value), value)):
             cause = cause.replace(value, "") if value else cause
