@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING, TypeAlias, TypeGuard
+from typing import TYPE_CHECKING, TypeAlias
 
 import requests
 from requests.exceptions import ChunkedEncodingError
@@ -18,7 +18,6 @@ from schemathesis.core.transport import DEFAULT_RESPONSE_TIMEOUT, StatusClass
 from schemathesis.engine import events
 from schemathesis.engine._validate import validate_response
 from schemathesis.engine.control import BudgetExpired
-from schemathesis.engine.errors import is_unrecoverable_network_error
 from schemathesis.engine.outage import ServerStatus
 
 if TYPE_CHECKING:
@@ -32,10 +31,6 @@ if TYPE_CHECKING:
 # Failures `send_tracked` raises when the request got no response.
 TransportError: TypeAlias = requests.ConnectionError | ChunkedEncodingError | requests.Timeout
 TRANSPORT_ERRORS = (requests.ConnectionError, ChunkedEncodingError, requests.Timeout)
-
-
-def is_unrecoverable_transport_error(exc: Exception) -> TypeGuard[TransportError]:
-    return isinstance(exc, TRANSPORT_ERRORS) and is_unrecoverable_network_error(exc)
 
 
 def _get_retry_after(response: Response) -> str:

@@ -9,7 +9,7 @@ import re
 import socket
 from dataclasses import replace
 from pathlib import Path
-from urllib.parse import parse_qs, unquote
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 import strawberry
@@ -50,6 +50,10 @@ from test.apps.runtime import GraphQLApp
 from test.fixtures.crashes import FailingCheck, Link, LinkParameter, Step
 from test.utils import crash_cache_dir
 
+skip_on_windows = pytest.mark.skipif(
+    platform.system() == "Windows", reason="A closed socket does not raise a connection error on Windows"
+)
+
 
 def _write_crash(
     directory: Path,
@@ -66,7 +70,7 @@ def _write_crash(
     request_headers: dict[str, str] | None = None,
     **step_fields,
 ) -> Path:
-    base_url = url.rsplit(path_template, 1)[0]
+    parts = urlsplit(url)
     crash = crash_factory.single(
         method=method,
         path=path_template,
@@ -81,7 +85,7 @@ def _write_crash(
     crash.fingerprint = "testtest"
     crash.case_id = case_id
     writer = CrashWriter(directory=directory)
-    writer.open(schema_location=schema_location, base_url=base_url)
+    writer.open(schema_location=schema_location, base_url=f"{parts.scheme}://{parts.netloc}")
     writer.write(crash)
     return directory / crash.filename()
 
@@ -886,6 +890,24 @@ def test_replay_graphql_crash(cli, ctx, tmp_path, root_type):
     ) == ([f"{root_type}.boom"],) * 3, result.output
 
 
+def test_replay_graphql_crash_at_a_wrong_url_is_errored(cli, ctx, tmp_path):
+    @strawberry.type
+    class Query:
+        @strawberry.field
+        def boom(self) -> str:
+            raise RuntimeError("planted")
+
+    api = ctx.graphql.apps.from_schema(strawberry.Schema(Query))
+    cli.run(api.schema_url, "--max-examples=1", "--phases=fuzzing")
+    crash_files = _list_crash_files(crash_cache_dir(tmp_path))
+    assert crash_files
+
+    result = cli.main("replay", f"--url={api.schema_url}/unknown")
+
+    assert _outcomes(result) == [("ERROR", "Query.boom")], result.output
+    assert _list_crash_files(crash_cache_dir(tmp_path)) == crash_files
+
+
 def test_replay_graphql_stateful_crash(cli, ctx, tmp_path):
     api = ctx.graphql.apps.generic_id_pool()
     cli.run(api.schema_url, "--max-examples=20", "--phases=stateful", "--mode=positive", "--seed=42")
@@ -1028,6 +1050,30 @@ def test_soap_replay_is_fixed_only_when_the_response_shows_it(cli, ctx, tmp_path
 
     responding_again = ctx.soap.serve(orders.orders_with_response(lambda: replayed))
     result = cli.main("replay", f"--url={responding_again.base_url}/soap")
+
+    outcomes = re.findall(r"^  [+x!] ([A-Z]+)", result.stdout, re.MULTILINE)
+    assert (outcomes, crash_file.exists()) == ([expected], expected == "ERROR"), result.output
+
+
+@skip_on_windows
+@pytest.mark.parametrize(
+    ("replayed", "path", "expected"),
+    [
+        (_soap_fault("Server"), "/soap", "FIXED"),
+        (("Internal error", 500), "/soap", "ERROR"),
+        (_soap_fault("Server"), "/unknown", "ERROR"),
+    ],
+    ids=["fault", "no-envelope", "unknown-path"],
+)
+def test_soap_replay_of_a_dropped_connection(cli, ctx, tmp_path, replayed, path, expected):
+    server = ctx.soap.serve(orders.orders_with_response(lambda: (_drop_connection(), 200)))
+    cli.run(
+        server.wsdl_url, "--mode=positive", "--max-examples=1", "--phases=fuzzing", "--include-name=Orders.CancelOrder"
+    )
+    (crash_file,) = _list_crash_files(crash_cache_dir(tmp_path))
+
+    responding_again = ctx.soap.serve(orders.orders_with_response(lambda: replayed))
+    result = cli.main("replay", f"--url={responding_again.base_url}{path}")
 
     outcomes = re.findall(r"^  [+x!] ([A-Z]+)", result.stdout, re.MULTILINE)
     assert (outcomes, crash_file.exists()) == ([expected], expected == "ERROR"), result.output
@@ -1240,6 +1286,67 @@ def test_timing_only_failure_not_recorded_or_hinted(cli, ctx, tmp_path):
     assert not _list_crash_files(crash_cache_dir(tmp_path))
 
 
+def _write_not_found_crash(app_runner, ctx, crash_factory, directory, responses, status, method="GET"):
+    # The API is under `/api`, so the same path without this prefix is unknown to the server.
+    operation = {"parameters": [ctx.openapi.parameter("path", "id", {"type": "integer"})], "responses": responses}
+    app = ctx.openapi.make_flask_app({"/users/{id}": {"get": operation}})
+    app.add_url_rule("/api/users/<user_id>", "user", lambda user_id: ("{}", status), methods=["GET", "TRACE"])
+    schema_url = app_runner.openapi_url(app)
+    base_url = schema_url.rsplit("/", 1)[0]
+    crash_file = _write_crash(
+        directory,
+        crash_factory,
+        method=method,
+        url=f"{base_url}/api/users/7",
+        schema_location=schema_url,
+        path_template="/users/{id}",
+        path_parameters={"id": 7},
+        status=500,
+        body="{}",
+    )
+    recorded = json.loads(crash_file.read_text())
+    recorded["sequence"][0]["url_template"] = f"{base_url}/api/users/{{id}}"
+    crash_file.write_text(json.dumps(recorded))
+    return base_url, crash_file
+
+
+DOCUMENTED_NOT_FOUND = {"200": {"description": "OK"}, "404": {"description": "Not found"}}
+
+
+@pytest.mark.parametrize(
+    ("responses", "status", "base_path", "method", "expected"),
+    [
+        (DOCUMENTED_NOT_FOUND, 404, "/api", "GET", "FIXED"),
+        ({"200": {"description": "OK"}, "4XX": {"description": "Error"}}, 404, "/api", "GET", "FIXED"),
+        ({"200": {"description": "OK"}}, 404, "/api", "GET", "ERROR"),
+        ({"200": {"description": "OK"}, "default": {"description": "Error"}}, 404, "/api", "GET", "ERROR"),
+        (DOCUMENTED_NOT_FOUND, 404, "", "GET", "ERROR"),
+        (DOCUMENTED_NOT_FOUND, 405, "/api", "GET", "ERROR"),
+        (DOCUMENTED_NOT_FOUND, 405, "/api", "TRACE", "FIXED"),
+    ],
+    ids=[
+        "documented",
+        "documented-as-range",
+        "undocumented",
+        "only-default-response",
+        "url-without-base-path",
+        "method-not-allowed",
+        "undeclared-method-not-allowed",
+    ],
+)
+def test_replay_with_not_found_response(
+    cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli, responses, status, base_path, method, expected
+):
+    base_url, crash_file = _write_not_found_crash(
+        app_runner, ctx, crash_factory, tmp_path, responses, status, method=method
+    )
+
+    result = cli.main("replay", str(crash_file), f"--url={base_url}{base_path}")
+
+    assert result == snapshot_cli
+    assert ([status for status, _ in _outcomes(result)], crash_file.exists()) == ([expected], expected != "FIXED")
+
+
 def _drop_connection():
     request.environ["werkzeug.socket"].shutdown(socket.SHUT_RDWR)
     return ""
@@ -1256,11 +1363,6 @@ def _unstable_app(ctx, respond):
 
 def _outcomes(result):
     return re.findall(r"^  [+x?!] ([A-Z]+) +(.+)$", result.stdout, re.MULTILINE)
-
-
-skip_on_windows = pytest.mark.skipif(
-    platform.system() == "Windows", reason="A closed socket does not raise a connection error on Windows"
-)
 
 
 @skip_on_windows
@@ -1318,8 +1420,18 @@ def test_response_cut_short_is_replayed_by_its_case_id(cli, app_runner, ctx, com
         ([lambda: ("Bad Gateway", 502)], "ERROR"),
         ([lambda: ("Unauthorized", 401)], "ERROR"),
         ([lambda: redirect("/login")], "ERROR"),
+        ([lambda: ("Not Found", 404)], "ERROR"),
     ],
-    ids=["dropped", "intermittent", "success", "server-error", "proxy-error", "unauthorized", "sign-in-page"],
+    ids=[
+        "dropped",
+        "intermittent",
+        "success",
+        "server-error",
+        "proxy-error",
+        "unauthorized",
+        "sign-in-page",
+        "not-found",
+    ],
 )
 def test_replay_dropped_connection(cli, app_runner, ctx, tmp_path, snapshot_cli, responses, expected):
     pending = [_drop_connection]
@@ -1379,6 +1491,26 @@ def test_replay_dropped_connection_after_linked_request(cli, app_runner, ctx):
     # A request dropped on a reused connection is sent again on a new one.
     requests = [captured for captured in sent if captured[1] != "/openapi.json"]
     assert requests == [("POST", "/users"), ("GET", "/users/7"), ("GET", "/users/7")]
+
+
+@pytest.mark.parametrize(("status", "expected"), [(200, "FIXED"), (404, "ERROR")], ids=["accepted", "not-found"])
+def test_replay_of_a_crash_after_a_response(cli, app_runner, ctx, crash_factory, tmp_path, status, expected):
+    # Either request may have crashed the server, so a fix needs a response to both of them.
+    app = ctx.openapi.make_flask_app({"/jobs": {"post": {}}, "/users": {"get": {}}})
+    app.add_url_rule("/jobs", "jobs", lambda: ("{}", status), methods=["POST"])
+    app.add_url_rule("/users", "users", lambda: "[]")
+    crash = crash_factory.chain(
+        steps=[
+            Step(method="POST", path="/jobs", status=200),
+            Step(method="GET", path="/users", status=200, checks=[FailingCheck(name="network_error")]),
+        ]
+    )
+    crash.sequence[-1] = replace(crash.sequence[-1], response_status=None, parent_index=None)
+    _open_writer(tmp_path, app_runner.openapi_url(app)).write(crash)
+
+    result = cli.main("replay")
+
+    assert _outcomes(result) == [(expected, "GET /users")], result.output
 
 
 @skip_on_windows
@@ -1521,7 +1653,7 @@ def test_replay_links_resolve_against_recorded_parent_not_previous_step(cli, app
     assert "FIXED" not in result.output, result.output
 
 
-def _items_app(ctx, app_runner):
+def _items_app(ctx, app_runner, *, fixed=False):
     # Every POST creates a new id, so ids recorded in a crash file never exist on a later replay.
     item_id = ctx.openapi.parameter("path", "item_id", {"type": "integer"})
     app = ctx.openapi.make_flask_app(
@@ -1547,6 +1679,8 @@ def _items_app(ctx, app_runner):
     def delete(item_id):
         if item_id not in items:
             return jsonify({"error": "not found"}), 404
+        if fixed:
+            del items[item_id]
         return jsonify({"id": item_id}), 200
 
     @app.route("/items/latest")
@@ -1606,6 +1740,16 @@ def _items_chain(crash_factory, *, parent: int | None, request_headers: dict[str
         "curl -X GET http://127.0.0.1/items/7"
     )
     return crash
+
+
+def test_replay_is_fixed_once_a_deleted_item_is_not_found(cli, app_runner, ctx, tmp_path, crash_factory):
+    # The schema documents no 404, but the steps before it show that the base URL is right.
+    schema_url, _ = _items_app(ctx, app_runner, fixed=True)
+    _open_writer(tmp_path, schema_url).write(_items_chain(crash_factory, parent=0))
+
+    result = cli.main("replay")
+
+    assert _outcomes(result) == [("FIXED", "GET /items/{item_id}")], result.output
 
 
 @pytest.mark.snapshot(replace_reproduce_with=False)
@@ -3295,6 +3439,31 @@ def test_replay_graphql_rejected_credentials(cli, ctx, tmp_path, snapshot_cli):
 
     assert cli.main("replay", "-H", "Authorization: Bearer nope") == snapshot_cli
     assert _list_crash_files(crash_cache_dir(tmp_path)) == crash_files
+
+
+def test_replay_failure_recorded_for_an_undocumented_not_found_is_fixed(cli, app_runner, ctx):
+    app = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    headers = {}
+    app.add_url_rule("/users", "users", lambda: ("{}", 404, headers))
+    module = ctx.write_pymodule(
+        """
+@schemathesis.check
+def has_request_id(ctx, response, case):
+    assert "x-request-id" in response.headers
+"""
+    )
+    cli.run(
+        app_runner.openapi_url(app),
+        "--phases=fuzzing",
+        "--max-examples=1",
+        "--checks=has_request_id",
+        hooks=module,
+    )
+    headers["X-Request-Id"] = "1"
+
+    result = cli.main("replay", hooks=module)
+
+    assert _outcomes(result) == [("FIXED", "GET /users")], result.output
 
 
 def test_replay_graphql_recorded_auth_failure_is_verified(cli, ctx, tmp_path):

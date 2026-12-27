@@ -31,7 +31,13 @@ Connection failed
 
     Failed to establish a new connection: [Error NUM] Connection refused
 
-Tip: Check that the API is running and reachable at `http://127.0.0.1`; set the address with `--url`.
+Reproduce with:
+
+    # The server responded to this request; this or the next one may have crashed it
+    curl -X POST -H 'Content-Type: application/json' -d '{"size": 99999}' http://127.0.0.1/collections
+    curl -X POST -H 'Content-Type: application/json' -d '{"size": 100000}' http://127.0.0.1/collections
+
+    st replay <PLACEHOLDER>
 
 Need more help?
     Join our Discord server: https://discord.gg/R9ASRAmHnA

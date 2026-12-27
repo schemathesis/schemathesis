@@ -40,6 +40,8 @@ Connection failed
 
 Reproduce with:
 
+    # The server responded to this request; this or the next one may have crashed it
+    curl -X POST -H 'Content-Type: application/json' -d '{"name": "alice"}' --insecure http://127.0.0.1/users
     curl -X GET --insecure http://127.0.0.1/users/123
 
     st replay <PLACEHOLDER>

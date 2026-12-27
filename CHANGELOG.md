@@ -151,6 +151,7 @@
 - `Errored` in the HTML report of runs stopped with Ctrl-C while the schema loads.
 - Missing timeline in HTML reports of runs that finish within milliseconds on Windows.
 - Broken `curl` commands for long values with non-printable characters.
+- Server crashes blamed on the request after the crashing one, or reported without any request.
 - Generated login cookies sent despite a login kept in the session or test client.
 - Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.
 - Unmasked secrets in crash files and NDJSON reports for Open API 3.2 `in: querystring` parameters.
@@ -218,6 +219,7 @@
 - Coverage phase staying on a refused user when the WFC auth document lists several.
 - Traceback or misleading output for baseline, WFC auth and `st replay` paths in inaccessible directories.
 - `low_valid_rate` warning advising examples or a dictionary, which have no effect on gRPC requests.
+- `st replay` deleting crash files after a `404` from a wrong base URL or another service.
 - Repeated logins and unrecovered `401` responses after an auth token expires during a run.
 - `--warnings=on` and project or operation `warnings` ignored when a broader setting limits or disables warnings.
 - `fail-on = true` ignoring the `low_valid_rate` warning enabled with `--warnings` or under `[[project]]`.

@@ -17,7 +17,7 @@ from schemathesis.core.output.sanitization import sanitized_copy
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE, iter_decoded_pointer_segments
-from schemathesis.core.transport import CallOutcome, Response, find_header, status_label
+from schemathesis.core.transport import CallOutcome, Response, StatusClass, find_header, status_label
 from schemathesis.reporting.crashes import NETWORK_ERROR, CrashCheck, CrashFile, CrashLink, CrashStep
 
 if TYPE_CHECKING:
@@ -226,13 +226,17 @@ def _mark_unproven_fixes_errored(outcome: ReplayOutcome, *, unrestorable: bool) 
         return outcome
     if outcome.status is ReplayStatus.FIXED:
         return _errored_outcome(message, elapsed=outcome.duration_ms, step_outcomes=outcome.step_outcomes)
-    check_outcomes = [
+    check_outcomes = _fixed_to_errored(outcome.check_outcomes, note)
+    return replace(outcome, status=_case_status(check_outcomes), check_outcomes=check_outcomes)
+
+
+def _fixed_to_errored(check_outcomes: list[CheckOutcome], note: str) -> list[CheckOutcome]:
+    return [
         CheckOutcome(name=check.name, status=ReplayStatus.ERRORED, note=note)
         if check.status is ReplayStatus.FIXED
         else check
-        for check in outcome.check_outcomes
+        for check in check_outcomes
     ]
-    return replace(outcome, status=_case_status(check_outcomes), check_outcomes=check_outcomes)
 
 
 def _final_check_outcome(check: CheckOutcome, failure_count: int, attempts: int) -> CheckOutcome:
@@ -282,7 +286,7 @@ def _replay_sequence(
     from requests import RequestException
 
     from schemathesis.auths import AuthContext, set_on_case
-    from schemathesis.engine.errors import is_dropped_connection
+    from schemathesis.engine.errors import is_dropped_connection, never_reached_server
     from schemathesis.engine.recorder import ScenarioRecorder
     from schemathesis.generation.stateful.state_machine import StepOutput
     from schemathesis.wfc.escalation import escalating_provider
@@ -371,7 +375,12 @@ def _replay_sequence(
             # Passed explicitly, so configured headers win over recorded ones, as in a run.
             response = case.call(base_url=base_url, session=session, headers=dict(session.headers))
         except Exception as exc:
-            if step.response_status is None and isinstance(exc, RequestException) and is_dropped_connection(exc):
+            # A server that responded to an earlier step and refuses this one went away in between.
+            if (
+                step.response_status is None
+                and isinstance(exc, RequestException)
+                and (is_dropped_connection(exc) or (step_outcomes and never_reached_server(exc)))
+            ):
                 note = " ".join(get_request_error_extras(exc))
                 return ReplayOutcome(
                     status=ReplayStatus.FAILED,
@@ -458,6 +467,16 @@ def _replay_sequence(
         return _errored_outcome(f"check evaluation failed - {exc}", elapsed=elapsed, step_outcomes=step_outcomes)
     if not check_outcomes:
         return _errored_outcome("recorded no checks to verify", elapsed=elapsed, step_outcomes=step_outcomes)
+    if rejected is None:
+        # Any request sent before a dropped one may have crashed the server.
+        first_index = 0 if recorded_response is None else checked_index
+        notes = (
+            _not_served_note(sequence[index], step_outputs[index], base_url=base_url, earlier=step_outputs[:index])
+            for index in range(first_index, checked_index + 1)
+        )
+        not_served = next((item for item in notes if item is not None), None)
+        if not_served is not None:
+            check_outcomes = _fixed_to_errored(check_outcomes, not_served)
     status = _case_status(check_outcomes)
     sent_responses = []
     curls = [outcome.curl for outcome in step_outcomes]
@@ -602,6 +621,30 @@ def _apply_link(case: Case, link: CrashLink, parent_output: StepOutput, parent_b
             # Object and array literals set fields inside the recorded body; a single expression replaces it.
             case.body = merge_link_body(case.body, body) if isinstance(link.request_body, (dict, list)) else body
     return linked
+
+
+def _not_served_note(
+    step: CrashStep, output: StepOutput, *, base_url: str | None, earlier: list[StepOutput]
+) -> str | None:
+    """What to check when the response may come from a server that does not have the recorded operation."""
+    case, response = output.case, output.response
+    schema = case.operation.schema
+    if response.status_code == step.response_status:
+        return None
+    status = status_label(response.status_code, schema.status_name_for_code)
+    if schema.classify_status(response.status_code) is StatusClass.NOT_FOUND:
+        # The same server accepted an earlier step, so only the resource is missing.
+        if any(schema.classify_status(sent.response.status_code) is StatusClass.SUCCESS for sent in earlier):
+            return None
+        url_template = schema.build_url_template(case, base_url or case.operation.base_url or "")
+        path, recorded_path = urlsplit(url_template).path, urlsplit(step.url_template).path
+        if path != recorded_path:
+            return (
+                f"the {status} response is for `{path}`, but the failure was at `{recorded_path}`; check the base URL"
+            )
+    if schema.is_served(case, response):
+        return None
+    return f"the {status} response may not come from this operation; check the base URL and that the API still has it"
 
 
 def _dropped_connection_outcome(response: Response) -> CheckOutcome:

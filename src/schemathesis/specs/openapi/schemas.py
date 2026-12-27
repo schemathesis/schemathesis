@@ -886,6 +886,17 @@ class OpenApiSchema(BaseSchema):
         return documents_checked_part(self, check_name, operation, response)
 
     @override
+    def is_served(self, case: Case, response: Response) -> bool:
+        if super().is_served(case, response):
+            return True
+        # Servers refuse a method the operation does not declare.
+        if response.status_code == 405 and case.method.upper() != case.operation.method.upper():
+            return True
+        # `default` does not say that the operation itself responds with this status.
+        definition = case.operation.responses.find_by_status_code(response.status_code)
+        return definition is not None and definition.status_code != "default"
+
+    @override
     def shows_failure_is_fixed(
         self, check_name: str, case: Case, response: Response, scenario: RecordedScenario
     ) -> bool:

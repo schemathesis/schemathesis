@@ -32,6 +32,7 @@ Connection failed
 
 Reproduce with:
 
+    # The server responded to this request; this or the next one may have crashed it
     <PLACEHOLDER>
 
     st replay <PLACEHOLDER>

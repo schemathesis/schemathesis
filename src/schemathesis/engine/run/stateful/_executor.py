@@ -29,12 +29,12 @@ from schemathesis.engine.errors import (
     UnhealthyAPIError,
     UnresponsiveOperationError,
     UnrecoverableNetworkError,
-    build_code_sample,
     drop_unhelpful_hypothesis_notes,
     is_inconsistent_replay,
+    is_unrecoverable_network_error,
     replayable_case_id,
 )
-from schemathesis.engine.outage import ServerStatus
+from schemathesis.engine.outage import ServerStatus, build_crash_sample
 from schemathesis.engine.run import PhaseName
 from schemathesis.engine.control import BudgetExpired
 from schemathesis.engine.run.unit._case import ServerWentAway, check_server_status
@@ -43,7 +43,6 @@ from schemathesis.engine._baseline import is_known
 from schemathesis.engine._rate_limit_retry import (
     TRANSPORT_ERRORS,
     TransportError,
-    is_unrecoverable_transport_error,
     send_tracked,
     validate_with_rate_limited,
 )
@@ -246,7 +245,8 @@ def _unresponsive_operation_error(label: str, *, engine: EngineContext) -> Unres
 
 
 def _transport_code_sample(exc: TransportError, *, case: Case, engine: EngineContext) -> str:
-    return build_code_sample(case, exc.request, engine.get_transport_kwargs(operation=case.operation))
+    transport_kwargs = engine.get_transport_kwargs(operation=case.operation)
+    return build_crash_sample(case, exc, transport_kwargs, suspect=engine.server.find_suspect(exc))
 
 
 def _unrecoverable_network_error(
@@ -259,7 +259,11 @@ def _unrecoverable_network_error(
         if reason is None:
             return None
     return UnrecoverableNetworkError(
-        error=exc, code_sample=_transport_code_sample(exc, case=case, engine=engine), case=case, reason=reason
+        error=exc,
+        code_sample=_transport_code_sample(exc, case=case, engine=engine),
+        case=case,
+        has_suspect=engine.server.find_suspect(exc) is not None,
+        reason=reason,
     )
 
 
@@ -330,7 +334,7 @@ def _report_skipped_step(
             label=case.operation.label,
             related_to_operation=True,
             code_sample=_transport_code_sample(exc, case=case, engine=engine),
-            case_id=replayable_case_id(exc, case),
+            case_id=replayable_case_id(exc, case, has_suspect=engine.server.find_suspect(exc) is not None),
         )
     )
 
@@ -366,7 +370,9 @@ def _record_network_error(
     """Keep a connection-level failure for the suite report; a timeout with no reason to abort skips the step."""
     # A timeout is per-request: a slow operation shouldn't abort the phase. Connection-level failures
     # (reset, chunked-encoding break) usually mean the server crashed; surface those on the first occurrence.
-    if not is_unrecoverable_transport_error(exc):
+    if not isinstance(exc, TRANSPORT_ERRORS) or (
+        not is_unrecoverable_network_error(exc) and engine.server.find_suspect(exc) is None
+    ):
         return None
     network_error = _unrecoverable_network_error(exc, case=case, engine=engine)
     if network_error is None:
@@ -551,7 +557,7 @@ def _run_step(
     except Exception as exc:
         status = check_server_status(exc, case, engine, machine.recorder)
         if isinstance(exc, TRANSPORT_ERRORS):
-            machine.recorder.record_network_error(case_id=case.id, error=exc)
+            machine.recorder.record_network_error(case_id=case.id, error=exc, suspect=engine.server.find_suspect(exc))
             if status is ServerStatus.RESTARTED:
                 _skip_step_after_restart(exc, case=case, engine=engine, ctx=ctx)
         network_error = _record_network_error(exc, case=case, engine=engine, ctx=ctx)

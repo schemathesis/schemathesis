@@ -61,6 +61,8 @@ _EVENT_END_RE = re.compile(rb"(?:\r\n|\r|\n)(?:\r\n|\r|\n)")
 _UTF8_BOM = b"\xef\xbb\xbf"
 # Marks a `requests.Response` whose event stream was cut short, until it becomes a `Response`
 STREAM_CUT_SHORT_ATTRIBUTE = "_schemathesis_stream_cut_short"
+# Marks the error of a request that got no response because the server, up before, accepts no connections
+SERVER_GONE_ATTRIBUTE = "_schemathesis_server_gone"
 APP_EXCEPTION_ATTRIBUTE = "_schemathesis_app_exception"
 
 

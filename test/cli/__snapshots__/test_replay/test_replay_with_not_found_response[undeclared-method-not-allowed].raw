@@ -1,0 +1,13 @@
+Exit code: 0
+---
+Stdout:
+
+Replaying 1 case from /tmp/TRACE_users_id_not_a_server_error_testtest.json
+
+  Base URL: http://127.0.0.1/api
+
+  + FIXED  TRACE /users/{id}
+
+Removed 1 crash file (pass --keep to retain).
+
+=============================== 1 fixed in 1.00s ===============================

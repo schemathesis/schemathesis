@@ -602,6 +602,11 @@ class SoapSchema(BaseSchema):
         return message.fault is None or has_declared_detail(operation.definition.raw, message.fault)
 
     @override
+    def is_served(self, case: Case, response: Response) -> bool:
+        message = read_message(response)
+        return not (isinstance(message, MalformedEnvelope) and is_sent_before_service(message, response))
+
+    @override
     def shows_failure_is_fixed(
         self, check_name: str, case: Case, response: Response, scenario: RecordedScenario
     ) -> bool:

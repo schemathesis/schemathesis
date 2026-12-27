@@ -14,6 +14,8 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from schemathesis.core.failures import labeled_command
+from schemathesis.core.transport import SERVER_GONE_ATTRIBUTE
 from schemathesis.engine import events
 from schemathesis.engine.errors import (
     ServerUnavailable,
@@ -44,6 +46,7 @@ RESTART_TIMEOUT = 10.0
 RECENT_LIMIT = 50
 # A crash can lag behind the request that caused it; anything older is only in `--report=har`.
 REPORTED_REQUESTS = 5
+SUSPECT_LABEL = "The server responded to this request; this or the next one may have crashed it"
 
 Address = tuple[str, int]
 
@@ -92,6 +95,8 @@ class SentRequest:
     reached_server: bool | None = None
     # A reset reaches whatever accepted the connection, which may be a proxy; only a response proves the server ran.
     responded: bool = False
+    # Without the body, which would be kept in memory for nothing.
+    response: Response | None = None
     # The connection broke while waiting for the response; a timeout does not count, the server may still be working.
     reset: bool = False
     # Positions of the start and the end on one shared clock, to tell which requests were in flight when another ended.
@@ -149,8 +154,10 @@ class ServerMonitor:
             self._finish(sent, exc.request, reached_server=reached_server, error=exc)
             if reached_server:
                 self._health.record_transport_failure(operation_label=case.operation.label, now=time.monotonic())
+            elif isinstance(exc, requests.ConnectionError) and is_connection_refused(exc):
+                setattr(exc, SERVER_GONE_ATTRIBUTE, self._find_last_responded(exc) is not None)
             raise
-        self._finish(sent, response.request, reached_server=True, responded=True)
+        self._finish(sent, response.request, reached_server=True, response=response.truncated(0))
         self._health.record_completion(
             operation_label=case.operation.label, now=time.monotonic(), elapsed=response.elapsed
         )
@@ -175,7 +182,7 @@ class ServerMonitor:
         request: requests.PreparedRequest | requests.Request | None,
         *,
         reached_server: bool,
-        responded: bool = False,
+        response: Response | None = None,
         error: requests.RequestException | None = None,
     ) -> None:
         if sent is None:
@@ -184,7 +191,8 @@ class ServerMonitor:
             self._clock += 1
             sent.request = request
             sent.reached_server = reached_server
-            sent.responded = responded
+            sent.responded = response is not None
+            sent.response = response
             sent.reset = error is not None and is_dropped_connection(error)
             sent.error = error
             sent.finished = self._clock
@@ -300,6 +308,29 @@ class ServerMonitor:
                 return True
         return False
 
+    def find_suspect(self, exc: Exception) -> SentRequest | None:
+        """The last request that got a response, if the server was gone when the failed one was sent.
+
+        A crash can lag behind the response, so the request that finds the connection closed may not be its cause.
+        """
+        return self._find_last_responded(exc) if getattr(exc, SERVER_GONE_ATTRIBUTE, False) else None
+
+    def _find_last_responded(self, exc: Exception) -> SentRequest | None:
+        """The request whose response arrived last before the one that failed with `exc` ended."""
+        with self._lock:
+            recent = list(self._recent)
+        failed = next((item for item in recent if item.error is exc), None)
+        responded = [
+            item
+            for item in recent
+            # Requests that checks send themselves are not remembered.
+            if failed is not None
+            and item.responded
+            and item.address == failed.address
+            and item.finished < failed.finished
+        ]
+        return max(responded, key=lambda item: item.finished, default=None)
+
     def is_after_outage(self, exc: Exception) -> bool:
         """Whether this error is a consequence of the last outage; only the likeliest culprit's own drop is not."""
         return not (is_unrecoverable_network_error(exc) and exc is self._culprit_error)
@@ -316,6 +347,16 @@ class ServerMonitor:
             label=SERVER_LABEL,
             related_to_operation=False,
         )
+
+
+def build_crash_sample(
+    case: Case, exc: requests.RequestException, transport_kwargs: TransportKwargs, *, suspect: SentRequest | None
+) -> str:
+    """Commands that repeat a request the server did not respond to, after the one that may have crashed the server."""
+    command = build_code_sample(case, exc.request, transport_kwargs)
+    if suspect is None:
+        return command
+    return "\n".join((labeled_command(suspect.as_reproduction_command(), SUSPECT_LABEL), command))
 
 
 def _render_outage(address: str, candidates: list[SentRequest]) -> str:

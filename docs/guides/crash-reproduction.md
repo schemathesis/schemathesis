@@ -14,7 +14,7 @@ Schemathesis records every failing case to disk during a run. `st replay` re-sen
 
 When `st run` or `st fuzz` finds a failing case, it writes that case to a crash file under the project cache directory - `.schemathesis/<project-slug>/cache/crashes/` by default, where the slug is `default` unless your config names the project. Each schema location gets its own subdirectory there, so runs against different APIs from one directory keep their crashes apart. Set `cache.directory` in `schemathesis.toml` to move it. No flag turns recording on.
 
-A request that makes the server drop the connection is reported as a `Network Error` and recorded too. On replay, it is fixed once the server responds. Timeouts are not recorded.
+A request that makes the server drop the connection is reported as a `Network Error` and recorded too. If the server might have crashed on the request before it, both are shown and replayed. On replay, it is fixed once the server responds to every request. Timeouts are not recorded.
 
 A single case that broke several checks becomes one crash file per check, all sharing the same case ID. A later run that finds the same failure replaces the file with its own case; `st replay` still accepts case IDs from up to 20 earlier runs. Each crash also stores the schema location and base URL from the run, so replay can reload the schema on its own. A later run against the same schema removes a crash file when its operation passes and the check that failed ran again.
 
@@ -72,7 +72,7 @@ Each case has one of four outcomes:
 | `+ FIXED` | Every recorded check passed on three consecutive replays. The crash file is deleted unless you pass `--keep`. |
 | `x FAILED` | At least one recorded check still fails. Detailed under `FAILURES`. Kept. |
 | `? FLAKY` | A check passed on some replays and failed on others, so the failure is intermittent. Each check line shows how many replays passed. Detailed under `FAILURES`. Kept. |
-| `! ERROR` | The replay could not verify the case: the operation is gone from the schema, the request could not be sent, a credential masked in the crash file was not provided, the API rejected the replay's credentials, or the new response does not show whether the failure is fixed, like a 404 the schema does not document. Kept. |
+| `! ERROR` | The replay could not verify the case: the operation is gone from the schema, the request could not be sent, a credential masked in the crash file was not provided, the API rejected the replay's credentials, or the new response does not show whether the failure is fixed, like a 404 the schema does not document or one from a different base path. Kept. |
 
 A passing replay does not end the attempts: a case is only `FIXED` after three clean replays. One that fails right away stops after the first, so verifying a known-broken crash costs no extra requests.
 
