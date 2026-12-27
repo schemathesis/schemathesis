@@ -19,7 +19,7 @@ from schemathesis.core import NOT_SET
 from schemathesis.core.errors import NoLinksFound
 from schemathesis.core.failures import FailureGroup
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.core.transforms import deepclone
+from schemathesis.core.transforms import UNRESOLVABLE, deepclone
 from schemathesis.core.transport import Response
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema
@@ -1717,7 +1717,7 @@ def test_link_sends_request_path_value_decoded(ctx, response_factory, is_inferre
             "header.X-Folder": "id-{$request.path.id}",
             "cookie.folder": "$request.path.id#regex:(.+)",
         },
-        "requestBody": {"folder": {"id": "$request.path.id"}},
+        "requestBody": {"folder": {"id": "$request.path.id", "part": "$request.path.id#regex:(.+)"}},
         "x-schemathesis": {"is_inferred": is_inferred},
     }
     schema = ctx.openapi.load_schema(
@@ -1762,7 +1762,7 @@ def test_link_sends_request_path_value_decoded(ctx, response_factory, is_inferre
             "headers": {"X-Folder": f"id-{path_id}"},
             "cookies": {"folder": path_id},
         },
-        {"folder": {"id": path_id}},
+        {"folder": {"id": path_id, "part": path_id}},
     )
 
 
@@ -1778,6 +1778,7 @@ def test_link_sends_request_path_value_decoded(ctx, response_factory, is_inferre
         ("path", {"style": "matrix", "explode": True}, "string", ["b,c", "d e"]),
         ("query", {"explode": False}, "string", ["b,c", "d e"]),
         ("query", {"explode": False}, "integer", [1, 20]),
+        ("query", {"explode": False}, "string", [""]),
         ("query", {"explode": True}, "integer", [1, 20]),
         ("query", {"explode": True, "allowReserved": True}, "string", ["b,c", "d/e"]),
         ("query", {"style": "pipeDelimited", "explode": False}, "string", ["b|c", "d e"]),
@@ -1828,6 +1829,8 @@ def test_link_sends_array_parameter_as_array_in_body(
             extracted.request_body.value.ok(),
             replayed,
         ) == (array, expected, expected)
+        omitted = StepOutput(response=response, case=source.Case())
+        assert schema.resolve_link_value(ParameterLocation.BODY, body, omitted, NOT_SET) is UNRESOLVABLE
 
 
 def test_test_case_runs_in_process(ctx):
