@@ -1699,10 +1699,11 @@ def test_html_report_phases_and_checks(ctx, cli, report_dir, snapshot_html, monk
 
 
 @pytest.mark.parametrize(("args", "is_listed"), [((), False), (("--checks=all",), True)], ids=["default", "all"])
-def test_html_report_lists_optional_check_only_if_selected(ctx, cli, report_dir, args, is_listed):
+def test_html_report_lists_optional_checks_only_if_selected(ctx, cli, report_dir, args, is_listed):
     server = ctx.soap.serve(orders.calculator())
     html = run_with_report(cli, report_dir, server.wsdl_url, *args)
-    assert ("<code>negative_data_rejection</code>" in html) is is_listed
+    for name in ("negative_data_rejection", "ignored_auth"):
+        assert (f"<code>{name}</code>" in html) is is_listed
 
 
 def test_html_report_known_failures_from_baseline(ctx, cli, tmp_path, report_dir, snapshot_html):

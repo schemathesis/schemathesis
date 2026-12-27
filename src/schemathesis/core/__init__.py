@@ -159,9 +159,10 @@ _FEATURES: dict[SpecificationKind, frozenset[SpecificationFeature]] = {
         }
     ),
 }
-# Most SOAP frameworks do not check requests against the WSDL unless a service turns it on.
+# Most SOAP frameworks do not check requests against the WSDL unless a service turns it on,
+# and a WSDL usually does not say which operations are public.
 _OPTIONAL_CHECKS: dict[SpecificationKind, frozenset[str]] = {
-    SpecificationKind.SOAP: frozenset({"negative_data_rejection"}),
+    SpecificationKind.SOAP: frozenset({"negative_data_rejection", "ignored_auth"}),
 }
 
 

@@ -66,14 +66,17 @@ TestTickets = schema.as_state_machine().TestCase
     result.stdout.re_match_lines([r".*SOAP fault `Server`: No GetReceipt.*"])
 
 
-def test_soap_service_that_ignores_credentials(testdir, ctx):
+@pytest.mark.parametrize("is_enabled", [True, False])
+def test_soap_service_that_ignores_credentials(testdir, ctx, is_enabled):
     server = ctx.soap.serve(tickets.tickets())
+    config = {"checks": {"ignored_auth": {"enabled": True}}} if is_enabled else {}
     testdir.makepyfile(
         f"""
 import schemathesis
 from hypothesis import settings
 
-schema = schemathesis.soap.from_url("{server.wsdl_url}")
+config = schemathesis.Config.from_dict({config})
+schema = schemathesis.soap.from_url("{server.wsdl_url}", config=config)
 
 @schema.auth()
 class Login:
@@ -90,5 +93,8 @@ def test_api(case):
 """
     )
     result = testdir.runpytest()
+    if not is_enabled:
+        result.assert_outcomes(passed=1)
+        return
     result.assert_outcomes(failed=1)
     result.stdout.re_match_lines([r".*API accepts requests without authentication", r".*# without credentials"])
