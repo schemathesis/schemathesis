@@ -531,6 +531,15 @@ LONG_REASON = f"Cannot run {'the same long query ' * 10} on the table"
     [
         ([("a", "Database is down"), ("a", "Division by zero")], 2),
         ([("a", "Unknown column 'total'"), ("a", "Unknown column 'price'")], 2),
+        ([("a", "Data too long for column 'title'"), ("a", "Data too long for column 'note'")], 2),
+        # The character set of the database cannot store some texts, whatever the column.
+        (
+            [
+                ("a", r"Failed; Incorrect string value: '\xF0\x9F\x98\x80' for column 'title' at row 1"),
+                ("a", r"Failed; Incorrect string value: '\xF1\xBD'\xAD...' for column `shop`.`orders`.`note` at row 1"),
+            ],
+            1,
+        ),
         ([("a", f"{LONG_REASON} Orders"), ("a", f"{LONG_REASON} Customers")], 2),
         ([("a", f"{LONG_REASON * 5} Orders"), ("a", f"{LONG_REASON * 5} Customers")], 1),
         ([("a", "\u041d\u0435\u0442 \u0437\u0430\u043a\u0430\u0437\u0430"), ("a", "\u0421\u0431\u043e\u0439")], 2),
@@ -559,6 +568,8 @@ LONG_REASON = f"Cannot run {'the same long query ' * 10} on the table"
     ids=[
         "reasons",
         "quoted-names",
+        "columns",
+        "columns-that-cannot-store-a-text",
         "end-of-a-long-reason",
         "end-of-a-very-long-reason",
         "another-alphabet",
