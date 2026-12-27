@@ -1403,11 +1403,20 @@ def test_negative_requests_keep_declared_headers_valid():
         (wsdl_with(request_with(sequence(NUMBER))), {"body": {"x": 1}}),
         (encoded_wsdl(""), {}),
         (encoded_wsdl(part("xs:anyType")), {}),
+        (encoded_wsdl(part("xs:string", "name") + part("xs:int", "queue")), {}),
     ],
-    ids=["empty-message", "explicit-body", "encoded-message-without-parts", "encoded-part-of-any-type"],
+    ids=[
+        "empty-message",
+        "explicit-body",
+        "encoded-message-without-parts",
+        "encoded-part-of-any-type",
+        "encoded-message-with-configured-parts",
+    ],
 )
 def test_nothing_to_negate(mode, document, kwargs):
-    config = schemathesis.Config.from_dict({"generation": {"mode": mode}})
+    config = schemathesis.Config.from_dict(
+        {"generation": {"mode": mode}, "parameters": {"body.name": "admin", "body.queue": 1}}
+    )
     (result,) = schemathesis.soap.from_file(document, config=config).get_all_operations()
     operation = result.ok()
     strategy = operation.as_strategy(generation_mode=GenerationMode.NEGATIVE, **kwargs)
