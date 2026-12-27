@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
 XSI_NIL = f"{{{XML_SCHEMA_INSTANCE_NAMESPACE}}}nil"
 XOP_INCLUDE = "{http://www.w3.org/2004/08/xop/include}Include"
-# Violations shown for one response, and the length of each.
+# Violations shown for one message, and the length of each.
 MAX_VIOLATIONS = 3
 MAX_VIOLATION_LENGTH = 200
 # Elements nested deeper are not checked, as the validator is recursive.
@@ -51,6 +51,8 @@ MAX_DEPTH = 100
 # What differs between paths of the same element: namespace prefixes and positions of repeated elements.
 _PREFIXES = re.compile(r"\{[^}]*\}|[^/:\[\]]+:")
 _POSITIONS = re.compile(r"\[\d+\]")
+# How the validator writes decimal limits.
+_DECIMALS = re.compile(r"Decimal\('([^']+)'\)")
 
 
 def validate_message(label: str, operation: Operation, message: SoapMessage) -> None:
@@ -125,7 +127,7 @@ def describe_violations(operation: Operation, message: SoapMessage) -> str | Non
         elements = [part.element for part in parts if part.element is not None]
         for element, payload in zip(elements, message.payloads, strict=False):
             violations.extend(_read_violations(element, payload, message.namespaces))
-    return "\n".join(text for _, text in violations[:MAX_VIOLATIONS]) or None
+    return _list_violations(violations) or None
 
 
 def has_declared_detail(operation: Operation, fault: Fault) -> bool:
@@ -161,18 +163,25 @@ def _validate(
         raise SoapSchemaViolation(
             operation=label,
             location=_POSITIONS.sub("", violations[0][0]),
-            message="The response does not match its type in the WSDL:\n\n" + "\n".join(text for _, text in violations),
+            message=f"The response does not match its type in the WSDL:\n\n{_list_violations(violations)}",
         )
+
+
+def _list_violations(violations: list[tuple[str, str]]) -> str:
+    lines = [text for _, text in violations[:MAX_VIOLATIONS]]
+    if len(violations) > MAX_VIOLATIONS:
+        lines.append("- ... and more")
+    return "\n".join(lines)
 
 
 def _read_violations(
     declaration: XsdElement | XsdType, element: Element, namespaces: dict[str, str], is_encoded: bool = False
 ) -> list[tuple[str, str]]:
-    """Path and description of the first violations."""
+    """Path and description of the violations to show, and of one more if there are others."""
     root = f"/{local_name(element.tag)}"
     violations = []
     read = _encoded_violations if is_encoded else _violations
-    for path, reason in islice(read(declaration, element, namespaces), MAX_VIOLATIONS):
+    for path, reason in islice(read(declaration, element, namespaces), MAX_VIOLATIONS + 1):
         path = _PREFIXES.sub("", path or root)
         violations.append((path, truncate_text(f"- {path}: {reason}", MAX_VIOLATION_LENGTH)))
     return violations
@@ -199,27 +208,33 @@ def _violations(
         )
         # The validator can refuse one value several times for the same reason.
         yield from (violation for violation, _ in groupby(described))
-    # The response names a type the WSDL does not have, or one that does not fit.
-    except (XMLSchemaException, KeyError, TypeError) as exc:
+    except KeyError as exc:
+        yield None, f"An element has an unknown `xsi:type`: {exc.args[0]}"
+    # The message names a type that does not fit.
+    except (XMLSchemaException, TypeError) as exc:
         yield None, str(exc.args[0]) if exc.args else str(exc)
     # The validator stops at valid dates and durations that Python cannot hold, without the errors found before.
     except OverflowError:
         return
 
 
-def _describe(error: XMLSchemaValidationError) -> str | None:
-    """What is wrong, naming the value and its type if it is not a value of a built-in type."""
-    validator: object = error.validator
-    if isinstance(validator, XsdPatternFacets):
-        validator = validator.parent
-    elif not isinstance(error, XMLSchemaDecodeError):
-        return error.reason
-    if not isinstance(validator, XsdAtomicBuiltin):
-        return error.reason
-    # Errors in attributes start with the name of the attribute.
-    attribute, separator, _ = (error.reason or "").partition(f"={error.obj!r}: ")
-    prefix = f"{attribute}{separator}" if separator else ""
-    return f"{prefix}invalid value {error.obj!r} for xs:{validator.local_name}"
+def _describe(error: XMLSchemaValidationError) -> str:
+    """What is wrong, naming the refused value."""
+    reason = _DECIMALS.sub(r"\1", error.reason or "")
+    type_: object = None
+    if isinstance(error.validator, XsdPatternFacets):
+        type_ = error.validator.parent
+    elif isinstance(error, XMLSchemaDecodeError):
+        type_ = error.validator
+    if isinstance(type_, XsdAtomicBuiltin):
+        attribute, separator, _ = reason.partition(f"={error.obj!r}: ")
+        prefix = f"{attribute}{separator}" if separator else ""
+        return f"{prefix}invalid value {error.obj!r} for xs:{type_.local_name}"
+    # Errors in attributes start with the name of the attribute and its value.
+    if reason.startswith("attribute ") or not isinstance(error.obj, (str, int, float, Decimal)):
+        return reason
+    value = str(error.obj) if isinstance(error.obj, Decimal) else repr(error.obj)
+    return f"{reason}, got {value}"
 
 
 def _encoded_violations(

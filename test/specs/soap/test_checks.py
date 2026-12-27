@@ -136,7 +136,7 @@ def test_accepted_invalid_request(respond, content, status_code, is_reported):
     assert isinstance(failure, AcceptedNegativeData)
     assert failure.message == (
         "The service accepted a request that does not match the WSDL:\n\n"
-        "- /CancelOrder/id: value has to be less than or equal than 1000"
+        "- /CancelOrder/id: value has to be less than or equal than 1000, got 1001"
     )
     # The caller sent something else.
     case.validate_response(response, checks=[negative_data_rejection], transport_kwargs={"data": b"<other/>"})
@@ -144,7 +144,7 @@ def test_accepted_invalid_request(respond, content, status_code, is_reported):
 
 BOOM = "SOAP fault `Server`: boom"
 NOT_IN_THE_WSDL = (
-    "The request does not match the WSDL:\n\n- /CancelOrder/id: value has to be less than or equal than 1000"
+    "The request does not match the WSDL:\n\n- /CancelOrder/id: value has to be less than or equal than 1000, got 1001"
 )
 
 
@@ -1031,20 +1031,31 @@ def test_response_that_follows_the_schema(respond, content):
     [
         (got(WIDE), "/Got/shape: attribute radius='wide': invalid value 'wide' for xs:int"),
         (got(CIRCLE + WIDE), "/Got/shape[2]: attribute radius='wide': invalid value 'wide' for xs:int"),
-        (got('<shape xsi:type="s:Square"/>'), "Square"),
-        (got('<shape xsi:type="unbound:Circle"/>'), "Circle"),
-        (got('<shape xsi:type="Circle"/>'), "Circle"),
+        (
+            got(CIRCLE.replace('"1"', '"2147483648"') * 2),
+            "/Got/shape[1]: attribute radius='2147483648': value must be -2^31 <= x < 2^31\n- /Got/shape[2]",
+        ),
+        (
+            got('<shape xsi:type="s:Square"/>'),
+            "/Got: An element has an unknown `xsi:type`: global component '{urn:shapes}Square' not found",
+        ),
+        (got('<shape xsi:type="unbound:Circle"/>'), "'unbound:Circle' not found"),
+        (got('<shape xsi:type="Circle"/>'), "'Circle' not found"),
         (got('<shape xsi:type=":"/>'), "/Got: "),
         (got("<shape/>"), "is abstract"),
         (got("<other/>"), "other"),
         (got('<any plain="1"/>'), "plain"),
         (got("<any><plain/></any>"), "plain"),
+        (got("<share>1.5</share>"), "/Got/share: value has to be less than or equal than 1, got 1.5"),
         (got(f"<share>{LARGE}</share>"), "/Got/share: value has to be less than or equal"),
+        (got(WIDE * 3), "/Got/shape[3]: attribute radius='wide': invalid value 'wide' for xs:int"),
+        (got(WIDE * 4), "for xs:int\n- ... and more"),
         (got("<area>1e400</area>"), "/Got/area: "),
     ],
     ids=[
         "attribute",
         "second-item",
+        "attribute-out-of-range",
         "unknown-type",
         "unbound-prefix",
         "type-without-a-prefix",
@@ -1053,13 +1064,17 @@ def test_response_that_follows_the_schema(respond, content):
         "undeclared-element",
         "attribute-outside-of-wildcard",
         "element-outside-of-wildcard",
+        "above-its-limit",
         "large-decimal-above-its-limit",
+        "all-violations-shown",
+        "more-violations-than-shown",
         "decimal-with-an-exponent",
     ],
 )
 def test_response_that_breaks_the_schema(respond, content, expected):
     (message,) = violations(get_shape(), respond(content))
     assert expected in message
+    assert ("... and more" in message) == ("... and more" in expected)
 
 
 def test_schema_embedded_in_a_response(respond):
